@@ -14795,13 +14795,25 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description One rubric's counts of label items. */
+        /** @description One rubric's counts of label items, and the judges of the rubric that still need held-out labels. */
         LabelQueue: {
             rubric: string;
             pending: number;
             done: number;
             skipped: number;
             locked: number;
+            /**
+             * @description The classify judges of the rubric, not run by a runner, that still need held-out labels before their
+             *     scores can count, by name, each with the `to_go` of its overview (`GET /admin/v1/eval/judges/{name}`).
+             *     Empty when none does. About half of what people label is held out.
+             */
+            judges: components["schemas"]["LabelQueueJudge"][];
+        };
+        /** @description A judge of a label queue's rubric and the held-out labels it still needs. */
+        LabelQueueJudge: {
+            judge: string;
+            /** @description The held-out labels still needed, the judge overview's `trust.to_go`. */
+            to_go: number;
         };
         /** @description An item to label, with its text. It never holds the judge's choice. */
         LabelTask: {
@@ -15363,6 +15375,11 @@ export interface components {
             min_labels: number;
             /** @description The lowest kappa lower bound of any criterion - the number held to `min_kappa`. Null with no calibration, or when a criterion has none. */
             kappa: number | null;
+            /**
+             * @description The kappa of the criterion whose lower bound is `kappa`: the point estimate `bobr judge status` prints
+             *     before its interval. Null when `kappa` is null.
+             */
+            kappa_estimate: number | null;
             /** @description The kappa lower bound each criterion needs, from the rubric's calibration bar (default 0.6). */
             min_kappa: number;
             /** @description The labelled examples in `labels.<rubric>` now, both label splits. */

@@ -22,17 +22,18 @@ type judgeOverview struct {
 	Judge   string `json:"judge"`
 	Version int64  `json:"version"`
 	Trust   struct {
-		Counts       bool       `json:"counts"`
-		Status       string     `json:"status"`
-		Reason       string     `json:"reason"`
-		Labels       int        `json:"labels"`
-		Agreed       int        `json:"agreed"`
-		MinLabels    int        `json:"min_labels"`
-		Kappa        *float64   `json:"kappa"`
-		MinKappa     float64    `json:"min_kappa"`
-		LabelsNow    int        `json:"labels_now"`
-		ToGo         int        `json:"to_go"`
-		CalibratedAt *time.Time `json:"calibrated_at"`
+		Counts        bool       `json:"counts"`
+		Status        string     `json:"status"`
+		Reason        string     `json:"reason"`
+		Labels        int        `json:"labels"`
+		Agreed        int        `json:"agreed"`
+		MinLabels     int        `json:"min_labels"`
+		Kappa         *float64   `json:"kappa"`
+		KappaEstimate *float64   `json:"kappa_estimate"`
+		MinKappa      float64    `json:"min_kappa"`
+		LabelsNow     int        `json:"labels_now"`
+		ToGo          int        `json:"to_go"`
+		CalibratedAt  *time.Time `json:"calibrated_at"`
 	} `json:"trust"`
 	What struct {
 		Rubric        string           `json:"rubric"`
@@ -78,15 +79,19 @@ func printJudgeShow(w io.Writer, body []byte) error {
 	}
 	if t.CalibratedAt == nil {
 		// Never calibrated: the held-out labels people gave so far, and no agreement to show.
-		fmt.Fprintf(&b, "labels: %d of %d held-out labels, %d to go (%d labelled in all)\n", t.Labels, t.MinLabels, t.ToGo, t.LabelsNow)
+		fmt.Fprintf(&b, "labels: %s, %d to go (%d labelled in all)\n", heldOutOf(t.Labels, t.MinLabels), t.ToGo, t.LabelsNow)
 	} else {
-		fmt.Fprintf(&b, "labels: %d of %d held-out labels, %d agreed, %d to go (%d labelled in all)\n",
-			t.Labels, t.MinLabels, t.Agreed, t.ToGo, t.LabelsNow)
+		fmt.Fprintf(&b, "labels: %s, %d agreed, %d to go (%d labelled in all)\n",
+			heldOutOf(t.Labels, t.MinLabels), t.Agreed, t.ToGo, t.LabelsNow)
 	}
 	if !t.Counts && t.CalibratedAt == nil && t.LabelsNow > 0 && t.ToGo == 0 && wh.Runner == "" && wh.Kind != core.JudgePairwise {
 		fmt.Fprintf(&b, "next: it has enough labels to calibrate: bobr judge calibrate %s\n", j.Judge)
 	}
-	if t.Kappa != nil {
+	switch {
+	case t.Kappa != nil && t.KappaEstimate != nil:
+		fmt.Fprintf(&b, "agreement: kappa %.2f, lower bound %.2f, needs %.2f\n", *t.KappaEstimate, *t.Kappa, t.MinKappa)
+	case t.Kappa != nil:
+		// An older server sends no kappa_estimate: the lower bound alone.
 		fmt.Fprintf(&b, "agreement: kappa lower bound %.2f, needs %.2f\n", *t.Kappa, t.MinKappa)
 	}
 	on := "model " + wh.Model
@@ -115,4 +120,21 @@ func printJudgeShow(w io.Writer, body []byte) error {
 	fmt.Fprintf(&b, "used by: %s\nnumbers: bobr judge status %s\n", used, j.Judge)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// heldOutOf words held-out labels against the bar: "19 of 30 held-out labels" while short, "34 held-out labels (30
+// needed)" at or past it, never "34 of 30"; with no bar, "19 held-out labels". One label reads singular, as the
+// web's heldOutWords has it.
+func heldOutOf(n, min int) string {
+	if n < min {
+		return fmt.Sprintf("%d of %d held-out labels", n, min)
+	}
+	labels := fmt.Sprintf("%d held-out labels", n)
+	if n == 1 {
+		labels = "1 held-out label"
+	}
+	if min <= 0 {
+		return labels
+	}
+	return fmt.Sprintf("%s (%d needed)", labels, min)
 }

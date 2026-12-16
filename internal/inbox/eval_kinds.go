@@ -102,7 +102,8 @@ func evalWhy(dec core.GateDecision, skip []string) string {
 }
 
 // judgeLabelsCollector answers each classify judge whose current version has no calibration, or a calibration with
-// a criterion short of the held-out labels its rubric's bar asks.
+// a criterion short of the held-out labels its rubric's bar asks, counted by core.LabelsToGo as the judge's page
+// counts them.
 func judgeLabelsCollector(d Deps) Collector {
 	return func(ctx context.Context, project string, _ time.Time) ([]core.InboxItem, error) {
 		judges, err := d.Store.ListObjects(ctx, project, core.KindJudge)
@@ -125,14 +126,13 @@ func judgeLabelsCollector(d Deps) Collector {
 			}
 			var title string
 			created := o.UpdatedAt
-			switch {
-			case c == nil:
+			if c == nil {
 				title = fmt.Sprintf("The judge %s has no calibration yet: it needs %d held-out labels for each criterion before it can gate.",
 					o.Name, bar.MinLabelsOrDefault())
-			case evalShortOfLabels(c.Metrics, bar):
-				need := 0
-				for _, cm := range c.Metrics.Criteria {
-					need = max(need, bar.MinLabelsOrDefault()-cm.HeldOut)
+			} else {
+				need := core.LabelsToGo(bar.MinLabelsOrDefault(), c, 0)
+				if need == 0 {
+					continue
 				}
 				label := "labels"
 				if need == 1 {
@@ -140,8 +140,6 @@ func judgeLabelsCollector(d Deps) Collector {
 				}
 				title = fmt.Sprintf("The judge %s needs %d more %s before it can gate.", o.Name, need, label)
 				created = c.CreatedAt
-			default:
-				continue
 			}
 			ref := core.InboxRef{Kind: "judge", Name: o.Name}
 			out = append(out, core.InboxItem{ID: fmt.Sprintf("judge_labels:%s:%d", o.Name, o.Version), Kind: core.InboxJudgeLabels,
@@ -166,10 +164,4 @@ func evalBar(ctx context.Context, st core.Store, project, rubric string) (core.C
 		return core.CalibrationBar{}, nil
 	}
 	return spec.Calibration, nil
-}
-
-// evalShortOfLabels is internal/eval's shortOfLabels (calibrate.go:559): some criterion has fewer held-out labels
-// than the bar asks.
-func evalShortOfLabels(m core.CalibrationMetrics, bar core.CalibrationBar) bool {
-	return slices.ContainsFunc(m.Criteria, func(c core.CriterionMetrics) bool { return c.HeldOut < bar.MinLabelsOrDefault() })
 }

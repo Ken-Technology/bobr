@@ -220,15 +220,15 @@ describe('inbox', () => {
   it('dismisses many rows at once, and undoes it', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await screen.findByRole('table', { name: 'Inbox' });
-    await user.click(within(rowOf('The judge tone needs 6 more labels before it can gate.')).getByRole('checkbox'));
+    await user.click(within(rowOf('The judge tone needs 18 more labels before it can gate.')).getByRole('checkbox'));
     await user.click(within(rowOf("fake-c has refused bobr's key since 14:02 UTC (HTTP 401, 12 calls).")).getByRole('checkbox'));
     expect(screen.getByText('2 selected')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Dismiss 2' }));
     expect(await screen.findByText('2 dismissed. They are under Dismissed.')).toBeTruthy();
     expect(JSON.parse(dismissCalls(calls)[0].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:3'] });
-    expect(screen.queryByText('The judge tone needs 6 more labels before it can gate.')).toBeNull();
+    expect(screen.queryByText('The judge tone needs 18 more labels before it can gate.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('The judge tone needs 6 more labels before it can gate.')).toBeTruthy();
+    expect(await screen.findByText('The judge tone needs 18 more labels before it can gate.')).toBeTruthy();
     expect(JSON.parse(dismissCalls(calls)[1].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:3'], undo: true });
   });
 
@@ -277,7 +277,7 @@ describe('inbox', () => {
     };
     const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
     await screen.findByRole('table', { name: 'Inbox' });
-    const title = 'The judge tone needs 6 more labels before it can gate.';
+    const title = 'The judge tone needs 18 more labels before it can gate.';
     await user.click(within(rowOf(title)).getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Dismiss 1' }));
     expect((await screen.findByRole('status')).textContent).toBe('inbox item "judge_labels:tone:3" is dismissed, not open');

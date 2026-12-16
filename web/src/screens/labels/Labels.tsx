@@ -15,8 +15,8 @@ import { Transcript } from '../../ui/Transcript';
 import { parseRequest } from '../calls/capture';
 import { EditRubricLink, NewRubricButton } from '../judges/RubricEditor';
 import {
-  agreement, blind, choiceForKey, type Criterion, isTyping, type Item, judgeChoice, type Marks, NO_TALLY, type NextAnswer, type NextBody,
-  progress, type Queue, type Queues, reasonText, rubricSpec, scoreTone, type SubmitAnswer, type SubmitBody, tally, type Tally,
+  agreement, blind, choiceForKey, type Criterion, isTyping, type Item, judgeChoice, judgeNeeds, type Marks, NO_TALLY, type NextAnswer,
+  type NextBody, progress, type Queue, type Queues, reasonText, rubricSpec, scoreTone, type SubmitAnswer, type SubmitBody, tally, type Tally,
 } from './labels';
 
 const QUEUES = '/admin/v1/eval/labels';
@@ -28,6 +28,18 @@ const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).j
 // A submit or skip answering 404 or 409 means the item's lock ran out: the queue moves on.
 const lostLock = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409);
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+// JudgeNeeds names each judge of the queue's rubric that still needs held-out labels, with the count its page shows.
+function JudgeNeeds({ queue }: { queue: Queue }) {
+  if (queue.judges.length === 0) return null;
+  return (
+    <span className="lb-needs muted">
+      {queue.judges.map((j, i) => (
+        <span key={j.judge}>{i > 0 && ' '}Judge <span className="mono">{j.judge}</span> {judgeNeeds(j)}.</span>
+      ))}
+    </span>
+  );
+}
 
 export function LabelQueues() {
   const { data, error, reload } = useApi<Queues>(QUEUES);
@@ -56,7 +68,10 @@ export function LabelQueues() {
         <ul className="lb-queues">
           {queues.map((q) => (
             <li key={q.rubric} className="lb-qrow">
-              <a className="lb-qname" href={href('labels', q.rubric)}>{q.rubric}</a>
+              <span className="lb-qwho">
+                <a className="lb-qname" href={href('labels', q.rubric)}>{q.rubric}</a>
+                <JudgeNeeds queue={q} />
+              </span>
               <span className="lb-sp" />
               <span>{`${q.pending} to label`}</span>
               <span className="muted">{`${q.done} done`}</span>
@@ -274,7 +289,9 @@ export function LabelSession({ rubric }: { rubric: string }) {
       <EmptyState
         title={`Nothing left to label in ${rubric}.`}
         action={<a className="link" href={href('labels')}>Back to Labels</a>}
-      />
+      >
+        {queue && queue.judges.length > 0 ? <JudgeNeeds queue={queue} /> : undefined}
+      </EmptyState>
     );
   } else if (spec.error) {
     body = <ErrorState error={spec.error} onRetry={spec.reload} />;
@@ -282,7 +299,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
     const done = !!work.answer;
     body = (
       <>
-        {queue && <Progress queue={queue} n={work.n} />}
+        {queue && <><JudgeNeeds queue={queue} /><Progress queue={queue} n={work.n} /></>}
         {work.item.trace ? (
           <Card className="lb-in">
             <CardHeader title="Run" />

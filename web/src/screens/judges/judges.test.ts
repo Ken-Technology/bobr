@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { calibrations } from './fixtures';
 import {
   barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, driftPoints, fewestLabels, fmtKappa,
-  type JudgeTrust, type JudgeWhat, lowestBound, statusTone, trustWords, versionStatuses,
+  heldOutWords, type JudgeTrust, type JudgeWhat, kappaWords, lowestBound, statusTone, trustWords, versionStatuses, weakestCriterion,
 } from './judges';
 
 const BAR = barOf(undefined);
@@ -161,7 +161,7 @@ describe('formatting', () => {
 
 describe('trustWords', () => {
   const trust = (over: Partial<JudgeTrust> = {}): JudgeTrust => ({
-    counts: false, status: 'advisory', reason: '', labels: 19, agreed: 19, min_labels: 30, kappa: 1, min_kappa: 0.6,
+    counts: false, status: 'advisory', reason: '', labels: 19, agreed: 19, min_labels: 30, kappa: 1, kappa_estimate: 1, min_kappa: 0.6,
     labels_now: 34, to_go: 11, calibrated_at: '2026-11-24T09:00:00Z', run: 'run-cal-1', ...over,
   });
   const what = (over: Partial<JudgeWhat> = {}): JudgeWhat => ({
@@ -169,9 +169,9 @@ describe('trustWords', () => {
   });
 
   it('says a judge at gate counts, with its numbers', () => {
-    expect(trustWords(trust({ counts: true, status: 'gate', labels: 34, agreed: 32, kappa: 0.81, to_go: 0 }), what())).toEqual({
+    expect(trustWords(trust({ counts: true, status: 'gate', labels: 34, agreed: 32, kappa: 0.81, kappa_estimate: 0.9, to_go: 0 }), what())).toEqual({
       title: 'Trusted: its scores count',
-      detail: 'It agrees with people on 32 of 34 held-out answers (kappa 0.81, the bar is 0.60).',
+      detail: 'It agrees with people on 32 of 34 held-out answers (kappa 0.90, low end 0.81, the bar is 0.60).',
       tone: 'ok',
     });
   });
@@ -202,7 +202,9 @@ describe('trustWords', () => {
   });
 
   it('says a judge never calibrated', () => {
-    const never = trust({ status: 'uncalibrated', labels: 0, agreed: 0, kappa: null, to_go: 30, calibrated_at: undefined, run: undefined });
+    const never = trust({
+      status: 'uncalibrated', labels: 0, agreed: 0, kappa: null, kappa_estimate: null, to_go: 30, calibrated_at: undefined, run: undefined,
+    });
     expect(trustWords(never, what())).toEqual({
       title: 'Not trusted yet: it has not been calibrated',
       detail: 'Label answers, then calibrate it against them.',
@@ -247,5 +249,39 @@ describe('trustWords', () => {
       detail: 'Runs show its verdicts and never count them.',
       tone: 'none',
     });
+  });
+});
+
+describe('heldOutWords', () => {
+  it('reads short of the bar as "of", and past it as how many with the bar beside', () => {
+    expect(heldOutWords(19, 30)).toBe('19 of 30 held-out labels');
+    expect(heldOutWords(30, 30)).toBe('30 held-out labels (30 needed)');
+    expect(heldOutWords(32, 20)).toBe('32 held-out labels (20 needed)');
+    expect(heldOutWords(1, 1)).toBe('1 held-out label (1 needed)');
+    expect(heldOutWords(1_200)).toBe('1,200 held-out labels');
+  });
+});
+
+describe('kappaWords', () => {
+  it('gives the kappa, the low end the bar checks, and the bar', () => {
+    expect(kappaWords(0.93, 0.76, 0.6)).toBe('kappa 0.93, low end 0.76, the bar is 0.60');
+    expect(kappaWords(null, 0.76, 0.6)).toBe('kappa low end 0.76, the bar is 0.60');
+    expect(kappaWords(0.93, null, 0.6)).toBe('No kappa yet, the bar is 0.60');
+  });
+});
+
+describe('weakestCriterion', () => {
+  it('is the criterion with the lowest lower bound, the first on a tie, and none without bounds', () => {
+    const c = cal('w', 1, 1, []);
+    c.metrics.criteria = [
+      criterion({ criterion: 'a', kappa: 0.9, kappa_lower: 0.7 }),
+      criterion({ criterion: 'b', kappa: 0.71, kappa_lower: 0.42 }),
+      criterion({ criterion: 'c', kappa: 0.5, kappa_lower: 0.42 }),
+      criterion({ criterion: 'd', kappa: null, kappa_lower: null }),
+    ];
+    expect(weakestCriterion(c)?.criterion).toBe('b');
+    expect(weakestCriterion(c)?.kappa).toBe(0.71);
+    expect(weakestCriterion(cal('y', 1, 1, [null]))).toBeNull();
+    expect(weakestCriterion(cal('z', 1, 1, []))).toBeNull();
   });
 });

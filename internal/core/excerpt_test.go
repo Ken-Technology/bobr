@@ -66,6 +66,15 @@ func TestExpectedLine(t *testing.T) {
 		{`{"intent":"refund","urgent":true,"tags":["a"]}`, `intent: refund, tags: ["a"], urgent: true`},
 		{`["a","b",3]`, "a, b, 3"},
 		{`42`, "42"},
+		{`[{"labeler":"reviewer-a","choices":{"correct":"no"},"at":"2026-11-03T15:00:00Z"}]`, "correct: no (reviewer-a)"},
+		{`[{"labeler":"reviewer-a","choices":{"tone":"warm","correct":"yes"},"codes":["too_formal"],"at":"2026-11-03T15:00:00Z"},` +
+			`{"labeler":"reviewer-b","choices":{"correct":"no","tone":"cold"},"at":"2026-11-04T09:00:00Z"}]`,
+			"correct: yes, tone: warm, codes: too_formal (reviewer-a); correct: no, tone: cold (reviewer-b)"},
+		{`[{"labeler":"reviewer-a","choices":{"correct":"no"},"codes":["a","b"],"at":"2026-11-03T15:00:00Z"}]`, "correct: no, codes: a and b (reviewer-a)"},
+		{`[{"a":1}]`, `{"a":1}`},
+		{`[{"labeler":"reviewer-a","choices":{"correct":"no"}},{"a":1}]`, `{"labeler":"reviewer-a","choices":{"correct":"no"}}, {"a":1}`},
+		{`[{"labeler":"","choices":{"correct":"no"}}]`, `{"labeler":"","choices":{"correct":"no"}}`},
+		{`[]`, ""},
 	} {
 		if got := core.ExpectedLine(json.RawMessage(c.in)); got != c.want {
 			t.Errorf("ExpectedLine(%s) = %q, want %q", c.in, got, c.want)

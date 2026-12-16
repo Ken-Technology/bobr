@@ -55,7 +55,7 @@ func TestJudgeStatusPrint(t *testing.T) {
 	gate := map[string]any{"judge": "helpful", "version": 2, "status": "gate", "min_labels": 10, "min_kappa": 0.6,
 		"calibration": cal, "history": []*core.Calibration{cal}}
 	want := "judge helpful v2: gate\n" +
-		"  helpful: kappa 1.00 [1.00, 1.00], 19 of 10 held-out labels, accuracy 100%\n" +
+		"  helpful: kappa 1.00 [1.00, 1.00], 19 held-out labels (10 needed), accuracy 100%\n" +
 		"  people alpha: not computed\n" +
 		"  dev labels: 14 pairs, 1 disagreements, 1 grader errors\n" +
 		"next: bobr eval gate --suite <suite> --candidate <candidate>\n"

@@ -163,7 +163,8 @@ func labelTime(flag, value string, now time.Time) (string, error) {
 }
 
 // printLabelQueues prints one line per rubric, "helpful: 0 pending, 34 done", adding the skipped and
-// locked counts when they are not 0, then what to do next. No queues prints "no label queues" and how to fill one.
+// locked counts when they are not 0, then what to do next. Under a queue, one line per judge of its rubric that
+// still needs held-out labels. No queues prints "no label queues" and how to fill one.
 func printLabelQueues(w io.Writer, body []byte) error {
 	var ans struct {
 		Queues []core.LabelQueue `json:"queues"`
@@ -183,6 +184,13 @@ func printLabelQueues(w io.Writer, body []byte) error {
 		}
 		if q.Locked > 0 {
 			line += fmt.Sprintf(", %d locked", q.Locked)
+		}
+		for _, j := range q.Judges {
+			label := "labels"
+			if j.ToGo == 1 {
+				label = "label"
+			}
+			line += fmt.Sprintf("\n  judge %s needs %d more held-out %s", j.Judge, j.ToGo, label)
 		}
 		if _, err := fmt.Fprintln(w, line); err != nil {
 			return err

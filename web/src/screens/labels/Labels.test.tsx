@@ -26,7 +26,7 @@ const pill = () => screen.getByTitle(/marks so far|No marks yet/);
 const queueList = (queues: Partial<Queue>[]): FixtureRoute => ({
   method: 'GET',
   path: LIST,
-  reply: () => ({ body: { queues: queues.map((q) => ({ rubric: '', pending: 0, done: 0, skipped: 0, locked: 0, ...q })) } }),
+  reply: () => ({ body: { queues: queues.map((q) => ({ rubric: '', pending: 0, done: 0, skipped: 0, locked: 0, judges: [], ...q })) } }),
 });
 
 const refuse = (method: string, path: string, status: number, code: string): FixtureRoute => ({
@@ -433,6 +433,33 @@ describe('labels', () => {
     expect(window.location.hash).toBe('#/labels');
     expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
     expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('says under each queue how many more held-out labels each judge of its rubric needs', async () => {
+    renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
+    const tone = await screen.findByRole('link', { name: 'tone' });
+    expect(tone.closest('li')!.querySelector('.lb-needs')!.textContent).toBe('Judge tone needs 18 more held-out labels.');
+    const helpful = screen.getByRole('link', { name: 'helpful' });
+    expect(helpful.closest('li')!.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+  });
+
+  it("says a judge's need above the item, one label in the singular", async () => {
+    await open('helpful', [queueList([{ rubric: 'helpful', pending: 34, judges: [{ judge: 'helpful', to_go: 1 }] }]), ...labelRoutes()]);
+    expect(document.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 1 more held-out label.');
+  });
+
+  it("says a judge's need under the done queue's message too", async () => {
+    const { user } = await open();
+    await user.keyboard('s');
+    await screen.findByText(SECOND);
+    await user.keyboard('s');
+    const done = (await screen.findByText('Nothing left to label in helpful.')).closest('.empty') as HTMLElement;
+    expect(done.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+  });
+
+  it('names no judge when none needs labels', async () => {
+    await open('helpful', [queueList([{ rubric: 'helpful', pending: 34 }]), ...labelRoutes()]);
+    expect(document.querySelector('.lb-needs')).toBeNull();
   });
 
   it('lists the queues: opens the only queue with items to label', async () => {

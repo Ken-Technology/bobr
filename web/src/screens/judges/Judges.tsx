@@ -31,8 +31,8 @@ import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
 import {
   type Bar, barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
-  fewestLabels, fmtKappa, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, lowestBound, type RubricObject,
-  type RubricSpec, statusTone, versionStatuses,
+  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, kappaWords, type RubricObject,
+  type RubricSpec, statusTone, versionStatuses, weakestCriterion,
 } from './judges';
 
 // The list reads at most this many calibrations at once; a row past it shows "-".
@@ -66,9 +66,6 @@ function Runs({ spec }: { spec: JudgeSpec }) {
   }
   return <span className="mono jg-ell" title={spec.model || undefined}>{spec.model || '-'}</span>;
 }
-
-const labelsText = (n: number, bar: Bar | null) =>
-  bar ? `${count(n)} of ${count(bar.min_labels)} held-out labels` : `${count(n)} held-out labels`;
 
 // ---- the list ----
 
@@ -119,13 +116,13 @@ function statusCells(j: JudgeObject, index: number, details?: Details): { status
         </>
       );
       if (a.calibration) {
-        const rubric = details.rubrics.get(j.spec.rubric);
+        const bar = barOf(details.rubrics.get(j.spec.rubric));
         const fewest = fewestLabels(a.calibration);
-        const lowest = lowestBound(a.calibration);
+        const weakest = weakestCriterion(a.calibration);
         distance = (
           <>
-            {fewest !== null && <span>{labelsText(fewest, rubric ? barOf(rubric) : null)}</span>}
-            {lowest !== null && <span className="muted">{`kappa ${fmtKappa(lowest)} or more`}</span>}
+            {fewest !== null && <span>{heldOutWords(fewest, a.min_labels ?? bar.min_labels)}</span>}
+            {weakest && <span className="muted">{kappaWords(weakest.kappa, weakest.kappa_lower, a.min_kappa ?? bar.min_kappa)}</span>}
           </>
         );
       }
@@ -303,7 +300,7 @@ function CriterionRow({ m, question, bar }: { m: CriterionMetrics; question?: st
         <span>{pct(m.accuracy)}</span>
       </div>
       <div className="jg-labels">
-        <span>{labelsText(m.held_out, bar)}</span>
+        <span>{heldOutWords(m.held_out, bar.min_labels)}</span>
         <span className="jg-track jg-pb" aria-hidden="true">
           <i className="jg-fill" style={{ width: `${Math.min(1, m.held_out / bar.min_labels) * 100}%` }} />
         </span>
