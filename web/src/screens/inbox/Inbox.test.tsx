@@ -8,6 +8,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { parseHash } from '../../shell/route';
 import { SECTIONS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
+import { replaceHref as replacePage } from '../replace/replace';
 import { inboxItems, inboxRoutes } from './fixtures';
 import { openHref, replaceHref } from './links';
 import type { InboxItem } from './types';
@@ -109,7 +110,7 @@ describe('inbox', () => {
     expect(within(budget).getByRole('link', { name: 'Open budget' }).getAttribute('href')).toBe('#/budget/fake-a-monthly');
     const version = rowOf('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect(within(version).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
-      .toBe('#/models/small-1?replace_vendor=fake-b&replace_id=small-1-1214');
+      .toBe(replacePage({ from: ['small-1'], vendor: 'fake-b', vendorModel: 'small-1-1214' }));
     expect(within(version).getByRole('button', { name: 'Add model only' })).toBeTruthy();
     // An item whose own actions lead somewhere gets no Open: Apply price leads, then Dismiss and Follow price.
     const price = rowOf('fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.');
@@ -308,7 +309,17 @@ describe('inbox', () => {
     expect(openHref(one({ kind: 'eval_gate', subject: { kind: 'eval_run', name: 'run-q2' } }))).toBe('#/evals/runs/run-q2');
     expect(openHref(one({ kind: 'family_move', subject: { kind: 'family', name: 'swift' } }))).toBe('#/families/swift');
     expect(openHref(one({ kind: 'thinking_level', subject: { kind: 'override', name: 'tenant-7.support.reply' } }))).toBeUndefined();
-    expect(replaceHref(one({ model: 'small-1', new_model: 'small-1-1214' }))).toBe('#/models/small-1?replace=small-1-1214');
-    expect(replaceHref(one({ kind: 'retiring', model: 'mid-1', new_model: undefined, vendor: undefined, vendor_model: undefined }))).toBe('#/models/mid-1');
+  });
+
+  it('sends Review switch to Replace, from the model to the new version', () => {
+    expect(replaceHref(one({ model: 'small-1', new_model: 'small-1-1214' }))).toBe(replacePage({ from: ['small-1'], to: 'small-1-1214' }));
+    expect(replaceHref(one({ model: 'small-1', new_model: 'small-1-1214' }))).toMatch(/^#\/replace\?/);
+    expect(replaceHref(one({ model: 'small-1', new_model: undefined, vendor: 'fake-b', vendor_model: 'small-1-1214' })))
+      .toBe(replacePage({ from: ['small-1'], vendor: 'fake-b', vendorModel: 'small-1-1214' }));
+    expect(replaceHref(one({ kind: 'retiring', model: 'mid-1', new_model: undefined, vendor: undefined, vendor_model: undefined })))
+      .toBe(replacePage({ from: ['mid-1'] }));
+    // An item with no model of its own replaces its subject.
+    expect(replaceHref(one({ model: undefined, subject: { kind: 'model', name: 'large-1' }, new_model: 'large-2' })))
+      .toBe(replacePage({ from: ['large-1'], to: 'large-2' }));
   });
 });
