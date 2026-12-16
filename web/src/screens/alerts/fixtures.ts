@@ -266,7 +266,7 @@ export const fixtures: FixtureRoute[] = [
     },
   },
   {
-    // A PUT as the server answers it: a reason is required, a stale expected_version is 409, the
+    // A PUT as the server answers it: the note is optional, a stale expected_version is 409, the
     // same spec is no change, and a dry run writes nothing.
     method: 'PUT',
     path: /^\/admin\/v1\/objects\/alert\/([^/]+)$/,
@@ -274,7 +274,6 @@ export const fixtures: FixtureRoute[] = [
       const a = find(m);
       if (!a) return notFound(m![1]);
       const reason = req.headers['X-Bobr-Reason'] ?? '';
-      if (!reason.trim()) return invalid('X-Bobr-Reason is required');
       const body = JSON.parse(req.body ?? '{}') as { spec?: AlertSpec; expected_version?: number };
       const spec = body.spec;
       if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return invalid('spec must be an object');

@@ -7,11 +7,12 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { Button, Card, CardHeader, EmptyState, Field, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import {
   BAD_NAME, exporterForm, type ExporterForm, type ExporterSpec, exporterSpec, healthTone, type MergedHealth, mergeHealth, messageOf, NAME, type Obs,
   reasonProblem, TONE_LABEL, traceUrlProblem,
 } from './observability';
-import { DeletePanel, FormPanel, ReasonField, TestLine, useSendTest, useWrite } from './parts';
+import { DeletePanel, FormPanel, TestLine, useSendTest, useWrite } from './parts';
 
 const CONTENT: [string, string][] = [['ref', 'a link to the stored text'], ['none', 'no text'], ['full', 'the text itself']];
 const CONTENT_LINE: Record<string, string> = Object.fromEntries(CONTENT);
@@ -210,7 +211,7 @@ function TraceLink({ o, admin }: { o: Obs; admin: boolean }) {
           <Field label="Trace link" hint={hint} error={errors.url}>
             <input className="input mono" value={url} autoComplete="off" spellCheck={false} onChange={(e) => setUrl(e.target.value)} />
           </Field>
-          <ReasonField value={reason} error={errors.reason} onChange={setReason} />
+          <NoteField value={reason} error={errors.reason} onChange={setReason} />
           <div className="obs-acts">
             <Button type="submit" variant="primary" disabled={w.busy}>Save link</Button>
           </div>
