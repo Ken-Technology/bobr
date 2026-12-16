@@ -194,3 +194,144 @@ func TestRenameManyBelowAdmin(t *testing.T) {
 		t.Fatalf("a change key renames an operation: %d %s", resp.StatusCode, got)
 	}
 }
+
+// TestRenameManyWritesASharedObjectOnce: an object two renames of the list both rewrite (a model that routes to two
+// vendors, an alert filter and a rate limit's buckets that name two operations) is one change with both renames, and
+// the undo puts it back as it was.
+func TestRenameManyWritesASharedObjectOnce(t *testing.T) {
+	srv := renameSlice(t)
+	routePut(t, srv, "alert", "reply-errors", `{"measure":"errors","where":"op:support.reply,support.classify","window":"5m","condition":{"op":">=","value":3}}`)
+	routePut(t, srv, "rate_limit", "per-op", `{"split_by":["operation"],"rpm":100,"bucket_limits":{"support.reply":5,"support.classify":7}}`)
+	stored := func(kind core.Kind, name string) []byte {
+		t.Helper()
+		obj, err := srv.Store.GetObject(context.Background(), "demo", kind, name)
+		if err != nil {
+			t.Fatalf("%s %s: %v", kind, name, err)
+		}
+		return obj.Spec
+	}
+	alertBefore, limitBefore := stored(core.KindAlert, "reply-errors"), stored(core.KindRateLimit, "per-op")
+	once := func(ans renameAnswer, raw string) {
+		t.Helper()
+		seen := map[string]int{}
+		for _, c := range ans.Changes {
+			seen[string(c.Kind)+" "+c.Name]++
+		}
+		for k, n := range seen {
+			if n != 1 {
+				t.Fatalf("%s is written %d times: %s", k, n, raw)
+			}
+		}
+	}
+
+	code, ans, raw := renameMany(t, srv, "operation", `[{"from":"support.reply","to":"help.reply"},{"from":"support.classify","to":"help.classify"}]`, "")
+	if code != http.StatusOK || ans.ChangeSet == nil {
+		t.Fatalf("rename operations: %d %s", code, raw)
+	}
+	once(ans, raw)
+	if got := liveSpec(t, srv, "alert", "reply-errors"); !strings.Contains(got, `"where":"op:help.reply,help.classify"`) {
+		t.Fatalf("alert after the renames: %s", got)
+	}
+	if got := liveSpec(t, srv, "rate_limit", "per-op"); !strings.Contains(got, `"bucket_limits":{"help.classify":7,"help.reply":5}`) {
+		t.Fatalf("rate limit after the renames: %s", got)
+	}
+	if code, _, raw := undo(t, srv, ans.ChangeSet.ID, ""); code != http.StatusOK {
+		t.Fatalf("undo: %d %s", code, raw)
+	}
+	if got := stored(core.KindAlert, "reply-errors"); !jsonEqual(t, got, alertBefore) {
+		t.Fatalf("alert after the undo: %s, was %s", got, alertBefore)
+	}
+	if got := stored(core.KindRateLimit, "per-op"); !jsonEqual(t, got, limitBefore) {
+		t.Fatalf("rate limit after the undo: %s, was %s", got, limitBefore)
+	}
+
+	// small-1 routes to fake-a and fake-b: one write names both new vendors.
+	code, ans, raw = renameMany(t, srv, "vendor", `[{"from":"fake-a","to":"fake-x"},{"from":"fake-b","to":"fake-y"}]`, "")
+	if code != http.StatusOK || ans.ChangeSet == nil || ans.ChangeSet.Title != "Rename 2 vendors" {
+		t.Fatalf("rename vendors: %d %s", code, raw)
+	}
+	once(ans, raw)
+	if got := liveSpec(t, srv, "model", "small-1"); !strings.Contains(got, `"vendor":"fake-x"`) || !strings.Contains(got, `"vendor":"fake-y"`) ||
+		strings.Contains(got, `"vendor":"fake-a"`) || strings.Contains(got, `"vendor":"fake-b"`) {
+		t.Fatalf("model after the vendor renames: %s", got)
+	}
+}
+
+// TestRenameManyPromptsWithLabels: two prompts with labels rename at once, each followed by its labels, and one undo
+// puts both, with their labels, back.
+func TestRenameManyPromptsWithLabels(t *testing.T) {
+	srv := renameSlice(t)
+	for _, name := range []string{"support%2Fgreeting", "support%2Ffarewell"} {
+		promptWrite(t, srv, "PUT", "/admin/v1/objects/prompt/"+name, `{"spec":{"type":"text","text":"Hello."}}`)
+		promptWrite(t, srv, "PUT", "/admin/v1/objects/prompt_labels/"+name, `{"spec":{"labels":{"production":1}}}`)
+	}
+	code, ans, raw := renameMany(t, srv, "prompt",
+		`[{"from":"support/greeting","to":"help/greeting"},{"from":"support/farewell","to":"help/farewell"}]`, "")
+	if code != http.StatusOK || ans.ChangeSet == nil || ans.ChangeSet.Title != "Rename 2 prompts" {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	var got []string
+	for _, c := range ans.Changes {
+		got = append(got, fmt.Sprintf("%s %s<-%s", c.Kind, c.Name, c.RenamedFrom))
+	}
+	if want := "prompt help/greeting<-support/greeting, prompt_labels help/greeting<-support/greeting, " +
+		"prompt help/farewell<-support/farewell, prompt_labels help/farewell<-support/farewell"; strings.Join(got, ", ") != want {
+		t.Fatalf("changes %v, want %s", got, want)
+	}
+	if code, back, raw := undo(t, srv, ans.ChangeSet.ID, ""); code != http.StatusOK || len(back.Changes) != 4 {
+		t.Fatalf("undo: %d %s", code, raw)
+	}
+	for _, name := range []string{"support%2Fgreeting", "support%2Ffarewell"} {
+		resp, body := srv.Do(t, "GET", "/v1/prompts/"+name+"?label=production", "")
+		if p := fetched(t, body); resp.StatusCode != http.StatusOK || p.Version != 1 {
+			t.Fatalf("%s after the undo: %d %s", name, resp.StatusCode, body)
+		}
+	}
+}
+
+// TestRenameManyOnePairIsTheOneObjectRename: one pair on the bulk route plans, titles and answers what the one-object
+// route does, and the one-object route's refusals keep their words, with no prefix.
+func TestRenameManyOnePairIsTheOneObjectRename(t *testing.T) {
+	srv := renameSlice(t)
+	strip := func(ans renameAnswer) string {
+		t.Helper()
+		type c struct {
+			Kind              core.Kind
+			Name, RenamedFrom string
+			Version           int64
+			Before, After     json.RawMessage
+		}
+		var out []c
+		for _, x := range ans.Changes {
+			out = append(out, c{x.Kind, x.Name, x.RenamedFrom, x.Version, x.Before, x.After})
+		}
+		b, _ := json.Marshal(struct {
+			Title string
+			Out   []c
+		}{ans.ChangeSet.Title, out})
+		return string(b)
+	}
+	code1, one, raw1 := rename(t, srv, "operation", "support.reply", "help.reply", "dry_run=true")
+	code2, many, raw2 := renameMany(t, srv, "operation", `[{"from":"support.reply","to":"help.reply"}]`, "dry_run=true")
+	if code1 != http.StatusOK || code2 != http.StatusOK || one.ChangeSet == nil || many.ChangeSet == nil || strip(one) != strip(many) {
+		t.Fatalf("one-object route %d %s\nbulk route %d %s", code1, raw1, code2, raw2)
+	}
+	for _, tc := range []struct{ to, want string }{
+		{"", "to is required: the object's new name"},
+		{"support.reply", "operation support.reply is already named support.reply"},
+	} {
+		if code, _, body := rename(t, srv, "operation", "support.reply", tc.to, ""); code != http.StatusBadRequest ||
+			errMessage(t, []byte(body)) != tc.want {
+			t.Errorf("one-object rename to %q: %d %s", tc.to, code, body)
+		}
+	}
+	// A lone rename that changes nothing else is one change and no set, on either route.
+	if code, ans, raw := renameMany(t, srv, "alert", `[{"from":"nope","to":"x"}]`, ""); code != http.StatusNotFound {
+		t.Fatalf("a missing alert: %d %+v %s", code, ans, raw)
+	}
+	routePut(t, srv, "alert", "errors", `{"measure":"errors","window":"5m","condition":{"op":">=","value":3}}`)
+	if code, ans, raw := renameMany(t, srv, "alert", `[{"from":"errors","to":"support-errors"}]`, ""); code != http.StatusOK ||
+		ans.ChangeSet != nil || len(ans.Changes) != 1 {
+		t.Fatalf("a lone alert: %d %s", code, raw)
+	}
+}
