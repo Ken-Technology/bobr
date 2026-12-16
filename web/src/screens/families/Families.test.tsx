@@ -10,7 +10,7 @@ import { sectionOf } from '../../shell/sections';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderSettled, renderWithApp } from '../../test/render';
 import {
-  familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
+  familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, notice, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
 } from './fixtures';
 import type { Move } from './types';
 
@@ -28,6 +28,8 @@ const rowOf = (name: string) => screen.getByRole('link', { name }).closest('.fm-
 const panelOf = (title: string) => screen.getByRole('complementary', { name: title });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
 const messages = (el: ParentNode) => [...el.querySelectorAll('pre.fm-msg')].map((p) => p.textContent);
+// events is what each message is, as its line above the text names it.
+const events = (el: ParentNode) => [...el.querySelectorAll('.fm-m .fm-meta > :first-child')].map((e) => e.textContent);
 
 // models answers the model list the family form's picker reads.
 const modelObject = (name: string) => ({
@@ -267,8 +269,22 @@ describe('families', () => {
 
     const before = screen.getByRole('heading', { name: 'Before any move' }).closest('.card') as HTMLElement;
     expect(messages(before)).toEqual([WAITING_TEXT]);
+    // Each message is named in words, not by its type.
+    expect(events(three)).toEqual(['Measured after the move', 'Moved to another model']);
+    expect(events(two)).toEqual(['Moved back', 'Moved to another model']);
+    expect(events(before)).toEqual(['Waiting to move']);
+    expect(document.querySelector('.fm-m .fm-meta .mono')).toBeNull();
     expect(document.body.textContent).not.toContain(PRICE_TEXT);
     expect(document.body.textContent).not.toContain(OTHER_TEXT);
+  });
+
+  it('names a message of a type this build does not know as written, in mono', async () => {
+    const data = familyData();
+    data.notices.unshift(notice(109, 'family.renamed', 'family:swift', '2026-11-28T09:00:00Z', 'swift is now swifty.'));
+    await renderSettled({ routes: familyRoutes(data), hash: '#/families/swift' });
+    const name = screen.getByText('family.renamed');
+    expect(name.classList.contains('mono')).toBe(true);
+    expect(screen.getByText('Measured after the move').classList.contains('mono')).toBe(false);
   });
 
   it('loads more messages', async () => {

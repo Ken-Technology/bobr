@@ -42,7 +42,7 @@ describe('add a catalog model to the project', () => {
     const table = await screen.findByRole('table', { name: 'Load now' });
     const rows = within(table).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatch(/fake-a.*First choice/);
+    expect(rows[0]).toMatch(/fake-a.*Tier 0, first choice/);
   });
 
   it('puts the fallbacks in the second tier, leaves out a vendor not used and sends the note', async () => {

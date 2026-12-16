@@ -54,7 +54,7 @@ function OneChange({ c }: { c: Change }) {
       <Avatar c={c} />
       <div>
         <ObjectName kind={c.kind} name={c.name} />
-        {(lines.length ? lines : ['No change to the spec.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
+        {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
         <div className="meta"><Who c={c} /><span>v{c.version}</span></div>
         {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
       </div>

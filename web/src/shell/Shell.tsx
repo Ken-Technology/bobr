@@ -126,9 +126,9 @@ function SheetLink({ x, onClose }: { x: Section; onClose(): void }) {
   );
 }
 
-// MoreDot marks the phone bar's More while a section in its sheet has a number, such as open Inbox items. The
-// sheet's row says the number; the dot only says to look.
-function MoreDot({ useCount }: { useCount: () => number | undefined }) {
+// CountDot is a dot on a phone bar entry (a section, or More for the sections in its sheet) while it has a number,
+// such as open Inbox items; the page says the number, the dot only says to look.
+function CountDot({ useCount }: { useCount: () => number | undefined }) {
   return useCount() ? <i className="tb-dot" aria-hidden="true" /> : null;
 }
 
@@ -192,7 +192,7 @@ function Placeholder({ path }: { path: string }) {
   return (
     <>
       <PageHeader title="Not found" />
-      <EmptyState title="Nothing here" action={<a className="link" href={href('spend')}>Go to Spend</a>} />
+      <EmptyState title="Nothing here" action={<a className="link" href={href('inbox')}>Go to Inbox</a>} />
     </>
   );
 }
@@ -247,6 +247,7 @@ export function Shell() {
           <a key={x.key} href={first(x, s)} className={active === x.key ? 'on' : undefined} aria-current={active === x.key ? 'page' : undefined}>
             <Icon name={x.icon} size={20} />
             {x.label}
+            {x.useCount && <CountDot useCount={x.useCount} />}
           </a>
         ))}
         <button
@@ -258,7 +259,7 @@ export function Shell() {
         >
           <Icon name="more" size={20} />
           More
-          {phoneMore.map((x) => x.useCount && <MoreDot key={x.key} useCount={x.useCount} />)}
+          {phoneMore.map((x) => x.useCount && <CountDot key={x.key} useCount={x.useCount} />)}
         </button>
       </nav>
       {more && (

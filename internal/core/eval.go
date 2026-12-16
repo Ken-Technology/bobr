@@ -923,6 +923,15 @@ type DatasetStore interface {
 	// RenameDataset renames a dataset with its cases, runs, replays and history, and rewrites every live suite that
 	// names it, in one transaction; two or more changes share a change set. A dry run writes nothing and answers ids 0.
 	RenameDataset(ctx context.Context, project, from, to string, a Audit, dryRun bool) (*ChangeSet, []Change, error)
+	// DeleteDatasets deletes many datasets as DeleteDataset does, in one transaction and in the order of names: all of
+	// them or none. Two or more changes share a change set, which cannot be undone (ChangeOnlyKinds). No name, more than
+	// MaxChangeSetWrites names or a name given twice is ErrInvalid; a name with no live dataset is ErrNotFound.
+	DeleteDatasets(ctx context.Context, project string, names []string, a Audit, dryRun bool) (*ChangeSet, []Change, error)
+	// SetDatasetDescriptions gives many datasets one description ("" clears it) in one transaction: all of them or none.
+	// A dataset that has it already writes no change and is answered in the third result as "dataset <name>"; two or
+	// more changes share a change set. A labels dataset, a description with a control character but newline and tab,
+	// or bad names are ErrInvalid; a name with no live dataset is ErrNotFound.
+	SetDatasetDescriptions(ctx context.Context, project string, names []string, description string, a Audit, dryRun bool) (*ChangeSet, []Change, []string, error)
 	PutCases(ctx context.Context, k EvalKeys, project, dataset string, cases []Case, a Audit, dryRun bool) (CaseCounts, *Change, error)
 	// PutCasesAt is PutCases dated at: the cases' valid_from, the valid_to of the rows it closes and its change row
 	// are at, and the dataset's created_at becomes at when it holds no case yet or was created after at. A dataset

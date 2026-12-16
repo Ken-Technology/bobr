@@ -13,7 +13,7 @@ export type Rule = 'ask' | 'auto' | 'ignore';
 // RULES is the order of the three-way control.
 export const RULES: Rule[] = ['auto', 'ask', 'ignore'];
 export const RULE_WORDS: Record<Rule, string> = { auto: 'Apply automatically', ask: 'Ask me in the inbox', ignore: 'Ignore' };
-export const RULE_SHORT: Record<Rule, string> = { auto: 'Automatic', ask: 'Ask me', ignore: 'Ignore' };
+export const RULE_SHORT: Record<Rule, string> = { auto: 'Apply automatically', ask: 'Ask me', ignore: 'Ignore' };
 
 // RULE_KINDS is each kind with its name in a list (label), the change in words (when) and what to know (note).
 export const RULE_KINDS: { kind: RuleKind; label: string; when: string; note: string }[] = [

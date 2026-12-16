@@ -74,9 +74,9 @@ func TestDuplicateKeepsEveryField(t *testing.T) {
 func TestDuplicateWarnsOncePerVendorAndID(t *testing.T) {
 	got, warnings := modelops.Duplicate(richSource(t), modelops.DuplicateOptions{From: "small-1", Name: "large-1"})
 	want := []string{
-		"fake-c keeps vendor model c-small-1 from small-1: give its id for large-1 in vendor_models",
-		"fake-b keeps vendor model b-small-1 from small-1: give its id for large-1 in vendor_models",
-		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 in vendor_models if fake-a calls it something else",
+		"fake-c keeps vendor model c-small-1 from small-1: give its id for large-1 as the vendor model",
+		"fake-b keeps vendor model b-small-1 from small-1: give its id for large-1 as the vendor model",
+		"fake-a is asked for large-1, the new name, in place of small-1: give its id for large-1 as the vendor model if fake-a calls it something else",
 	}
 	if !slices.Equal(warnings, want) {
 		t.Fatalf("warnings %q, want %q", warnings, want)

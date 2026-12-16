@@ -297,6 +297,61 @@ describe('ObjectEditor', () => {
     expect(reviewLines()).toEqual(['Limit: 100 USD to 150 USD']);
   });
 
+  it('says nothing in its settings changes when the change the dry run gives reads as none', async () => {
+    const { user } = await setup({
+      put: (req, m) => {
+        const out = echo(req, m) as { body: { change: { before: unknown; after: unknown } } };
+        out.body.change.after = STORED.spec; // the server's defaults fill the draft back to the stored spec
+        return out;
+      },
+    });
+    await setLimit(user, '150');
+    await review(user);
+    await screen.findByRole('button', { name: 'Save budget' });
+    expect(reviewLines()).toEqual(['Nothing in its settings changes.']);
+  });
+
+  it('passes notice the version the draft is based on: the stored one, the latest after Load the latest version', async () => {
+    const latest = { ...STORED, version: 7, spec: { ...(STORED.spec as object), window: 'day' } as unknown as ApiObject['spec'] };
+    let first = true;
+    const notice = vi.fn((_b: Spec | undefined, _a: Spec, version: number) => <p>Based on version {version}.</p>);
+    const { user } = await setup({
+      props: { notice },
+      put: (req, m) => {
+        if (first) {
+          first = false;
+          return conflict('budget support-cap is at version 7, not 3');
+        }
+        return echo(req, m);
+      },
+      get: () => ({ body: latest }),
+    });
+    await setLimit(user, '150');
+    await review(user);
+    await user.click(await within(footer()).findByRole('button', { name: 'Load the latest version' }));
+    await screen.findByText(/Loaded version 7/);
+    await review(user);
+    expect(await screen.findByText('Based on version 7.')).toBeTruthy();
+    expect(notice.mock.calls.at(-1)?.[2]).toBe(7);
+  });
+
+  it('passes notice the stored version', async () => {
+    const notice = vi.fn((_b: Spec | undefined, _a: Spec, version: number) => <p>Based on version {version}.</p>);
+    const { user } = await setup({ props: { notice } });
+    await setLimit(user, '150');
+    await review(user);
+    expect(await screen.findByText('Based on version 3.')).toBeTruthy();
+    expect(notice.mock.calls.at(-1)?.[2]).toBe(3);
+  });
+
+  it('passes notice 0 for a new object', async () => {
+    const notice = vi.fn((_b: Spec | undefined, _a: Spec, version: number) => <p>Based on version {version}.</p>);
+    const { user } = await setup({ props: { object: undefined, name: 'support-cap', initial: { limit: 50 }, notice } });
+    await setLimit(user, '150');
+    await review(user);
+    expect(await screen.findByText('Based on version 0.')).toBeTruthy();
+  });
+
   it('draws extra in the review, under the change lines and above the note, with the draft', async () => {
     const seen: [Spec | undefined, Spec][] = [];
     const { user } = await setup({

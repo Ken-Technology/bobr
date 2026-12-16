@@ -116,7 +116,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         }
         const own = priceRule(spec);
         return own
-          ? <span className="vb-nw">{RULE_SHORT[own]}</span>
+          ? <span>{RULE_SHORT[own]}</span>
           : <span className="faint vb-nw" title={`The project's rule: ${RULE_WORDS[project]}`}>Project's rule</span>;
       },
     },
@@ -176,8 +176,6 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         tab="vendors"
         actions={
           <>
-            {/* The drift report is a read: every role sees the link. */}
-            <a className="btn out sm" href="#/drift">Verdict drift</a>
             {admin && (
               <>
                 <Button size="sm" onClick={() => setFromPreset(true)}>Add from preset</Button>

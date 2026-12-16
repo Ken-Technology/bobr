@@ -29,6 +29,8 @@ beforeEach(() => {
 
 const del = (name: string, dryRun = false) => api.send<ChangeResult>('DELETE', `/admin/v1/eval/datasets/${name}`, undefined, { dryRun });
 const rename = (name: string, to: string, dryRun = false) => api.send<BulkResult>('POST', `/admin/v1/eval/datasets/${name}/rename`, { to }, { dryRun });
+const batch = (route: 'delete' | 'update', body: object, dryRun = false) =>
+  api.send<BulkResult>('POST', `/admin/v1/eval/datasets/${route}`, body, { dryRun });
 
 describe('dataset fixtures', () => {
   it('delete a dataset with its cases; a dry run writes nothing', async () => {
@@ -77,5 +79,31 @@ describe('dataset fixtures', () => {
     await expect(rename('gold', 'silver')).rejects.toMatchObject({ status: 409, message: 'dataset silver already exists' });
     await del('silver');
     await expect(rename('gold', 'silver')).rejects.toMatchObject({ status: 409, message: 'dataset silver was deleted, and its history keeps the name; pick another name' });
+  });
+
+  it('delete many in one change set that cannot be undone, all or none', async () => {
+    await expect(batch('delete', { names: ['gold', 'missing'] })).rejects.toMatchObject({ status: 404, message: 'dataset missing not found' });
+    expect(s.datasets).toHaveLength(3);
+    const dry = await batch('delete', { names: ['gold', 'silver'] }, true);
+    expect(dry.change_set).toMatchObject({ id: 0, title: 'Delete 2 datasets', size: 2, no_undo: true });
+    expect(s.datasets).toHaveLength(3);
+    const res = await batch('delete', { names: ['gold', 'silver'] });
+    expect(res.change_set!.id).toBeGreaterThan(0);
+    expect(res.changes.map((c) => [c.name, c.after ?? null, c.change_set])).toEqual([
+      ['gold', null, res.change_set!.id], ['silver', null, res.change_set!.id],
+    ]);
+    expect(s.datasets.map((d) => d.name)).toEqual(['labels.helpful']);
+    expect(s.cases.has('gold')).toBe(false);
+  });
+
+  it('give many one description: one that has it is unchanged, a labels dataset refuses them all', async () => {
+    s.datasets[0].description = 'kept';
+    await expect(batch('update', { names: ['silver', 'labels.helpful'], description: 'kept' })).rejects.toMatchObject({ status: 400 });
+    expect(s.datasets[1].description).toBeUndefined();
+    const res = await batch('update', { names: ['gold', 'silver'], description: 'kept' });
+    expect(res.unchanged).toEqual(['dataset gold']);
+    expect(res.change_set).toBeNull();
+    expect(res.changes.map((c) => c.name)).toEqual(['silver']);
+    expect(s.datasets[1].description).toBe('kept');
   });
 });

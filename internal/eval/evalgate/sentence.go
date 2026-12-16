@@ -25,7 +25,7 @@ func Sentence(v core.RunVerdict) string {
 	case v.Against == core.AgainstNone && hasReason(v, core.ReasonIsBaseline):
 		return c + " is the baseline the other candidates are compared with."
 	case v.Against == core.AgainstNone:
-		return c + " has no result: the run has no other candidate and the suite sets no min."
+		return c + " has no result: the run has no other candidate to compare it with, and the suite sets no minimum score."
 	case v.Result == core.RunResultPassed && v.Against == core.AgainstBaseline:
 		s = fmt.Sprintf("%s passed: as good as %s%s (%s%s; %s).", c, v.Baseline, on, versus(v, ", "), signed(v.Diff), allowed(v))
 	case v.Result == core.RunResultPassed:

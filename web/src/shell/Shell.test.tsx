@@ -138,10 +138,10 @@ describe('shell', () => {
     expect(location.hash).toBe('#/observability/ingest?x=1');
   });
 
-  it('shows "Nothing here" for an unknown path, with a link to Spend', async () => {
+  it('shows "Nothing here" for an unknown path, with a link to Inbox', async () => {
     renderWithApp({ hash: '#/nope' });
     expect(await screen.findByText('Nothing here')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to Spend' }).getAttribute('href')).toBe('#/spend');
+    expect(screen.getByRole('link', { name: 'Go to Inbox' }).getAttribute('href')).toBe('#/inbox');
   });
 
   it('shows Inbox for an empty hash', async () => {
@@ -204,29 +204,22 @@ describe('shell', () => {
     method: 'GET', path: '/admin/v1/inbox', reply: () => ({ body: { items: [], counts: { open: n, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [] } }),
   });
 
-  it('shows the Inbox count on a phone: a dot on More, and the number on the sheet row', async () => {
-    const { user } = renderWithApp({ routes: [inboxOpen(13)] });
+  it('shows the Inbox count on a phone as a dot on the Inbox bar link, and none on More', async () => {
+    renderWithApp({ routes: [inboxOpen(13)] });
     const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
-    const more = within(bar).getByRole('button', { name: 'More' });
-    await waitFor(() => expect(more.querySelector('.tb-dot')).not.toBeNull());
-    expect(more.querySelector('.tb-dot')!.getAttribute('aria-hidden')).toBe('true');
-    await user.click(more);
-    const sheet = screen.getByRole('dialog', { name: 'More' });
-    const inbox = within(sheet).getByRole('link', { name: /^Inbox/ });
-    expect(inbox.querySelector('.count')?.textContent).toBe('13');
-    expect(within(sheet).getByRole('link', { name: 'Evals' }).querySelector('.count')).toBeNull();
+    const inbox = within(bar).getByRole('link', { name: 'Inbox' });
+    await waitFor(() => expect(inbox.querySelector('.tb-dot')).not.toBeNull());
+    expect(inbox.querySelector('.tb-dot')!.getAttribute('aria-hidden')).toBe('true');
+    expect(within(bar).getByRole('button', { name: 'More' }).querySelector('.tb-dot')).toBeNull();
   });
 
   it('reads the Inbox count once a minute, however many places draw it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const { user, calls } = renderWithApp({ routes: [inboxOpen(13)] });
+      const { calls } = renderWithApp({ routes: [inboxOpen(13)] });
       const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
-      const more = within(bar).getByRole('button', { name: 'More' });
-      await waitFor(() => expect(more.querySelector('.tb-dot')).not.toBeNull());
-      // The sidebar link, the dot on More and the sheet's row all draw it now.
-      await user.click(more);
-      expect(within(screen.getByRole('dialog', { name: 'More' })).getByRole('link', { name: /^Inbox/ }).querySelector('.count')).not.toBeNull();
+      // The sidebar link and the dot on the Inbox bar link both draw it now.
+      await waitFor(() => expect(within(bar).getByRole('link', { name: 'Inbox' }).querySelector('.tb-dot')).not.toBeNull());
       const reads = () => calls.filter((c) => c.path === '/admin/v1/inbox').length;
       expect(reads()).toBe(1);
       await act(() => vi.advanceTimersByTimeAsync(60_000));
@@ -238,10 +231,11 @@ describe('shell', () => {
     }
   });
 
-  it('draws no dot on More while nothing in its sheet has a number', async () => {
+  it('draws no dot on the Inbox bar link while nothing is open', async () => {
     const { calls } = renderWithApp({ routes: [inboxOpen(0)] });
     const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
     await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/inbox')).toBe(true));
+    expect(within(bar).getByRole('link', { name: 'Inbox' }).querySelector('.tb-dot')).toBeNull();
     expect(within(bar).getByRole('button', { name: 'More' }).querySelector('.tb-dot')).toBeNull();
   });
 });

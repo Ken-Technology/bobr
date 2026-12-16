@@ -43,7 +43,7 @@ export function inboxItems(now: Date): InboxItem[] {
     }),
     item(now, {
       id: 'price_change:large-1:fake-a:3f9a0c1b2d4e', kind: 'price_change', hours: 5,
-      title: 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.',
+      title: 'fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.',
       subject: { kind: 'model', name: 'large-1' }, touches: [op('support.reply'), op('agents.plan')],
       actions: ['apply_price', 'dismiss', 'follow_price'], vendor: 'fake-a', model: 'large-1', vendor_model: 'fake-a/large-1',
       price_before: { input: 3, output: 15 }, price_after: { input: 2.4, output: 12, source: 'catalog' }, set_by_hand: true,
@@ -105,7 +105,7 @@ export function inboxItems(now: Date): InboxItem[] {
     }),
     item(now, {
       id: 'price_change:small-2:fake-b:7c1d2e3f4a5b', kind: 'price_change', hours: 48, state: 'auto_applied',
-      title: 'fake-b lowered the price of small-2: output $1.6 -> $1.2 per million tokens.',
+      title: 'fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.',
       subject: { kind: 'model', name: 'small-2' }, actions: ['undo'], vendor: 'fake-b', model: 'small-2', change_ids: [41],
       price_before: { input: 0.4, output: 1.6 }, price_after: { input: 0.4, output: 1.2, source: 'catalog' },
     }),
@@ -128,7 +128,7 @@ export function inboxItems(now: Date): InboxItem[] {
     // No resolved_by: bobr dismissed it when a newer price replaced it.
     item(now, {
       id: 'price_change:small-1:fake-a:1a2b3c4d5e6f', kind: 'price_change', hours: 30, state: 'dismissed',
-      title: 'fake-a lowered the price of small-1: input $1 -> $0.9 per million tokens.',
+      title: 'fake-a lowered the price of small-1: input $1.00 -> $0.90 per 1M tokens.',
       subject: { kind: 'model', name: 'small-1' }, actions: [], vendor: 'fake-a', model: 'small-1', vendor_model: 'fake-a/small-1',
       price_before: { input: 1, output: 4 }, price_after: { input: 0.9, output: 4, source: 'catalog' },
     }),
