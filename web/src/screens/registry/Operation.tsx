@@ -20,6 +20,7 @@ import { Changes } from './Changes';
 import { Sensitive } from './Operations';
 import { OperationEditor, ownText, PrivacyEditor, TYPE_LABEL } from './OperationForm';
 import { OverridesCard } from './OverridesCard';
+import { USE_WORDS } from './PrivacyFields';
 import {
   byName, editRole, type Effective, effectiveRoute, opView, type OpView, type Registry, type Served, served, SETTING_KEYS,
   type SettingKey, THINKING_LADDER,
@@ -265,7 +266,7 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
           <div className="rg-kvr">
             <dt>Tenant keys</dt>
             <dd>
-              <span className="mono">{use.source ? use.use : `${use.use} (the default)`}</span>
+              <span>{use.source ? USE_WORDS[use.use] : `${USE_WORDS[use.use]} (the default)`}</span>
               {TENANT_KEYS_TEXT[use.use] && line(TENANT_KEYS_TEXT[use.use])}
               {line("Each key's mode is set on the Tenants screen.")}
             </dd>

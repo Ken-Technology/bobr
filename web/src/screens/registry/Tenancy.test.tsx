@@ -236,7 +236,8 @@ describe('tenancy: the operation card', () => {
     expect(within(picks).getByText("private-1 (the operation's model), alt-1, own-1 (own key only)")).toBeTruthy();
     expect(within(picks).getByText('from the operation')).toBeTruthy();
     const keys = rowIn(c, 'Tenant keys');
-    expect(within(keys).getByText('use (the default)')).toBeTruthy();
+    expect(keys.querySelector('.mono')).toBeNull();
+    expect(within(keys).getByText('Use (the default)')).toBeTruthy();
     expect(within(keys).getByText(/A tenant's own key first/)).toBeTruthy();
     expect(within(keys).getByText("Each key's mode is set on the Tenants screen.")).toBeTruthy();
     expect(within(c).getByText('Tenant overrides can require more for their tenant.')).toBeTruthy();
@@ -255,7 +256,8 @@ describe('tenancy: the operation card', () => {
     expect(within(rowIn(c, 'Requires')).getByText('Nothing')).toBeTruthy();
     expect(within(rowIn(c, 'Callers may pick')).getByText("No picks: calls run the operation's model")).toBeTruthy();
     const keys = rowIn(c, 'Tenant keys');
-    expect(within(keys).getByText('off')).toBeTruthy();
+    expect(keys.querySelector('.mono')).toBeNull();
+    expect(within(keys).getByText('Off')).toBeTruthy();
     expect(within(keys).getByText('Tenant keys are ignored.')).toBeTruthy();
     expect(within(keys).getByText('from group')).toBeTruthy();
   });
