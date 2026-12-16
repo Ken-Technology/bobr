@@ -11,6 +11,7 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { ago, count, money } from '../../lib/format';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { Changes } from './Changes';
+import { DuplicateModelDialog } from './DuplicateModel';
 import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
@@ -122,6 +123,7 @@ const yes = (b: boolean | undefined) => (b ? 'Yes' : 'No');
 export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();
   const [editing, setEditing] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const o = byName(r.models, name);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');
@@ -131,7 +133,12 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
       icon="model"
       crumbs={crumbs}
       title={<span className="mono">{name}</span>}
-      actions={o && can(session, editRole('model')) && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+      actions={o && can(session, editRole('model')) && (
+        <>
+          <Button size="sm" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
+          <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>
+        </>
+      )}
     />
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
@@ -218,6 +225,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         </div>
       </div>
       {editing && <SpecEditor kind="model" object={o} onClose={() => setEditing(false)} onSaved={r.reload} />}
+      {duplicating && <DuplicateModelDialog r={r} from={name} onClose={() => setDuplicating(false)} />}
     </>
   );
 }
