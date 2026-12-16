@@ -6,11 +6,11 @@
 // writes stay in that test. Only fixtures mode and the tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Change, NoChange, WriteResult } from '../../api/types';
-import { registerSetKind, setKindObject } from '../../fixtures/changeSets';
+import { registerSetKind, setKindObject, writeSetKind } from '../../fixtures/changeSets';
 import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
-import { quotaBudgets } from '../keys/quotaFixtures';
+import { quotaBudgets, quotaShaped } from '../keys/quotaFixtures';
 import {
   type BudgetLevel, type BudgetList, type BudgetPreview, type BudgetPreviewBucket, type BudgetSpec, type BudgetStatus, bucketTotal, scopeWords, ticks,
   zoneMidnight,
@@ -269,6 +269,11 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
   }));
   // quotaObject is a quota's budget object, read from the store the change sets write quotas to.
   const quotaObject = (name: string) => (name.startsWith('quota.') ? setKindObject('budget', name) as { version: number; spec: BudgetSpec } | undefined : undefined);
+  // storedObject is the budget a PUT or a delete of name reads: a quota's from the quota store, which the list's quota
+  // rows read too, any other from this one.
+  const storedObject = (name: string) => (name.startsWith('quota.') ? quotaObject(name) : objects.get(name));
+  // writeQuota writes a quota's budget through the change sets' budget kind, which keeps quotas in the quota store.
+  const writeQuota = (name: string, spec: BudgetSpec | null, reason: string) => writeSetKind('', reason, [{ kind: 'budget', name, spec, reason }]).changes[0];
 
   return [
     {
@@ -294,7 +299,7 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
         const spec = body.spec;
         if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) return invalid('spec must be an object');
         if (typeof spec.limit !== 'number' || spec.limit <= 0) return invalid(`budget ${name}: limit must be above 0`);
-        const stored = objects.get(name);
+        const stored = storedObject(name);
         const version = stored?.version ?? 0;
         if (body.expected_version !== undefined && body.expected_version !== version) {
           return { status: 409, body: { error: { code: 'conflict', message: `budget ${name} is at version ${version}, not ${body.expected_version}` } } };
@@ -306,7 +311,17 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
             } satisfies NoChange,
           };
         }
+        // A budget named as a quota keeps a quota's shape, as the server refuses any other (internal/store/quota_shape.go).
+        if (name.startsWith('quota.') && !quotaShaped(name, spec)) {
+          return invalid(`budget ${name} is named as a quota, so it keeps a quota's shape: one caller or tenant, a limit in USD per day `
+            + 'or month, at most one alert point, and at the limit it blocks, switches to a cheaper model or only alerts.'
+            + (stored ? ' Change it with Set quota on Keys or Tenants (PUT /admin/v1/quotas), or delete it'
+              : ' To bring it in, rename it to a name that does not start with "quota.", or give it a quota\'s shape'));
+        }
         const dry = req.query.get('dry_run') === 'true';
+        if (name.startsWith('quota.') && !dry) {
+          return { body: { object: budgetObject(name, clone(spec), version + 1), change: writeQuota(name, spec, reason) } satisfies WriteResult };
+        }
         const change: Change = {
           id: dry ? 0 : nextChange++, project: 'demo', kind: 'budget', name, version: version + 1,
           before: (stored ? clone(stored.spec) : null) as Change['before'], after: clone(spec) as unknown as Change['after'],
@@ -322,11 +337,15 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
       path: /^\/admin\/v1\/objects\/budget\/([^/]+)$/,
       reply: (req: ApiRequest, m) => {
         const name = nameOf(m);
-        const stored = objects.get(name);
+        const stored = storedObject(name);
         if (!stored) return { status: 404, body: { error: { code: 'not_found', message: `budget ${name} not found` } } };
         const expected = req.query.get('expected_version');
         if (expected !== null && Number(expected) !== stored.version) {
           return { status: 409, body: { error: { code: 'conflict', message: `budget ${name} is at version ${stored.version}, not ${expected}` } } };
+        }
+        if (name.startsWith('quota.') && req.query.get('dry_run') !== 'true') {
+          const change = writeQuota(name, null, req.headers['X-Bobr-Reason'] ?? '');
+          return { body: { object: budgetObject(name, clone(stored.spec), stored.version + 1), change } satisfies WriteResult };
         }
         const change: Change = {
           id: nextChange++, project: 'demo', kind: 'budget', name, version: stored.version + 1,

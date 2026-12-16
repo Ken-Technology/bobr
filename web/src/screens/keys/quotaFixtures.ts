@@ -158,6 +158,23 @@ const QUOTA_SETS: SetKindStore = {
   },
 };
 
+// quotaShaped says whether spec keeps a quota's shape under name, as the server's core.QuotaOf reads it: one caller or
+// one tenant, named as that one's quota, nothing else matched or left out, no split, USD over a day or a month, at
+// most one alert point, and one action at the limit (block, switch or only alert).
+export function quotaShaped(name: string, spec: BudgetSpec): boolean {
+  const m = spec.match ?? {};
+  const field: Field | undefined = m.caller?.length === 1 && !m.tenant?.length ? 'caller'
+    : m.tenant?.length === 1 && !m.caller?.length ? 'tenant' : undefined;
+  if (!field || name !== quotaBudgetName(field, m[field]![0])) return false;
+  const others = [m.vendor, m.model, m.group, m.operation, m.payer, ...Object.values(spec.exclude ?? {})];
+  const window = spec.window ?? 'month';
+  if (others.some((v) => Array.isArray(v) && v.length) || spec.split_by?.length || Object.keys(spec.bucket_limits ?? {}).length
+    || (spec.metric ?? 'usd') !== 'usd'
+    || spec.starts_at || (spec.alert_at?.length ?? 0) > 1 || (window !== 'day' && window !== 'month')) return false;
+  const observe = spec.mode === 'observe';
+  return (Boolean(spec.hard) && !observe && !spec.switch_to) || (!spec.hard && !observe && Boolean(spec.switch_to)) || (!spec.hard && observe && !spec.switch_to);
+}
+
 // quotaBudgets is each quota the latest quota routes hold, as the budgets it is, in name order, with what it has
 // spent in its window and the share of its limit: the rows the Budgets list shows beside its own.
 export function quotaBudgets(): { name: string; version: number; spec: BudgetSpec; spent: number; share: number }[] {

@@ -231,6 +231,21 @@ describe('what the demo writes can be undone', () => {
     expect(set.change_set.undone_by).toBe(undo.change_set!.id);
   });
 
+  it('edits and deletes a quota from Budgets in the store the quota list reads', async () => {
+    const path = '/admin/v1/objects/budget/quota.tenant.tenant-9';
+    const quotas = async () => (await api.get<{ quotas: { tenant?: string; caller?: string; limit_usd: number }[] }>('/admin/v1/quotas')).quotas;
+    const o = await api.get<ApiObject>(path);
+    await api.send('PUT', path, { spec: { ...(o.spec as object), limit: 600 }, expected_version: o.version });
+    expect((await quotas()).find((q) => q.tenant === 'tenant-9')?.limit_usd).toBe(600);
+    const rows = (await api.get<{ budgets: { name: string; limit: number }[] }>('/admin/v1/budgets')).budgets;
+    expect(rows.find((b) => b.name === 'quota.tenant.tenant-9')?.limit).toBe(600);
+    // A budget named as a quota keeps a quota's shape, as the server refuses any other.
+    await expect(api.send('PUT', path, { spec: { ...(o.spec as object), match: { tenant: ['tenant-9'], model: ['small-1'] } } }))
+      .rejects.toMatchObject({ status: 400 });
+    await api.send('DELETE', '/admin/v1/objects/budget/quota.caller.evals');
+    expect((await quotas()).some((q) => q.caller === 'evals')).toBe(false);
+  });
+
   it('lists a quota on Budgets, and Remove quota takes it off both pages', async () => {
     const names = async () => (await api.get<{ budgets: { name: string }[] }>('/admin/v1/budgets')).budgets.map((b) => b.name);
     expect(await names()).toContain('quota.tenant.tenant-9');
