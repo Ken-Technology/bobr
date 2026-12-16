@@ -4,9 +4,11 @@
 // Every operation, in one card per group, with a filter kept in the hash query. Each card is a table; a person
 // who may edit operations ticks rows in any of them, one selection for the page: a card's header box ticks its
 // group, and a new filter starts from nothing. The bar above the cards holds the actions (OpsBulk.tsx).
-// A group is added, edited and deleted in GroupEditor, and New operation opens OperationEditor.
+// A group is added, edited and deleted in GroupEditor, and New operation opens OperationEditor. A group is renamed
+// from its card with Rename (RenameDrawer).
 import { useState } from 'react';
 import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
+import type { BulkResult } from '../../lib/changeSets';
 import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
@@ -16,6 +18,8 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Pill } from '../../ui/kit';
+import { RenameDrawer } from '../../ui/RenameDrawer';
+import { SetApplied } from '../../ui/SetApplied';
 import { GroupEditor } from './GroupForm';
 import { OperationEditor } from './OperationForm';
 import { opsActions } from './OpsBulk';
@@ -89,6 +93,9 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const [group, setGroup] = useState<{ object?: ApiObject; name?: string } | null>(null);
   // creating: the new operation's drawer is open.
   const [creating, setCreating] = useState(false);
+  // renaming is the group the rename drawer renames; done is what the last rename did, for the line above the cards.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [done, setDone] = useState<{ message: string; result: BulkResult }>();
   const views = r.operations.map((o) => opView(r, o));
   const groups = sorted([...r.groups.map((g) => g.name), ...views.map((v) => v.spec.group)]);
   const facets: Facet[] = [
@@ -121,6 +128,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
       <div className="scroll">
         <div className="content rg-stack">
           {canEdit && bulk.banner}
+          {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} />}
           <FilterBar
             facets={facets}
             value={filters}
@@ -145,6 +153,9 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
                         label="Edit group"
                         onClick={() => setGroup(c.object ? { object: c.object } : { name: c.name })}
                       />
+                    )}
+                    {canGroup && c.object && (
+                      <Button size="xs" aria-label={`Rename group ${c.name}`} onClick={() => setRenaming(c.name)}>Rename</Button>
                     )}
                   </CardHeader>
                   {c.ops.length ? (
@@ -177,6 +188,17 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
       {creating && <OperationEditor r={r} onClose={() => setCreating(false)} onSaved={() => r.reload()} />}
       {group && (
         <GroupEditor r={r} {...group} onClose={() => setGroup(null)} onSaved={() => r.reload()} onDeleted={() => r.reload()} />
+      )}
+      {renaming && (
+        <RenameDrawer target={{ kind: 'group', name: renaming }} onClose={() => setRenaming(null)}
+          onRenamed={(to, res) => {
+            const from = renaming;
+            setRenaming(null);
+            setDone({ message: `Renamed group \`${from}\` to \`${to}\`.`, result: res });
+            r.reload();
+            // A filter on the old name would show nothing: follow the group to its new name.
+            if (filters.group === from) navigate(filterHref('operations', { ...filters, group: to, q }));
+          }} />
       )}
     </>
   );
