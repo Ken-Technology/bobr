@@ -3644,7 +3644,7 @@ export interface paths {
         };
         /**
          * What bobr would not decide alone
-         * @description Needs the `read` role. Lists the project's items and the server's.
+         * @description Needs the `read` role. Lists the project's items and the server's. Each item carries `sentence`, and an unmatched item `routed`.
          */
         get: operations["catalogReview"];
         put?: never;
@@ -12137,6 +12137,10 @@ export interface components {
             resolved_at?: string;
             resolved_by?: string;
             reason?: string;
+            /** @description The item in one sentence, the words the inbox shows for it. Only the list answers it. */
+            sentence?: string;
+            /** @description An unmatched item, in the list only. True when a route entry of the caller's project sends the id at its vendor, false when none does; absent when the project's routes could not be read. */
+            routed?: boolean;
         };
         /** @description One family switch. */
         Move: {

@@ -116,6 +116,11 @@ const PATHS: Path[] = [
   { screen: 'registry', name: 'the project settings', route: '#/settings', open: (u) => editor(u, 'Edit', /settings/i) },
   { screen: 'registry', name: 'who signs in, from Access', route: '#/access', open: (u) => editor(u, 'Edit', /settings/i) },
 
+  // Families: web/src/screens/families (FamilyEditor). Register: the operation form, opened from Settings > Integrations > Ingest.
+  { screen: 'families', name: 'new family', route: '#/families', open: (u) => editor(u, 'New family', /^New family/) },
+  { screen: 'observability', name: 'register an operation ingest saw', route: '#/observability/ingest',
+    open: (u) => editor(u, 'Register shop-api.chat', /^New operation shop-api\.chat/) },
+
   // Budgets: web/src/screens/budgets and web/src/screens/budget.
   { screen: 'budgets', name: 'new budget', route: '#/budgets', open: (u) => editor(u, 'New budget', /^New budget/) },
   { screen: 'budgets', name: 'edit a budget', route: '#/budgets', open: (u) => editor(u, 'Edit fake-a-monthly', /^budget fake-a-monthly/) },

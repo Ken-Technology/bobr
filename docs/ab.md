@@ -218,6 +218,8 @@ The split check compares the units in each arm with the shares the weights promi
 - `mismatch`: the counts are too far from the weights (evidence of at least 1,000 against a fair split).
 - `leak`: units in an arm at weight 0, or more than 1% of units seen in two arms (crossovers).
 
+An experiment's page says each in words on its Split check card: Split as planned, Too few units yet, Shares off plan and Units leaked.
+
 On `mismatch` or `leak` the experiment's verdict is `untrustworthy`. Do not ship on it. Look for what makes one arm get more units than its weight: a client that retries only on one arm with a new unit key, a cache in front of bobr that answers some calls itself, unit keys that change between calls, or traffic one arm draws that the other does not. Fix the cause, then ramp (a new phase) to measure again. bobr never changes a weight on a split mismatch or a leak.
 
 ## Outcomes and maturity
@@ -305,6 +307,8 @@ bobr ab replay draft-concise --phase 2 --suite draft-quality --sample 20 --note 
 The suite runs on the experiment's operation; `examples/ab/suite.yaml` holds one. The replay takes up to `--sample` captured calls of the phase (50 when left out), split evenly across its arms, into a new dataset named `ab.<experiment>.p<phase>-<unix seconds>`. Then it starts an eval run of the suite on that dataset, with the control as the baseline. `--phase` picks the phase, the newest when left out, and `--dry-run` answers what the replay would do without writing anything.
 
 Each arm runs as the registry holds it now, not as it was during the phase. When an arm's settings changed since the phase, or its operation's settings did, the replay's answer says so, and so does the report. The phase's report shows the newest replay under `replay`: its run, the run's status, and once the run is done, each treatment's paired diff against the control and the gate's answer.
+
+In the app, a person with the `change` role starts one from the Replay card of a phase's Results: Replay opens a panel with the suites that test the experiment's operation and how many calls to take, Review says what it would do (a dry run, which writes nothing), and Start replay starts the run and links to it. The card shows the newest replay with its gate's answer in words (Passed, Got worse, Undecided).
 
 A replay calls vendors, so it has a spend cap: the project setting `ab.replay_cap_usd`, 2 USD in a new project, and never above the project's `tests.run_cap_usd`. The evals features' test caps enforce it, together with the project's daily test cap. Each project sets its own; changing it is an admin's settings write:
 

@@ -7293,7 +7293,7 @@ paths:
       operationId: catalogReview
       tags: [admin]
       summary: What bobr would not decide alone
-      description: Needs the `read` role. Lists the project's items and the server's.
+      description: Needs the `read` role. Lists the project's items and the server's. Each item carries `sentence`, and an unmatched item `routed`.
       x-bobr-role: read
       parameters:
         - name: status
@@ -22780,6 +22780,12 @@ components:
           type: string
         reason:
           type: string
+        sentence:
+          type: string
+          description: The item in one sentence, the words the inbox shows for it. Only the list answers it.
+        routed:
+          type: boolean
+          description: An unmatched item, in the list only. True when a route entry of the caller's project sends the id at its vendor, false when none does; absent when the project's routes could not be read.
     Move:
       type: object
       description: One family switch.
