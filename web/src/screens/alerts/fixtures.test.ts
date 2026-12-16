@@ -21,6 +21,12 @@ const SPEC: AlertSpec = { measure: 'error_rate', window: '10m', condition: { op:
 beforeAll(() => setTransport(fixtureTransport(fixtures)));
 
 describe('alert writes (fixture)', () => {
+  it('lists the alerts as registry objects by name, as the bulk rename drawer reads them', async () => {
+    const objects = await api.get<ApiObject[]>('/admin/v1/objects/alert');
+    expect(objects.map((o) => o.name)).toEqual([...(await names())].sort());
+    expect(objects.every((o) => o.kind === 'alert' && o.version > 0)).toBe(true);
+  });
+
   it('creates a new alert at version 1 with no before, and a dry run writes nothing', async () => {
     const dry = await put('demo-new', SPEC, 0, true);
     expect(dry.object.version).toBe(1);

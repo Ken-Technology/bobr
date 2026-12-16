@@ -5,6 +5,7 @@
 // its row. The server refuses the whole list when one rename fails (POST /admin/v1/renames), so the drawer applies
 // nothing until no row has a problem; what only the server knows comes back from its dry run.
 import type { ApiObject } from '../api/types';
+import { code } from './describeChange';
 import { NAME } from './objects';
 
 // NameEdit is the drawer's fields: every occurrence of find in a name becomes replace, then prefix and suffix are added.
@@ -43,7 +44,7 @@ export function renameRows(kind: string, names: readonly string[], e: NameEdit, 
     const same = objects.find((o) => o.name === to);
     if (same) return same.deleted ? `A deleted ${word} had this name` : 'Already in use';
     const owner = objects.find((o) => o.name !== from && !o.deleted && o.former_names?.includes(to));
-    return owner ? `A former name of \`${owner.name}\`` : undefined;
+    return owner ? `A former name of ${code(owner.name)}` : undefined;
   };
   return rows.map((r) => {
     const problem = problemOf(r);

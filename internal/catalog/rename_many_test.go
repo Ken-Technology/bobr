@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
+	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
 // TestRenameManyBuildsAndPrints: bobr rename-many sends every OLD=NEW pair of one kind, and prints the set.
@@ -18,6 +20,9 @@ func TestRenameManyBuildsAndPrints(t *testing.T) {
 	cmd, _, ok := catalog.Find([]string{"rename-many"})
 	if !ok || cmd.PrintArgs == nil {
 		t.Fatal("no command rename-many with PrintArgs")
+	}
+	if catalog.ToolName(cmd) != "rename_many" || !cmd.Write {
+		t.Fatalf("rename-many: tool %q write %v", catalog.ToolName(cmd), cmd.Write)
 	}
 	v := catalog.Values{"kind": "operation", "pair": []string{"support.reply=help.reply", "support.classify=help.classify"}}
 	req, err := cmd.Build(v)
@@ -68,5 +73,23 @@ func TestRenameManyBuildsAndPrints(t *testing.T) {
 	}
 	if s := out.String(); !strings.HasPrefix(s, "renamed 2 rate limits (change set 13, 2 changes)\n") {
 		t.Errorf("rename-many of rate limits printed %q", s)
+	}
+}
+
+// TestRenameManyCommand: bobr rename-many renames two operations as one change set against a live server.
+func TestRenameManyCommand(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	srv.MustCLI(t, "op", "add", "support.classify", "--group", "support", "--model", "small-1")
+	out := srv.MustCLI(t, "rename-many", "operation", "--pair", "support.reply=help.reply", "--pair", "support.classify=help.classify",
+		"--note", "clearer names")
+	if !strings.Contains(out, "renamed 2 operations (change set ") ||
+		!strings.Contains(out, "renamed operation support.reply to help.reply at version") ||
+		!strings.Contains(out, "renamed operation support.classify to help.classify at version") {
+		t.Fatalf("rename-many printed %q", out)
+	}
+	if _, errOut, code := srv.CLI(t, "rename-many", "operation", "--pair", "help.reply=a.1", "--pair", "help.reply=a.2"); code == 0 ||
+		!strings.Contains(errOut, "operation help.reply is renamed twice") {
+		t.Fatalf("a pair twice: %d %q", code, errOut)
 	}
 }

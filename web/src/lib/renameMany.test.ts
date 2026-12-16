@@ -55,6 +55,8 @@ describe('renameRows', () => {
   });
 
   it('marks a name a deleted object had', () => {
+    expect(renameRows('alert', ['errors'], { ...NONE, prefix: 'old-' }, [obj('old-errors', { deleted: true })])[0].problem)
+      .toBe('A deleted alert had this name');
     expect(renameRows('rate_limit', ['rpm'], { ...NONE, prefix: 'old-' }, [obj('old-rpm', { deleted: true })])[0].problem)
       .toBe('A deleted rate limit had this name');
   });
