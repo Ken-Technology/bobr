@@ -37,9 +37,9 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   const runAnswer = useApi<EvalRunDetail>(`/admin/v1/eval/runs/${encodeURIComponent(id)}`);
   const diff = useApi<RunDiff>(runAnswer.data ? `/admin/v1/eval/runs/${encodeURIComponent(id)}/diff` : null);
   const run = runAnswer.data;
-  // A run with a baseline has a gate; an imported one never decides it. The case panel reads it to
-  // say when a judge the gate leaves out scored a case.
-  const gated = !!run?.baseline && run.kind !== 'import';
+  // A run with more than one candidate has a gate, its first candidate the baseline when it names none; an
+  // imported one never decides it. The case panel reads it to say when a judge the gate leaves out scored a case.
+  const gated = !!run && run.candidates.length > 1 && run.kind !== 'import';
   const gate = useApi<GateDecision>(gated ? `/admin/v1/eval/runs/${encodeURIComponent(id)}/gate` : null);
 
   let body;

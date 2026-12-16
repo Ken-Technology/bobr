@@ -182,3 +182,59 @@ func TestRunCaseResults(t *testing.T) {
 		t.Errorf("no case ids: %v %v, want none", none, err)
 	}
 }
+
+// TestRunCaseStatesOnTheCodeScore: with Measure code_score a side's mean is over its code scores, so a case whose judge
+// pulled the full score under item_pass while its code checks pass is a pass, and a case whose code checks fail is a
+// failure whatever its full score; a repeat with no code score is left out of the mean, a grader error included.
+func TestRunCaseStatesOnTheCodeScore(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	r := runFixture(t, st)
+	scored := func(caseID, cand string, repeat int, full, code *float64, state string) core.EvalResult {
+		res := rcResult(r, caseID, cand, repeat, core.ResultOK, full)
+		res.CodeScore = code
+		if state != "" {
+			res.State = state
+		}
+		return res
+	}
+	one, zero, low := 1.0, 0.0, 0.2
+	v := "variant:default"
+	// variant:default: on c01 the judge fails it and the code checks pass; on c02 the code checks fail it; on c03
+	// repeat 0 is a grader error with a code score and repeat 1 has no code score.
+	results := []core.EvalResult{
+		scored("c01", "stable", 0, &one, &one, ""), scored("c02", "stable", 0, &one, &one, ""), scored("c03", "stable", 0, &one, &one, ""),
+		scored("c01", v, 0, &low, &one, ""), scored("c02", v, 0, &one, &zero, ""),
+		scored("c03", v, 0, nil, &one, core.StateGraderError), scored("c03", v, 1, &one, nil, ""),
+	}
+	if _, err := st.PutResults(ctx, keys, results); err != nil {
+		t.Fatal(err)
+	}
+	read := func(measure string) core.RunCaseStatePage {
+		t.Helper()
+		page, err := st.RunCaseStates(ctx, "demo", r.ID, core.RunCaseQuery{ItemPass: 0.5, Measure: measure, Baseline: "stable", Holdout: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+
+	full := read(core.MeasureScore)
+	if want := (core.RunCaseCounts{All: 3, Changed: 1, Failed: 1, Errors: 1}); full.Counts != want || !full.Cases[0].Failed || full.Cases[1].Failed {
+		t.Errorf("on the score: counts %+v cases %+v, want c01 failed and changed, c02 passed", full.Counts, full.Cases)
+	}
+	code := read(core.MeasureCodeScore)
+	if want := (core.RunCaseCounts{All: 3, Changed: 1, Failed: 1, Errors: 1}); code.Counts != want {
+		t.Errorf("on the code score: counts %+v, want %+v", code.Counts, want)
+	}
+	c01, c02, c03 := code.Cases[0], code.Cases[1], code.Cases[2]
+	if s := c01.Sides[1]; c01.Failed || c01.Changed || s.Candidate != v || s.Score == nil || *s.Score != 1 {
+		t.Errorf("c01 on the code score %+v, want a pass at 1 that did not change", c01)
+	}
+	if s := c02.Sides[1]; !c02.Failed || !c02.Changed || s.Score == nil || *s.Score != 0 {
+		t.Errorf("c02 on the code score %+v, want a failure at 0 that changed", c02)
+	}
+	if s := c03.Sides[1]; c03.Failed || !c03.Errors || s.Score == nil || *s.Score != 1 {
+		t.Errorf("c03 on the code score %+v, want the mean of the one code score, 1, and the grader error kept", c03)
+	}
+}
