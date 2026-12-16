@@ -62,6 +62,24 @@ describe('CallRoute', () => {
     expect(document.querySelector('.rv-untried')).toBeNull();
   });
 
+  it("draws the model's route when a call tried two vendors of one tier, and names a vendor the route has lost", async () => {
+    setTransport(fixtureTransport([{ method: 'GET', path: '/admin/v1/objects/model/large-1', reply: () => ({ body: LARGE }) }]));
+    render(
+      <CallRoute
+        attempts={[
+          row({ vendor: 'fake-a', vendor_model: 'a-large', tier: 0, status: 'error', error_kind: 'timeout' }),
+          row({ vendor: 'fake-b', vendor_model: 'b-large', tier: 0, status: 'error', error_kind: 'timeout' }),
+          row({ vendor: 'fake-d', vendor_model: 'd-large', tier: 1, status: 'ok' }),
+        ]}
+      />,
+    );
+    await screen.findByRole('heading', { name: 'Route' });
+    expect(document.querySelector('.cr-now')?.textContent).toBe('The route of large-1 as it is now: it may have changed since this call ran.');
+    const tiers = [...document.querySelectorAll('.tier')];
+    expect(tiers.map((t) => [...t.querySelectorAll('.vrow .n')].map((n) => n.textContent))).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
+    expect(document.querySelector('.rv-gone')?.textContent).toBe('This call also tried fake-d, which is not in this route now.');
+  });
+
   it('marks a vendor bobr refused to send to as refused, as the attempts below say, not as failed', async () => {
     setTransport(fixtureTransport([{ method: 'GET', path: '/admin/v1/objects/model/large-1', reply: () => ({ body: LARGE }) }]));
     render(

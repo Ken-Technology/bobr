@@ -330,4 +330,12 @@ describe('takenOrder', () => {
     expect(takenOrder(LARGE, 'sync', [{ vendor: 'fake-d', tier: 0 }, { vendor: 'fake-a', tier: 1 }])).toEqual(['fake-a']);
     expect(takenOrder(LARGE, 'sync', [{ vendor: 'fake-d', tier: 0 }])).toBeUndefined();
   });
+
+  it('is nothing when a call tried two vendors in one tier: a vendor order sends one vendor per tier', () => {
+    // fake-a and fake-b at tier 0, then fake-d at tier 1, which the route has lost since: the route changed, no
+    // vendor order sent the call, and its tier 0 is the route's.
+    expect(takenOrder(LARGE, 'sync', [{ vendor: 'fake-a', tier: 0 }, { vendor: 'fake-b', tier: 0 }, { vendor: 'fake-d', tier: 1 }])).toBeUndefined();
+    // Tries again at one vendor are still one vendor in the tier.
+    expect(takenOrder(LARGE, 'sync', [{ vendor: 'fake-c', tier: 0 }, { vendor: 'fake-c', tier: 0 }, { vendor: 'fake-a', tier: 1 }])).toEqual(['fake-c', 'fake-a']);
+  });
 });
