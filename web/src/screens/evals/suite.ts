@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The suite form's words: the thirteen check types as the app names them, the gate's splits and live
-// scoring's periods, the first problem the form finds before the dry run, a check in words and a suite in
-// one line. A check is one of a suite's scorers (ScorerSpec): the app calls them checks.
+// scoring's periods, the first problem the form finds before the dry run, a check in words, a suite in one
+// line, and a schema check's JSON Schema read from text. A check is one of a suite's scorers (ScorerSpec): the
+// app calls them checks.
 import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
 import { NAME, priceUsd, specKey } from '../../lib/objects';
@@ -206,6 +207,9 @@ function checkProblem(c: Scorer, i: number, all: Scorer[], subject: EvalSubject)
     case 'regex':
       if (!c.pattern) return at('pattern', `${n}: write a pattern.`);
       break;
+    case 'json_schema':
+      if (c.schema === undefined || c.schema === null) return at('schema', `${n}: write a JSON Schema.`);
+      break;
     case 'judge':
     case 'pairwise':
       if (!c.judge) return at('judge', `${n}: pick a judge.`);
@@ -326,3 +330,23 @@ export function suiteLine(spec: SuiteSpec): string {
 
 // scorersChanged says the checks of after differ from before's.
 export const scorersChanged = (before: SuiteSpec, after: SuiteSpec): boolean => specKey(before.scorers ?? []) !== specKey(after.scorers ?? []);
+
+// SchemaRead is a schema check's JSON Schema read from the text a person typed: ok with the schema (absent
+// when the text is empty), or not ok. Text that is not JSON has no problem of its own, as the code field says
+// why; JSON that is not an object has the problem to show.
+export type SchemaRead = { ok: true; schema?: Record<string, unknown> } | { ok: false; problem?: string };
+
+export function readSchema(text: string): SchemaRead {
+  if (!text.trim()) return { ok: true };
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return { ok: false };
+  }
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return { ok: false, problem: 'A JSON Schema is a JSON object, such as {"type": "object"}.' };
+  return { ok: true, schema: v as Record<string, unknown> };
+}
+
+// schemaText is a stored schema as the code field shows it: indented JSON, or empty for none.
+export const schemaText = (schema: unknown): string => (schema === undefined || schema === null ? '' : JSON.stringify(schema, null, 2));

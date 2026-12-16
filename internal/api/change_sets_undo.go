@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -112,7 +113,8 @@ func (a *API) revertChangeSet(w http.ResponseWriter, r *http.Request) {
 // answers a version conflict instead of being overwritten. unchanged lists the "<kind> <name>" of each object the set
 // created that is already gone. changedSince describes each object whose newest change is not the set's change for
 // it; with it non-empty, puts is nil. force leaves changedSince empty and writes every object back all the same. A
-// set holding a change only the change log has, or a rename, is ErrInvalid.
+// rename is undone by renaming the object back to its name before the set, with its spec from before, ahead of the
+// other writes. A set holding a change only the change log has is ErrInvalid.
 func (a *API) undoPuts(ctx context.Context, set *core.ChangeSet, changes []core.Change, base core.PutObject, force bool) (
 	puts []core.PutObject, unchanged []string, changedSince []string, err error) {
 	for _, c := range changes {
@@ -121,11 +123,23 @@ func (a *API) undoPuts(ctx context.Context, set *core.ChangeSet, changes []core.
 				set.ID, core.AKindChange(c.Kind))
 		}
 	}
+	// A rename is undone by renaming the object back, first, so the other writes find it under its old name. Each
+	// budget the set rewrote keeps counting the calls made under the name it is renamed back from.
+	backFields := map[string][2]string{} // budget field -> the name renamed back from, and the name it takes again
 	for _, c := range changes {
-		if c.RenamedFrom != "" {
-			return nil, nil, nil, core.Errorf(core.ErrInvalid, "change set %d renames an object, and undoing a rename is not supported yet", set.ID)
+		if field, ok := budgetFieldOfKind[c.Kind]; ok && c.Renames() {
+			backFields[field] = [2]string{c.Name, c.RenamedFrom}
 		}
 	}
+	var renames, rest []core.Change
+	for _, c := range changes {
+		if c.Renames() {
+			renames = append(renames, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	changes = append(renames, rest...)
 	unchanged = []string{}
 	for _, c := range changes {
 		live, err := a.p.Store.GetObject(ctx, base.Project, c.Kind, c.Name)
@@ -153,14 +167,25 @@ func (a *API) undoPuts(ctx context.Context, set *core.ChangeSet, changes []core.
 			version = live.Version
 		}
 		in.ExpectedVersion = &version
-		if isJSONNull(c.Before) {
+		switch {
+		case c.Renames():
+			in.Name, in.RenameFrom, in.Spec = c.RenamedFrom, c.Name, c.Before
+		case isJSONNull(c.Before):
 			// The set created the object: the undo deletes it, unless it is gone already.
 			if live == nil {
 				unchanged = append(unchanged, string(c.Kind)+" "+c.Name)
 				continue
 			}
 			in.Delete = true
-		} else {
+		case c.Kind == core.KindBudget:
+			in.Spec = c.Before
+			for _, field := range slices.Sorted(maps.Keys(backFields)) {
+				names := backFields[field]
+				if in.Spec, _, err = budgetWithFormerName(in.Spec, field, names[0], names[1]); err != nil {
+					return nil, nil, nil, err
+				}
+			}
+		default:
 			in.Spec = c.Before
 		}
 		puts = append(puts, in)
