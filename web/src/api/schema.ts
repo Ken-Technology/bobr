@@ -3791,6 +3791,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/thinking/mismatches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each operation, variant and override that asks for a thinking level its model lacks, with what is sent
+         * @description Needs the `read` role. Lists the project's whole registry: each operation with no variants, each variant and
+         *     each override that runs one model, whose thinking level that model does not have. A level set on a group or
+         *     the project defaults counts for each operation it reaches. Nothing changes: a call still rounds the level,
+         *     and `sent` shows what each route entry gets. Asking `none` of a model with no thinking control is not a
+         *     mismatch.
+         */
+        get: operations["listThinkingMismatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts": {
         parameters: {
             query?: never;
@@ -12340,6 +12364,46 @@ export interface components {
             /** @description The audited changes the action wrote, in the order it wrote them; a dry run's are unsaved. Empty when it changed nothing. */
             changes: components["schemas"]["Change"][];
             warnings: components["schemas"]["CheckResult"][];
+        };
+        ThinkingMismatches: {
+            /** @description In order of kind, name and variant. */
+            mismatches: components["schemas"]["ThinkingMismatch"][];
+        };
+        ThinkingMismatch: {
+            /** @enum {string} */
+            kind: "operation" | "override";
+            name: string;
+            /** @description The variant, or empty for an operation with no variants and for an override. */
+            variant: string;
+            level: components["schemas"]["ThinkingLevel"];
+            /** @description Where the level is set, like "group support" or "the project defaults". */
+            level_from: string;
+            /** @description The model it runs. */
+            model: string;
+            /** @description The family the setting names, or empty when it names a model. */
+            family: string;
+            /** @description Where the model is set. */
+            model_from: string;
+            /** @description The object itself sets the level (an operation's settings or one of its variants', or the override's). */
+            own_level: boolean;
+            /** @description The object itself sets the model. */
+            own_model: boolean;
+            /** @description The levels the model has; empty when it has no thinking control. */
+            levels: components["schemas"]["ThinkingLevel"][];
+            /** @description The level a form proposes in its place; empty when the model has no thinking control. */
+            nearest: string;
+            /** @description What each entry of the model's route is sent, in route order. */
+            sent: components["schemas"]["ThinkingSent"][];
+            /** @description The mismatch in one sentence, with what is sent. */
+            message: string;
+        };
+        ThinkingSent: {
+            vendor: string;
+            vendor_model: string;
+            /** @description The entry's tier, 1 for the route's first. */
+            tier: number;
+            /** @description The level sent; empty when no thinking control is sent. */
+            level: string;
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -23808,6 +23872,29 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    listThinkingMismatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every mismatch, in order of kind, name and variant; an empty list when there is none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThinkingMismatches"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     listPrompts: {

@@ -7565,6 +7565,32 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
 
+  /admin/v1/thinking/mismatches:
+    get:
+      operationId: listThinkingMismatches
+      tags: [admin]
+      summary: Each operation, variant and override that asks for a thinking level its model lacks, with what is sent
+      description: |
+        Needs the `read` role. Lists the project's whole registry: each operation with no variants, each variant and
+        each override that runs one model, whose thinking level that model does not have. A level set on a group or
+        the project defaults counts for each operation it reaches. Nothing changes: a call still rounds the level,
+        and `sent` shows what each route entry gets. Asking `none` of a model with no thinking control is not a
+        mismatch.
+      x-bobr-role: read
+      responses:
+        "200":
+          description: Every mismatch, in order of kind, name and variant; an empty list when there is none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ThinkingMismatches"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # ---- prompts ----
 
   /admin/v1/prompts:
@@ -23354,6 +23380,82 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CheckResult"
+
+    # ---- thinking: settings whose model lacks their thinking level ----
+
+    ThinkingMismatches:
+      type: object
+      required: [mismatches]
+      properties:
+        mismatches:
+          type: array
+          description: In order of kind, name and variant.
+          items:
+            $ref: "#/components/schemas/ThinkingMismatch"
+    ThinkingMismatch:
+      type: object
+      required: [kind, name, variant, level, level_from, model, family, model_from, own_level, own_model, levels, nearest, sent, message]
+      properties:
+        kind:
+          type: string
+          enum:
+            - operation
+            - override
+        name:
+          type: string
+        variant:
+          type: string
+          description: The variant, or empty for an operation with no variants and for an override.
+        level:
+          $ref: "#/components/schemas/ThinkingLevel"
+        level_from:
+          type: string
+          description: Where the level is set, like "group support" or "the project defaults".
+        model:
+          type: string
+          description: The model it runs.
+        family:
+          type: string
+          description: The family the setting names, or empty when it names a model.
+        model_from:
+          type: string
+          description: Where the model is set.
+        own_level:
+          type: boolean
+          description: The object itself sets the level (an operation's settings or one of its variants', or the override's).
+        own_model:
+          type: boolean
+          description: The object itself sets the model.
+        levels:
+          type: array
+          description: The levels the model has; empty when it has no thinking control.
+          items:
+            $ref: "#/components/schemas/ThinkingLevel"
+        nearest:
+          type: string
+          description: The level a form proposes in its place; empty when the model has no thinking control.
+        sent:
+          type: array
+          description: What each entry of the model's route is sent, in route order.
+          items:
+            $ref: "#/components/schemas/ThinkingSent"
+        message:
+          type: string
+          description: The mismatch in one sentence, with what is sent.
+    ThinkingSent:
+      type: object
+      required: [vendor, vendor_model, tier, level]
+      properties:
+        vendor:
+          type: string
+        vendor_model:
+          type: string
+        tier:
+          type: integer
+          description: The entry's tier, 1 for the route's first.
+        level:
+          type: string
+          description: The level sent; empty when no thinking control is sent.
 
     # ---- budgets: the budget kind, pools, learned capacity, billing holds and vendor bills ----
 
