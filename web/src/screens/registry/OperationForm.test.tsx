@@ -169,7 +169,7 @@ describe('operation form', () => {
     await user.type(within(drawer).getByRole('combobox', { name: 'Group' }), 'billing');
     await user.click(await within(drawer).findByRole('option', { name: 'Use "billing"' }));
     expect(within(drawer).getByText(
-      'There is no group billing yet, and bobr refuses an operation in a group that does not exist. Add the group first.',
+      'There is no group billing yet, and bobr refuses an operation in a group that does not exist. Add the group first, with New group on the Operations screen.',
     )).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);
   });
