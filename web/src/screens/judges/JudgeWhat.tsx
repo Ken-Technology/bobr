@@ -3,7 +3,8 @@
 
 // JudgeWhatCard says what a judge judges: each question of its rubric with its choices and their scores, the
 // model, panel or runner that answers and its thinking level, whether it gives a reason first, the suites
-// that use it, and its version and its rubric's.
+// that use it, and its version and its rubric's. Edit rubric, in its header, edits the rubric for a person
+// who may.
 import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { decimal } from '../../lib/format';
 import { href } from '../../shell/route';
@@ -11,6 +12,7 @@ import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader, Pill } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import type { JudgeOverview, JudgeWhat } from './judges';
+import { EditRubricLink } from './RubricEditor';
 import './judge-what.css';
 
 // joined puts ", " between the items.
@@ -36,12 +38,12 @@ function RunsOn({ what }: { what: JudgeWhat }): ReactElement {
   return <span className="muted">Not set</span>;
 }
 
-export function JudgeWhatCard({ overview }: { overview: JudgeOverview }): ReactElement {
+export function JudgeWhatCard({ overview, onChanged }: { overview: JudgeOverview; onChanged?(): void }): ReactElement {
   const { what, used_by: usedBy } = overview;
   const asks = what.kind === 'pairwise' ? 'The question it answers for each pair of answers' : 'The question it answers for each answer';
   return (
     <Card className="jw">
-      <CardHeader title="What it judges" />
+      <CardHeader title="What it judges"><EditRubricLink name={what.rubric} onSaved={onChanged} /></CardHeader>
       <div className="jw-body">
         <div className="jw-qs">
           {what.criteria.map((c) => (

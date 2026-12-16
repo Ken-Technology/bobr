@@ -557,7 +557,7 @@ export function JudgePage({ name }: { name: string }) {
     body = (
       <>
         <JudgeTrustCard overview={o} onChanged={reload} />
-        <JudgeWhatCard overview={o} />
+        <JudgeWhatCard overview={o} onChanged={reload} />
         {/* Keyed by the newest calibration, so a new one reads its disagreements again. */}
         <JudgeDisagreements key={o.trust.calibrated_at ?? 'none'} overview={o} />
         <JudgeRecentVerdicts overview={o} />
