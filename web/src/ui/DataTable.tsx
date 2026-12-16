@@ -57,7 +57,8 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 
 // A real <table>. Sorting is kept by the table unless sort and onSort are given. With selected and
 // onSelect each row has a checkbox and the header has one for all shown rows (Shift+click selects a
-// span, across the tables that share a range). onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
+// span, across the tables that share a range). onRowClick makes a row a button (Enter and Space too)
+// and activeKey marks the open one.
 // On a phone each row is a card: the first column is its title, the others label and value lines. A column
 // with phoneAside sits at the right of the title line instead, as a count or a state beside a name.
 //

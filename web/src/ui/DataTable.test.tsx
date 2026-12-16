@@ -177,6 +177,33 @@ describe('DataTable', () => {
     expect(onSelect).toHaveBeenLastCalledWith(new Set(['docs.summarize']));
   });
 
+  it('keeps a span inside its own table when tables share no range', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const first = OPS.slice(0, 2); // support.reply, docs.summarize
+    const second = OPS.slice(2); // search.rerank, agents.plan, support.triage
+    function Two() {
+      const [selected, setSelected] = useState(new Set<string>());
+      const pick = (keys: Set<string>) => {
+        setSelected(keys);
+        onSelect(keys);
+      };
+      return (
+        <>
+          <DataTable rows={first} columns={COLUMNS} rowKey={key} label="First" selected={selected} onSelect={pick} />
+          <DataTable rows={second} columns={COLUMNS} rowKey={key} label="Second" selected={selected} onSelect={pick} />
+        </>
+      );
+    }
+    render(<Two />);
+    await user.click(screen.getByRole('checkbox', { name: 'Select docs.summarize' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: 'Select agents.plan' }));
+    await user.keyboard('{/Shift}');
+    // Each table keeps its own last click: from another table, Shift+click ticks the one row.
+    expect(onSelect).toHaveBeenLastCalledWith(new Set(['docs.summarize', 'agents.plan']));
+  });
+
   it('keeps keys it does not show when selecting all', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
