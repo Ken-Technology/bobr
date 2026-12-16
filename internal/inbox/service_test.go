@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
@@ -408,6 +409,53 @@ func TestWritesWaitForTheInboxLock(t *testing.T) {
 	// The write gave the lock back.
 	if unlock, ok, err := st.TryLock(ctx, core.InboxLock("demo")); err != nil || !ok {
 		t.Fatalf("the lock stayed held: %v %v", ok, err)
+	} else {
+		unlock()
+	}
+}
+
+// The inbox lock is the database's: a write waits for the lock another process on the same database holds, and a
+// failed write gives the lock back as a successful one does.
+func TestInboxLockHoldsAcrossProcesses(t *testing.T) {
+	ctx := context.Background()
+	url := testdb.New(t)
+	open := func() *store.PG {
+		st, err := store.Open(ctx, url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(st.Close)
+		return st
+	}
+	st, other := open(), open()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	old := lockWait
+	lockWait = 100 * time.Millisecond
+	t.Cleanup(func() { lockWait = old })
+	price := core.InboxItem{ID: "price_change:small-1:fake-a:0123456789ab", Kind: core.InboxPriceChange,
+		Title: "fake-a lowered the price of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+		Actions: []string{core.InboxActApplyPrice, core.InboxActDismiss}, CreatedAt: clk.Now()}
+	if _, _, err := st.AddInboxItem(ctx, "demo", price); err != nil {
+		t.Fatal(err)
+	}
+	unlock, ok, err := other.TryLock(ctx, core.InboxLock("demo"))
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	if _, err := s.Dismiss(ctx, "demo", []string{price.ID}, false, "ana@example.com"); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), "busy: ") {
+		t.Fatalf("dismiss while another process holds the lock: %v", err)
+	}
+	unlock()
+	// A refused write (the item is unknown) gives the lock back too: the next write takes it.
+	if _, err := s.Dismiss(ctx, "demo", []string{"price_change:nope"}, false, "ana@example.com"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("unknown item: %v", err)
+	}
+	if got, err := s.Dismiss(ctx, "demo", []string{price.ID}, false, "ana@example.com"); err != nil || got[0].State != core.InboxDismissed {
+		t.Fatalf("dismiss after the lock: %+v %v", got, err)
+	}
+	if unlock, ok, err := other.TryLock(ctx, core.InboxLock("demo")); err != nil || !ok {
+		t.Fatalf("the other process cannot take the lock after the writes: %v %v", ok, err)
 	} else {
 		unlock()
 	}
