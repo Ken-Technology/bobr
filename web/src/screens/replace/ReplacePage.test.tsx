@@ -34,6 +34,10 @@ const BUDGET = at('budget/team-cap#/match/model/0', { role: 'budget_match', fiel
 const JUDGE = at('judge/tone#/model', { role: 'judge_model', field: 'judge model', whenTicked: { thinking: 'low', new_thinking: 'low' } });
 const GROUP = at('group/support#/settings/model', { field: 'default model', follows: ['operation/support.classify'], whenTicked: { thinking: 'low', new_thinking: 'low' } });
 const CLASSIFY = at('operation/support.classify#/settings/model', { role: 'follows', field: 'model, from group support', action: 'set' });
+const AGENTS = at('group/agents#/settings/model', { field: 'default model', follows: ['operation/agents.plan'] });
+const FOLLOWER = at('operation/agents.plan#/settings/model', { role: 'follows', field: 'model, from group agents', action: 'set' });
+const LEFT_OUT = 'it takes its model from group agents, which moves to small-2, and its vendor order names fake-c, which small-2 is not ' +
+  'routed to; change it too, so it keeps only the vendors small-2 is routed to, or leave group agents out';
 
 const facts = (name: string, more: Partial<ModelFacts> = {}): ModelFacts => ({
   name, exists: true, price_input: 3, price_output: 15, context_window: 0, thinking_levels: ['low', 'medium', 'high'], vendors: ['fake-a', 'fake-b', 'fake-c'], ...more,
@@ -45,8 +49,11 @@ type Refusal = { status: number; code: string; message: string };
 
 // server answers POST /admin/v1/models/replace for these places as the real one would: refs ticks exactly the ids
 // given, a ticked place says what it becomes, one change per object, a set from two changes, and a ticked place
-// with a problem leaves nothing to write.
-function server(places: Place[], o: { to?: ModelFacts; refuse?(s: Sent): Refusal | undefined; notes?: string[] } = {}) {
+// with a problem leaves nothing to write: a dry run says why in refusal, an apply refuses. blocks gives the
+// problem of each place left out that blocks the ticked ones, by id.
+function server(places: Place[], o: {
+  to?: ModelFacts; refuse?(s: Sent): Refusal | undefined; notes?: string[]; blocks?(on: Set<string>): Record<string, string> | undefined;
+} = {}) {
   const sent: Sent[] = [];
   const route: FixtureRoute = {
     method: 'POST',
@@ -58,13 +65,16 @@ function server(places: Place[], o: { to?: ModelFacts; refuse?(s: Sent): Refusal
       const no = o.refuse?.(s);
       if (no) return { status: no.status, body: { error: { code: no.code, message: no.message } } };
       const on = new Set(body.refs ?? places.filter((p) => p.role !== 'follows').map((p) => p.id));
+      const left = o.blocks?.(on) ?? {};
       const refs = places.map(({ whenTicked, ...p }) => {
-        if (!on.has(p.id)) return p;
+        if (!on.has(p.id)) return left[p.id] ? { ...p, problem: left[p.id] } : p;
         const picked = body.thinking?.[p.id];
         return { ...p, ...whenTicked, ticked: true, ...(picked ? { new_thinking: picked, thinking_note: undefined } : {}) };
       });
       const to = o.to ?? { ...SMALL_2, name: body.to };
-      const blocked = refs.some((r) => r.ticked && r.problem);
+      const refusal = refs.filter((r) => (r.ticked || left[r.id]) && r.problem).map((r) => `${r.id}: ${r.problem}`).join('; ');
+      if (refusal && !s.dry) return { status: 400, body: { error: { code: 'invalid', message: refusal } } };
+      const blocked = refusal !== '';
       const objects = blocked ? [] : [...new Set(refs.filter((r) => r.ticked).map((r) => `${r.kind}/${r.name}`))];
       if (!to.exists && !blocked) objects.unshift(`model/${body.to}`);
       const changes = objects.map((k, i) => {
@@ -77,7 +87,10 @@ function server(places: Place[], o: { to?: ModelFacts; refuse?(s: Sent): Refusal
       const warnings = refs.filter((r) => r.ticked && r.dropped_vendors).map((r) => ({ name: 'replace', ok: false, advisory: true,
         message: `${r.id}: ${body.to} is not routed to fake-c: the vendor order here is now fake-a` }))
         .concat((o.notes ?? []).map((message) => ({ name: 'replace', ok: false, advisory: true, message })));
-      return { body: { compare: { from: body.from.map((f) => facts(f)), to }, refs, created: null, change_set: set, changes, ...(warnings.length ? { warnings } : {}) } };
+      return { body: {
+        compare: { from: body.from.map((f) => facts(f)), to }, refs, created: null, change_set: set, changes,
+        ...(refusal ? { refusal } : {}), ...(warnings.length ? { warnings } : {}),
+      } };
     },
   };
   return { sent, last: () => sent[sent.length - 1], route };
@@ -173,6 +186,25 @@ describe('Replace page', () => {
     await waitFor(() => expect(last().body.refs).toEqual([PLAN.id, REPLY.id]));
     expect((await screen.findByText(/Untick the places/)).textContent).toContain('small-2 cannot take: agents.plan');
     expect(((await screen.findByRole('button', { name: 'Nothing to apply' })) as HTMLButtonElement).disabled).toBe(true);
+    // The hold says what to do, so the refusal the dry run carries too is not said twice.
+    expect(screen.queryByText(/^Cannot apply/)).toBeNull();
+  });
+
+  it('says why the apply would be refused and keeps Apply off, until the follower is ticked too', async () => {
+    // The dry run answers 200 with refusal and the follower's problem while operation/agents.plan#/settings/model is
+    // left out, and with no refusal once it is ticked.
+    const { last, user } = await open('#/replace?from=large-1&to=small-2', [AGENTS, FOLLOWER], {
+      blocks: (on) => (on.has(AGENTS.id) && !on.has(FOLLOWER.id) ? { [FOLLOWER.id]: LEFT_OUT } : undefined),
+    });
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^Cannot apply: operation\/agents\.plan#\/settings\/model: it takes its model from group agents/);
+    expect(last().body.refs).toEqual([AGENTS.id]);
+    expect(within(table('Operations')).getByText(LEFT_OUT)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Untick the places/)).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: /agents\.plan/ }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(last().body.refs).toEqual([AGENTS.id, FOLLOWER.id]);
+    expect(((await screen.findByRole('button', { name: /^Apply \d+ changes?$/ })) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('leaves an operation that follows a default unticked, sends it once ticked, and holds Apply with nothing ticked', async () => {
