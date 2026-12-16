@@ -2,18 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The tenants list: every tenant seen in the ledger in the last 30 days, and every tenant with a
-// live key or a stored pick, with its spend split by who paid, its keys and its picks.
-import { type ReactNode, useState } from 'react';
+// live key or a stored pick, with its spend split by who paid, its quota, its keys and its picks. An admin
+// ticks tenants and sets one quota on all of them from the bar; a tenant takes no other action, having no
+// object behind it.
+import { type ReactNode, useMemo, useState } from 'react';
 import type { ApiObject, SpendReport } from '../../api/types';
 import { count, money } from '../../lib/format';
+import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { useBulk } from '../../ui/BulkBar';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { Card, EmptyState, ErrorState, Pill, Status } from '../../ui/kit';
+import { type Quota, QuotaCell, useQuotas } from '../keys/quota';
+import { quotaAction } from '../keys/QuotaDrawer';
 import { isNotBuilt, type Pick, refusal, since30, summarize, type TenantKeyItem, type TenantRow, useAll, useStale } from './tenants';
 
 const usd = (n?: number) => (n === undefined ? '-' : money(n));
-const counted = (n: number, what: string) => `${count(n)} ${what}${n === 1 ? '' : 's'}`;
 
 function keysText(r: TenantRow, known: boolean): ReactNode {
   if (!known) return '-';
@@ -27,6 +34,36 @@ function picksText(r: TenantRow, known: boolean): ReactNode {
   return <>{count(r.picks)} · <Pill tone="amber">{count(r.stalePicks)} stale</Pill></>;
 }
 
+// A value not known (undefined) sorts under every known one.
+const num = (n?: number) => n ?? -1;
+const tenantOf = (r: TenantRow) => r.tenant;
+
+// columns are the list's columns. keysKnown and picksKnown say whether those reads answered; quotas is each
+// tenant's quota, undefined while the quotas load or when they could not be read.
+function columns(o: { keysKnown: boolean; picksKnown: boolean; quotas?: Map<string, Quota> }): Column<TenantRow>[] {
+  return [
+    {
+      key: 'tenant', header: 'Tenant', sort: (a, b) => (a.tenant < b.tenant ? -1 : a.tenant > b.tenant ? 1 : 0),
+      cell: (r) => (
+        <span className="tn-tname">
+          <a className="mono tn-name" href={href('tenants', r.tenant)}>{r.tenant}</a>
+          {r.privacy && <Pill tone="neutral" title="An override for this tenant sets a privacy requirement">privacy</Pill>}
+        </span>
+      ),
+    },
+    { key: 'cost', header: 'Spend, 30 days', align: 'right', phoneAside: true, cell: (r) => usd(r.costUSD), sort: (a, b) => num(a.costUSD) - num(b.costUSD) },
+    { key: 'operator', header: 'Operator', align: 'right', hidePhone: true, cell: (r) => usd(r.operatorUSD), sort: (a, b) => num(a.operatorUSD) - num(b.operatorUSD) },
+    { key: 'paid', header: 'Tenant keys', align: 'right', hidePhone: true, cell: (r) => usd(r.tenantUSD), sort: (a, b) => num(a.tenantUSD) - num(b.tenantUSD) },
+    {
+      key: 'quota', header: 'Quota',
+      cell: (r) => (o.quotas ? <QuotaCell q={o.quotas.get(r.tenant)} /> : '-'),
+      sort: (a, b) => (o.quotas?.get(a.tenant)?.share ?? -1) - (o.quotas?.get(b.tenant)?.share ?? -1),
+    },
+    { key: 'keys', header: 'Keys', cell: (r) => keysText(r, o.keysKnown), sort: (a, b) => a.keys - b.keys },
+    { key: 'picks', header: 'Picks', cell: (r) => picksText(r, o.picksKnown), sort: (a, b) => a.picks - b.picks },
+  ];
+}
+
 export function Tenants() {
   // Computed once, so the queries stay the same and do not read again on each render.
   const [since] = useState(() => since30());
@@ -36,6 +73,8 @@ export function Tenants() {
   const picks = useAll<Pick>('/admin/v1/picks', 'picks');
   const overrides = useApi<ApiObject[]>('/admin/v1/objects/override');
   const stale = useStale(picks.items);
+  const admin = can(useSession(), 'admin');
+  const quotas = useQuotas();
 
   const keysStub = isNotBuilt(keys.error);
   const picksStub = isNotBuilt(picks.error);
@@ -52,53 +91,48 @@ export function Tenants() {
   if (picksStub) notes.push('Stored picks are not built yet.');
   if (keys.more) notes.push('Showing the first 10,000 keys.');
   if (picks.more) notes.push('Showing the first 10,000 picks.');
+  if (quotas.error) notes.push(`Quotas could not be read: ${refusal(quotas.error)}`);
+
+  const loading = spend.loading || paid.loading || keys.loading || picks.loading || overrides.loading;
+  const ready = !failed.length && !loading;
+  // The rows once every read answered; none while one reads or when one failed. The quotas are not waited
+  // for: their column shows no value until they come.
+  const rows = useMemo(() => (ready ? summarize({
+    spend: spend.error ? undefined : (spend.data?.rows ?? []),
+    tenantPaid: paid.error ? undefined : (paid.data?.rows ?? []),
+    keys: keys.items,
+    picks: picks.items,
+    overrides: overrides.data ?? [],
+    stale,
+  }) : []), [ready, spend.error, spend.data, paid.error, paid.data, keys.items, picks.items, overrides.data, stale]);
+  const byTenant = useMemo(
+    () => (quotas.data ? new Map(quotas.data.flatMap((q) => (q.tenant !== undefined ? [[q.tenant, q] as const] : []))) : undefined),
+    [quotas.data],
+  );
+  const cols = useMemo(() => columns({ keysKnown: !keys.error, picksKnown: !picks.error, quotas: byTenant }), [keys.error, picks.error, byTenant]);
+  const ids = useMemo(() => rows.map(tenantOf), [rows]);
+  const sel = useSelection('tenants', ids);
+  const picked = rows.filter((r) => sel.selected.has(r.tenant));
+  // Set quota is a tenant's only action, and only an admin writes budgets.
+  const bulk = useBulk({
+    noun: 'tenants',
+    actions: admin ? [quotaAction<TenantRow>({ field: 'tenant', nameOf: tenantOf, quotas: quotas.data ?? [] })] : [],
+    picked, onClear: sel.clear, reload: quotas.reload,
+  });
 
   let body: ReactNode = null;
   if (failed.length) {
     body = <ErrorState error={failed[0].error} onRetry={() => failed.forEach((f) => f.retry())} />;
-  } else if (!(spend.loading || paid.loading || keys.loading || picks.loading || overrides.loading)) {
-    const rows = summarize({
-      spend: spend.error ? undefined : (spend.data?.rows ?? []),
-      tenantPaid: paid.error ? undefined : (paid.data?.rows ?? []),
-      keys: keys.items,
-      picks: picks.items,
-      overrides: overrides.data ?? [],
-      stale,
-    });
+  } else if (ready) {
     body = rows.length ? (
       <Card className="tn-list">
-        <div className="tn-tr tn-tenants th">
-          <span>Tenant</span>
-          <span className="tn-r">Spend, 30 days</span>
-          <span className="tn-r">Operator</span>
-          <span className="tn-r">Tenant keys</span>
-          <span>Keys</span>
-          <span>Picks</span>
-          <span />
-        </div>
-        {rows.map((r) => (
-          <div
-            key={r.tenant}
-            className="tn-tr tn-tenants tn-click"
-            // The tenant is a link; the rest of the row opens it too.
-            onClick={(e) => {
-              if (!(e.target as HTMLElement).closest('a,button')) navigate(href('tenants', r.tenant));
-            }}
-          >
-            <a className="mono tn-name" href={href('tenants', r.tenant)}>{r.tenant}</a>
-            <span className="tn-r tn-cost">{usd(r.costUSD)}</span>
-            <span className="tn-r tn-operator">{usd(r.operatorUSD)}</span>
-            <span className="tn-r tn-tenant">{usd(r.tenantUSD)}</span>
-            <span className="tn-keys">{keysText(r, !keys.error)}</span>
-            <span className="tn-picks">{picksText(r, !picks.error)}</span>
-            <span className="tn-flags">
-              {r.privacy && <Pill tone="violet" title="An override for this tenant sets a privacy requirement">privacy</Pill>}
-              {/* A phone hides the keys and picks columns; there, their problems show here. */}
-              {r.failingKeys > 0 && <Status tone="warn" className="only-phone">{counted(r.failingKeys, 'failing key')}</Status>}
-              {r.stalePicks > 0 && <Pill tone="amber" className="only-phone">{counted(r.stalePicks, 'stale pick')}</Pill>}
-            </span>
-          </div>
-        ))}
+        {bulk.bar}
+        <DataTable
+          label="Tenants" rows={rows} columns={cols} rowKey={tenantOf}
+          selected={admin ? sel.selected : undefined} onSelect={admin ? sel.onSelect : undefined}
+          // The tenant is a link; the rest of the row opens it too.
+          onRowClick={(r) => navigate(href('tenants', r.tenant))}
+        />
       </Card>
     ) : (
       <EmptyState title="No tenants in the last 30 days.">A call names its tenant in the X-Bobr-Tenant header.</EmptyState>
@@ -110,10 +144,12 @@ export function Tenants() {
       <SectionHeader tab="tenants" />
       <div className="scroll">
         <div className="content">
+          {bulk.banner}
           {notes.map((n) => <p key={n} className="tn-note">{n}</p>)}
           {body}
         </div>
       </div>
+      {bulk.drawer}
     </>
   );
 }
