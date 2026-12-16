@@ -8,16 +8,17 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { type BudgetStatus, dateTime, dayIn, ticks } from '../budgets/budgets';
-import { budgetFixtures } from '../budgets/fixtures';
+import { budgetFixtures, channelSettings } from '../budgets/fixtures';
 import { budgetAlerts, budgetDetailFixtures, budgetDetails } from './fixtures';
 import * as detail from './index';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// routesAt answers the detail and, behind it, the list's routes (the drawer reads the stored budget).
+// routesAt answers the detail and, behind it, the list's routes (the drawer reads the stored budget) and
+// the settings' notification channels (the form's Send alerts to).
 function routesAt(now = new Date()): FixtureRoute[] {
   const list = budgetFixtures(now);
-  return [...budgetDetailFixtures(now, list), ...list];
+  return [...budgetDetailFixtures(now, list), ...list, channelSettings()];
 }
 
 // signedInAs answers /admin/v1/me with a person of role.
@@ -196,19 +197,16 @@ describe('budget detail screen', () => {
     await waitFor(() => expect(bucketGets(calls).some((c) => c.query.has('cursor'))).toBe(true));
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    const drawer = await screen.findByRole('complementary', { name: 'Edit budget tenant-cap' });
-    const box = (await within(drawer).findByLabelText('Spec')) as HTMLTextAreaElement;
-    const edited = box.value.replace('"limit": 3', '"limit": 4');
-    expect(edited).not.toBe(box.value);
-    await user.clear(box);
-    await user.click(box);
-    await user.paste(edited);
-    await user.type(within(drawer).getByLabelText('Note (optional)'), 'Raise the per-tenant cap');
-    await user.click(within(drawer).getByRole('button', { name: 'Check' }));
-    await within(drawer).findByText('Save makes this change');
+    const limit = (await screen.findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement;
+    const drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    expect(limit.value).toBe('3');
+    await user.clear(limit);
+    await user.type(limit, '4');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByRole('button', { name: 'Save budget' });
     saved = true;
-    await user.click(within(drawer).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit budget tenant-cap' })).toBeNull());
+    await user.click(within(drawer).getByRole('button', { name: 'Save budget' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'budget tenant-cap' })).toBeNull());
 
     // The save reloads the budget and its explain, and the new first page starts the pages again.
     await waitFor(() => expect(wholeGets(calls)).toHaveLength(2));
@@ -408,12 +406,30 @@ describe('budget detail screen', () => {
   it('edits from the detail for an admin only', async () => {
     const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    expect(await screen.findByRole('complementary', { name: 'Edit budget fake-a-monthly' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'budget fake-a-monthly' })).toBeTruthy();
 
     cleanup();
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [signedInAs('read'), ...routesAt()] });
     expect(await screen.findByText('Limit $5.00 per month')).toBeTruthy();
     expect(await screen.findByText('No drift')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('deletes the budget from its page and goes back to the list', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    const drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    await user.click(within(drawer).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete budget' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete budget tenant-cap?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/budgets'));
+    const del = calls.find((c) => c.method === 'DELETE')!;
+    expect(del.path).toBe('/admin/v1/objects/budget/tenant-cap');
+    expect(del.headers['X-Bobr-Reason']).toBeUndefined();
+    expect(del.query.get('expected_version')).toBe('2');
+    expect(await screen.findByRole('link', { name: 'fake-a-monthly' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'tenant-cap' })).toBeNull();
   });
 });

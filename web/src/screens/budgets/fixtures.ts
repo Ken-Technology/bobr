@@ -9,6 +9,7 @@ import type { ApiObject, Change, NoChange, WriteResult } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import {
   type BudgetLevel, type BudgetList, type BudgetPreview, type BudgetPreviewBucket, type BudgetSpec, type BudgetStatus, bucketTotal, scopeWords, ticks,
+  zoneMidnight,
 } from './budgets';
 
 const DAY = 86_400_000;
@@ -70,7 +71,9 @@ export function storedBudgets(now = new Date()): Record<string, { version: numbe
       version: 1,
       spec: {
         match: { group: ['agents'] }, limit: 500, window: 'total', timezone: 'Europe/Berlin',
-        starts_at: new Date(Math.floor(now.getTime() / DAY - 10) * DAY).toISOString(), alert_at: [0.7, 0.9],
+        // 00:00 in Berlin, ten days ago, as the form writes it: the day before in UTC.
+        starts_at: zoneMidnight(new Date(Math.floor(now.getTime() / DAY - 10) * DAY).toISOString().slice(0, 10), 'Europe/Berlin'),
+        alert_at: [0.7, 0.9],
       },
     },
     'new-one': { version: 1, spec: { match: { model: ['large-1'] }, exclude: { vendor: ['fake-c'] }, limit: 100, window: 'week' } },
@@ -168,7 +171,7 @@ function levelOf(spec: BudgetSpec, used: number): BudgetLevel {
   return used >= Math.min(...ticks(spec)) ? 'alert' : 'ok';
 }
 
-// budgetFixtures answers the list, the objects, their writes and the preview from a fresh store.
+// budgetFixtures answers the list, the objects, their writes and deletes, and the preview from a fresh store.
 // A PUT answers as the server does: the note is optional (none stores an empty reason), a stale
 // expected_version is 409, the same spec is no change, and a dry run writes nothing.
 export function budgetFixtures(now = new Date()): FixtureRoute[] {
@@ -237,6 +240,31 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
       },
     },
     {
+      // A delete answers as the server does: a stale expected_version is 409, and the budget leaves the objects and the list.
+      method: 'DELETE',
+      path: /^\/admin\/v1\/objects\/budget\/([^/]+)$/,
+      reply: (req: ApiRequest, m) => {
+        const name = nameOf(m);
+        const stored = objects.get(name);
+        if (!stored) return { status: 404, body: { error: { code: 'not_found', message: `budget ${name} not found` } } };
+        const expected = req.query.get('expected_version');
+        if (expected !== null && Number(expected) !== stored.version) {
+          return { status: 409, body: { error: { code: 'conflict', message: `budget ${name} is at version ${stored.version}, not ${expected}` } } };
+        }
+        const change: Change = {
+          id: nextChange++, project: 'demo', kind: 'budget', name, version: stored.version + 1,
+          before: clone(stored.spec) as unknown as Change['before'], after: null as unknown as Change['after'],
+          reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: new Date().toISOString(),
+        };
+        if (req.query.get('dry_run') !== 'true') {
+          objects.delete(name);
+          const i = list.findIndex((b) => b.name === name);
+          if (i >= 0) list.splice(i, 1);
+        }
+        return { body: { object: budgetObject(name, clone(stored.spec), stored.version + 1), change } satisfies WriteResult };
+      },
+    },
+    {
       // The preview replays the posted spec; a budget with the same scope lends its spend so far.
       method: 'POST',
       path: '/admin/v1/budget-preview',
@@ -248,6 +276,18 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
       },
     },
   ];
+}
+
+// channelSettings answers the settings list, for tests, with the project's notification channels: the demo
+// budgets alert on ops-hook, which the observability fixtures set up in the demo. It is not in the demo's
+// fixtures, where the observability screen's settings answer.
+export function channelSettings(channels: string[] = ['ops-hook']): FixtureRoute {
+  const spec = { observability: { channels: Object.fromEntries(channels.map((c) => [c, { type: 'webhook', url: `https://hooks.example.com/${c}` }])) } };
+  const project: ApiObject = {
+    project: 'demo', kind: 'settings', name: 'project', version: 1, spec: spec as unknown as ApiObject['spec'],
+    updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+  };
+  return { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [project] }) };
 }
 
 export const fixtures: FixtureRoute[] = budgetFixtures();
