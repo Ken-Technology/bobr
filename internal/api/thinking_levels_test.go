@@ -53,13 +53,13 @@ func TestThinkingLevelsRoute(t *testing.T) {
 		t.Errorf("levels %v", got)
 	}
 	a, b := ans.Models[0].Vendors[0], ans.Models[0].Vendors[1]
-	if a.Vendor != "fake-a" || a.VendorModel != "small-1" || a.Tier != 1 || a.Lane != "sync" || len(a.Sends) != 6 {
+	if a.Vendor != "fake-a" || a.VendorModel != "small-1" || a.Tier != 0 || a.Lane != "sync" || len(a.Sends) != 6 {
 		t.Errorf("fake-a: %+v", a)
 	}
 	if a.Sends[5].Level != core.ThinkingMax || a.Sends[5].Sent != "high" || a.Sends[5].Word != "High" || a.Sends[5].Wire != "reasoning_effort: high" {
 		t.Errorf("fake-a max: %+v", a.Sends[5])
 	}
-	if b.Vendor != "fake-b" || b.Tier != 2 || b.Sends[2].Word != "Low" || b.Sends[2].Wire != "output_config.effort: low, thinking.type: adaptive" {
+	if b.Vendor != "fake-b" || b.Tier != 1 || b.Sends[2].Word != "Low" || b.Sends[2].Wire != "output_config.effort: low, thinking.type: adaptive" {
 		t.Errorf("fake-b low: %+v", b.Sends[2])
 	}
 
@@ -74,8 +74,8 @@ func TestThinkingLevelsRoute(t *testing.T) {
 	out := srv.MustCLI(t, "thinking", "levels", "--model", "small-1")
 	for _, want := range []string{
 		"model small-1: low, medium and high",
-		"  fake-a, tier 1: none -> Low, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> High",
-		"  fake-b, tier 2: none -> Low, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> High",
+		"  fake-a, tier 0: none -> Low, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> High",
+		"  fake-b, tier 1: none -> Low, minimal -> Low, low -> Low, medium -> Medium, high -> High, max -> High",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("thinking levels: missing %q in\n%s", want, out)
