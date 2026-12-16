@@ -8,13 +8,14 @@
 // model): the select then offers only that model's levels (GET /admin/v1/thinking/levels), each under the
 // word its route's first vendor is sent, with a line under it that says what each vendor gets. A model with
 // no thinking control gets no select, only a line that says so. A level the model lacks stays shown, with
-// the level calls send in its place and a button that picks it. With no model, while the levels load, and
+// the level calls send in its place (or, with mustFix, a request to pick one it has) and a button that picks
+// the nearest. With no model, while the levels load, and
 // for a name the server does not know (a model not saved yet), it offers the six levels: the server still
 // checks the write. Styled by styles/form.css.
 import { type ReactElement, useId, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import type { ThinkingLevel } from '../api/types';
-import { levelLabels, nearestLevel, sentLine, useModelThinking } from '../lib/thinking';
+import type { ModelThinking, ThinkingLevel } from '../api/types';
+import { forVendors, levelLabels, nearestLevel, sentLine, useModelThinking } from '../lib/thinking';
 import { Select } from './form';
 import { Button } from './kit';
 
@@ -32,10 +33,19 @@ export interface ThinkingSelectProps {
   onChange: (v: string | undefined) => void;
   id?: string;
   disabled?: boolean;
+  // thinking is model's levels when the form around it read them already: the select then reads none itself.
+  thinking?: { data?: ModelThinking; loading: boolean };
+  // vendors is the vendor order in force: the labels and the line under the select follow its vendors.
+  vendors?: string[];
+  // mustFix: the level is the setting's own and the server will not save it on this model, so the note asks for a
+  // level it has, or for clearing it, instead of saying what calls send.
+  mustFix?: boolean;
 }
 
-export function ThinkingSelect({ model, value, onChange, id, disabled }: ThinkingSelectProps): ReactElement {
-  const { data } = useModelThinking(model);
+export function ThinkingSelect({ model, value, onChange, id, disabled, thinking, vendors, mustFix }: ThinkingSelectProps): ReactElement {
+  const read = useModelThinking(thinking ? undefined : model);
+  const answer = (thinking ?? read).data;
+  const data = answer && forVendors(answer, vendors);
   const uid = useId();
   const root = useRef<HTMLDivElement>(null);
   const pick = (v: string) => onChange(v === '' ? undefined : v);
@@ -48,7 +58,9 @@ export function ThinkingSelect({ model, value, onChange, id, disabled }: Thinkin
         <span id={id} className="th-none"><span className="mono">{model}</span> has no thinking control.</span>
         {value && !disabled && (
           <div className="th-note">
-            <span><span className="mono">{model}</span> takes no thinking level. Calls send none.</span>
+            <span>
+              <span className="mono">{model}</span>{mustFix ? ' has no thinking control: clear the level to save.' : ' takes no thinking level. Calls send none.'}
+            </span>
             <Button size="xs" onClick={() => onChange(undefined)}>Clear</Button>
           </div>
         )}
@@ -81,7 +93,8 @@ export function ThinkingSelect({ model, value, onChange, id, disabled }: Thinkin
       {lacks && (
         <div id={`${uid}-note`} className="th-note">
           <span>
-            <span className="mono">{model}</span> does not have {word(lacks)}.{fix ? ` Calls send ${word(fix)}.` : ''}
+            <span className="mono">{model}</span> does not have {word(lacks)}
+            {mustFix ? ': pick a level it has to save.' : `.${fix ? ` Calls send ${word(fix)}.` : ''}`}
           </span>
           {fix && <Button size="xs" disabled={disabled} onClick={use}>Use {word(fix)}</Button>}
         </div>

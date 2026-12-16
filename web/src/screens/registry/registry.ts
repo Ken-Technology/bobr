@@ -7,7 +7,10 @@
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { SETTING_KEYS, type SettingKey } from '../../lib/objects';
+import { type LevelSource, levelsOf as modelLevels, type Refused } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
+import type { Problem } from '../../ui/formContext';
+import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import type {
   ApiObject, GroupSpec, ModelSpec, ObjectKind, OperationSpec, RouteVendor, Settings, SettingsSpec, ThinkingLevel, Tier, Variant,
 } from '../../api/types';
@@ -83,6 +86,41 @@ export function served(r: Pick<Registry, 'models' | 'families'>, name: string | 
   }
   const o = byName(r.models, name);
   return { model: name, spec: o ? specOf<ModelSpec>(o) : undefined };
+}
+
+// levelSource is the registry as the thinking refusal rule reads it (lib/thinking operationRefusals).
+export function levelSource(r: Registry): LevelSource {
+  return {
+    group: (name) => specOf<GroupSpec>(byName(r.groups, name)).settings,
+    defaults: () => (r.settings ? specOf<SettingsSpec>(r.settings).defaults : undefined),
+    levels: (name) => {
+      const s = served(r, name);
+      return s.spec && s.model ? { model: s.model, family: s.family, levels: modelLevels(s.spec) } : undefined;
+    },
+    operation: (name) => {
+      const o = byName(r.operations, name);
+      return o && specOf<OperationSpec>(o);
+    },
+  };
+}
+
+const orWords = (ws: string[]) => (ws.length < 2 ? ws.join('') : `${ws.slice(0, -1).join(', ')} or ${ws[ws.length - 1]}`);
+
+// refusalProblem is a refused level for a person, under the field that sets it: "small-2 does not have Medium. Pick
+// None or Low, or clear the level." or "small-1 has no thinking control. Clear the thinking level to save." A
+// variant's own level names the variant first.
+export function refusalProblem(x: Refused): Exclude<Problem, string> {
+  const word = (l: string) => LEVEL_WORDS[l] ?? l;
+  const why = x.levels.length
+    ? `${x.model} does not have ${word(x.level)}. Pick ${orWords(x.levels.map(word))}, or clear the level.`
+    : `${x.model} has no thinking control. Clear the thinking level to save.`;
+  return { field: x.field, message: x.field.startsWith('variants.') ? `Variant ${x.variant}: ${why}` : why };
+}
+
+// refusalProblems is the problems of refused levels, one per field: each variant that takes the operation's level
+// is refused on its own, but the field to fix, and what to pick, is the same.
+export function refusalProblems(xs: Refused[]): Exclude<Problem, string>[] {
+  return xs.filter((x, i) => xs.findIndex((y) => y.field === x.field) === i).map(refusalProblem);
 }
 
 export type Source = 'variant' | 'operation' | 'group' | 'project';
