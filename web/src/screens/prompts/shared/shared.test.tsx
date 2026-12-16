@@ -3,7 +3,7 @@
 
 import { useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import { type ApiRequest, setTransport } from '../../../api/client';
@@ -207,6 +207,19 @@ describe('SaveVersion', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(4));
     const req = calls.find((c) => c.method === 'PUT')!;
     expect(req.headers).not.toHaveProperty('X-Bobr-Reason');
+  });
+
+  it("says what is wrong with On behalf of in its own words, not the note's", async () => {
+    const { calls, onSaved, user } = renderSave([]);
+    const save = await screen.findByRole('button', { name: 'Save' });
+    await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText('On behalf of'), { target: { value: 'TICKET\u0007' } });
+    await user.click(save);
+    const said = screen.getByText(/^A request header cannot carry/);
+    expect(said.previousElementSibling).toBe(screen.getByLabelText('On behalf of'));
+    expect(screen.queryByText(/Keep the note/)).toBeNull();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('says when nothing changed, and keeps the dialog open', async () => {

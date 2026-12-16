@@ -4,6 +4,7 @@
 // A dialog that saves spec as the next version of a prompt, with an optional note: the change's reason.
 import { type FormEvent, useState } from 'react';
 import { api, ApiError } from '../../../api/client';
+import { headerProblem } from '../../../lib/objects';
 import { can, useSession } from '../../../session/session';
 import { Button, Field, Panel } from '../../../ui/kit';
 import { reasonProblem } from './reason';
@@ -28,7 +29,7 @@ export function SaveVersion({ name, spec, expectedVersion, onSaved, onClose }: {
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    const p = { message: reasonProblem(message), onBehalfOf: onBehalfOf.trim() ? reasonProblem(onBehalfOf) : undefined };
+    const p = { message: reasonProblem(message), onBehalfOf: headerProblem(onBehalfOf) };
     setProblem(p);
     setAnswer(undefined);
     if (p.message || p.onBehalfOf) return;
