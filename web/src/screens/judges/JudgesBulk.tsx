@@ -7,7 +7,7 @@
 import { type ReactElement, useState } from 'react';
 import type { ApiObject } from '../../api/types';
 import { deleteWrite, howMany, patchWrite, sendWrites } from '../../lib/changeSets';
-import { andList } from '../../lib/describeChange';
+import { andList, code } from '../../lib/describeChange';
 import { count, units } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
@@ -51,24 +51,16 @@ export function judgeProblem(e: JudgeEdit): string | undefined {
 }
 
 // judgeEditWords is what e sets, in words for the set's title and the banner: ["max tokens to 400", "temperature to 0"].
-export function judgeEditWords(e: JudgeEdit): string[] {
+// named writes the model's name: as it is for the title, in backticks for the banner, which draws it in mono.
+export function judgeEditWords(e: JudgeEdit, named: (name: string) => string = (n) => n): string[] {
   const w: string[] = [];
-  if (e.model !== null) w.push(`the model to ${e.model}`);
+  if (e.model !== null) w.push(`the model to ${named(e.model)}`);
   if (e.maxTokens !== null) w.push(`max tokens to ${count(e.maxTokens)}`);
   if (e.tempMode === 'set' && e.temp !== null) w.push(`temperature to ${units(e.temp)}`);
   if (e.tempMode === 'default') w.push("the model's default temperature");
   return w;
 }
 
-// nowText is what a judge sends today: "judge-1, 300 max tokens, the model's temperature".
-function nowText(j: JudgeObject): string {
-  const s = j.spec;
-  const runs = s.model ?? (s.runner ? `runner ${s.runner}` : `panel ${(s.panel ?? []).join(', ')}`);
-  const parts = [runs];
-  if (s.max_tokens) parts.push(`${count(s.max_tokens)} max tokens`);
-  parts.push(s.temperature === undefined || s.temperature === null ? "the model's temperature" : `temperature ${units(s.temperature)}`);
-  return parts.join(', ');
-}
 
 // Names lists judge names in mono, the first SHOWN of them, then "and N more".
 function Names({ names }: { names: string[] }) {
@@ -77,6 +69,19 @@ function Names({ names }: { names: string[] }) {
     <>
       {names.slice(0, SHOWN).map((n, i) => <span key={n}>{i > 0 && ', '}<code>{n}</code></span>)}
       {more > 0 && ` and ${count(more)} more`}
+    </>
+  );
+}
+
+// Now is what a judge sends today, its model's or runner's names in mono: "judge-1, 300 max tokens, the model's temperature".
+function Now({ j }: { j: JudgeObject }) {
+  const s = j.spec;
+  const runs = s.model ? <code>{s.model}</code> : s.runner ? <>runner <code>{s.runner}</code></> : <>panel <Names names={s.panel ?? []} /></>;
+  return (
+    <>
+      {runs}
+      {s.max_tokens ? `, ${count(s.max_tokens)} max tokens` : ''}
+      {s.temperature === undefined || s.temperature === null ? ", the model's temperature" : `, temperature ${units(s.temperature)}`}
     </>
   );
 }
@@ -94,11 +99,11 @@ export function EditJudgesDrawer({ picked, onClose, onApplied }: ActionProps<Jud
     <BulkDrawer title="Edit settings" noun={noun} problem={problem}
       send={sendWrites(writes.map((w) => patchWrite(asObject(w.j), w.patch)), words.length ? `Set ${andList(words)} on ${howMany(writes.length, 'judge')}` : undefined)}
       onClose={onClose}
-      onApplied={(res) => onApplied(res, `Set ${andList(words)} on ${howMany(res.changes.length, 'judge')}.`)}>
+      onApplied={(res) => onApplied(res, `Set ${andList(judgeEditWords(e, code))} on ${howMany(res.changes.length, 'judge')}.`)}>
       <div className="jb-now">
         <div className="jb-lbl">Now</div>
         <ul>
-          {picked.slice(0, SHOWN).map((j) => <li key={j.name}><code>{j.name}</code> <span className="muted">{nowText(j)}</span></li>)}
+          {picked.slice(0, SHOWN).map((j) => <li key={j.name}><code>{j.name}</code> <span className="muted"><Now j={j} /></span></li>)}
         </ul>
         {picked.length > SHOWN && <p className="muted">and {count(picked.length - SHOWN)} more</p>}
       </div>
@@ -138,7 +143,7 @@ export function DeleteJudgesDrawer({ picked, onClose, onApplied }: ActionProps<J
       onClose={onClose}
       onApplied={(res) => onApplied(res, `Deleted ${howMany(res.changes.length, 'judge')}.`)}>
       <p className="jb-p">
-        Deletes <Names names={picked.map((j) => j.name).sort()} />. Their scores and calibrations stay. A judge a suite still names
+        Deletes <Names names={picked.map((j) => j.name).sort()} />. {picked.length === 1 ? 'Its' : 'Their'} scores and calibrations stay. A judge a suite still names
         cannot be deleted: change the suite first.
       </p>
     </BulkDrawer>

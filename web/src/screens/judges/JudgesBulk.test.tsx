@@ -45,6 +45,7 @@ describe('judges bulk edits', () => {
     expect(within(dialog).getByText('Change at least one field.')).toBeTruthy();
     expect(dialog.textContent).toContain('starts uncalibrated');
     expect(within(dialog).getByText('helpful').closest('li')!.textContent).toContain('judge-1, 300 max tokens');
+    expect(within(within(dialog).getByText('helpful').closest('li')!).getByText('judge-1').tagName).toBe('CODE');
 
     await user.type(within(dialog).getByLabelText('Max tokens'), '400');
     await user.selectOptions(within(dialog).getByLabelText('Temperature'), 'set');
@@ -82,7 +83,9 @@ describe('judges bulk edits', () => {
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).queryByText('jury')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Set the model to mid-1 on 1 judge.');
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toContain('Set the model to mid-1 on 1 judge.');
+    expect(within(status).getByText('mid-1').className).toContain('mono');
     expect(judge('tone')!.spec.model).toBe('mid-1');
     expect(judge('jury')!.spec).not.toHaveProperty('model');
   });
@@ -167,6 +170,14 @@ describe('judges bulk edits', () => {
     expect(await screen.findByRole('link', { name: 'spare' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('Undid 2 changes.');
     expect(screen.queryByRole('button', { name: 'Undo all 2' })).toBeNull();
+  });
+
+  it("names one judge's scores as its own in the delete drawer", async () => {
+    const { user } = renderWithApp({ routes, hash: '#/judges' });
+    await user.click(await box(/^Select tone v/));
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 1 judge' });
+    expect(dialog.textContent).toContain('Deletes tone. Its scores and calibrations stay.');
   });
 
   it("shows the server's refusal of a judge a suite still names", async () => {
