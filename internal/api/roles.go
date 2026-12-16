@@ -61,12 +61,19 @@ func (a *API) checkRole(w http.ResponseWriter, rt Route, p core.Principal) bool 
 // than the one read here, so the rules always judge the version the write lands on. It writes nothing, dry run
 // or not. A store error, reading the object or the snapshot, is answered too, and returns false. version is
 // the version of the object it read, 0 when there is none; an admin skips the read and gets 0.
+//
+// A rename (in.RenameFrom set) is judged on the object it moves, read under in.RenameFrom, and admin_only is
+// checked under both names: moving an object out of a locked name or into one both need admin.
 func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObject) (version int64, ok bool) {
 	if RoleAtLeast(principal(r).Role, core.RoleAdmin) {
 		return 0, true // the rule cannot refuse an admin: skip the read
 	}
+	name, names := in.Name, []string{in.Name}
+	if in.RenameFrom != "" {
+		name, names = in.RenameFrom, []string{in.RenameFrom, in.Name}
+	}
 	var before, after json.RawMessage
-	switch obj, err := a.p.Store.GetObject(r.Context(), in.Project, in.Kind, in.Name); {
+	switch obj, err := a.p.Store.GetObject(r.Context(), in.Project, in.Kind, name); {
 	case err == nil:
 		before, version = obj.Spec, obj.Version
 	case !errors.Is(err, core.ErrNotFound):
@@ -82,7 +89,7 @@ func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObje
 			state = fmt.Sprintf("already exists, at version %d", version)
 		}
 		a.writeStoreError(w, FormatAdmin, core.Errorf(core.ErrVersionConflict, "%s %s %s; the write expected version %d",
-			in.Kind, in.Name, state, *in.ExpectedVersion))
+			in.Kind, name, state, *in.ExpectedVersion))
 		return 0, false
 	}
 	if !in.Delete {
@@ -94,9 +101,11 @@ func (a *API) checkAdmin(w http.ResponseWriter, r *http.Request, in core.PutObje
 		a.writeStoreError(w, FormatAdmin, err)
 		return 0, false
 	}
-	if msg := adminOnlyRefusal(snap, in.Kind, in.Name, before, after); msg != "" {
-		writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", msg)
-		return 0, false
+	for _, n := range names {
+		if msg := adminOnlyRefusal(snap, in.Kind, n, before, after); msg != "" {
+			writeError(w, FormatAdmin, http.StatusForbidden, "forbidden", msg)
+			return 0, false
+		}
 	}
 	if !core.NeedsAdmin(in.Kind, before, after) {
 		return version, true
