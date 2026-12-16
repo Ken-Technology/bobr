@@ -179,7 +179,7 @@ describe('dataset page', () => {
     const { calls, user } = renderWithApp({ routes: [asKey('change'), answer({ added: 2, changed: 0, unchanged: 0 }), ...fixtures], hash: '#/datasets/support-gold' });
     const form = await openAddForm(user);
     await user.upload(within(form).getByLabelText('File'), fileOf(TWO));
-    await user.type(within(form).getByLabelText('Reason'), 'seed');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'seed');
     await user.type(within(form).getByLabelText(/On behalf of/), 'issue 12');
     await user.click(within(form).getByRole('button', { name: 'Check' }));
     expect(await within(form).findByText('2 to add, 0 to change, 0 unchanged')).toBeTruthy();
@@ -206,7 +206,19 @@ describe('dataset page', () => {
     await waitFor(() => expect(caseReads(calls).length).toBeGreaterThan(caseReadsBefore));
   });
 
-  it('asks for a file and a reason first', async () => {
+  it('checks cases with an empty note, sent as no header', async () => {
+    const { calls, user } = renderWithApp({ routes: [asKey('change'), answer({ added: 2, changed: 0, unchanged: 0 }), ...fixtures], hash: '#/datasets/support-gold' });
+    const form = await openAddForm(user);
+    expect(within(form).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
+    await user.upload(within(form).getByLabelText('File'), fileOf(TWO));
+    await user.click(within(form).getByRole('button', { name: 'Check' }));
+    expect(await within(form).findByText('2 to add, 0 to change, 0 unchanged')).toBeTruthy();
+    const check = posts(calls)[0];
+    expect(check.query.get('dry_run')).toBe('true');
+    expect(check.headers).not.toHaveProperty('X-Bobr-Reason');
+  });
+
+  it('asks for a file first, and checks a note that is given', async () => {
     const { calls, user } = renderWithApp({ routes: [asKey('change'), ...fixtures], hash: '#/datasets/support-gold' });
     const form = await openAddForm(user);
     const check = within(form).getByRole('button', { name: 'Check' });
@@ -214,16 +226,13 @@ describe('dataset page', () => {
     expect(within(form).getByText('Pick a file.')).toBeTruthy();
 
     await user.upload(within(form).getByLabelText('File'), fileOf(TWO));
+    fireEvent.change(within(form).getByLabelText('Note (optional)'), { target: { value: 'seed\u0001' } });
     await user.click(check);
     expect(within(form).queryByText('Pick a file.')).toBeNull();
-    expect(within(form).getByText('Say why you add these cases.')).toBeTruthy();
-
-    fireEvent.change(within(form).getByLabelText('Reason'), { target: { value: 'seed\u0001' } });
-    await user.click(check);
     expect(within(form).getByText(headerProblem('seed\u0001')!)).toBeTruthy();
 
-    await user.clear(within(form).getByLabelText('Reason'));
-    await user.type(within(form).getByLabelText('Reason'), 'seed');
+    await user.clear(within(form).getByLabelText('Note (optional)'));
+    await user.type(within(form).getByLabelText('Note (optional)'), 'seed');
     const big = fileOf(TWO);
     Object.defineProperty(big, 'size', { value: 10 * 1024 * 1024 + 1 });
     await user.upload(within(form).getByLabelText('File'), big);
@@ -237,7 +246,7 @@ describe('dataset page', () => {
     const { user } = renderWithApp({ routes: [asKey('change'), answer(refusal, 400), ...fixtures], hash: '#/datasets/support-gold' });
     const form = await openAddForm(user);
     await user.upload(within(form).getByLabelText('File'), fileOf(TWO));
-    await user.type(within(form).getByLabelText('Reason'), 'seed');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'seed');
     await user.click(within(form).getByRole('button', { name: 'Check' }));
     expect((await within(form).findByRole('alert')).textContent).toBe('line 2: case c42 needs an input with messages');
   });
@@ -303,13 +312,13 @@ function callRoutes(attempts: CallRow[], capture = CAPTURE, id = CALL): FixtureR
   ];
 }
 
-// addToDataset opens "Add to dataset", picks support-gold, gives the reason and presses Add.
+// addToDataset opens "Add to dataset", picks support-gold, gives the note, if any, and presses Add.
 async function addToDataset(user: ReturnType<typeof renderWithApp>['user'], reason = 'from prod') {
   await user.click(await screen.findByRole('button', { name: 'Add to dataset' }));
   const form = await screen.findByRole('form', { name: 'Add to dataset' });
   const select = (await within(form).findByLabelText('Dataset')) as HTMLSelectElement;
   await user.selectOptions(select, 'support-gold');
-  await user.type(within(form).getByLabelText('Reason'), reason);
+  if (reason) await user.type(within(form).getByLabelText('Note (optional)'), reason);
   await user.click(within(form).getByRole('button', { name: 'Add' }));
   return { form, select };
 }
@@ -377,7 +386,7 @@ describe('call viewer: scores and Add to dataset', () => {
     const captureReads = () => calls.filter((c) => c.path === `/admin/v1/calls/${CALL}/capture`).length;
     const before = captureReads();
     await user.selectOptions(select, 'support-gold');
-    await user.type(within(form).getByLabelText('Reason'), 'from prod');
+    await user.type(within(form).getByLabelText('Note (optional)'), 'from prod');
     await user.click(within(form).getByRole('button', { name: 'Add' }));
     expect(await within(form).findByText('Added to support-gold.')).toBeTruthy();
     expect(within(form).getByRole('link', { name: 'Open support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
@@ -407,8 +416,10 @@ describe('call viewer: scores and Add to dataset', () => {
       routes: [asKey('change'), answer({ added: 0, changed: 0, unchanged: 1 }), ...callRoutes([failed, ok], CAPTURE, ATTEMPT_2), ...fixtures],
       hash: `#/calls/${ATTEMPT_2}`,
     });
-    const { form } = await addToDataset(user);
+    // An empty note is sent as no header.
+    const { form } = await addToDataset(user, '');
     expect(await within(form).findByText('Already in support-gold.')).toBeTruthy();
+    expect(posts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
     const line = JSON.parse(posts(calls)[0].body!.trim()) as { id: string; meta: unknown };
     expect(line.id).toBe(CALL);
     expect(line.meta).toEqual({ call_id: CALL, tenant: 'tenant-a' });

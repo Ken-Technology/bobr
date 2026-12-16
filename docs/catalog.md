@@ -214,7 +214,7 @@ Writing either needs `admin`, as every settings and vendor write does.
 Which rules the catalog reads today:
 
 - `price_change`: yes, after every catalog run: see [Prices and limits kept current](#prices-and-limits-kept-current).
-- `limits_change`: not yet. Limits follow on their own, as [Prices and limits kept current](#prices-and-limits-kept-current) says.
+- `limits_change`: yes, after every catalog run: see [Prices and limits kept current](#prices-and-limits-kept-current).
 - `new_version`: yes, after every catalog run: see [Retirement, gone and drift](#retirement-gone-and-drift).
 - `new_model`: yes, after every check of the vendors' lists: see [Vendor bindings and listings](#vendor-bindings-and-listings).
 
@@ -503,7 +503,15 @@ What becomes of each kind of price:
 
 A price change at one vendor changes only that vendor's bill: another vendor that was billed at the model's price keeps its old price as its own. Each entry's price is read from its own vendor's offer or listing. A change is stored once: the same price fetched again changes nothing, a price a person dismissed or undid does not come back while no other price is applied for that model and vendor, and a different price is a new item. A price that comes back after another price was applied, or after bobr dismissed its item because a newer price replaced it or the entry came to bill it, counts as a new change: it gets an item of its own, applied or waiting as the rule says, and the earlier item stays as it was. Setting a rule to `auto` does not apply the items already waiting: apply them in the inbox.
 
-`context_window` and `max_output_tokens` follow as before, for models with a price whose `source` is `catalog` or `listing`: the smallest the route's offers give, else the identity's. Models made before the catalog have no source and keep their prices, until they are imported or a person sets a price's `source` to `catalog`.
+`context_window` and `max_output_tokens` follow the [upstream rule](#upstream-rules) `limits_change`, for models with a price whose `source` is `catalog` or `listing`. The new value is the smallest the route's offers give, else the identity's, and the rule is that of the vendor whose offer gives it (the project's when the identity gives it): `auto` writes it and the inbox lists it as applied automatically, with an undo; `ask` writes nothing and the inbox shows it with Apply limits and Dismiss; `ignore` does nothing. One item holds every limit of the model that changed, such as "fake-a raised the context window of small-1 from 128,000 to 200,000 tokens." Unset is `ask` here too. A project that wants limits to follow on their own, as they did before, sets:
+
+```sh
+bobr set settings project --patch '{"catalog": {"upstream": {"limits_change": "auto"}}}' --note "limits follow the catalog"
+```
+
+Tool use and structured output are never changed on their own. When a run changes what an offer of the route lists and the model no longer matches its offers, the inbox asks with Apply limits and Dismiss, whatever the rule but `ignore`, for example "fake-a no longer lists tool use for small-1." Thinking levels are not changed. A change is stored once: the same change fetched again adds nothing, and a change a person dismissed or undid does not come back while no other change of that limit or feature is applied. A change that comes back after another one was applied, such as a context window that went back and then out again, is a new change with an item of its own. An item waiting in the inbox stays until a person applies or dismisses it, even when the catalog changes again: applying it writes its own values.
+
+Models made before the catalog have no source and keep their prices and limits, until they are imported or a person sets a price's `source` to `catalog`.
 
 Each write is one audited model write (actor `catalog`, actor kind `system`, a note such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount that is written sends a `price.changed` notice; a change of limits alone, and a change that waits in the inbox, send none.
 

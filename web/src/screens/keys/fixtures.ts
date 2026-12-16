@@ -115,8 +115,7 @@ export function keyFixtures(): FixtureRoute[] {
       path: /^\/admin\/v1\/keys\/([^/]+)$/,
       reply: (req, m) => {
         const id = decodeURIComponent(m![1]);
-        const reason = req.headers['X-Bobr-Reason'];
-        if (!reason) return error(400, 'invalid', 'a key write needs X-Bobr-Reason');
+        const reason = req.headers['X-Bobr-Reason'] ?? '';
         const key = keys.find((k) => k.id === id);
         if (!key) return error(404, 'not_found', `key ${id} does not exist`);
         if (key.revoked_at) return { body: { ...key } };
