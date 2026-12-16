@@ -264,6 +264,9 @@ type APIKey struct {
 	Prefix    string     `json:"prefix"` // first 12 chars, shown in lists
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	// LastUsedAt is the last request the key authenticated, to about a minute; nil when never seen. Only ListKeys
+	// reads it.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 
 	// tenancy: the tenant the key is bound to ("" for none), and its grants, such as "tenant_keys".
 	Tenant string   `json:"tenant,omitempty"`

@@ -33,20 +33,20 @@ func TestKeyCreateTenantBody(t *testing.T) {
 	}
 }
 
-// key list prints TENANT and GRANTS last, "-" when a key has none.
+// key list prints TENANT and GRANTS, "-" when a key has none, then LAST USED, "-" when the key has no last use.
 func TestPrintKeysTenantColumns(t *testing.T) {
 	var out bytes.Buffer
 	err := printKeys(&out, []byte(`[{"id":"k1","project":"demo","name":"ci","role":"call","prefix":"bobr_ci","created_at":"2026-01-02T03:04:05Z"},`+
 		`{"id":"k2","project":"demo","name":"acme-app","role":"call","prefix":"bobr_acme","created_at":"2026-01-02T03:04:05Z",`+
-		`"tenant":"acme","grants":["tenant_keys"]}]`))
+		`"tenant":"acme","grants":["tenant_keys"],"last_used_at":"2026-12-01T12:30:00+02:00"}]`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 	want := []string{
-		"ID NAME ROLE PREFIX CREATED REVOKED TENANT GRANTS",
-		"k1 ci call bobr_ci 2026-01-02T03:04:05Z - - -",
-		"k2 acme-app call bobr_acme 2026-01-02T03:04:05Z - acme tenant_keys",
+		"ID NAME ROLE PREFIX CREATED REVOKED TENANT GRANTS LAST USED",
+		"k1 ci call bobr_ci 2026-01-02T03:04:05Z - - - -",
+		"k2 acme-app call bobr_acme 2026-01-02T03:04:05Z - acme tenant_keys 2026-12-01T10:30:00Z",
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("key list:\n%s", out.String())

@@ -289,7 +289,7 @@ func TestTenantBoundKeyCLI(t *testing.T) {
 
 	list := srv.MustCLI(t, "key", "list")
 	lines := strings.Split(strings.TrimSpace(list), "\n")
-	if head := strings.Fields(lines[0]); len(head) < 2 || head[len(head)-2] != "TENANT" || head[len(head)-1] != "GRANTS" {
+	if head := strings.Fields(lines[0]); len(head) < 4 || head[len(head)-4] != "TENANT" || head[len(head)-3] != "GRANTS" {
 		t.Fatalf("key list header: %s", list)
 	}
 	found := false
@@ -297,9 +297,9 @@ func TestTenantBoundKeyCLI(t *testing.T) {
 		f := strings.Fields(line)
 		switch {
 		case len(f) > 1 && f[1] == "acme-app":
-			found = f[len(f)-2] == "acme" && f[len(f)-1] == "tenant_keys"
+			found = f[len(f)-3] == "acme" && f[len(f)-2] == "tenant_keys"
 		case len(f) > 1 && f[1] == "admin":
-			if f[len(f)-2] != "-" || f[len(f)-1] != "-" {
+			if f[len(f)-3] != "-" || f[len(f)-2] != "-" {
 				t.Errorf("the admin key's row: %s", line)
 			}
 		}

@@ -448,6 +448,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	p.MediaUploadKey = mediaUploadKey
 	p.PublicURL = cfg.PublicURL
 
+	// keys: when each API key was last used, written once a minute by each process.
+	p.Jobs = append(p.Jobs, api.KeyUseJob())
+
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)
 	if err != nil {

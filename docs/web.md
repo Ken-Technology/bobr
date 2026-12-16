@@ -88,7 +88,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Spend | Keys and agents | API keys at `#/keys`, Connect an agent at `#/keys/connect` |
 | Spend | Tenants | `#/tenants`, `#/tenants/<name>` |
 | Operations | Operations | `#/operations`, `#/operations/<name>`, with `/route` and `/changes` |
-| Operations | Prompts | `#/prompts...`; the editor at `#/prompt-edit...` and the playground at `#/playground` |
+| Operations | Prompts | Prompts at `#/prompts...`, Variables at `#/prompt-variables`; the editor at `#/prompt-edit...` and the playground at `#/playground` |
 | Operations | Experiments | `#/experiments...` |
 | Models | Models | `#/models`, `#/models/<name>` |
 | Models | Vendors | `#/vendors`, `#/vendors/<name>` |
