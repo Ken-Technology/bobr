@@ -94,7 +94,10 @@ function AnswerCell({ candidate, a }: { candidate: string; a?: CaseAnswer }) {
           <span className="cs-sc">
             <Mark a={a} />
             {a.failed?.length ? (
-              <span className="cs-fl">{a.passed === null ? 'could not grade ' : 'did not pass '}<span className="mono">{a.failed.join(', ')}</span></span>
+              <span className="cs-fl">did not pass <span className="mono">{a.failed.join(', ')}</span></span>
+            ) : null}
+            {a.grader_errors?.length ? (
+              <span className="cs-fl">could not grade <span className="mono">{a.grader_errors.join(', ')}</span></span>
             ) : null}
           </span>
         </span>

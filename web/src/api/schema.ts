@@ -2108,9 +2108,9 @@ export interface paths {
          * List a run's cases with each answer's first line
          * @description One row per case, by case id: the first line of its question and of its expected answer, and for each
          *     candidate whether it passed (the mean of its scored repeats against the suite's `item_pass`), the first
-         *     line of its answer, the checks it failed and the judges' reasons. `counts` counts every case the caller
-         *     sees, whatever `show` is. A caller that may not see held-out detail gets no held-out case, and
-         *     `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
+         *     line of its answer, the checks it failed, the checks that could not grade it and the judges' reasons.
+         *     `counts` counts every case the caller sees, whatever `show` is. A caller that may not see held-out detail
+         *     gets no held-out case, and `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
          */
         get: operations["listRunCases"];
         put?: never;
@@ -14937,8 +14937,13 @@ export interface components {
             score: number | null;
             /** @description The score is at least the suite's item_pass; null when no repeat scored. */
             passed: boolean | null;
-            /** @description The checks that did not pass, as name, or name/criterion for a judge's criterion. */
+            /** @description The counted checks scored below the suite's item_pass, as name, or name/criterion for a judge's criterion. */
             failed?: string[];
+            /**
+             * @description The counted checks that could not grade the answer, as name, or name/criterion for a judge's criterion.
+             *     While the page's `measure` is `code_score` a judge's checks are not counted and are in neither list.
+             */
+            grader_errors?: string[];
             /** @description The error kind of a generation that failed. */
             error?: string;
             /** @description Why each judge scored the answer as it did. */
@@ -22010,7 +22015,10 @@ export interface operations {
                     "application/json": components["schemas"]["CalibrationAnswer"];
                 };
             };
-            /** @description The calibration run is still going. */
+            /**
+             * @description The calibration run is still going: the one this request started, or a calibration of the judge's current
+             *     version that was already running or paused, which this request answers instead of starting a second one.
+             */
             202: {
                 headers: {
                     [name: string]: unknown;
