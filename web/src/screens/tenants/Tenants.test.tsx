@@ -175,6 +175,23 @@ describe('tenants', () => {
     expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/tenants');
   });
 
+  it('finds a tenant whose name holds a colon, as text and with no error', async () => {
+    // A tenant is any text a call names, so "eu:north" is one; with no filter keys, the colon is part of the text.
+    const colon: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req) => (req.query.get('by') === 'tenant' && !req.query.get('payer')
+        ? { body: report([spendRow('acme', 3.5, 60), spendRow('eu:north', 2, 30)]) }
+        : spend(req)),
+    };
+    const { user } = renderWithApp({ routes: [colon, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(listCell('eu:north', 'Picks')).toBe('0'));
+    await user.type(screen.getByLabelText('Filter tenants'), 'eu:north{Enter}');
+    const tenantsShown = () => within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
+    await waitFor(() => expect(tenantsShown()).toEqual(['eu:north']));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(window.location.hash).toBe('#/tenants?q=eu%3Anorth');
+  });
+
   it('marks privacy in grey beside the name, and names each problem once', async () => {
     renderWithApp({ routes: routes(), hash: '#/tenants' });
     await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
