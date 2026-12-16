@@ -153,7 +153,7 @@ function Holds({ holds, now }: { holds: VendorHold[]; now: Date }) {
         ))}
       </ul>
       <p className="cap-release">
-        An admin ends a hold early with <code className="mono">bobr capacity release --vendor &lt;vendor&gt; --reason &lt;why&gt;</code>.
+        An admin ends a hold early with <code className="mono">bobr capacity release --vendor &lt;vendor&gt; --note &lt;why&gt;</code>.
       </p>
     </Card>
   );

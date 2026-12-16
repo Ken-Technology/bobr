@@ -10,7 +10,8 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
-import { Button, Card, CardHeader, ErrorState, Field, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { DiffTab } from './Diff';
 import { Promote } from './Promote';
@@ -209,7 +210,7 @@ function RemoveLabel({ name, label, onClose, onDone }: { name: string; label: st
     if (p) return;
     setBusy(true);
     try {
-      await api.send<LabelRemove>('DELETE', `/admin/v1/prompts/${encodeURIComponent(name)}/labels/${encodeURIComponent(label)}`, undefined, { reason: reason.trim() });
+      await api.send<LabelRemove>('DELETE', `/admin/v1/prompts/${encodeURIComponent(name)}/labels/${encodeURIComponent(label)}`, undefined, { reason: reason.trim() || undefined });
       onDone();
     } catch (e) {
       setProblem(messageOf(e));
@@ -220,9 +221,7 @@ function RemoveLabel({ name, label, onClose, onDone }: { name: string; label: st
     <Panel title={`Remove ${label} from ${name}`} onClose={onClose} className="pr-dialog">
       <form className="pr-form" onSubmit={(e) => { e.preventDefault(); void remove(); }}>
         <p className="pr-plain">Calls that ask for {name}@{label} will find no version.</p>
-        <Field label="Reason" error={problem}>
-          <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={problem} />
         <div className="pr-acts">
           <Button variant="primary" type="submit" disabled={busy}>Remove</Button>
           <Button onClick={onClose}>Cancel</Button>

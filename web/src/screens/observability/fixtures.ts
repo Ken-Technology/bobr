@@ -93,7 +93,7 @@ function write(req: ApiRequest, spec: SettingsSpec, revertOf?: number) {
   return { body: { object: object(), change: record(change) } };
 }
 
-// put answers a PUT: the note is optional, as on the server, and a stale version is a 409.
+// put answers a PUT: the note is optional and a stale version is a 409.
 function put(req: ApiRequest) {
   const body = JSON.parse(req.body ?? '{}') as { spec?: SettingsSpec; expected_version?: number };
   if (typeof body.spec !== 'object' || body.spec === null || Array.isArray(body.spec)) return error(400, 'invalid', 'spec must be an object');
