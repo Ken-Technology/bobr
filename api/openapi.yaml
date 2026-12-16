@@ -7692,6 +7692,8 @@ paths:
         items (what the catalog detected upstream) and derived items (computed on read from the review queue,
         alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
         filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
+        The list reads at most the newest 1,000 stored items of the state and kinds asked; `truncated` says when it
+        reached that.
       x-bobr-role: read
       parameters:
         - name: state
@@ -23737,7 +23739,7 @@ components:
             type: integer
     InboxList:
       type: object
-      required: [items, counts, next_cursor, unavailable]
+      required: [items, counts, next_cursor, unavailable, truncated]
       properties:
         items:
           type: array
@@ -23754,6 +23756,11 @@ components:
           description: The kinds whose items could not be read now; the list holds every other kind.
           items:
             $ref: "#/components/schemas/InboxKind"
+        truncated:
+          type: boolean
+          description: |
+            True when the read of stored items reached its cap of 1,000, so older stored items of this state and
+            these kinds may be left out. Ask for one `kind` to list more of that kind. Derived items are never cut.
     InboxDismissRequest:
       type: object
       required: [ids]

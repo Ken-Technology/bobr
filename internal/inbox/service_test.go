@@ -204,6 +204,82 @@ func TestListHidesManyDismissed(t *testing.T) {
 	}
 }
 
+// A list whose stored read reached storedCap says so; one kind that has fewer does not.
+func TestListSaysWhenCut(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	for i := range storedCap {
+		it := core.InboxItem{ID: fmt.Sprintf("price_change:small-1:fake-a:%012d", i), Kind: core.InboxPriceChange,
+			Title: "fake-a lowered the price of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+			CreatedAt: clk.Now().Add(-time.Duration(i+1) * time.Minute)}
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limits := core.InboxItem{ID: "limits_change:large-1:0123456789ab", Kind: core.InboxLimitsChange,
+		Title: "The catalog raised large-1's max output.", Subject: core.InboxRef{Kind: "model", Name: "large-1"}, CreatedAt: clk.Now()}
+	if _, _, err := st.AddInboxItem(ctx, "demo", limits); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		kinds []string
+		cut   bool
+	}{
+		{nil, true},
+		{[]string{core.InboxPriceChange}, true},
+		{[]string{core.InboxLimitsChange}, false},
+	} {
+		page, err := s.List(ctx, "demo", ListQuery{Kinds: tc.kinds})
+		if err != nil || page.Truncated != tc.cut {
+			t.Fatalf("kinds %v: truncated %v, want %v (%v)", tc.kinds, page.Truncated, tc.cut, err)
+		}
+	}
+	if page, _ := s.List(ctx, "demo", ListQuery{Kinds: []string{core.InboxLimitsChange}}); !slices.Equal(itemIDs(page.Items), []string{limits.ID}) {
+		t.Fatalf("one kind: %v", itemIDs(page.Items))
+	}
+}
+
+// Only the stored rows of the state asked count toward the cut: derived items are never cut, however many, and
+// stored rows of another state leave the list whole.
+func TestListCutCountsStoredRowsOfTheState(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	for i := range storedCap {
+		it := core.InboxItem{ID: fmt.Sprintf("price_change:small-1:fake-a:%012d", i), Kind: core.InboxPriceChange,
+			State: core.InboxDismissed, Title: "fake-a lowered the price of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+			CreatedAt: clk.Now().Add(-time.Duration(i+1) * time.Minute)}
+		if _, _, err := st.AddInboxItem(ctx, "demo", it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := core.InboxItem{ID: "price_change:large-1:fake-b:0123456789ab", Kind: core.InboxPriceChange,
+		Title: "fake-b raised the price of large-1.", Subject: core.InboxRef{Kind: "model", Name: "large-1"}, CreatedAt: clk.Now()}
+	if _, _, err := st.AddInboxItem(ctx, "demo", open); err != nil {
+		t.Fatal(err)
+	}
+	alerts := make([]core.InboxItem, 0, storedCap+1)
+	for i := range storedCap + 1 {
+		alerts = append(alerts, core.InboxItem{ID: fmt.Sprintf("alert:slow:all:%d", i), Title: "Alert slow is firing.",
+			CreatedAt: clk.Now().Add(-time.Duration(i+1) * time.Second)})
+	}
+	s.Register(core.InboxAlert, func(context.Context, string, time.Time) ([]core.InboxItem, error) { return alerts, nil })
+
+	page, err := s.List(ctx, "demo", ListQuery{Limit: maxLimit})
+	if err != nil || page.Truncated || len(page.Items) != maxLimit || page.NextCursor == "" || page.Counts.Open != storedCap+2 {
+		t.Fatalf("open: truncated %v, %d items, cursor %q, %+v (%v)", page.Truncated, len(page.Items), page.NextCursor, page.Counts, err)
+	}
+	if page, err := s.List(ctx, "demo", ListQuery{Kinds: []string{core.InboxAlert}}); err != nil || page.Truncated {
+		t.Fatalf("alerts: truncated %v (%v)", page.Truncated, err)
+	}
+	if page, err := s.List(ctx, "demo", ListQuery{State: core.InboxDismissed}); err != nil || !page.Truncated {
+		t.Fatalf("dismissed: truncated %v (%v)", page.Truncated, err)
+	}
+}
+
 // present leaves an applied item only the undo it can do, and a dismissed item no action.
 func TestPresent(t *testing.T) {
 	applied := present(core.InboxItem{Kind: core.InboxNewVersion, State: core.InboxApplied, ChangeIDs: []int64{4},
