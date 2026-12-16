@@ -60,7 +60,8 @@ describe('suites tab', () => {
   it('heads the table with its columns, the suites by name', async () => {
     at('#/suites');
     await findSuite('support-quality');
-    expect(headers()).toEqual(['Suite', 'Dataset', 'Checks', 'Last result', 'Trend', 'Judges', '']);
+    // The first column is the selection's: the base session can change suites (SuitesBulk.test.tsx).
+    expect(headers()).toEqual(['Select', 'Suite', 'Dataset', 'Checks', 'Last result', 'Trend', 'Judges', '']);
     expect(names()).toEqual(['support-pairwise', 'support-quality', 'support-smoke']);
   });
 

@@ -1,0 +1,11 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Suites tab's bulk drawers (SuitesBulk.tsx): the Now block that names each ticked suite with its repeats and
+   cap, and the delete drawer's sentence. The bar, the fields and the review are the kit's (styles/bulk.css), whose
+   field column already spaces these blocks 14px apart. */
+.sb-lbl{margin-bottom:4px;font-size:12px;color:var(--muted)}
+.sb-now ul{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none;font-size:13px}
+.sb-now p{margin:2px 0 0;font-size:13px}
+.sb-now .mono{font-weight:500}
+.sb-p{margin:0;font-size:13.5px;line-height:1.5}
