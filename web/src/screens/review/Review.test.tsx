@@ -139,7 +139,7 @@ describe('review screen', () => {
       'fake-a/swift-latest is a moving alias: its target changes without notice, so it cannot be mapped. Reject it instead.',
     );
     expect(within(row).queryAllByRole('radio')).toHaveLength(0);
-    expect(within(row).queryByLabelText('Reason')).toBeNull();
+    expect(within(row).queryByLabelText('Note (optional)')).toBeNull();
     expect(within(row).queryByRole('button', { name: 'Accept' })).toBeNull();
     expect(within(row).getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(writes).toHaveLength(0);
@@ -152,7 +152,7 @@ describe('review screen', () => {
     await user.click(within(row).getByRole('button', { name: 'Accept' }));
     expect((within(row).getByRole('radio', { name: 'acme/swift-2' }) as HTMLInputElement).checked).toBe(true);
     expect((within(row).getByRole('radio', { name: 'Another identity' }) as HTMLInputElement).checked).toBe(false);
-    await user.type(within(row).getByLabelText('Reason'), 'same model, other case');
+    await user.type(within(row).getByLabelText('Note (optional)'), 'same model, other case');
     const before = lists(calls);
     await user.click(within(row).getByRole('button', { name: 'Accept' }));
 
@@ -162,7 +162,7 @@ describe('review screen', () => {
     expect(writes[0].path).toBe('/admin/v1/catalog/review/12/accept');
     expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-2' });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('same model, other case');
-    expect(within(row).queryByLabelText('Reason')).toBeNull();
+    expect(within(row).queryByLabelText('Note (optional)')).toBeNull();
   });
 
   it('accepts with a typed identity', async () => {
@@ -174,7 +174,7 @@ describe('review screen', () => {
       'acme/swift-2', 'acme/swift-1', 'Another identity',
     ]);
     await user.click(within(row).getByRole('radio', { name: 'Another identity' }));
-    await user.type(within(row).getByLabelText('Reason'), 'the June release');
+    await user.type(within(row).getByLabelText('Note (optional)'), 'the June release');
     await user.click(within(row).getByRole('button', { name: 'Accept' }));
     expect(within(row).getByText('Pick or type the identity this id is.')).toBeTruthy();
     expect(writes).toHaveLength(0);
@@ -186,18 +186,14 @@ describe('review screen', () => {
     expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-1' });
   });
 
-  it('rejects with a reason', async () => {
+  it('rejects with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ hash: '#/review', routes: [signedInAs('change'), ...reviewRoutes({ writes })] });
     const row = await findItem('fake-a/swift-latest');
     expect(within(row).queryByRole('button', { name: 'Accept' })).toBeNull();
     expect(screen.queryAllByRole('button', { name: 'Accept' })).toHaveLength(0);
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    expect(within(row).getByText('Say why.')).toBeTruthy();
-    expect(writes).toHaveLength(0);
-
-    await user.type(within(row).getByLabelText('Reason'), 'an alias, not a model');
+    expect(within(row).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.type(within(row).getByLabelText('On behalf of'), 'TICKET-7');
     const before = lists(calls);
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
@@ -205,21 +201,21 @@ describe('review screen', () => {
     expect(writes).toHaveLength(1);
     expect(writes[0].path).toBe('/admin/v1/catalog/review/11/reject');
     expect(writes[0].body).toBeUndefined();
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('an alias, not a model');
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
     expect(writes[0].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-7');
   });
 
-  it('refuses a control character in Reason or On behalf of', async () => {
+  it('refuses a control character in the note or On behalf of', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ hash: '#/review', routes: [signedInAs('change'), ...reviewRoutes({ writes })] });
     const row = await findItem('fake-a/swift-latest');
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
     const refused = 'A request header cannot carry "\u0007". Remove line breaks, tabs and other control characters.';
-    fireEvent.change(within(row).getByLabelText('Reason'), { target: { value: 'an alias\u0007' } });
+    fireEvent.change(within(row).getByLabelText('Note (optional)'), { target: { value: 'an alias\u0007' } });
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    expect(within(row).getByText(refused).previousElementSibling).toBe(within(row).getByLabelText('Reason'));
+    expect(within(row).getByText(refused).previousElementSibling).toBe(within(row).getByLabelText('Note (optional)'));
 
-    fireEvent.change(within(row).getByLabelText('Reason'), { target: { value: 'an alias' } });
+    fireEvent.change(within(row).getByLabelText('Note (optional)'), { target: { value: 'an alias' } });
     fireEvent.change(within(row).getByLabelText('On behalf of'), { target: { value: 'TICKET\u0007' } });
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
     expect(within(row).getByText(refused).previousElementSibling).toBe(within(row).getByLabelText('On behalf of'));
@@ -240,12 +236,12 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: [slow, ...reviewRoutes()] });
     const row = await findItem('fake-a/swift-latest');
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
-    await user.type(within(row).getByLabelText('Reason'), 'an alias');
+    await user.type(within(row).getByLabelText('Note (optional)'), 'an alias');
     const button = within(row).getByRole('button', { name: 'Reject' }) as HTMLButtonElement;
     await user.click(button);
     await waitFor(() => expect(button.disabled).toBe(true));
     release();
-    await waitFor(() => expect(within(row).queryByLabelText('Reason')).toBeNull());
+    await waitFor(() => expect(within(row).queryByLabelText('Note (optional)')).toBeNull());
   });
 
   it('keeps the picked suggestion when tabbing past the typed identity', async () => {
@@ -258,7 +254,7 @@ describe('review screen', () => {
     await user.tab();
     expect(document.activeElement).toBe(within(row).getByPlaceholderText('lab/model'));
     await user.tab();
-    expect(document.activeElement).toBe(within(row).getByLabelText('Reason'));
+    expect(document.activeElement).toBe(within(row).getByLabelText('Note (optional)'));
     expect(picked.checked).toBe(true);
     await user.keyboard('same model, other case');
     await user.click(within(row).getByRole('button', { name: 'Accept' }));
@@ -290,10 +286,10 @@ describe('review screen', () => {
       'Accepting runs source demo again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
         'If the run does not finish, the item stays open.',
     );
-    await user.type(within(row).getByLabelText('Reason'), 'the price is right');
+    await user.type(within(row).getByLabelText('Note (optional)'), 'the price is right');
     await user.click(within(row).getByRole('button', { name: 'Accept' }));
     expect(await within(row).findByText('accepting a guard needs the admin role in project demo')).toBeTruthy();
-    expect(within(row).getByLabelText('Reason')).toBeTruthy();
+    expect(within(row).getByLabelText('Note (optional)')).toBeTruthy();
     expect((within(row).getByRole('button', { name: 'Accept' }) as HTMLButtonElement).disabled).toBe(false);
   });
 

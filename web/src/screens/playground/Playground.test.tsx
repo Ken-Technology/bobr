@@ -109,7 +109,7 @@ function failingOnce(routes: FixtureRoute[], version: string): FixtureRoute[] {
 async function saveDraft(user: UserEvent, n: number, next: number, message: string) {
   await user.click(button('Save as version', column(n)));
   const dialog = await screen.findByRole('complementary', { name: `Save ${NAME} as v${next}` });
-  await user.type(within(dialog).getByLabelText('Message'), message);
+  await user.type(within(dialog).getByLabelText('Note (optional)'), message);
   await user.click(button('Save', dialog));
 }
 
@@ -362,7 +362,7 @@ describe('playground', () => {
 
     await user.click(button('Save as version', column(2)));
     const dialog = await screen.findByRole('complementary', { name: `Save ${NAME} as v3` });
-    await user.type(within(dialog).getByLabelText('Message'), 'Say write back');
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'Say write back');
     await user.click(button('Save', dialog));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const put = calls.find((c) => c.method === 'PUT')!;
@@ -467,7 +467,7 @@ describe('playground', () => {
     // Saved, the edited messages are v2.
     await user.click(button('Save as version', column(1)));
     const dialog = await screen.findByRole('complementary', { name: `Save ${TRIAGE} as v2` });
-    await user.type(within(dialog).getByLabelText('Message'), 'Say thanks');
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'Say thanks');
     await user.click(button('Save', dialog));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const saved = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!) as { spec: { messages: unknown[] } };

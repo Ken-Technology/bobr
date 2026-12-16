@@ -15,6 +15,7 @@ import { can, type Session, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Icon } from '../../ui/Icon';
 import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { type Parsed, parseRequest, parseResponse } from '../calls/capture';
 import { headerProblem } from '../registry/registry';
 import './datasets.css';
@@ -261,7 +262,7 @@ function AddFile({ name, onAdded }: { name: string; onAdded(): void }) {
   const send = async (dryRun: boolean) => {
     const found = {
       file: !file ? 'Pick a file.' : file.size > MAX_FILE ? 'This file is over 10 MiB. Use bobr dataset add --file.' : undefined,
-      reason: reason.trim() ? headerProblem(reason) : 'Say why you add these cases.',
+      reason: reason.trim() ? headerProblem(reason) : undefined,
       behalf: headerProblem(behalf),
     };
     setProblems(found);
@@ -272,7 +273,7 @@ function AddFile({ name, onAdded }: { name: string; onAdded(): void }) {
     try {
       const text = await file.text();
       const c = await api.sendText<CaseCounts>('POST', casesPath(name), text, NDJSON, {
-        reason: reason.trim(),
+        reason: reason.trim() || undefined,
         onBehalfOf: behalf.trim() || undefined,
         dryRun,
       });
@@ -294,9 +295,7 @@ function AddFile({ name, onAdded }: { name: string; onAdded(): void }) {
           <Field label="File" hint="One case per line, as bobr dataset add reads it" error={problems.file}>
             <input className="input ds-file" type="file" accept=".jsonl,.ndjson" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </Field>
-          <Field label="Reason" error={problems.reason}>
-            <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-          </Field>
+          <NoteField value={reason} onChange={setReason} error={problems.reason} />
           <Field label="On behalf of" hint="Optional: the issue or person this is for" error={problems.behalf}>
             <input className="input" value={behalf} autoComplete="off" onChange={(e) => setBehalf(e.target.value)} />
           </Field>
@@ -471,7 +470,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
   }
 
   const add = async () => {
-    const p = reason.trim() ? headerProblem(reason) : 'Say why you add this call.';
+    const p = reason.trim() ? headerProblem(reason) : undefined;
     setProblem(p);
     setFailure(undefined);
     setDone(undefined);
@@ -488,7 +487,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
         setFailure('The captured request is not JSON, so this call cannot become a case.');
         return;
       }
-      const c = await api.sendText<CaseCounts>('POST', casesPath(name), `${JSON.stringify(line)}\n`, NDJSON, { reason: reason.trim() });
+      const c = await api.sendText<CaseCounts>('POST', casesPath(name), `${JSON.stringify(line)}\n`, NDJSON, { reason: reason.trim() || undefined });
       const how = c.added ? 'added' : c.changed ? 'changed' : 'unchanged';
       setDone({ name, text: DONE[how](name) });
     } catch (e) {
@@ -513,9 +512,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
             {options.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
           </select>
         </Field>
-        <Field label="Reason" error={problem}>
-          <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={problem} />
       </div>
       <div className="ds-acts">
         <Button type="submit" size="sm" variant="primary" disabled={busy}>Add</Button>

@@ -16,7 +16,8 @@ import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import type { Column } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
-import { Button, Card, ErrorState, Field, Panel, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, ErrorState, Panel, Pill, Segmented } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
 import { refusal, useAll } from '../tenants/tenants';
 import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, weekStart } from './spenders';
@@ -69,19 +70,19 @@ function Bound({ k }: { k: APIKey }) {
   );
 }
 
-// Revoke names the key, says what revoking does, and asks why: the server stores the reason on the
+// Revoke names the key, says what revoking does, and takes an optional note: the server stores it on the
 // change. A refusal, such as for the project's last admin key, shows its message and keeps the panel open.
 export function Revoke({ k, mine, onClose, onDone }: { k: APIKey; mine: boolean; onClose(): void; onDone(): void }) {
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const go = async () => {
-    const p = reason.trim() ? headerProblem(reason) : 'Say why you revoke this key.';
+    const p = reason.trim() ? headerProblem(reason) : undefined;
     setProblem(p);
     if (p) return;
     setBusy(true);
     try {
-      await api.send<APIKey>('DELETE', `/admin/v1/keys/${encodeURIComponent(k.id)}`, undefined, { reason: reason.trim() });
+      await api.send<APIKey>('DELETE', `/admin/v1/keys/${encodeURIComponent(k.id)}`, undefined, { reason: reason.trim() || undefined });
       onDone();
     } catch (e) {
       setProblem(refusal(e));
@@ -97,9 +98,7 @@ export function Revoke({ k, mine, onClose, onDone }: { k: APIKey; mine: boolean;
           name is never used again.
         </p>
         {mine && <p className="ky-warn">You are signed in with this key. Revoking it signs you out.</p>}
-        <Field label="Reason" error={problem}>
-          <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={problem} autoFocus />
         <div className="ky-acts">
           <Button variant="primary" type="submit" disabled={busy}>{busy ? 'Revoking...' : 'Revoke key'}</Button>
           <Button onClick={onClose}>Cancel</Button>
