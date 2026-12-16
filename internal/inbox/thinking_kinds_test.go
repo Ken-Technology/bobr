@@ -236,6 +236,41 @@ func TestThinkingLevelNoInheritedItemWithoutThinkingControl(t *testing.T) {
 	}
 }
 
+// A variant that runs its own model with no thinking control and takes its operation's own level still raises an
+// item: that level is the operation's, so the operation asks for it. So does an override with its own model that
+// sets a level itself; one that only takes its operation's level raises none.
+func TestThinkingLevelOperationsOwnLevelOnAVariantStillRaises(t *testing.T) {
+	st := tlProject(t)
+	ctx := context.Background()
+	tlPut(t, st, core.KindModel, "small-1", tlModel("low"))
+	tlPut(t, st, core.KindModel, "mid-1", tlModel("low"))
+	tlPut(t, st, core.KindGroup, "support", `{}`)
+	tlPut(t, st, core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"low"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"mid-1"}}]}`)
+	tlPut(t, st, core.KindOverride, "pin-t1", `{"tenant":"t-1","operation":"support.reply","settings":{"model":"mid-1","thinking":"low"}}`)
+	tlPut(t, st, core.KindOverride, "pin-t2", `{"tenant":"t-2","operation":"support.reply","settings":{"model":"mid-1"}}`)
+	// mid-1 loses its levels.
+	tlPut(t, st, core.KindModel, "mid-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"mid-1"}]}]}`)
+
+	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, it := range items {
+		got[it.ID] = it.Title
+	}
+	want := map[string]string{
+		"thinking_level:support.reply:mid-1:low": "support.reply asks for thinking level low, which mid-1 does not take. " +
+			"Calls are sent no thinking level instead.",
+		"thinking_level:override/pin-t1:mid-1:low": "The override pin-t1 asks for thinking level low, which mid-1 does not take. " +
+			"Calls are sent no thinking level instead.",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("items %v, want %v", got, want)
+	}
+}
+
 // The variants of one operation fold into one item, and the item still tells all of them: each level their calls
 // are sent, and the family one of them names.
 func TestThinkingLevelFoldTellsEveryVariant(t *testing.T) {
