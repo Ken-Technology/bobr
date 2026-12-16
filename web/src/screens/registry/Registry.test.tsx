@@ -178,6 +178,35 @@ describe('registry', () => {
     expect(row('support.reply').queryByText(/sent/)).toBeNull();
   });
 
+  it("reads a level against the model an only variant runs, and says nothing of one in group unsorted", async () => {
+    const levels: Objects = {
+      ...OBJECTS,
+      operation: [
+        ...OBJECTS.operation,
+        // Every call runs the only variant, on large-1: the group's low is sent as it is.
+        obj('operation', 'support.solo', { group: 'support', type: 'chat', variants: [{ name: 'big', weight: 1, settings: { model: 'large-1' } }] }),
+        // The only variant asks max of the group's small-1: set there, so not inherited, and not sent.
+        obj('operation', 'support.tuned', { group: 'support', type: 'chat', variants: [{ name: 'deep', weight: 1, settings: { thinking: 'max' } }] }),
+        // In group unsorted a call names its own model, so the group's small-1 is not what calls run.
+        obj('operation', 'misc.first', { group: 'unsorted', type: 'chat', settings: { thinking: 'high' } }),
+      ],
+      group: [
+        obj('group', 'support', { settings: { model: 'small-1', thinking: 'low' } }),
+        obj('group', 'unsorted', { settings: { model: 'small-1' } }),
+      ],
+    };
+    renderWithApp({ routes: routes([], levels), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.solo' });
+    const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr') as HTMLElement);
+    const titleOf = (el: HTMLElement) => el.closest('[title]')?.getAttribute('title');
+    expect(row('support.solo').getByText('Low')).toBeTruthy();
+    expect(row('support.solo').queryByText(/sent/)).toBeNull();
+    expect(titleOf(row('support.tuned').getByText('Max'))).toBe('small-1 has no thinking control. The level set here is not sent.');
+    expect(row('misc.first').getByText('High')).toBeTruthy();
+    expect(row('misc.first').queryByText(/sent/)).toBeNull();
+    expect(row('support.classify').getByText('not sent')).toBeTruthy();
+  });
+
   it('filters the operations by the model they run, and by name', async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations?model=small-1' });
     expect(await screen.findByRole('link', { name: 'support.classify' })).toBeTruthy(); // small-1 from its group

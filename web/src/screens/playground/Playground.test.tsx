@@ -544,4 +544,24 @@ describe("a column's thinking level", () => {
     await user.selectOptions(field<HTMLSelectElement>('Model', col), 'small-1');
     expect(await within(col).findByText(/has no thinking control\./)).toBeTruthy();
   });
+
+  it("offers the levels of the operation's model while the column picks none", async () => {
+    // support.reply runs small-1 from its group; a column with no model of its own runs that.
+    const object = (kind: string, name: string, spec: unknown) => ({
+      project: 'demo', kind, name, version: 1, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+    });
+    const registry: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/objects/operation', reply: () => ({ body: [object('operation', 'support.reply', { group: 'support', type: 'chat' })] }) },
+      { method: 'GET', path: '/admin/v1/objects/group', reply: () => ({ body: [object('group', 'support', { settings: { model: 'small-1' } })] }) },
+    ];
+    const { user } = renderWithApp({ routes: [levels, ...registry, ...playgroundFixtures()], hash: REPLY });
+    const col = await waitFor(() => column(1));
+    expect(await within(col).findByText(/has no thinking control\./)).toBeTruthy();
+    expect(within(col).getByText('small-1', { selector: '.mono' })).toBeTruthy();
+    // The column's own pick wins over the operation's model.
+    await within(col).findByRole('option', { name: 'large-1' });
+    await user.selectOptions(field<HTMLSelectElement>('Model', col), 'large-1');
+    await waitFor(() => expect([...field<HTMLSelectElement>('Thinking', col).options].map((o) => o.text))
+      .toEqual(["the operation's", 'Low', 'Medium', 'High']));
+  });
 });
