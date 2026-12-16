@@ -29,7 +29,7 @@ func TestEvalReportedText(t *testing.T) {
 		"swift-2: score 0.82 (0.71 to 0.90), $0.0012 per call, p50 840 ms.",
 		"swift-3: score 0.86 (0.76 to 0.93), $0.0018 per call, p50 910 ms.",
 		"Spend: $0.0123. Gate: pass.",
-		`This report does not move or revert swift. Undo the move: bobr family revert swift --reason "<why>"`,
+		`This report does not move or revert swift. Undo the move: bobr family revert swift --note "<why>"`,
 	}, "\n")
 	if got := texts["family.eval_reported"](evalReportedNotice(t, d)); got != want {
 		t.Errorf("text:\n%s\nwant:\n%s", got, want)
@@ -46,7 +46,7 @@ func TestEvalReportedText(t *testing.T) {
 		"swift-3: score unknown, $0.0018 per call, p50 910 ms.",
 		"The run did not finish: the run reached its cap.",
 		"Spend: $12.50.",
-		`This report does not move or revert swift. Undo the move: bobr family revert swift --reason "<why>"`,
+		`This report does not move or revert swift. Undo the move: bobr family revert swift --note "<why>"`,
 	}, "\n")
 	if got := texts["family.eval_reported"](evalReportedNotice(t, d)); got != want {
 		t.Errorf("text:\n%s\nwant:\n%s", got, want)

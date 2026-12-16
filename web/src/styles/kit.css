@@ -108,10 +108,10 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .main{margin:8px 8px 0;border-radius:12px}
   .only-phone{display:inline-flex !important}
   .hide-phone{display:none !important}
-  /* the header wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right */
+  /* the header wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right, and wrap there */
   .hdr{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
   .hdr .tabs{height:auto;align-self:stretch;margin-top:-9px;margin-bottom:-9px}
-  .hdr .acts{margin-left:auto}
+  .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
   .hdr .crumb.back{display:inline-flex;align-items:center;gap:2px;height:30px;margin-left:-4px}
   .hdr .crumb.back svg{transform:rotate(180deg)}
   .content{padding:18px 16px 32px}
