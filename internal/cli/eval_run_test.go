@@ -94,7 +94,9 @@ func TestEvalRunCommand(t *testing.T) {
 
 	// The human form, and the next step.
 	human := srv.MustCLI(t, "eval", "show", run.ID)
-	for _, want := range []string{"run " + run.ID, "status done", "variant:default  score 1.000 [", "scored 34/34", "next: bobr eval results " + run.ID} {
+	// The summary line prints the code score beside the score: the gate reads it while a judge does not count.
+	for _, want := range []string{"run " + run.ID, "status done", "variant:default  score 1.000 [", "]  code score 1.000 [", "scored 34/34",
+		"next: bobr eval results " + run.ID} {
 		if !strings.Contains(human, want) {
 			t.Errorf("eval show printed %q, want it to hold %q", human, want)
 		}
@@ -137,6 +139,13 @@ func TestEvalStartDryRunCommand(t *testing.T) {
 	if !strings.HasPrefix(out, "would run 3 cases x 1 candidate x 1 repeat = 3 items, cap $") ||
 		!strings.Contains(out, "small-1") || !strings.HasSuffix(out, "nothing was started\n") {
 		t.Errorf("eval start --dry-run printed %q", out)
+	}
+	// c01 to c03 are all dev: with no split named, the run is on all, and the preview says what that means.
+	for _, want := range []string{"\nnote: dataset gold has no case on the holdout split, so this run is on the all split\n",
+		"\nnote: this run is on the all split, and the result reads the holdout split: the run will read undecided\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("eval start --dry-run printed %q, want %q", out, want)
+		}
 	}
 	if list := e.Srv.MustCLI(t, "eval", "list", "--json"); strings.Contains(list, `"id"`) {
 		t.Errorf("after a dry run, eval list printed %s, want no run", list)

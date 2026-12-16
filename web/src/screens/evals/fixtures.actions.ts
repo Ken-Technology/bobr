@@ -63,14 +63,19 @@ function checkOf(s: Scorer): RunCheck {
   return { name: s.name, type: s.type, kind: 'code', required: false, sufficient: false, counts: true, says: `the answer matches "${s.pattern ?? ''}"` };
 }
 
-// preview answers a dry run of body as the server would: the run as it would start (no id), what it would
-// test with the cases it would score, and its items, the cases times the candidates times the repeats.
+// preview answers a dry run of body as the server would: the run as it would start (no id), on the split the
+// body names, else the one the suite's gate reads (all when the dataset has none of its cases), what it would
+// test with the cases it would score, its items, the cases times the candidates times the repeats, and its notes.
 function preview(body: StartBody): { status?: number; body?: unknown } {
   const spec = specOf(body.suite);
   if (!spec) return fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
   const raws = [...(body.baseline ? [body.baseline] : []), ...(body.candidates ?? [])];
   if (!raws.length) return fail(400, 'invalid', 'a run needs at least one candidate');
-  const split = body.split ?? 'all';
+  const gate = spec.gate?.split ?? 'holdout';
+  const split = body.split ?? (CASES[gate] > 0 ? gate : 'all');
+  const notes: string[] = [];
+  if (!body.split && split === 'all' && gate !== 'all') notes.push(`dataset ${spec.dataset} has no case on the ${gate} split, so this run is on the all split`);
+  if (split !== gate) notes.push(`this run is on the ${split} split, and the result reads the ${gate} split: the run will read undecided`);
   const repeats = body.repeats ?? spec.repeats ?? 1;
   const cases = Math.min(CASES[split], body.sample ?? Infinity);
   // The server lists the baseline first: with one, the first side is the baseline.
@@ -88,7 +93,7 @@ function preview(body: StartBody): { status?: number; body?: unknown } {
     candidates: sides.map((s) => ({ kind: s.kind, raw: s.candidate, ran: s.ran })),
     status: 'running', cap_usd: body.cap_usd ?? spec.cap_usd ?? DEFAULT_CAP, spent_usd: 0, summary: null, finished_at: null,
   };
-  const answer: EvalRunPreview = { run, tested, items: cases * raws.length * repeats };
+  const answer: EvalRunPreview = { run, tested, items: cases * raws.length * repeats, ...(notes.length > 0 && { notes }) };
   return { body: answer };
 }
 
