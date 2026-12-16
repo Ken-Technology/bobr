@@ -278,3 +278,28 @@ func TestRunCaseErrorsOnTheCodeScore(t *testing.T) {
 		}
 	}
 }
+
+// TestRunCaseErrorsOnTheCodeScoreKeepGenerationErrors: while the code score counts, a generation error is still an
+// error case, as it was before a judge's grader error stopped counting there.
+func TestRunCaseErrorsOnTheCodeScoreKeepGenerationErrors(t *testing.T) {
+	ctx := context.Background()
+	st, keys := dsSetup(t)
+	r := runFixture(t, st)
+	one := 1.0
+	v := "variant:default"
+	results := []core.EvalResult{
+		rcResult(r, "c01", "stable", 0, core.ResultOK, &one), rcResult(r, "c02", "stable", 0, core.ResultOK, &one),
+		rcResult(r, "c01", v, 0, core.ResultError, nil), rcResult(r, "c02", v, 0, core.ResultOK, &one),
+	}
+	if _, err := st.PutResults(ctx, keys, results); err != nil {
+		t.Fatal(err)
+	}
+	page, err := st.RunCaseStates(ctx, "demo", r.ID, core.RunCaseQuery{ItemPass: 0.5, Measure: core.MeasureCodeScore, Baseline: "stable",
+		Holdout: true, Show: core.RunCasesErrors})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Counts.Errors != 1 || !slices.Equal(rcIDs(page), []string{"c01"}) {
+		t.Errorf("on the code score: %d errors %v, want the generation error c01 alone", page.Counts.Errors, rcIDs(page))
+	}
+}

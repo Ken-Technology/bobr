@@ -49,6 +49,8 @@ describe('a run of a renamed operation', () => {
     await waitFor(() => expect(drawer.textContent).toContain("Every call of support.answer then runs variant concise: its weight becomes 100 and every other variant's 0."));
     expect(calls.find((c) => c.path === '/admin/v1/experiments')!.query.toString()).toBe('operation=support.answer&state=running');
     expect(calls.some((c) => c.path === '/admin/v1/objects/operation/support.reply')).toBe(false);
+    // No experiment holds it back, so the drawer links none.
+    expect(within(drawer).queryByRole('link', { name: /^Open experiment/ })).toBeNull();
   });
 
   it('links the running experiment that holds it back', async () => {
