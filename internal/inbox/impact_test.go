@@ -479,3 +479,35 @@ func TestImpactLeavesTheCacheAlone(t *testing.T) {
 		}
 	}
 }
+
+// TestImpactNewCostByLane: a new price bills the calls of the entries it changes. Batch calls at an entry with its
+// own batch price keep their recorded cost; batch calls at an entry that bills at the model's price take the new one.
+func TestImpactNewCostByLane(t *testing.T) {
+	spec := core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Price: core.Price{Input: 2, Output: 8},
+		Route: []core.Tier{{Vendors: []core.RouteVendor{
+			{Vendor: "fake-a", VendorModel: "small-1"},
+			{Vendor: "fake-a", VendorModel: "small-1", Lane: core.LaneBatch, Price: &core.Price{Input: 1, Output: 4}},
+			{Vendor: "fake-b", VendorModel: "small-1"},
+		}}}}
+	after := core.Price{Input: 1.5, Output: 6}
+	sums := []core.UsageSum{
+		{Operation: "support.reply", Vendor: "fake-a", Lane: core.LaneSync, Calls: 1, InputTokens: 1_000_000, CostUSD: 2},
+		{Operation: "support.reply", Vendor: "fake-a", Lane: core.LaneBatch, Calls: 1, InputTokens: 1_000_000, CostUSD: 1},
+		{Operation: "support.reply", Vendor: "fake-b", Lane: core.LaneSync, Calls: 1, InputTokens: 1_000_000, CostUSD: 2},
+	}
+	// fake-a sync at $1.5, fake-a batch keeps its $1, fake-b keeps its $2.
+	if got := impactNewCost(spec, "fake-a", after, sums); !impactNear(got, 4.5) {
+		t.Errorf("own batch price: %v, want 4.5", got)
+	}
+	// The batch entry bills at the model's price: its calls take the new price too. The pricer applies no batch
+	// discount of its own (an entry's price is what it bills), so that is $1.5 + $1.5 + fake-b's $2.
+	spec.Route[0].Vendors[1].Price = nil
+	if got := impactNewCost(spec, "fake-a", after, sums); !impactNear(got, 5) {
+		t.Errorf("batch at the model's price: %v, want 5", got)
+	}
+	// A row with no lane (an older read) is a sync row.
+	sums[0].Lane = ""
+	if got := impactNewCost(spec, "fake-a", after, sums); !impactNear(got, 5) {
+		t.Errorf("no lane: %v, want 5", got)
+	}
+}
