@@ -325,3 +325,19 @@ func TestReviewSplitPastTheQueueCap(t *testing.T) {
 		t.Fatalf("items %v, %d unrouted %v; want small-1-v and %d", itemIDs(items), unrouted, err, n)
 	}
 }
+
+// An unmatched item whose details lack its vendor or id gets the fallback sentence and stays an item, as before: the
+// route rule needs both, so it neither leaves the inbox nor is counted.
+func TestReviewSplitKeepsAnUnmatchedFallback(t *testing.T) {
+	ctx := context.Background()
+	e := newCatEnv(t)
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	if _, _, err := e.st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: "unmatched", Subject: "fake-a/odd",
+		Details: []byte(`{"vendor":"fake-a"}`), OpenedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	items, unrouted, err := reviewSplit(ctx, e.d, "demo")
+	if err != nil || len(items) != 1 || items[0].Title != "The catalog review queue has a unmatched item about fake-a/odd." || unrouted != 0 {
+		t.Fatalf("items %v, %d unrouted %v; want the fallback item and 0", items, unrouted, err)
+	}
+}
