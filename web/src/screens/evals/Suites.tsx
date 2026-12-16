@@ -212,8 +212,8 @@ function NoSuites() {
 // runs once, for its Last result and Trend cells, and nothing else; each judge's calibration is read once for the
 // whole table. A person who can change suites ticks rows: the bar above the table holds Edit settings, Rename and
 // Delete (SuitesBulk.tsx), and the line above the card says what an apply did, kept when a delete leaves no suite.
-// scope is the list's filter as text: a new filter clears the ticks. empty is drawn in place of the card when there
-// is no suite to show; with none, how to start.
+// scope is the list's filter as text: a new filter clears the ticks. empty is what the card says when no suite is
+// left to show (a filter that matches none); with no empty and no suite, how to start in place of the card.
 export function SuitesTable({ suites, onChanged, scope = 'all', empty }: {
   suites: ApiObject[]; onChanged(): void; scope?: string; empty?: ReactNode;
 }): ReactElement {
@@ -257,13 +257,13 @@ export function SuitesTable({ suites, onChanged, scope = 'all', empty }: {
   return (
     <>
       {changer && bulk.banner}
-      {suites.length ? (
+      {suites.length || empty ? (
         <Card className="ev-card su-card">
           {changer && bulk.bar}
           <DataTable rows={suites} columns={columns} rowKey={(o) => o.name} label="Suites" sort={{ key: 'suite', dir: 'asc' }}
-            selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
+            selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} empty={empty} />
         </Card>
-      ) : (empty ?? <NoSuites />)}
+      ) : <NoSuites />}
       {bulk.drawer}
     </>
   );

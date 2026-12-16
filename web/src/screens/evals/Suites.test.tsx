@@ -256,6 +256,8 @@ describe('suites tab', () => {
     await waitFor(() => expect(names()).toEqual(['reply-judged'])); // by the judge it names
     window.location.hash = '#/suites?q=nothing-like-this';
     expect(await screen.findByText('No suites match.')).toBeTruthy();
+    // In the card, under the table's header, as every other list says it.
+    expect(within(screen.getByRole('table', { name: 'Suites' })).getByText('No suites match.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/suites');
     expect(screen.queryByText('No suites yet')).toBeNull();
   });
