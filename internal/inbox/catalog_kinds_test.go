@@ -458,6 +458,37 @@ func TestPriceDriftKindNewestVersion(t *testing.T) {
 	}
 }
 
+// TestPriceDriftKindDatedByDriftPass: the item reads the notice the catalog's own drift pass sends, so a read two
+// days later still dates it when the pass told a person, not at the read.
+func TestPriceDriftKindDatedByDriftPass(t *testing.T) {
+	e := newCatEnv(t)
+	ctx := context.Background()
+	e.put(t, core.KindVendor, "fake-a", catVendor)
+	version := e.put(t, core.KindModel, "small-1", `{"types":["chat"],"price":{"input":1,"output":1},
+		"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`)
+	if _, err := e.st.InsertCalls(ctx, catCalls("fake-a", version, 12, 0.0012)); err != nil {
+		t.Fatal(err)
+	}
+	rr, err := e.d.Catalog.Run(ctx, "vendors", "demo", modelcat.RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []core.Notice
+	for _, n := range rr.Notices {
+		if n.Type == "price.drift" {
+			sent = append(sent, n)
+		}
+	}
+	if len(sent) != 1 || !sent[0].CreatedAt.Equal(catNow) {
+		t.Fatalf("the drift pass sent %+v, want one price.drift notice at %s", sent, catNow)
+	}
+	items, err := priceDriftCollector(e.d)(ctx, "demo", catNow.Add(48*time.Hour))
+	want := fmt.Sprintf("price_drift:fake-a/small-1:%d", version)
+	if err != nil || len(items) != 1 || items[0].ID != want || !items[0].CreatedAt.Equal(catNow) {
+		t.Fatalf("items %+v %v, want %s dated %s", items, err, want, catNow)
+	}
+}
+
 // TestSourceFailingKindSettings: a source's own interval sets when it goes stale (twice it, when that is longer than
 // a day), and a source that does not run never shows: one turned off, seed, or one neither built in nor a file.
 func TestSourceFailingKindSettings(t *testing.T) {
