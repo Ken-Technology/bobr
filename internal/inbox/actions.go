@@ -116,8 +116,9 @@ func addModel(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActD
 // undo reverts the item's changes, newest first: each change's before is written back, or the object deleted when
 // before is null, marked as a revert of it. A change already reverted refuses the whole undo before anything is
 // written. So does an object changed after the item's last change to it and not put back (changedSince): writing back
-// what the change replaced would undo that later change too. The other stored items that hold one of these changes
-// come back in Also, so they read undone too. A family_move item undoes through the family's revert.
+// what the change replaced would undo that later change too. Each object's first write pins to the version that
+// check read, so a write in between answers conflict. The other stored items that hold one of these changes come
+// back in Also, so they read undone too. A family_move item undoes through the family's revert.
 func undo(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActDone, error) {
 	ids := slices.Clone(it.ChangeIDs)
 	slices.Sort(ids)
@@ -148,15 +149,16 @@ func undo(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActDone,
 		return done, err
 	}
 	// Something changed an object after the item's last change to it and was not put back: writing back what the
-	// change replaced would undo that too. Refuse before anything is written, as a change set's undo does.
-	seen := map[string]bool{}
+	// change replaced would undo that too. Refuse before anything is written, as a change set's undo does. checked
+	// keeps each object as the check read it: its first write pins to that version, so a write in between answers
+	// conflict too.
+	checked := map[string]*core.Object{}
 	for _, ch := range changes { // newest first: an object's first change here is the item's last one to it
 		key := string(ch.Kind) + "/" + ch.Name
-		if seen[key] {
+		if _, ok := checked[key]; ok {
 			continue
 		}
-		seen[key] = true
-		why, err := changedSince(ctx, d, in.Project, ch)
+		live, why, err := changedSince(ctx, d, in.Project, ch)
 		if err != nil {
 			return ActDone{}, err
 		}
@@ -164,16 +166,19 @@ func undo(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActDone,
 			return ActDone{}, core.Errorf(core.ErrConflict, "%s: undoing inbox item %q would undo that too; revert change %d from History to undo both",
 				why, it.ID, ch.ID)
 		}
+		checked[key] = live
 	}
 	var out []core.Change
 	for _, ch := range changes {
 		id := ch.ID
-		live, err := d.Store.GetObject(ctx, in.Project, ch.Kind, ch.Name)
-		if errors.Is(err, core.ErrNotFound) {
-			live, err = nil, nil // deleted, or never there
-		}
-		if err != nil {
-			return ActDone{}, err
+		key := string(ch.Kind) + "/" + ch.Name
+		live, ok := checked[key]
+		delete(checked, key)
+		if !ok { // an earlier change of an object this undo already wrote: read what it wrote
+			var err error
+			if live, err = liveObject(ctx, d, in.Project, ch.Kind, ch.Name); err != nil {
+				return ActDone{}, err
+			}
 		}
 		put := core.PutObject{Kind: ch.Kind, Name: ch.Name, Reason: note, RevertOf: &id}
 		if isNull(ch.Before) {
@@ -211,32 +216,38 @@ func reverted(ctx context.Context, d Deps, project string, ch *core.Change) (boo
 	return false, nil
 }
 
-// changedSince says what changed ch's object after ch, when the object is no longer what ch left: "model small-1
-// changed after change 50 (change 60 is newer)". "" when it is what ch left, or when ch created it and it was deleted
-// since (the undo then has nothing to write there). A later change that was itself reverted leaves the object as ch
-// left it, so it does not count.
-func changedSince(ctx context.Context, d Deps, project string, ch *core.Change) (string, error) {
-	live, err := d.Store.GetObject(ctx, project, ch.Kind, ch.Name)
-	if errors.Is(err, core.ErrNotFound) {
-		live, err = nil, nil
-	}
+// changedSince reads ch's object (nil when it is deleted or was never there) and says what changed it after ch, when
+// it is no longer what ch left: "model small-1 changed after change 50 (change 60 is newer)". "" when it is what ch
+// left, or when ch created it and it was deleted since (the undo then has nothing to write there). A later change
+// that was itself reverted leaves the object as ch left it, so it does not count.
+func changedSince(ctx context.Context, d Deps, project string, ch *core.Change) (*core.Object, string, error) {
+	live, err := liveObject(ctx, d, project, ch.Kind, ch.Name)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	switch {
 	case live == nil && (isNull(ch.After) || isNull(ch.Before)):
-		return "", nil
+		return live, "", nil
 	case live != nil && !isNull(ch.After) && sameSpec(live.Spec, ch.After):
-		return "", nil
+		return live, "", nil
 	}
 	newest, err := d.Store.ListChanges(ctx, project, ch.Kind, ch.Name, 0, 1)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	if len(newest) == 0 || newest[0].ID == ch.ID {
-		return fmt.Sprintf("%s %s is no longer what change %d left", ch.Kind, ch.Name, ch.ID), nil
+		return live, fmt.Sprintf("%s %s is no longer what change %d left", ch.Kind, ch.Name, ch.ID), nil
 	}
-	return fmt.Sprintf("%s %s changed after change %d (change %d is newer)", ch.Kind, ch.Name, ch.ID, newest[0].ID), nil
+	return live, fmt.Sprintf("%s %s changed after change %d (change %d is newer)", ch.Kind, ch.Name, ch.ID, newest[0].ID), nil
+}
+
+// liveObject is the object as it is now; nil when it is deleted, or was never there.
+func liveObject(ctx context.Context, d Deps, project string, kind core.Kind, name string) (*core.Object, error) {
+	live, err := d.Store.GetObject(ctx, project, kind, name)
+	if errors.Is(err, core.ErrNotFound) {
+		return nil, nil
+	}
+	return live, err
 }
 
 // isNull reports whether a change's before or after is empty or JSON null: no object.
