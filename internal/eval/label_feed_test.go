@@ -303,6 +303,48 @@ func TestEnqueueRunCases(t *testing.T) {
 	}
 }
 
+// TestEnqueueRunCasesSkipped: with cases, a result with no output counts in skipped only when its case is asked
+// for; an empty cases is the whole run, as with none; and 1000 case ids of 36 characters fit the request body.
+func TestEnqueueRunCasesSkipped(t *testing.T) {
+	ctx := context.Background()
+	le := newLabelEnv(t, 0, 0)
+	suite := core.SuiteSpec{Operation: "support.reply", Dataset: "gold", Scorers: []core.ScorerSpec{helpfulScorer}}
+	run := le.onlineRun(t, suite, "watch", "skip") // c01 to c04, each with an output
+	failed := core.EvalResult{ID: core.ResultID(run.ID, "c05", "stable", 0), RunID: run.ID, Project: run.Project,
+		CaseID: "c05", Candidate: "stable", Split: core.SplitDev, Status: core.ResultError, State: core.StateUnscored}
+	if _, err := le.Srv.Store.PutResults(ctx, le.Keys(), []core.EvalResult{failed}); err != nil {
+		t.Fatal(err)
+	}
+	body := func(cases string) string { return `{"rubric":"helpful","run":"` + run.ID + `"` + cases + `}` }
+	if res, _ := le.enqueue(t, body(`,"cases":["c02"]`), http.StatusOK); res != (api.EnqueueLabelsResult{Added: 1}) {
+		t.Fatalf("c02 alone: %+v, want 1 added and the errored c05 not skipped", res)
+	}
+	if res, _ := le.enqueue(t, body(`,"cases":["c01","c05","c01"]`), http.StatusOK); res != (api.EnqueueLabelsResult{Added: 1, Skipped: 1}) {
+		t.Fatalf("c01 and c05: %+v, want 1 added and 1 skipped", res)
+	}
+	if res, _ := le.enqueue(t, body(`,"cases":[]`), http.StatusOK); res != (api.EnqueueLabelsResult{Added: 2, Duplicates: 2, Skipped: 1}) {
+		t.Fatalf("an empty cases: %+v, want the whole run: 2 added, 2 duplicates, 1 skipped", res)
+	}
+	if res, _ := le.enqueue(t, body(``), http.StatusOK); res != (api.EnqueueLabelsResult{Duplicates: 4, Skipped: 1}) {
+		t.Fatalf("no cases: %+v, want the whole run: 4 duplicates, 1 skipped", res)
+	}
+	long := make([]string, 1000)
+	for i := range long {
+		long[i] = fmt.Sprintf("%036d", i)
+	}
+	ids, err := json.Marshal(long)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := le.enqueue(t, body(`,"cases":`+string(ids)), http.StatusOK); res != (api.EnqueueLabelsResult{}) {
+		t.Fatalf("1000 unknown case ids: %+v, want nothing", res)
+	}
+	traces := `{"rubric":"helpful","cases":["c01"],"traces":{"trace_ids":["t1"]}}`
+	if _, out := le.enqueue(t, traces, http.StatusBadRequest); !strings.Contains(string(out), "cases goes only with run") {
+		t.Fatalf("cases with traces: %s, want cases goes only with run", out)
+	}
+}
+
 func TestEnqueuePanelSplitFirst(t *testing.T) {
 	ctx := context.Background()
 	le := newLabelEnv(t, 6, 0)
