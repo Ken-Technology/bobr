@@ -411,3 +411,15 @@ describe('the bar in each section', () => {
     expect(screen.queryByRole('group', { name: 'Cases the gate counts' })).toBeNull();
   });
 });
+
+describe('the gate bar on a suite with no code check', () => {
+  it('says a suite of judge checks alone answers undecided until its judges count', () => {
+    const judgeOnly = suiteOf({ scorers: [{ name: 'helpful', type: 'judge', judge: 'helpful' }] });
+    expect(gateWords(judgeOnly).at(-1)).toBe(
+      "While each judge check's judge counts in the gate, more than 10% of either side's cases that a check could not score also makes it undecided. Until then the gate answers undecided: this suite has no code check to decide on.",
+    );
+    // A pairwise check is no code check either.
+    const withPairwise = suiteOf({ scorers: [{ name: 'helpful', type: 'judge', judge: 'helpful' }, { name: 'prefer', type: 'pairwise', judge: 'helpful-pair' }] });
+    expect(gateWords(withPairwise).at(-1)).toMatch(/Until then the gate answers undecided: this suite has no code check to decide on\.$/);
+  });
+});

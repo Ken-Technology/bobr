@@ -24,6 +24,9 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 const operationOf = (spec: SuiteSpec) => (spec.operation ? code(spec.operation) : 'the operation');
 // hasJudge says the suite has a check of type judge: only those count in the gate's judge rule and get labels.
 const hasJudge = (spec: SuiteSpec) => (spec.scorers ?? []).some((s) => s.type === 'judge');
+// hasCode says the suite has a code check, any type but judge and pairwise: while the judges do not count, the
+// gate reads the code checks, and a suite with none has no score that counts (evalgate.HasCodeScorer).
+const hasCode = (spec: SuiteSpec) => (spec.scorers ?? []).some((s) => s.type !== 'judge' && s.type !== 'pairwise');
 
 // passingWords is the Passing section's bar. projectCap is the project's run cap, undefined until it is read.
 export function passingWords(spec: SuiteSpec, projectCap?: number): string[] {
@@ -58,7 +61,9 @@ export function gateWords(spec: SuiteSpec): string[] {
   const graders = pct(isNum(g.max_grader_errors) ? g.max_grader_errors : MAX_ERRORS);
   out.push(`When bobr is not sure either way, the answer is undecided, and so it is when fewer than ${count(minN)} cases are scored on both sides or more than ${errors} of either side's calls fail.`);
   out.push(hasJudge(spec)
-    ? `While each judge check's judge counts in the gate, more than ${graders} of either side's cases that a check could not score also makes it undecided. Until then the gate decides on the code checks alone.`
+    ? `While each judge check's judge counts in the gate, more than ${graders} of either side's cases that a check could not score also makes it undecided. ${hasCode(spec)
+      ? 'Until then the gate decides on the code checks alone.'
+      : 'Until then the gate answers undecided: this suite has no code check to decide on.'}`
     : `More than ${graders} of either side's cases that a check could not score also makes it undecided.`);
   return out;
 }
