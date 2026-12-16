@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
-import type { Change } from '../../api/types';
+import type { ApiObject, Change } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
@@ -13,7 +13,8 @@ import { fixtures as registryFixtures } from '../registry/fixtures';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
 import type { Quota } from './quota';
-import { describeQuota, removedResult, removeQuotaAction } from './QuotaDrawer';
+import { priceText } from '../registry/price';
+import { describeQuota, holdWarning, removedResult, removeQuotaAction, switchOptions } from './QuotaDrawer';
 
 const routes = () => [...keyFixtures(), ...spendFixtures, ...registryFixtures];
 const table = () => screen.getByRole('table', { name: 'Keys and agents' });
@@ -83,6 +84,23 @@ describe('quotas on keys and agents', () => {
     expect(JSON.parse(put[1].body!)).toEqual({
       callers: ['checkout-web', 'support-bot', 'ana@example.com'], limit_usd: 500, window: 'month', alert_at: 0.8, at_limit: 'block',
     });
+  });
+
+  it('warns that a quota that blocks below one call\'s hold refuses calls from the first one', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await tick(user, 'ci-deploy');
+    await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    await user.type(within(dialog).getByLabelText('Quota'), '0.0001');
+    const hold = () => dialog.querySelector('.qt-hold');
+    await waitFor(() => expect(hold()).not.toBeNull());
+    expect(hold()!.textContent).toBe('A quota that blocks holds what a call could cost at most before it runs: its input plus its max tokens of ' +
+      'output, 4,096 tokens when nothing sets a maximum. On every model with a price that output alone costs more than $0.00010, so every ' +
+      'call is refused from the first one.');
+    await user.click(within(dialog).getByRole('button', { name: 'Only alert' }));
+    expect(hold()).toBeNull();
+    // The warning holds nothing back.
+    expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('starts from the quota every row has, when they all have the same', async () => {
@@ -176,5 +194,38 @@ describe('removing quotas', () => {
     expect(a.why?.([{ name: 'ci-deploy' }])).toBe('It has no quota');
     expect(a.why?.([{ name: 'ci-deploy' }, { name: 'nightly-job' }])).toBe('None of these has a quota');
     expect(a.why?.([{ name: 'ci-deploy' }, { name: 'ci-bot' }])).toBeUndefined();
+  });
+});
+
+describe('holdWarning', () => {
+  const model = (name: string, spec: object): ApiObject => ({ project: 'demo', kind: 'model', name, version: 1,
+    spec: { types: ['chat'], ...spec } as unknown as ApiObject['spec'], updated_at: '2026-12-01T00:00:00Z', updated_by: 'ci' } as ApiObject);
+  const small = model('small-1', { price: { input: 0.15, output: 0.6 } }); // 4,096 output tokens: $0.0025
+  const large = model('large-1', { price: { input: 3, output: 15 }, capabilities: { max_output_tokens: 128000 } }); // $1.92
+  const free = model('local-1', {});
+  const LEAD = 'A quota that blocks holds what a call could cost at most before it runs: its input plus its max tokens of output, ' +
+    '4,096 tokens when nothing sets a maximum.';
+
+  it('names the models whose output alone costs more than the limit', () => {
+    expect(holdWarning([small, large, free], 1)).toBe(`${LEAD} On \`large-1\` that output alone costs more than $1, so its calls are refused from the first one.`);
+    expect(holdWarning([small, large, free], 0.0001)).toBe(
+      `${LEAD} On every model with a price that output alone costs more than $0.00010, so every call is refused from the first one.`);
+    expect(holdWarning([small, large, free], 5)).toBeUndefined();
+    expect(holdWarning([free], 0.0001)).toBeUndefined();
+  });
+});
+
+describe('switchOptions', () => {
+  const model = (name: string, spec: object): ApiObject => ({ project: 'demo', kind: 'model', name, version: 1,
+    spec: spec as unknown as ApiObject['spec'], updated_at: '2026-12-01T00:00:00Z', updated_by: 'ci' } as ApiObject);
+  it('offers the models that answer chat calls, cheapest output first, unpriced last', () => {
+    const got = switchOptions([
+      model('large-1', { types: ['chat'], price: { input: 3, output: 15 } }),
+      model('embed-1', { types: ['embed'], price: { input: 0.02 } }),
+      model('local-1', { types: ['chat'] }),
+      model('small-1', { types: ['chat'], price: { input: 0.15, output: 0.6 } }),
+    ]);
+    expect(got.map((o) => o.value)).toEqual(['small-1', 'large-1', 'local-1']);
+    expect(got[0].hint).toBe(priceText([{ input: 0.15, output: 0.6 }]));
   });
 });

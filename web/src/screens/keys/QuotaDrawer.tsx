@@ -8,15 +8,17 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject, Change, ModelSpec, QuotaRequest, QuotaSetResult } from '../../api/types';
 import { type BulkResult, howMany, type SendOptions, sendWrites } from '../../lib/changeSets';
+import { andList } from '../../lib/describeChange';
 import { count, money, percent } from '../../lib/format';
-import { reloadKinds } from '../../lib/objects';
+import { reloadKinds, useObjects } from '../../lib/objects';
 import type { ActionProps, ListAction } from '../../ui/BulkBar';
 import { BulkDrawer } from '../../ui/BulkDrawer';
+import { ChangeLine } from '../../ui/ChangeLine';
+import { Combobox, type Option } from '../../ui/Combobox';
 import { NumberField } from '../../ui/form';
 import { Field, Segmented } from '../../ui/kit';
-import { ObjectPicker } from '../../ui/pickers';
 import type { BudgetSpec } from '../budgets/budgets';
-import { listPrices, priceText } from '../registry/price';
+import { listPrices, priced, priceText } from '../registry/price';
 import { atLimitWords, limitText, perWindow, type Quota } from './quota';
 
 type AtLimit = Quota['at_limit'];
@@ -149,11 +151,57 @@ function sameQuota(qs: (Quota | undefined)[]): Quota | undefined {
   return qs[0] && qs.every((q) => key(q) === key(qs[0])) ? qs[0] : undefined;
 }
 
+// specOf reads a model object's spec.
+const specOf = (o: ApiObject): ModelSpec => o.spec as unknown as ModelSpec;
+// code is a name in backticks, which ChangeLine draws in mono.
+const code = (name: string) => `\`${name}\``;
+
 // modelPrice is a model's line in the Switch to list: its price per 1M tokens.
 const modelPrice = (o: ApiObject): string | undefined => {
-  const { prices } = listPrices(o.spec as unknown as ModelSpec);
+  const { prices } = listPrices(specOf(o));
   return prices.length ? priceText(prices) : undefined;
 };
+
+// switchOptions are the models Switch to offers: those that answer chat calls, the cheapest output first, each with its
+// price per 1M tokens; a model with no price comes last. bobr cannot know which models a caller's calls run on, so it
+// orders them all rather than leaving out the dearer ones.
+export function switchOptions(models: ApiObject[]): Option[] {
+  const outOf = (o: ApiObject) => {
+    const rates = listPrices(specOf(o)).prices.map((p) => p.output ?? 0).filter((v) => v > 0);
+    return rates.length ? Math.min(...rates) : Infinity;
+  };
+  return models.filter((o) => (specOf(o).types ?? []).includes('chat'))
+    .map((o) => ({ o, out: outOf(o) }))
+    .sort((a, b) => (a.out === b.out ? a.o.name.localeCompare(b.o.name) : a.out - b.out))
+    .map(({ o }) => ({ value: o.name, hint: modelPrice(o) }));
+}
+
+const OUT = 4096; // the output tokens a hold counts when nothing sets a maximum (internal/budget/estimator.go)
+const SHOWN = 3; // the warning names this many models, then "and N more"
+
+// leastHold is the least a call on the model holds before it runs, at its cheapest price: its max output tokens at the
+// output price, or one unit of a price by the unit. The input comes on top, so a hold is never less.
+function leastHold(spec: ModelSpec): number {
+  const out = spec.capabilities?.max_output_tokens || OUT;
+  const holds = listPrices(spec).prices.filter(priced)
+    .map((p) => (!p.input && !p.output && (p.per_unit ?? 0) > 0 ? p.per_unit! : (out * (p.output ?? 0)) / 1e6));
+  return holds.length ? Math.min(...holds) : 0;
+}
+
+// holdWarning says when a hard quota of limitUsd refuses calls from the first one: the models whose least hold is
+// more than the limit, or undefined when none is.
+export function holdWarning(models: ApiObject[], limitUsd: number): string | undefined {
+  const withPrice = models.filter((o) => leastHold(specOf(o)) > 0);
+  const over = withPrice.filter((o) => leastHold(specOf(o)) > limitUsd).map((o) => o.name);
+  if (!over.length) return undefined;
+  const lead = `A quota that blocks holds what a call could cost at most before it runs: its input plus its max tokens of output, ${count(OUT)} tokens when nothing sets a maximum.`;
+  const limit = limitText(limitUsd);
+  if (over.length === withPrice.length && over.length > 1) {
+    return `${lead} On every model with a price that output alone costs more than ${limit}, so every call is refused from the first one.`;
+  }
+  const names = over.length > SHOWN ? [...over.slice(0, SHOWN).map(code), `${count(over.length - SHOWN)} more`] : over.map(code);
+  return `${lead} On ${andList(names)} that output alone costs more than ${limit}, so ${over.length === 1 ? 'its' : 'their'} calls are refused from the first one.`;
+}
 
 export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApplied }: {
   callers?: string[]; tenants?: string[]; quotas: Quota[]; onClose(): void; onApplied(res: BulkResult, message: string): void;
@@ -167,6 +215,8 @@ export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApp
   const [alert, setAlert] = useState<number | null>(Math.round((start?.alert_at ?? ALERT) * 100));
   const [atLimit, setAtLimit] = useState<AtLimit>(start?.at_limit ?? 'block');
   const [switchTo, setSwitchTo] = useState<string | null>(start?.switch_to ?? null);
+  const models = useObjects('model');
+  const warning = holdWarning(models.data ?? [], limit ?? 0);
 
   const problem = limit === null || limit <= 0 ? 'Enter a quota above $0.'
     : alert === null || alert < 1 || alert > 99 || !Number.isInteger(alert) ? 'Enter an alert from 1% to 99% of the quota.'
@@ -193,9 +243,11 @@ export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApp
       <Field label="At the limit" hint={hint}>
         <Segmented<AtLimit> label="At the limit" value={atLimit} options={AT_LIMIT} onChange={setAtLimit} />
       </Field>
+      {atLimit === 'block' && limit !== null && limit > 0 && warning && <p className="qt-hold"><ChangeLine text={warning} /></p>}
       {atLimit === 'switch' && (
         <Field label="Switch to">
-          <ObjectPicker kind="model" value={switchTo} onChange={setSwitchTo} hint={modelPrice} placeholder="Pick a model" />
+          <Combobox value={switchTo} options={switchOptions(models.data ?? [])} onChange={setSwitchTo} placeholder="Pick a model"
+            emptyText="No model answers chat calls." loading={models.loading} aria-label="Switch to" />
         </Field>
       )}
     </BulkDrawer>

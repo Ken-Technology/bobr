@@ -17,3 +17,5 @@
 .qt .qt-over{font-size:12px;font-weight:500;color:var(--red);white-space:nowrap}
 .qt-none{font-size:12px;color:var(--faint);white-space:nowrap}
 .qt-intro{margin:0;font-size:13px;color:var(--muted)}
+/* Set quota's warning that a quota that blocks is below one call's hold: amber, as a quota past its alert. */
+.qt-hold{margin:0;font-size:13px;color:var(--amber)}
