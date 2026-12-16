@@ -28,7 +28,7 @@ import (
 func init() {
 	registerLocal(localCommand{
 		path:    []string{"prompt", "import", "langfuse"},
-		usage:   "prompt import langfuse --url U --public-key P [--rename old=new]... [--reason R] [--on-behalf-of X] [--dry-run] [--json]",
+		usage:   "prompt import langfuse --url U --public-key P [--rename old=new]... [--note N] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Import every prompt, version and label from a Langfuse project",
 		run:     runPromptImportLangfuse,
 	})
@@ -50,7 +50,7 @@ func runPromptImportLangfuse(ctx context.Context, env Env, args []string) int {
 	publicKey := fs.String("public-key", "", "the Langfuse project's public key (the secret key is read from LANGFUSE_SECRET_KEY)")
 	var renames listFlag
 	fs.Var(&renames, "rename", "the bobr name of one Langfuse prompt, as `old=new`; give it once per prompt")
-	reason := fs.String("reason", "", "why this import is made; it is added to the reason of each change")
+	note := localNote(fs, "why this import is made; it is added to the note of each change")
 	onBehalfOf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "read Langfuse and show what would be written, without writing anything")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
@@ -76,7 +76,7 @@ func runPromptImportLangfuse(ctx context.Context, env Env, args []string) int {
 	if len(who) > maxOnBehalfOf || !utf8.ValidString(who) || strings.ContainsFunc(who, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return localUsageError(env, c, fs, fmt.Sprintf("--on-behalf-of must be at most %d bytes of valid UTF-8, with no control characters", maxOnBehalfOf))
 	}
-	opts := promptimport.Options{Renames: map[string]string{}, Reason: strings.TrimSpace(*reason), DryRun: *dryRun}
+	opts := promptimport.Options{Renames: map[string]string{}, Reason: note(), DryRun: *dryRun}
 	for _, r := range renames {
 		i := strings.LastIndex(r, "=")
 		if i <= 0 || i == len(r)-1 {

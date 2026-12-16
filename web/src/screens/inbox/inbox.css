@@ -11,6 +11,7 @@
 
 /* the chips, the lede and the lines above the table */
 .ib .ib-top{display:flex;align-items:center;gap:12px;margin-bottom:12px;min-width:0}
+.ib .ib-kind{width:auto;min-width:200px;max-width:260px}
 .ib .ib-lede{margin:0 0 12px;font-size:13px;color:var(--muted)}
 .ib .ib-warn{margin:0 0 12px;font-size:13px;color:var(--amber)}
 .ib .ib-notice{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;color:var(--muted)}
@@ -40,6 +41,7 @@
 .dlg.ib-fix .ib-fix-rows{display:flex;flex-direction:column;gap:6px;margin:0;padding-left:18px}
 
 @media (max-width:767px){
+  .ib .ib-top{flex-wrap:wrap}
   .ib .ib-top .seg{overflow-x:auto;max-width:100%}
   .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start}
 }
