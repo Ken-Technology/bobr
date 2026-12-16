@@ -457,6 +457,50 @@ describe('experiment page', () => {
     expect(screen.queryByRole('complementary', { name: 'Replay phase 1 of reply-thinking' })).toBeNull();
   });
 
+  it("says the server's sentence when a replay cannot start, and keeps the panel open", async () => {
+    // A dry run answers as the page fixtures do; the replay itself finds no captured calls.
+    const fixture = pageFixtures.find((r) => r.method === 'POST' && String(r.path).includes('replay'))!;
+    const empty: FixtureRoute = {
+      method: 'POST',
+      path: '/admin/v1/experiments/reply-thinking/replay',
+      reply: (req) => req.query.get('dry_run') === 'true'
+        ? fixture.reply(req, req.path.match(fixture.path as RegExp))
+        : { status: 400, body: { error: { code: 'invalid', message: 'phase 1 of experiment reply-thinking has no captured calls to replay' } } },
+    };
+    const { user } = open('#/experiments/reply-thinking', [signedInAs('change'), empty, suitesOf(suiteObject('reply-quality', 'support.reply'))]);
+    await user.click(within(await card('Replay')).getByRole('button', { name: 'Replay' }));
+    const form = panel('Replay phase 1 of reply-thinking');
+    await waitFor(() => expect((within(form).getByLabelText('Suite') as HTMLSelectElement).value).toBe('reply-quality'));
+    await user.click(within(form).getByRole('button', { name: 'Review' }));
+    await user.click(await within(form).findByRole('button', { name: 'Start replay' }));
+    expect((await within(form).findByRole('alert')).textContent).toBe('phase 1 of experiment reply-thinking has no captured calls to replay');
+    expect(within(form).queryByRole('link', { name: 'run_demo_replay' })).toBeNull();
+  });
+
+  it('says a leaked split, too few units and a passed replay gate in words', async () => {
+    const leaked = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', ({ result: _result, ...r }) => ({
+      ...r,
+      split_check: { ...r.split_check, status: 'leak' },
+      replay: r.replay && { ...r.replay, gate: { answer: 'pass', reasons: [] } },
+    }));
+    open('#/experiments/draft-concise?phase=2', [leaked]);
+    const b = await banner(/^Untrustworthy:/);
+    expect(b.textContent).toBe('Untrustworthy: units reached an arm of weight 0, or more than one arm. Do not read the metrics until the cause is found.');
+    const chip = within(await card('Split check')).getByText('Units leaked');
+    expect(chip.className).toContain('exp-red');
+    expect(chip.getAttribute('title')).toBe('Units reached an arm of weight 0, or more than 1 in 100 units reached more than one arm');
+    expect(within(await card('Replay')).getByText('Passed').className).toBe('pill gr');
+    cleanup();
+    const few = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
+      ...r,
+      split_check: { ...r.split_check, status: 'too_few', evidence: null as unknown as number },
+    }));
+    open('#/experiments/draft-concise?phase=2', [few]);
+    const split = await card('Split check');
+    expect(within(split).getByText('Too few units yet').getAttribute('title')).toBe('Under 100 units: too few to check the split');
+    expect(within(split).getByText('Under 100 units: too few to check the split.')).toBeTruthy();
+  });
+
   it('shows the report state lines', async () => {
     const odd = patched<S['Report']>('GET', '/admin/v1/experiments/reply-thinking/report', (r) => ({ ...r, stale: true, no_control: true, not_in_force: true }));
     open('#/experiments/reply-thinking', [odd]);

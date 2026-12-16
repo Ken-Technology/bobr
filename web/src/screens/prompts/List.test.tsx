@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { promptFixtures } from './fixtures';
@@ -200,6 +200,11 @@ describe('prompts list', () => {
     expect(box.textContent).not.toContain('bobr prompt');
     expect(within(box).getByRole('link', { name: 'New prompt' }).getAttribute('href')).toBe('#/prompt-edit');
     expect(screen.getAllByRole('link', { name: 'New prompt' })).toHaveLength(2);
+    cleanup();
+    renderWithApp({ routes: [signedInAs('read'), empty], hash: '#/prompts' });
+    const read = (await screen.findByText('No prompts yet.')).closest('.empty') as HTMLElement;
+    expect(read.textContent).toContain("A prompt is a versioned template an operation's calls start from. A person with the change role writes one with New prompt.");
+    expect(screen.queryByRole('link', { name: 'New prompt' })).toBeNull();
   });
 
   it('says when no prompt matches the search', async () => {
