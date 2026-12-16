@@ -94,3 +94,57 @@ func TestReviewCollectorLeavesOutIdsWithAnUpstreamItem(t *testing.T) {
 		t.Errorf("open review items %d %v, want all 3 still open", len(open), err)
 	}
 }
+
+// What the filter must not touch: the same id at another vendor, an upstream item of another project, and review
+// items of other kinds all stay in the inbox.
+func TestReviewCollectorKeepsOtherIds(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	for _, p := range []string{"demo", "other"} {
+		admin := core.APIKey{ID: core.NewID(), Project: p, Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_" + p}
+		if _, err := st.CreateProject(ctx, p, admin, "hash-"+p, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	for _, r := range []struct{ kind, subject, details string }{
+		{"unmatched", "fake-b/large-1", `{"vendor":"fake-b","id":"large-1","reason":"no catalog model has this id"}`},
+		{"unmatched", "fake-a/embed-1", `{"vendor":"fake-a","id":"embed-1","reason":"no catalog model has this id"}`},
+		{"tie", "family:small", `{"family":"small","model":"small-1"}`},
+	} {
+		if _, _, err := st.AddReview(ctx, core.ReviewItem{Project: "demo", Kind: r.kind, Subject: r.subject,
+			Details: []byte(r.details), OpenedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// fake-a/large-1 at demo, and fake-a/embed-1 at another project: neither names an open review item of demo.
+	for _, add := range []struct {
+		project string
+		it      core.InboxItem
+	}{
+		{"demo", core.InboxItem{ID: "new_model:fake-a/large-1", Kind: core.InboxNewModel, Title: "fake-a lists large-1, a model this project does not use yet.",
+			Subject: core.InboxRef{Kind: "vendor", Name: "fake-a"}, Actions: []string{core.InboxActAddModel, core.InboxActDismiss},
+			Vendor: "fake-a", VendorModel: "large-1", CreatedAt: at}},
+		{"other", core.InboxItem{ID: "new_model:fake-a/embed-1", Kind: core.InboxNewModel, Title: "fake-a lists embed-1, a model this project does not use yet.",
+			Subject: core.InboxRef{Kind: "vendor", Name: "fake-a"}, Actions: []string{core.InboxActAddModel, core.InboxActDismiss},
+			Vendor: "fake-a", VendorModel: "embed-1", CreatedAt: at}},
+	} {
+		if _, _, err := st.AddInboxItem(ctx, add.project, add.it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := reviewCollector(Deps{Store: st})(ctx, "demo", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range items {
+		got = append(got, it.Title)
+	}
+	slices.Sort(got)
+	want := []string{"Family small waits for a person: small-1 came out the same day as another version.",
+		"fake-a lists embed-1, and no catalog model matches it.", "fake-b lists large-1, and no catalog model matches it."}
+	if !slices.Equal(got, want) {
+		t.Fatalf("catalog_review items %q, want %q", got, want)
+	}
+}
