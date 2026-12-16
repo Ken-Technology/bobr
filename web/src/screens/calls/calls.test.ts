@@ -270,4 +270,22 @@ describe('thinkingLine', () => {
     expect(thinkingLine(at({ thinking_asked: 'max', thinking_sent: 'high' }), undefined))
       .toEqual({ text: 'Thinking: asked Max, sent High', wire: '' });
   });
+  it('falls back to bobr\'s words when the attempt\'s route entry has since left the model', () => {
+    expect(thinkingLine(at({ vendor_model: 'a-large-old', thinking_asked: 'max', thinking_sent: 'high' }), LARGE))
+      .toEqual({ text: 'Thinking: asked Max, sent High', wire: '' });
+    expect(thinkingLine(at({ vendor: 'fake-c', thinking_asked: 'high', thinking_sent: 'high' }), LARGE))
+      .toEqual({ text: 'Thinking: High', wire: '' });
+  });
+  it('says nothing was sent when the model\'s levels say its entry is sent nothing', () => {
+    const none = { ...LARGE, levels: [], vendors: [{ ...LARGE.vendors[0], sends: [send('high', '', '', '')] }] } as ModelThinking;
+    expect(thinkingLine(at({ thinking_asked: 'high' }), none)).toEqual({ text: 'Thinking: asked High, nothing sent', wire: '' });
+  });
+  it('adds nothing when the request asked the level the attempt ran with', () => {
+    expect(thinkingLine(at({ thinking_caller: 'high', thinking_asked: 'high', thinking_sent: 'high' }), LARGE))
+      .toEqual({ text: 'Thinking: High', wire: 'reasoning_effort: high' });
+  });
+  it('names a level it does not know as it is', () => {
+    expect(thinkingLine(at({ thinking_asked: 'constructor' as CallRow['thinking_asked'] }), undefined))
+      .toEqual({ text: 'Thinking: asked constructor, nothing sent', wire: '' });
+  });
 });

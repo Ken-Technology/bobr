@@ -649,6 +649,50 @@ describe('call panel', () => {
     expect(line.querySelector('.mono')).toBeNull();                 // no request fields without the levels
     expect(screen.queryByText('The store is not reachable.')).toBeNull(); // the failed read is not shown
   });
+
+  it("words each attempt from its own model's entry for its own vendor", async () => {
+    const T = '0193a1b2-0000-7000-8000-0000000000d3';
+    const T1 = row({
+      id: T, call_id: T, status: 'error', error_kind: 'rate_limit', http_status: 429, finish_reason: '', latency_ms: 180,
+      thinking_asked: 'max', thinking_sent: 'max',
+    });
+    const T2 = row({
+      id: '0193a1b2-0000-7000-8000-0000000000d4', call_id: T, attempt: 2, fell_back: true, tier: 1, vendor: 'fake-b',
+      vendor_model: 'b-large', started_at: '2026-11-23T11:58:00.200Z', thinking_asked: 'max', thinking_sent: 'high',
+    });
+    const entry = (vendor: string, vendorModel: string, sent: string, word: string, wire: string) => (
+      { vendor, vendor_model: vendorModel, tier: 0, lane: 'sync', sends: [{ level: 'max', sent, word, wire }] }
+    );
+    // Another model listed first, with the same vendor and vendor model: its words must not be read.
+    const levels = { models: [
+      { name: 'large-0', model: 'large-0', levels: ['max'], vendors: [entry('fake-a', 'a-large', 'max', 'Other', 'other: max')] },
+      { name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high', 'max'], vendors: [
+        entry('fake-b', 'b-large', 'high', 'High', 'output_config.effort: high'),
+        entry('fake-a', 'a-large', 'max', 'Xhigh', 'reasoning_effort: xhigh'),
+      ] },
+    ] };
+    renderWithApp({
+      routes: [
+        { method: 'GET', path: `/admin/v1/calls/${T}`, reply: () => ({ body: { call_id: T, attempts: [T1, T2] } }) },
+        { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ body: levels }) },
+        ...routes,
+      ],
+      hash: `#/calls/${T}`,
+    });
+    expect(await screen.findByText('reasoning_effort: xhigh')).toBeTruthy();
+    expect(screen.getByText('Thinking: Max, sent as Xhigh')).toBeTruthy();
+    expect(screen.getByText('Thinking: asked Max, sent High')).toBeTruthy();
+    expect(screen.getByText('output_config.effort: high')).toBeTruthy();
+    expect(screen.queryByText('other: max')).toBeNull();
+  });
+
+  it('draws no thinking line for an attempt that asked no level', async () => {
+    const { calls } = renderWithApp({ routes, hash: `#/calls/${C}` });
+    expect(await screen.findByText('Answered in 1.5 s')).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/thinking/levels')).toBe(true));
+    expect(screen.queryByText(/^Thinking:/)).toBeNull();
+    expect(document.querySelector('.cpanel .th')).toBeNull();
+  });
 });
 
 describe('call panel details', () => {
