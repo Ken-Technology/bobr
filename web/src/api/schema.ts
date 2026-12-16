@@ -3901,6 +3901,8 @@ export interface paths {
          *     items (what the catalog detected upstream) and derived items (computed on read from the review queue,
          *     alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
          *     filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
+         *     The list reads at most the newest 1,000 stored items of the state and kinds asked; `truncated` says when it
+         *     reached that.
          */
         get: operations["listInbox"];
         put?: never;
@@ -12645,6 +12647,11 @@ export interface components {
             next_cursor: string;
             /** @description The kinds whose items could not be read now; the list holds every other kind. */
             unavailable: components["schemas"]["InboxKind"][];
+            /**
+             * @description True when the read of stored items reached its cap of 1,000, so older stored items of this state and
+             *     these kinds may be left out. Ask for one `kind` to list more of that kind. Derived items are never cut.
+             */
+            truncated: boolean;
         };
         InboxDismissRequest: {
             ids: string[];
