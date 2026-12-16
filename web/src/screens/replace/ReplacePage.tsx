@@ -173,6 +173,13 @@ function Compare({ c }: { c: ReplaceResult['compare'] }) {
   );
 }
 
+// placeNote is a note that starts with a place's id ("operation/agents.plan#/settings/model: ...") with the place
+// named as its row names it: "`agents.plan`, its model: ...".
+function placeNote(m: string, refs: ReplaceRef[]): string {
+  const r = refs.find((x) => m.startsWith(`${x.id}: `));
+  return r ? `${mono(r.name)}, ${whereText(r).replace(/^./, (c) => c.toLowerCase())}: ${m.slice(r.id.length + 2)}` : m;
+}
+
 // Warnings are the dry run's failed checks: a thinking level a model lacks under its own heading, the rest under
 // "bobr warns", as the bulk drawer shows them.
 function Warnings({ result }: { result?: ReplaceResult }) {
@@ -184,7 +191,7 @@ function Warnings({ result }: { result?: ReplaceResult }) {
         return list.length > 0 && (
           <section key={title} className="rp-warns">
             <h3>{title}</h3>
-            <ul>{list.map((w, j) => <li key={j}><ChangeLine text={w.message || w.name.replace(/_/g, ' ')} /></li>)}</ul>
+            <ul>{list.map((w, j) => <li key={j}><ChangeLine text={w.message ? placeNote(w.message, result!.refs) : w.name.replace(/_/g, ' ')} /></li>)}</ul>
           </section>
         );
       })}
@@ -233,8 +240,11 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   const choice = { from, to, exists, vendor, vendorModel, levels };
   // First every place with none ticked, then the ticked ones; nothing runs while the done state shows.
   const listing = useDryRun(done ? undefined : replaceBody({ ...choice, ticked: undefined }), round);
+  // The first listing ticks the places to start with; one read again (after a refusal or an undo) keeps the
+  // person's ticks on the places it still lists, so a place they unticked never comes back ticked.
   useEffect(() => {
-    if (listing.data) setTicked(startTicked(listing.data.refs));
+    const refs = listing.data?.refs;
+    if (refs) setTicked((t) => (t ? new Set(refs.map((x) => x.id).filter((id) => t.has(id))) : startTicked(refs)));
   }, [listing.data]);
   const preview = useDryRun(done || !ticked ? undefined : replaceBody({ ...choice, ticked }), round);
 

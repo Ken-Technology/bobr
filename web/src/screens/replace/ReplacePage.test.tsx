@@ -125,6 +125,8 @@ describe('Replace page', () => {
     expect(within(table('Budgets')).getByText('Counted by the budget')).toBeTruthy();
     expect(within(table('Judges')).getByText(/Kept/).parentElement!.textContent).toContain('Low');
     expect(screen.getByRole('heading', { name: 'bobr warns' })).toBeTruthy();
+    // A note on one place names it as its row does, not by its id.
+    expect(screen.getByText(/is not routed to fake-c/).textContent).toBe('agents.plan, its model: small-2 is not routed to fake-c: the vendor order here is now fake-a');
     expect(screen.getByText('One entry in history. Undo restores all 4.')).toBeTruthy();
   });
 
@@ -230,6 +232,22 @@ describe('Replace page', () => {
     const at = sent.findIndex((s) => !s.dry);
     await waitFor(() => expect(sent.slice(at + 1).map((s) => s.body.refs)).toContainEqual([]));
     expect(screen.getByRole('heading', { name: 'What changes' })).toBeTruthy();
+  });
+
+  it('keeps a place the person unticked unticked when the places are read again', async () => {
+    const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN, JUDGE], {
+      refuse: (s) => (s.dry ? undefined : { status: 409, code: 'conflict', message: 'operation support.reply is at version 6, not 5' }),
+    });
+    await user.click(box(await screen.findByRole('table', { name: 'Judges' }), 'tone'));
+    await waitFor(() => expect(last().body.refs).toEqual([PLAN.id, REPLY.id]));
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    const at = sent.findIndex((s) => !s.dry);
+    await waitFor(() => expect(sent.slice(at + 1).map((s) => s.body.refs)).toContainEqual([]));
+    // Reset to the first ticks, the judge would come back and the button would read 3.
+    expect(await screen.findByRole('button', { name: 'Apply 2 changes' })).toBeTruthy();
+    expect(last().body.refs).toEqual([PLAN.id, REPLY.id]);
+    expect(box(table('Judges'), 'tone').checked).toBe(false);
   });
 
   it('shows why the server refuses the preview, and keeps the places so one can be unticked', async () => {

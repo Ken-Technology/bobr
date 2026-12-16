@@ -48,14 +48,14 @@ function put(v: unknown, p: string, value: unknown): void {
 }
 const strs = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
 
-type Route = { vendors?: { vendor: string; vendor_model?: string; price?: { input?: number; output?: number } }[] }[];
+type Route = { vendors?: { vendor: string; vendor_model?: string }[] }[];
 const routeOf = (spec: unknown) => strs(at(spec, '/route')) as unknown as Route;
 const levelsOf = (spec: unknown) => strs(at(spec, '/capabilities/thinking_levels')) as Level[];
 const vendorsOf = (spec: unknown) => [...new Set(routeOf(spec).flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)))];
 
+// facts is a model as the comparison shows it; its price is the model's own, as the server's.
 function facts(name: string, spec: unknown, exists: boolean): S['ModelFacts'] {
-  const price = (at(spec, '/price') as { input?: number; output?: number } | undefined)
-    ?? routeOf(spec).flatMap((t) => t.vendors ?? []).find((v) => v.price)?.price ?? {};
+  const price = (at(spec, '/price') as { input?: number; output?: number } | undefined) ?? {};
   return {
     name, exists, price_input: price.input ?? 0, price_output: price.output ?? 0,
     context_window: (at(spec, '/capabilities/context_window') as number | undefined) ?? 0, thinking_levels: levelsOf(spec), vendors: vendorsOf(spec),
