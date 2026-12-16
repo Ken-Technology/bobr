@@ -49,6 +49,7 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/admin/v1/keys", "admin"},
 	{"POST", "/admin/v1/keys", "admin"},
 	{"DELETE", "/admin/v1/keys/{id}", "admin"},
+	{"POST", "/admin/v1/keys/{id}/rename", "admin"},
 	{"POST", "/admin/v1/keys/revoke", "admin"},
 	{"POST", "/admin/v1/keys/update", "admin"},
 	{"PUT", "/admin/v1/secrets/{name}", "admin"},
@@ -808,6 +809,7 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"POST /admin/v1/change-sets":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/keys/{id}":                  {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/keys/{id}/rename":             {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys/revoke":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys/update":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"PUT /admin/v1/secrets/{name}":                {core.HeaderReason, core.HeaderOnBehalf},
@@ -909,8 +911,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 		}
 	}
 	// Object put, patch, delete and revert, model duplicate and replace, change revert, change set undo, apply, the
-	// change set write, key create and revoke, the key batches (revoke many, set the role of many), secret put and
-	// delete, and the vendor key rotate.
+	// change set write, key create, revoke and rename, the key batches (revoke many, set the role of many), secret put
+	// and delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
 	// The budgets': recount, capacity reset, hold release, bills import, the quotas put.
@@ -922,8 +924,8 @@ func TestOpenAPIDryRun(t *testing.T) {
 	// The observability workstream's: the trace delete, cases from traces.
 	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
 	// The inbox's: act (its note is optional, but the header is listed).
-	if audited != 59 {
-		t.Errorf("%d routes take %s, want 59", audited, core.HeaderReason)
+	if audited != 60 {
+		t.Errorf("%d routes take %s, want 60", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {

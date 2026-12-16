@@ -143,6 +143,34 @@ change set <any>
 
 A key already revoked, or already at the role, is left as it is. A revoked key keeps its role, and a key bound to a tenant or holding grants takes only the `call` or `change` role: either refuses the whole batch. Neither command leaves the project without a live admin key. The new role holds from each key's next request, on every process, as a revoke does. The API routes are `POST /admin/v1/keys/revoke` and `POST /admin/v1/keys/update`, and the MCP tools `key_revoke_many` and `key_set_role`.
 
+### Renaming a key
+
+`bobr key rename <id> <to>` renames a key. The key keeps working: its secret, role, tenant and grants stay as they are, and its history moves to the new name. A key's name is the caller of every call it makes, so the rename also rewrites each budget that names it as a caller, and moves its [quota](../budgets.md#quotas) to the new name. Those budgets remember the old name (`former_names.caller`), so the calls made before the rename keep counting, and spend by caller shows them under the new name. When a rename writes two or more changes, they share one change set:
+
+```sh test
+ci_bot=$(bobr key create ci-bot --role call --reason "docs: a pipeline's key" --json | jq -r .api_key.id)
+bobr quota set --caller ci-bot --limit-usd 50 --window month --at-limit block --reason "docs: a monthly cap" > /dev/null
+bobr key rename "$ci_bot" ci-runner --dry-run
+bobr key rename "$ci_bot" ci-runner --reason "docs: one name per pipeline"
+```
+
+```text output
+dry run: renaming key ci-bot to ci-runner would write 3 changes; nothing was written
+renamed key ci-bot to ci-runner (change set <any>, 3 changes)
+```
+
+The three changes are the key's, the delete of the quota budget `quota.caller.ci-bot`, and the same quota written again as `quota.caller.ci-runner`. A new name follows the rule a new key's name does: 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. The old name cannot be given to another key while the renamed key exists, since its calls count there:
+
+```sh test exit=5
+bobr key create ci-bot --role call --reason "docs: the old name again" 2>&1
+```
+
+```text output
+<any>key ci-bot is a former name of key ci-runner, and its calls count there; pick another name<any>
+```
+
+A revoked key keeps its name. Calls keep the caller name they were made with, and alert filters on `caller:` are not rewritten. The API route is `POST /admin/v1/keys/{id}/rename`, and the MCP tool `key_rename`.
+
 ## People
 
 People sign in to the web app with the admin key or, once OpenID Connect is set up, as members. A member is an email or a whole email domain with a role in the project, `read`, `change` or `admin`; an email's own entry wins over its domain's. Members live in the project settings, so only an admin sets them:
