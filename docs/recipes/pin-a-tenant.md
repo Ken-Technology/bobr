@@ -27,7 +27,7 @@ bobr override add t1-small-2 --tenant t1 --op support.triage --model small-2 --n
 
 ```text output
 override t1-small-2 is now version <any> (change <any>)
-warn: thinking_level: override t1-small-2 asks for thinking low, but model small-2 has no thinking control: no level is sent
+warn: thinking_level: override t1-small-2 takes thinking low from operation support.triage, but model small-2 has no thinking control: no level is sent
 ```
 
 The override saves. Its warning says what the switch does to thinking: `t1`'s calls still ask for the operation's `low`, and `small-2` has no thinking levels, so it is sent none.

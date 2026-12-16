@@ -812,7 +812,7 @@ func TestGuardAnswersStoreWarningsOnce(t *testing.T) {
 			t.Fatalf("group thinking %s: %v", level, err)
 		}
 		if len(warnings) != 1 || warnings[0].Name != "thinking_level" ||
-			!strings.HasPrefix(warnings[0].Message, "operation support.plain asks for thinking "+level+", but model small-1 has only low and high") {
+			!strings.HasPrefix(warnings[0].Message, "operation support.plain takes thinking "+level+" from group support, but model small-1 has only low and high") {
 			t.Errorf("group thinking %s (dry run %v): warnings %+v, want one thinking_level", level, in.DryRun, warnings)
 		}
 	}

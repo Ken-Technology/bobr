@@ -63,7 +63,8 @@ describe('BulkDrawer', () => {
     expect(screen.getByText('One entry in history, undone in one step')).toBeTruthy();
     await user.type(screen.getByLabelText('Note (optional)'), 'tidy groups');
     await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }));
-    expect(send).toHaveBeenNthCalledWith(2, { dryRun: false, reason: 'tidy groups' });
+    // The apply carries the dry run's change count, which a title built from the count reads.
+    expect(send).toHaveBeenNthCalledWith(2, { dryRun: false, reason: 'tidy groups', changes: 2 });
     expect(onApplied).toHaveBeenCalledWith(APPLIED);
   });
 
@@ -71,7 +72,7 @@ describe('BulkDrawer', () => {
     const { send, user } = open();
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
-    expect(send).toHaveBeenNthCalledWith(2, { dryRun: false, reason: undefined });
+    expect(send).toHaveBeenNthCalledWith(2, { dryRun: false, reason: undefined, changes: 2 });
   });
 
   it('says when nothing would change, and does not apply', async () => {

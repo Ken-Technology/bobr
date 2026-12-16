@@ -11,6 +11,7 @@ import type { ModelSpec, ThinkingLevel } from '../../api/types';
 import { historyHref, howMany, undoable } from '../../lib/changeSets';
 import { andList } from '../../lib/describeChange';
 import { count } from '../../lib/format';
+import { mismatchText } from '../../lib/mismatchText';
 import { editRole, headerProblem, NAME } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -203,7 +204,8 @@ function Warnings({ result }: { result?: ReplaceResult }) {
         return list.length > 0 && (
           <section key={title} className="rp-warns">
             <h3>{title}</h3>
-            <ul>{list.map((w, j) => <li key={j}><ChangeLine text={w.message ? placeNote(w.message, result!.refs) : w.name.replace(/_/g, ' ')} /></li>)}</ul>
+            <ul>{list.map((w, j) => <li key={j}><ChangeLine text={!w.message ? w.name.replace(/_/g, ' ')
+              : i === 0 ? mismatchText(w.message) : placeNote(w.message, result!.refs)} /></li>)}</ul>
           </section>
         );
       })}

@@ -158,8 +158,8 @@ func TestMismatches(t *testing.T) {
 			"operation support.mixed asks for thinking minimal, but model mixed-1 has only low, medium and high",
 			"operation support.mixed asks for thinking minimal, but model mixed-1 has only low, medium and high: it is sent low at fake-a and high at fake-b"},
 		{"operation support.reply",
-			"operation support.reply asks for thinking max, but model small-1 has only low, medium and high",
-			"operation support.reply asks for thinking max, but model small-1 has only low, medium and high: it is sent high"},
+			"operation support.reply takes thinking max from group support, but model small-1 has only low, medium and high",
+			"operation support.reply takes thinking max from group support, but model small-1 has only low, medium and high: it is sent high"},
 		{"override t0",
 			"override t0 asks for thinking minimal, but model large-1 has only low, medium, high and max",
 			"override t0 asks for thinking minimal, but model large-1 has only low, medium, high and max: it is sent low"},
@@ -374,5 +374,18 @@ func TestFromObjectsKinds(t *testing.T) {
 	}
 	if name, _, family, ok := (thinking.Registry{Models: map[string]core.ModelSpec{"large-1": {}}, Families: r.Families}).ModelOf("large"); !ok || name != "large-1" || family != "large" {
 		t.Errorf("ModelOf(large): %q %q %v", name, family, ok)
+	}
+}
+
+// A setting that takes its level from its group or the project defaults says so; one that sets it itself asks.
+func TestMismatchSaysWhereTheLevelComesFrom(t *testing.T) {
+	m := thinking.Mismatch{Run: thinking.Run{Kind: core.KindOperation, Name: "agents.plan", Level: "low", LevelFrom: "the project defaults"},
+		Resolved: "mid-1"}
+	if got, want := m.Warning(), "operation agents.plan takes thinking low from the project defaults, but model mid-1 has no thinking control: no level is sent"; got != want {
+		t.Errorf("inherited: %q, want %q", got, want)
+	}
+	m.LevelFrom, m.OwnLevel = "operation agents.plan", true
+	if got, want := m.Warning(), "operation agents.plan asks for thinking low, but model mid-1 has no thinking control: no level is sent"; got != want {
+		t.Errorf("its own: %q, want %q", got, want)
 	}
 }

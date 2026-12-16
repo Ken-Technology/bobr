@@ -145,6 +145,14 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     ]);
   });
 
+  it('refuses an operation on a model that does not serve its type, as the server', async () => {
+    const op = await api.get<ApiObject>('/admin/v1/objects/operation/search.embed');
+    const err = await api.send('POST', '/admin/v1/change-sets', { writes: [{ kind: 'operation', name: 'search.embed',
+      spec: { ...(op.spec as object), settings: { model: 'mid-1' } }, expected_version: op.version }] }, { dryRun: true })
+      .catch((e: ApiError) => e);
+    expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'operation search.embed: model mid-1 does not serve embedding calls']);
+  });
+
   it('searches every place where used finds, budgets and families too, and applies only the preview it was shown', async () => {
     const ROLES = ['model', 'budget_model', 'budget_switch_to', 'family_current', 'judge_model', 'budget_match', 'budget_exclude',
       'budget_exempt', 'rate_limit_match', 'rate_limit_exclude', 'pick'];

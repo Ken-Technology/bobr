@@ -500,10 +500,25 @@ registerSetGuard((plan) => {
   return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
 });
 
+// As the server (internal/store/vendors.go): an operation with a type runs only a model whose types hold it.
+registerSetGuard((plan) => {
+  for (const w of plan) {
+    if (w.kind !== 'operation' || !w.after) continue;
+    const op = w.after as OperationSpec;
+    const name = op.settings?.model;
+    const spec = name ? (store.get(keyOf('model', name))?.spec as ModelSpec | undefined) : undefined;
+    if (op.type && spec && (spec.route ?? []).length && !(spec.types ?? []).includes(op.type)) {
+      return { status: 400, code: 'invalid', message: `operation ${w.name}: model ${name} does not serve ${op.type} calls` };
+    }
+  }
+  return undefined;
+});
+
 // As the server does on a dry run, the demo warns about each changed operation whose model lacks the thinking level
-// it runs with: "operation lead.fit asks for thinking low, but model mid-1 has no thinking control: no level is
-// sent". (The server refuses an own level the operation's own model lacks; the bulk drawers never send one.) A
-// family name as a model is not in the store as a model, so the check skips it: the demo's operations name models.
+// it runs with, and says where a level it does not set itself comes from: "operation support.classify takes
+// thinking low from the project defaults, but model mid-1 has no thinking control: no level is sent". (The server
+// refuses an own level the operation's own model lacks; the bulk drawers never send one.) A family name as a model
+// is not in the store as a model, so the check skips it: the demo's operations name models.
 const joined = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 registerSetCheck((planned) => planned.flatMap((c) => {
   if (c.kind !== 'operation' || !c.after) return [];
@@ -519,9 +534,11 @@ registerSetCheck((planned) => planned.flatMap((c) => {
   // None asked of a model with no thinking control is no mismatch: no thinking is what it gets.
   if (levels.includes(level) || (levels.length === 0 && level === 'none')) return [];
   const sent = nearestLevel(levels, level);
+  const from = op.settings?.thinking ? '' : group?.thinking ? `group ${op.group}` : 'the project defaults';
+  const asks = from ? `takes thinking ${level} from ${from}` : `asks for thinking ${level}`;
   const message = sent
-    ? `operation ${c.name} asks for thinking ${level}, but model ${model} has only ${joined(levels)}: it is sent ${sent}`
-    : `operation ${c.name} asks for thinking ${level}, but model ${model} has no thinking control: no level is sent`;
+    ? `operation ${c.name} ${asks}, but model ${model} has only ${joined(levels)}: it is sent ${sent}`
+    : `operation ${c.name} ${asks}, but model ${model} has no thinking control: no level is sent`;
   return [{ name: 'thinking_level', ok: false, advisory: true, message }];
 }));
 
