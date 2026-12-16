@@ -170,7 +170,7 @@ bobr audit list --kind operation --name support.triage --limit 1 --json |
 
 ## Undo a change set
 
-A change set is undone as a whole: `bobr audit undo-set 12` writes every object of set 12 back to its state before the set, as one new change set. When an object changed after the set, the undo names it and writes nothing; `--force` writes their state from before the set anyway. A set that revokes keys cannot be undone. A set that [renamed](renames.md) an object renames it back. `bobr audit list --sets` shows each set as one row, `bobr audit list --set 12` lists its changes, and `bobr audit sets` lists the sets, newest first.
+A change set is undone as a whole: `bobr audit undo-set 12` writes every object of set 12 back to its state before the set, as one new change set. When an object changed after the set, the undo names it and writes nothing; `--force` writes their state from before the set anyway. A set that holds a change only the change log keeps cannot be undone: a key's creation, revocation, role change or rename, a secret, a dataset, a pick, a tenant key, and the other kinds `bobr audit revert` refuses. A set that [renamed](renames.md) an object renames it back. `bobr audit list --sets` shows each set as one row, `bobr audit list --set 12` lists its changes, and `bobr audit sets` lists the sets, newest first.
 
 The undo is all or none, and its own set points at the set it undid, so undoing the undo puts the edit back. An object the set created is deleted. A single change of a set can still be reverted alone with `bobr audit revert`.
 
