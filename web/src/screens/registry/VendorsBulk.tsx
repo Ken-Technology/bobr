@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The vendor list's bulk actions. Price setting sets what bobr does when a ticked vendor changes a price, or sets
-// its prices by hand, on every ticked vendor, as one change set. Rotate key stores a new key for one vendor, checked with the vendor
-// first; it is a secret change, so it has no undo. Rename renames one vendor everywhere it is named.
+// its prices by hand, on every ticked vendor, as one change set. Rotate key stores a new key for one vendor,
+// checked with the vendor first; it is a secret change, so it has no undo. Rename renames one vendor everywhere
+// it is named.
 import { Fragment, type ReactElement, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
