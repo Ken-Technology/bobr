@@ -198,6 +198,7 @@ export function inboxRoutes(seed?: InboxItem[]): FixtureRoute[] {
         return { body: {
           items, counts: counts(), next_cursor: from + limit < all.length ? String(from + limit) : '', unavailable: [], truncated: false,
           review_unrouted: 3,
+          review_unrouted_prices: 2,
         } };
       },
     },

@@ -20,8 +20,8 @@ const GUARD_PRICE =
   'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.';
 const GUARD_SHRINK = 'The catalog source demo needs a check: the source shrank from 4 to 2 models, below 80% of its last good run 6.';
 const HOW =
-  'Accept does what an item asks: it maps an unmatched id to the identity you pick, or runs a guarded source again without its guards; ' +
-  'for any other kind it only closes the item. Reject closes an item and changes nothing else.';
+  'Accept does what an item asks: it maps an unmatched id to the identity you pick, writes a price a guard held, or runs a guarded source ' +
+  'again without its guards; for any other kind it only closes the item. Reject closes an item and changes nothing else.';
 const UNDO = 'A later catalog run does not open this id again, so it stays rejected until someone reopens it.';
 
 // itemOf is the queue row whose subject is subject.
@@ -352,6 +352,20 @@ describe('review screen', () => {
     expect(row.querySelector('.rv-form p')?.textContent).toBe(
       'Accepting runs its source again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
         'If the run does not finish, the item stays open.',
+    );
+  });
+
+  it('says what accepting a held price does', async () => {
+    const held = { id: 34, project: '', kind: 'guard', subject: 'demo:offer:demo-a/swift-3 price', status: 'open', opened_at: '2026-11-24T09:00:00Z',
+      details: { run_id: 7, source: 'demo', guard: 'price', scope: 'price', offer: 'demo-a/swift-3', text: 'offer demo-a/swift-3 price.input would change from 2.4 to 24: more than 3x' } };
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [held as unknown as ReviewItem] }) });
+    const row = await findItem('demo:offer:demo-a/swift-3 price');
+    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+      'Accepting writes the price source demo read to offer demo-a/swift-3, as one catalog change. Nothing else changes. ' +
+        "Models that follow the catalog's price take it after the next good catalog run. " +
+        'If the stored price changed since, nothing is written and the item stays open. ' +
+        'It needs the admin role in the catalog admin project.',
     );
   });
 

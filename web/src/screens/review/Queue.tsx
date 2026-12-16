@@ -49,6 +49,7 @@ function AcceptNote({ item }: { item: ReviewItem }) {
     return s === undefined ? undefined : cut(s);
   };
   const [vendor, id, source, current, model, date] = [v('vendor'), v('id'), v('source'), v('current'), v('model'), v('release_date')];
+  const offer = v('offer');
   const family = raw('family');
   const fam = family ? <>family <Mono text={cut(family)} /></> : 'the family';
   const page = family && <a className="link" href={href('families', family)}>the family page</a>;
@@ -64,7 +65,15 @@ function AcceptNote({ item }: { item: ReviewItem }) {
       );
       break;
     case 'guard':
-      note = (
+      // A held price's item (scope price) writes that one price; any other guard item runs its source again.
+      note = raw('scope') === 'price' ? (
+        <>
+          Accepting writes the price {source ? <>source <Mono text={source} /></> : 'the source'} read to offer
+          {offer ? <> <Mono text={offer} /></> : ' this item names'}, as one catalog change. Nothing else changes. Models that follow the
+          catalog's price take it after the next good catalog run. If the stored price changed since, nothing is written and the item
+          stays open.
+        </>
+      ) : (
         <>
           Accepting runs {source ? <>source <Mono text={source} /></> : 'its source'} again with its guards skipped. Every other open
           guard item of this source is accepted with it. If the run does not finish, the item stays open.

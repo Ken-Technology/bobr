@@ -108,8 +108,15 @@ const RUN_WORDS: Record<S['CatalogRun']['status'], string> = {
   dry_run: 'checked without writing', running: 'still running',
 };
 
+// runWords is how one run ended, for a person: an ok run that held prices one by one says how many.
+function runWords(r: SyncResult['runs'][number]): string {
+  const held = r.status === 'ok' ? r.counts?.prices_held ?? 0 : 0;
+  if (held > 0) return `checked, ${count(held)} ${held === 1 ? 'price' : 'prices'} held back`;
+  return RUN_WORDS[r.status];
+}
+
 export function syncText(res: SyncResult): string {
-  const parts = res.runs.map((r) => `${nameLabel(r.source)}: ${r.status === 'failed' && r.error ? `failed, ${reason(errorWords(r.error, r.source === 'vendors'))}` : RUN_WORDS[r.status]}.`);
+  const parts = res.runs.map((r) => `${nameLabel(r.source)}: ${r.status === 'failed' && r.error ? `failed, ${reason(errorWords(r.error, r.source === 'vendors'))}` : runWords(r)}.`);
   parts.push(...res.running.map((n) => `${nameLabel(n)}: already running.`));
   if (res.moves.length) parts.push(`${count(res.moves.length)} family ${res.moves.length === 1 ? 'move' : 'moves'}.`);
   return parts.join(' ') || 'Nothing to check: every source is off.';
