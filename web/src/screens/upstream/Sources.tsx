@@ -1,0 +1,112 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// SourcesCard is "Where bobr looks": each vendor's own model list and the public catalogs, with their last check,
+// and a sync of one source, of every vendor, or of everything.
+import { type ReactElement, useState } from 'react';
+import { api } from '../../api/client';
+import { count } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
+import { Button, Card, CardHeader, ErrorState, Status } from '../../ui/kit';
+import { useReloadInbox } from '../inbox/count';
+import {
+  checkable, every, type Shown, type Source, SOURCES, sourceGives, sourceLabel, sourceState, SYNC, type SyncResult, syncText,
+  type VendorList, vendorState,
+} from './sources';
+
+const lastCheck = (st: Shown) => <Status tone={st.tone}>{st.text}</Status>;
+
+// ALL is busy's value while every source that is on syncs; no source name holds a *.
+const ALL = '*';
+
+export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
+  const list = useApi<{ sources: Source[] }>(SOURCES);
+  const reloadInbox = useReloadInbox();
+  // busy is the source a sync runs now, ALL for everything: its button reads Checking..., and the others are held.
+  const [busy, setBusy] = useState<string>();
+  const held = busy !== undefined;
+  const label = (key: string, idle: string) => (busy === key ? 'Checking...' : idle);
+  const [said, setSaid] = useState<{ text: string; error?: boolean }>();
+
+  // check syncs one source, or every source that is on when source is undefined. No note: a sync writes no
+  // config, so it sends no X-Bobr-Reason.
+  const check = async (source?: string) => {
+    if (held) return;
+    setBusy(source ?? ALL);
+    setSaid(undefined);
+    try {
+      const res = await api.send<SyncResult>('POST', SYNC, undefined, source ? { query: { source } } : {});
+      setSaid({ text: syncText(res) });
+      list.reload();
+      reloadInbox();
+    } catch (e) {
+      setSaid({ text: (e as Error).message, error: true });
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const all = list.data?.sources ?? [];
+  const vendors = all.find((s) => s.kind === 'vendors');
+  const catalogs = all.filter((s) => s.kind !== 'vendors');
+
+  const vendorCols: Column<VendorList>[] = [
+    { key: 'vendor', header: 'Vendor', cell: (v) => <EntityLink kind="vendor" name={v.vendor} preview={false} /> },
+    { key: 'listed', header: 'Models listed', align: 'right', cell: (v) => count(v.listed) },
+    { key: 'last', header: 'Last check', cell: (v) => lastCheck(vendorState(v)) },
+  ];
+  const sourceCols: Column<Source>[] = [
+    {
+      key: 'source', header: 'Source',
+      // A file source's name is its catalog_source object's, so it is mono; a built-in source shows its label.
+      cell: (s) => s.kind === 'file'
+        ? <><span className="mono">{s.name}</span>{s.location && <div className="mono muted up-note">{s.location}</div>}</>
+        : sourceLabel(s),
+    },
+    { key: 'gives', header: 'What it gives', hidePhone: true, cell: (s) => sourceGives(s) },
+    { key: 'every', header: 'How often', hidePhone: true, cell: (s) => <span className="up-nw">{s.kind === 'seed' ? 'Once' : every(s.every_seconds)}</span> },
+    { key: 'last', header: 'Last check', cell: (s) => lastCheck(sourceState(s)) },
+  ];
+  if (canCheck) {
+    sourceCols.push({
+      key: 'check', header: '', align: 'right',
+      cell: (s) => checkable(s) && (
+        <Button size="sm" variant="ghost" held={held} aria-label={`Check ${sourceLabel(s)} now`} onClick={() => check(s.name)}>
+          {label(s.name, 'Check now')}
+        </Button>
+      ),
+    });
+  }
+
+  return (
+    <Card className="up-src">
+      <CardHeader title="Where bobr looks">
+        {canCheck && <Button size="sm" held={held} onClick={() => check()}>{label(ALL, 'Check everything now')}</Button>}
+      </CardHeader>
+      <p className="up-desc">
+        A vendor's own list wins. The public catalogs fill in what a vendor does not publish, such as a retirement date.
+      </p>
+      {/* Always mounted, so a screen reader reads each new line. */}
+      <div role="status" className={said?.error ? 'dlg-err up-said' : 'up-said'}>{said?.text}</div>
+      {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.data && (
+        <>
+          <div className="up-h">
+            <h3>Your vendors' lists</h3>
+            {vendors && <span className="muted">{every(vendors.every_seconds)}</span>}
+            {/* The run as a whole: off, never run or failed says why every row below is stale. */}
+            {vendors && sourceState(vendors).tone !== 'ok' && lastCheck(sourceState(vendors))}
+            {canCheck && vendors && checkable(vendors) && (
+              <Button size="sm" variant="ghost" held={held} onClick={() => check('vendors')}>{label('vendors', 'Check every vendor now')}</Button>
+            )}
+          </div>
+          <DataTable label="Vendor lists" rows={vendors?.vendors ?? []} rowKey={(v) => v.vendor} columns={vendorCols}
+            empty="No vendor of this project has a list bobr can read." />
+          <div className="up-h"><h3>Public catalogs and files</h3></div>
+          <DataTable label="Catalog sources" rows={catalogs} rowKey={(s) => s.name} columns={sourceCols} />
+        </>
+      )}
+    </Card>
+  );
+}
