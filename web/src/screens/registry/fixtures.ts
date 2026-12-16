@@ -6,7 +6,7 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, Change, ChangeList, NoChange, ObjectKind, ReferenceList, WriteResult } from '../../api/types';
-import { registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
+import { registerSetGuard, registerSetKind, sets, type SetWriteMeta } from '../../fixtures/changeSets';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
@@ -321,6 +321,28 @@ function allChanges(kind: string | null): Change[] {
   return [...all].filter((c) => !kind || c.kind === kind)
     .sort((a, b) => (a.created_at === b.created_at ? b.id - a.id : a.created_at < b.created_at ? 1 : -1));
 }
+
+// The server refuses deleting an operation an override still names, unless the same set deletes that override
+// or points it elsewhere, one sentence per operation (internal/store/refs.go): "operation support.reply is still
+// used by override tenant-7.support.reply, override tenant-ap.support.reply".
+registerSetGuard((plan) => {
+  const planned = new Map(plan.map((w) => [keyOf(w.kind, w.name), w.after]));
+  const used: string[] = [];
+  for (const w of plan) {
+    if (w.kind !== 'operation' || w.after !== null) continue;
+    const by = [...store.values()]
+      .filter((s) => s.kind === 'override')
+      .filter((s) => {
+        const k = keyOf('override', s.name);
+        const spec = (planned.has(k) ? planned.get(k) : s.spec) as { operation?: string } | null;
+        return spec?.operation === w.name;
+      })
+      .map((s) => `override ${s.name}`)
+      .sort();
+    if (by.length) used.push(`operation ${w.name} is still used by ${by.join(', ')}`);
+  }
+  return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
+});
 
 export const fixtures: FixtureRoute[] = [
   {
