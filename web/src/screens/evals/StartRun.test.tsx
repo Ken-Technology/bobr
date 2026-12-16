@@ -27,6 +27,16 @@ const OPERATION: FixtureRoute = {
     },
   }),
 };
+// MODELS is the model list the Model picker offers.
+const MODELS: FixtureRoute = {
+  method: 'GET',
+  path: '/admin/v1/objects/model',
+  reply: () => ({
+    body: ['large-1', 'small-1'].map((name, i) => ({
+      project: 'demo', kind: 'model', name, version: i + 1, updated_at: '2026-01-01T00:00:00Z', updated_by: 'ana@example.com', spec: { types: ['chat'] },
+    })),
+  }),
+};
 const at = (hash: string, role: Role4Key = 'change', routes: FixtureRoute[] = []) =>
   renderWithApp({ hash, routes: [asKey(role), OPERATION, ...routes, ...fixtures] });
 const starts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/eval/runs');
@@ -235,15 +245,6 @@ describe('Start a run on the Runs tab', () => {
 });
 
 describe('Start a run: what the form sends', () => {
-  const MODELS: FixtureRoute = {
-    method: 'GET',
-    path: '/admin/v1/objects/model',
-    reply: () => ({
-      body: ['large-1', 'small-1'].map((name, i) => ({
-        project: 'demo', kind: 'model', name, version: i + 1, updated_at: '2026-01-01T00:00:00Z', updated_by: 'ana@example.com', spec: { types: ['chat'] },
-      })),
-    }),
-  };
   const PREVIEW: FixtureRoute = { method: 'POST', path: '/admin/v1/eval/runs', reply: () => ({ body: pvOf() }) };
 
   it('sends a model candidate with its thinking level, and with none when it is not set', async () => {
@@ -303,5 +304,162 @@ describe('Start a run: what the form sends', () => {
     at('#/evals', 'read');
     await screen.findByRole('link', { name: 'Verdict drift' });
     expect(screen.queryByRole('button', { name: 'Start a run' })).toBeNull();
+  });
+});
+
+describe('Start a run: dataset, seed and a model options', () => {
+  const ds = (name: string, more: object) => ({ name, kind: 'cases', created_at: '2026-11-01T09:00:00Z', cases: 10, dev: 8, holdout: 2, ...more });
+  const DATASETS: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/eval/datasets',
+    reply: () => ({ body: { datasets: [
+      ds('support-gold', { operation: 'support.reply' }), ds('from-prod', { operation: 'support.reply' }), ds('scratch', {}),
+      ds('search-gold', { operation: 'search.rerank' }), ds('labels.helpful', { kind: 'labels', rubric: 'helpful' }),
+      ds('flows', { subject: 'trace' }),
+    ] } }),
+  };
+  // FROM_PROD is from-prod's counts, which the split reads once it is picked.
+  const FROM_PROD: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/eval/datasets/from-prod', reply: () => ({ body: ds('from-prod', { operation: 'support.reply', dev: 7, holdout: 3 }) }),
+  };
+
+  it('runs on another dataset of the operation, picked under Cases from', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2', 'change', [DATASETS, FROM_PROD]);
+    const dialog = await openOnQuality(user);
+    await within(dialog).findByRole('option', { name: 'from-prod' });
+    const from = within(dialog).getByLabelText<HTMLSelectElement>('Cases from');
+    expect([...from.options].map((o) => o.textContent)).toEqual(["The suite's dataset (support-gold)", 'from-prod', 'scratch']);
+    await user.selectOptions(from, 'from-prod');
+    await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/eval/datasets/from-prod')).toBe(true));
+    // The split counts are from-prod's.
+    const split = within(dialog).getByRole('group', { name: 'Which cases' });
+    expect(await within(split).findByRole('button', { name: 'Dev 7' })).toBeTruthy();
+    expect(within(split).getByRole('button', { name: 'All 10' })).toBeTruthy();
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[0].body!)).toMatchObject({ suite: 'support-quality', dataset: 'from-prod' });
+
+    await user.selectOptions(from, '');
+    expect(within(dialog).queryByText('What will be tested')).toBeNull();
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[1].body!).dataset).toBeUndefined();
+  });
+
+  it('takes a seed only with a sample', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2', 'change', [DATASETS]);
+    const dialog = await openOnQuality(user);
+    const seed = within(dialog).getByLabelText<HTMLInputElement>('Seed');
+    expect(seed.disabled).toBe(true);
+    await user.type(within(dialog).getByLabelText('Only some cases'), '10');
+    expect(seed.disabled).toBe(false);
+    await user.type(seed, '7');
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[0].body!)).toMatchObject({ sample: 10, seed: 7 });
+
+    // A seed past what a whole number holds exactly is refused, and nothing more is sent.
+    await user.type(seed, '00000000000000000000');
+    await user.click(button(dialog, 'Preview'));
+    expect(await within(dialog).findByText('Seed takes a whole number.')).toBeTruthy();
+    expect(starts(calls)).toHaveLength(1);
+
+    // Without a sample the seed is not sent.
+    await user.clear(seed);
+    await user.type(seed, '7');
+    await user.clear(within(dialog).getByLabelText('Only some cases'));
+    expect(seed.disabled).toBe(true);
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[1].body!)).not.toHaveProperty('seed');
+  });
+
+  it("sends a model's longest reply and temperature, and refuses ones the server would", async () => {
+    const { calls, user } = at('#/evals/runs/run-q2', 'change', [MODELS, DATASETS]);
+    await user.click(await screen.findByRole('button', { name: 'Run again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
+    const row = within(dialog).getByRole('group', { name: 'Candidate 1' });
+    await user.selectOptions(within(row).getByLabelText('Kind'), 'model');
+    const model = within(row).getByRole('combobox', { name: 'Model' });
+    await user.click(model);
+    await user.type(model, 'large-1');
+    await user.keyboard('{Enter}');
+    await user.type(within(row).getByLabelText('Temperature'), '3');
+    await user.click(button(dialog, 'Preview'));
+    expect(await within(dialog).findByText('Temperature takes a number from 0 to 2.')).toBeTruthy();
+    expect(starts(calls)).toHaveLength(0);
+
+    await user.clear(within(row).getByLabelText('Temperature'));
+    await user.type(within(row).getByLabelText('Temperature'), '0.7');
+    await user.type(within(row).getByLabelText('Longest reply'), '512');
+    expect(await within(row).findByText('model:large-1,max_tokens=512,temperature=0.7')).toBeTruthy();
+    await user.click(button(dialog, 'Preview'));
+    await within(dialog).findByText('What will be tested');
+    expect(JSON.parse(starts(calls)[0].body!).candidates).toEqual(['model:large-1,max_tokens=512,temperature=0.7']);
+
+    // Another model keeps them.
+    await user.clear(model);
+    await user.type(model, 'small-1');
+    await user.keyboard('{Enter}');
+    expect(await within(row).findByText('model:small-1,max_tokens=512,temperature=0.7')).toBeTruthy();
+  });
+
+  it('refuses a longest reply under 1 token', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2', 'change', [MODELS, DATASETS]);
+    await user.click(await screen.findByRole('button', { name: 'Run again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
+    const row = within(dialog).getByRole('group', { name: 'Candidate 1' });
+    await user.selectOptions(within(row).getByLabelText('Kind'), 'model');
+    const model = within(row).getByRole('combobox', { name: 'Model' });
+    await user.click(model);
+    await user.type(model, 'large-1');
+    await user.keyboard('{Enter}');
+    await user.type(within(row).getByLabelText('Longest reply'), '0');
+    await user.click(button(dialog, 'Preview'));
+    expect(await within(dialog).findByText('Longest reply takes a whole number of tokens, at least 1.')).toBeTruthy();
+    expect(document.activeElement).toBe(within(row).getByLabelText('Longest reply'));
+    expect(starts(calls)).toHaveLength(0);
+  });
+
+  it("goes back to the suite's dataset on a suite of another operation, and a trace suite has no Cases from", async () => {
+    const suite = (name: string, spec: object) => ({
+      project: 'demo', kind: 'suite', name, version: 1, updated_at: '2026-01-01T00:00:00Z', updated_by: 'ana@example.com', spec: { scorers: [], ...spec },
+    });
+    const SUITES: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/suite', reply: () => ({ body: [
+        suite('search-smoke', { operation: 'search.rerank', dataset: 'search-gold' }),
+        suite('support-quality', { operation: 'support.reply', dataset: 'support-gold' }),
+        suite('support-smoke', { operation: 'support.reply', dataset: 'support-gold' }),
+        suite('support-traces', { subject: 'trace', dataset: 'flows' }),
+      ] }),
+    };
+    const { user } = at('#/evals', 'change', [SUITES, DATASETS]);
+    await user.click(await screen.findByRole('button', { name: 'Start a run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
+    expect(within(dialog).queryByLabelText('Cases from')).toBeNull();
+    const pick = async (name: string) => {
+      const box = within(dialog).getByRole('combobox', { name: 'Suite' });
+      await user.click(box);
+      await user.clear(box);
+      await user.type(box, name);
+      await user.keyboard('{Enter}');
+    };
+    const from = () => within(dialog).getByLabelText<HTMLSelectElement>('Cases from');
+
+    await pick('support-quality');
+    await within(dialog).findByRole('option', { name: 'from-prod' });
+    await user.selectOptions(from(), 'from-prod');
+    // A suite of the same operation keeps the dataset.
+    await pick('support-smoke');
+    await waitFor(() => expect(within(dialog).getByRole<HTMLInputElement>('combobox', { name: 'Suite' }).value).toBe('support-smoke'));
+    expect(from().value).toBe('from-prod');
+    // One of another operation goes back to its own.
+    await pick('search-smoke');
+    await within(dialog).findByRole('option', { name: "The suite's dataset (search-gold)" });
+    expect(from().value).toBe('');
+    expect([...from().options].map((o) => o.value)).toEqual(['', 'scratch']);
+    // A trace suite has none.
+    await pick('support-traces');
+    expect(await within(dialog).findByText('recorded')).toBeTruthy();
+    expect(within(dialog).queryByLabelText('Cases from')).toBeNull();
   });
 });

@@ -5,10 +5,14 @@ package catalog_test
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/catalog"
+	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
 
 // TestEvalCostsPrintSubCent: bobr eval results and eval show print a sub-cent cost with 6 places, as bobr calls list
@@ -155,5 +159,33 @@ func TestEvalStartDryRun(t *testing.T) {
 		if a.Name == "dry-run" {
 			t.Error("EvalStartArgs has dry-run: bobr eval run would take it too")
 		}
+	}
+}
+
+// TestEvalStartDataset: --dataset sends the run's dataset, the server runs on it, and bobr eval run takes it too.
+func TestEvalStartDataset(t *testing.T) {
+	start, _, ok := catalog.Find([]string{"eval", "start"})
+	if !ok {
+		t.Fatal("no command eval start")
+	}
+	req, err := start.Build(catalog.Values{"suite": "smoke", "candidate": []string{"stable"}, "dataset": "gold-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, ok := req.Body.(core.StartRun); !ok || in.Dataset != "gold-2" {
+		t.Fatalf("eval start --dataset sent %+v", req.Body)
+	}
+	if !slices.ContainsFunc(catalog.EvalStartArgs, func(a catalog.Arg) bool { return a.Name == "dataset" && a.Kind == catalog.ArgString }) {
+		t.Error("EvalStartArgs has no dataset: bobr eval run would not take it")
+	}
+
+	e := evaltest.Start(t)
+	e.Rules(fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(2)...)
+	e.Dataset(t, "gold-2", "support.reply", evaltest.Cases(5)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "starts-good", Type: core.ScorerRegex, Pattern: "^GOOD"})
+	out := e.Srv.MustCLI(t, "eval", "start", "--suite", "smoke", "--candidate", "variant:default", "--split", "all", "--dataset", "gold-2", "--dry-run")
+	if !strings.HasPrefix(out, "would run 5 cases x 1 candidate x 1 repeat = 5 items") {
+		t.Fatalf("eval start --dataset gold-2 --dry-run printed %q, want gold-2's 5 cases", out)
 	}
 }

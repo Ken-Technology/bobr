@@ -262,3 +262,16 @@ func TestEvalStartDryRun(t *testing.T) {
 		t.Fatalf("eval_start with dry-run sent %+v, want POST /admin/v1/eval/runs?dry_run=true", d.got)
 	}
 }
+
+// TestEvalStartArgs checks that eval_start takes dataset, a string, and sends it in the start body.
+func TestEvalStartArgs(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	d := &mcpFakeDoer{status: 201, body: `{"id":"r1","status":"running"}`}
+	if isErr, text := toolCall(t, s, d, "eval_start", map[string]any{"suite": "smoke", "candidate": []any{"stable"}, "dataset": "gold-2"}); isErr {
+		t.Fatalf("eval_start with dataset: %s", text)
+	}
+	body, err := json.Marshal(d.got[0].Body)
+	if err != nil || !strings.Contains(string(body), `"dataset":"gold-2"`) {
+		t.Fatalf("eval_start sent %s (%v)", body, err)
+	}
+}
