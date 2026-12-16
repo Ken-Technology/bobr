@@ -359,7 +359,8 @@ func TestRenameRefusalsAPI(t *testing.T) {
 // object, which need admin.
 func TestRenameAdminRule(t *testing.T) {
 	srv := renameSlice(t)
-	if resp, got := srv.Do(t, "PUT", "/admin/v1/objects/settings/project", `{"spec":{"defaults":{"model":"small-1"}}}`,
+	if resp, got := srv.Do(t, "PUT", "/admin/v1/objects/settings/project",
+		`{"spec":{"defaults":{"model":"small-1"},"admin_only":["support.locked"]}}`,
 		core.HeaderReason, "defaults"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("settings: %d %s", resp.StatusCode, got)
 	}
@@ -381,6 +382,10 @@ func TestRenameAdminRule(t *testing.T) {
 	resp, got = post(keys[core.RoleChange], "operation", "support.reply", "support.answer")
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(got), "this change to budget support-month needs the admin role") {
 		t.Fatalf("a change key renamed an operation a budget names: %d %s", resp.StatusCode, got)
+	}
+	resp, got = post(keys[core.RoleChange], "operation", "support.classify", "support.locked")
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(got), "operation support.locked is admin-only") {
+		t.Fatalf("a change key renamed an operation into a locked name: %d %s", resp.StatusCode, got)
 	}
 	resp, got = post(keys[core.RoleChange], "operation", "support.classify", "support.sort")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(got), `"on_behalf_of":"OPS-1"`) {

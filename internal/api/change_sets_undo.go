@@ -72,7 +72,7 @@ func (a *API) revertChangeSet(w http.ResponseWriter, r *http.Request) {
 	}
 	// Each write meets the admin rule a single write meets. Below admin, it is pinned to the version the check read.
 	for i := range puts {
-		version, ok := a.checkAdmin(w, r, movedObject(puts[i]))
+		version, ok := a.checkAdmin(w, r, puts[i])
 		if !ok {
 			return
 		}

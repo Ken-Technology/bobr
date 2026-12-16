@@ -81,7 +81,7 @@ func (a *API) renameObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range puts {
-		version, ok := a.checkAdmin(w, r, movedObject(puts[i]))
+		version, ok := a.checkAdmin(w, r, puts[i])
 		if !ok {
 			return
 		}
@@ -107,15 +107,6 @@ func (a *API) renameObject(w http.ResponseWriter, r *http.Request) {
 		warnings = []core.CheckResult{}
 	}
 	writeJSON(w, http.StatusOK, renameResult{ChangeSet: set, Changes: changes, Warnings: warnings})
-}
-
-// movedObject is the write the admin rule judges for put: a rename is judged on the object it moves, under the name
-// it has now, so the rule reads that object's version and spec.
-func movedObject(put core.PutObject) core.PutObject {
-	if put.RenameFrom != "" {
-		put.Name, put.RenameFrom = put.RenameFrom, ""
-	}
-	return put
 }
 
 // notRenamable is the refusal of a rename of kind, which the route does not take.

@@ -51,7 +51,7 @@ A rename is refused when the new name is taken: by a live object, by one that wa
 
 ## Roles
 
-Each write of the rename meets the rule a single write meets ([Roles and the audit trail](roles-and-the-audit-trail.md)). A `change` key may rename an operation, but when the rename rewrites a budget or the project settings, as it does above, the rename needs `admin`.
+Each write of the rename meets the rule a single write meets ([Roles and the audit trail](roles-and-the-audit-trail.md)). A `change` key may rename an operation, but when the rename rewrites a budget or the project settings, as it does above, the rename needs `admin`. The project setting `admin_only` is checked under both names: below `admin`, nothing moves out of a locked name or into one.
 
 ## One-time costs
 

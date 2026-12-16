@@ -204,7 +204,7 @@ func (a *API) writeObject(w http.ResponseWriter, r *http.Request, in core.PutObj
 // with, which the write's own warnings follow: the label route's "<label> already names v<N>" and the failed
 // advisory checks of its move.
 func (a *API) writeObjectWith(w http.ResponseWriter, r *http.Request, in core.PutObject, noChange string, warnings []core.CheckResult) {
-	version, ok := a.checkAdmin(w, r, movedObject(in))
+	version, ok := a.checkAdmin(w, r, in)
 	if !ok {
 		return
 	}
