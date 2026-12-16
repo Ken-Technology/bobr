@@ -6,7 +6,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { type ApiRequest, setTransport } from '../api/client';
 import type { ApiObject } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
-import { deleteWrite, getChangeSet, howMany, patchWrite, sendWrites, specWrite } from './changeSets';
+import { deleteWrite, getChangeSet, historyHref, howMany, patchWrite, sendWrites, specWrite } from './changeSets';
 import { useObjects } from './objects';
 
 const OP = { project: 'demo', kind: 'operation', name: 'support.reply', version: 4, spec: { group: 'support' } } as unknown as ApiObject;
@@ -77,5 +77,13 @@ describe('change-set client', () => {
     expect(howMany(1204, 'operation')).toBe('1,204 operations');
     expect(howMany(2, 'family', 'families')).toBe('2 families');
     expect(howMany(0, 'operation')).toBe('0 operations');
+  });
+});
+
+describe('historyHref', () => {
+  it('links Settings > History, one set opened, or the changes bobr made itself', () => {
+    expect(historyHref()).toBe('#/history');
+    expect(historyHref({ set: 12 })).toBe('#/history?set=12');
+    expect(historyHref({ actor: 'upstream' })).toBe('#/history?actor=upstream');
   });
 });

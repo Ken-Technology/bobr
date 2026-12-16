@@ -5,24 +5,26 @@
 // (Changes).
 import { type CSSProperties, type ReactNode, useState } from 'react';
 import type { components } from '../../api/schema';
-import type { ApiObject, ModelSpec, OverrideSpec, Settings, ThinkingLevel } from '../../api/types';
+import type { ModelSpec, OverrideSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Tabs } from '../../ui/kit';
 import { RouteView } from '../../ui/RouteView';
 import { WhereUsed } from '../../ui/WhereUsed';
+import { type CachePolicy, cacheText } from './CacheFields';
 import { Changes } from './Changes';
 import { Sensitive } from './Operations';
+import { OperationEditor, ownText, PrivacyEditor, TYPE_LABEL } from './OperationForm';
 import {
-  byName, editRole, effectiveRoute, opView, type OpView, ownSettings, type Registry, type Served, served, specOf, THINKING_LADDER, valueText,
+  byName, editRole, type Effective, effectiveRoute, opView, type OpView, ownSettings, type Registry, type Served, served, SETTING_KEYS,
+  type SettingKey, specOf, THINKING_LADDER,
 } from './registry';
 import {
-  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, NAME, type PickPolicy, type PrivacyCheck, type PrivacyNeed, privacyText,
-  type Source, type TenantKeyUse,
+  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, type Source,
 } from './registry';
-import { FROM_LABEL, SettingsRows, specValue } from './Settings';
+import { FROM_LABEL, SETTING_LABEL, settingText, specValue } from './Settings';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 
 export type OpTab = 'overview' | 'route' | 'changes';
@@ -43,7 +45,8 @@ function RunningExperiments({ name, line }: { name: string; line?: boolean }) {
   return line ? <div className="rg-acts">{links}</div> : <>{links}</>;
 }
 
-function ABTest({ v }: { v: OpView }) {
+// ABTest shows the operation's variants: the split of the calls, and what each variant sets, in words.
+function ABTest({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   const variants = v.spec.variants ?? [];
   const total = variants.reduce((n, x) => n + x.weight, 0) || 1;
   return (
@@ -51,33 +54,22 @@ function ABTest({ v }: { v: OpView }) {
       <CardHeader title="A/B test">
         <RunningExperiments name={v.name} />
         <span className="muted rg-hint hide-phone">Weights {variants.map((x) => x.weight).join(' / ')}</span>
+        {onEdit && <Button size="xs" onClick={onEdit}>Edit variants</Button>}
       </CardHeader>
       <div className="wbar" title={variants.map((x, i) => `${letter(i)} ${percent(x.weight / total)}`).join(', ')}>
         {variants.map((x, i) => <i key={x.name} className={tag(i)} style={{ flex: x.weight }} />)}
       </div>
       <div className="vars" style={{ '--n': Math.min(variants.length, 3) } as CSSProperties}>
-        {variants.map((x, i) => {
-          const own = ownSettings(x.settings);
-          return (
-            <div key={x.name} className="var">
-              <div className="vh">
-                <span className={cx('vtag', tag(i))}>{letter(i)}</span>
-                <span className="vn mono">{x.name}</span>
-                <span className="muted rg-hint">{percent(x.weight / total)}</span>
-              </div>
-              <div className="spec">
-                {own.length
-                  ? own.map(([k, val], j) => (
-                    <span key={k}>
-                      {j > 0 && ', '}
-                      {k} <span className="mono">{valueText(val)}</span>
-                    </span>
-                  ))
-                  : "Runs the operation's settings."}
-              </div>
+        {variants.map((x, i) => (
+          <div key={x.name} className="var">
+            <div className="vh">
+              <span className={cx('vtag', tag(i))}>{letter(i)}</span>
+              <span className="vn mono">{x.name}</span>
+              <span className="muted rg-hint">{percent(x.weight / total)}</span>
             </div>
-          );
-        })}
+            <div className="spec">{ownText(x.settings) || "Runs the operation's settings."}</div>
+          </div>
+        ))}
       </div>
     </Card>
   );
@@ -85,7 +77,7 @@ function ABTest({ v }: { v: OpView }) {
 
 // ModelCard shows the model the operation names, or the family it names and the model that family
 // runs now, and the vendors that serve it.
-function ModelCard({ v, run }: { v: OpView; run: Served }) {
+function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: () => void }) {
   const m = v.settings.model;
   const name = run.model;
   const model = run.spec;
@@ -93,7 +85,9 @@ function ModelCard({ v, run }: { v: OpView; run: Served }) {
   const by = tiers.map((t) => (t.vendors ?? []).map((x) => x.vendor).join(' and ')).join(', then ');
   return (
     <Card>
-      <CardHeader title="Model" />
+      <CardHeader title="Model">
+        {onChange && <Button size="xs" aria-label="Change model" onClick={onChange}>Change</Button>}
+      </CardHeader>
       <div className="cb">
         {name ? (
           <div className="model">
@@ -117,7 +111,7 @@ function ModelCard({ v, run }: { v: OpView; run: Served }) {
   );
 }
 
-function ThinkingCard({ v, model }: { v: OpView; model?: ModelSpec }) {
+function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onChange?: () => void }) {
   const t = v.settings.thinking;
   const level = t?.value as ThinkingLevel | undefined;
   const at = level ? THINKING_LADDER.indexOf(level) : -1;
@@ -128,6 +122,7 @@ function ThinkingCard({ v, model }: { v: OpView; model?: ModelSpec }) {
       <CardHeader title="Thinking">
         {t && t.source !== 'operation' && <span className="muted rg-hint">{FROM_LABEL[t.source]}</span>}
         <span className="rg-level">{level ? cap(level) : 'Not set'}</span>
+        {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
       </CardHeader>
       <div className="cb">
         <div className="ladder">
@@ -278,134 +273,69 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   );
 }
 
-const LOCKED = 'Removing a requirement needs the admin role';
-const BAD_PICK = 'One model per line, like alt-1, or own-1 own-key';
+// GATE_WORDS are the eval gate's values in words, as the settings form says them.
+const GATE_WORDS: Record<string, string> = { required: 'Required', advisory: 'Advisory', off: 'Off' };
 
-// listText is an allow-list as its textarea shows it: one model per line, own-key after an own-key model.
-const listText = (p: PickPolicy | undefined) => (p?.models ?? []).map((m) => (m.own_key ? `${m.model} own-key` : m.model)).join('\n');
+// UNSET says what an unset setting means where "Not set" alone would not.
+const UNSET: Partial<Record<SettingKey, string>> = { vendors: "Not set: the model's route", eval_gate: 'Not set (off)' };
 
-// listOf reads the allow-list textarea, or undefined when a line is not a model name with an optional own-key.
-function listOf(text: string): PickPolicy | undefined {
-  const models: PickPolicy['models'] = [];
-  for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
-    const [model, flag, ...rest] = line.split(/\s+/);
-    if (!NAME.test(model) || rest.length || (flag !== undefined && flag !== 'own-key')) return undefined;
-    models.push(flag ? { model, own_key: true } : { model });
-  }
-  return { models };
+// settingWords is one setting of the operation in words: names in mono, the cache block as a sentence, capture
+// and the eval gate as the form says them. A value of a shape the server does not store falls back to settingText.
+function settingWords(k: SettingKey, v: unknown): ReactNode {
+  if (k === 'vendors' && Array.isArray(v)) return <span className="mono">{v.join(', ')}</span>;
+  if (k === 'prompt') return <span className="mono">{settingText(k, v)}</span>;
+  if (k === 'cache' && v && typeof v === 'object') return cap(cacheText(v as CachePolicy));
+  if (k === 'capture' && typeof v === 'boolean') return v ? 'On' : 'Off';
+  if (k === 'eval_gate' && typeof v === 'string') return GATE_WORDS[v] ?? v;
+  if (k === 'temperature' && typeof v === 'number') return String(v);
+  return settingText(k, v);
 }
 
-// TenancyForm edits the operation's own privacy, allow-list and tenant_keys setting, and hands the
-// next spec to SpecEditor.
-function TenancyForm({ v, admin, onClose, onNext }: { v: OpView; admin: boolean; onClose(): void; onNext(t: EditTarget): void }) {
-  const own: Settings = v.spec.settings ?? {};
-  const was: PrivacyNeed = own.privacy ?? {};
-  const [zdr, setZdr] = useState(!!was.zdr);
-  const [noTraining, setNoTraining] = useState(!!was.no_training);
-  const [regions, setRegions] = useState((was.regions ?? []).join(', '));
-  const [listed, setListed] = useState(own.picks !== undefined && own.picks !== null);
-  const [list, setList] = useState(listText(own.picks));
-  const [use, setUse] = useState<TenantKeyUse>(own.tenant_keys ?? '');
-  const [error, setError] = useState<string>();
-  const locked = (k: 'zdr' | 'no_training') => !admin && !!was[k];
-
-  function next() {
-    const picks = listed ? listOf(list) : undefined;
-    if (listed && !picks) {
-      setError(BAD_PICK);
-      return;
-    }
-    setError(undefined);
-    const privacy: PrivacyNeed = {};
-    if (zdr) privacy.zdr = true;
-    if (noTraining) privacy.no_training = true;
-    const labels = regions.split(/[\s,]+/).filter(Boolean);
-    if (labels.length) privacy.regions = labels;
-    const settings: Settings = { ...own };
-    if (Object.keys(privacy).length) settings.privacy = privacy;
-    else delete settings.privacy;
-    if (picks) settings.picks = picks;
-    else delete settings.picks;
-    if (use) settings.tenant_keys = use;
-    else delete settings.tenant_keys;
-    const spec = { ...v.spec };
-    if (Object.keys(settings).length || v.spec.settings !== undefined) spec.settings = settings;
-    else delete spec.settings;
-    onNext({ kind: 'operation', object: { ...v.object, spec: spec as unknown as ApiObject['spec'] } });
-    onClose();
-  }
-
-  const check = (label: string, k: 'zdr' | 'no_training', on: boolean, set: (b: boolean) => void) => (
-    <label className="check" title={locked(k) ? LOCKED : undefined}>
-      <input type="checkbox" checked={on} disabled={locked(k)} onChange={(e) => set(e.target.checked)} />
-      {label}
-    </label>
-  );
-
+// OperationSettings lists the settings the operation's calls run with, but the model and the thinking level,
+// which the cards above show: each value in words, or what no value means, and the level it comes from.
+function OperationSettings({ effective }: { effective: Partial<Record<SettingKey, Effective>> }) {
   return (
-    <Panel title={`Privacy and picks of ${v.name}`} onClose={onClose} className="rg-editor">
-      <form
-        className="rg-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          next();
-        }}
-      >
-        {check('Require zero data retention', 'zdr', zdr, setZdr)}
-        {check('Require no training', 'no_training', noTraining, setNoTraining)}
-        <Field label="Allowed regions" hint="Where calls may be processed, like eu or eu-west-1. Empty means any">
-          <input className="input mono" value={regions} autoComplete="off" spellCheck={false} onChange={(e) => setRegions(e.target.value)} />
-        </Field>
-        {!admin && <p className="muted rg-hint rg-plain">You can add or narrow requirements. Removing or widening one needs the admin role.</p>}
-        <div className="rg-acts" role="radiogroup" aria-label="Where the allowed models come from">
-          <label className="check">
-            <input type="radio" name="picks" checked={!listed} onChange={() => setListed(false)} />
-            Inherit
-          </label>
-          <label className="check">
-            <input type="radio" name="picks" checked={listed} onChange={() => setListed(true)} />
-            This list
-          </label>
-        </div>
-        <Field
-          label="Models callers may pick"
-          error={error}
-          hint="One model per line; write own-key after a model only a tenant's own key may run. An empty list turns picks off"
-        >
-          <textarea className="input mono" rows={4} spellCheck={false} disabled={!listed} value={list} onChange={(e) => setList(e.target.value)} />
-        </Field>
-        <Field label="Tenant keys" hint="Each key's mode is set on the Tenants screen">
-          <select className="input" value={use} onChange={(e) => setUse(e.target.value as TenantKeyUse)}>
-            <option value="">Inherit (use by default)</option>
-            <option value="use">use</option>
-            <option value="required">required</option>
-            <option value="off">off</option>
-          </select>
-        </Field>
-        <div className="rg-acts">
-          <Button type="submit" variant="primary">Continue</Button>
-        </div>
-      </form>
-    </Panel>
+    <dl className="kv rg-set">
+      {SETTING_KEYS.filter((k) => k !== 'model' && k !== 'thinking').map((k) => {
+        const e = effective[k];
+        return (
+          <div key={k} className="rg-kvr">
+            <dt>{SETTING_LABEL[k]}</dt>
+            <dd className={e ? undefined : 'faint'}>{e ? settingWords(k, e.value) : UNSET[k] ?? 'Not set'}</dd>
+            <dd className="d muted">{e ? (FROM_LABEL[e.source] ?? '') : ''}</dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }
 
 // runOf is what the operation's model setting runs: a family name runs the family's current model.
 const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as string | undefined);
 
-function Overview({ r, v, onEdit, onTenancy }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void; onTenancy?: () => void }) {
+function Overview({ r, v, onEdit, onTenancy, onOperation }: {
+  r: Registry;
+  v: OpView;
+  onEdit?: (t: EditTarget) => void; // an override's editor
+  onTenancy?: () => void;
+  onOperation?: (focus: 'model' | 'thinking' | 'variants') => void; // the operation's drawer, at that field
+}) {
   const run = runOf(r, v);
   return (
     <>
-      {(v.spec.variants?.length ?? 0) > 1 ? <ABTest v={v} /> : <RunningExperiments name={v.name} line />}
+      {(v.spec.variants?.length ?? 0) > 1
+        ? <ABTest v={v} onEdit={onOperation && (() => onOperation('variants'))} />
+        : <RunningExperiments name={v.name} line />}
       <div className="two">
-        <ModelCard v={v} run={run} />
-        <ThinkingCard v={v} model={run.spec} />
+        <ModelCard v={v} run={run} onChange={onOperation && (() => onOperation('model'))} />
+        <ThinkingCard v={v} model={run.spec} onChange={onOperation && (() => onOperation('thinking'))} />
       </div>
       <Card className="rg-gap">
-        <CardHeader title="Settings" />
+        <CardHeader title="Settings">
+          {onOperation && <Button size="xs" aria-label={`Edit settings of ${v.name}`} onClick={() => onOperation('model')}>Edit</Button>}
+        </CardHeader>
         <div className="cb">
-          <SettingsRows effective={v.settings} />
+          <OperationSettings effective={v.settings} />
           <div className="foot">Without tenant and entity overrides.</div>
         </div>
       </Card>
@@ -446,7 +376,16 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
   const session = useSession();
   const [edit, setEdit] = useState<EditTarget | null>(null);
+  // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants.
+  const [editor, setEditor] = useState<{ focus?: 'model' | 'thinking' | 'variants' } | null>(null);
   const [tenancy, setTenancy] = useState(false);
+  // said is what the last save from a drawer did, in the status line. Opening a drawer clears it.
+  const [said, setSaid] = useState('');
+  const canEdit = can(session, editRole('operation'));
+  const openEditor = (focus?: 'model' | 'thinking' | 'variants') => {
+    setSaid('');
+    setEditor({ focus });
+  };
   const o = byName(r.operations, name);
   const tabs = [
     { value: 'overview' as const, label: 'Overview', href: href('operations', name) },
@@ -459,9 +398,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       crumbs={[{ label: 'Operations', href: href('operations') }]}
       title={<span className="mono">{name}</span>}
       tabs={o && <Tabs className="hide-phone" value={tab} tabs={tabs} />}
-      actions={o && can(session, editRole('operation')) && (
-        <Button size="sm" onClick={() => setEdit({ kind: 'operation', object: o })}>Edit</Button>
-      )}
+      actions={o && canEdit && <Button size="sm" onClick={() => openEditor()}>Edit</Button>}
     />
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
@@ -481,9 +418,10 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       <Tabs className="subtabs" value={tab} tabs={tabs} />
       <div className="scroll">
         <div className="content">
+          <p className="rg-done" role="status">{said}</p>
           <dl className="props">
             <div><dt>Group</dt><dd className="mono">{v.spec.group}</dd></div>
-            <div><dt>Type</dt><dd>{cap(v.spec.type)}</dd></div>
+            <div><dt>Type</dt><dd>{TYPE_LABEL[v.spec.type] ?? v.spec.type}</dd></div>
             <div><dt>Sensitive</dt><dd className="rg-flags">{v.spec.sensitive ? <><Sensitive />Yes, never stored</> : 'No'}</dd></div>
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
@@ -493,14 +431,35 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
               r={r}
               v={v}
               onEdit={can(session, editRole('override')) ? setEdit : undefined}
-              onTenancy={can(session, editRole('operation')) ? () => setTenancy(true) : undefined}
+              onOperation={canEdit ? openEditor : undefined}
+              onTenancy={canEdit ? () => {
+                setSaid('');
+                setTenancy(true);
+              } : undefined}
             />
           )}
           {tab === 'route' && <Route r={r} v={v} />}
           {tab === 'changes' && <Changes kind="operation" name={name} version={o.version} onReverted={r.reload} />}
         </div>
       </div>
-      {tenancy && <TenancyForm v={v} admin={can(session, 'admin')} onClose={() => setTenancy(false)} onNext={setEdit} />}
+      {tenancy && (
+        <PrivacyEditor r={r} object={o} onClose={() => setTenancy(false)}
+          onSaved={() => {
+            setSaid(`Saved the privacy and picks of ${name}.`);
+            r.reload();
+          }} />
+      )}
+      {editor && (
+        <OperationEditor r={r} object={o} focus={editor.focus} onClose={() => setEditor(null)}
+          onSaved={() => {
+            setSaid(`Saved operation ${name}.`);
+            r.reload();
+          }}
+          onDeleted={() => {
+            r.reload();
+            navigate(href('operations'));
+          }} />
+      )}
       {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
     </>
   );
