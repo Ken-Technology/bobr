@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -150,5 +151,27 @@ func TestQuotaRequestCheck(t *testing.T) {
 	}
 	if got := QuotaTitle(0, 1); got != "Set quota for 1 tenant" {
 		t.Errorf("QuotaTitle(0, 1) = %q", got)
+	}
+}
+
+// TestQuotaSpecKeepsTheDefaultAlert: a quota set again with the alert it reads already (0.8, the alert of a budget that
+// names none) writes the same spec, so the write changes nothing; any other alert, or a budget that names one, is written.
+func TestQuotaSpecKeepsTheDefaultAlert(t *testing.T) {
+	eight, half := 0.8, 0.5
+	r := QuotaRequest{LimitUSD: 5, Window: BudgetMonth, AtLimit: QuotaBlock}
+	base := QuotaSpec(BudgetSpec{}, "caller", "ci-bot", r)
+	r.AlertAt = &eight
+	if got := QuotaSpec(base, "caller", "ci-bot", r); got.AlertAt != nil {
+		t.Errorf("alert_at %v, want none: 0.8 is what the budget reads already", got.AlertAt)
+	}
+	r.AlertAt = &half
+	if got := QuotaSpec(base, "caller", "ci-bot", r); !slices.Equal(got.AlertAt, []float64{0.5}) {
+		t.Errorf("alert_at %v, want [0.5]", got.AlertAt)
+	}
+	named := base
+	named.AlertAt = []float64{0.5}
+	r.AlertAt = &eight
+	if got := QuotaSpec(named, "caller", "ci-bot", r); !slices.Equal(got.AlertAt, []float64{0.8}) {
+		t.Errorf("alert_at %v, want [0.8]", got.AlertAt)
 	}
 }

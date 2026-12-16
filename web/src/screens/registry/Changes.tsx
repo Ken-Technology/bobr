@@ -15,6 +15,7 @@ import { renamedBack, renameLine, renames } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
+import { useBehalf } from '../../ui/ObjectEditor';
 import { RouteLanes } from '../../ui/RouteView';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { editRole, headerProblem, initials } from './registry';
@@ -72,19 +73,21 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const behalf = useBehalf();
   const go = async () => {
     const why = reason.trim() ? headerProblem(reason) : undefined;
     if (why) {
       setError(why);
       return;
     }
+    if (!behalf.check()) return;
     setBusy(true);
     setError(undefined);
     try {
-      await api.send('POST', `/admin/v1/changes/${c.id}/revert`, undefined, { reason: reason.trim() || undefined });
+      await api.send('POST', `/admin/v1/changes/${c.id}/revert`, undefined, { reason: reason.trim() || undefined, onBehalfOf: behalf.value });
       onDone();
     } catch (e) {
-      setError(refusal(e));
+      if (!behalf.failed(e)) setError(refusal(e));
       setBusy(false);
     }
   };
@@ -103,6 +106,7 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
         <input className="input" value={reason} autoComplete="off" autoFocus placeholder="Why, for whoever reads the history"
           onChange={(e) => setReason(e.target.value)} />
       </Field>
+      {behalf.field}
       <div className="rg-acts">
         <Button type="submit" variant="primary" size="sm" disabled={busy}>Revert</Button>
       </div>

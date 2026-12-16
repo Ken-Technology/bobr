@@ -7209,7 +7209,8 @@ export interface components {
         };
         /**
          * @description One bulk edit: the changes one write made together, all of them or
-         *     none. A write that changes fewer than two objects makes no set.
+         *     none. A write that changes fewer than two objects makes no set. An
+         *     undo of a set makes one even for one object.
          */
         ChangeSet: {
             /**
@@ -7268,7 +7269,7 @@ export interface components {
             expected_version?: number;
         };
         ChangeSetResult: {
-            /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. */
+            /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. An undo of a set makes one even for one object. */
             change_set: components["schemas"]["ChangeSet"] | null;
             changes: components["schemas"]["Change"][];
             /** @description Each object the write left as it was, as "<kind> <name>". */

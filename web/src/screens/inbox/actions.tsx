@@ -46,7 +46,7 @@ export function firstWrite(it: InboxItem): ActName | undefined {
 // actMany is POST /admin/v1/inbox/act-many: every act as one change set, all or none. A dry run writes nothing;
 // a real write reads again every shared list of a kind it wrote.
 export async function actMany(acts: { id: string; action: ActName }[], o: SendOptions): Promise<InboxActManyResult> {
-  const res = await api.send<InboxActManyResult>('POST', '/admin/v1/inbox/act-many', { acts }, { dryRun: o.dryRun, reason: o.reason });
+  const res = await api.send<InboxActManyResult>('POST', '/admin/v1/inbox/act-many', { acts }, { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
   if (!o.dryRun) reloadKinds(res.changes.map((c) => c.kind));
   return res;
 }

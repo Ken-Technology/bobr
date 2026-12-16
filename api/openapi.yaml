@@ -14729,7 +14729,8 @@ components:
       type: object
       description: |
         One bulk edit: the changes one write made together, all of them or
-        none. A write that changes fewer than two objects makes no set.
+        none. A write that changes fewer than two objects makes no set. An
+        undo of a set makes one even for one object.
       required: [id, project, title, note, actor, actor_kind, size, created_at]
       properties:
         id:
@@ -14816,7 +14817,7 @@ components:
       required: [change_set, changes, unchanged, warnings]
       properties:
         change_set:
-          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed.
+          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. An undo of a set makes one even for one object.
           anyOf:
             - $ref: "#/components/schemas/ChangeSet"
             - type: "null"
