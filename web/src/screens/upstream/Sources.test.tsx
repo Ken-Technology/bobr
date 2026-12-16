@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { headerProblem } from '../../lib/objects';
 import { renderWithApp } from '../../test/render';
 import { inboxItems, inboxRoutes } from '../inbox/fixtures';
 import { openHref, openLabel } from '../inbox/links';
@@ -257,6 +258,19 @@ describe('turning a source on or off', () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes({ editable: false }), ...registry] });
     await screen.findByRole('table', { name: 'Catalog sources' });
     expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('refuses a note no header can carry, and writes nothing', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('switch', { name: 'LiteLLM on' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Turn off LiteLLM?' });
+    const note = 'é'.repeat(501); // 1,002 bytes, over the 1,000 a header holds
+    await user.click(within(dlg).getByRole('textbox', { name: 'Note (optional)' }));
+    await user.paste(note);
+    await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
+    expect((await within(dlg).findByRole('alert')).textContent).toBe(headerProblem(note));
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    expect(screen.getByRole('dialog', { name: 'Turn off LiteLLM?' })).toBeTruthy();
   });
 
   it("keeps the dialog open with the server's refusal", async () => {
