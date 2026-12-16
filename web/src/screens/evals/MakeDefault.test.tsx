@@ -37,8 +37,17 @@ const SETS: FixtureRoute = {
     }] } };
   },
 };
+// GROUP is the operation's group, which sets the model the operation inherits; the project has no settings object.
+const GROUP: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/objects/group/support',
+  reply: () => ({ body: { project: 'demo', kind: 'group', name: 'support', version: 3, spec: { settings: { model: 'small-1' } }, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ci' } }),
+};
+const NO_PROJECT: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/objects/settings/project',
+  reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'settings project does not exist' } } }),
+};
 const at = (role: Role4Key, routes: FixtureRoute[], hash = '#/evals/runs/run-q2') =>
-  renderWithApp({ hash, routes: [asKey(role), ...routes, ...fixtures] });
+  renderWithApp({ hash, routes: [asKey(role), ...routes, GROUP, NO_PROJECT, ...fixtures] });
 
 // q2 is run-q2 as the run route answers it, with its verdicts.
 const q2: EvalRunDetail = { ...runs['run-q2'], verdicts: runVerdicts['run-q2'] };
@@ -69,11 +78,17 @@ describe('make it the default', () => {
         spec: { ...SPEC, variants: [{ name: 'default', weight: 0 }, { name: 'concise', weight: 100, settings: { model: 'large-1' } }] } }],
     });
     expect(drawer.textContent).toContain("One entry in the operation's history, undone with Revert on its Changes tab");
+    // Signed in with a change key: the dry run says the app checked it, and the write waits for on whose behalf.
+    expect(posts()[0].headers['X-Bobr-On-Behalf-Of']).toBe('Checked from the app');
+    await user.click(await within(drawer).findByRole('button', { name: 'Make it the default' }));
+    expect(posts()).toHaveLength(1);
+    await user.type(within(drawer).getByLabelText('On behalf of'), 'OPS-142');
 
     await user.click(await within(drawer).findByRole('button', { name: 'Make it the default' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(posts()).toHaveLength(2);
     expect(posts()[1].query.get('dry_run')).toBeNull();
+    expect(posts()[1].headers['X-Bobr-On-Behalf-Of']).toBe('OPS-142');
     expect(JSON.parse(posts()[1].body ?? '{}')).toEqual(JSON.parse(posts()[0].body ?? '{}'));
     const done = await within(result).findByRole('status');
     expect(done.textContent).toContain('Done: every call of support.reply now runs variant:concise.');
@@ -115,6 +130,7 @@ describe('make it the default', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Make it the default · variant:concise' });
     await waitFor(() => expect(within(drawer).getByRole<HTMLButtonElement>('button', { name: 'Review changes' }).disabled).toBe(false));
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.type(await within(drawer).findByLabelText('On behalf of'), 'OPS-142');
     await user.click(await within(drawer).findByRole('button', { name: 'Make it the default' }));
     expect((await within(drawer).findByRole('alert')).textContent).toContain(
       'operation support.reply is at version 8; the write expected version 7. Someone changed it after this page read it.');
@@ -166,6 +182,31 @@ describe('make it the default', () => {
       title: 'Make model:small-2 the default of support.reply',
       writes: [{ kind: 'operation', name: 'support.reply', expected_version: 7, spec: { ...SPEC, settings: { model: 'small-2' } } }],
     });
+  });
+
+  it("reads the group's model, so a candidate of the model in force keeps the operation's vendors", async () => {
+    const own = { group: 'support', type: 'chat', settings: { vendors: ['fake-b'] } };
+    const op: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/operation/support.reply',
+      reply: () => ({ body: { project: 'demo', kind: 'operation', name: 'support.reply', version: 7, spec: own, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ci' } }),
+    };
+    const raw = 'model:small-1,temperature:0';
+    const second: RunVerdict = { ...LEAD, candidate: raw, sentence: `${raw} passed: as good as variant:default.` };
+    const run: EvalRunDetail = {
+      ...q2, candidates: [...q2.candidates, { kind: 'settings', raw, override: { model: 'small-1', temperature: 0 } }], verdicts: [BASE, LEAD, second],
+    };
+    const { calls, user } = at('change', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q2', reply: () => ({ body: run }) }, op, experiments([]), SETS]);
+    const result = await screen.findByRole('region', { name: 'Result' });
+    const line = [...result.querySelectorAll<HTMLElement>('.rr-others > li')].find((li) => li.textContent?.includes(raw))!;
+    await user.click(within(line).getByRole('button', { name: 'Make it the default' }));
+    const drawer = await screen.findByRole('dialog', { name: `Make it the default · ${raw}` });
+    await waitFor(() => expect(within(drawer).getByRole<HTMLButtonElement>('button', { name: 'Review changes' }).disabled).toBe(false));
+    expect(calls.some((c) => c.path === '/admin/v1/objects/group/support')).toBe(true);
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByRole('button', { name: 'Make it the default' });
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets')!;
+    expect((JSON.parse(post.body ?? '{}') as { writes: { spec: { settings: unknown } }[] }).writes[0].spec.settings)
+      .toEqual({ vendors: ['fake-b'], model: 'small-1', temperature: 0 });
   });
 });
 

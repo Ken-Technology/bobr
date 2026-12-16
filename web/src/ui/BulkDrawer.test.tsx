@@ -4,9 +4,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ApiError } from '../api/client';
+import { ApiError, setTransport } from '../api/client';
 import type { Change } from '../api/types';
+import { baseFixtures } from '../fixtures/base';
+import { fixtureTransport } from '../fixtures/transport';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
+import { SessionProvider } from '../session/session';
 import { BulkDrawer, ReviewList, reviewItems } from './BulkDrawer';
 import { SetApplied } from './SetApplied';
 
@@ -232,6 +235,37 @@ describe('reviewItems', () => {
     const [item] = reviewItems({ changes: [change('ci-bot', { name: 'ci-bot', role: 'change' }, null, { kind: 'key' } as Partial<Change>)] },
       (c) => (c.kind === 'key' && c.after === null ? ['Revoked.'] : undefined));
     expect(item.lines).toEqual(['Revoked.']);
+  });
+});
+
+describe('BulkDrawer on behalf of', () => {
+  it("asks a change key on whose behalf, sends the app's word with the dry run and the name with the write", async () => {
+    setTransport(fixtureTransport([
+      { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' } }) },
+      ...baseFixtures(),
+    ]));
+    const send = vi.fn(async (o: SendOptions) => (o.dryRun ? DRY : APPLIED));
+    render(
+      <SessionProvider>
+        <BulkDrawer title="Move" noun="2 operations" send={send} onClose={vi.fn()} onApplied={vi.fn()}><p>fields</p></BulkDrawer>
+      </SessionProvider>,
+    );
+    const user = userEvent.setup();
+    await screen.findByLabelText('On behalf of');
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ dryRun: true, onBehalfOf: 'Checked from the app' }));
+    const apply = await screen.findByRole('button', { name: 'Apply 2 changes' });
+    await user.click(apply);
+    expect(send).toHaveBeenCalledTimes(1); // the field is empty: nothing is sent
+    expect(document.activeElement).toBe(screen.getByLabelText('On behalf of'));
+    await user.type(screen.getByLabelText('On behalf of'), 'OPS-142');
+    await user.click(apply);
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ dryRun: false, onBehalfOf: 'OPS-142' }));
+  });
+
+  it('shows no field to a person, and renders with no session at all', () => {
+    open();
+    expect(screen.queryByLabelText('On behalf of')).toBeNull();
   });
 });
 

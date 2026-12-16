@@ -220,15 +220,15 @@ describe('inbox', () => {
   it('dismisses many rows at once, and undoes it', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await screen.findByRole('table', { name: 'Inbox' });
-    await user.click(within(rowOf('The judge tone needs 6 more labels before it can gate.')).getByRole('checkbox'));
+    await user.click(within(rowOf('The judge tone needs 18 more labels before it can gate.')).getByRole('checkbox'));
     await user.click(within(rowOf("fake-c has refused bobr's key since 14:02 UTC (HTTP 401, 12 calls).")).getByRole('checkbox'));
     expect(screen.getByText('2 selected')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Dismiss 2' }));
     expect(await screen.findByText('2 dismissed. They are under Dismissed.')).toBeTruthy();
     expect(JSON.parse(dismissCalls(calls)[0].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:3'] });
-    expect(screen.queryByText('The judge tone needs 6 more labels before it can gate.')).toBeNull();
+    expect(screen.queryByText('The judge tone needs 18 more labels before it can gate.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('The judge tone needs 6 more labels before it can gate.')).toBeTruthy();
+    expect(await screen.findByText('The judge tone needs 18 more labels before it can gate.')).toBeTruthy();
     expect(JSON.parse(dismissCalls(calls)[1].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:3'], undo: true });
   });
 
@@ -277,7 +277,7 @@ describe('inbox', () => {
     };
     const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
     await screen.findByRole('table', { name: 'Inbox' });
-    const title = 'The judge tone needs 6 more labels before it can gate.';
+    const title = 'The judge tone needs 18 more labels before it can gate.';
     await user.click(within(rowOf(title)).getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Dismiss 1' }));
     expect((await screen.findByRole('status')).textContent).toBe('inbox item "judge_labels:tone:3" is dismissed, not open');
@@ -654,7 +654,12 @@ describe('inbox', () => {
   });
 
   it('sends Review switch to Replace, from the model to the new version', () => {
-    expect(replaceHref(one({ model: 'small-1', new_model: 'small-1-1214' }))).toBe(replacePage({ from: ['small-1'], to: 'small-1-1214' }));
+    // A newer version bobr added as a model: Replace switches to it, and keeps the vendor's id should the model be gone.
+    expect(replaceHref(one({ model: 'small-1', new_model: 'small-1-1214' })))
+      .toBe(replacePage({ from: ['small-1'], to: 'small-1-1214', vendor: 'fake-b', vendorModel: 'small-1-1214' }));
+    // Another kind that names a model to switch to passes only that.
+    expect(replaceHref(one({ kind: 'retiring', model: 'small-1', new_model: 'small-2', vendor: 'fake-b', vendor_model: 'small-1' })))
+      .toBe(replacePage({ from: ['small-1'], to: 'small-2' }));
     expect(replaceHref(one({ model: 'small-1', new_model: 'small-1-1214' }))).toMatch(/^#\/replace\?/);
     expect(replaceHref(one({ kind: 'new_version', model: 'small-1', new_model: undefined, vendor: 'fake-b', vendor_model: 'small-1-1214' })))
       .toBe(replacePage({ from: ['small-1'], vendor: 'fake-b', vendorModel: 'small-1-1214' }));
@@ -664,7 +669,7 @@ describe('inbox', () => {
     expect(replaceHref(one({ kind: 'gone', model: 'small-1', new_model: undefined, vendor: 'fake-a', vendor_model: 'small-1-v' })))
       .toBe(replacePage({ from: ['small-1'] }));
     // An item with no model of its own replaces its subject.
-    expect(replaceHref(one({ model: undefined, subject: { kind: 'model', name: 'large-1' }, new_model: 'large-2' })))
+    expect(replaceHref(one({ model: undefined, subject: { kind: 'model', name: 'large-1' }, new_model: 'large-2', vendor: undefined, vendor_model: undefined })))
       .toBe(replacePage({ from: ['large-1'], to: 'large-2' }));
   });
 });

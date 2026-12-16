@@ -17,6 +17,7 @@ import { renameLine } from '../lib/renames';
 import { ChangeLine } from './ChangeLine';
 import { Button, Icon, Panel } from './kit';
 import { NoteField } from './NoteField';
+import { useBehalf } from './ObjectEditor';
 import '../styles/form.css';
 import '../styles/bulk.css';
 
@@ -142,6 +143,8 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Refusal>();
+  // A change key names on whose behalf it writes: the dry run sends the app's word, the apply the name.
+  const behalf = useBehalf();
   const step = useRef<HTMLDivElement>(null);
   // refocus moves the focus into the step drawn after a step change: the review's top, or the first field.
   const refocus = useRef(false);
@@ -160,7 +163,7 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
     try {
       then(await p.send(o));
     } catch (e) {
-      setError(refusal(e));
+      if (!behalf.failed(e)) setError(refusal(e));
     } finally {
       setBusy(false);
     }
@@ -169,7 +172,7 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   const n = review?.changes.length ?? 0;
   const ready = !busy && n > 0 && noteProblem === undefined;
   function apply() {
-    if (ready) void run({ dryRun: false, reason: note.trim() || undefined, changes: n }, p.onApplied);
+    if (ready && behalf.check()) void run({ dryRun: false, reason: note.trim() || undefined, onBehalfOf: behalf.value, changes: n }, p.onApplied);
   }
 
   // The fields stay mounted under the review, hidden, so a field that keeps its own state has it after Back.
@@ -180,11 +183,12 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
         {!review ? (
           <>
             {p.problem && <p className="bulk-problem">{p.problem}</p>}
+            {behalf.field}
             {error && <RefusalNote r={error} />}
             <div className="bulk-ft">
               <Button onClick={p.onClose}>Cancel</Button>
               <Button variant="primary" disabled={Boolean(p.problem)} held={busy}
-                onClick={() => void run({ dryRun: true }, (r) => {
+                onClick={() => void run({ dryRun: true, onBehalfOf: behalf.value ?? behalf.dry }, (r) => {
                   refocus.current = true;
                   setReview(r);
                 })}>Review changes</Button>
@@ -195,6 +199,7 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
             <ReviewList result={review} describe={p.describe} />
             <Warnings warnings={review.warnings ?? []} />
             {n > 0 && <NoteField value={note} onChange={setNote} error={noteProblem} onEnter={apply} />}
+            {behalf.field}
             {error && <RefusalNote r={error} />}
             <div className="bulk-ft">
               {n > 0 && <span className="bulk-foot"><Icon name="hist" size={14} />{p.footnote ?? FOOTNOTE}</span>}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
+	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
 )
 
@@ -204,6 +205,47 @@ func TestRenameVendorKeepsNewModelItem(t *testing.T) {
 	// Add model reads the listing that moved with the vendor.
 	if a := actOK(t, srv.Server, "", "new_model:fake-c/swift-1", core.InboxActAddModel); a.Item.State != core.InboxApplied || a.Item.NewModel == "" {
 		t.Fatalf("add_model on the moved item: %+v", a)
+	}
+}
+
+// TestRenameModelMovesItsPriceItem: an open price item about a renamed model is open under the model's new name, and
+// Apply price on it writes the new price to the renamed model; an applied item keeps the old name as history.
+func TestRenameModelMovesItsPriceItem(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	const open, applied, moved = "price_change:small-1:fake-a:000000000001", "price_change:small-1:fake-a:000000000002",
+		"price_change:small-9:fake-a:000000000001"
+	storeItem(t, srv, priceItem(open, core.Price{Input: 0.5, Output: 1.5}, core.InboxActApplyPrice, core.InboxActDismiss))
+	done := priceItem(applied, core.Price{Input: 0.4, Output: 1.2}, core.InboxActUndo)
+	done.State = core.InboxApplied
+	storeItem(t, srv, done)
+	if code, _, raw := rename(t, srv, "model", "small-1", "small-9", ""); code != http.StatusOK {
+		t.Fatalf("rename: %d %s", code, raw)
+	}
+	items, err := srv.Store.ListInboxItems(context.Background(), core.InboxQuery{Project: srv.Project, Kinds: []string{core.InboxPriceChange}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]core.InboxItem{}
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	if it, ok := byID[moved]; !ok || it.State != core.InboxOpen || it.Model != "small-9" || it.Subject.Name != "small-9" ||
+		it.Title != "fake-a lowered the price of small-9." {
+		t.Fatalf("the moved item: %+v (of %v)", it, items)
+	}
+	if _, ok := byID[open]; ok {
+		t.Fatalf("the open item is still stored under the old name: %v", items)
+	}
+	if it, ok := byID[applied]; !ok || it.State != core.InboxApplied || it.Model != "small-1" || it.Subject.Name != "small-1" {
+		t.Fatalf("the applied item: %+v, want it kept as history under small-1", it)
+	}
+	a := actOK(t, srv, "", moved, core.InboxActApplyPrice)
+	if a.Item.State != core.InboxApplied || len(a.Changes) != 1 || a.Changes[0].Name != "small-9" {
+		t.Fatalf("apply_price on the moved item: %+v", a)
+	}
+	if _, spec := modelObject(t, srv, "small-9"); entryPrice(t, spec, "fake-a") == nil || entryPrice(t, spec, "fake-a").Output != 1.5 {
+		t.Fatalf("small-9's fake-a price: %+v", spec.Route)
 	}
 }
 

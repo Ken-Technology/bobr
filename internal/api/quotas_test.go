@@ -78,6 +78,25 @@ func TestQuotaBlocksCaller(t *testing.T) {
 	}
 }
 
+// TestQuotaSetAgainChangesNothing: a quota set with no alert, set again from the drawer (which sends the 0.8 it reads),
+// changes nothing.
+func TestQuotaSetAgainChangesNothing(t *testing.T) {
+	srv, _, _ := budgetSlice(t)
+	newCallKey(t, srv, "ci-bot")
+	putQuotas(t, srv, "", `{"callers":["ci-bot"],"limit_usd":5,"window":"month","at_limit":"block"}`, http.StatusOK)
+	ans, raw := putQuotas(t, srv, "", `{"callers":["ci-bot"],"limit_usd":5,"window":"month","alert_at":0.8,"at_limit":"block"}`, http.StatusOK)
+	if len(ans.Changes) != 0 || ans.ChangeSet != nil {
+		t.Fatalf("set again: %s, want no change", raw)
+	}
+	// A quota whose budget names an alert still changes to 0.8 when asked: only the alert it reads already is no change.
+	for _, alert := range []string{"0.5", "0.8"} {
+		ans, raw = putQuotas(t, srv, "", `{"callers":["ci-bot"],"limit_usd":5,"window":"month","alert_at":`+alert+`,"at_limit":"block"}`, http.StatusOK)
+		if len(ans.Changes) != 1 {
+			t.Fatalf("alert at %s: %s, want one change", alert, raw)
+		}
+	}
+}
+
 // TestQuotaPreviewAndSet: a dry run answers the spend so far and writes nothing; the write is one change set; bad
 // requests are refused with their sentence; a second write changes the action in place and keeps a note set by
 // hand; only an admin writes quotas.

@@ -63,7 +63,7 @@ export function replaceBody(c: ReplaceChoice): ReplaceRequest {
 
 // replaceModel is POST /admin/v1/models/replace; a real write reads every shared list it changed again.
 export async function replaceModel(body: ReplaceRequest, o: SendOptions): Promise<ReplaceResult> {
-  const res = await api.send<ReplaceResult>('POST', '/admin/v1/models/replace', body, { dryRun: o.dryRun, reason: o.reason });
+  const res = await api.send<ReplaceResult>('POST', '/admin/v1/models/replace', body, { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
   if (!o.dryRun) reloadKinds(res.changes.map((c) => c.kind));
   return res;
 }

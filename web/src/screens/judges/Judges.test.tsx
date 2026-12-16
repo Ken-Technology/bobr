@@ -8,7 +8,7 @@ import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { calibrations, fixtures, judgeObjects, overviews } from './fixtures';
-import { type CalibrationAnswer, fewestLabels, type JudgeObject, type JudgeOverview, lowestBound } from './judges';
+import { type CalibrationAnswer, fewestLabels, type JudgeObject, type JudgeOverview, lowestBound, weakestCriterion } from './judges';
 
 const calRoute = (name: string, reply: { status?: number; body?: unknown }): FixtureRoute => ({
   method: 'GET', path: `/admin/v1/eval/judges/${name}/calibration`, reply: () => reply,
@@ -51,7 +51,10 @@ const runnerRoutes: FixtureRoute[] = [
   overviewRoute('helpful-runner', {
     body: {
       judge: 'helpful-runner', version: 1, used_by: [],
-      trust: { counts: false, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, min_labels: 30, kappa: null, min_kappa: 0.6, labels_now: 34, to_go: 30 },
+      trust: {
+        counts: false, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, min_labels: 30, kappa: null, kappa_estimate: null, min_kappa: 0.6,
+        labels_now: 34, to_go: 30,
+      },
       what: { rubric: 'helpful', rubric_version: 1, criteria: overviews.helpful.what.criteria, kind: 'classify', runner: 'claude/sonnet', reasoning: false },
       calibration: { judge: 'helpful-runner', version: 1, status: 'uncalibrated', calibration: null, history: [] },
     } satisfies JudgeOverview,
@@ -89,11 +92,11 @@ describe('judges list', () => {
     expect(await within(helpful).findByText('advisory')).toBeTruthy();
     expect(within(helpful).getByText('too few held-out labels')).toBeTruthy();
     expect(within(helpful).getByText('19 of 30 held-out labels')).toBeTruthy();
-    expect(within(helpful).getByText('kappa 1.00 or more')).toBeTruthy();
+    expect(within(helpful).getByText('kappa 1.00, low end 1.00, the bar is 0.60')).toBeTruthy();
     const tone = await row('tone');
     expect(within(tone).getByText('advisory')).toBeTruthy();
     expect(within(tone).getByText('12 of 30 held-out labels')).toBeTruthy();
-    expect(within(tone).getByText('kappa 0.42 or more')).toBeTruthy();
+    expect(within(tone).getByText('kappa 0.71, low end 0.42, the bar is 0.60')).toBeTruthy();
     const pair = await row('helpful-pair');
     expect(within(pair).getByText('pairwise')).toBeTruthy();
     expect(within(pair).getByText('uncalibrated').className).toContain('ol');
@@ -323,12 +326,12 @@ describe('judge page', () => {
     const helpful = await row('helpful');
     const pill = await within(helpful).findByText('gate');
     expect(pill.className).toContain('gr');
-    expect(within(helpful).getByText('34 of 30 held-out labels')).toBeTruthy();
+    expect(within(helpful).getByText('34 held-out labels (30 needed)')).toBeTruthy();
     window.location.hash = '#/judges/helpful';
     expect(await screen.findByRole('heading', { name: 'Trusted: its scores count' })).toBeTruthy();
     await screen.findAllByText('Does the reply answer what the customer asked?');
     const c = await criterionRow('helpful');
-    expect(within(c).getByText('34 of 30 held-out labels')).toBeTruthy();
+    expect(within(c).getByText('34 held-out labels (30 needed)')).toBeTruthy();
     expect(within(c).queryByText('below the bar')).toBeNull();
     expect(within(c).getByText('meets the bar')).toBeTruthy();
   });
@@ -476,7 +479,7 @@ describe('judge page', () => {
   // gave count toward to_go.
   const before = (labels: number, toGo: number): JudgeOverview => ({
     ...overviews.helpful,
-    trust: { ...overviews.helpful.trust, status: 'uncalibrated', reason: '', labels, agreed: 0, kappa: null, to_go: toGo, calibrated_at: undefined, run: undefined },
+    trust: { ...overviews.helpful.trust, status: 'uncalibrated', reason: '', labels, agreed: 0, kappa: null, kappa_estimate: null, to_go: toGo, calibrated_at: undefined, run: undefined },
     calibration: { ...overviews.helpful.calibration, status: 'uncalibrated', calibration: null, history: [] },
   });
 
@@ -499,7 +502,7 @@ describe('judge page', () => {
   it('explains a judge that is not calibrated yet', async () => {
     const fresh: JudgeOverview = {
       ...overviews.helpful, judge: 'fresh', version: 1,
-      trust: { ...overviews.helpful.trust, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, kappa: null, to_go: 30, calibrated_at: undefined, run: undefined },
+      trust: { ...overviews.helpful.trust, status: 'uncalibrated', reason: '', labels: 0, agreed: 0, kappa: null, kappa_estimate: null, to_go: 30, calibrated_at: undefined, run: undefined },
       calibration: { judge: 'fresh', version: 1, status: 'uncalibrated', calibration: null, history: [] },
     };
     renderWithApp({ routes: [overviewRoute('fresh', { body: fresh }), ...fixtures], hash: '#/judges/fresh' });
@@ -559,7 +562,7 @@ describe('judge page', () => {
     expect((document.querySelector('.scroll > .content') as HTMLElement).firstElementChild).toBe(trust);
     expect(within(trust).getByRole('link', { name: 'Label 11 more' }).getAttribute('href')).toBe('#/labels/helpful');
     expect(within(trust).getByRole('progressbar', { name: 'Held-out labels' }).getAttribute('aria-valuenow')).toBe('19');
-    for (const text of ['19 of 30 held-out labels', '11 to go', 'kappa 1.00, the bar is 0.60', `Calibrated ${dateShort(calibrations.helpful.calibration.created_at)} in run run-cal-h3`]) {
+    for (const text of ['19 of 30 held-out labels', '11 to go', 'kappa 1.00, low end 1.00, the bar is 0.60', `Calibrated ${dateShort(calibrations.helpful.calibration.created_at)} in run run-cal-h3`]) {
       expect(trust.textContent).toContain(text);
     }
     expect(within(trust).getByRole('link', { name: 'run-cal-h3' }).getAttribute('href')).toBe('#/evals/runs/run-cal-h3');
@@ -599,13 +602,13 @@ describe('judge page', () => {
   it('at gate, offers labelling but not as the next step, and keeps the bar in range', async () => {
     renderWithApp({ routes: [overviewRoute('helpful', { body: gateOverview }), ...fixtures], hash: '#/judges/helpful' });
     const trust = (await screen.findByRole('heading', { name: 'Trusted: its scores count' })).closest('section') as HTMLElement;
-    expect(trust.textContent).toContain('It agrees with people on 34 of 34 held-out answers (kappa 1.00, the bar is 0.60).');
+    expect(trust.textContent).toContain('It agrees with people on 34 of 34 held-out answers (kappa 1.00, low end 1.00, the bar is 0.60).');
     expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('out');
-    for (const text of ['34 of 30 held-out labels', 'Enough labels']) expect(trust.textContent).toContain(text);
+    for (const text of ['34 held-out labels (30 needed)', 'Enough labels']) expect(trust.textContent).toContain(text);
     // 34 labels against a bar of 30: the bar is full, and its value stays within its range.
     const bar = within(trust).getByRole('progressbar', { name: 'Held-out labels' });
     expect(bar.getAttribute('aria-valuenow')).toBe('30');
-    expect(bar.getAttribute('aria-valuetext')).toBe('34 of 30');
+    expect(bar.getAttribute('aria-valuetext')).toBe('34 held-out labels (30 needed)');
     expect((bar.firstElementChild as HTMLElement).style.width).toBe('100%');
   });
 
@@ -658,6 +661,7 @@ describe('the demo', () => {
       // helpful-pair is never calibrated: its labels are its rubric's held-out labels, which helpful's calibration counted.
       expect(o.trust.labels).toBe(fewestLabels(c ?? calibrations.helpful.calibration));
       expect(o.trust.kappa).toBe(c ? lowestBound(c) : null);
+      expect(o.trust.kappa_estimate).toBe(c ? weakestCriterion(c)!.kappa : null);
       expect(o.trust.to_go).toBe(Math.max(0, o.trust.min_labels - o.trust.labels));
       if (c) {
         const m = c.metrics.criteria[0];

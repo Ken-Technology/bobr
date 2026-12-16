@@ -11,6 +11,7 @@ import { count } from '../../lib/format';
 import { headerProblem } from '../../lib/objects';
 import { ConfirmDialog } from '../../ui/form';
 import { Button } from '../../ui/kit';
+import { useBehalf } from '../../ui/ObjectEditor';
 import { type Price, priceText } from '../registry/price';
 import type { ActionButton, ActionProps } from './actions';
 import { replaceHref } from './links';
@@ -18,9 +19,10 @@ import { andList, type InboxItem } from './types';
 
 export type ActName = 'apply_price' | 'follow_price' | 'add_model' | 'apply_limits' | 'undo';
 
-// actOn is POST /admin/v1/inbox/act; a note goes as X-Bobr-Reason, and none is sent when it is empty.
-export function actOn(id: string, action: ActName, note?: string): Promise<{ item: InboxItem }> {
-  return api.send<{ item: InboxItem }>('POST', '/admin/v1/inbox/act', { id, action }, { reason: note || undefined });
+// actOn is POST /admin/v1/inbox/act; a note goes as X-Bobr-Reason, and none is sent when it is empty. onBehalfOf is
+// the person or issue a change key acts for.
+export function actOn(id: string, action: ActName, note?: string, onBehalfOf?: string): Promise<{ item: InboxItem }> {
+  return api.send<{ item: InboxItem }>('POST', '/admin/v1/inbox/act', { id, action }, { reason: note || undefined, onBehalfOf });
 }
 
 const UNDO = 'bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.';
@@ -124,6 +126,7 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const behalf = useBehalf();
   if (!canChange) return null;
   const words = label(item, action);
   const close = () => {
@@ -136,13 +139,16 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
       setError(bad);
       return;
     }
+    if (!behalf.check()) return;
     setBusy(true);
     setError(undefined);
     let after: InboxItem;
+    // The undo on the status line acts for the same person or issue.
+    const onBehalfOf = behalf.value;
     try {
-      ({ item: after } = await actOn(item.id, action, note));
+      ({ item: after } = await actOn(item.id, action, note, onBehalfOf));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong. Nothing changed.');
+      if (!behalf.failed(e)) setError(e instanceof ApiError ? e.message : 'Something went wrong. Nothing changed.');
       return;
     } finally {
       setBusy(false);
@@ -153,7 +159,7 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
     const next = action === 'add_model' && after.actions.includes('review_switch')
       ? { href: replaceHref(after), label: 'Review switch' } : undefined;
     notify(doneText(item, after, action), after.actions.includes('undo') ? async () => {
-      await actOn(item.id, 'undo');
+      await actOn(item.id, 'undo', undefined, onBehalfOf);
       notify(UNDONE);
     } : undefined, next);
     done();
@@ -168,7 +174,7 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
     <>
       <Button size="sm" variant={variant} onClick={show}>{words}</Button>
       {open && (
-        <ConfirmDialog title={title(item, action)} confirmLabel={words} note busy={busy} error={error}
+        <ConfirmDialog title={title(item, action)} confirmLabel={words} note busy={busy} error={error} below={behalf.field}
           onConfirm={(note) => void confirm(note)} onClose={close}>
           <ActText item={item} action={action} />
         </ConfirmDialog>

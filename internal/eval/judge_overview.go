@@ -78,7 +78,8 @@ func (s *Service) JudgeOverview(ctx context.Context, p core.Principal, judge str
 // with the fewest held-out labels (the first on a tie) and the lowest kappa lower bound. With no calibration of the
 // version, Labels is heldNow, so ToGo counts the labels people already gave and reaches 0 when calibrating is the
 // next step. CalibratedAt and Run are those of ran, the version's newest calibration that has a run: a demotion's
-// advisory copy has none, and the judge was last measured when the calibration it copied was.
+// advisory copy has none, and the judge was last measured when the calibration it copied was. KappaEstimate is the
+// kappa of the criterion Kappa came from. ToGo is core.LabelsToGo.
 func judgeTrust(ans *api.CalibrationAnswer, labelsNow, heldNow int, ran *core.Calibration) api.JudgeTrust {
 	t := api.JudgeTrust{Counts: ans.Status == core.JudgeGate, Status: ans.Status, Reason: ans.Reason,
 		MinLabels: ans.MinLabels, MinKappa: ans.MinKappa, LabelsNow: labelsNow}
@@ -99,14 +100,18 @@ func judgeTrust(ans *api.CalibrationAnswer, labelsNow, heldNow int, ran *core.Ca
 				kappaKnown = false
 			case t.Kappa == nil || *m.KappaLower < *t.Kappa:
 				k := *m.KappaLower
-				t.Kappa = &k
+				t.Kappa, t.KappaEstimate = &k, nil
+				if m.Kappa != nil {
+					e := *m.Kappa
+					t.KappaEstimate = &e
+				}
 			}
 		}
 		if !kappaKnown {
-			t.Kappa = nil
+			t.Kappa, t.KappaEstimate = nil, nil
 		}
 	}
-	t.ToGo = max(t.MinLabels-t.Labels, 0)
+	t.ToGo = core.LabelsToGo(t.MinLabels, ans.Calibration, heldNow)
 	return t
 }
 

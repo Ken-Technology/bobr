@@ -10,16 +10,17 @@ import { count } from './format';
 import { reloadKinds } from './objects';
 
 // BulkResult is what every bulk write answers: a change set's, a rename's, a quota's, a key batch's.
-// change_set is null (or absent) when the write changed fewer than two objects, so it made no set.
+// change_set is null (or absent) when the write changed fewer than two objects, so it made no set; an undo of a
+// set makes one even for one object.
 export interface BulkResult { change_set?: ChangeSet | null; changes: Change[]; unchanged?: string[]; warnings?: ApiCheck[] }
-// SendOptions are a write's: a dry run or not, the reason, and on an apply the dry run's change count, which a title
-// built from the count reads.
-export interface SendOptions { dryRun: boolean; reason?: string; changes?: number }
+// SendOptions are a write's: a dry run or not, the reason, the person or issue a change key writes for (onBehalfOf),
+// and on an apply the dry run's change count, which a title built from the count reads.
+export interface SendOptions { dryRun: boolean; reason?: string; onBehalfOf?: string; changes?: number }
 
 // writeChangeSet is POST /admin/v1/change-sets: a dry run answers what the write would do and writes
 // nothing; a real write reads again every shared list of a kind it wrote.
 export async function writeChangeSet(body: ChangeSetWrite, o: SendOptions): Promise<ChangeSetResult> {
-  const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', body, { dryRun: o.dryRun, reason: o.reason });
+  const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', body, { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf });
   if (!o.dryRun) reloadKinds(body.writes.map((w) => w.kind));
   return res;
 }
@@ -82,7 +83,7 @@ export const setUndoable = (s: ChangeSet): boolean => s.id > 0 && !s.no_undo && 
 // every shared list of a kind it wrote.
 export async function revertChangeSet(id: number, o: SendOptions & { force?: boolean }): Promise<ChangeSetResult> {
   const res = await api.send<ChangeSetResult>('POST', `/admin/v1/change-sets/${id}/revert`, undefined,
-    { dryRun: o.dryRun, reason: o.reason, query: o.force ? { force: true } : undefined });
+    { dryRun: o.dryRun, reason: o.reason, onBehalfOf: o.onBehalfOf, query: o.force ? { force: true } : undefined });
   if (!o.dryRun) reloadKinds(res.changes.map((c) => c.kind));
   return res;
 }

@@ -71,8 +71,9 @@ func ResponseLine(r *Response) string {
 }
 
 // ExpectedLine answers an expected value as one line: a JSON string's first line; an object's "key: value" pairs
-// in key order joined by ", " (a string value unquoted, any other compact); an array's items joined by ", ";
-// any other value as written; "" for none or null. The line is cut as FirstLine cuts.
+// in key order joined by ", " (a string value unquoted, any other compact); an array of people's labels (a labels
+// dataset's) as each person's choices and who gave them, "correct: no (reviewer-a)", joined by "; "; any other
+// array's items joined by ", "; any other value as written; "" for none or null. The line is cut as FirstLine cuts.
 func ExpectedLine(raw json.RawMessage) string {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {
@@ -101,6 +102,9 @@ func ExpectedLine(raw json.RawMessage) string {
 			return FirstLine(strings.Join(pairs, ", "), 0)
 		}
 	case '[':
+		if line, ok := labelsLine(raw); ok {
+			return FirstLine(line, 0)
+		}
 		var arr []json.RawMessage
 		if json.Unmarshal(raw, &arr) == nil {
 			items := make([]string, len(arr))
@@ -111,4 +115,30 @@ func ExpectedLine(raw json.RawMessage) string {
 		}
 	}
 	return FirstLine(item(raw), 0)
+}
+
+// labelsLine words a labels dataset's expected value, a JSON array of people's labels (CaseLabel): each person's
+// choices by criterion name, "correct: no", then "codes: a and b" when they gave codes, then who labelled it in
+// parentheses; people joined by "; ". ok is false when an item is not a label (no labeler or no choice), so any
+// other array is written as ExpectedLine writes arrays.
+func labelsLine(raw json.RawMessage) (string, bool) {
+	var labels []CaseLabel
+	if json.Unmarshal(raw, &labels) != nil || len(labels) == 0 {
+		return "", false
+	}
+	people := make([]string, len(labels))
+	for i, l := range labels {
+		if l.Labeler == "" || len(l.Choices) == 0 {
+			return "", false
+		}
+		var parts []string
+		for _, k := range slices.Sorted(maps.Keys(l.Choices)) {
+			parts = append(parts, k+": "+l.Choices[k])
+		}
+		if len(l.Codes) > 0 {
+			parts = append(parts, "codes: "+strings.Join(l.Codes, " and "))
+		}
+		people[i] = strings.Join(parts, ", ") + " (" + l.Labeler + ")"
+	}
+	return strings.Join(people, "; "), true
 }

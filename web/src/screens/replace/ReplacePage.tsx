@@ -23,6 +23,7 @@ import { callsHref, type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Select } from '../../ui/form';
 import { Button, Card, EmptyState, ErrorState, Field, Icon, PageHeader } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { asksBehalf, useBehalf } from '../../ui/ObjectEditor';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { renamedVendors } from '../registry/DuplicateModel';
@@ -37,22 +38,23 @@ const mono = (s: string) => `\`${s}\``;
 const names = (xs: string[]) => andList(xs.map(mono));
 const word = (l: string) => LEVEL_WORDS[l] ?? l;
 
-// useDryRun sends body as a dry run whenever it (or round) changes, and keeps the last answer while the next one
-// is on its way, so the places do not blink. error and loading are about the body sent last.
-function useDryRun(body: ReplaceRequest | undefined, round: number) {
-  const key = body ? JSON.stringify(body) : '';
+// useDryRun sends body as a dry run whenever it (or round, or onBehalfOf) changes, and keeps the last answer while
+// the next one is on its way, so the places do not blink. error and loading are about the body sent last.
+// onBehalfOf is what a change key's dry run sends, so a field the server asked for runs the preview again.
+function useDryRun(body: ReplaceRequest | undefined, round: number, onBehalfOf?: string) {
+  const key = body ? JSON.stringify(body) + '\n' + (onBehalfOf ?? '') : '';
   const [s, setS] = useState<{ key: string; round: number; data?: ReplaceResult; error?: unknown }>({ key: '', round: -1 });
   useEffect(() => {
     if (!body) return;
     let live = true;
-    replaceModel(body, { dryRun: true }).then(
+    replaceModel(body, { dryRun: true, onBehalfOf }).then(
       (data) => live && setS({ key, round, data }),
       (error: unknown) => live && setS((p) => ({ key, round, data: p.data, error })),
     );
     return () => {
       live = false;
     };
-  }, [key, round]); // key stands for body
+  }, [key, round]); // key stands for body and onBehalfOf
   const current = s.key === key && s.round === round;
   return { data: s.data, error: current ? s.error : undefined, loading: body !== undefined && !current };
 }
@@ -255,16 +257,25 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   const [done, setDone] = useState<{ result: ReplaceResult; places: string }>();
   const [undoing, setUndoing] = useState(false);
   const [undone, setUndone] = useState<string>();
+  // A change key names on whose behalf it replaces. The previews send the app's word (they store nothing), so typing
+  // the name does not ask them again; the apply sends the name.
+  const behalf = useBehalf();
   const choice = { from, to, exists, vendor, vendorModel, levels };
   // First every place with none ticked, then the ticked ones; nothing runs while the done state shows.
-  const listing = useDryRun(done ? undefined : replaceBody({ ...choice, ticked: undefined }), round);
+  const listing = useDryRun(done ? undefined : replaceBody({ ...choice, ticked: undefined }), round, behalf.dry);
   // The first listing ticks the places to start with; one read again (after a refusal or an undo) keeps the
   // person's ticks on the places it still lists, so a place they unticked never comes back ticked.
   useEffect(() => {
     const refs = listing.data?.refs;
     if (refs) setTicked((t) => (t ? new Set(refs.map((x) => x.id).filter((id) => t.has(id))) : startTicked(refs)));
   }, [listing.data]);
-  const preview = useDryRun(done || !ticked ? undefined : replaceBody({ ...choice, ticked }), round);
+  const preview = useDryRun(done || !ticked ? undefined : replaceBody({ ...choice, ticked }), round, behalf.dry);
+  // A preview the server refused for want of On behalf of shows the field; the next preview sends the app's word.
+  const asked = listing.error ?? preview.error;
+  useEffect(() => {
+    if (asked !== undefined) behalf.failed(asked);
+    // behalf is a new object each render: the error is what this answers.
+  }, [asked]);
 
   if (done) {
     const set = done.result.change_set;
@@ -307,7 +318,7 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   // refusal is what the apply would refuse with when no hold explains it: an operation left out that would break,
   // or the server's own check.
   const refusal = hold === undefined ? result?.refusal : undefined;
-  const alert = error ?? (preview.error !== undefined ? refusalText(preview.error) : undefined);
+  const alert = error ?? (preview.error !== undefined && !asksBehalf(preview.error) ? refusalText(preview.error) : undefined);
   const tone = cannot.length ? 'bad' : remapped.length ? 'warn' : 'ok';
   const sum = cannot.length
     ? `${mono(to)} cannot take ${howMany(cannot.length, 'place')}: ${cannot.length === 1 ? 'it starts' : 'they start'} unticked below.`
@@ -325,19 +336,21 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   };
 
   async function apply() {
-    if (!ticked) return;
+    if (!ticked || !behalf.check()) return;
     setBusy(true);
     setError(undefined);
     try {
       // The preview's digest: the server writes only the plan the person saw, and answers 409 when it changed.
       const body = { ...replaceBody({ ...choice, ticked }), ...(result?.digest ? { expect: result.digest } : {}) };
-      const res = await replaceModel(body, { dryRun: false, reason: note.trim() || undefined });
+      const res = await replaceModel(body, { dryRun: false, reason: note.trim() || undefined, onBehalfOf: behalf.value });
       setUndone(undefined);
       setDone({ result: res, places: placesText(groups, ticked) });
       onWritten();
     } catch (e) {
-      setError(refusalText(e, true));
-      if (e instanceof ApiError && e.status === 409) setRound((k) => k + 1);
+      if (!behalf.failed(e)) {
+        setError(refusalText(e, true));
+        if (e instanceof ApiError && e.status === 409) setRound((k) => k + 1);
+      }
     } finally {
       setBusy(false);
     }
@@ -417,6 +430,7 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
           </div>
           <div className="rp-go">
             <NoteField value={note} onChange={setNote} error={noteProblem} />
+            {behalf.field}
             {hold && <p className="rp-hold"><ChangeLine text={hold} /></p>}
             {refusal && !alert && <p className="rp-err" role="alert"><ChangeLine text={`Cannot apply: ${refusal}`} /></p>}
             {alert && <p className="rp-err" role="alert">{alert}</p>}
