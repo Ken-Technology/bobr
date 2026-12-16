@@ -270,7 +270,7 @@ func TestCatalogHoldStep(t *testing.T) {
 		}
 		want := "swift stays on swift-3: acme/swift-4 lacks tools, which swift-3 has.\n" +
 			"Calls through swift would fail on acme/swift-4, so bobr holds the move. The hold is open in the review queue: bobr catalog review list --kind hold\n" +
-			`To move anyway: bobr family move swift --to acme/swift-4 --reason "<why>"`
+			`To move anyway: bobr family move swift --to acme/swift-4 --note "<why>"`
 		if held[0].Text != want {
 			t.Errorf("%s: text\n got %q\nwant %q", when, held[0].Text, want)
 		}

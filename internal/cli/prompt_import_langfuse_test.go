@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
+	"github.com/Ken-Technology/bobr/internal/cli"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakelangfuse"
 	"github.com/Ken-Technology/bobr/internal/langfuse"
@@ -709,5 +710,56 @@ func TestImportLangfuseStoppedCountsStamps(t *testing.T) {
 	out, errOut, code := s.CLI(t, importArgs(lf)...)
 	if code != 5 || !strings.Contains(out, "stopped after 0 versions imported and 0 labels moved, 2 origins stamped") {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
+	}
+}
+
+// TestImportLangfuseNote: --note says why the import is made, as on every other write command, and ends each
+// change's note. --reason, its older name, still works: the tests above give it.
+func TestImportLangfuseNote(t *testing.T) {
+	s, lf := importStart(t, fakelangfuse.WithFixture(importNoIncludes(t)))
+	if out := s.MustCLI(t, importArgs(lf, "--note", "move prompts to bobr")...); !strings.Contains(out, "3 prompts read, 5 versions imported, 4 labels moved") {
+		t.Errorf("stdout %q", out)
+	}
+	if ch := importChanges(t, s, core.KindPrompt, "onboarding/footer"); len(ch) != 1 || ch[0].Reason != "langfuse import onboarding/footer v1 (move prompts to bobr)" {
+		t.Errorf("footer changes %+v", ch)
+	}
+}
+
+// TestImportLangfuseHelp: the import's usage and help name --note, as every other write command's do, and keep
+// --reason as its older name.
+func TestImportLangfuseHelp(t *testing.T) {
+	out, _, code := run(map[string]string{"HOME": t.TempDir()}, "", "prompt", "import", "langfuse", "--help")
+	if code != cli.ExitOK {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{
+		"[--note N]", "\n  --note string", "why this import is made; it is added to the note of each change",
+		"\n  --reason string", "the older name of --note",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("prompt import langfuse --help has no %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "[--reason R]") || strings.Contains(out, "reason of each change") {
+		t.Errorf("prompt import langfuse --help still names the note a reason:\n%s", out)
+	}
+}
+
+// TestImportLangfuseBlankNote: a note of spaces is no note, as --reason's was: each change's note is the import's
+// marker alone, with no empty "()" after it. Given both, --note wins over --reason.
+func TestImportLangfuseBlankNote(t *testing.T) {
+	s, lf := importStart(t, fakelangfuse.WithFixture(importNoIncludes(t)))
+	s.MustCLI(t, importArgs(lf, "--note", "   ")...)
+	if ch := importChanges(t, s, core.KindPrompt, "onboarding/footer"); len(ch) != 1 || ch[0].Reason != "langfuse import onboarding/footer v1" {
+		t.Errorf("footer changes %+v", ch)
+	}
+	for _, kind := range []core.Kind{core.KindPromptLabels, core.KindPrompt} {
+		if resp, body := s.Do(t, "DELETE", "/admin/v1/objects/"+string(kind)+"/onboarding%2Ffooter", "", core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
+			t.Fatalf("delete %s: %d %s", kind, resp.StatusCode, body)
+		}
+	}
+	s.MustCLI(t, importArgs(lf, "--note", "the note", "--reason", "the old flag")...)
+	if ch := importChanges(t, s, core.KindPrompt, "onboarding/footer"); len(ch) == 0 || ch[0].Reason != "langfuse import onboarding/footer v1 (the note)" {
+		t.Errorf("footer changes after the rerun %+v", ch)
 	}
 }
