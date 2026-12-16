@@ -1,0 +1,159 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The demo's change sets. POST /admin/v1/change-sets writes through each kind's own fixture store, which
+// the screen's fixtures register, so a bulk edit in `pnpm demo` shows up on that screen and in each
+// object's history. All or none: every write is checked before any is made. The titles and refusals are
+// the server's (internal/api/change_sets.go). Only fixtures mode and tests import this file.
+import type { ApiCheck, ApiRequest } from '../api/client';
+import type { Change, ChangeSet, ChangeSetDetail, ChangeSetResult, ChangeSetWrite } from '../api/types';
+import type { FixtureRoute } from './transport';
+
+export interface SetWriteMeta { reason: string; changeSet?: number; revertOf?: number }
+
+// SetKindStore is a screen's fixture store for one kind: get reads an object, write stores a new spec (null
+// deletes) and answers the change it made, added to the object's history.
+export interface SetKindStore {
+  get(name: string): { version: number; spec: unknown } | undefined;
+  write(name: string, spec: unknown | null, meta: SetWriteMeta): Change;
+}
+
+export type SetGuard = (plan: { kind: string; name: string; after: unknown }[]) => { status: number; code: string; message: string } | undefined;
+
+const kinds = new Map<string, SetKindStore>();
+const checks: ((changes: Change[]) => ApiCheck[])[] = [];
+const guards: SetGuard[] = [];
+
+// registerSetKind lets a change set write kind through store. A later store for the same kind replaces it.
+export function registerSetKind(kind: string, store: SetKindStore): void {
+  kinds.set(kind, store);
+}
+
+// registerSetCheck adds warnings the demo's server would give, such as a thinking level a model lacks.
+export function registerSetCheck(check: (changes: Change[]) => ApiCheck[]): void {
+  checks.push(check);
+}
+
+// registerSetGuard adds a refusal the demo's server would give for the whole set, such as deleting an
+// object something still uses (409 conflict). It runs before anything is written, on a dry run too; after
+// is null for a delete.
+export function registerSetGuard(guard: SetGuard): void {
+  guards.push(guard);
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// mergePatch applies an RFC 7396 merge patch: null removes a key, an object merges, anything else replaces.
+// The target is left as it was.
+export function mergePatch(target: unknown, patch: unknown): unknown {
+  if (!isObj(patch)) return patch;
+  const out: Record<string, unknown> = isObj(target) ? { ...target } : {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) delete out[k];
+    else out[k] = mergePatch(out[k], v);
+  }
+  return out;
+}
+
+export const sets = new Map<number, { set: ChangeSet; changes: Change[] }>();
+let nextSet = 10;
+
+const refuse = (status: number, code: string, message: string) => ({ status, body: { error: { code, message } } });
+const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+// stable is JSON with sorted keys: a patch that changes nothing equals the stored spec whatever the key order.
+const stable = (v: unknown): string => JSON.stringify(v, (_k, x: unknown) => (isObj(x)
+  ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+
+// plural is a kind as plural words, as the server's kindPlural: "rate_limit" "rate limits", "family" "families".
+const plural = (kind: string) => {
+  const w = kind.replace(/_/g, ' ');
+  return w.endsWith('y') ? `${w.slice(0, -1)}ies` : w.endsWith('s') ? w : `${w}s`;
+};
+
+// defaultTitle names a set by what it does, as the server's DefaultChangeSetTitle: "Add 3 groups",
+// "Edit 5 operations", "Delete 2 families", or "Edit 7 objects" over more than one kind.
+function defaultTitle(plan: Planned[]): string {
+  const n = plan.length;
+  if (plan.some((x) => x.kind !== plan[0].kind)) return `Edit ${n} objects`;
+  const verb = plan.every((x) => !x.before) ? 'Add' : plan.every((x) => x.after === null) ? 'Delete' : 'Edit';
+  return `${verb} ${n} ${plural(plan[0].kind)}`;
+}
+
+interface Planned { kind: string; name: string; store: SetKindStore; before?: { version: number; spec: unknown }; after: unknown }
+
+// conflict is the server's answer to an expected_version that does not match.
+function conflict(kind: string, name: string, at: number | undefined, expected: number) {
+  const state = at === undefined ? 'does not exist' : expected === 0 ? `already exists, at version ${at}` : `is at version ${at}`;
+  return refuse(409, 'conflict', `${kind} ${name} ${state}; the write expected version ${expected}`);
+}
+
+function writeSet(req: ApiRequest) {
+  let body: ChangeSetWrite;
+  try {
+    body = JSON.parse(req.body ?? '') as ChangeSetWrite;
+  } catch {
+    return refuse(400, 'invalid', 'the body is not JSON');
+  }
+  const writes = Array.isArray(body.writes) ? body.writes : [];
+  if (writes.length < 1 || writes.length > 1000) return refuse(400, 'invalid', 'writes must hold 1 to 1,000 writes');
+  const dry = req.query.get('dry_run') === 'true';
+  const reason = req.headers['X-Bobr-Reason'] ?? '';
+  const plan: Planned[] = [];
+  const unchanged: string[] = [];
+  const seen = new Set<string>();
+  for (const [i, w] of writes.entries()) {
+    const key = `${w.kind} ${w.name}`;
+    const store = kinds.get(w.kind);
+    if (!store) return refuse(400, 'invalid', `write ${i + 1}: the demo cannot write kind "${w.kind}" in a change set`);
+    const given = [w.spec !== undefined, w.patch !== undefined, w.delete === true].filter(Boolean).length;
+    if (given !== 1) return refuse(400, 'invalid', `write ${i + 1}: give one of spec, patch or delete`);
+    if (w.spec !== undefined && !isObj(w.spec)) return refuse(400, 'invalid', `write ${i + 1}: spec must be a JSON object`);
+    if (w.patch !== undefined && !isObj(w.patch)) return refuse(400, 'invalid', `write ${i + 1}: patch must be a JSON object`);
+    if (seen.has(key)) return refuse(400, 'invalid', `${key} is written twice`);
+    seen.add(key);
+    const before = store.get(w.name);
+    if ((w.patch !== undefined || w.delete) && !before) return refuse(404, 'not_found', `${key} does not exist`);
+    if (w.expected_version !== undefined && w.expected_version !== (before?.version ?? 0)) {
+      return conflict(w.kind, w.name, before?.version, w.expected_version);
+    }
+    const after = w.delete ? null : w.patch !== undefined ? mergePatch(before!.spec, w.patch) : clone(w.spec);
+    if (after !== null && before && stable(after) === stable(before.spec)) {
+      unchanged.push(key);
+      continue;
+    }
+    plan.push({ kind: w.kind, name: w.name, store, before, after });
+  }
+  for (const guard of guards) {
+    const no = guard(plan.map((x) => ({ kind: x.kind, name: x.name, after: x.after })));
+    if (no) return refuse(no.status, no.code, no.message);
+  }
+
+  const now = new Date().toISOString();
+  const set = (id: number): ChangeSet => ({
+    id, project: 'demo', title: body.title?.trim() || defaultTitle(plan), note: reason,
+    actor: 'ana@example.com', actor_kind: 'user', size: plan.length, created_at: now,
+  });
+  const preview = plan.map((x): Change => ({
+    id: 0, project: 'demo', kind: x.kind as Change['kind'], name: x.name, version: (x.before?.version ?? 0) + 1,
+    before: (x.before?.spec ?? null) as Change['before'], after: x.after as Change['after'], reason,
+    actor: 'ana@example.com', actor_kind: 'user', created_at: now,
+  }));
+  const warnings = checks.flatMap((c) => c(preview));
+  if (dry) return { body: { change_set: plan.length >= 2 ? set(0) : null, changes: preview, unchanged, warnings } satisfies ChangeSetResult };
+  const id = plan.length >= 2 ? nextSet++ : undefined;
+  const changes = plan.map((x) => x.store.write(x.name, x.after, { reason, changeSet: id }));
+  if (id) sets.set(id, { set: set(id), changes });
+  return { body: { change_set: id ? set(id) : null, changes, unchanged, warnings } satisfies ChangeSetResult };
+}
+
+export const changeSetFixtures: FixtureRoute[] = [
+  { method: 'POST', path: '/admin/v1/change-sets', reply: writeSet },
+  {
+    method: 'GET',
+    path: /^\/admin\/v1\/change-sets\/(\d+)$/,
+    reply: (_req, m) => {
+      const s = sets.get(Number(m![1]));
+      return s ? { body: { change_set: s.set, changes: s.changes } satisfies ChangeSetDetail } : refuse(404, 'not_found', `change set ${m![1]} does not exist`);
+    },
+  },
+];
