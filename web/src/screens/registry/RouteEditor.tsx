@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The route editor: tiers tried in order, and in each tier the vendors that share its calls by weight, each
-// with its lane, limits, timeout and what bobr does on each kind of failure, and whether the tier shares its
-// load as a pool. Every change goes through patch on the tier or the entry it is in, so what the editor does
-// not draw (an entry's price, capabilities, stream waits and the rest) is written back as it was.
+// with its lane, limits, timeout, what bobr does on each kind of failure, its stream waits, retry time and call
+// options (RouteEntryFields), and whether the tier shares its load as a pool. Every change goes through patch on
+// the tier or the entry it is in, so what the editor does not draw (an entry's price, capabilities and the rest)
+// is written back as it was.
 // RouteEditorDrawer edits a stored model's route in the object editor, with its aliases and the time kept for
 // its last tier. Styled by route-editor.css.
 import './route-editor.css';
@@ -21,6 +22,7 @@ import { Button, Field, Segmented } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ObjectPicker } from '../../ui/pickers';
 import type { VendorPrivacy } from './registry';
+import { ENTRY_FIELD_KEYS, entryFieldProblems, RouteEntryFields, setsEntryFields } from './RouteEntryFields';
 import type { AdapterInfo } from './VendorPreset';
 
 type ErrorKind = components['schemas']['ErrorKind'];
@@ -60,13 +62,14 @@ const STOPS: string[] = ['refused', 'bad_request', 'canceled'];
 const defaultAction = (kind: string): Action => (STOPS.includes(kind) ? 'stop' : 'next_vendor');
 
 // KEPT are the keys of an entry this editor keeps as they are without drawing them, with their words. A save
-// writes each back as stored: calls run on them.
+// writes each back as stored: calls run on them. An entry's other keys are drawn, its stream waits, retry time
+// and call options under its More.
 const KEPT: [keyof RouteVendor, string][] = [
-  ['price', 'own price'], ['speed', 'fast mode'], ['capabilities', 'own capabilities'], ['no_temperature', 'temperature rule'],
-  ['max_tokens', 'max output tokens'], ['reasoning', 'thinking level'], ['max_input_tokens', 'max input tokens'], ['rate_limit', 'rate limit'],
-  ['first_token_ms', 'first token wait'], ['first_answer_ms', 'first answer wait'], ['idle_ms', 'idle wait'], ['retry_ms', 'retry time'],
-  ['prompt_cache_rules', 'prompt cache rules'], ['dialect', 'dialect'], ['via', 'chat bridge'], ['body', 'body fields'], ['privacy', 'privacy claim'],
+  ['price', 'own price'], ['capabilities', 'own capabilities'], ['prompt_cache_rules', 'prompt cache rules'], ['dialect', 'dialect'],
+  ['body', 'body fields'], ['privacy', 'privacy claim'],
 ];
+// MORE_KEYS are the keys drawn under an entry's More: a problem on one opens it.
+const MORE_KEYS: (keyof RouteVendor)[] = ['service_tier', 'on', ...ENTRY_FIELD_KEYS];
 
 // SERVER_SET are the keys of an entry only bobr writes, in a resolved route: a write that holds one is refused.
 const SERVER_SET = ['credential', 'send'] as const;
@@ -161,21 +164,22 @@ export interface RouteEditorProps {
 }
 
 // RouteEditor edits a model's route: add, remove and reorder tiers and their vendors, set each vendor's lane,
-// weight, limits, timeout and error rules, and whether a tier shares its load as a pool.
-export function RouteEditor({ value, onChange, disabled, errorFor, types }: RouteEditorProps): ReactElement {
+// weight, limits, timeout, error rules, stream waits, retry time and call options, and whether a tier shares its
+// load as a pool.
+export function RouteEditor({ value, onChange, model, disabled, errorFor, types }: RouteEditorProps): ReactElement {
   return (
     <RowList<Tier> label="Tiers" className="re" rows={value} onChange={onChange} reorder min={1} addLabel="Add tier"
       blank={() => ({ vendors: [blankVendor()] })}
-      render={(tier, setTier, i) => <TierRows tier={tier} i={i} set={setTier} disabled={disabled} errorFor={errorFor} types={types} />} />
+      render={(tier, setTier, i) => <TierRows tier={tier} i={i} set={setTier} model={model} disabled={disabled} errorFor={errorFor} types={types} />} />
   );
 }
 
-interface Common { disabled?: boolean; errorFor?(field: string): string | undefined; types?: string[] }
+interface Common { model?: string; disabled?: boolean; errorFor?(field: string): string | undefined; types?: string[] }
 
 const POOL_ON = "Calls spread over these vendors by what each can take, and bobr learns each one's real limit.";
 const POOL_OFF = 'Each call picks a vendor by weight, and bobr learns no limits here.';
 
-function TierRows({ tier, i, set, disabled, errorFor, types }: { tier: Tier; i: number; set(next: Tier): void } & Common): ReactElement {
+function TierRows({ tier, i, set, model, disabled, errorFor, types }: { tier: Tier; i: number; set(next: Tier): void } & Common): ReactElement {
   const id = useId();
   const vendors = tier.vendors ?? [];
   const totals = laneTotals(vendors);
@@ -190,7 +194,7 @@ function TierRows({ tier, i, set, disabled, errorFor, types }: { tier: Tier; i: 
         blank={blankVendor} onChange={(next) => set(patch(tier, { vendors: next }))}
         render={(v, setV, j) => (
           <VendorRow v={v} set={setV} at={`route.${i}.vendors.${j}`} n={j + 1} label={`Tier ${i}, vendor ${j + 1}`} hints={i === 0 && j === 0}
-            share={shareText(v, totals[laneOf(v)].weight)} disabled={disabled} errorFor={errorFor} types={types} />
+            share={shareText(v, totals[laneOf(v)].weight)} pooled={!!tier.pool} model={model} disabled={disabled} errorFor={errorFor} types={types} />
         )} />
       {error && <div className="field-err">{error}</div>}
     </div>
@@ -231,7 +235,7 @@ function PoolFields({ i, pool, set, disabled, errorFor }: {
 // and price, which belong to that vendor, and what the person chose for each ('' until they choose).
 interface Switched { from: string; privacy?: VendorPrivacy; price?: Price; claim: Choice; cost: Choice }
 
-function VendorRow({ v, set, at, n, label, share, hints, disabled, errorFor, types }: {
+function VendorRow({ v, set, at, n, label, share, hints, pooled, model, disabled, errorFor, types }: {
   v: RouteVendor;
   set(next: RouteVendor): void;
   at: string; // the entry's path, route.0.vendors.1
@@ -239,12 +243,20 @@ function VendorRow({ v, set, at, n, label, share, hints, disabled, errorFor, typ
   label: string;
   share: string;
   hints: boolean; // the route's first entry explains each field; the entries after it repeat no help
+  pooled?: boolean; // the entry's tier shares its load as a pool
 } & Common): ReactElement {
   const id = useId();
   const hint = (text: string) => (hints ? text : undefined);
   const err = (key: string) => errorFor?.(`${at}.${key}`);
-  // More starts open for an entry that sets something under it. No form problem is about those fields.
-  const [more, setMore] = useState(() => !!v.service_tier || Object.keys(v.on ?? {}).length > 0);
+  // More starts open for an entry that sets something under it, and opens on a problem about a field in it. It
+  // stays open once that problem is fixed, so editing the field does not fold it away.
+  const inside = MORE_KEYS.some((k) => !!err(k));
+  const [more, setMore] = useState(() => !!v.service_tier || Object.keys(v.on ?? {}).length > 0 || setsEntryFields(v) || inside);
+  const [wasInside, setWasInside] = useState(inside);
+  if (inside !== wasInside) {
+    setWasInside(inside);
+    if (inside) setMore(true);
+  }
   const [switched, setSwitched] = useState<Switched | null>(null);
   const vendors = useObjects('vendor');
   const adapters = useSharedGet<AdapterInfo[]>('/admin/v1/adapters');
@@ -366,6 +378,8 @@ function VendorRow({ v, set, at, n, label, share, hints, disabled, errorFor, typ
             </Field>
           </div>
           <ErrorRules value={v.on} at={`${at}.on`} disabled={disabled} onChange={(on) => set(patch(v, { on }))} />
+          <RouteEntryFields entry={v} set={set} at={at} types={types} pooled={pooled} model={model} hints={hints} disabled={disabled}
+            errorFor={errorFor} />
         </div>
       )}
       {kept.length > 0 && <p className="re-note">Also set on this entry, kept as they are: {kept.join(', ')}.</p>}
@@ -415,9 +429,11 @@ function ErrorRules({ value, onChange, at, disabled }: {
 // routeProblems is the drawer's check before the dry run, every problem at once, each on the field it is about,
 // in the words of the server's rules (ModelSpec.validate in internal/core/registry.go): at least one tier, at
 // least one vendor in each, a vendor and its model id on each entry, no negative number, a timeout of at most an
-// hour, a vendor at most once in each lane of the whole route, a pool's lowest limit not above its start and a
-// wait of at most 600 seconds, the time kept for the last tier, and the aliases.
-export function routeProblems(spec: ModelSpec, _stored?: ModelSpec): Problem[] | undefined {
+// hour, each entry's waits, retry time and call options (entryFieldProblems, which lets through a value stored
+// out of bounds that the entry carries unchanged), a vendor at most once in each lane of the whole route, a
+// pool's lowest limit not above its start and a wait of at most 600 seconds, the time kept for the last tier,
+// and the aliases. stored is the model as saved.
+export function routeProblems(spec: ModelSpec, stored?: ModelSpec): Problem[] | undefined {
   const out: Problem[] = [];
   const route = spec.route ?? [];
   if (!route.length) out.push({ field: 'route', message: 'The route needs at least one tier. Add one.' });
@@ -435,6 +451,7 @@ export function routeProblems(spec: ModelSpec, _stored?: ModelSpec): Problem[] |
       if (Object.values(v.limits ?? {}).some((n) => (n ?? 0) < 0)) at('limits', 'a limit is 0 or more, or empty for no limit.');
       if ((v.timeout_ms ?? 0) < 0) at('timeout_ms', 'the timeout per attempt is 0 or more, or empty.');
       if ((v.timeout_ms ?? 0) > MAX_TIMEOUT_S * 1000) at('timeout_ms', `the timeout per attempt is at most ${count(MAX_TIMEOUT_S)} seconds.`);
+      out.push(...entryFieldProblems(v, { at: `route.${i}.vendors.${j}`, label: `Tier ${i}, vendor ${j + 1}`, types: spec.types, pooled: !!tier.pool, stored }));
       if (!v.vendor) continue;
       const lane = laneOf(v);
       const first = seen.get(`${v.vendor} ${lane}`);
