@@ -422,11 +422,12 @@ async function openRoute(user: UserEvent, opener = 'Edit route'): Promise<HTMLEl
   await user.click(await screen.findByRole('button', { name: opener }));
   return screen.findByRole('dialog', { name: 'Route of large-1' });
 }
-// review runs the dry run and waits for its answer, the review's line that bobr checked it (the footer's
-// "Checking with a dry run" is not the answer).
+// review runs the dry run and waits for its answer, the review's Save button, as ObjectEditor's own tests do.
+// "Checking with a dry run" in the footer is not the answer.
 async function review(user: UserEvent, drawer: HTMLElement) {
   await user.click(button(drawer, 'Review changes'));
-  await within(drawer).findByText(/bobr checked this with a dry run/);
+  await within(drawer).findByRole('button', { name: 'Save model' });
+  expect(within(drawer).getByText(/bobr checked this with a dry run/)).toBeTruthy();
 }
 async function save(user: UserEvent, drawer: HTMLElement) {
   await user.click(button(drawer, 'Save model'));
