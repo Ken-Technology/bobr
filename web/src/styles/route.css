@@ -5,8 +5,9 @@
    an operation's Route tab, a call's panel and the history, and reaches nothing else. The route lays itself out by
    its own width (a container query), so a narrow call panel stacks it as a phone does. Neutral tints only: violet
    stays for selection, focus and the active tab. A few class names (.tl, .pr, .ld) are also the roots of other
-   screens, whose unscoped rules would reach in here: the rules below set what those would change. */
-.rv{container-type:inline-size;padding-bottom:2px}
+   screens, whose unscoped rules would reach in here: the rules below set what those would change. So is .rv itself,
+   the review page's root, whose rule would make every route a flex column that grows: the root rule outranks it. */
+.rv[role='group']{display:block;flex:initial;min-height:auto;container-type:inline-size;padding-bottom:2px}
 .rv .rv-say{margin:0;padding:2px 16px 6px;font-size:14px;color:var(--text)}
 .rv .rv-say.rv-warn{color:var(--amber)}
 .rv .tier{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;padding:14px 16px}
