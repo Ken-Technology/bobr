@@ -3,21 +3,23 @@
 
 // A vendor's page, #/vendors/<name>: how bobr connects to it, its limits and load across the models that route
 // to it, the models it lists, how its prices are set, and its history. Limits are set on each model's route;
-// this page only shows them. A key's value is never shown, only the secret it comes from.
+// this page only shows them. An admin releases a billing hold here. A key's value is never shown, only the
+// secret it comes from.
 import { type ReactNode, useState } from 'react';
-import { ApiError } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, RouteVendor, VendorSpec } from '../../api/types';
 import { ago, count, money } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref } from '../../ui/EntityLink';
+import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import { WhereUsed } from '../../ui/WhereUsed';
-import { type CapacityMember, isNotBuilt } from '../capacity/capacity';
+import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
 import { HoldList, LoadMeter, tierName, useCapacity } from './Load';
-import { byName, editRole, type Registry, specOf, syncRoute } from './registry';
+import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from './RouteTiers';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 import { UnreadUseProp, useUsage } from './usage';
@@ -112,10 +114,49 @@ function Prices({ v }: { v: VendorSpec }) {
 
 interface LoadRow extends Entry { m?: CapacityMember }
 
+// NOTE_PROBLEM is what a note a header cannot carry (over 1,000 bytes, or a control character) is refused with.
+const NOTE_PROBLEM = 'Keep the note under 1000 bytes, on one line.';
+
+// ReleaseDialog asks an admin before ending a hold (POST /admin/v1/capacity/release), with an optional note:
+// the operator key's hold is released with the vendor alone, a tenant key's with its key_id. A refusal shows
+// in the dialog, which stays open; done reads the holds again.
+function ReleaseDialog({ hold, onClose, onDone }: { hold: VendorHold; onClose(): void; onDone(): void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const vendor = <span className="mono">{hold.vendor}</span>;
+  const release = async (note: string) => {
+    if (note && headerProblem(note)) return setError(NOTE_PROBLEM);
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.send('POST', '/admin/v1/capacity/release', hold.key_id ? { vendor: hold.vendor, key_id: hold.key_id } : { vendor: hold.vendor },
+        { reason: note || undefined });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Something went wrong. The hold stays.');
+      return;
+    } finally {
+      setBusy(false);
+    }
+    onDone();
+    onClose();
+  };
+  return (
+    <ConfirmDialog title={`Release the hold on ${hold.vendor}?`} confirmLabel="Release" note busy={busy} error={error}
+      onConfirm={(note) => void release(note)} onClose={onClose}>
+      <p>
+        {hold.key_id ? <>Tenant key <span className="mono">{hold.key_id}</span></> : 'The operator key'} is held because {vendor} answered that
+        its account has no money. Once released, bobr tries {vendor} again on the next call.
+      </p>
+    </ConfirmDialog>
+  );
+}
+
 // LimitsAndLoad is one row per route entry of every project model on this vendor: the limits the entry sets next
 // to the load the gateway sees now, read again every 30 seconds, then the vendor's holds.
 function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   const cap = useCapacity({ vendor: name });
+  const admin = can(useSession(), 'admin');
+  const [releasing, setReleasing] = useState<VendorHold | null>(null);
   const now = new Date();
   const off = cap.error !== undefined && isNotBuilt(cap.error);
   const members = cap.data?.members ?? [];
@@ -150,8 +191,13 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
         <DataTable label="Limits and load" rows={rows} columns={columns} rowKey={(e) => `${e.model}/${e.tier}/${e.v.vendor_model}`}
           empty={`No model in this project routes to ${name}.`} />
       </div>
-      {holds.length > 0 && <div className="rg-holds"><HoldList holds={holds} now={now} /></div>}
+      {holds.length > 0 && (
+        <div className="rg-holds">
+          <HoldList holds={holds} now={now} action={admin ? (h) => <Button size="xs" onClick={() => setReleasing(h)}>Release hold</Button> : undefined} />
+        </div>
+      )}
       <p className="ld-note">Limits are set on each model's route.</p>
+      {releasing && <ReleaseDialog hold={releasing} onClose={() => setReleasing(null)} onDone={cap.reload} />}
     </Card>
   );
 }
