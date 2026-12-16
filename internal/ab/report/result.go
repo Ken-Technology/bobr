@@ -66,7 +66,7 @@ func Result(r *core.Report) *core.ExperimentResult {
 	res.Arm, res.Change, res.Low, res.High = c.Variant, c.Change, c.Low, c.High
 	res.Relative, res.RelativeLow, res.RelativeHigh, res.UnitsNeeded = c.Relative, c.RelativeLow, c.RelativeHigh, c.UnitsNeeded
 
-	value, ok := changeText(c)
+	value, ok := changeText(c, primary.Metric)
 	var s string
 	switch {
 	case !ok:
@@ -111,7 +111,7 @@ func guardrailResult(r *core.Report, res *core.ExperimentResult) {
 	}
 	g := r.Guardrails[i]
 	res.Arm, res.Metric = g.Variant, g.Metric
-	show := signed
+	show := inUnit(g.Metric)
 	if g.Relative {
 		show = pct
 		res.Relative, res.RelativeLow, res.RelativeHigh = g.Change, g.Low, g.High
@@ -140,13 +140,14 @@ func metricBetter(r *core.Report, metric string) string {
 	return r.Metrics[i].Better
 }
 
-// changeText is c's change with its interval: in percent from Relative when there is one, such as
-// "+4.1% (95% interval +1.0% to +7.2%)", else the absolute change, "+0.25 (95% interval +0.13 to +0.37)". The
-// interval is left out when either end is missing; ok is false when there is no change at all.
-func changeText(c core.Comparison) (text string, ok bool) {
+// changeText is c's change on metric with its interval: in percent from Relative when there is one, such as
+// "+4.1% (95% interval +1.0% to +7.2%)", else the absolute change in the metric's unit (inUnit): "+0.25 (95%
+// interval +0.13 to +0.37)" on a metric with no unit, "+25.0%" on a rate. The interval is left out when either end
+// is missing; ok is false when there is no change at all.
+func changeText(c core.Comparison, metric string) (text string, ok bool) {
 	show, v, lo, hi := pct, c.Relative, c.RelativeLow, c.RelativeHigh
 	if v == nil {
-		show, v, lo, hi = signed, c.Change, c.Low, c.High
+		show, v, lo, hi = inUnit(metric), c.Change, c.Low, c.High
 	}
 	if v == nil {
 		return "", false
@@ -225,6 +226,51 @@ func signed(v float64) string {
 		s = "+" + s
 	}
 	return s
+}
+
+// rateMetrics are the call metrics that are shares of calls, written in percent as the experiment page writes them
+// (web/src/screens/experiments/units.ts RATES).
+var rateMetrics = []string{"error_rate", "fallback_rate", "cache_read_share", "response_cache_hit_rate"}
+
+// inUnit writes a change on metric in the metric's unit, as the report's tables do: a cost in dollars ("+$0.0123"),
+// a duration in ms or, from 1,000 ms, seconds ("-60 ms", "+2.2 s"), a rate or an outcome in percent ("+25.0%"), a
+// token count whole ("+1,234"); anything else as signed writes it ("+0.25"). A change that rounds to zero has no
+// sign ("0 ms"), and no number is "-".
+func inUnit(metric string) func(float64) string {
+	var body func(a float64) string // body writes a magnitude in the unit
+	switch {
+	case strings.HasPrefix(metric, "cost"):
+		body = func(a float64) string { return "$" + strings.TrimPrefix(signed(a), "+") }
+	case strings.HasSuffix(metric, "_ms") || slices.Contains(percentileNames, metric):
+		body = func(a float64) string {
+			switch {
+			case math.Round(a) < 1000:
+				return strconv.FormatFloat(math.Round(a), 'f', 0, 64) + " ms"
+			case a/1000 < 9.95:
+				return strconv.FormatFloat(a/1000, 'f', 1, 64) + " s"
+			}
+			return strconv.FormatFloat(math.Round(a/1000), 'f', 0, 64) + " s"
+		}
+	case slices.Contains(rateMetrics, metric) || strings.HasPrefix(metric, "outcome:"):
+		return pct
+	case strings.HasSuffix(metric, "_tokens"):
+		body = func(a float64) string { return thousands(int64(math.Round(a))) }
+	default:
+		return signed
+	}
+	return func(v float64) string {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "-"
+		}
+		s := body(math.Abs(v))
+		switch {
+		case !strings.ContainsAny(s, "123456789"):
+			return s
+		case v < 0:
+			return "-" + s
+		}
+		return "+" + s
+	}
 }
 
 // thousands writes n with a comma every three digits: 1200 is "1,200".

@@ -18,6 +18,8 @@ const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, 
 const answer = (method: string, path: string | RegExp, body: unknown, status = 200): FixtureRoute => ({ method, path, reply: () => ({ status, body }) });
 
 const RUNS = '/admin/v1/eval/runs';
+// READER signs in with the read role: the demo's own session has the admin role.
+const READER: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
 const runsTable = () => screen.getByRole('table', { name: 'Runs' });
 const runIds = () => [...document.querySelectorAll('table[aria-label="Runs"] tbody .rl-id')].map((a) => a.textContent);
 const runHeaders = () => within(runsTable()).getAllByRole('columnheader').map((h) => h.textContent ?? '');
@@ -52,10 +54,17 @@ function paged(list: RunListItem[]): FixtureRoute {
 const many: RunListItem[] = Array.from({ length: 120 }, (_, i) => ({ ...runs['run-q1'], id: `run-${String(i + 1).padStart(3, '0')}` }));
 
 describe('evals list', () => {
-  it('shows the empty state', async () => {
+  it('shows the empty state: Start a run for a person who may, the CLI line for one who may only read', async () => {
     at('#/evals', [answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
+    const empty = (await screen.findByText('No runs yet')).closest('.empty') as HTMLElement;
+    expect(await within(empty).findByRole('button', { name: 'Start a run' })).toBeTruthy();
+    expect(empty.textContent).toContain('Pick a suite, the side to test and the cases.');
+    expect(screen.queryByText(/bobr eval run/)).toBeNull();
+    cleanup();
+    at('#/evals', [READER, answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     expect(await screen.findByText('No runs yet')).toBeTruthy();
     expect(screen.getByText('bobr eval run --suite <name> --candidate variant:default')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Start a run' })).toBeNull();
   });
 
   it('heads the runs with their columns, newest first, 50 asked', async () => {

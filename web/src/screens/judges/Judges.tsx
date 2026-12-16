@@ -453,7 +453,7 @@ function People({ c }: { c: Calibration }) {
       <CardHeader title="People's agreement" />
       <div className="jg-body">
         {alpha === null || alpha === undefined ? (
-          <p className="jg-p">Not computed: no item has two labels yet. Set <code className="mono">double_label_share</code> on the rubric to measure it.</p>
+          <p className="jg-p">Not computed: no item has two labels yet. Give the rubric a Labelled twice share with Edit rubric, under What it judges, so a second person labels some items.</p>
         ) : (
           <>
             <p className="jg-p">

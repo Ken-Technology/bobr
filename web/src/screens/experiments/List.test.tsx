@@ -66,7 +66,7 @@ describe('experiment list', () => {
     expect(concluded.getByText('concluded').className).toContain('vi');
     expect(concluded.getByText('ok').className).toContain('gr');
     // The experiment's verdict replaces the metric's.
-    expect(concluded.getByText('guardrail').className).toContain('am');
+    expect(concluded.getByText('guardrail').className).toContain('exl-red');
     expect(concluded.queryByText('better')).toBeNull();
 
     const running = within(rowOf('reply-thinking'));

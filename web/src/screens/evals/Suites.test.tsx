@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
@@ -14,6 +14,8 @@ import { checksWords } from './Suites';
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures, calibrationRoute] });
 const reply = (path: string) => fixtures.find((r) => r.path === path)!.reply;
 const answer = (method: string, path: string | RegExp, body: unknown, status = 200): FixtureRoute => ({ method, path, reply: () => ({ status, body }) });
+// READER signs in with the read role: the demo's own session has the admin role.
+const READER: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
 
 const table = () => screen.getByRole('table', { name: 'Suites' });
 const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent ?? '');
@@ -232,10 +234,15 @@ describe('suites tab', () => {
     expect(within(header as HTMLElement).getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
 
-  it('shows the empty state', async () => {
+  it('shows the empty state: New suite for a person who may, the CLI lines for one who may only read', async () => {
     at('#/suites', [answer('GET', '/admin/v1/objects/suite', [])]);
     expect(await screen.findByText('No suites yet')).toBeTruthy();
-    expect(screen.getByText('bobr apply <file>')).toBeTruthy();
+    expect(screen.getByText(/^A suite says what good means for an operation/).textContent).toBe(
+      'A suite says what good means for an operation: the cases it runs and the checks each answer must pass. Add one with New suite, then start a run on it from its row.');
+    expect(screen.queryByText('bobr apply <file>')).toBeNull();
+    cleanup();
+    at('#/suites', [READER, answer('GET', '/admin/v1/objects/suite', [])]);
+    expect(await screen.findByText('bobr apply <file>')).toBeTruthy();
     expect(screen.getByText('bobr eval run --suite <name> --candidate variant:default')).toBeTruthy();
   });
 
