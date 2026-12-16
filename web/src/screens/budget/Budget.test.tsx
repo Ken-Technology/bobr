@@ -203,7 +203,7 @@ describe('budget detail screen', () => {
     await user.clear(box);
     await user.click(box);
     await user.paste(edited);
-    await user.type(within(drawer).getByLabelText('Reason'), 'Raise the per-tenant cap');
+    await user.type(within(drawer).getByLabelText('Note (optional)'), 'Raise the per-tenant cap');
     await user.click(within(drawer).getByRole('button', { name: 'Check' }));
     await within(drawer).findByText('Save makes this change');
     saved = true;

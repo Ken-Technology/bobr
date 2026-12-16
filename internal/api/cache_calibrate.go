@@ -36,8 +36,9 @@ func (a *API) cacheCalibrations(w http.ResponseWriter, r *http.Request) {
 }
 
 // cacheCalibrate serves POST /admin/v1/cache/calibrate: it fits the project's vendor models (or one vendor's)
-// over a window of recorded calls now, and answers the fits, stored unless dry_run=true. It needs X-Bobr-Reason,
-// like every route with a dry run; a fit is derived state, so it writes no change row and the reason is logged.
+// over a window of recorded calls now, and answers the fits, stored unless dry_run=true. It takes an optional
+// note in X-Bobr-Reason, like every route with a dry run; a fit is derived state, so it writes no change row and
+// the note is logged.
 // An empty body is {}. Not built while CacheCalibrator is nil.
 func (a *API) cacheCalibrate(w http.ResponseWriter, r *http.Request) {
 	if a.p.CacheCalibrator == nil {

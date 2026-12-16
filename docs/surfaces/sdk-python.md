@@ -361,7 +361,7 @@ client.check_budgets(operation, *, tenant=None, entity=None) -> bobr.BudgetCheck
 
 `pick="<model>"` runs a model from the operation's allow-list, sent as `X-Bobr-Pick`. `privacy=bobr.PrivacyNeed(zdr=False, no_training=False, regions=())` sets what the vendor must meet, sent as `X-Bobr-Privacy`. bobr refuses a call it cannot serve that way with a final code, which never falls back: `bobr.PRIVACY_UNMET`, `bobr.PICK_NOT_ALLOWED`, `bobr.TENANT_KEY_REQUIRED` and `bobr.TENANT_KEY_REJECTED`, all in `bobr.FINAL_CODES`.
 
-`client.tenant_keys` manages a tenant's own vendor keys, and `client.picks` stores picks. Each write takes `reason`, sent as `X-Bobr-Reason` (bobr refuses a write without one), `on_behalf_of`, sent as `X-Bobr-On-Behalf-Of` (who the write acts for, kept in the audit), and `dry_run`:
+`client.tenant_keys` manages a tenant's own vendor keys, and `client.picks` stores picks. Each write takes `reason`, the change's optional note, sent as `X-Bobr-Reason` (a write without one is made, and its change has no note), `on_behalf_of`, sent as `X-Bobr-On-Behalf-Of` (who the write acts for, kept in the audit), and `dry_run`:
 
 ```python
 client.tenant_keys.set(tenant, vendor, key, *, verify=True, privacy=None, evidence=None, mode=None, dry_run=False, reason=None, on_behalf_of=None) -> dict

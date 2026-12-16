@@ -187,8 +187,8 @@ func TestPickWriteChecks(t *testing.T) {
 		resp, body := putPick(t, srv, "", c.body)
 		wantError(t, resp, body, c.status, c.code, c.message)
 	}
-	resp, body := srv.Do(t, "PUT", "/admin/v1/picks", `{"operation":"support.pickable","tenant":"t2","model":"alt-1"}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body := putPick(t, srv, "", `{"operation":"support.pickable","tenant":"t2","model":"alt-1"}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	if picks := listPicks(t, srv, ""); len(picks) != 0 {
 		t.Fatalf("refused writes stored picks: %+v", picks)
 	}
@@ -341,8 +341,8 @@ func TestPickDeleteAndList(t *testing.T) {
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "there is no stored pick for this scope")
 	resp, body = srv.Do(t, "DELETE", "/admin/v1/picks?operation=support.pickable", "", core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a pick names a tenant, an entity or both")
-	resp, body = srv.Do(t, "DELETE", "/admin/v1/picks?operation=support.pickable&tenant=t3", "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/picks?operation=support.pickable&tenant=t3", "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	// A pick of an operation that is gone can still be deleted.
 	srv.MustCLI(t, "op", "add", "support.gone", "--group", "support", "--model", "small-1")

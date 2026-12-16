@@ -17,9 +17,9 @@ done
 cache_url=$(sed -n 's/^fake vendor at //p' "$log")
 [ -n "$cache_url" ]
 
-bobr set vendor fake-a --patch "{\"base_url\": \"$cache_url/v1\"}" --reason "trial setup: a fake vendor with a prompt cache" > /dev/null
-bobr apply examples/demo/cache-tuning.yaml --reason "trial setup" > /dev/null
-app_key=$(bobr key create answer-app --role call --reason "trial setup" --json | jq -r .key)
+bobr set vendor fake-a --patch "{\"base_url\": \"$cache_url/v1\"}" --note "trial setup: a fake vendor with a prompt cache" > /dev/null
+bobr apply examples/demo/cache-tuning.yaml --note "trial setup" > /dev/null
+app_key=$(bobr key create answer-app --role call --note "trial setup" --json | jq -r .key)
 
 policy=$(for n in $(seq 24); do
 	printf 'Policy %02d: answer in plain words, link the help page that covers the question, and offer a person when no page does. ' "$n"
@@ -43,7 +43,7 @@ for i in $(seq 60); do
 done
 bobr cache explain "$call" --json | jq -e '.prompt_cache.cause == "first_call"' > /dev/null
 
-bobr set vendor fake-a --patch "{\"base_url\": \"$BOBR_FAKE_URL/v1\"}" --reason "trial setup: back to the demo's fake vendor" > /dev/null
+bobr set vendor fake-a --patch "{\"base_url\": \"$BOBR_FAKE_URL/v1\"}" --note "trial setup: back to the demo's fake vendor" > /dev/null
 ```
 
 ## Task

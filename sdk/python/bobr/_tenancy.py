@@ -6,7 +6,7 @@
 Each method sends one request to bobr's admin API with the bobr key: never retried (R13), never sent to a vendor,
 and with no fallback, since there is nothing to fall back on. A tenant key goes only in the body of the one request
 that sets it: the SDK keeps no copy, and it never appears in a repr, a log line or an error. Every write takes
-on_behalf_of, sent as X-Bobr-On-Behalf-Of: who the write acts for, kept in bobr's audit with its reason.
+on_behalf_of, sent as X-Bobr-On-Behalf-Of: who the write acts for, kept in bobr's audit with its note.
 """
 
 # The helpers run their client's core loop on its state.
@@ -53,8 +53,8 @@ class TenantKeys:
         verify: bobr checks the key with the vendor first. privacy: the tenant's claims for its account at the
         vendor, each holding account-wide. evidence: why the account has them; bobr refuses a zdr or no_training
         claim without it. mode: fallback or exclusive; None keeps the replaced key's mode, and a first key gets
-        fallback. dry_run: bobr checks and verifies, and stores nothing. reason: sent as X-Bobr-Reason; bobr refuses
-        a write without one. Returns bobr's answer: the TenantKey without the key, and the change.
+        fallback. dry_run: bobr checks and verifies, and stores nothing. reason: an optional note, sent as
+        X-Bobr-Reason. Returns bobr's answer: the TenantKey without the key, and the change.
         """
         c = self._client
         gen = tenancy.tenant_keys_set(
@@ -84,7 +84,7 @@ class TenantKeys:
     ) -> dict[str, Any]:
         """Change the live key's mode in place, fallback or exclusive (PATCH /admin/v1/tenants/{tenant}/keys/{vendor}).
 
-        The key itself stays. reason: sent as X-Bobr-Reason; bobr refuses a write without one. Returns bobr's answer:
+        The key itself stays. reason: an optional note, sent as X-Bobr-Reason. Returns bobr's answer:
         the TenantKey without the key, and the change (None when the key already had that mode). Raises ValueError
         for another mode, before anything is sent.
         """
@@ -110,7 +110,7 @@ class TenantKeys:
     ) -> dict[str, Any]:
         """Revoke the tenant's live key for vendor (DELETE /admin/v1/tenants/{tenant}/keys/{vendor}).
 
-        reason: sent as X-Bobr-Reason; bobr refuses a write without one.
+        reason: an optional note, sent as X-Bobr-Reason.
         """
         c = self._client
         gen = tenancy.tenant_keys_revoke(
@@ -143,7 +143,7 @@ class Picks:
     ) -> dict[str, Any]:
         """Store a pick, an upsert (PUT /admin/v1/picks). Exactly one of operation and group, else ValueError.
 
-        reason: sent as X-Bobr-Reason; bobr refuses a write without one.
+        reason: an optional note, sent as X-Bobr-Reason.
         """
         c = self._client
         gen = tenancy.picks_set(
@@ -184,7 +184,7 @@ class Picks:
     ) -> dict[str, Any]:
         """Delete a stored pick (DELETE /admin/v1/picks). Exactly one of operation and group, else ValueError.
 
-        reason: sent as X-Bobr-Reason; bobr refuses a write without one.
+        reason: an optional note, sent as X-Bobr-Reason.
         """
         c = self._client
         gen = tenancy.picks_delete(

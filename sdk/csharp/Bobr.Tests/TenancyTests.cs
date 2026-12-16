@@ -318,26 +318,25 @@ public class TenancyTests
     }
 
     [Fact]
-    public async Task WritesNeedAReason()
+    public async Task AWritesNoteIsOptional()
     {
         var rig = new Rig { Gateway = _ => FakeHandler.Json("""{"tenant_key":{},"change":null}""") };
         using var client = rig.Client();
         var blank = new Audit(" ");
-        var writes = new Func<Task>[]
+        await client.TenantKeys.SetAsync("acme", "fake-a", "sk-test-1", blank, cancellationToken: Ct);
+        await client.TenantKeys.SetModeAsync("acme", "fake-a", "fallback", new Audit(), Ct);
+        await client.TenantKeys.RevokeAsync("acme", "fake-a", blank, Ct);
+        await client.TenantKeys.RevokeAsync("acme", "fake-a", null!, Ct);
+        await client.Picks.SetAsync(new PickScope(Operation: "support.pickable", Tenant: "t2"), "alt-1", new Audit(""), Ct);
+        await client.Picks.DeleteAsync(new PickScope(Operation: "support.pickable", Tenant: "t2"), blank, Ct);
+        Assert.Equal(6, rig.Sent.Count);
+        foreach (var s in rig.Sent)
         {
-            () => client.TenantKeys.SetAsync("acme", "fake-a", "sk-test-1", blank, cancellationToken: Ct),
-            () => client.TenantKeys.SetModeAsync("acme", "fake-a", "fallback", blank, Ct),
-            () => client.TenantKeys.RevokeAsync("acme", "fake-a", blank, Ct),
-            () => client.TenantKeys.RevokeAsync("acme", "fake-a", null!, Ct),
-            () => client.Picks.SetAsync(new PickScope(Operation: "support.pickable", Tenant: "t2"), "alt-1", new Audit(""), Ct),
-            () => client.Picks.DeleteAsync(new PickScope(Operation: "support.pickable", Tenant: "t2"), blank, Ct),
-        };
-        foreach (var write in writes)
-        {
-            var e = await Assert.ThrowsAsync<BobrException>(write);
-            Assert.Equal(("invalid", 0, "a reason is required"), (e.Code, e.Status, e.Message));
+            Assert.Null(H(s, "X-Bobr-Reason"));
         }
-        Assert.Empty(rig.Sent);
+
+        await client.TenantKeys.SetModeAsync("acme", "fake-a", "fallback", new Audit(" customer asked "), Ct);
+        Assert.Equal("customer asked", H(rig.Sent[^1], "X-Bobr-Reason"));
 
         await client.TenantKeys.RevokeAsync("acme", "fake-a", new Audit("offboarding", OnBehalfOf: "TICKET-9", DryRun: true), Ct);
         var sent = rig.Sent[^1];

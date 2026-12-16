@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The drawer that creates and edits a budget: the spec as JSON, a reason, and a check that shows
+// The drawer that creates and edits a budget: the spec as JSON, an optional note, and a check that shows
 // what the save changes (a dry run of the PUT) and what the budget would have done in its current
 // and previous window (the preview). Save sends the whole spec with PUT and the version the drawer
 // opened at, so a budget changed by someone else meanwhile is refused (409), not overwritten.
@@ -11,6 +11,7 @@ import type { ApiObject, NoChange, WriteResult } from '../../api/types';
 import { dateShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Button, ErrorState, Field, Panel } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { changeLines, headerProblem, isNotBuilt, NAME } from '../registry/registry';
 import { afterLimitText, amount, type BudgetPreview, type BudgetPreviewWindow, type BudgetSpec, dateTime, dateTimeYear, unit, windowTitle } from './budgets';
 
@@ -67,7 +68,7 @@ function Form({ object, onClose, onSaved }: { object?: ApiObject; onClose(): voi
     } catch (err) {
       e.spec = `The spec is not valid JSON: ${(err as Error).message}`;
     }
-    const r = reason.trim() ? headerProblem(reason) : 'Say why you make this change.';
+    const r = reason.trim() ? headerProblem(reason) : undefined;
     if (r) e.reason = r;
     const b = headerProblem(onBehalfOf);
     if (b) e.onBehalfOf = b;
@@ -84,7 +85,7 @@ function Form({ object, onClose, onSaved }: { object?: ApiObject; onClose(): voi
   // put sends the spec with the version the drawer opened at.
   const put = <T,>(spec: unknown, dryRun: boolean) =>
     api.send<T>('PUT', path(name), { spec, expected_version: object?.version ?? 0 }, {
-      reason: reason.trim(), onBehalfOf: onBehalfOf.trim() || undefined, dryRun,
+      reason: reason.trim() || undefined, onBehalfOf: onBehalfOf.trim() || undefined, dryRun,
     });
 
   function failed(err: unknown) {
@@ -161,9 +162,7 @@ function Form({ object, onClose, onSaved }: { object?: ApiObject; onClose(): voi
         <textarea className="input mono bud-spec" rows={16} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
       <ExemptTable text={text} />
-      <Field label="Reason" error={errors.reason}>
-        <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-      </Field>
+      <NoteField value={reason} onChange={setReason} error={errors.reason} />
       <Field label="On behalf of" error={errors.onBehalfOf} hint="Optional: the person or ticket you act for">
         <input className="input" value={onBehalfOf} autoComplete="off" onChange={(e) => setOnBehalfOf(e.target.value)} />
       </Field>

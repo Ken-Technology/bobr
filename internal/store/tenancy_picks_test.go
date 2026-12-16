@@ -154,7 +154,7 @@ func TestPickInputChecks(t *testing.T) {
 		{"model Bad Name", func(p *core.Pick) { p.Model = "Bad Name" }, audit, `model name "Bad Name"`},
 		{"operation Bad Name", func(p *core.Pick) { p.Operation = "Bad Name" }, audit, `operation name "Bad Name"`},
 		{"group Bad Name", func(p *core.Pick) { p.Operation, p.Group = "", "Bad Name" }, audit, `group name "Bad Name"`},
-		{"no reason", func(*core.Pick) {}, core.Audit{Actor: "admin", ActorKind: "key"}, "a write needs a reason"},
+		{"no actor", func(*core.Pick) {}, core.Audit{Reason: "test", ActorKind: "key"}, "a write needs an actor"},
 	}
 	for _, c := range cases {
 		p := opPick("t2", "alt-1")

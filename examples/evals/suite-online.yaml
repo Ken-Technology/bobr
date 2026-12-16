@@ -4,7 +4,7 @@
 # The suite support-quality of demo.yaml with an online block: about once a minute, the server scores
 # the production calls of support.reply made since its last online run, with the answers they already
 # got. Apply it after demo.yaml with:
-# bobr apply examples/evals/suite-online.yaml --reason "online"
+# bobr apply examples/evals/suite-online.yaml --note "online"
 #
 # Every name here is invented.
 kind: suite

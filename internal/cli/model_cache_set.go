@@ -24,7 +24,7 @@ func init() {
 		path: []string{"model", "cache", "set"},
 		usage: "model cache set <model> --vendor V [--mode auto|breakpoints|none] [--block N] [--min N] [--ttl D] [--long-ttl D] " +
 			"[--max-breakpoints N] [--lookback N] [--readable-at end|first_byte] [--affinity KIND] [--overflow-rpm N] " +
-			"[--clear] --reason R [--on-behalf-of X] [--dry-run] [--json]",
+			"[--clear] [--note N] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Change the prompt-cache rules of one route vendor of a model",
 		run:     runModelCacheSet,
 	})
@@ -56,7 +56,7 @@ func runModelCacheSet(ctx context.Context, env Env, args []string) int {
 	readableAt := fs.String("readable-at", "", "when a write becomes readable to other calls: end or first_byte")
 	affinity := fs.String("affinity", "", "how a call asks for the replica that holds its cache: prompt_cache_key, header:<name> or none")
 	clearRules := fs.Bool("clear", false, "start from empty rules; with no rule flag, remove the rules so the adapter's defaults apply")
-	reason := fs.String("reason", "", "why this change is made; it is stored on the change (required)")
+	note := localNote(fs, catalog.NoteHelp)
 	onBehalfOf := fs.String("on-behalf-of", "", catalog.OnBehalfHelp)
 	dryRun := fs.Bool("dry-run", false, "check the change and show it, without writing anything")
 	jsonOut := fs.Bool("json", false, "print the answer as JSON")
@@ -81,10 +81,6 @@ func runModelCacheSet(ctx context.Context, env Env, args []string) int {
 	}
 	if !ruleFlags && !*clearRules {
 		return localUsageError(env, c, fs, "give a rule flag (--mode, --ttl, ...) or --clear")
-	}
-	why := strings.TrimSpace(*reason)
-	if why == "" {
-		return localUsageError(env, c, fs, "give --reason: why this change is made")
 	}
 	for _, name := range modelCacheIntFlags {
 		if v := *ints[name]; v < 0 {
@@ -182,7 +178,7 @@ func runModelCacheSet(ctx context.Context, env Env, args []string) int {
 		return priceLocalError(env, *jsonOut, fmt.Sprintf("vendor %s is not in the route of model %s", *vendor, model))
 	}
 
-	status, body, err = pricePut(ctx, env, model, spec, version, why, strings.TrimSpace(*onBehalfOf), *dryRun)
+	status, body, err = pricePut(ctx, env, model, spec, version, note(), strings.TrimSpace(*onBehalfOf), *dryRun)
 	if err != nil {
 		return localUnreachable(env, err)
 	}

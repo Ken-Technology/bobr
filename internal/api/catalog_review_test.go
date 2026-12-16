@@ -280,8 +280,8 @@ func TestReviewAcceptRefusals(t *testing.T) {
 	}
 	resp, body := reviewPost(t, srv, near.ID, "accept", "", `{"identity": "acme/swift-2", "colour": 1}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
-	resp, body = srv.Do(t, "POST", fmt.Sprintf("/admin/v1/catalog/review/%d/accept", near.ID), `{"identity": "acme/swift-2"}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body = reviewPost(t, srv, near.ID, "accept", "", `{"identity": "acme/swift-2"}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	resp, body = reviewPost(t, srv, gone.ID, "accept", "", `{"identity": "acme/swift-2"}`)
 	wantError(t, resp, body, http.StatusConflict, "conflict", "vendor fake-z no longer exists; reject the item instead")

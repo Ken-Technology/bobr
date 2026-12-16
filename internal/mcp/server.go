@@ -32,7 +32,7 @@ const (
 	metaServerInfo   = "io.modelcontextprotocol/serverInfo"
 
 	instructions = "bobr's admin commands as tools. Every tool that changes config is an audited write: " +
-		"give reason, and on-behalf-of when you act for an issue or a person. Set dry-run to true to see a " +
+		"add a note to say why (optional), and on-behalf-of when you act for an issue or a person. Set dry-run to true to see a " +
 		"change before you make it. Prices and ledger imports are changed with the CLI (bobr price set, " +
 		"bobr price import, bobr ledger import), not with these tools."
 )

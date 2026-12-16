@@ -64,19 +64,18 @@ func TestCatalogSourceCommands(t *testing.T) {
 	}
 
 	c, req = prepare("catalog", "source", "enable", "openrouter")
-	if !c.Write || c.NeedsReason || req.Method != "PUT" || req.Path != "/admin/v1/catalog/sources/openrouter" ||
-		!reflect.DeepEqual(body(req), map[string]any{"enabled": true}) || len(req.Query) != 0 ||
-		req.Header[core.HeaderReason] != "bobr catalog source enable openrouter" {
-		t.Errorf("source enable: write %v, needs reason %v, %+v body %v", c.Write, c.NeedsReason, req, body(req))
+	if !c.Write || req.Method != "PUT" || req.Path != "/admin/v1/catalog/sources/openrouter" ||
+		!reflect.DeepEqual(body(req), map[string]any{"enabled": true}) || len(req.Query) != 0 {
+		t.Errorf("source enable: write %v, %+v body %v", c.Write, req, body(req))
 	}
 	if !strings.Contains(c.Summary, "every project on the server") || !strings.Contains(c.Summary, "admin role in the catalog admin project") {
 		t.Errorf("source enable summary %q: want it to say it changes every project and needs admin in the catalog admin project", c.Summary)
 	}
 
 	c, req = prepare("catalog", "source", "disable", "demo")
-	if !c.Write || c.NeedsReason || req.Method != "PUT" || req.Path != "/admin/v1/catalog/sources/demo" ||
-		!reflect.DeepEqual(body(req), map[string]any{"enabled": false}) || req.Header[core.HeaderReason] != "bobr catalog source disable demo" {
-		t.Errorf("source disable: write %v, needs reason %v, %+v body %v", c.Write, c.NeedsReason, req, body(req))
+	if !c.Write || req.Method != "PUT" || req.Path != "/admin/v1/catalog/sources/demo" ||
+		!reflect.DeepEqual(body(req), map[string]any{"enabled": false}) {
+		t.Errorf("source disable: write %v, %+v body %v", c.Write, req, body(req))
 	}
 	if !strings.Contains(c.Summary, "every project on the server") || !strings.Contains(c.Summary, "admin role in the catalog admin project") {
 		t.Errorf("source disable summary %q", c.Summary)

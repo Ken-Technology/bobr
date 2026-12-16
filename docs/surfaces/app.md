@@ -34,7 +34,7 @@ key
 ```
 
 - **With a key** (`key`, the default and the demo's): paste a bobr API key with the role `read` or higher, such as the admin key `bobr init` printed. The browser keeps it for the tab, or on the device when you tick "Keep me signed in on this device". A `call` key cannot sign in.
-- **With OpenID Connect** (`oidc`, when the server sets `BOBR_OIDC_ISSUER`, `BOBR_OIDC_CLIENT_ID` and `BOBR_PUBLIC_URL`, and optionally `BOBR_OIDC_CLIENT_SECRET` and `BOBR_OIDC_ALLOWED_DOMAINS`): "Continue with single sign-on" signs you in with your work account, as a member of the project. An admin adds members with a role first, by email or for a whole domain, with `bobr member set ana@example.com --role admin --reason "first admin"`; until then nobody can sign in. In this mode the app takes no key. [Security](../run/security.md) covers setting it up.
+- **With OpenID Connect** (`oidc`, when the server sets `BOBR_OIDC_ISSUER`, `BOBR_OIDC_CLIENT_ID` and `BOBR_PUBLIC_URL`, and optionally `BOBR_OIDC_CLIENT_SECRET` and `BOBR_OIDC_ALLOWED_DOMAINS`): "Continue with single sign-on" signs you in with your work account, as a member of the project. An admin adds members with a role first, by email or for a whole domain, with `bobr member set ana@example.com --role admin --note "first admin"`; until then nobody can sign in. In this mode the app takes no key. [Security](../run/security.md) covers setting it up.
 
 The footer of the sidebar shows who you are and your role, the light or dark theme, and Sign out.
 
@@ -74,7 +74,7 @@ Two old addresses redirect: `#/agents` opens Spend > Keys and agents > Connect a
 
 The Calls and trace pages write times in UTC, the zone their filters read a date in, and say so: a column's head ends in "(UTC)", a time on its own ends in "UTC", and the phone's call list, which hides the column heads, says "Times in UTC" once above its rows. Route tiers count from 0 on every screen, as in a filter (`tier:0`), the CLI (`--tier`) and the API, so a route's first tier is tier 0.
 
-Edits of operations, groups, overrides, models, vendors and settings end in one editor: the object's spec as JSON, checked with a dry run that shows what would change, then saved with a reason. It saves only if the object is still at the version you opened, and otherwise asks you to open it again. Revoking an API key or a tenant key, switching a tenant key's mode and deleting a pick are audited but final: nothing reverts them. A revoked API key's next request gets 401, and the project's last admin key cannot be revoked.
+Edits of operations, groups, overrides, models, vendors and settings end in one editor: the object's spec as JSON, checked with a dry run that shows what would change, then saved with an optional note that says why. It saves only if the object is still at the version you opened, and otherwise asks you to open it again. Revoking an API key or a tenant key, switching a tenant key's mode and deleting a pick are audited but final: nothing reverts them. A revoked API key's next request gets 401, and the project's last admin key cannot be revoked.
 
 ## Roles
 

@@ -61,7 +61,7 @@ func TestABExperimentCommands(t *testing.T) {
 		if req.Method != tc.method || req.Path != tc.path || body != tc.body {
 			t.Errorf("%v: %s %s %s, want %s %s %s", tc.words, req.Method, req.Path, body, tc.method, tc.path, tc.body)
 		}
-		if write := tc.method == "POST"; c.Write != write || (write && req.Header["X-Bobr-Reason"] == "") {
+		if write := tc.method == "POST"; c.Write != write || req.Header["X-Bobr-Reason"] != "" {
 			t.Errorf("%v: write %v, headers %v", tc.words, c.Write, req.Header)
 		}
 	}
