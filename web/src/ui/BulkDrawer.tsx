@@ -9,9 +9,10 @@ import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState }
 import { type ApiCheck, ApiError } from '../api/client';
 import type { Change } from '../api/types';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
-import { code, describeChange } from '../lib/describeChange';
+import { describeChange } from '../lib/describeChange';
 import { count } from '../lib/format';
 import { headerProblem } from '../lib/objects';
+import { renameLine } from '../lib/renames';
 import { ChangeLine } from './ChangeLine';
 import { Button, Icon, Panel } from './kit';
 import { NoteField } from './NoteField';
@@ -62,7 +63,8 @@ export interface ReviewItem { key: string; kind: string; name: string; lines: st
 export function reviewItems(r: BulkResult, describe?: (c: Change) => string[] | undefined): ReviewItem[] {
   return r.changes.map((c, i) => {
     let lines = describe?.(c) ?? describeChange(c.kind, c.before, c.after);
-    if (c.renamed_from) lines = [`Renamed from ${code(c.renamed_from)}.`, ...lines];
+    const renamed = renameLine(c);
+    if (renamed) lines = [renamed, ...lines];
     if (lines.length === 0) lines = [c.after === null || c.after === undefined ? 'Deleted.' : c.before === null || c.before === undefined ? 'Created.' : 'Changed.'];
     return { key: `${c.kind}/${c.name}/${i}`, kind: c.kind, name: c.name, lines };
   });
