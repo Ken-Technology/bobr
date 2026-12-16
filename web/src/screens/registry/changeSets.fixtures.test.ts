@@ -34,15 +34,21 @@ describe('registry fixtures in a change set', () => {
     expect(after).toEqual(before);
   });
 
-  it('writes the settings object and a delete through the same store as a single write', async () => {
+  it('writes a patch and a delete through the same store as a single write', async () => {
     setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
     const res = await api.send<ChangeSetResult>('POST', '/admin/v1/change-sets', { writes: [
-      { kind: 'settings', name: 'project', patch: { capture_days: 30 } },
+      { kind: 'group', name: 'agents', patch: { owners: ['bo@example.com'] } },
       { kind: 'override', name: 'tenant-7.support.reply', delete: true },
     ] }, { reason: 'tidy' });
     expect(res.changes.map((c) => c.reason)).toEqual(['tidy', 'tidy']);
-    const settings = await api.get<ApiObject>('/admin/v1/objects/settings/project');
-    expect((settings.spec as { capture_days?: number }).capture_days).toBe(30);
+    const group = await api.get<ApiObject>('/admin/v1/objects/group/agents');
+    expect((group.spec as { owners?: string[] }).owners).toEqual(['bo@example.com']);
     await expect(api.get('/admin/v1/objects/override/tenant-7.support.reply')).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('leaves the settings object to its own screen\'s fixtures', async () => {
+    setTransport(fixtureTransport([...changeSetFixtures, ...fixtures]));
+    await expect(api.send('POST', '/admin/v1/change-sets', { writes: [{ kind: 'settings', name: 'project', patch: { capture_days: 30 } }] }))
+      .rejects.toMatchObject({ status: 400 });
   });
 });

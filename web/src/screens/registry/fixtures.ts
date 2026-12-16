@@ -298,9 +298,11 @@ function write(req: ApiRequest, kind: ObjectKind, name: string, spec: unknown, r
   return { body: { object: asObject(spec === null ? { ...current!, version: c.version } : store.get(keyOf(kind, name))!), change: c } satisfies WriteResult };
 }
 
-// The registry kinds this store holds write through record in a change set too. Families, budgets, prompts
-// and the rest keep their own screens' stores: the task that lets a list edit them registers their kind.
-for (const kind of ['vendor', 'model', 'group', 'operation', 'override', 'settings'] as const) {
+// The registry kinds this store holds write through record in a change set too. The settings object is left
+// out: in the demo the observability fixtures answer its routes first, so a set written here would not show
+// there. Settings, families, budgets, prompts and the rest keep their own screens' stores, and the change
+// that lets a list edit them in bulk registers their kind.
+for (const kind of ['vendor', 'model', 'group', 'operation', 'override'] as const) {
   registerSetKind(kind, {
     get: (name) => {
       const s = store.get(keyOf(kind, name));

@@ -54,20 +54,22 @@ describe('change-set client', () => {
     expect(seen[0].path).toBe('/admin/v1/change-sets/12');
   });
 
-  it('reads each written kind\'s shared list again after a real write, not after a dry run', async () => {
-    let gets = 0;
+  it('reads each written kind\'s shared list again after a real write, not after a dry run, and no other', async () => {
+    const reads: string[] = [];
     setTransport(fixtureTransport([
-      { method: 'GET', path: '/admin/v1/objects/operation', reply: () => { gets++; return { body: [] }; } },
+      { method: 'GET', path: /^\/admin\/v1\/objects\/[a-z]+$/, reply: (req) => { reads.push(req.path); return { body: [] }; } },
       { method: 'POST', path: '/admin/v1/change-sets', reply: () => ({ body: { change_set: null, changes: [], unchanged: [], warnings: [] } }) },
     ]));
-    const { unmount } = renderHook(() => useObjects('operation'));
-    await waitFor(() => expect(gets).toBe(1));
+    const ops = renderHook(() => useObjects('operation'));
+    const models = renderHook(() => useObjects('model'));
+    await waitFor(() => expect(reads).toHaveLength(2));
     const send = sendWrites([patchWrite(OP, { group: 'search' })]);
     await send({ dryRun: true });
-    expect(gets).toBe(1);
+    expect(reads).toHaveLength(2);
     await send({ dryRun: false });
-    await waitFor(() => expect(gets).toBe(2));
-    unmount();
+    await waitFor(() => expect(reads.slice(2)).toEqual(['/admin/v1/objects/operation']));
+    ops.unmount();
+    models.unmount();
   });
 
   it('counts with the right word', () => {

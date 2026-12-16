@@ -8,6 +8,7 @@ import { ApiError } from '../api/client';
 import type { Change } from '../api/types';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
 import { BulkDrawer, ReviewList, reviewItems } from './BulkDrawer';
+import { SetApplied } from './SetApplied';
 
 const change = (name: string, before: unknown, after: unknown, more: Partial<Change> = {}): Change => ({
   id: 0, project: 'demo', kind: 'operation', name, version: 5, before, after, reason: '',
@@ -158,11 +159,22 @@ describe('BulkDrawer', () => {
     expect(screen.getByText('Pick a group.')).toBeTruthy();
   });
 
-  it('goes back to the fields', async () => {
+  it('goes back to the fields as they were', async () => {
     const { user } = open();
+    await user.type(screen.getByLabelText('Group'), 'search');
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     await user.click(await screen.findByRole('button', { name: 'Back' }));
-    expect(screen.getByLabelText('Group')).toBeTruthy();
+    expect((screen.getByLabelText('Group') as HTMLInputElement).value).toBe('search');
+  });
+
+  it('keeps focus in the dialog when the step changes', async () => {
+    const { user } = open();
+    const dialog = screen.getByRole('dialog');
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await screen.findByRole('list', { name: 'What changes' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Group'));
   });
 
   it('closes from Cancel', async () => {
@@ -213,5 +225,14 @@ describe('reviewItems', () => {
     const [item] = reviewItems({ changes: [change('ci-bot', { role: 'change' }, { role: 'read' }, { kind: 'key' } as Partial<Change>)] },
       (c) => (c.kind === 'key' ? ['Role `change` → `read`.'] : undefined));
     expect(item.lines).toEqual(['Role `change` → `read`.']);
+  });
+});
+
+describe('SetApplied', () => {
+  it('says one entry in history only when the write made a change set', () => {
+    const { rerender } = render(<SetApplied message="Moved `support.reply` to `search`." result={{ change_set: null, changes: [] }} onClose={() => undefined} />);
+    expect(screen.getByRole('status').textContent).toBe('Moved support.reply to search.');
+    rerender(<SetApplied message="Moved 2 operations." result={APPLIED} onClose={() => undefined} />);
+    expect(screen.getByRole('status').textContent).toBe('Moved 2 operations. One entry in history.');
   });
 });
