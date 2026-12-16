@@ -212,7 +212,7 @@ bobr eval start --suite support-quality --candidate variant:concise --baseline s
 
 A run reuses what earlier runs already paid for: when a candidate's answer to a case was generated with the same settings, it is taken again at cost 0, and when a judge already gave its verdict on the same answer with the same judge version, the verdict is taken again too. The summary counts these as `reused`. `--fresh` turns reuse off and generates everything again, which is what you want to measure cost and latency, or a model that changed behind the same name.
 
-`bobr eval rescore <run>` scores a run's kept answers again with the suite's current scorers, in a new run that calls no candidate: use it after you change a judge or add a scorer.
+`bobr eval rescore <run>` scores a run's kept answers again with the suite's current scorers, in a new run that calls no candidate: use it after you change a judge or add a scorer. `--dry-run` (`POST /admin/v1/eval/runs/{id}/rescore?dry_run=true`, the MCP tool `eval_rescore` with `dry-run`) answers the rescore's preview, as `bobr eval start --dry-run` does, and starts nothing; its item count is the most it scores, since an answer whose output has expired is skipped.
 
 ### Sample, seed and precision
 
@@ -459,7 +459,11 @@ To start a run from the app:
 4. Click Preview. bobr checks the run as `bobr eval start --dry-run` does, writes and spends nothing, and shows what will be tested, how many answers the run makes, the cap it stops at and its notes, such as that the run's split is not the one its result reads. When today's test spend has reached the project's daily cap, the preview says the run would start paused.
 5. Click Start run. It starts the run the preview showed and opens the run's page. A change to the form after a preview clears it: preview again before you start.
 
-Stop, on the page of a running or paused run, asks first, then stops the run as `bobr eval stop` does: it skips the items it has not run and keeps the answers and scores it has. A rescore, a `settings:`, `file:` or `runner:` candidate, a model's max tokens or temperature, another dataset, a seed, `--precision` and `--fresh` stay in the CLI ([start and run](#start-and-run)).
+Stop, on the page of a running or paused run, asks first, then stops the run as `bobr eval stop` does: it skips the items it has not run and keeps the answers and scores it has.
+
+Rescore, on the page of a done or stopped run of a suite, scores the run's kept answers again with the suite's checks as they are now, as `bobr eval rescore` does. Set a spend cap or Ask every judge again if you need them, click Preview to see what it will score, then Rescore. It opens the new run's page.
+
+A `settings:`, `file:` or `runner:` candidate, a model's max tokens or temperature, another dataset, a seed, `--precision` and `--fresh` stay in the CLI ([start and run](#start-and-run)).
 
 ### Make it the default
 
@@ -1048,6 +1052,6 @@ People's labels from before can come too: `bobr label import --file labels.csv`,
 | `admin` | everything, and: held-out case text and ids, `--include-holdout`, a run cap above `tests.run_cap_usd`, the `tests` settings, lowering an `eval_gate`, `bobr label import` and `bobr eval import langfuse` |
 | `call` | calls, and `POST /v1/scores` from the SDKs |
 
-The app follows this table: Start a run, Stop, Run again, New suite, Edit and Calibrate are drawn only for `change` and `admin`.
+The app follows this table: Start a run, Stop, Rescore, Run again, New suite, Edit and Calibrate are drawn only for `change` and `admin`.
 
 Labelling in the app needs a signed-in person with `change`, or an `admin` key on a server with no sign-in provider. A `read` or `change` key never labels, and on a server with a sign-in provider no key does.
