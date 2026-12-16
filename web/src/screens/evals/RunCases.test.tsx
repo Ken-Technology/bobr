@@ -321,6 +321,17 @@ describe('a run: one case opened', () => {
     expect(d.querySelector('img')).toBeNull();
   });
 
+  it("shows an expected answer that is not text as rows, never as JSON", async () => {
+    const e = explains['run-q1'].c12;
+    const withExpected = { ...e, case: { ...e.case!, expected: { intent: 'cancel', steps: ['open settings', 'press cancel'] } } };
+    at('#/evals/runs/run-q1?case=c12', [answer('GET', '/admin/v1/eval/runs/run-q1/results/c12', withExpected)]);
+    const d = await detail('c12');
+    const box = (await within(d).findByRole('heading', { name: 'Expected', level: 3 })).closest('.ev-expected') as HTMLElement;
+    expect(within(box).getByText('intent', { selector: 'dt' }).nextElementSibling!.textContent).toBe('cancel');
+    expect([...box.querySelectorAll('.vr-list > .vr-row > dd')].map((x) => x.textContent)).toEqual(['open settings', 'press cancel']);
+    expect(box.textContent).not.toMatch(/[{}[\]]|":/);
+  });
+
   it('shows another output as not stored', async () => {
     const e = explains['run-q1'].c12;
     const none = { ...e, results: e.results.map((r) => ({ ...r, output: null })) };

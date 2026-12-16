@@ -4,6 +4,7 @@
 // The review screen's pure helpers: what an item's details say, its suggestions, the order of the
 // queue and of the retirement map, and the links and choices kept in the address.
 import { money } from '../../lib/format';
+import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
 import type { Details, ReviewItem, ReviewKind, RetiringRow } from './types';
 
@@ -28,11 +29,8 @@ export function detailsOf(item: ReviewItem): Details {
 
 const NAMED = new Set(['reason', 'text', 'suggestions']);
 
-function valueText(v: unknown): string {
-  if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return String(v);
-  if (Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number')) return v.join(', ');
-  return JSON.stringify(v) ?? String(v);
-}
+// valueText is a details value in words (valueLine), whole: detailLines cuts the line.
+const valueText = (v: unknown): string => valueLine(v, Infinity);
 
 // WORDS names the details keys bobr writes. Any other key keeps its raw "key: value" form.
 const WORDS: Record<string, string> = {
