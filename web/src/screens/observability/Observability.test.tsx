@@ -653,4 +653,27 @@ describe('observability', () => {
     const li = (await screen.findByRole('link', { name: 'ShopApi.Chat' })).closest('li') as HTMLElement;
     expect(within(li).queryByRole('button')).toBeNull();
   });
+
+  it('holds Save while a gateway host or an attribute is typed but not added', async () => {
+    const s = server(4, { ...SEED, observability: { ...SEED.observability, ingest: { gateway_hosts: ['old.example.com'] } } });
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/observability/ingest' });
+    const card = (await screen.findByRole('heading', { name: 'Ingest settings' })).closest('.card') as HTMLElement;
+    await user.click(within(card).getByRole('button', { name: 'Edit' }));
+    const form = panel('Ingest settings');
+    await user.type(within(form).getByRole('combobox', { name: 'Gateway hosts' }), 'bobr.example.com');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(within(form).getAllByText('Press Enter to add "bobr.example.com", or clear it.').length).toBeGreaterThan(0);
+    expect(s.puts).toHaveLength(0);
+    await user.click(within(form).getByRole('combobox', { name: 'Gateway hosts' }));
+    await user.keyboard('{Enter}');
+    await user.type(within(form).getByRole('combobox', { name: 'Operation attributes' }), 'app.operation');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(within(form).getAllByText('Press Enter to add "app.operation", or clear it.').length).toBeGreaterThan(0);
+    expect(s.puts).toHaveLength(0);
+    await user.clear(within(form).getByRole('combobox', { name: 'Operation attributes' }));
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(putBody(s).spec.observability.ingest).toEqual({ gateway_hosts: ['old.example.com', 'bobr.example.com'] });
+  });
+
 });

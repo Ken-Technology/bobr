@@ -3,7 +3,7 @@
 
 // The Ingest tab: where apps that skip the gateway send their spans, today's funnel, and the
 // operations ingest took in that the registry does not know.
-import { Fragment, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import type { CallList } from '../../api/types';
 import { ago, count } from '../../lib/format';
 import { editRole, NAME, useObjects } from '../../lib/objects';
@@ -60,17 +60,21 @@ const BAD_ATTRIBUTE = 'An attribute name has no spaces.';
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
 // IngestPanel edits observability.ingest as fields: the server's checks run here first, so a refusal names the
-// field. Empty fields are left out, and an ingest with none is removed.
+// field. Empty fields are left out, and an ingest with none is removed. A host or attribute typed but not added
+// with Enter holds the save back, with the field's own line as its error, as ObjectEditor does: saving would
+// drop it without a word.
 function IngestPanel({ o, onClose }: { o: Obs; onClose(): void }) {
   const now = o.obs.ingest ?? {};
+  const box = useRef<HTMLDivElement>(null);
+  const typed = (field: string) => box.current?.querySelector<HTMLElement>(`[data-field="${field}"] [data-pending]`)?.dataset.pending;
   const [hosts, setHosts] = useState<string[]>(now.gateway_hosts ?? []);
   const [attrs, setAttrs] = useState<string[]>(now.operation_attributes ?? []);
   const [max, setMax] = useState<number | null>(now.max_spans_per_minute || null);
   const [errors, setErrors] = useState<{ hosts?: string; attrs?: string }>({});
   function submit() {
     const found = {
-      hosts: hosts.some((h) => !h || bytes(h) > 253 || /[/:@ ]/.test(h)) ? BAD_HOST : undefined,
-      attrs: attrs.some((a) => !a || bytes(a) > 256 || /[\s\p{Cc}]/u.test(a)) ? BAD_ATTRIBUTE : undefined,
+      hosts: typed('gateway_hosts') ?? (hosts.some((h) => !h || bytes(h) > 253 || /[/:@ ]/.test(h)) ? BAD_HOST : undefined),
+      attrs: typed('operation_attributes') ?? (attrs.some((a) => !a || bytes(a) > 256 || /[\s\p{Cc}]/u.test(a)) ? BAD_ATTRIBUTE : undefined),
     };
     setErrors(found);
     if (found.hosts || found.attrs) return undefined;
@@ -86,15 +90,17 @@ function IngestPanel({ o, onClose }: { o: Obs; onClose(): void }) {
   }
   return (
     <FormPanel title="Ingest settings" o={o} onClose={onClose} onSubmit={submit}>
-      <Field label="Gateway hosts" error={errors.hosts} hint="Hosts whose spans are bobr's own calls, beside the host of BOBR_PUBLIC_URL. Ingest skips them, so a call is never counted twice.">
-        <MultiSelect value={hosts} options={[]} allowCustom placeholder="Type a host and press Enter" emptyText="Type a host name." onChange={setHosts} />
-      </Field>
-      <Field label="Operation attributes" error={errors.attrs} hint="The span attributes that name the operation, tried in this order. Empty uses the built-in list.">
-        <MultiSelect value={attrs} options={[]} allowCustom placeholder="Type an attribute and press Enter" emptyText="Type an attribute name." onChange={setAttrs} />
-      </Field>
-      <Field label="Spans per minute, per process" hint="Past this, ingest answers 429. Empty means 60,000.">
-        <NumberField value={max} integer min={0} placeholder="60000" onChange={setMax} />
-      </Field>
+      <div ref={box} className="obs-fields">
+        <Field label="Gateway hosts" data-field="gateway_hosts" error={errors.hosts} hint="Hosts whose spans are bobr's own calls, beside the host of BOBR_PUBLIC_URL. Ingest skips them, so a call is never counted twice.">
+          <MultiSelect value={hosts} options={[]} allowCustom placeholder="Type a host and press Enter" emptyText="Type a host name." onChange={setHosts} />
+        </Field>
+        <Field label="Operation attributes" data-field="operation_attributes" error={errors.attrs} hint="The span attributes that name the operation, tried in this order. Empty uses the built-in list.">
+          <MultiSelect value={attrs} options={[]} allowCustom placeholder="Type an attribute and press Enter" emptyText="Type an attribute name." onChange={setAttrs} />
+        </Field>
+        <Field label="Spans per minute, per process" hint="Past this, ingest answers 429. Empty means 60,000.">
+          <NumberField value={max} integer min={0} placeholder="60000" onChange={setMax} />
+        </Field>
+      </div>
     </FormPanel>
   );
 }
