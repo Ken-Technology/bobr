@@ -39,6 +39,7 @@ type Page struct {
 	Counts      Counts           `json:"counts"`
 	NextCursor  string           `json:"next_cursor"` // "" on the last page
 	Unavailable []string         `json:"unavailable"` // the kinds whose items could not be read; never nil
+	Truncated   bool             `json:"truncated"`   // the stored read reached storedCap: older stored items may be left out
 }
 
 const (
@@ -51,7 +52,8 @@ const (
 // List answers one page of the project's inbox:
 //  1. run every collector (cached cacheTTL per project) and drop each derived item whose key has a stored row,
 //     in any state: that row (a dismissal, or the stored item itself) wins;
-//  2. read the stored rows of the state, kinds and since asked (the newest storedCap);
+//  2. read the stored rows of the state, kinds and since asked (the newest storedCap; Truncated says when the read
+//     reached it);
 //  3. keep the derived items of that state and kinds updated at or after since (only open and auto_applied
 //     derived items exist; every other state lists stored rows only);
 //  4. sort newest first (UpdatedAt; a derived item's is its CreatedAt), then by id;
@@ -108,7 +110,8 @@ func (s *Service) List(ctx context.Context, project string, q ListQuery) (Page, 
 	if err != nil {
 		return Page{}, err
 	}
-	page := Page{Items: []core.InboxItem{}, Counts: counts, Unavailable: append([]string{}, unavailable...)}
+	page := Page{Items: []core.InboxItem{}, Counts: counts, Unavailable: append([]string{}, unavailable...),
+		Truncated: len(stored) >= storedCap}
 	if offset < len(all) {
 		end := min(offset+limit, len(all))
 		page.Items = slices.Clone(all[offset:end])

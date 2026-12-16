@@ -82,7 +82,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 
 | Section | Tab | Address |
 | -- | -- | -- |
-| Inbox | Inbox | `#/inbox`, and an empty address; `?state=auto_applied`, `?state=dismissed`, `&group=<group>` |
+| Inbox | Inbox | `#/inbox`, and an empty address; `?state=auto_applied`, `?state=dismissed`, `&group=<group>`, `&kind=<kind>` |
 | Spend | Overview | `#/spend` |
 | Spend | Budgets | `#/budgets`; one budget at `#/budget/<name>` |
 | Spend | Keys and agents | API keys at `#/keys`, Connect an agent at `#/keys/connect` |

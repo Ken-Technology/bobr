@@ -42,3 +42,14 @@ export function replaceHref(it: InboxItem): string {
   }
   return replacePage({ from });
 }
+
+// inboxHref is the inbox's address: #/inbox with the state, group and kind that are not the defaults, in that
+// order. The page, the model page and the vendor page build it the same way.
+export function inboxHref(q: { state?: string; group?: string; kind?: string }): string {
+  const s = new URLSearchParams();
+  if (q.state && q.state !== 'open') s.set('state', q.state);
+  if (q.group) s.set('group', q.group);
+  if (q.kind) s.set('kind', q.kind);
+  const t = s.toString();
+  return t ? `${href('inbox')}?${t}` : href('inbox');
+}
