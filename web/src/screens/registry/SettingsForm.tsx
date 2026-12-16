@@ -379,8 +379,8 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
   // noThinking: the model in force is known and lists no thinking level, so bobr sends none for it, whatever
   // a level sets (internal/thinking). For an operation or a variant whose calls run that model, the select is
   // off and a level set here or above says it is ignored. The project defaults, a group and an operation in group
-  // unsorted reach calls that may run another model, so there the select stays on, with a note. An override's own
-  // model is said by the select itself.
+  // unsorted reach calls that may run another model, so there the select stays on, with a note (in group unsorted,
+  // for the calls that name a model). An override's own model is said by the select itself.
   const noThinking = !!run.spec && !caps?.thinking_levels?.length;
   const thinkingOff = noThinking && (level === 'operation' || level === 'variant') && thinkingModel !== undefined;
   const source = (k: Drawn) => {
@@ -462,7 +462,8 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
             notes: note(noThinking && (thinkingOff
               ? `${run.model} has no thinking control, so bobr sends it no thinking level. Pick a model that lists thinking levels to set one.`
               : thinkingModel === undefined
-                && `${run.model} has no thinking control: calls on it ignore this level. It applies to operations that pick a model with thinking levels.`)),
+                && `${run.model} has no thinking control: calls on it ignore this level. It applies to ${level === 'operation' || level === 'variant'
+                  ? 'calls that name a model' : 'operations that pick a model'} with thinking levels.`)),
           })}
         </>
       ))}

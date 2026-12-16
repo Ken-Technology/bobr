@@ -430,6 +430,18 @@ describe('SettingsForm: the thinking select', () => {
     expect(asked).toEqual(['large-1', 'large-1']);
   });
 
+  it('leaves the select on in group unsorted when only the group\'s model has no thinking control, and says calls name their own', async () => {
+    // In group unsorted a call names its own model, so small-1 from the group is not the one its calls run.
+    render(<Harness start={{ thinking: 'high' }} level="operation" group="unsorted" inherited={{ model: { value: 'small-1', from: 'group unsorted' } }} admin />);
+    await waitFor(() => expect(within(fieldOf('thinking')).getByText(
+      'small-1 has no thinking control: calls on it ignore this level. It applies to calls that name a model with thinking levels.',
+    )).toBeTruthy());
+    expect(thinking().disabled).toBe(false);
+    expect(texts()).toEqual(SIX);
+    expect(sourceOf('thinking')).toBe('Set here');
+    expect(asked).toEqual([]);
+  });
+
   it('says once that an override\'s own model has no thinking control, and clears a level set on it', async () => {
     const user = userEvent.setup();
     const seen: (Settings | undefined)[] = [];
