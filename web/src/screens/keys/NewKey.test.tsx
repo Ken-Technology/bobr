@@ -147,6 +147,18 @@ describe('new key', () => {
     await waitFor(() => expect(within(table()).getByText('ci-runner')).toBeTruthy());
   });
 
+  it('refuses a note over 1,000 bytes before sending', async () => {
+    const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await user.click(screen.getByRole('button', { name: 'New key' }));
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+    await user.type(within(dialog).getByLabelText('Name'), 'ci-runner');
+    within(dialog).getByLabelText('Note (optional)').focus();
+    await user.paste('x'.repeat(1001));
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    expect(within(dialog).getByText('Keep the note under 1000 bytes, on one line.')).toBeTruthy();
+    expect(posts(calls)).toHaveLength(0);
+  });
+
   it('lists a key the server made after the dialog was closed while it was creating', async () => {
     // answer is set when the request reaches the route, which can be after the click returns; it lets the
     // demo store make the key.
@@ -241,4 +253,14 @@ describe('connect an agent', () => {
     expect(screen.getByRole('link', { name: 'Connect an agent' })).toBeTruthy();
   });
 
+  it('still tells someone who is not an admin to ask one for a key, with no New key under it', async () => {
+    const { calls } = await renderSettled({ routes: [me('change'), ...routes()], hash: '#/keys/connect' });
+    const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
+    expect(await within(panel).findByText(`${location.origin}/mcp`)).toBeTruthy();
+    expect(within(panel).getByText(/Ask an admin for a/).textContent).toBe('Ask an admin for a change key for your agent.');
+    expect(within(panel).queryByText('Create an agent key')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New key' })).toBeNull();
+    // The callers' table under it reads spend only: the keys stay an admin's.
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/keys')).toBe(false);
+  });
 });
