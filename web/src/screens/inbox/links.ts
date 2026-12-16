@@ -15,10 +15,16 @@ const NOUN: Record<string, string> = {
   eval_run: 'run', family: 'family', settings: 'settings', source: 'sources',
 };
 
-// reviewQueueHref is the catalog's review queue, where a catalog_review item's Open leads.
-export const reviewQueueHref = (): string => href('review');
+// reviewQueueHref is the catalog's review queue, where a catalog_review item's Open leads; with source, only that
+// source's guard items.
+export const reviewQueueHref = (source?: string): string =>
+  source ? `${href('review')}?source=${encodeURIComponent(source)}` : href('review');
+
+// isHeld: the item of a held catalog source, which stands for its guard items (its id is catalog_review:source:...).
+export const isHeld = (it: InboxItem): boolean => it.kind === 'catalog_review' && it.id.startsWith('catalog_review:source:');
 
 export function openHref(it: InboxItem): string | undefined {
+  if (isHeld(it)) return reviewQueueHref(it.subject.name);
   if (it.kind === 'catalog_review') return reviewQueueHref();
   const { kind, name } = it.subject;
   const e = ENTITY[kind];
@@ -30,6 +36,7 @@ export function openHref(it: InboxItem): string | undefined {
 }
 
 export function openLabel(it: InboxItem): string {
+  if (isHeld(it)) return 'Open its guard items';
   if (it.kind === 'catalog_review') return 'Open the review queue';
   return `Open ${NOUN[it.subject.kind] ?? it.subject.kind}`;
 }

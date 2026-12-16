@@ -202,6 +202,29 @@ func TestAcceptGuardAfterTheCallerHasGone(t *testing.T) {
 	}
 }
 
+// Accepting a guard item accepts every open guard item of its source, however many newer guard items of other
+// sources are open: more than the 500 a list without All reads. The other sources' items stay open.
+func TestAcceptGuardAcceptsEveryOpenItemOfItsSource(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	details := `{"run_id": 1, "source": "demo", "guard": "shrink", "text": "the batch is empty: it has no models and no offers"}`
+	oldest := e.openItem(t, "", "guard", "demo:size", details, now)
+	for i := range 500 {
+		e.openItem(t, "", "guard", fmt.Sprintf("mirror:offer:demo-a/m-%d price.input", i), `{"run_id": 2, "source": "mirror", "guard": "price"}`, now)
+	}
+	newest := e.openItem(t, "", "guard", "demo:offer:demo-a/swift-2 price.input", details, now)
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: newest.ID, Actor: "admin", ActorKind: "key", Reason: "the file is right"}
+	if run, it, err := e.s.AcceptGuard(ctx, act, newest); err != nil || run.Status != "ok" || it.Status != "accepted" {
+		t.Fatalf("accept: %+v %+v %v", run, it, err)
+	}
+	if got, err := e.s.Item(ctx, "demo", oldest.ID); err != nil || got.Status != "accepted" || got.ResolvedBy != "admin" {
+		t.Errorf("the oldest guard item of demo, 501 items back: %+v %v, want accepted by admin", got, err)
+	}
+	if n := e.count(t, "review_items", "status = 'open'"); n != 500 {
+		t.Errorf("%d items are open, want mirror's 500", n)
+	}
+}
+
 func TestAcceptGuard(t *testing.T) {
 	e := newDBEnv(t, config.Config{})
 	ctx := context.Background()
