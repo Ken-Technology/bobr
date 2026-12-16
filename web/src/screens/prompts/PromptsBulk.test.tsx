@@ -188,6 +188,16 @@ describe('prompts bulk', () => {
     expect(screen.getByRole('link', { name: 'tone' })).toBeTruthy();
   });
 
+  it('starts a new search from nothing ticked', async () => {
+    const { user } = open();
+    await tick(user, 'tone', 'welcome');
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+    await user.type(screen.getByRole('textbox', { name: 'Search prompts' }), 'support/{Enter}');
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'welcome' })).toBeNull());
+    expect(screen.queryByRole('group', { name: 'Selected prompts' })).toBeNull();
+    expect((screen.getByRole('checkbox', { name: 'Select tone' }) as HTMLInputElement).checked).toBe(false);
+  });
+
   it('shows a read user no checkboxes', async () => {
     const reader: FixtureRoute = {
       method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
