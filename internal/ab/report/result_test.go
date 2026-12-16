@@ -199,6 +199,24 @@ func TestResultUndecidedLeadsWithAnUndecidedArm(t *testing.T) {
 	}
 }
 
+// TestResultUndecidedKeepsTheFirstUndecidedArm: with more than one treatment still undecided, an undecided result
+// leads with the first of them, as it did before a settled arm was passed over; a settled arm ahead of them is
+// passed over.
+func TestResultUndecidedKeepsTheFirstUndecidedArm(t *testing.T) {
+	worse := rel(cmpOf("b", core.VerdictWorse, -0.015, -0.026, -0.004), 0.05, -0.03, -0.052, -0.008)
+	c := rel(cmpOf("c", core.VerdictUndecided, 0.004, -0.01, 0.018), 0.05, 0.008, -0.02, 0.036)
+	d := rel(cmpOf("d", core.VerdictUndecided, 0.006, -0.01, 0.022), 0.05, 0.012, -0.020, 0.044)
+	for _, tc := range []struct {
+		r   *core.Report
+		arm string
+	}{{resultReport(c, d), "c"}, {resultReport(d, c), "d"}, {resultReport(worse, d, c), "d"}} {
+		if res := Result(tc.r); res.Status != core.StatusUndecided || res.Arm != tc.arm ||
+			!strings.HasPrefix(res.Sentence, "Undecided: "+tc.arm+" against control ctl") {
+			t.Errorf("arms %v: status %s, arm %q, sentence %q; want undecided on %s", tc.r.Verdict.Arms, res.Status, res.Arm, res.Sentence, tc.arm)
+		}
+	}
+}
+
 // TestIntervalName: the interval is named by the comparison's own level, so three treatments at alpha 0.05 read
 // 98.3%; an alpha outside (0, 1) names no level.
 func TestIntervalName(t *testing.T) {

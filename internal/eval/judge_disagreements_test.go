@@ -280,3 +280,40 @@ func TestJudgeDisagreementsAfterADemotion(t *testing.T) {
 			tr, de.first.RunID, de.first.CreatedAt, copied.CreatedAt)
 	}
 }
+
+// TestJudgeDisagreementsAfterADemotionAndANewJudgeVersion: a judge demoted after its model changed and then given a
+// new version reads the list of the calibration run the demotion copied, passing over the copy, as an older
+// version's: bobr judge disagreements says the current version has not been calibrated yet, and the new version's
+// overview counts the held-out labels people gave toward to_go, with calibrating as the next step.
+func TestJudgeDisagreementsAfterADemotionAndANewJudgeVersion(t *testing.T) {
+	de := newDriftEnv(t)
+	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true})
+	de.demote(t)
+	de.wantDemotion(t, "model judge-1 changed")
+	j := helpfulJudge()
+	j.MaxTokens = 500
+	de.Put(t, core.KindJudge, "helpful", j)
+
+	code, out := de.do(t, "GET", "/admin/v1/eval/judges/helpful/disagreements", "")
+	var d api.JudgeDisagreements
+	if code != http.StatusOK || json.Unmarshal(out, &d) != nil || d.Run != de.first.RunID || d.Version != de.first.JudgeVersion ||
+		d.CurrentVersion <= d.Version || d.CalibratedAt == nil || !d.CalibratedAt.Equal(de.first.CreatedAt) ||
+		d.Compared != 33 || d.Agreed != 32 || len(d.Examples) != 1 || d.Examples[0].Case != "x-c14" {
+		t.Fatalf("disagreements after a demotion and a new judge version: %d %s, want v%d's calibration run %s",
+			code, out, de.first.JudgeVersion, de.first.RunID)
+	}
+	printedOut := de.Srv.MustCLI(t, "judge", "disagreements", "helpful")
+	if want := fmt.Sprintf("judge helpful v%d agreed with people on 32 of 33 compared (calibration run %s)\n"+
+		"these are from v%d, its newest calibration: v%d, its current version, has not been calibrated yet\n",
+		d.Version, de.first.RunID, d.Version, d.CurrentVersion); !strings.HasPrefix(printedOut, want) {
+		t.Errorf("bobr judge disagreements printed\n%s\nwant it to start with %q", printedOut, want)
+	}
+
+	if tr := de.overview(t, "helpful").Trust; tr.Status != core.JudgeUncalibrated || tr.CalibratedAt != nil || tr.Run != "" ||
+		tr.Labels != 19 || tr.ToGo != 0 {
+		t.Errorf("the new version's overview: %+v, want uncalibrated with 19 held-out labels, none to go and no calibration", tr)
+	}
+	if out := de.Srv.MustCLI(t, "judge", "show", "helpful"); !strings.Contains(out, "next: it has enough labels to calibrate: bobr judge calibrate helpful\n") {
+		t.Errorf("bobr judge show of the new version printed\n%s\nwant calibrating as the next step", out)
+	}
+}
