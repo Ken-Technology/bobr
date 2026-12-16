@@ -62,7 +62,7 @@ export function inboxItems(now: Date): InboxItem[] {
     }),
     item(now, {
       // An unmatched id is listed only when a route sends it: mid-1 routes to mid-1-b at fake-b.
-      id: 'catalog_review:11', kind: 'catalog_review', hours: 30,
+      id: 'catalog_review:14', kind: 'catalog_review', hours: 30,
       title: 'fake-b lists mid-1-b, and no catalog model matches it.',
       subject: { kind: 'vendor', name: 'fake-b' }, actions: ['open', 'dismiss'], vendor: 'fake-b', vendor_model: 'mid-1-b',
     }),

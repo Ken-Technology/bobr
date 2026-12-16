@@ -77,7 +77,7 @@ describe('item details', () => {
   });
 
   it('draws nothing for an item with no marks, touches or impact', () => {
-    const { container } = render(<ItemDetails item={byId('catalog_review:11')} />);
+    const { container } = render(<ItemDetails item={byId('catalog_review:14')} />);
     expect(container.innerHTML).toBe('');
   });
 
@@ -110,7 +110,7 @@ describe('item details, edges', () => {
   });
 
   it('draws a date that has passed in neutral, and one ahead in amber', () => {
-    const base = byId('catalog_review:11');
+    const base = byId('catalog_review:14');
     const { unmount } = render(<ItemDetails item={{ ...base, due: day(-3) }} />);
     const past = screen.getByText('3 days ago');
     expect(past.className).toContain('nt');
@@ -122,7 +122,7 @@ describe('item details, edges', () => {
 
   it('links each kind that has a page to that page, and opens no hover card', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const base = byId('catalog_review:11');
+    const base = byId('catalog_review:14');
     render(<ItemDetails item={{ ...base, touches: [
       { kind: 'model', name: 'small-1' }, { kind: 'vendor', name: 'fake-a' }, { kind: 'budget', name: 'fake-a-monthly' },
       { kind: 'alert', name: 'support-errors' }, { kind: 'judge', name: 'tone' }, { kind: 'eval_run', name: 'run-q2' },
