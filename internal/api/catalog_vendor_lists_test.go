@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/config"
+	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 )
@@ -102,5 +103,54 @@ func TestCatalogSourcesVendorNeverListed(t *testing.T) {
 	srv.MustCLI(t, "set", "vendor", "fake-c", "--spec", `{"adapter": "openai", "base_url": "https://fake-c.example.com/v1"}`, "--reason", "t")
 	if got, want := string(raw()), `[{"vendor":"fake-c","failures":0,"last_error":"","listed":0}]`; got != want {
 		t.Errorf("vendors before any run: %s, want %s", got, want)
+	}
+}
+
+// A vendor on an adapter no lister serves (mistral), with a catalog block that sets only prices, is not listed: a
+// vendors sync never tries it and counts no failure, the sources route leaves it out, and its models route answers
+// no ids. A write whose catalog.list names no lister is refused 400 invalid with the listers' names, on the route and
+// in the CLI, and changes nothing.
+func TestCatalogVendorNoLister(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	a, c := fakevendor.Start(t), fakevendor.Start(t)
+	srv.RegisterSlice(t, a, nil) // fake-a on openai, fake-b on anthropic: neither has a catalog block
+	setList(a, "small-1")
+	setList(c, "large-1")
+	spec := `{"adapter": "mistral", "base_url": "` + c.URL + `/v1", "catalog": {"prices": "manual"}}`
+	srv.MustCLI(t, "set", "vendor", "fake-c", "--spec", spec, "--reason", "t")
+
+	for range 3 {
+		res := srv.syncCLI(t, "vendors")
+		if len(res.Runs) != 1 || res.Runs[0].Status != "ok" || res.Runs[0].Counts["failed_vendors"] != 0 || res.Runs[0].Error != "" {
+			t.Fatalf("vendors run %+v, want ok with nothing failed", res.Runs)
+		}
+		srv.clock.Add(time.Minute) // a source runs at most once a minute
+	}
+	if n := len(c.Requests()); n != 0 {
+		t.Errorf("fake-c got %d requests, want none: no lister serves mistral", n)
+	}
+	resp, body := srv.Do(t, "GET", "/admin/v1/catalog/sources", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"fake-c"`) || !strings.Contains(string(body), `"vendor":"fake-a"`) {
+		t.Fatalf("sources: %d %s, want fake-a's list and not fake-c's", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/upstream/vendors/fake-c/models", "")
+	if resp.StatusCode != http.StatusOK || string(body) != `{"vendor":"fake-c","listed_at":null,"models":[]}`+"\n" {
+		t.Fatalf("fake-c's models: %d %q, want none and never listed", resp.StatusCode, body)
+	}
+
+	const want = "catalog.list names opnai, which is not a lister; the listers are anthropic, openai, or off"
+	resp, body = srv.Do(t, "PUT", "/admin/v1/objects/vendor/fake-c",
+		`{"spec":{"adapter":"mistral","base_url":"`+c.URL+`/v1","catalog":{"list":"opnai"}}}`, core.HeaderReason, "r")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	if msg, _ := at(decode(t, body), "error", "message").(string); !strings.Contains(msg, want) {
+		t.Fatalf("message %q, want it to hold %q", msg, want)
+	}
+	if _, stderr, code := srv.CLI(t, "set", "vendor", "fake-c", "--patch", `{"catalog": {"list": "opnai"}}`, "--reason", "r"); code == 0 ||
+		!strings.Contains(stderr, want) {
+		t.Fatalf("CLI: exit %d, stderr %q, want it refused with %q", code, stderr, want)
+	}
+	if _, body = srv.Do(t, "GET", "/admin/v1/objects/vendor/fake-c", ""); at(decode(t, body), "spec", "catalog", "list") != nil ||
+		at(decode(t, body), "spec", "catalog", "prices") != "manual" {
+		t.Fatalf("the refused writes changed fake-c: %s", body)
 	}
 }
