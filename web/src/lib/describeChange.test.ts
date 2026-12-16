@@ -175,6 +175,25 @@ describe('describeChange', () => {
     ]);
   });
 
+  it("says a vendor's batch jobs turned on, even with an empty batch block, and turned off in one line", () => {
+    const v = { adapter: 'openai', base_url: 'https://api.fake-a.example/v1' };
+    // The block's presence is what takes batch jobs: an empty one has no field to say it by.
+    expect(describeChange('vendor', v, { ...v, batch: {} })).toEqual(['Turned on batch jobs.']);
+    expect(describeChange('vendor', v, { ...v, batch: {}, dialect: { speed: 'provider_options' } })).toEqual([
+      'Set the speed dialect to `provider_options`.',
+      'Turned on batch jobs.',
+    ]);
+    expect(describeChange('vendor', v, { ...v, batch: { max_rows: 100 } })).toEqual(['Turned on batch jobs.', 'Set the batch max rows to 100.']);
+    expect(describeChange('vendor', { ...v, batch: { max_rows: 100, api: 'openai' } }, v)).toEqual(['Turned off batch jobs.']);
+    expect(describeChange('vendor', undefined, { ...v, batch: {} })).toEqual([
+      'Created the vendor.', 'Set the adapter to `openai`.', 'Set the address to `https://api.fake-a.example/v1`.', 'Turned on batch jobs.',
+    ]);
+    // A block that stays says its fields, as before.
+    expect(describeChange('vendor', { ...v, batch: { max_rows: 100 } }, { ...v, batch: { max_rows: 200 } })).toEqual([
+      'Raised the batch max rows to 200 (was 100).',
+    ]);
+  });
+
   it('says a budget', () => {
     expect(describeChange('budget', {limit: 100, alert_at: [0.8]}, {limit: 150, alert_at: [0.5, 0.8], hard: true, match: {model: ['small-1']}, split_by: ['tenant'], bucket_limits: {acme: 50}, window: 'week', mode: 'observe', note: 'Cap the trial tenants'})).toEqual([
       'Set the models it counts to `small-1`.',
