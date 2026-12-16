@@ -3774,12 +3774,14 @@ export interface paths {
          *     family. `apply_price` writes an open `price_change` item's new price as what calls at its vendor bill on its
          *     model, keeping the source the price has, so a price a person set stays theirs; other vendors' bills never
          *     change. `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current.
-         *     `add_model` creates the model an open `new_version` or `new_model` item names, create only. `undo` reverts
-         *     what an `applied` or `auto_applied` item changed, newest change first, and every other item that holds a
-         *     change it reverts reads `undone` too; an undone item never opens again. A `family_move` item undoes through
-         *     the family's revert. An action the item does not offer, an item in a state the action does not take, a
-         *     change already reverted, or a listing or model to copy that is gone answers `conflict`. `X-Bobr-Reason` is
-         *     optional: with none, the change says what the action did, like
+         *     `add_model` creates the model an open `new_version` or `new_model` item names, create only. `apply_limits`
+         *     writes an open `limits_change` item's `changes` (`context_window`, `max_output_tokens`, `tools`, `json_schema`)
+         *     onto its model's capabilities in one write; another field, or a value that does not parse, answers `invalid`
+         *     and writes nothing. `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and
+         *     every other item that holds a change it reverts reads `undone` too; an undone item never opens again. A
+         *     `family_move` item undoes through the family's revert. An action the item does not offer, an item in a state
+         *     the action does not take, a change already reverted, or a listing or model to copy that is gone answers
+         *     `conflict`. `X-Bobr-Reason` is optional: with none, the change says what the action did, like
          *     `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and moves no item.
          */
         post: operations["actInbox"];
@@ -12327,10 +12329,11 @@ export interface components {
             id: string;
             /**
              * @description `apply_price` and `follow_price` take an open `price_change` item; `add_model` an open `new_version` or
-             *     `new_model` item; `undo` an `applied` or `auto_applied` item that lists it.
+             *     `new_model` item; `undo` an `applied` or `auto_applied` item that lists it; `apply_limits` an open
+             *     `limits_change` item.
              * @enum {string}
              */
-            action: "apply_price" | "follow_price" | "add_model" | "undo";
+            action: "apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo";
         };
         InboxActResult: {
             item: components["schemas"]["InboxItem"];
