@@ -46,8 +46,9 @@ const SEEDS: [ObjectKind, string, unknown][] = [
     variants: [{ name: 'default', weight: 80 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } }],
   }],
   ['operation', 'support.classify', { group: 'support', type: 'chat', settings: { prompt: { name: 'support/triage', label: 'production' } } }],
-  // An evaluation operation, so the verdict drift screen (#/drift) has data in the demo.
-  ['operation', 'lead.fit', { group: 'support', type: 'evaluation', settings: { eval_gate: 'off' } }],
+  // An evaluation operation, so the verdict drift screen (#/drift) has data in the demo. Its own vendor order makes
+  // a replace that moves group support to included-1 (routed to fake-c alone) refuse until the group is left out.
+  ['operation', 'lead.fit', { group: 'support', type: 'evaluation', settings: { eval_gate: 'off', vendors: ['fake-b'] } }],
   ['operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'embed-1' } }],
   ['operation', 'search.rerank', { group: 'search', type: 'rerank', settings: { model: 'small-2' } }],
   ['operation', 'agents.plan', {

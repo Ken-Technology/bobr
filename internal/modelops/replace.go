@@ -68,6 +68,7 @@ type ReplaceRef struct {
 	Problem        string             `json:"problem,omitempty"`         // why it cannot take To; ticked, it refuses the replace
 	Follows        []string           `json:"follows,omitempty"`         // "operation/<name>": operations that take their model from here
 	path           string
+	blocks         bool // a follows row left out whose default this replace moves under it; Err refuses it
 }
 
 // ReplacePlan is a replace worked out on the live objects. It writes nothing: Puts are the writes, and Err says
@@ -155,6 +156,7 @@ func PlanReplace(objs refs.Objects, snap *core.Snapshot, req ReplaceRequest) (*R
 		}
 	}
 	pl.inheritedLevels()
+	pl.followers()
 	return p, nil
 }
 
@@ -184,12 +186,12 @@ func (p *ReplacePlan) Puts(base core.PutObject) []core.PutObject {
 	return puts
 }
 
-// Err refuses the plan when a ticked place cannot take To: an ErrInvalid naming each, as "<id>: <problem>" joined by
-// "; ". A place left out never refuses.
+// Err refuses the plan when a ticked place cannot take To, or an operation left out blocks it (see followers): an
+// ErrInvalid naming each, as "<id>: <problem>" joined by "; ". Any other place left out never refuses.
 func (p *ReplacePlan) Err() error {
 	var msgs []string
 	for _, r := range p.Refs {
-		if r.Ticked && r.Problem != "" {
+		if (r.Ticked || r.blocks) && r.Problem != "" {
 			msgs = append(msgs, r.ID+": "+r.Problem)
 		}
 	}
@@ -493,6 +495,48 @@ func (pl *planner) inheritedLevels() {
 		}
 		pl.p.Warnings = append(pl.p.Warnings, fmt.Sprintf("%s: it runs %s and inherits its thinking level, which moves from %s to %s",
 			core.ReferenceID(b.kind, b.name, b.base+"/thinking"), model, levelWord(was), levelWord(now)))
+	}
+}
+
+// followers marks each operation left out that takes its model from a default this replace changes (ticked, with no
+// problem) and orders, itself, a vendor To is not routed to: the write leaves it on To with that order, which the
+// store refuses. It gets a problem that says what to do, and blocks the plan until it is ticked too or its default
+// is left out. An operation in group unsorted is left alone, as the store leaves it: a call there names its model.
+func (pl *planner) followers() {
+	moves := map[string]bool{} // "operation/<name>/<model>" of each operation a ticked default moves
+	for _, r := range pl.p.Refs {
+		if r.Ticked && r.Problem == "" {
+			for _, op := range r.Follows {
+				moves[op+"/"+r.Model] = true
+			}
+		}
+	}
+	for i := range pl.p.Refs {
+		r := &pl.p.Refs[i]
+		if r.Role != "follows" || r.Ticked || !moves["operation/"+r.Name+"/"+r.Model] {
+			continue
+		}
+		spec := pl.spec(objKey{r.Kind, r.Name})
+		if group, _ := at(spec, "/group").(string); group == core.UnsortedGroup {
+			continue
+		}
+		words, to := strings.TrimPrefix(r.Field, "model, from "), pl.p.to
+		switch {
+		case r.Problem != "": // no vendor of its order fits
+			order := strings.Join(strs(at(spec, "/settings/vendors")), ", ")
+			if order == "" { // an inherited order: the vendors the problem names
+				_, order, _ = strings.Cut(r.Problem, "orders: ")
+			}
+			r.Problem = fmt.Sprintf("it takes its model from %s, which moves to %s, and %s is routed to none of the vendors it orders: %s; "+
+				"leave %s out, or change its vendor order first", words, to, to, order, words)
+		case len(r.DroppedVendors) > 0:
+			r.Problem = fmt.Sprintf("it takes its model from %s, which moves to %s, and its vendor order names %s, which %s is not routed to; "+
+				"change it too, so it keeps only the vendors %s is routed to, or leave %s out",
+				words, to, strings.Join(r.DroppedVendors, ", "), to, to, words)
+		default:
+			continue
+		}
+		r.blocks = true
 	}
 }
 

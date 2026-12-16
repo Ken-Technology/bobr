@@ -26,6 +26,7 @@ type replaceAnswer struct {
 	Created   *core.Object          `json:"created"`
 	ChangeSet *core.ChangeSet       `json:"change_set"`
 	Changes   []core.Change         `json:"changes"`
+	Refusal   string                `json:"refusal"`
 	Warnings  []core.CheckResult    `json:"warnings"`
 }
 
@@ -159,7 +160,7 @@ func TestReplaceModelOneSetOneUndo(t *testing.T) {
 	ans = ok(replace("?dry_run=true", all))
 	i := slices.IndexFunc(ans.Refs, func(r modelops.ReplaceRef) bool { return r.ID == classify })
 	if i < 0 || ans.Refs[i].Problem != "large-1 is routed to none of the vendors this setting orders: fake-b" ||
-		ans.ChangeSet != nil || len(ans.Changes) != 0 {
+		ans.ChangeSet != nil || len(ans.Changes) != 0 || ans.Refusal != classify+": large-1 is routed to none of the vendors this setting orders: fake-b" {
 		t.Fatalf("problem preview %+v", ans)
 	}
 	resp, body = replace("", all)
@@ -353,4 +354,99 @@ func TestReplaceModelAdminOnly(t *testing.T) {
 	if after, err := srv.Store.GetObject(ctx, srv.Project, core.KindOperation, "support.reply"); err != nil || after.Version != before.Version {
 		t.Fatalf("a refused replace wrote operation support.reply: %+v %v", after, err)
 	}
+}
+
+// replaceFollower sets up group support on small-1 with operation agents.plan following it, its own vendor order
+// vendors, and large-1 routed to fake-a alone.
+func replaceFollower(t *testing.T, vendors string) *servertest.Server {
+	t.Helper()
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "large-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	put(t, srv, "group", "support", `{"settings":{"model":"small-1"}}`)
+	put(t, srv, "operation", "agents.plan", `{"group":"support","type":"chat","settings":{"vendors":`+vendors+`}}`)
+	return srv
+}
+
+// An operation left out that follows a default the replace moves, with a vendor the new model lacks in its own
+// order, blocks the replace: the preview answers 200 with the refusal and the operation's problem, the apply refuses
+// with the same sentence, and ticking the operation too lets it through with the vendors that fit.
+func TestReplaceModelPreviewRefusesForAFollower(t *testing.T) {
+	srv := replaceFollower(t, `["fake-a","fake-b"]`)
+	group, follower := "group/support#/settings/model", "operation/agents.plan#/settings/model"
+	wantProblem := "it takes its model from group support, which moves to large-1, and its vendor order names fake-b, " +
+		"which large-1 is not routed to; change it too, so it keeps only the vendors large-1 is routed to, or leave group support out"
+	wantRefusal := follower + ": " + wantProblem
+	body := `{"from":["small-1"],"to":"large-1","refs":["` + group + `"]}`
+
+	resp, raw := srv.Do(t, "POST", "/admin/v1/models/replace?dry_run=true", body, core.HeaderReason, "move")
+	var ans replaceAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil {
+		t.Fatalf("dry run: %d %s, want 200", resp.StatusCode, raw)
+	}
+	if ans.Refusal != wantRefusal || len(ans.Changes) != 0 || ans.ChangeSet != nil {
+		t.Fatalf("dry run refusal %q, %d changes, set %v; want %q", ans.Refusal, len(ans.Changes), ans.ChangeSet, wantRefusal)
+	}
+	i := slices.IndexFunc(ans.Refs, func(r modelops.ReplaceRef) bool { return r.ID == follower })
+	if i < 0 || ans.Refs[i].Ticked || ans.Refs[i].Problem != wantProblem {
+		t.Fatalf("follower %+v", ans.Refs)
+	}
+
+	resp, raw = srv.Do(t, "POST", "/admin/v1/models/replace", body, core.HeaderReason, "move")
+	wantError(t, resp, raw, http.StatusBadRequest, "invalid", wantRefusal)
+
+	both := `{"from":["small-1"],"to":"large-1","refs":["` + group + `","` + follower + `"]}`
+	resp, raw = srv.Do(t, "POST", "/admin/v1/models/replace?dry_run=true", both, core.HeaderReason, "move")
+	ans = replaceAnswer{}
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil || ans.Refusal != "" || len(ans.Changes) != 2 {
+		t.Fatalf("both ticked, dry run: %d %s", resp.StatusCode, raw)
+	}
+	if resp, raw = srv.Do(t, "POST", "/admin/v1/models/replace", both, core.HeaderReason, "move"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("both ticked: %d %s", resp.StatusCode, raw)
+	}
+	var op core.OperationSpec
+	if obj, err := srv.Store.GetObject(context.Background(), srv.Project, core.KindOperation, "agents.plan"); err != nil ||
+		json.Unmarshal(obj.Spec, &op) != nil || op.Settings.Model != "large-1" || !slices.Equal(op.Settings.Vendors, []string{"fake-a"}) {
+		t.Fatalf("agents.plan %+v %v", op.Settings, err)
+	}
+}
+
+// A follower none of whose vendors the new model is routed to can only be fixed by leaving its default out.
+func TestReplaceModelPreviewRefusesForAFollowerWithNoVendor(t *testing.T) {
+	srv := replaceFollower(t, `["fake-b"]`)
+	follower := "operation/agents.plan#/settings/model"
+	want := follower + ": it takes its model from group support, which moves to large-1, and large-1 is routed to none " +
+		"of the vendors it orders: fake-b; leave group support out, or change its vendor order first"
+	body := `{"from":["small-1"],"to":"large-1","refs":["group/support#/settings/model"]}`
+	resp, raw := srv.Do(t, "POST", "/admin/v1/models/replace?dry_run=true", body, core.HeaderReason, "move")
+	var ans replaceAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil || ans.Refusal != want {
+		t.Fatalf("dry run: %d %s, want refusal %q", resp.StatusCode, raw, want)
+	}
+	resp, raw = srv.Do(t, "POST", "/admin/v1/models/replace", body, core.HeaderReason, "move")
+	wantError(t, resp, raw, http.StatusBadRequest, "invalid", want)
+}
+
+// A refusal only the store's check finds, on an object the replace does not list, still reaches the preview as a
+// sentence instead of failing it.
+func TestReplaceModelPreviewCarriesTheStoreRefusal(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	put(t, srv, "model", "large-1", `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"large-1"}]}]}`)
+	put(t, srv, "override", "t1", `{"tenant":"t1","operation":"support.reply","settings":{"vendors":["fake-b"]}}`)
+	want := "override t1: vendors names fake-b, which is not in the route of model large-1"
+	body := `{"from":["small-1"],"to":"large-1","refs":["operation/support.reply#/settings/model"]}`
+
+	resp, raw := srv.Do(t, "POST", "/admin/v1/models/replace?dry_run=true", body, core.HeaderReason, "move")
+	var ans replaceAnswer
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(raw, &ans) != nil {
+		t.Fatalf("dry run: %d %s, want 200", resp.StatusCode, raw)
+	}
+	if ans.Refusal != want || len(ans.Changes) != 0 || ans.ChangeSet != nil {
+		t.Fatalf("dry run refusal %q, %d changes; want %q", ans.Refusal, len(ans.Changes), want)
+	}
+	resp, raw = srv.Do(t, "POST", "/admin/v1/models/replace", body, core.HeaderReason, "move")
+	wantError(t, resp, raw, http.StatusBadRequest, "invalid", want)
 }

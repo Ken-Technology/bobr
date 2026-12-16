@@ -322,13 +322,16 @@ export interface paths {
          *     the old model. Each changed setting gets the thinking level `to` maps
          *     its level to, and drops the vendors `to` is not routed to. A place
          *     that cannot take `to` has a `problem`; a ticked one refuses the
-         *     replace (a dry run still answers 200 and lists it, with no change set
-         *     and no changes). A missing `to` is added as a copy of the first
-         *     `from`. Every write expects the version the plan read, so a write
-         *     made in between answers `conflict`. Below admin, a change only an
-         *     admin may make (a budget, a rate limit, the settings object) is
-         *     refused as apply refuses it. With `dry_run=true` nothing is written:
-         *     that is the preview.
+         *     replace, and so does an operation left out that takes its model from
+         *     a default this replace changes when its own vendor order names a
+         *     vendor `to` is not routed to. A dry run that the apply would refuse
+         *     still answers 200: it lists every place, with no change set and no
+         *     changes, and says why in `refusal`. A missing `to` is added as a
+         *     copy of the first `from`. Every write expects the version the plan
+         *     read, so a write made in between answers `conflict`. Below admin, a
+         *     change only an admin may make (a budget, a rate limit, the settings
+         *     object) is refused as apply refuses it. With `dry_run=true` nothing
+         *     is written: that is the preview.
          */
         post: operations["replaceModel"];
         delete?: never;
@@ -6906,7 +6909,11 @@ export interface components {
             thinking_note?: string;
             /** @description Vendors of the setting's order the new model is not routed to; the replace leaves them out. */
             dropped_vendors?: string[];
-            /** @description Why the place cannot take the new model. Ticked, it refuses the replace. */
+            /**
+             * @description Why the place cannot take the new model. Ticked, it refuses the
+             *     replace. On an operation left out that follows a default this
+             *     replace changes, it refuses the replace too, and says what to do.
+             */
             problem?: string;
             /** @description On a default model, "operation/<name>" of each operation that takes it. */
             follows?: string[];
@@ -6922,8 +6929,15 @@ export interface components {
             created: components["schemas"]["Object"] | null;
             /** @description The set written (id 0 on a dry run), or null when fewer than two objects change. */
             change_set: components["schemas"]["ChangeSet"] | null;
-            /** @description The changes made, each with `id` 0 on a dry run. Empty when a ticked place has a `problem`. */
+            /** @description The changes made, each with `id` 0 on a dry run. Empty when the replace is refused. */
             changes: components["schemas"]["Change"][];
+            /**
+             * @description On a dry run only: the sentence the apply would refuse with
+             *     (400 `invalid`), such as a place that cannot take `to` or an
+             *     operation left out that would break. Left out when the apply
+             *     would go through.
+             */
+            refusal?: string;
             /**
              * @description The plan's notes, each named `replace` and advisory, then the
              *     store's warnings and `registry_reload` (see `ReloadWarnings`).

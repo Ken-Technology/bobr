@@ -590,3 +590,44 @@ func TestPlanReplaceCreatesWithVendorModels(t *testing.T) {
 		t.Fatalf("warnings %q", p.Warnings)
 	}
 }
+
+// An operation left out that follows a ticked default, with its own vendor order naming a vendor To lacks, blocks the
+// plan; ticked too, it takes To with the vendors that fit.
+func TestPlanReplaceFollowerThatBlocks(t *testing.T) {
+	objs := fixture()
+	objs[core.KindOperation]["support.classify"] = json.RawMessage(`{"group":"support","type":"chat","settings":{"vendors":["fake-a","fake-b"]}}`)
+	group, classify := "group/support#/settings/model", "operation/support.classify#/settings/model"
+	want := "it takes its model from group support, which moves to large-1, and its vendor order names fake-b, " +
+		"which large-1 is not routed to; change it too, so it keeps only the vendors large-1 is routed to, or leave group support out"
+
+	p := plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{group}})
+	i := slices.IndexFunc(p.Refs, func(r modelops.ReplaceRef) bool { return r.ID == classify })
+	if i < 0 || p.Refs[i].Ticked || p.Refs[i].Problem != want {
+		t.Fatalf("classify %+v", p.Refs)
+	}
+	if err := p.Err(); err == nil || err.Error() != classify+": "+want {
+		t.Fatalf("err %v", err)
+	}
+
+	// Its default left out, nothing moves it: no problem, no refusal.
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{"operation/support.reply#/settings/model"}})
+	if i := slices.IndexFunc(p.Refs, func(r modelops.ReplaceRef) bool { return r.ID == classify }); i < 0 || p.Refs[i].Problem != "" || p.Err() != nil {
+		t.Fatalf("default left out: %+v, err %v", p.Refs, p.Err())
+	}
+
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{group, classify}})
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	specs, _ := written(p.Puts(core.PutObject{}))
+	sameJSON(t, "classify", specs["operation/support.classify"], `{"group":"support","type":"chat","settings":{"model":"large-1","vendors":["fake-a"]}}`)
+
+	// An operation in group unsorted runs the model a call names, so the store leaves its order alone, and so does
+	// the plan.
+	objs[core.KindOperation]["search.embed"] = json.RawMessage(`{"group":"unsorted","type":"chat","settings":{"vendors":["fake-a","fake-b"]}}`)
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "large-1", Refs: []string{"settings/project#/defaults/model"}})
+	embed := "operation/search.embed#/settings/model"
+	if i := slices.IndexFunc(p.Refs, func(r modelops.ReplaceRef) bool { return r.ID == embed }); i < 0 || p.Refs[i].Problem != "" || p.Err() != nil {
+		t.Fatalf("unsorted: %+v, err %v", p.Refs, p.Err())
+	}
+}

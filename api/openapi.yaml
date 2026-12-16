@@ -578,13 +578,16 @@ paths:
         the old model. Each changed setting gets the thinking level `to` maps
         its level to, and drops the vendors `to` is not routed to. A place
         that cannot take `to` has a `problem`; a ticked one refuses the
-        replace (a dry run still answers 200 and lists it, with no change set
-        and no changes). A missing `to` is added as a copy of the first
-        `from`. Every write expects the version the plan read, so a write
-        made in between answers `conflict`. Below admin, a change only an
-        admin may make (a budget, a rate limit, the settings object) is
-        refused as apply refuses it. With `dry_run=true` nothing is written:
-        that is the preview.
+        replace, and so does an operation left out that takes its model from
+        a default this replace changes when its own vendor order names a
+        vendor `to` is not routed to. A dry run that the apply would refuse
+        still answers 200: it lists every place, with no change set and no
+        changes, and says why in `refusal`. A missing `to` is added as a
+        copy of the first `from`. Every write expects the version the plan
+        read, so a write made in between answers `conflict`. Below admin, a
+        change only an admin may make (a budget, a rate limit, the settings
+        object) is refused as apply refuses it. With `dry_run=true` nothing
+        is written: that is the preview.
       x-bobr-role: change
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -14278,7 +14281,10 @@ components:
             type: string
         problem:
           type: string
-          description: Why the place cannot take the new model. Ticked, it refuses the replace.
+          description: |
+            Why the place cannot take the new model. Ticked, it refuses the
+            replace. On an operation left out that follows a default this
+            replace changes, it refuses the replace too, and says what to do.
         follows:
           type: array
           description: On a default model, "operation/<name>" of each operation that takes it.
@@ -14315,9 +14321,16 @@ components:
             - type: "null"
         changes:
           type: array
-          description: The changes made, each with `id` 0 on a dry run. Empty when a ticked place has a `problem`.
+          description: The changes made, each with `id` 0 on a dry run. Empty when the replace is refused.
           items:
             $ref: "#/components/schemas/Change"
+        refusal:
+          type: string
+          description: |
+            On a dry run only: the sentence the apply would refuse with
+            (400 `invalid`), such as a place that cannot take `to` or an
+            operation left out that would break. Left out when the apply
+            would go through.
         warnings:
           type: array
           description: |
