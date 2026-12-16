@@ -1,16 +1,16 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
 import { vendorModelRoutes } from '../inbox/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
-import { fixtures as registry } from './fixtures';
+import { fixtures as registry, storedModels } from './fixtures';
 import { addedText } from './VendorListings';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -21,6 +21,15 @@ const routes = () => [...vendorModelRoutes(), ...registry, ...capacity, ...catal
 const table = () => screen.getByRole('table', { name: 'Models fake-a lists' });
 const pick = (id: string) => within(table()).getByRole('checkbox', { name: `Select ${id}` });
 const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/upstream/vendors/fake-a/models');
+// An add writes the models into the registry the tests share: each test deletes the ones it made, so the next one
+// starts from the seeded models.
+const seeded = new Set(storedModels().map((m) => m.name));
+afterEach(async () => {
+  const send = fixtureTransport(registry);
+  for (const { name } of storedModels().filter((m) => !seeded.has(m.name))) {
+    await send({ method: 'DELETE', path: `/admin/v1/objects/model/${encodeURIComponent(name)}`, query: new URLSearchParams(), headers: {} });
+  }
+});
 
 describe('models a vendor lists', () => {
   it("says why bobr does not list a vendor's models", async () => {
@@ -71,7 +80,11 @@ describe('models a vendor lists', () => {
     expect(real.query.get('dry_run')).toBeNull();
     expect(JSON.parse(real.body!)).toEqual({ models: [{ id: 'fake-a/nimbus-2', name: 'nimbus-2' }, { id: 'fake-a/small-3', from: 'small-1' }] });
     expect(real.headers['X-Bobr-Reason']).toBeUndefined();
-    expect(await screen.findByText('Added 2 models: nimbus-2, fake-a-small-3. Nothing uses them yet. One has a price that is not confirmed.')).toBeTruthy();
+    // Two models are one change set, as the server writes them: one entry in history, undone together.
+    expect(await screen.findByText(
+      'Added 2 models: nimbus-2, fake-a-small-3. Nothing uses them yet. One has a price that is not confirmed. One entry in history.',
+    )).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo all 2' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     const row = (await within(table()).findByRole('link', { name: 'nimbus-2' })).closest('tr') as HTMLElement;
     expect(within(row).getByText('In use')).toBeTruthy();
@@ -171,7 +184,7 @@ describe('models a vendor lists', () => {
     window.location.hash = '#/vendors/fake-b';
     const b = await screen.findByRole('table', { name: 'Models fake-b lists' });
     expect(within(b).getAllByRole('row').slice(1).map((r) => r.textContent?.split('In this project')[0]))
-      .toEqual(['large-1-b', 'mid-1-b', 'small-1-1214', 'small-1-b', 'small-2-b']);
+      .toEqual(['embed-2', 'large-1-b', 'mid-1-b', 'small-1-1214', 'small-1-b', 'small-2-b']);
     expect(within(b).queryAllByRole('checkbox', { checked: true })).toHaveLength(0);
     expect(screen.queryByRole('button', { name: /to project$/ })).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();

@@ -21,9 +21,10 @@ beforeAll(() => setTransport(fixtureTransport([...changeSetFixtures, ...fixtures
 describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
   it('previews a model rename with ids 0 and writes nothing', async () => {
     const dry = await rename('model', 'small-2', 'small-3', { dryRun: true });
-    expect(dry.change_set).toMatchObject({ id: 0, title: 'Rename model small-2 to small-3', size: 4 });
+    expect(dry.change_set).toMatchObject({ id: 0, title: 'Rename model small-2 to small-3', size: 5 });
     expect(dry.changes.map((c) => [c.kind, c.name, c.id])).toEqual([
       ['model', 'small-3', 0], ['operation', 'support.reply', 0], ['operation', 'support.classify', 0], ['operation', 'search.rerank', 0],
+      ['override', 'tenant-a.support.classify', 0],
     ]);
     expect(dry.changes[0].renamed_from).toBe('small-2');
     expect((await get('model', 'small-2')).name).toBe('small-2');
@@ -42,14 +43,16 @@ describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
     expect((await specOf('operation', 'search.rerank')).settings?.model).toBe('small-3');
     expect((await specOf('operation', 'support.reply')).settings?.picks?.models).toEqual([{ model: 'small-3' }]);
     expect((await specOf('operation', 'support.classify')).variants?.[1].settings?.model).toBe('small-3');
+    expect((await specOf('override', 'tenant-a.support.classify')).settings?.model).toBe('small-3');
     const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'model', name: 'small-3', limit: 50 });
     expect(log.changes[0]).toMatchObject({ renamed_from: 'small-2', change_set: id, reason: 'clearer name', version: before.version + 1 });
     expect(log.changes.every((c) => c.name === 'small-3')).toBe(true);
-    expect(log.changes.map((c) => c.version)).toEqual([5, 4, 3, 2, 1]);
+    // Version 5 is bobr's own change 41, which took fake-b's lower output price from the catalog.
+    expect(log.changes.map((c) => c.version)).toEqual([6, 5, 4, 3, 2, 1]);
     expect((await api.get<ChangeList>('/admin/v1/changes', { kind: 'model', name: 'small-2' })).changes).toEqual([]);
     const set = await api.get<ChangeSetDetail>(`/admin/v1/change-sets/${id}`);
-    expect(set.change_set).toMatchObject({ title: 'Rename model small-2 to small-3', size: 4 });
-    expect(set.changes.map((c) => c.name)).toEqual(['small-3', 'support.reply', 'support.classify', 'search.rerank']);
+    expect(set.change_set).toMatchObject({ title: 'Rename model small-2 to small-3', size: 5 });
+    expect(set.changes.map((c) => c.name)).toEqual(['small-3', 'support.reply', 'support.classify', 'search.rerank', 'tenant-a.support.classify']);
   });
 
   it('points the overrides of a renamed operation at its new name', async () => {
@@ -71,13 +74,15 @@ describe('POST /admin/v1/objects/{kind}/{name}/rename (fixture)', () => {
   });
 
   it('reverts a rename made alone by renaming it back; a rename made in a set is undone only with its set', async () => {
-    const lone = (await rename('operation', 'support.classify', 'support.triage')).changes[0];
+    // Nothing names search.rerank, so its rename is made alone (support.classify has an override).
+    const lone = (await rename('operation', 'search.rerank', 'search.rank')).changes[0];
+    expect(lone.change_set).toBeUndefined();
     const back = await api.send<WriteResult>('POST', `/admin/v1/changes/${lone.id}/revert`);
-    expect(back.change).toMatchObject({ kind: 'operation', name: 'support.classify', renamed_from: 'support.triage', revert_of: lone.id, version: lone.version + 1 });
-    expect((await get('operation', 'support.classify')).version).toBe(lone.version + 1);
-    await expect(get('operation', 'support.triage')).rejects.toMatchObject({ status: 404 });
-    const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'operation', name: 'support.classify', limit: 50 });
-    // Version 5 is the small-2 rename above, which rewrote its variant small.
+    expect(back.change).toMatchObject({ kind: 'operation', name: 'search.rerank', renamed_from: 'search.rank', revert_of: lone.id, version: lone.version + 1 });
+    expect((await get('operation', 'search.rerank')).version).toBe(lone.version + 1);
+    await expect(get('operation', 'search.rank')).rejects.toMatchObject({ status: 404 });
+    const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'operation', name: 'search.rerank', limit: 50 });
+    // Version 5 is the small-2 rename above, which rewrote its model.
     expect(log.changes.map((c) => c.version)).toEqual([7, 6, 5, 4, 3, 2, 1]);
 
     const res = await rename('model', 'small-1', 'small-9');

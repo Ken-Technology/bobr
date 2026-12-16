@@ -458,6 +458,15 @@ describe('describeChange in the words of the forms', () => {
     expect(describeChange('vendor', manual, bound)).toEqual(['Its prices may come from the catalog again.']);
   });
 
+  it("says once that the catalog block is gone, never that its prices may come from the catalog again", () => {
+    const v = {adapter: 'openai', base_url: 'https://api.fake-a.example/v1'};
+    const GONE = 'Removed its catalog settings: bobr never writes a price for a vendor with none.';
+    expect(describeChange('vendor', {...v, catalog: {provider: 'fake-a', prices: 'manual'}}, v)).toEqual([GONE]);
+    expect(describeChange('vendor', {...v, catalog: {provider: 'fake-a'}}, v)).toEqual([GONE]);
+    expect(describeChange('vendor', {...v, key_ref: 'k1', catalog: {provider: 'fake-a'}}, {...v, key_ref: 'k2'}))
+      .toEqual(['Changed the secret that holds the key to `k2` (was `k1`).', GONE]);
+  });
+
   it("says a suite's checks and runs as the suite editor names them", () => {
     const s = {operation: 'support.reply', dataset: 'support-gold', scorers: [{name: 'exact', type: 'exact'}]};
     expect(describeChange('suite', s, {...s, scorers: [...s.scorers, {name: 'tone', type: 'judge', judge: 'helpful'}], repeats: 3, cap_usd: 5})).toEqual([

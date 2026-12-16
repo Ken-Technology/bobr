@@ -58,7 +58,14 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'embed-1' } }],
   ['operation', 'search.rerank', { group: 'search', type: 'rerank', settings: { model: 'small-2' } }],
   ['operation', 'agents.plan', {
-    group: 'agents', type: 'chat', sensitive: true, settings: { model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'high' },
+    group: 'agents', type: 'chat', sensitive: true, settings: { model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'max' },
+  }],
+  // The operation the experiment draft-concise ran on: it follows group support's small-1, which has no thinking
+  // control, so none is no mismatch.
+  ['operation', 'support.draft', { group: 'support', type: 'chat', settings: { thinking: 'none' } }],
+  // The operation the prompts fixtures bind billing/invoice-note v1 to.
+  ['operation', 'billing.note', {
+    group: 'support', type: 'chat', settings: { model: 'mid-1', thinking: 'none', prompt: { name: 'billing/invoice-note', version: 1 } },
   }],
   ['model', 'large-1', {
     family: 'large', catalog: 'acme/swift-3', types: ['chat'],
@@ -75,10 +82,12 @@ const SEEDS: [ObjectKind, string, unknown][] = [
       }] },
     ],
   }],
+  // It serves lead.fit's evaluation calls too, through chat: an evaluation model on an openai-adapter vendor routes
+  // via chat and declares json_schema, as the server's route check asks (internal/store/adapter_types.go).
   ['model', 'small-1', {
-    family: 'small', types: ['chat'], capabilities: { tools: true, streaming: true, max_output_tokens: 8192 },
+    family: 'small', types: ['chat', 'evaluation'], capabilities: { tools: true, json_schema: true, streaming: true, max_output_tokens: 8192 },
     price: { input: 0.2, cache_read: 0.05, output: 0.8 },
-    route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'small-1-b' }] }, { vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/small-1' }] }],
+    route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'small-1-b', via: 'chat' }] }, { vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/small-1', via: 'chat' }] }],
   }],
   ['model', 'small-2', {
     family: 'small', types: ['chat', 'rerank'], capabilities: { thinking_levels: ['none', 'low'], streaming: true },
@@ -116,6 +125,7 @@ const SEEDS: [ObjectKind, string, unknown][] = [
   ['rate_limit', 'entry-60', { mode: 'enforce', rpm: 60, at: 'entry' }],
   ['override', 'tenant-7.support.reply', { tenant: 'tenant-7', operation: 'support.reply', settings: { thinking: 'low' } }],
   ['override', 'tenant-ap.support.reply', { tenant: 'tenant-ap', operation: 'support.reply', settings: { privacy: { regions: ['ap'] } } }],
+  ['override', 'tenant-a.support.classify', { tenant: 'tenant-a', operation: 'support.classify', settings: { model: 'small-2' } }],
   ['settings', 'project', {
     defaults: { thinking: 'low' }, capture_days: 14, members: { 'ana@example.com': 'admin', '@example.com': 'read' },
   }],
@@ -522,15 +532,47 @@ registerSetGuard((plan) => {
   return used.length ? { status: 409, code: 'conflict', message: used.sort().join('; ') } : undefined;
 });
 
-// As the server (internal/store/vendors.go): an operation with a type runs only a model whose types hold it.
+// As the server (internal/store/vendors.go): an operation with a type runs only a model whose types hold it. Each
+// chain a call can run is resolved as the set leaves the registry, nearest level first, and the first level that
+// sets a model wins: the operation's own (skipped when it has variants: every call runs a variant), each variant's
+// (variant, operation, group, project defaults), and an override's (override, operation, group, defaults; skipped
+// when it sets no model on an operation with variants). An unsorted operation's group and defaults do not count. A
+// family name is not in the store as a model, so the check skips it, as the thinking check does.
+type Block = { model?: string } | undefined;
 registerSetGuard((plan) => {
+  const planned = new Map(plan.map((w) => [keyOf(w.kind, w.name), w.after]));
+  const read = (kind: string, name: string): unknown => (planned.has(keyOf(kind, name)) ? planned.get(keyOf(kind, name)) : store.get(keyOf(kind, name))?.spec);
+  const defaults = (read('settings', 'project') as SettingsSpec | null | undefined)?.defaults;
+  const groupOf = (name: string): Block => (read('group', name) as GroupSpec | null | undefined)?.settings;
   for (const w of plan) {
-    if (w.kind !== 'operation' || !w.after) continue;
-    const op = w.after as OperationSpec;
-    const name = op.settings?.model;
-    const spec = name ? (store.get(keyOf('model', name))?.spec as ModelSpec | undefined) : undefined;
-    if (op.type && spec && (spec.route ?? []).length && !(spec.types ?? []).includes(op.type)) {
-      return { status: 400, code: 'invalid', message: `operation ${w.name}: model ${name} does not serve ${op.type} calls` };
+    if (!w.after || (w.kind !== 'operation' && w.kind !== 'override')) continue;
+    let opName = w.name;
+    let op: OperationSpec;
+    let chains: Block[][];
+    let untypedFirst: boolean;
+    if (w.kind === 'operation') {
+      op = w.after as OperationSpec;
+      const wide = [groupOf(op.group), defaults];
+      chains = [[op.settings, ...wide], ...(op.variants ?? []).map((v) => [v.settings, op.settings, ...wide])];
+      untypedFirst = (op.variants ?? []).length > 0;
+    } else {
+      const o = w.after as OverrideSpec;
+      const found = o.operation ? (read('operation', o.operation) as OperationSpec | null | undefined) : undefined;
+      if (!o.operation || !found) continue; // an override of a group, or of no operation, has no type to check
+      [opName, op] = [o.operation, found];
+      chains = [[o.settings, op.settings, groupOf(op.group), defaults]];
+      untypedFirst = (op.variants ?? []).length > 0 && !o.settings?.model;
+    }
+    if (!op.type) continue;
+    for (const [i, chain] of chains.entries()) {
+      const at = chain.findIndex((b) => b?.model);
+      if ((i === 0 && untypedFirst) || at < 0 || (op.group === 'unsorted' && at >= chain.length - 2)) continue;
+      const name = chain[at]!.model!;
+      const spec = read('model', name) as ModelSpec | null | undefined;
+      if (!spec || !(spec.route ?? []).length) continue;
+      if (!(spec.types ?? []).includes(op.type)) {
+        return { status: 400, code: 'invalid', message: `operation ${opName}: model ${name} does not serve ${op.type} calls` };
+      }
     }
   }
   return undefined;
@@ -552,7 +594,7 @@ registerSetCheck((planned) => planned.flatMap((c) => {
   const level = op.settings?.thinking ?? group?.thinking ?? project?.thinking;
   const spec = model ? (store.get(keyOf('model', model))?.spec as ModelSpec | undefined) : undefined;
   if (!level || !spec) return [];
-  const levels: readonly string[] = spec.capabilities?.thinking_levels ?? [];
+  const levels: readonly string[] = levelsOf(spec);
   // None asked of a model with no thinking control is no mismatch: no thinking is what it gets.
   if (levels.includes(level) || (levels.length === 0 && level === 'none')) return [];
   const sent = nearestLevel(levels, level);
@@ -947,6 +989,52 @@ export const FAKE_J: VendorSpec = {
 };
 logs.set(keyOf('vendor', 'fake-j'), history('vendor', 'fake-j', FAKE_J));
 store.set(keyOf('vendor', 'fake-j'), { kind: 'vendor', name: 'fake-j', version: 4, spec: clone(FAKE_J), updated_at: at(5), updated_by: 'ops-agent' });
+
+// bobrChange is a change bobr made by itself, as an upstream rule writes it (internal/modelcat/upstream_models.go:
+// actor catalog, actor kind system), with a fixed id the inbox's applied-automatically items name. A new object's
+// history is this change alone.
+function bobrChange(id: number, kind: ObjectKind, name: string, spec: unknown, reason: string, hours: number): void {
+  const k = keyOf(kind, name);
+  const current = store.get(k);
+  if (!current) logs.set(k, []);
+  const version = (current?.version ?? 0) + 1;
+  const c = {
+    id, project: 'demo', kind, name, version, before: (current?.spec ?? null) as never, after: clone(spec) as never,
+    reason, actor: 'catalog', actor_kind: 'system', created_at: at(hours),
+  } as Change;
+  changes.set(id, c);
+  logOf(kind, name).unshift(c);
+  store.set(k, { kind, name, version, spec: clone(spec), updated_at: at(hours), updated_by: 'catalog' });
+}
+
+// fake-b lowered small-2's output price and bobr applied it at the fake-b entry, where fake-b's rule says auto: fake-a
+// still bills the model's own price, so the new one goes on the entry. fake-b listed embed-2, and bobr added it with
+// no price, as none is confirmed. The inbox's Applied automatically tab names both changes.
+const SMALL_2 = store.get(keyOf('model', 'small-2'))!.spec as ModelSpec;
+bobrChange(41, 'model', 'small-2', {
+  ...SMALL_2, route: SMALL_2.route!.map((t) => ({
+    ...t, vendors: t.vendors!.map((v) => (v.vendor === 'fake-b' ? { ...v, price: { input: 0.4, output: 1.2, source: 'catalog' } } : v)),
+  })),
+}, 'catalog facts: fake-b output $1.6 -> $1.2 per million tokens', 3);
+bobrChange(42, 'model', 'embed-2', { types: ['embedding'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'embed-2' }] }] }, 'add embed-2 from fake-b', 4);
+
+// storedModels is the live model store, by name: what the inbox's upstream states and vendor lists read.
+export function storedModels(): { name: string; version: number; spec: ModelSpec }[] {
+  return [...store.values()].filter((s) => s.kind === 'model').sort((a, b) => (a.name < b.name ? -1 : 1))
+    .map((s) => ({ name: s.name, version: s.version, spec: clone(s.spec) as ModelSpec }));
+}
+
+// changeOf is a change this store made, by id: what the inbox's Undo writes back.
+export function changeOf(id: number): Change | undefined {
+  return changes.get(id);
+}
+
+// routedAt is the model whose route sends vendorModel at vendor, other than except, or "" when none does: the
+// server's modelcat.RoutedAtOther.
+export function routedAt(vendor: string, vendorModel: string, except = ''): string {
+  return storedModels().find((m) => m.name !== except && (m.spec.route ?? []).some((t) => (t.vendors ?? [])
+    .some((v) => v.vendor === vendor && v.vendor_model === vendorModel)))?.name ?? '';
+}
 
 // judgeSample runs one fake-j sample the way fake-j's mapping does, in JavaScript: the demo has no CEL, so an
 // edited expression does not change the answer, while an edited sample does.

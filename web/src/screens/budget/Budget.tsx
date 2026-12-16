@@ -329,7 +329,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
     const n = ++asking.current;
     const bucket = lookupBucket(text, spec);
     if (!bucket) {
-      setFound({ bucket: text.trim(), error: `Type the whole bucket, such as ${(spec.split_by ?? []).map((d) => `${d}=...`).join(',')}` });
+      setFound({ bucket: text.trim(), error: `Type the whole bucket as the table writes it, with a value for each of ${(spec.split_by ?? []).join(' and ')}.` });
       return;
     }
     setFound({ bucket, pending: true });
@@ -369,9 +369,9 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   let body;
   if (q && !shown.length) {
     if (!found) body = <p className="bdt-quiet">No loaded bucket holds "{text.trim()}". Press Enter to look it up.</p>;
-    else if (found.pending) body = <p className="bdt-quiet">Looking up {found.bucket}</p>;
+    else if (found.pending) body = <p className="bdt-quiet">Looking up <BucketName bucket={found.bucket} /></p>;
     else if (found.error) body = <p className="bdt-quiet">{found.error}</p>;
-    else if (found.row && found.row.spent === 0) body = <p className="bdt-quiet">No spend in {found.bucket} this window</p>;
+    else if (found.row && found.row.spent === 0) body = <p className="bdt-quiet">No spend in <BucketName bucket={found.bucket} /> this window</p>;
     else if (found.row) body = table([found.row]);
   } else if (!rows.length) {
     body = <p className="bdt-quiet">No bucket has spent in this window yet.</p>;
@@ -389,7 +389,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
         <input
           className="input mono"
           aria-label="Search buckets"
-          placeholder={`Search buckets, such as ${spec.split_by?.[0] ?? 'tenant'}=...`}
+          placeholder={`Search buckets by ${(spec.split_by ?? ['tenant']).join(' or ')}`}
           value={text}
           spellCheck={false}
           autoComplete="off"

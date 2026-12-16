@@ -10,7 +10,8 @@ import { actSentence } from './ActAction';
 import { inboxItems, inboxRoutes } from './fixtures';
 import type { InboxItem } from './types';
 
-const PRICE = 'fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.';
+const PRICE = 'fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.';
+const NIMBUS = 'fake-a lists fake-a/nimbus-2, a model this project does not use yet.';
 const VERSION = 'fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).';
 const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
 const acts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act');
@@ -36,9 +37,10 @@ describe('inbox actions', () => {
     const version = byId('new_version:fake-b/small-1-1214:small-1');
     expect(actSentence(version, 'add_model')).toBe(
       'bobr adds small-1-1214 as a model, a copy of small-1 that sends small-1-1214 to fake-b. Nothing switches to it. Its price is copied until a catalog lists one: price not confirmed.');
-    expect(actSentence(byId('new_model:fake-a/nimbus-2'), 'add_model')).toBe('bobr adds nimbus-2 as a model, routed to fake-a. Nothing uses it yet.');
+    // The item names the id fake-a lists, fake-a/nimbus-2, as the vendor's list shows it.
+    expect(actSentence(byId('new_model:fake-a/nimbus-2'), 'add_model')).toBe('bobr adds fake-a/nimbus-2 as a model, routed to fake-a. Nothing uses it yet.');
     expect(actSentence({ ...byId('new_model:fake-a/nimbus-2'), price_confirmed: false }, 'add_model')).toBe(
-      'bobr adds nimbus-2 as a model, routed to fake-a. Nothing uses it yet. No catalog lists a price for it yet, so its calls are recorded at no cost until one does.');
+      'bobr adds fake-a/nimbus-2 as a model, routed to fake-a. Nothing uses it yet. No catalog lists a price for it yet, so its calls are recorded at no cost until one does.');
     const limits = byId('limits_change:large-1:9b1c2d3e4f5a');
     expect(actSentence(limits, 'apply_limits')).toBe('large-1 gets max output 32,000 -> 64,000 tokens.');
     expect(actSentence(one({ changes: [
@@ -104,6 +106,9 @@ describe('inbox actions', () => {
     expect(within(line).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
       .toBe('#/replace?from=small-1&to=small-1-1214&vendor=fake-b&vendor_model=small-1-1214');
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
+    // The model went into the demo's registry, which the next test shares: its undo takes it out again.
+    await user.click(within(line).getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
   });
 
   it('drops Review switch from the line once the add is undone, and never offers it after a plain Add model', async () => {
@@ -115,10 +120,10 @@ describe('inbox actions', () => {
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     const undone = (await screen.findByText('Undone. bobr put back what the change replaced.')).closest('.ib-notice') as HTMLElement;
     expect(within(undone).queryByRole('link')).toBeNull();
-    const MODEL = 'fake-a lists nimbus-2, a model this project does not use yet.';
-    await user.click(within(rowOf(MODEL)).getByRole('button', { name: 'Add model' }));
-    await user.click(within(screen.getByRole('dialog', { name: 'Add nimbus-2' })).getByRole('button', { name: 'Add model' }));
-    const added = (await screen.findByText(/^Added nimbus-2\./)).closest('.ib-notice') as HTMLElement;
+    await user.click(within(rowOf(NIMBUS)).getByRole('button', { name: 'Add model' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Add fake-a/nimbus-2' })).getByRole('button', { name: 'Add model' }));
+    // The server names the model from the id: fake-a-nimbus-2.
+    const added = (await screen.findByText(/^Added fake-a-nimbus-2\./)).closest('.ib-notice') as HTMLElement;
     expect(within(added).getByRole('button', { name: 'Undo' })).toBeTruthy();
     expect(within(added).queryByRole('link')).toBeNull();
   });
@@ -138,16 +143,16 @@ describe('inbox actions', () => {
 
   it('undoes what bobr applied by itself', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox?state=auto_applied', routes: inboxRoutes() });
-    const title = 'swift moved from swift-2 to large-1 on its own.';
+    const title = 'fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.';
     await screen.findByText(title);
     const undo = within(rowOf(title)).getByRole('button', { name: 'Undo' });
     expect(undo.classList.contains('gh')).toBe(true);
     await user.click(undo);
-    const dialog = screen.getByRole('dialog', { name: 'Undo: swift moved from swift-2 to large-1 on its own' });
+    const dialog = screen.getByRole('dialog', { name: 'Undo: fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens' });
     expect(within(dialog).getByText('bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Undone. bobr put back what the change replaced.')).toBeTruthy();
-    expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'family_move:4', action: 'undo' });
+    expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: 'price_change:small-2:fake-b:7c1d2e3f4a5b', action: 'undo' });
     expect(screen.queryByText(title)).toBeNull();
     // An undo has nothing to undo in turn.
     expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).toBeNull();
@@ -232,7 +237,7 @@ describe('inbox actions', () => {
     renderWithApp({ hash: '#/inbox', routes: [signedInAs('read'), ...inboxRoutes()] });
     await screen.findByText(PRICE);
     expect(within(rowOf(PRICE)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/large-1');
-    expect(within(rowOf('fake-a lists nimbus-2, a model this project does not use yet.')).getByRole('link', { name: 'Open vendor' })
+    expect(within(rowOf(NIMBUS)).getByRole('link', { name: 'Open vendor' })
       .getAttribute('href')).toBe('#/vendors/fake-a');
     // Review switch opens Replace, which needs the change role: a read person gets the model's page instead.
     expect(within(rowOf(VERSION)).queryByRole('link', { name: 'Review switch' })).toBeNull();

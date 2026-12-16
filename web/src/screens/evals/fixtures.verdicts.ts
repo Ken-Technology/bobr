@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Each fixture run's verdicts, by run id, which the run route answers as its `verdicts`, worded as the
-// server words them. run-q2's candidate passed on the code checks; run-q3 is still running; run-pair-1
+// server words them. run-q2's candidate passed on the code checks; run-q3 is still running, as a run the demo
+// starts is (runningVerdicts); run-pair-1
 // is on the dev split, where its suite's gate reads the holdout split; run-imp-1 is imported; the runs
 // with one candidate have no bar, and run-smoke-1 is on the wrong split too. A run with no entry answers
 // none, as a server from before verdicts does.
-import type { RunVerdict, VerdictReason } from './evals';
+import type { EvalRun, RunVerdict, SuiteSpec, VerdictReason } from './evals';
 
 const line = (code: VerdictReason['code'], effect: VerdictReason['effect'], text: string, over: Partial<VerdictReason> = {}): VerdictReason =>
   ({ code, effect, text, ...over });
@@ -55,7 +56,7 @@ export const runVerdicts: Record<string, RunVerdict[]> = {
       measure: 'code_score', n: 33, score: 1, low: 0.898, high: 1, baseline_score: 1, diff: 0, diff_low: 0, diff_high: 0,
       max_drop: 0.02, min_n: 20, cost_per_item_usd: 0.0012, baseline_cost_per_item_usd: 0.0012,
       latency_p95_ms: 1180, baseline_latency_p95_ms: 1400,
-      sentence: 'variant:concise passed: as good as variant:default (1.000 vs 1.000, +0.000; a drop of at most 0.020 is allowed).',
+      sentence: 'variant:concise passed: as good as variant:default on the code checks (1.000 vs 1.000, +0.000; a drop of at most 0.020 is allowed).',
       reasons: [CODE_CHECKS, HELPFUL, line('diff', 'info', 'diff 0.000 [0.000, 0.000] on 33 cases, max_drop 0.020', { value: 0, limit: 0.02 })],
     },
   ],
@@ -112,3 +113,59 @@ export const runVerdicts: Record<string, RunVerdict[]> = {
     },
   ],
 };
+
+const NO_SCORE = line('no_score_counts', 'blocks', 'no score counts: the judges are not at status gate and the suite has no code scorer');
+const RUNNING_WHY = 'the run is still running.';
+
+// runningVerdicts are the verdicts of a run that is still running and has no summary yet, as evalgate.Verdicts
+// answers them: run-q3's two shapes, for this run's baseline (its first candidate when it names none), candidates,
+// suite and split. The judges' lines read each judge scorer's calibration status; no score counts when no judge is
+// at gate and the suite has no code check.
+export function runningVerdicts(
+  run: Pick<EvalRun, 'baseline' | 'candidates' | 'split'>, suite: SuiteSpec,
+  judges: Record<string, { version: number; status: string; reason?: string } | undefined>,
+): RunVerdict[] {
+  const gate = { min_n: suite.gate?.min_n ?? 20, max_drop: suite.gate?.max_drop ?? 0, min: suite.gate?.min ?? undefined,
+    split: suite.gate?.split ?? 'holdout' };
+  const judgeLines = [...new Set(suite.scorers.filter((s) => s.type === 'judge').map((s) => s.judge ?? ''))].flatMap((j) => {
+    const c = judges[j];
+    const version = c?.version ?? 1;
+    if (c?.status === 'gate') return [];
+    if (c?.status === 'advisory') {
+      return [line('judge_not_counted', 'info', `judge ${j} v${version} is advisory${c.reason ? ` (${c.reason})` : ''}: its scores are shown, not counted`, {
+        judge: j, judge_version: version, judge_status: 'advisory', why: c.reason ?? '',
+      })];
+    }
+    return [line('judge_not_counted', 'info', `judge ${j} v${version} is uncalibrated: its scores are shown, not counted`, {
+      judge: j, judge_version: version, judge_status: 'uncalibrated', why: '',
+    })];
+  });
+  const count = judgeLines.length === 0;
+  const hasCode = suite.scorers.some((s) => s.type !== 'judge' && s.type !== 'pairwise');
+  const noScore = !count && !hasCode;
+  const measure: RunVerdict['measure'] = count ? 'score' : hasCode ? 'code_score' : undefined;
+  const split = run.split !== gate.split
+    ? [line('wrong_split', 'blocks', `the run is on split ${run.split}; the gate reads ${gate.split}`, { split: run.split, want_split: gate.split })]
+    : [];
+  const shared = [...(!count && hasCode ? [CODE_CHECKS] : []), RUNNING, ...split, ...judgeLines, ...(noScore ? [NO_SCORE] : []), ...(noScore ? [] : [NO_SUMMARY])];
+  const base = run.baseline || run.candidates[0]?.raw;
+  const min = gate.min;
+  const scores = { measure, n: 0, score: null, low: null, high: null, min_n: gate.min_n, ...(min !== undefined && { min }) };
+  return run.candidates.map(({ raw }): RunVerdict => {
+    if (raw !== base) {
+      return {
+        candidate: raw, role: 'candidate', result: 'undecided', against: 'baseline', baseline: base, ...scores, max_drop: gate.max_drop,
+        sentence: `${raw} is undecided: ${RUNNING_WHY}`, reasons: shared,
+      };
+    }
+    const others = run.candidates.length > 1;
+    if (min !== undefined) {
+      return { candidate: raw, role: 'baseline', result: 'undecided', against: 'min', ...scores, sentence: `${raw} is undecided: ${RUNNING_WHY}`, reasons: shared };
+    }
+    return {
+      candidate: raw, role: 'baseline', result: 'undecided', against: 'none', ...scores,
+      sentence: others ? BASE_SENTENCE(raw) : NO_BAR_SENTENCE.replace('variant:default', raw),
+      reasons: [...shared, others ? isBaseline(raw) : NO_BAR],
+    };
+  });
+}

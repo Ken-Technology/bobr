@@ -102,10 +102,11 @@ export function daysTone(days: number): 'fail' | 'warn' | 'none' {
   return 'none';
 }
 
-// kindTone is a kind's pill: amber for what stopped a change, violet for what needs a look.
-export function kindTone(kind: ReviewKind | string): 'amber' | 'violet' | 'outline' {
+// kindTone is a kind's pill: amber for what stopped a change, neutral for what needs a look. Violet is kept for
+// selection, focus and the active tab.
+export function kindTone(kind: ReviewKind | string): 'amber' | 'neutral' | 'outline' {
   if (kind === 'guard' || kind === 'hold') return 'amber';
-  if (kind === 'conflict' || kind === 'probe') return 'violet';
+  if (kind === 'conflict' || kind === 'probe') return 'neutral';
   return 'outline';
 }
 

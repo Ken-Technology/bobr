@@ -118,17 +118,18 @@ describe("the week's changes", () => {
     expect(since).toBeLessThanOrEqual(now - WEEK + 60_000);
     expect(ask.get('limit')).toBe('500');
     expect(within(strip).getByRole('link', { name: 'acme/swift-4 added' }).getAttribute('href')).toBe('#/catalog/acme/swift-4');
-    expect(within(strip).getByText('fake-a/swift-3 input price: $2.50 to $3.00')).toBeTruthy();
+    expect(within(strip).getByText('fake-a/swift-3 input price: $3.00 to $2.40')).toBeTruthy();
+    expect(within(strip).getByText('fake-a/swift-3 output price: $15.00 to $12.00')).toBeTruthy();
     expect(within(strip).queryByRole('link', { name: /fake-a\/swift-3/ })).toBeNull(); // an offer has no page
-    expect(within(strip).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(strip).getAllByRole('listitem')).toHaveLength(5);
     expect(within(strip).queryByText(/more$/)).toBeNull();
     expect(asked(calls, DIFF)).toHaveLength(1); // the same since on every render
 
     cleanup();
     renderWithApp({ routes: [diffReply(() => ({ body: diffAnswer(6) })), ...fixtures], hash: '#/catalog' });
-    const ten = await screen.findByRole('region', { name: 'Changed since last week' });
-    expect(within(ten).getAllByRole('listitem')).toHaveLength(6);
-    expect(within(ten).getByText('and 4 more')).toBeTruthy();
+    const eleven = await screen.findByRole('region', { name: 'Changed since last week' });
+    expect(within(eleven).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(eleven).getByText('and 5 more')).toBeTruthy();
   });
 
   it('says when nothing changed', async () => {
@@ -169,7 +170,7 @@ describe('one identity', () => {
       ['Provider', 'Id', 'Input', 'Output', 'Cache', 'Context', 'Thinking', 'Status', 'Retires', 'Linked by'],
     );
     expect(rows).toHaveLength(3);
-    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$3.00', '$15.00', '$0.3000', '200k', 'low, medium, high', 'Available', '-', 'A catalog file']);
+    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$2.40', '$12.00', '$0.3000', '200k', 'low, medium, high', 'Available', '-', 'A catalog file']);
     expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
     expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
     // The status as stored is on the hover.

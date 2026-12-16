@@ -11,15 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/Ken-Technology/bobr/internal/ab"
+	"github.com/Ken-Technology/bobr/internal/ab/report"
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
@@ -126,7 +125,12 @@ func dueAlerts(r *core.Report) []alert {
 			if c.Variant == r.Control || c.Verdict == "" || c.Verdict == core.VerdictUndecided {
 				continue
 			}
-			parts = append(parts, fmt.Sprintf("%s %s %s [%s, %s]", c.Variant, c.Verdict, num(c.Change), num(c.Low), num(c.High)))
+			// As the experiment page writes a change: in percent from Relative when there is one, else in the metric's unit.
+			words, v, lo, hi := report.ChangeWords(primary.Metric, true), c.Relative, c.RelativeLow, c.RelativeHigh
+			if v == nil {
+				words, v, lo, hi = report.ChangeWords(primary.Metric, false), c.Change, c.Low, c.High
+			}
+			parts = append(parts, fmt.Sprintf("%s %s %s [%s, %s]", c.Variant, c.Verdict, shown(words, v), shown(words, lo), shown(words, hi)))
 		}
 		if len(parts) > 0 {
 			due = append(due, alert{typ: core.AlertDecided, severity: "info",
@@ -168,26 +172,27 @@ func brokenGuardrails(r *core.Report) []core.GuardrailResult {
 	return out
 }
 
-// guardrailText is one guardrail result as "<metric> <change> [<low>, <high>], limit <limit>", such as
-// "error_rate +0.25 [+0.13, +0.37], limit +0.02". The limit is the change max_worse allows in the bad direction:
-// on a metric where higher is better (better is core.BetterHigher) it is negative, "outcome:reply -0.25 [-0.37,
-// -0.13], limit -0.02". A relative one is in percent: "latency_ms +30% [+27%, +33%], limit +25%". A missing
+// guardrailText is one guardrail result as "<metric> <change> [<low>, <high>], limit <limit>", each number as the
+// experiment page writes it (report.ChangeWords): "error_rate +25.0% [+13.0%, +37.0%], limit +2.0%", "cost_per_call
+// +$0.0123 [+$0.00457, +$0.0201], limit +$0.001". The limit is the change max_worse allows in the bad direction: on a
+// metric where higher is better (better is core.BetterHigher) it is negative, "outcome:reply -25.0% [-37.0%,
+// -13.0%], limit -2.0%". A relative one is in percent: "latency_ms +30.0% [+27.0%, +33.0%], limit +25.0%". A missing
 // number prints as "-". The alert and the auto-stop reason both use it.
 func guardrailText(g core.GuardrailResult, better string) string {
-	show := num
-	if g.Relative {
-		show = func(v *float64) string {
-			if v == nil || !finite(*v) {
-				return "-"
-			}
-			return signed(*v*100) + "%"
-		}
-	}
+	words := report.ChangeWords(g.Metric, g.Relative)
 	limit := g.MaxWorse
 	if better == core.BetterHigher {
 		limit = -limit
 	}
-	return fmt.Sprintf("%s %s [%s, %s], limit %s", g.Metric, show(g.Change), show(g.Low), show(g.High), show(&limit))
+	return fmt.Sprintf("%s %s [%s, %s], limit %s", g.Metric, shown(words, g.Change), shown(words, g.Low), shown(words, g.High), words(limit))
+}
+
+// shown is *v as words writes it, or "-" for a missing number (words writes NaN and infinity as "-" too).
+func shown(words func(float64) string, v *float64) string {
+	if v == nil {
+		return "-"
+	}
+	return words(*v)
 }
 
 // betterOf is the direction of metric on r (core.BetterLower, BetterHigher or BetterNone), or "" when r has no
@@ -199,33 +204,6 @@ func betterOf(r *core.Report, metric string) string {
 	}
 	return r.Metrics[i].Better
 }
-
-// num is signed(*v), or "-" for a missing number.
-func num(v *float64) string {
-	if v == nil || !finite(*v) {
-		return "-"
-	}
-	return signed(*v)
-}
-
-// signed rounds v to 3 significant digits and prints it with no exponent, with a "+" before a value that is not
-// negative: 0.25 is "+0.25", -0.0012 is "-0.0012", 12345 is "+12300".
-func signed(v float64) string {
-	if !finite(v) {
-		return "-"
-	}
-	r, _ := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 3, 64), 64)
-	if r == 0 {
-		r = 0 // no "-0"
-	}
-	s := strconv.FormatFloat(r, 'f', -1, 64)
-	if r >= 0 {
-		s = "+" + s
-	}
-	return s
-}
-
-func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 // channels reads the project's ab.notify. No settings object, or no ab settings, is no channel. Any other error
 // is returned.

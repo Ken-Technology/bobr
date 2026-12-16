@@ -28,12 +28,15 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     const plan = res.refs.find((r) => r.name === 'agents.plan')!;
     const reply = res.refs.find((r) => r.name === 'support.reply')!;
     expect([reply.thinking, reply.new_thinking, reply.thinking_note]).toEqual(['medium', 'low', 'medium is not a level of small-2: it will use low']);
-    expect([plan.thinking, plan.new_thinking, plan.dropped_vendors]).toEqual(['high', 'low', ['fake-c']]);
+    expect([plan.thinking, plan.new_thinking, plan.dropped_vendors]).toEqual(['max', 'low', ['fake-c']]);
     expect(res.warnings).toContainEqual({ name: 'replace', ok: false, advisory: true,
       message: 'operation/agents.plan#/settings/model: small-2 is not routed to fake-c: the vendor order here is now fake-a' });
-    expect(res.compare.to).toEqual({ name: 'small-2', exists: true, price_input: 0.4, price_output: 1.6, prices: [{ input: 0.4, output: 1.6, reasoning: 2 }],
+    // fake-a bills small-2's own price; fake-b bills the lower output price bobr applied at its entry.
+    expect(res.compare.to).toEqual({ name: 'small-2', exists: true, price_input: 0.4, price_output: 1.2,
+      prices: [{ input: 0.4, output: 1.6, reasoning: 2 }, { input: 0.4, output: 1.2, source: 'catalog' }],
       context_window: 0, thinking_levels: ['none', 'low'], vendors: ['fake-a', 'fake-b'], tiers: [['fake-a', 'fake-b']] });
-    expect(res.change_set).toMatchObject({ id: 0, size: 5, title: 'Replace large-1 with small-2' });
+    // Five places, four writes: budget new-one matches small-2 already, so adding it writes nothing.
+    expect(res.change_set).toMatchObject({ id: 0, size: 4, title: 'Replace large-1 with small-2' });
     expect(res.changes.filter((c) => c.kind === 'operation').map((c) => [c.name, (c.after as unknown as { settings: { model: string } }).settings.model])).toEqual([
       ['agents.plan', 'small-2'], ['support.reply', 'small-2'],
     ]);
@@ -54,9 +57,10 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
       ['group/support#/settings/model', 'model', true],
       ['operation/lead.fit#/settings/model', 'follows', false],
       ['operation/support.classify#/settings/model', 'follows', false],
+      ['operation/support.draft#/settings/model', 'follows', false],
     ]);
     const [, group, fit] = res.refs;
-    expect(group.follows).toEqual(['operation/lead.fit', 'operation/support.classify']);
+    expect(group.follows).toEqual(['operation/lead.fit', 'operation/support.classify', 'operation/support.draft']);
     expect(group.thinking_note).toBe('mid-1 takes no thinking level: thinking is left out here');
     expect(fit.field).toBe('model, from group support');
     expect(res.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(['budget tenant-cap', 'group support']);
@@ -64,11 +68,11 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
   });
 
   it('sets none where an operation would take a level from above, as the server does, and keeps a variant on its own model at its level', async () => {
-    // agents.plan sets its own high; mid-1 takes no level, and the project defaults set low: it gets none.
+    // agents.plan sets its own max; mid-1 takes no level, and the project defaults set low: it gets none.
     const plan = 'operation/agents.plan#/settings/model';
     const res = await replace({ from: ['large-1'], to: 'mid-1', refs: [plan] }, { dryRun: true });
     const row = res.refs.find((r) => r.id === plan)!;
-    expect([row.thinking, row.new_thinking, row.thinking_note]).toEqual(['high', 'none', 'mid-1 takes no thinking level: thinking is set to none here, where it would take low from above']);
+    expect([row.thinking, row.new_thinking, row.thinking_note]).toEqual(['max', 'none', 'mid-1 takes no thinking level: thinking is set to none here, where it would take low from above']);
     expect(res.changes.map((c) => (c.after as unknown as { settings: object }).settings)).toEqual([{ model: 'mid-1', vendors: ['fake-c', 'fake-a'], thinking: 'none' }]);
     expect((res.warnings ?? []).filter((w) => w.name === 'thinking_level')).toEqual([]);
 
@@ -130,11 +134,13 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     const dry = await replace({ from: ['small-2'], to: 'embed-1' }, { dryRun: true });
     // The demo's judges helpful and helpful-pair grade on small-2 too: a replace lists them, as where used does.
     expect(dry.refs.map((r) => [r.id, r.action, r.problem])).toEqual([
+      ['budget/new-one#/match/model/1', 'add', undefined],
       ['judge/helpful#/model', 'swap', undefined],
       ['judge/helpful-pair#/model', 'swap', undefined],
       ['operation/search.rerank#/settings/model', 'swap', 'embed-1 is routed to none of the vendors this setting orders: fake-b'],
       ['operation/support.classify#/variants/1/settings/model', 'swap', undefined],
       ['operation/support.reply#/settings/picks/models/0/model', 'add', undefined],
+      ['override/tenant-a.support.classify#/settings/model', 'swap', undefined],
     ]);
     expect([dry.change_set, dry.changes]).toEqual([null, []]);
     const err = await replace({ from: ['small-2'], to: 'embed-1' }).catch((e: ApiError) => e);
@@ -193,7 +199,9 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
       .toEqual([409, 'conflict', 'the places changed after the preview: preview again, then apply']);
     expect((await spec('operation', 'support.reply')).settings).toMatchObject({ model: 'large-1' });
     const done = await replace({ from: ['large-1'], to: 'small-2', expect: dry.digest });
-    expect(done.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(expect.arrayContaining(['budget new-one', 'family swift', 'family locked-swift']));
+    // new-one matches small-2 already, so adding it changes nothing there.
+    expect(done.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(expect.arrayContaining(['family swift', 'family locked-swift']));
+    expect(done.changes.some((c) => c.kind === 'budget' && c.name === 'new-one')).toBe(false);
     expect(done.changes.find((c) => c.kind === 'family' && c.name === 'swift')?.after).toMatchObject({ current: 'small-2' });
     expect(new Set(done.changes.map((c) => c.change_set))).toEqual(new Set([done.change_set!.id]));
     expect(setKindObject('family', 'swift')?.spec).toMatchObject({ current: 'small-2' });
@@ -205,5 +213,13 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     const res = await replace({ from: ['mid-1'], to: 'large-1', refs: ['judge/tone#/model'] }, { reason: 'grade on large-1' });
     expect(res.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(['judge tone']);
     expect(setKindObject('judge', 'tone')).toMatchObject({ version: before.version + 1, spec: { model: 'large-1' } });
+  });
+
+  it("lists a level a route entry adds among the target's levels, as the server counts them", async () => {
+    await api.send('PUT', '/admin/v1/objects/model/entry-levels-2', { spec: {
+      types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/entry-levels-2', capabilities: { thinking_levels: ['low', 'high'] } }] }],
+    } });
+    const res = await replace({ from: ['small-1'], to: 'entry-levels-2' }, { dryRun: true });
+    expect(res.compare.to.thinking_levels).toEqual(['low', 'high']);
   });
 });

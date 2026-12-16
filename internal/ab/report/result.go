@@ -221,7 +221,7 @@ func pct(v float64) string {
 }
 
 // signed rounds v to 3 significant digits and writes it with no exponent and a sign: 0.25 is "+0.25", -0.0012 is
-// "-0.0012", 12345 is "+12300". The alerts write changes the same way.
+// "-0.0012", 12345 is "+12300".
 func signed(v float64) string {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return "-"
@@ -280,6 +280,16 @@ func inUnit(metric string) func(float64) string {
 		}
 		return "+" + s
 	}
+}
+
+// ChangeWords is how the experiment page writes a change on metric: in percent with one decimal when relative (a
+// share of the control's value), else in the metric's unit (inUnit). The A/B alerts write their numbers with it, so
+// an alert and the page read the same.
+func ChangeWords(metric string, relative bool) func(float64) string {
+	if relative {
+		return pct
+	}
+	return inUnit(metric)
 }
 
 // thousands writes n with a comma every three digits: 1200 is "1,200".

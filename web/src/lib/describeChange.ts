@@ -517,9 +517,15 @@ function routeLines(before: unknown, after: unknown): string[] {
   return lines;
 }
 
-// vendorLines says a vendor's change, and its batch block turned on or off: the block's presence is what takes
-// batch jobs, and an empty block has no field to say it by. A block turned off says so once, not field by field.
+// CATALOG_GONE says a vendor's catalog block removed: with no catalog binding, bobr writes it no price at all
+// (newPrice in internal/modelcat/pass_facts.go), so the block's fields are not said one by one.
+const CATALOG_GONE = 'Removed its catalog settings: bobr never writes a price for a vendor with none.';
+
+// vendorLines says a vendor's change, its catalog block removed, and its batch block turned on or off: the batch
+// block's presence is what takes batch jobs, and an empty block has no field to say it by. A block turned off or
+// removed says so once, not field by field.
 function vendorLines(b: Obj, a: Obj): string[] {
+  if (isObj(b.catalog) && !isObj(a.catalog)) return [...vendorLines(without(b, ['catalog']), a), CATALOG_GONE];
   const was = isObj(b.batch);
   const now = isObj(a.batch);
   if (was === now) return tableLines(VENDOR, b, a);

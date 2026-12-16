@@ -256,6 +256,25 @@ func TestResultInUnits(t *testing.T) {
 	}
 }
 
+func TestChangeWords(t *testing.T) {
+	for _, c := range []struct {
+		metric   string
+		relative bool
+		v        float64
+		want     string
+	}{
+		{"error_rate", false, 0.25, "+25.0%"},
+		{"cost_per_call", false, -0.0012, "-$0.0012"},
+		{"latency_ms", false, 12345.6, "+12 s"},
+		{"latency_ms", true, 0.3, "+30.0%"},
+		{"quality", false, 0.25, "+0.25"},
+	} {
+		if got := ChangeWords(c.metric, c.relative)(c.v); got != c.want {
+			t.Errorf("ChangeWords(%q, %v)(%v) = %q, want %q", c.metric, c.relative, c.v, got, c.want)
+		}
+	}
+}
+
 // TestResultSentenceInUnit: the sentence writes the primary metric's absolute change and interval in the metric's
 // unit, and a relative change stays in percent whatever the metric's unit.
 func TestResultSentenceInUnit(t *testing.T) {

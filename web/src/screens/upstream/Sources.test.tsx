@@ -127,7 +127,8 @@ describe('where bobr looks', () => {
     const lists = await screen.findByRole('table', { name: 'Vendor lists' });
     const c = within(lists).getByText('fake-c').closest('tr') as HTMLElement;
     expect(within(c).getByText(/^Failed: the key was refused \(HTTP 401\)/)).toBeTruthy();
-    expect(within(within(lists).getByText('fake-a').closest('tr') as HTMLElement).getByText('41')).toBeTruthy();
+    // fake-a lists 7 ids that are not gone: the ids its page lists.
+    expect(within(within(lists).getByText('fake-a').closest('tr') as HTMLElement).getByText('7')).toBeTruthy();
     const catalogs = screen.getByRole('table', { name: 'Catalog sources' });
     const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
     expect(within(md).getByText('Every 6 hours')).toBeTruthy();

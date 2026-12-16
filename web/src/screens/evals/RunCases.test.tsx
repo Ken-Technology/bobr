@@ -51,9 +51,9 @@ describe('a run: cases', () => {
     expect(within(c12).getByText('Changed')).toBeTruthy();
     expect(within(row('c01')).queryByText('Changed')).toBeNull();
     const base = c12.children[4 + cands.indexOf('variant:default')] as HTMLElement;
-    expect(base.querySelector('.cs-1')!.textContent).toBe('BAD reply');
+    expect(base.querySelector('.cs-1')!.textContent).toBe('GOOD question. I cannot help with that.');
     expect(within(base).getByText('0.000').closest('.st')!.className).toBe('st fail');
-    expect(base.querySelector('.cs-fl')!.textContent).toBe('did not pass helpful/answers');
+    expect(base.querySelector('.cs-fl')!.textContent).toBe('did not pass helpful/helpful');
     const other = c12.children[4 + cands.indexOf('variant:concise')] as HTMLElement;
     expect(other.querySelector('.cs-1')!.textContent).toBe('GOOD reply');
     expect(within(other).getByText('1.000').closest('.st')!.className).toBe('st ok');
@@ -61,7 +61,7 @@ describe('a run: cases', () => {
 
     const c05 = row('c05').children[4] as HTMLElement;
     expect(within(c05).getByText('no score').className).toBe('st warn');
-    expect(c05.querySelector('.cs-fl')!.textContent).toBe('could not grade helpful/answers');
+    expect(c05.querySelector('.cs-fl')!.textContent).toBe('could not grade helpful/helpful');
     expect(screen.queryByText(/^Showing /)).toBeNull();
   });
 
@@ -210,7 +210,7 @@ describe('a run: cases', () => {
     expect(await within(d).findByText('[q12] How do I cancel my plan?')).toBeTruthy();
     expect(d.querySelector('.ev-expected')).toBeNull();
     expect(within(d).getByRole('heading', { name: 'Answers', level: 3 })).toBeTruthy();
-    const text = within(d).getByText('BAD reply');
+    const text = within(d).getByText('GOOD question. I cannot help with that.');
     const helpful = within(d).getByText('helpful', { selector: '.ev-sch b' }).closest('.ev-sc') as HTMLElement;
     expect(within(helpful).getByRole('img', { name: 'Failed' })).toBeTruthy();
     expect(within(helpful).getByText('Judge')).toBeTruthy();
@@ -230,7 +230,7 @@ describe('a run: cases', () => {
     expect(text.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(helpful.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(why).getByText('helpful v2')).toBeTruthy();
-    expect(within(why).getByText('answers')).toBeTruthy();
+    expect(within(why).getByText('helpful')).toBeTruthy();
     expect(within(why).getByText('model v1')).toBeTruthy();
     expect(within(why).getByText('The reply does not answer the question.')).toBeTruthy();
 

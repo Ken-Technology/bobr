@@ -206,6 +206,14 @@ const ALERTS: Stored[] = DEFS.map((d) => ({
   name: d.name, version: d.version, spec: d.spec, states: RUNS.get(d.name)!.states, updated_at: at(d.changed), updated_by: 'ana@example.com',
 }));
 
+// firingAlerts is each series that fires now, of an alert that is neither off nor muted: what the server's inbox
+// raises an alert item for (internal/inbox/ops_kinds.go).
+export function firingAlerts(): { alert: string; spec: AlertSpec; series: string; since: string; value: number }[] {
+  const live = ALERTS.filter((a) => !a.spec.disabled && !(a.spec.muted_until && Date.parse(a.spec.muted_until) > Date.now()));
+  return live.flatMap((a) => a.states.filter((st) => st.state === 'firing')
+    .map((st) => ({ alert: a.name, spec: a.spec, series: st.series, since: st.since, value: st.value })));
+}
+
 // EVENTS holds each alert's events newest first; ids grow with time across alerts.
 const EVENTS = new Map<string, AlertEvent[]>();
 [...RUNS.values()]
