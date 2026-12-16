@@ -90,7 +90,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Operations | Operations | `#/operations`, `#/operations/<name>`, with `/route` and `/changes` |
 | Operations | Prompts | Prompts at `#/prompts...`, Variables at `#/prompt-variables`; the editor at `#/prompt-edit...` and the playground at `#/playground` |
 | Operations | Experiments | `#/experiments...` |
-| Models | Models | `#/models`, `#/models/<name>` |
+| Models | Models | `#/models`, `#/models/<name>`; replace a model everywhere at `#/replace?from=<name>` |
 | Models | Vendors | `#/vendors`, `#/vendors/<name>` |
 | Models | Catalog | Identities at `#/catalog` and `#/catalog/<lab>/<model>`, Families at `#/families...`, Review at `#/review` |
 | Evals | Runs | `#/evals`, filtered `#/evals?suite=<s>&operation=<op>&kind=<k>&status=<st>`, `#/evals/runs/<id>`; verdict drift at `#/drift` |
