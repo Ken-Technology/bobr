@@ -8,13 +8,15 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { suiteObjects } from '../evals/fixtures.data';
+import { datasetBulkFixtures } from './fixtures.bulk';
 
 type Dataset = components['schemas']['Dataset'];
 type Case = components['schemas']['Case'];
 type CaseList = components['schemas']['CaseList'];
 type CaseCounts = components['schemas']['CaseCounts'];
 
-const datasets: Dataset[] = [
+export const datasets: Dataset[] = [
   {
     name: 'labels.helpful', kind: 'labels', rubric: 'helpful', description: 'Labelled replies of support.reply',
     created_at: '2026-11-02T09:00:00Z', cases: 34, dev: 15, holdout: 19,
@@ -78,7 +80,7 @@ const search: Case[] = SEARCHES.map((q, i) => ({
 }));
 
 // cases is each dataset's live cases, by id; putCases adds to them.
-const cases = new Map<string, Case[]>([['support-gold', gold], ['from-prod', prod], ['labels.helpful', labels], ['search-gold', search]]);
+export const cases = new Map<string, Case[]>([['support-gold', gold], ['from-prod', prod], ['labels.helpful', labels], ['search-gold', search]]);
 
 const notFound = (name: string) => ({ status: 404, body: { error: { code: 'not_found', message: `no dataset named ${name}` } } });
 const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
@@ -168,6 +170,7 @@ async function putCases(req: ApiRequest, d: Dataset) {
 const named = (m: RegExpMatchArray | null) => datasets.find((d) => d.name === decodeURIComponent(m![1]));
 
 export const fixtures: FixtureRoute[] = [
+  ...datasetBulkFixtures({ datasets, cases, suites: suiteObjects }),
   { method: 'GET', path: '/admin/v1/eval/datasets', reply: () => ({ body: { datasets: datasets.map(info) } }) },
   {
     method: 'GET',
