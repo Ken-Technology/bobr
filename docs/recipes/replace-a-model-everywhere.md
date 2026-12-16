@@ -38,13 +38,12 @@ operation support.triage  model  operation/support.triage#/settings/model
 
 ## 2. Open Replace
 
-Replace is a page of its own (`#/replace`), and it needs the role `change`. Three ways lead there:
+Replace is a page of its own (`#/replace`), and it needs the role `change`. Four ways lead there:
 
 - `Replace everywhere` in the header of a model's page;
 - `Replace everywhere` on its Used by card;
-- Models: tick one or more models, then `Replace with...` in the bar.
-
-The inbox's `Review switch`, on a model that is retiring, gone from its vendor or has a newer version, opens the old model's page, where `Replace everywhere` is.
+- Models: tick one or more models, then `Replace with...` in the bar;
+- the inbox's `Review switch`, on a model that is retiring, gone from its vendor or has a newer version. A newer version comes chosen as the new model, and so does a retiring model's successor when the project has it ([The inbox](../inbox.md)).
 
 ## 3. Pick the new model
 

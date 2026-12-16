@@ -77,7 +77,7 @@ Replace with... opens a page of its own: [Replace a model everywhere](replace-a-
 
 ## Rename
 
-Rename takes one object at a time, from the bar with one row ticked, or from the page of an operation, a model or a vendor. It changes the name everywhere it is used, in the same step: renaming a model rewrites every operation, override, budget and judge that names it, and the review lists each one. For an operation, a model or a prompt, the old name keeps answering calls, so no caller breaks. Spend and budgets keep counting across the rename: a budget that counts the object remembers its old name, and a key's quota moves with the key. Analytics keeps the old name on the hours before the rename until their window passes.
+Rename takes one object at a time, from the bar with one row ticked, or from the page of an operation, a model or a vendor, or a group's card on Operations. It changes the name everywhere it is used, in the same step: renaming a model rewrites every operation, override, budget and judge that names it, and the review lists each one. For an operation, a model or a prompt, the old name keeps answering calls, so no caller breaks. Spend and budgets keep counting across the rename: a budget that counts the object remembers its old name, and a key's quota moves with the key. Analytics keeps the old name on the hours before the rename until their window passes.
 
 A rename that rewrites other objects is one change set and undoes in one step. [Renames](../concepts/renames.md) has the rules, and what answers to the old name.
 
