@@ -8,6 +8,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -376,8 +377,10 @@ func TestPlanReplaceNoThinkingLevel(t *testing.T) {
 	objs[core.KindModel]["small-3"] = json.RawMessage(`{"types":["chat"],"capabilities":{"thinking_levels":["none"]},` +
 		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-3"}]}]}`)
 	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-3", Refs: []string{reply}})
+	// Its group is left out and still sets minimal, so support.reply would take it: it gets none.
 	for _, r := range p.Refs {
-		if r.ID == reply && (r.NewThinking != "" || r.ThinkingNote != "small-3 takes no thinking level: thinking is left out here") {
+		if r.ID == reply && (r.NewThinking != "none" ||
+			r.ThinkingNote != "small-3 takes no thinking level: thinking is set to none here, where it would take minimal from above") {
 			t.Fatalf("%+v", r)
 		}
 	}
@@ -387,6 +390,83 @@ func TestPlanReplaceNoThinkingLevel(t *testing.T) {
 	if want := "thinking for " + reply + ": small-2 has no level low; it takes none"; err == nil || err.Error() != want {
 		t.Fatalf("err %v, want %q", err, want)
 	}
+}
+
+// TestPlanReplaceNoneWhereALevelIsInherited: on a model with no thinking control, an operation's block that would take
+// a level from above gets none, which says what its calls get, and a variant on a model of its own keeps the level it
+// ran.
+func TestPlanReplaceNoneWhereALevelIsInherited(t *testing.T) {
+	reply := "operation/support.reply#/settings/model"
+	// support.reply alone: its own minimal goes, and its group still sets minimal, so it gets none.
+	p := plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{reply}})
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	note := "small-2 takes no thinking level: thinking is set to none here, where it would take minimal from above"
+	for _, r := range p.Refs {
+		if r.ID == reply && (r.Thinking != "minimal" || r.NewThinking != "none" || r.ThinkingNote != note) {
+			t.Fatalf("%+v", r)
+		}
+	}
+	specs, _ := written(p.Puts(core.PutObject{}))
+	sameJSON(t, "support.reply", specs["operation/support.reply"], `{"group":"support","type":"chat","settings":{"model":"small-2","thinking":"none"}}`)
+
+	// An operation that sets no level, with a variant on a model of its own that sets none either.
+	objs := fixture()
+	objs[core.KindOperation]["support.reply"] = json.RawMessage(`{"group":"support","type":"chat","settings":{"model":"small-1"},` +
+		`"variants":[{"name":"a","weight":50},{"name":"big","weight":50,"settings":{"model":"large-1"}}]}`)
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{reply}})
+	if err := p.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range p.Refs {
+		if r.ID == reply && (r.Thinking != "minimal" || r.NewThinking != "none" || r.ThinkingNote != note) {
+			t.Fatalf("%+v", r)
+		}
+	}
+	specs, _ = written(p.Puts(core.PutObject{}))
+	sameJSON(t, "support.reply", specs["operation/support.reply"], `{"group":"support","type":"chat","settings":{"model":"small-2","thinking":"none"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"big","weight":50,"settings":{"model":"large-1","thinking":"minimal"}}]}`)
+	if slices.ContainsFunc(p.Warnings, func(w string) bool { return strings.Contains(w, "variants/1") }) {
+		t.Fatalf("a kept level is no moved level: %q", p.Warnings)
+	}
+
+	// A variant on a model of its own is planned too: variant b of agents.plan moves to small-2 and its own high
+	// goes; agents.plan itself sets no level and nothing above it does, so nothing is left to take and it is removed.
+	plan2 := "operation/agents.plan#/variants/1/settings/model"
+	p = plan(t, fixture(), modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{plan2}})
+	for _, r := range p.Refs {
+		if r.ID == plan2 && (r.NewThinking != "" || r.ThinkingNote != "small-2 takes no thinking level: thinking is left out here") {
+			t.Fatalf("%+v", r)
+		}
+	}
+	// With agents.plan's own settings at medium, the variant would take medium from it: it gets none.
+	objs = fixture()
+	objs[core.KindOperation]["agents.plan"] = json.RawMessage(`{"group":"billing","type":"chat","settings":{"model":"large-1","thinking":"medium"},` +
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"small-1","thinking":"high"}}]}`)
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{plan2}})
+	for _, r := range p.Refs {
+		if r.ID == plan2 && (r.NewThinking != "none" ||
+			r.ThinkingNote != "small-2 takes no thinking level: thinking is set to none here, where it would take medium from above") {
+			t.Fatalf("%+v", r)
+		}
+	}
+	specs, _ = written(p.Puts(core.PutObject{}))
+	sameJSON(t, "agents.plan", specs["operation/agents.plan"], `{"group":"billing","type":"chat","settings":{"model":"large-1","thinking":"medium"},`+
+		`"variants":[{"name":"a","weight":50},{"name":"b","weight":50,"settings":{"model":"small-2","thinking":"none"}}]}`)
+
+	// A group keeps today's removal: it reaches other models.
+	group := "group/support#/settings/model"
+	objs = fixture()
+	objs[core.KindSettings]["project"] = json.RawMessage(`{"defaults":{"model":"small-1","thinking":"low"}}`)
+	p = plan(t, objs, modelops.ReplaceRequest{From: []string{"small-1"}, To: "small-2", Refs: []string{group}})
+	for _, r := range p.Refs {
+		if r.ID == group && (r.NewThinking != "" || r.ThinkingNote != "small-2 takes no thinking level: thinking is left out here") {
+			t.Fatalf("%+v", r)
+		}
+	}
+	specs, _ = written(p.Puts(core.PutObject{}))
+	sameJSON(t, "group/support", specs["group/support"], `{"settings":{"model":"small-2","vendors":["fake-a"]}}`)
 }
 
 func TestPlanReplaceNothingTicked(t *testing.T) {
