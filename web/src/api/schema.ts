@@ -6958,10 +6958,6 @@ export interface components {
              */
             warnings: components["schemas"]["CheckResult"][];
         };
-        RenameRequest: {
-            /** @description The object's new name, under the name rule of its kind. */
-            to: string;
-        };
         RenameResult: {
             /** @description The set written, or on a dry run the set it would write (id 0). Null when only the object itself changed. */
             change_set: components["schemas"]["ChangeSet"] | null;
@@ -10496,7 +10492,11 @@ export interface components {
         };
         /** @description The new name of what a rename renames. */
         RenameRequest: {
-            /** @description The new name. A key's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, as on a create. */
+            /**
+             * @description The new name, under the name rule of what is renamed, as on a create. A key's, an operation's, a
+             *     model's or a group's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with
+             *     a letter or digit; a prompt's is up to 256 characters, such segments joined by `/`.
+             */
             to: string;
         };
         /** @description The answer of a key rename. */
@@ -17111,9 +17111,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own

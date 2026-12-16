@@ -9,8 +9,8 @@ test: demo
 Here a budget names operation `support.triage`, so the rename rewrites the budget too:
 
 ```sh test
-bobr set budget triage-month --spec '{"match":{"operation":["support.triage"]},"limit":100}' --reason "docs: a budget on triage" >/dev/null
-bobr rename operation support.triage support.sort --reason "docs: clearer name"
+bobr set budget triage-month --spec '{"match":{"operation":["support.triage"]},"limit":100}' --note "docs: a budget on triage" >/dev/null
+bobr rename operation support.triage support.sort --note "docs: clearer name"
 ```
 
 ```text output
@@ -48,7 +48,7 @@ X-Bobr-Renamed: operation support.triage is now support.sort
 
 The call is recorded under `support.sort`. The old name is never registered again, and no new object may take it while the renamed one exists, not even a family under a model's old name: calls to it run there. To use it for something else, rename the object back, or delete it first.
 
-A rename is refused when the new name is taken: by a live object, by one that was deleted (its history keeps the name), or as a former name of another live object. Renaming an object back to one of its own former names is allowed. The operation a running experiment tests keeps its name until the experiment stops, and a prompt another prompt includes keeps its name until the include changes.
+A rename is refused when the new name is taken: by a live object, by one that was deleted (its history keeps the name), or as a former name of another live object. Renaming an object back to one of its own former names is allowed. A prompt another prompt includes keeps its name until the include changes. A running experiment follows its operation to the new name and keeps running: it still tests the same operation, and every unit stays in its arm.
 
 ## Roles
 
@@ -64,7 +64,7 @@ To undo a rename, undo its change set: the object is renamed back, with its spec
 
 ```sh test
 set=$(bobr audit sets --limit 1 | awk 'NR == 2 { print $1 }')
-bobr audit undo-set "$set" --reason "docs: undo the rename" | head -2
+bobr audit undo-set "$set" --note "docs: undo the rename" | head -2
 ```
 
 ```text output

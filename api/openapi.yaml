@@ -14358,14 +14358,6 @@ components:
             reload the registry after the write. The writes were applied.
           items:
             $ref: "#/components/schemas/CheckResult"
-    RenameRequest:
-      type: object
-      additionalProperties: false
-      required: [to]
-      properties:
-        to:
-          type: string
-          description: The object's new name, under the name rule of its kind.
     RenameResult:
       type: object
       required: [change_set, changes, warnings]
@@ -20003,8 +19995,11 @@ components:
         to:
           type: string
           minLength: 1
-          maxLength: 128
-          description: The new name. A key's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, as on a create.
+          maxLength: 256
+          description: |
+            The new name, under the name rule of what is renamed, as on a create. A key's, an operation's, a
+            model's or a group's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with
+            a letter or digit; a prompt's is up to 256 characters, such segments joined by `/`.
     KeyRenameResult:
       type: object
       description: The answer of a key rename.

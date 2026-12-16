@@ -164,6 +164,11 @@ func TestRenameModelKeepsBudgetCounting(t *testing.T) {
 	if code != http.StatusOK || ans.ChangeSet == nil {
 		t.Fatalf("rename: %d %s", code, raw)
 	}
+	for _, c := range ans.Changes {
+		if c.Kind == core.KindBudget && c.Name == "support-month" {
+			t.Fatalf("a budget that does not count models changed: %s", raw)
+		}
+	}
 	// The budget names the new model, remembers the old one, and counts the call made before the rename.
 	var b core.BudgetSpec
 	if specOf(t, srv, core.KindBudget, "small-spend", &b); len(b.Match.Model) != 1 || b.Match.Model[0] != "small-2" ||
@@ -231,6 +236,24 @@ func TestRenamePromptKeepsVersions(t *testing.T) {
 	wantRenamed(t, "the old name", resp, "prompt support/greeting is now support/welcome")
 	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/prompt_labels/support%2Fgreeting", ""); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("the old name's labels are still there: %d", resp.StatusCode)
+	}
+
+	// The undo renames the prompt and its labels back, with every version, and puts the binding back.
+	if code, back, raw := undo(t, srv, ans.ChangeSet.ID, ""); code != http.StatusOK || len(back.Changes) != 3 {
+		t.Fatalf("undo: %d %s", code, raw)
+	}
+	resp, body = srv.Do(t, "GET", "/v1/prompts/support%2Fgreeting?version=1", "")
+	if p := fetched(t, body); resp.StatusCode != http.StatusOK || p.Name != "support/greeting" || p.Text != "Hello." {
+		t.Fatalf("version 1 after the undo: %d %s", resp.StatusCode, body)
+	}
+	wantRenamed(t, "the name after the undo", resp)
+	resp, body = srv.Do(t, "GET", "/v1/prompts/support%2Fgreeting?label=production", "")
+	if p := fetched(t, body); resp.StatusCode != http.StatusOK || p.Version != 2 {
+		t.Fatalf("label production after the undo: %d %s", resp.StatusCode, body)
+	}
+	if specOf(t, srv, core.KindOperation, "support.reply", &op); op.Settings.Prompt == nil ||
+		*op.Settings.Prompt != (core.PromptRef{Name: "support/greeting", Version: 1}) {
+		t.Fatalf("the binding after the undo: %+v", op.Settings.Prompt)
 	}
 }
 
@@ -348,11 +371,6 @@ func TestRenameRefusalsAPI(t *testing.T) {
 	if resp, _ := srv.Do(t, "GET", "/admin/v1/objects/operation/support.reply", ""); resp.StatusCode != http.StatusOK {
 		t.Fatalf("the dry run moved support.reply: %d", resp.StatusCode)
 	}
-	// A rename needs a reason, as every write does.
-	resp, got := srv.Do(t, "POST", "/admin/v1/objects/operation/support.reply/rename", `{"to":"support.answer"}`)
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(got), core.HeaderReason+" is required") {
-		t.Fatalf("no reason: %d %s", resp.StatusCode, got)
-	}
 }
 
 // Below admin, each write of a rename meets the rule a single write meets: a change key renames an operation, but
@@ -372,6 +390,12 @@ func TestRenameAdminRule(t *testing.T) {
 	}
 	if resp, got := post(keys[core.RoleRead], "operation", "support.reply", "support.answer"); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("a read key renamed: %d %s", resp.StatusCode, got)
+	}
+	// A change key names who the rename is for, as every change-role write does.
+	if resp, got := srv.Do(t, "POST", "/admin/v1/objects/operation/support.classify/rename", `{"to":"support.sort"}`,
+		"Authorization", "Bearer "+keys[core.RoleChange]); resp.StatusCode != http.StatusBadRequest ||
+		!strings.Contains(string(got), core.HeaderOnBehalf+" is required for a change key") {
+		t.Fatalf("a change key with no on-behalf-of: %d %s", resp.StatusCode, got)
 	}
 	resp, got := post(keys[core.RoleChange], "model", "small-1", "small-2")
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(got), "this change to settings project needs the admin role") {
@@ -394,16 +418,22 @@ func TestRenameAdminRule(t *testing.T) {
 	}
 }
 
-// TestRenameRunningExperiment: the operation a running experiment tests keeps its name, since moving the experiment
-// to another operation mid-test is what the experiment guard refuses; a model it uses still renames.
+// TestRenameRunningExperiment: a running experiment follows its operation to the new name and keeps running, since
+// it still tests the same operation; the undo moves it back. A model it uses renames too.
 func TestRenameRunningExperiment(t *testing.T) {
 	srv, _ := startedExperiment(t)
-	status, _, got := rename(t, srv, "operation", "support.reply", "support.answer", "")
-	if status != http.StatusConflict || !strings.Contains(got, "experiment exp1: its operation cannot change while it runs") {
-		t.Fatalf("renamed the operation of a running experiment: %d %s", status, got)
+	status, ans, got := rename(t, srv, "operation", "support.reply", "support.answer", "")
+	if status != http.StatusOK || ans.ChangeSet == nil {
+		t.Fatalf("rename the operation of a running experiment: %d %s", status, got)
 	}
-	if _, err := srv.Store.GetObject(context.Background(), "demo", core.KindOperation, "support.reply"); err != nil {
-		t.Fatalf("the refused rename moved the operation: %v", err)
+	if d := experimentDetail(t, srv, "exp1"); d.Spec.Operation != "support.answer" || d.Spec.State != core.ExperimentRunning {
+		t.Fatalf("the experiment after the rename: %+v", d.Spec)
+	}
+	if code, _, raw := undo(t, srv, ans.ChangeSet.ID, ""); code != http.StatusOK {
+		t.Fatalf("undo: %d %s", code, raw)
+	}
+	if d := experimentDetail(t, srv, "exp1"); d.Spec.Operation != "support.reply" || d.Spec.State != core.ExperimentRunning {
+		t.Fatalf("the experiment after the undo: %+v", d.Spec)
 	}
 	status, _, got = rename(t, srv, "model", "small-1", "small-2", "")
 	if status != http.StatusOK {
