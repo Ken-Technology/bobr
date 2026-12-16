@@ -84,7 +84,7 @@ export function inboxItems(now: Date): InboxItem[] {
     }),
     item(now, {
       id: 'thinking_level:support.classify:small-1:low', kind: 'thinking_level', hours: 6,
-      title: 'support.classify asks for thinking level low, which small-1 does not take. Calls are sent no thinking level instead.',
+      title: 'support.classify takes thinking level low from the project defaults, which small-1 does not take. Calls are sent no thinking level instead.',
       subject: op('support.classify'), touches: [op('support.classify'), { kind: 'model', name: 'small-1' }],
       actions: ['fix_levels', 'dismiss'], model: 'small-1',
     }),
@@ -438,20 +438,33 @@ export function vendorModelRoutes(now = new Date()): FixtureRoute[] {
 
 // The settings whose model does not take their thinking level, as GET /admin/v1/thinking/mismatches
 // answers them: support.classify takes the project's low on small-1, which has no thinking control, and
-// agents.plan's max is sent high on large-1.
+// agents.plan's max is sent high on large-1. lead.fit (on small-1 from group support) and search.embed (on
+// embed-1) take the project's low on a model with no thinking control too.
 export function mismatches(): unknown[] {
   return [
     {
-      kind: 'operation', name: 'support.classify', variant: '', level: 'low', level_from: 'project defaults', model: 'small-1',
+      kind: 'operation', name: 'support.classify', variant: '', level: 'low', level_from: 'the project defaults', model: 'small-1',
       family: '', model_from: 'group support', own_level: false, own_model: false, levels: [], nearest: '',
       sent: [{ vendor: 'fake-b', vendor_model: 'small-1-b', tier: 0, level: '' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 1, level: '' }],
-      message: 'operation support.classify takes thinking low from the project defaults, but model small-1 has no thinking control: it is sent none',
+      message: 'operation support.classify takes thinking low from the project defaults, but model small-1 has no thinking control: no level is sent',
     },
     {
       kind: 'operation', name: 'agents.plan', variant: '', level: 'max', level_from: 'operation agents.plan', model: 'large-1',
       family: '', model_from: 'operation agents.plan', own_level: true, own_model: true, levels: ['low', 'medium', 'high'], nearest: 'high',
       sent: [{ vendor: 'fake-c', vendor_model: 'c-large-1', tier: 0, level: 'high' }],
       message: 'operation agents.plan asks for thinking max, but model large-1 has only low, medium and high: it is sent high',
+    },
+    {
+      kind: 'operation', name: 'lead.fit', variant: '', level: 'low', level_from: 'the project defaults', model: 'small-1',
+      family: '', model_from: 'group support', own_level: false, own_model: false, levels: [], nearest: '',
+      sent: [{ vendor: 'fake-b', vendor_model: 'small-1-b', tier: 0, level: '' }, { vendor: 'fake-a', vendor_model: 'fake-a/small-1', tier: 1, level: '' }],
+      message: 'operation lead.fit takes thinking low from the project defaults, but model small-1 has no thinking control: no level is sent',
+    },
+    {
+      kind: 'operation', name: 'search.embed', variant: '', level: 'low', level_from: 'the project defaults', model: 'embed-1',
+      family: '', model_from: 'operation search.embed', own_level: false, own_model: true, levels: [], nearest: '',
+      sent: [{ vendor: 'fake-a', vendor_model: 'fake-a/embed-1', tier: 0, level: '' }],
+      message: 'operation search.embed takes thinking low from the project defaults, but model embed-1 has no thinking control: no level is sent',
     },
   ];
 }
@@ -467,10 +480,25 @@ export function levelItem(now: Date): InboxItem {
   };
 }
 
+// inheritedItems are the demo's inbox items for the other operations that take the project's low on a model with no
+// thinking control, added to the demo only, as levelItem is: the server raises one item for each.
+export function inheritedItems(now: Date): InboxItem[] {
+  const runs = [{ name: 'lead.fit', model: 'small-1', hours: 8 }, { name: 'search.embed', model: 'embed-1', hours: 9 }];
+  return runs.map(({ name, model, hours }) => {
+    const at = ago(now, hours);
+    return {
+      id: `thinking_level:${name}:${model}:low`, kind: 'thinking_level', group: 'config', state: 'open',
+      title: `${name} takes thinking level low from the project defaults, which ${model} does not take. Calls are sent no thinking level instead.`,
+      subject: { kind: 'operation', name }, touches: [{ kind: 'operation', name }, { kind: 'model', name: model }],
+      actions: ['fix_levels', 'dismiss'], model, created_at: at, updated_at: at,
+    };
+  });
+}
+
 export function levelRoutes(rows: unknown[] = mismatches()): FixtureRoute[] {
   return [{ method: 'GET', path: '/admin/v1/thinking/mismatches', reply: () => ({ body: { mismatches: rows } }) }];
 }
 
 export const fixtures: FixtureRoute[] = [
-  ...inboxRoutes([...inboxItems(new Date()), levelItem(new Date())]), ...vendorModelRoutes(), ...upstreamModelRoutes(), ...levelRoutes(),
+  ...inboxRoutes([...inboxItems(new Date()), levelItem(new Date()), ...inheritedItems(new Date())]), ...vendorModelRoutes(), ...upstreamModelRoutes(), ...levelRoutes(),
 ];
