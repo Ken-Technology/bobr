@@ -165,6 +165,21 @@ type InboxMove struct {
 	At        time.Time // zero: now
 }
 
+// InboxLock is the name of project's inbox lock (Store.TryLock). Every write of the inbox service holds it from its
+// first read to its last store call; the catalog holds it while it dismisses stale price items.
+func InboxLock(project string) string { return "inbox:" + project }
+
+// InboxDismissal is one dismissal or restore, written in one transaction.
+type InboxDismissal struct {
+	Move   []string    // stored rows that move From -> To
+	Add    []InboxItem // frozen copies of derived items, stored in To
+	Delete []string    // stored rows in From that are deleted (restored derived items)
+	From   string
+	To     string
+	By     string    // the resolver stamped on every moved or added row; "" for bobr or a restore
+	At     time.Time // updated_at of every moved or added row; zero: now
+}
+
 // InboxStore keeps the stored inbox items.
 type InboxStore interface {
 	// AddInboxItem stores it under (project, it.ID) when no row has that key, and answers the stored item and true.
@@ -181,4 +196,10 @@ type InboxStore interface {
 	DeleteInboxItems(ctx context.Context, project string, keys []string) error
 	// CountInboxItems counts the project's rows updated at or after since, by kind, then state.
 	CountInboxItems(ctx context.Context, project string, since time.Time) (map[string]map[string]int, error)
+	// ApplyInboxDismissal writes d in one transaction and answers the rows of Move and Add as they are after it and
+	// the rows of Delete as they were, in no set order. All or none: a Move or Delete key with no row is ErrNotFound,
+	// one in a state other than From is ErrConflict, an Add key whose row exists in a state other than To is
+	// ErrConflict, each naming the key, and then nothing changes. An Add whose row already exists in To is stamped
+	// as a moved row is. An Add with no ID, no Title or an unknown kind is ErrInvalid.
+	ApplyInboxDismissal(ctx context.Context, project string, d InboxDismissal) ([]InboxItem, error)
 }

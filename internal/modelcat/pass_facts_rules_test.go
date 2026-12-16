@@ -321,6 +321,44 @@ func TestFactsPriceSupersedes(t *testing.T) {
 	}
 }
 
+// The catalog leaves a stale price item open while an inbox write holds the project's inbox lock, and dismisses
+// it on a later run.
+func TestFactsSettleWaitsForTheInbox(t *testing.T) {
+	e := factsEnv(t)
+	factsRule(t, e, "ask")
+	factsPut(t, e, core.KindModel, "swift-3", factsSwift3(factsCatalogPrice))
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	first := factsItems(t, e)
+	if len(first) != 1 {
+		t.Fatalf("items after demo-v4 %+v, want one", first)
+	}
+	unlock, ok, err := e.st.TryLock(context.Background(), core.InboxLock("demo"))
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	v4 := string(demoFile(t, "demo-v4.yaml"))
+	factsWriteFile(t, e, []byte(strings.Replace(v4, "price: {input: 2.4, output: 12}", "price: {input: 2, output: 12}", 1)))
+	factsRunOK(t, e)
+	stateOf := func(id string) string {
+		for _, it := range factsItems(t, e) {
+			if it.ID == id {
+				return it.State
+			}
+		}
+		return ""
+	}
+	if got := stateOf(first[0].ID); got != core.InboxOpen {
+		t.Fatalf("the older item is %s under the inbox lock, want open", got)
+	}
+	unlock()
+	factsWriteFile(t, e, []byte(strings.Replace(v4, "price: {input: 2.4, output: 12}", "price: {input: 2, output: 12.0}", 1)))
+	factsRunOK(t, e)
+	if got := stateOf(first[0].ID); got != core.InboxDismissed {
+		t.Fatalf("the older item is %s after the lock, want dismissed", got)
+	}
+}
+
 // A price a person set asks when its offer's price changes even under ignore, and is still never written.
 func TestFactsPriceSetByHandIgnore(t *testing.T) {
 	e := factsEnv(t)

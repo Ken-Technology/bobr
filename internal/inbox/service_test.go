@@ -365,3 +365,50 @@ func TestCountsAutoAppliedWindow(t *testing.T) {
 		t.Fatalf("counts: %+v", c)
 	}
 }
+
+// Every inbox write waits for the project's inbox lock, then answers busy; it goes ahead once the lock is free.
+func TestWritesWaitForTheInboxLock(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	clk := &testClock{now: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)}
+	s := New(Deps{Store: st, Clock: clk})
+	old := lockWait
+	lockWait = 100 * time.Millisecond
+	t.Cleanup(func() { lockWait = old })
+	price := core.InboxItem{ID: "price_change:small-1:fake-a:0123456789ab", Kind: core.InboxPriceChange,
+		Title: "fake-a lowered the price of small-1.", Subject: core.InboxRef{Kind: "model", Name: "small-1"},
+		Actions: []string{core.InboxActApplyPrice, core.InboxActDismiss}, CreatedAt: clk.Now()}
+	if _, _, err := st.AddInboxItem(ctx, "demo", price); err != nil {
+		t.Fatal(err)
+	}
+	unlock, ok, err := st.TryLock(ctx, core.InboxLock("demo"))
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	const busy = "busy: another inbox change on project demo is still running; try again"
+	if _, err := s.Dismiss(ctx, "demo", []string{price.ID}, false, "ana@example.com"); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), busy) {
+		t.Fatalf("dismiss under the lock: %v", err)
+	}
+	if _, err := s.Act(ctx, ActInput{Project: "demo", ID: price.ID, Action: core.InboxActApplyPrice, DryRun: true}); !errors.Is(err, core.ErrConflict) || !strings.Contains(err.Error(), busy) {
+		t.Fatalf("act under the lock: %v", err)
+	}
+	if it, err := s.Get(ctx, "demo", price.ID); err != nil || it.State != core.InboxOpen {
+		t.Fatalf("the refused writes moved the item: %+v %v", it, err)
+	}
+	// Another project's writes never wait for demo's lock.
+	if _, err := s.Dismiss(ctx, "other", []string{price.ID}, false, "ana@example.com"); !errors.Is(err, core.ErrNotFound) {
+		t.Fatalf("another project: %v", err)
+	}
+	// A lock given back while a write waits lets that write go ahead.
+	go func() { time.Sleep(20 * time.Millisecond); unlock() }()
+	got, err := s.Dismiss(ctx, "demo", []string{price.ID}, false, "ana@example.com")
+	if err != nil || got[0].State != core.InboxDismissed {
+		t.Fatalf("dismiss after the lock: %+v %v", got, err)
+	}
+	// The write gave the lock back.
+	if unlock, ok, err := st.TryLock(ctx, core.InboxLock("demo")); err != nil || !ok {
+		t.Fatalf("the lock stayed held: %v %v", ok, err)
+	} else {
+		unlock()
+	}
+}
