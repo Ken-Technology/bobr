@@ -17,13 +17,18 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 });
 
 const GUARD_PRICE =
-  'offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens';
-const GUARD_SHRINK = 'the source shrank from 4 to 2 models, below 80% of its last good run 6';
+  'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.';
+const GUARD_SHRINK = 'The catalog source demo needs a check: the source shrank from 4 to 2 models, below 80% of its last good run 6.';
+const HOW =
+  'Accept does what an item asks: it maps an unmatched id to the identity you pick, or runs a guarded source again without its guards; ' +
+  'for any other kind it only closes the item. Reject closes an item and changes nothing else.';
+const UNDO = 'A later catalog run does not open this id again, so it stays rejected until someone reopens it.';
 
 // itemOf is the queue row whose subject is subject.
 const itemOf = (subject: string) => screen.getByText(subject, { selector: '.rv-subject' }).closest('.rv-item') as HTMLElement;
 const findItem = async (subject: string) => (await screen.findByText(subject, { selector: '.rv-subject' })).closest('.rv-item') as HTMLElement;
 const subjects = () => [...document.querySelectorAll('.rv-subject')].map((e) => e.textContent);
+const sentenceOf = (subject: string) => itemOf(subject).querySelector('.rv-sentence')?.textContent;
 const listAsks = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/catalog/review');
 const lists = (calls: ApiRequest[]) => listAsks(calls).length;
 const retiringAsks = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/catalog/retiring').map((c) => c.query.get('within_days'));
@@ -37,25 +42,41 @@ describe('review screen', () => {
     expect(sectionOf('review')).toBeUndefined();
   });
 
-  it('lists the open items with their details', async () => {
+  it('lists each item as a sentence, under a line that says what Accept and Reject do', async () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
+    expect(document.querySelector('.rv-how')?.textContent).toBe(HOW);
     expect(subjects()).toEqual([
       'demo:size',
       'demo:offer:fake-a/swift-3 price.input',
       'family:cirrus:nimbus/cirrus-1',
       'family:swift:acme/swift-4b',
       'family:swift:acme/swift-4',
+      'fake-b/mid-1-b',
       'fake-a/swift-2-0611',
       'fake-a/Swift-2',
       'fake-a/swift-latest',
       'offer:fake-a/swift-3',
     ]);
-    expect(within(itemOf('fake-a/swift-latest')).getByText('moving alias')).toBeTruthy();
-    expect(within(itemOf('fake-a/swift-latest')).getByText('Vendor: fake-a')).toBeTruthy();
-    expect(within(itemOf('family:swift:acme/swift-4')).getByText('acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
-    expect(within(itemOf('demo:offer:fake-a/swift-3 price.input')).getByText(GUARD_PRICE)).toBeTruthy();
-    expect(within(itemOf('demo:size')).getByText(GUARD_SHRINK)).toBeTruthy();
+    expect(sentenceOf('demo:offer:fake-a/swift-3 price.input')).toBe(GUARD_PRICE);
+    expect(sentenceOf('demo:size')).toBe(GUARD_SHRINK);
+    expect(sentenceOf('family:swift:acme/swift-4')).toBe(
+      'Family swift will not move to acme/swift-4 on its own: acme/swift-4 lacks tools, which large-1 has.',
+    );
+    expect(sentenceOf('offer:fake-a/swift-3')).toBe(
+      'Two sources link fake-a/swift-3 to different catalog models: bobr kept acme/swift-3 and set acme/swift-3-mini aside.',
+    );
+    expect(sentenceOf('fake-a/Swift-2')).toBe('fake-a lists Swift-2, and no catalog model matches it.');
+    expect(within(itemOf('fake-a/Swift-2')).getByText('No catalog match')).toBeTruthy();
+    expect(within(itemOf('demo:size')).getByText('Source to check')).toBeTruthy();
+    expect(within(itemOf('family:swift:acme/swift-4')).getByText('Family held')).toBeTruthy();
+    expect(screen.queryByText('unmatched')).toBeNull();
+    expect(within(itemOf('fake-a/swift-latest')).getByText(
+      'It is a moving alias: its target changes without notice, so it cannot be mapped. Reject it.',
+    )).toBeTruthy();
+    expect(within(itemOf('family:cirrus:nimbus/cirrus-1')).getByText('three probes in a row failed on fake-b: unavailable, HTTP 500')).toBeTruthy();
+    expect(within(itemOf('fake-a/swift-latest')).queryByText('Vendor: fake-a')).toBeNull();
+    expect(within(itemOf('demo:size')).queryByText('Run 7')).toBeNull();
     expect(within(itemOf('offer:fake-a/swift-3')).getByText('server').getAttribute('title')).toBe('An item about the shared catalog');
     expect(screen.getAllByText('server')).toHaveLength(1);
     expect(screen.queryByText('fake-b/swift-x')).toBeNull();
@@ -63,16 +84,75 @@ describe('review screen', () => {
 
     await user.click(screen.getByRole('button', { name: 'All' }));
     const resolved = await findItem('fake-b/swift-x');
-    expect(subjects()).toHaveLength(10);
-    expect(subjects()[9]).toBe('fake-b/swift-x');
-    expect(within(resolved).getByText('rejected')).toBeTruthy();
+    expect(subjects()).toHaveLength(11);
+    expect(subjects()[10]).toBe('fake-b/swift-x');
+    expect(within(resolved).getByText('Rejected')).toBeTruthy();
     expect(within(resolved).getByText('not a real model')).toBeTruthy();
     expect(within(resolved).getByText('by ana@example.com')).toBeTruthy();
-    expect(resolved.querySelector('.rv-undo')?.textContent).toBe(
-      'A sync does not open this id again. To reopen it: bobr catalog review reject 5 --undo',
-    );
-    expect(within(resolved).queryByRole('button')).toBeNull();
+    expect(resolved.querySelector('.rv-undo')?.textContent).toBe(UNDO);
+    expect(within(resolved).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reopen']);
     expect(location.hash).toContain('status=all');
+  });
+
+  it('says whether a route of the project sends an unmatched id', async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    const routed = await findItem('fake-b/mid-1-b');
+    expect(routed.querySelector('.rv-routed')?.textContent).toBe(
+      'A route of this project sends this id, so mapping it lets the catalog price and describe those calls.',
+    );
+    expect(itemOf('fake-a/Swift-2').querySelector('.rv-routed')?.textContent).toBe(
+      'No route of this project sends this id, so it prices no call. The inbox leaves it out and counts it in one line.',
+    );
+    expect(itemOf('demo:size').querySelector('.rv-routed')).toBeNull();
+  });
+
+  it('shows the subject when an item has no sentence', async () => {
+    const bare = { id: 2, project: 'demo', kind: 'hold', subject: 'family:x:a/b', details: {}, status: 'open', opened_at: '2026-11-24T08:00:00Z' };
+    renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [bare as unknown as ReviewItem] }) });
+    const row = await findItem('family:x:a/b');
+    expect(row.querySelector('.rv-sentence')?.textContent).toBe('family:x:a/b');
+  });
+
+  it('reopens a rejected unmatched id', async () => {
+    const writes: ApiRequest[] = [];
+    const { calls, user } = renderWithApp({ hash: '#/review?status=all', routes: [signedInAs('change'), ...reviewRoutes({ writes })] });
+    const row = await findItem('fake-b/swift-x');
+    await user.click(within(row).getByRole('button', { name: 'Reopen' }));
+    expect(row.querySelector('.rv-form p')?.textContent).toBe(
+      'Reopening puts this id back in the queue as an open item: then it can be accepted, which maps it, or rejected again.',
+    );
+    await user.type(within(row).getByLabelText('Note (optional)'), 'a real model after all');
+    await user.type(within(row).getByLabelText('On behalf of'), 'TICKET-9');
+    const before = lists(calls);
+    await user.click(within(row).getByRole('button', { name: 'Reopen' }));
+    await waitFor(() => expect(lists(calls)).toBe(before + 1));
+    expect(writes).toHaveLength(1);
+    expect(writes[0].method).toBe('POST');
+    expect(writes[0].path).toBe('/admin/v1/catalog/review/5/reject');
+    expect(writes[0].query.get('undo')).toBe('true');
+    expect(writes[0].body).toBeUndefined();
+    expect(writes[0].headers['X-Bobr-Reason']).toBe('a real model after all');
+    expect(writes[0].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-9');
+  });
+
+  it('shows the refusal of a reopen', async () => {
+    const refuse: FixtureRoute = {
+      method: 'POST',
+      path: '/admin/v1/catalog/review/5/reject',
+      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'reopening an unmatched needs the admin role in project demo' } } }),
+    };
+    const { user } = renderWithApp({ hash: '#/review?status=all', routes: [refuse, ...reviewRoutes()] });
+    const row = await findItem('fake-b/swift-x');
+    await user.click(within(row).getByRole('button', { name: 'Reopen' }));
+    await user.click(within(row).getByRole('button', { name: 'Reopen' }));
+    expect(await within(row).findByText('reopening an unmatched needs the admin role in project demo')).toBeTruthy();
+  });
+
+  it('tells a reader who reopens a rejected id', async () => {
+    renderWithApp({ hash: '#/review?status=all', routes: [signedInAs('read'), ...reviewRoutes()] });
+    const row = await findItem('fake-b/swift-x');
+    expect(row.querySelector('.rv-undo')?.textContent).toBe(`${UNDO} A person with the change role can reopen it.`);
+    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   it('asks the server for the items of the status it shows', async () => {
@@ -296,7 +376,7 @@ describe('review screen', () => {
   it('shows no buttons to a read user', async () => {
     renderWithApp({ hash: '#/review', routes: [signedInAs('read'), ...reviewRoutes()] });
     await findItem('fake-a/swift-latest');
-    expect(subjects()).toHaveLength(9);
+    expect(subjects()).toHaveLength(10);
     expect(screen.queryAllByRole('button', { name: 'Accept' })).toHaveLength(0);
     expect(screen.queryAllByRole('button', { name: 'Reject' })).toHaveLength(0);
   });

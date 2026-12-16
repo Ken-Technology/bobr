@@ -1,10 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The review screen's pure helpers: what an item's details say, its suggestions, the order of the
-// queue and of the retirement map, and the links and choices kept in the address.
+// The review screen's pure helpers and words: what a row says beside its sentence, its suggestions, the
+// order of the queue and of the retirement map, and the links and choices kept in the address.
 import { money } from '../../lib/format';
-import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
 import type { Details, ReviewItem, ReviewKind, RetiringRow } from './types';
 
@@ -27,47 +26,41 @@ export function detailsOf(item: ReviewItem): Details {
   return typeof d === 'object' && d !== null && !Array.isArray(d) ? (d as Details) : {};
 }
 
-const NAMED = new Set(['reason', 'text', 'suggestions']);
+// HOW is the line over the queue: what each button changes.
+export const HOW =
+  'Accept does what an item asks: it maps an unmatched id to the identity you pick, or runs a guarded source again without its guards; ' +
+  'for any other kind it only closes the item. Reject closes an item and changes nothing else.';
 
-// valueText is a details value in words (valueLine), whole: detailLines cuts the line.
-const valueText = (v: unknown): string => valueLine(v, Infinity);
+// ROUTED and NOT_ROUTED say an unmatched item's routed: whether a route of the project sends the id.
+export const ROUTED = 'A route of this project sends this id, so mapping it lets the catalog price and describe those calls.';
+export const NOT_ROUTED = 'No route of this project sends this id, so it prices no call. The inbox leaves it out and counts it in one line.';
 
-// WORDS names the details keys bobr writes. Any other key keeps its raw "key: value" form.
-const WORDS: Record<string, string> = {
-  source: 'Source', guard: 'Guard', vendor: 'Vendor', id: 'Id', family: 'Family', current: 'Current', model: 'Model',
-  identity: 'Identity', release_date: 'Released', kept: 'Kept', kept_by: 'Kept by', refused: 'Refused', refused_by: 'Refused by',
+// UNDO is under a rejected unmatched item; REOPEN_NOTE heads its Reopen form.
+export const UNDO = 'A later catalog run does not open this id again, so it stays rejected until someone reopens it.';
+export const REOPEN_NOTE = 'Reopening puts this id back in the queue as an open item: then it can be accepted, which maps it, or rejected again.';
+
+// ALIAS is the line under a moving alias, which the sentence does not tell apart from any unmatched id.
+export const ALIAS = 'It is a moving alias: its target changes without notice, so it cannot be mapped. Reject it.';
+
+// STATUS_WORDS says how a decided item ended.
+export const STATUS_WORDS: Record<string, string> = { accepted: 'Accepted', rejected: 'Rejected', closed: 'Closed by bobr' };
+
+const KIND_WORDS: Record<string, string> = {
+  unmatched: 'No catalog match', conflict: 'Sources disagree', tie: 'Versions tie', hold: 'Family held', probe: 'Test calls fail',
+  guard: 'Source to check',
 };
 
-// detailLine is one key of the details in words: "Run 7", "Source: demo"; an unknown key stays "key: value".
-function detailLine(k: string, v: unknown): string {
-  if (k === 'run_id' && (typeof v === 'number' || typeof v === 'string')) return `Run ${v}`;
-  return `${WORDS[k] ?? k}: ${valueText(v)}`;
-}
+// kindWords names a kind in its pill; a kind it does not know stays as it is.
+export const kindWords = (kind: string): string => KIND_WORDS[kind] ?? kind;
 
-// PRICE is a price guard's text: "offer <name> price.<class> would change from <old> to <new>: <why>", or
-// "would be <new>" when there was no price.
-const PRICE = /^offer (\S+) price\.([a-z_]+) would (?:change from (\S+) to (\S+)|be (\S+))(:.*)?$/s;
-
-// priceText says a price guard's text as the catalog's change lines do, in dollars: "offer fake-a/swift-3
-// input price would change from $3.00 to $3,000.00: ...". Any other text stays as it is.
-export function priceText(text: string): string {
-  const m = PRICE.exec(text);
-  if (!m) return text;
-  const [, name, field, from, to, only, why = ''] = m;
-  const usd = (s: string) => (Number.isFinite(Number(s)) ? money(Number(s)) : s);
-  const what = `offer ${name} ${field.replace(/_/g, ' ')} price`;
-  return only !== undefined ? `${what} would be ${usd(only)}${why}` : `${what} would change from ${usd(from)} to ${usd(to)}${why}`;
-}
-
-// detailLines is what an item's details say: its reason (or a guard's text, prices in dollars) first,
-// then every other key sorted by name and in words, each line cut to LINE characters.
-export function detailLines(item: ReviewItem): string[] {
-  const d = detailsOf(item);
-  const lines: string[] = [];
-  if (typeof d.reason === 'string') lines.push(d.reason);
-  else if (typeof d.text === 'string') lines.push(priceText(d.text));
-  for (const k of Object.keys(d).filter((k) => !NAMED.has(k)).sort()) lines.push(detailLine(k, d[k]));
-  return lines.map((l) => cut(l));
+// reasonLines are what an item's sentence leaves out: why a moving alias cannot be mapped, and how a probe failed.
+// Every other reason is in the sentence already. Each line is cut to LINE characters.
+export function reasonLines(item: ReviewItem): string[] {
+  const reason = detailsOf(item).reason;
+  if (typeof reason !== 'string' || !reason) return [];
+  if (item.kind === 'unmatched' && reason === 'moving alias') return [ALIAS];
+  if (item.kind === 'probe') return [cut(reason)];
+  return [];
 }
 
 // suggestionsOf is an unmatched item's suggested identities, at most three.
