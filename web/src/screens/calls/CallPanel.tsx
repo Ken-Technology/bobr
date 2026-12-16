@@ -11,6 +11,7 @@ import { duration, money, tokens, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
+import { ValueRows } from '../../ui/ValueRows';
 import type { TenantKeyList } from '../registry/registry';
 import { errorWords, finishNote, pickOf, span, statusOf, thinkingLine, traceLink } from './calls';
 import { CallRoute } from './CallRoute';
@@ -73,22 +74,23 @@ function Tokens({ a }: { a: CallRow }) {
       {u.raw && (
         <details className="vusage">
           <summary>Vendor's usage</summary>
-          <pre className="mono">{JSON.stringify(u.raw, null, 2)}</pre>
+          <ValueRows value={u.raw} />
         </details>
       )}
     </div>
   );
 }
 
-// pretty indents a tool call's arguments when they are JSON, and keeps any other text as it is.
-// bobr re-encodes the arguments anyway; a tool result is shown exactly as it was sent.
-function pretty(text: string): string {
+// Arguments draws a tool call's arguments as rows when they are a JSON object or list, and any other text as
+// it is. bobr re-encodes the arguments anyway; a tool result is shown exactly as it was sent.
+function Arguments({ text }: { text: string }) {
+  let v: unknown;
   try {
-    const v: unknown = JSON.parse(text);
-    return typeof v === 'object' && v !== null ? JSON.stringify(v, null, 2) : text;
+    v = JSON.parse(text);
   } catch {
-    return text;
+    v = undefined;
   }
+  return typeof v === 'object' && v !== null ? <ValueRows value={v} /> : <pre className="mono">{text}</pre>;
 }
 
 function TurnView({ t }: { t: Turn }) {
@@ -110,7 +112,7 @@ function TurnView({ t }: { t: Turn }) {
           <span className="role">{t.role}</span>
           <div className="tool">
             <div className="lbl">{t.kind === 'tool_call' ? <>Calls <span className="mono">{t.name}</span></> : 'Tool result'}</div>
-            <pre className="mono">{t.kind === 'tool_call' ? pretty(t.text) : t.text}</pre>
+            {t.kind === 'tool_call' ? <Arguments text={t.text} /> : <pre className="mono">{t.text}</pre>}
           </div>
         </div>
       );
