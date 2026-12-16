@@ -711,3 +711,15 @@ func TestImportLangfuseStoppedCountsStamps(t *testing.T) {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 	}
 }
+
+// TestImportLangfuseNote: --note says why the import is made, as on every other write command, and ends each
+// change's note. --reason, its older name, still works: the tests above give it.
+func TestImportLangfuseNote(t *testing.T) {
+	s, lf := importStart(t, fakelangfuse.WithFixture(importNoIncludes(t)))
+	if out := s.MustCLI(t, importArgs(lf, "--note", "move prompts to bobr")...); !strings.Contains(out, "3 prompts read, 5 versions imported, 4 labels moved") {
+		t.Errorf("stdout %q", out)
+	}
+	if ch := importChanges(t, s, core.KindPrompt, "onboarding/footer"); len(ch) != 1 || ch[0].Reason != "langfuse import onboarding/footer v1 (move prompts to bobr)" {
+		t.Errorf("footer changes %+v", ch)
+	}
+}
