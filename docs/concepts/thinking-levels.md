@@ -40,4 +40,10 @@ Today any of the six levels saves, whatever the model. At call time a level the 
 
 ## Settings whose model lacks their level
 
-Each call row's `thinking_asked` and `thinking_sent` show where a level was rounded.
+`bobr thinking mismatches` lists each operation, variant and override that asks for a level its model does not have, one sentence each, with what is sent:
+
+```text
+operation support.plain asks for thinking max, but model small-1 has only low, medium and high: it is sent high
+```
+
+`GET /admin/v1/thinking/mismatches` (and the MCP tool `thinking_mismatches`) answers the same list with each row's parts: where the level and the model are set (`level_from`, `model_from`), whether the object sets them itself (`own_level`, `own_model`), the model's `levels`, the `nearest` level a form proposes, and what each route entry is `sent`. Each call row's `thinking_asked` and `thinking_sent` show the same rounding on a real call.

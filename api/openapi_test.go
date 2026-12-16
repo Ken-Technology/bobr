@@ -254,6 +254,9 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/inbox/dismiss", "change"},
 	{"POST", "/admin/v1/inbox/act", "change"},
 
+	// thinking:
+	{"GET", "/admin/v1/thinking/mismatches", "read"},
+
 	// adapters:
 	{"POST", "/v1/evaluations", "call"},
 	{"POST", "/v1/audio/transcriptions", "call"},
