@@ -113,6 +113,25 @@ function NavLink({ x, on }: { x: Section; on: boolean }) {
   );
 }
 
+// SheetLink is a section's row in the More sheet, with its number as the sidebar draws it.
+function SheetLink({ x, onClose }: { x: Section; onClose(): void }) {
+  const s = useSession();
+  const n = x.useCount?.();
+  return (
+    <a href={first(x, s)} onClick={onClose}>
+      <Icon name={x.icon} />
+      {x.label}
+      {n ? <b className="count">{count(n)}</b> : null}
+    </a>
+  );
+}
+
+// MoreDot marks the phone bar's More while a section in its sheet has a number, such as open Inbox items. The
+// sheet's row says the number; the dot only says to look.
+function MoreDot({ useCount }: { useCount: () => number | undefined }) {
+  return useCount() ? <i className="tb-dot" aria-hidden="true" /> : null;
+}
+
 // MoreSheet is the phone's list of the sections off the bar. Only the list scrolls, fading at the
 // bottom while more of it is below; the theme switch and Sign out stay pinned under it. Escape closes
 // it through onEscape, which puts the focus back on the button that opened it.
@@ -145,12 +164,7 @@ function MoreSheet({ sections, onClose, onEscape }: { sections: Section[]; onClo
       <div className="scrim on" onClick={onClose} />
       <div className="sheet on" role="dialog" aria-label="More">
         <div ref={list} className={below ? 'sheet-list fade' : 'sheet-list'} onScroll={measure}>
-          {sections.map((x) => (
-            <a key={x.key} href={first(x, s)} onClick={onClose}>
-              <Icon name={x.icon} />
-              {x.label}
-            </a>
-          ))}
+          {sections.map((x) => <SheetLink key={x.key} x={x} onClose={onClose} />)}
         </div>
         <div className="sheet-foot">
           <ThemeSwitch />
@@ -244,6 +258,7 @@ export function Shell() {
         >
           <Icon name="more" size={20} />
           More
+          {phoneMore.map((x) => x.useCount && <MoreDot key={x.key} useCount={x.useCount} />)}
         </button>
       </nav>
       {more && (

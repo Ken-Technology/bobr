@@ -31,6 +31,10 @@
 .ky .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
 
 @media (max-width:767px){
+  /* a grant in words can be wider than the card: on a phone it wraps inside its pill rather than run past the edge. Its
+     words and its name flow as one line of text (a pill is a flex box, whose parts would wrap apart), and a name
+     breaks only when it alone is wider than the pill. One line is still 20px high. */
+  .ky .pill.ky-grant{display:inline-block;height:auto;max-width:100%;padding:3px 8px;border-radius:10px;line-height:14px;white-space:normal;overflow-wrap:anywhere;flex:0 1 auto}
   /* a phone card's lines wrap: a date line is not cut, nor who made the key under it, as a phone has no hover */
   .ky .ky-when{max-width:none;white-space:normal}
   .ky .ky-when > .ky-ell{white-space:normal;overflow-wrap:anywhere}
