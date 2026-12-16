@@ -1,0 +1,175 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// QuotaDrawer sets one quota on many callers or tenants at once. Each gets its own budget, limited to it,
+// through PUT /admin/v1/quotas, all written as one change set. The review names each caller or tenant with
+// its quota before and after, and what it has already spent of the new one once that is past the alert.
+import { useState } from 'react';
+import { api } from '../../api/client';
+import type { ApiObject, Change, ModelSpec, QuotaRequest, QuotaSetResult } from '../../api/types';
+import { type BulkResult, howMany, type SendOptions } from '../../lib/changeSets';
+import { count, money, percent } from '../../lib/format';
+import { reloadKinds } from '../../lib/objects';
+import { href } from '../../shell/route';
+import type { ActionProps, ListAction } from '../../ui/BulkBar';
+import { BulkDrawer } from '../../ui/BulkDrawer';
+import { NumberField } from '../../ui/form';
+import { Field, Segmented } from '../../ui/kit';
+import { ObjectPicker } from '../../ui/pickers';
+import type { BudgetSpec } from '../budgets/budgets';
+import { listPrices, priceText } from '../registry/price';
+import { atLimitWords, limitText, perWindow, type Quota } from './quota';
+
+type AtLimit = Quota['at_limit'];
+type Span = Quota['window'];
+// QuotaFields is a quota as the review compares it: the answer's quota after, the stored budget before.
+interface QuotaFields { limit_usd: number; window: Span; alert_at: number; at_limit: AtLimit; switch_to?: string; spent_usd?: number; share?: number }
+
+const AT_LIMIT: { value: AtLimit; label: string }[] = [
+  { value: 'block', label: 'Block calls' },
+  { value: 'switch', label: 'Switch to a cheaper model' },
+  { value: 'alert', label: 'Only alert' },
+];
+const SPANS: { value: Span; label: string }[] = [{ value: 'day', label: 'Day' }, { value: 'month', label: 'Month' }];
+const MAX = 1000; // the server takes at most this many callers and tenants in one write
+const ALERT = 0.8; // the alert of a quota that names none
+
+// nounOf is "3 callers", "2 tenants", "1 caller and 2 tenants".
+function nounOf(callers: number, tenants: number): string {
+  return [callers ? howMany(callers, 'caller') : '', tenants ? howMany(tenants, 'tenant') : ''].filter(Boolean).join(' and ');
+}
+
+// fromSpec reads a stored budget spec as a quota, for the review's "before", as the server reads one.
+function fromSpec(spec: unknown): QuotaFields | null {
+  if (!spec || typeof spec !== 'object') return null;
+  const s = spec as BudgetSpec;
+  const atLimit: AtLimit = s.mode === 'observe' ? 'alert' : s.hard ? 'block' : s.switch_to ? 'switch' : 'alert';
+  return {
+    limit_usd: s.limit, window: s.window === 'day' ? 'day' : 'month', alert_at: s.alert_at?.[0] ?? ALERT, at_limit: atLimit,
+    ...(atLimit === 'switch' ? { switch_to: s.switch_to } : {}),
+  };
+}
+
+// quotaResult reads PUT /admin/v1/quotas as a bulk result: each budget change becomes its caller's or
+// tenant's quota before and after, so the review names the caller, not the budget. A quota answered with
+// no change is already as asked.
+export function quotaResult(r: QuotaSetResult): BulkResult {
+  const byBudget = new Map(r.quotas.map((q) => [q.budget, q]));
+  const changed = new Set(r.changes.map((c) => c.name));
+  const changes = r.changes.map((c): Change => {
+    const q = byBudget.get(c.name);
+    if (!q) return c;
+    const kind = q.caller !== undefined ? 'caller' : 'tenant';
+    return {
+      ...c, kind: kind as unknown as Change['kind'], name: q.caller ?? q.tenant ?? c.name,
+      before: fromSpec(c.before) as unknown as Change['before'], after: { ...q } as unknown as Change['after'],
+    };
+  });
+  const unchanged = r.quotas.filter((q) => !changed.has(q.budget)).map((q) => (q.caller !== undefined ? `caller ${q.caller}` : `tenant ${q.tenant ?? ''}`));
+  return { change_set: r.change_set, changes, unchanged, warnings: r.warnings };
+}
+
+// describeQuota is a quota change in sentences: what changed, and what is already spent of the new quota
+// when that is past its alert.
+export function describeQuota(c: Change): string[] | undefined {
+  const kind: string = c.kind;
+  if (kind !== 'caller' && kind !== 'tenant') return undefined;
+  const b = c.before as unknown as QuotaFields | null;
+  const a = c.after as unknown as QuotaFields;
+  const amount = (q: QuotaFields | null) => (q ? `${limitText(q.limit_usd)} ${perWindow(q.window)}` : 'none');
+  const lines: string[] = [];
+  if (!b || b.limit_usd !== a.limit_usd || b.window !== a.window) lines.push(`Quota: ${amount(b)} → ${amount(a)}.`);
+  if (!b || b.at_limit !== a.at_limit || (b.switch_to ?? '') !== (a.switch_to ?? '')) {
+    lines.push(`At the limit: ${b ? atLimitWords(b, true) : 'none'} → ${atLimitWords(a, true)}.`);
+  }
+  if (!b || b.alert_at !== a.alert_at) lines.push(`Alert at: ${b ? percent(b.alert_at) : 'none'} → ${percent(a.alert_at)}.`);
+  if (a.spent_usd !== undefined && a.share !== undefined && a.share >= a.alert_at) {
+    lines.push(`Already spent ${money(a.spent_usd)} ${a.window === 'day' ? 'today' : 'this month'}, ${percent(a.share)} of the new quota.`);
+  }
+  return lines;
+}
+
+// sendQuota is the drawer's send: the quota route, read as a bulk result. A real write reads the budgets again.
+export function sendQuota(req: QuotaRequest): (o: SendOptions) => Promise<BulkResult> {
+  return async (o) => {
+    const r = await api.send<QuotaSetResult>('PUT', '/admin/v1/quotas', req, { dryRun: o.dryRun, reason: o.reason });
+    if (!o.dryRun) reloadKinds(['budget']);
+    return quotaResult(r);
+  };
+}
+
+// sameQuota is the quota every one has when they all have the same one, so the form starts from it.
+function sameQuota(qs: (Quota | undefined)[]): Quota | undefined {
+  const key = (q?: Quota) => (q ? [q.limit_usd, q.window, q.alert_at, q.at_limit, q.switch_to ?? ''].join('|') : '');
+  return qs[0] && qs.every((q) => key(q) === key(qs[0])) ? qs[0] : undefined;
+}
+
+// modelPrice is a model's line in the Switch to list: its price per 1M tokens.
+const modelPrice = (o: ApiObject): string | undefined => {
+  const { prices } = listPrices(o.spec as unknown as ModelSpec);
+  return prices.length ? priceText(prices) : undefined;
+};
+
+export function QuotaDrawer({ callers = [], tenants = [], quotas, onClose, onApplied }: {
+  callers?: string[]; tenants?: string[]; quotas: Quota[]; onClose(): void; onApplied(res: BulkResult, message: string): void;
+}) {
+  const [start] = useState(() => sameQuota([
+    ...callers.map((n) => quotas.find((q) => q.caller === n)),
+    ...tenants.map((n) => quotas.find((q) => q.tenant === n)),
+  ]));
+  const [limit, setLimit] = useState<number | null>(start?.limit_usd ?? null);
+  const [span, setSpan] = useState<Span>(start?.window ?? 'month');
+  const [alert, setAlert] = useState<number | null>(Math.round((start?.alert_at ?? ALERT) * 100));
+  const [atLimit, setAtLimit] = useState<AtLimit>(start?.at_limit ?? 'block');
+  const [switchTo, setSwitchTo] = useState<string | null>(start?.switch_to ?? null);
+
+  const problem = limit === null || limit <= 0 ? 'Enter a quota above $0.'
+    : alert === null || alert < 1 || alert > 99 || !Number.isInteger(alert) ? 'Enter an alert from 1% to 99% of the quota.'
+      : atLimit === 'switch' && !switchTo ? 'Pick the model to switch to.' : undefined;
+  const req: QuotaRequest = {
+    ...(callers.length ? { callers } : {}), ...(tenants.length ? { tenants } : {}),
+    limit_usd: limit ?? 0, window: span, alert_at: (alert ?? ALERT * 100) / 100, at_limit: atLimit,
+    ...(atLimit === 'switch' && switchTo ? { switch_to: switchTo } : {}),
+  };
+  const noun = nounOf(callers.length, tenants.length);
+  const until = `until the ${span} starts over`;
+  const hint = atLimit === 'block' ? `Calls get an error ${until}.`
+    : atLimit === 'switch' ? `Calls go on, on the model below, ${until}.` : 'Calls go on as before; the quota only counts and alerts.';
+  return (
+    <BulkDrawer
+      title="Set quota" noun={noun} problem={problem} send={sendQuota(req)} describe={describeQuota}
+      onClose={onClose}
+      onApplied={(res) => onApplied(res, `Set a quota of ${limitText(limit ?? 0)} ${perWindow(span)} on ${noun}.`)}
+    >
+      <p className="qt-intro">
+        Each one gets its own quota, a budget limited to it. To remove a quota, delete its budget
+        on <a className="link" href={href('budgets')}>Budgets</a>.
+      </p>
+      <Field label="Quota"><NumberField value={limit} onChange={setLimit} unit="USD" above={0} /></Field>
+      <Field label="Per"><Segmented<Span> label="Per" value={span} options={SPANS} onChange={setSpan} /></Field>
+      <Field label="Alert at"><NumberField value={alert} onChange={setAlert} unit="% of quota" min={1} max={99} integer /></Field>
+      <Field label="At the limit" hint={hint}>
+        <Segmented<AtLimit> label="At the limit" value={atLimit} options={AT_LIMIT} onChange={setAtLimit} />
+      </Field>
+      {atLimit === 'switch' && (
+        <Field label="Switch to">
+          <ObjectPicker kind="model" value={switchTo} onChange={setSwitchTo} hint={modelPrice} placeholder="Pick a model" />
+        </Field>
+      )}
+    </BulkDrawer>
+  );
+}
+
+// quotaAction is a list's Set quota: field says whether the rows are callers or tenants, nameOf reads each
+// row's name, quotas are the quotas the list read (for the form's start). A person takes a quota too: a
+// quota is by caller name.
+export function quotaAction<T>(o: { field: 'caller' | 'tenant'; nameOf(t: T): string; quotas: Quota[] }): ListAction<T> {
+  return {
+    key: 'quota', label: 'Set quota',
+    why: (picked) => (picked.length > MAX ? `Set a quota on at most ${count(MAX)} at once` : undefined),
+    Drawer: ({ picked, onClose, onApplied }: ActionProps<T>) => {
+      const names = picked.map((t) => o.nameOf(t));
+      return <QuotaDrawer {...(o.field === 'caller' ? { callers: names } : { tenants: names })} quotas={o.quotas} onClose={onClose} onApplied={onApplied} />;
+    },
+  };
+}

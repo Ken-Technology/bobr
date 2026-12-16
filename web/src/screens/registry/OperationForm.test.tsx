@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import { thinkingFixtures } from '../../fixtures/thinking';
-import type { FixtureRoute } from '../../fixtures/transport';
+import type { FixtureReply, FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
+import { LADDER } from '../../lib/thinking';
 import { expectFormFirst } from '../../test/formFirst';
-import { renderWithApp } from '../../test/render';
+import { renderSettled, renderWithApp } from '../../test/render';
 import { fixtures } from './fixtures';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
@@ -531,7 +532,149 @@ describe('operation form', () => {
   });
 });
 
+// LEVELS is this file's own answer of GET /admin/v1/thinking/levels, so the words on the Thinking card are these
+// and not the demo's: large-1 has four levels and its two vendors word max apart, small-1 has two, mid-1 none,
+// off-1 only none.
+// send words each level asked as the vendor does, a level it lacks as high.
+const send = (words: Record<string, string>) =>
+  LADDER.map((level) => ({ level, sent: level in words ? level : 'high', word: words[level] ?? words.high ?? '', wire: '' }));
+const LEVELS = {
+  models: [
+    {
+      name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high', 'max'], vendors: [
+        { vendor: 'fake-a', vendor_model: 'a-large', tier: 1, lane: 'sync', sends: send({ low: 'Low', medium: 'Medium', high: 'High', max: 'Xhigh' }) },
+        { vendor: 'fake-b', vendor_model: 'b-large', tier: 1, lane: 'sync', sends: send({ low: 'Low', medium: 'Medium', high: 'High', max: 'Max' }) },
+      ],
+    },
+    {
+      name: 'small-1', model: 'small-1', levels: ['low', 'high'], vendors: [
+        { vendor: 'fake-c', vendor_model: 'c-small', tier: 1, lane: 'sync', sends: send({ low: 'Low', high: 'High' }) },
+      ],
+    },
+    { name: 'mid-1', model: 'mid-1', levels: [], vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid', tier: 1, lane: 'sync', sends: send({}) }] },
+    {
+      name: 'off-1', model: 'off-1', levels: ['none'], vendors: [{
+        vendor: 'fake-a', vendor_model: 'a-off', tier: 1, lane: 'sync',
+        sends: LADDER.map((level) => (level === 'none'
+          ? { level, sent: 'none', word: 'None', wire: '' } : { level, sent: '', word: '', wire: '' })),
+      }],
+    },
+  ],
+};
+const levelsRoute = (status = 200): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/thinking/levels',
+  reply: (req: ApiRequest) => {
+    if (status !== 200) return { status, body: { error: { code: 'internal', message: 'levels are down' } } };
+    const m = LEVELS.models.find((x) => x.name === req.query.get('model'));
+    return m ? { body: { models: [m] } } : { status: 404, body: { error: { code: 'not_found', message: 'no such model' } } };
+  },
+});
+
+// thinkingCard renders an operation on model at thinking level, with the levels route first, once every answer
+// is drawn, and finds its Thinking card.
+async function thinkingCard(model: string, level: string, levels = levelsRoute()) {
+  const store = objects();
+  store.model.push(obj('model', 'mid-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid' }] }] }));
+  store.operation.push(obj('operation', 'agents.plan', { group: 'support', type: 'chat', settings: { model, thinking: level } }));
+  const { calls } = await renderSettled({ routes: [levels, ...serve(store)], hash: '#/operations/agents.plan' });
+  const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+  return { card, asked: calls.filter((c) => c.path === '/admin/v1/thinking/levels').map((c) => c.query.get('model')) };
+}
+
+const steps = (card: HTMLElement) => [...card.querySelectorAll('.lad-l span')].map((s) => s.textContent);
+
 describe('operation page in words', () => {
+  it("draws the model's levels in its vendor's words on the Thinking card, and what each vendor is sent", async () => {
+    const { card, asked } = await thinkingCard('large-1', 'max');
+    expect(asked).toContain('large-1');
+    await waitFor(() => expect(steps(card)).toEqual(['Low', 'Medium', 'High', 'Xhigh']));
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Xhigh');
+    expect(within(card).getByText('fake-a gets Xhigh, fake-b gets Max')).toBeTruthy();
+    expect(card.querySelectorAll('.ladder i')).toHaveLength(4);
+    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(4);
+    expect((card.querySelector('.ladder') as HTMLElement).style.getPropertyValue('--n')).toBe('4');
+    expect(card.querySelector('.rg-warn')).toBeNull();
+  });
+
+  it('says on the Thinking card when the level set is not one the model has, and what calls send', async () => {
+    const { card } = await thinkingCard('small-1', 'medium');
+    const warn = await within(card).findByText((_, el) => el?.textContent === 'small-1 does not have Medium. Calls send High.');
+    expect(warn.querySelector('.mono')?.textContent).toBe('small-1');
+    expect(steps(card)).toEqual(['Low', 'High']);
+    expect(card.querySelector('.rg-level')?.textContent).toBe('High');
+    expect(within(card).getByText('Sent as High')).toBeTruthy();
+    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(2);
+  });
+
+  it('says on the Thinking card that a level set on a model with no thinking control is not sent', async () => {
+    const { card } = await thinkingCard('mid-1', 'low');
+    await within(card).findByText('This model has no thinking control. The level set here is not sent.');
+    expect(card.querySelector('.ladder')).toBeNull();
+  });
+
+  it("keeps bobr's six levels on the Thinking card while the levels cannot be read", async () => {
+    const { card, asked } = await thinkingCard('large-1', 'high', levelsRoute(500));
+    // The levels were asked for and refused before the card is read.
+    expect(asked).toContain('large-1');
+    expect(card.querySelector('.rg-level')?.textContent).toBe('High');
+    expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
+    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(5);
+    expect(within(card).queryByText(/Sent as|gets/)).toBeNull();
+  });
+
+  it("keeps the Thinking card's source hint and Change on the model's levels, and Change opens the level", async () => {
+    // support.classify takes large-1 from its group here, and thinking low from the project.
+    const store = objects();
+    store.group[0] = obj('group', 'support', { settings: { model: 'large-1' } }, 2);
+    const { user } = await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/support.classify' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await waitFor(() => expect(steps(card)).toEqual(['Low', 'Medium', 'High', 'Xhigh']));
+    expect(within(card).getByText('from project')).toBeTruthy();
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Low');
+    expect(within(card).getByText('Sent as Low')).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: 'Change thinking' }));
+    const drawer = await screen.findByRole('dialog', { name: 'operation support.classify' });
+    await waitFor(() => expect(document.activeElement).toBe(within(drawer).getByRole('combobox', { name: 'Thinking' })));
+  });
+
+  it("draws bobr's six levels on the Thinking card while the model's levels load, then the model's", async () => {
+    let answer: (() => void) | undefined;
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/thinking/levels',
+      reply: (req) => new Promise((done) => {
+        answer = () => done(levelsRoute().reply(req, null) as FixtureReply);
+      }),
+    };
+    const { card } = await thinkingCard('small-1', 'medium', slow);
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Medium');
+    await act(async () => answer!());
+    // The card is drawn anew once the levels come.
+    const now = () => (screen.getByText('Thinking', { selector: 'h2' }).closest('.card') as HTMLElement);
+    await waitFor(() => expect(steps(now())).toEqual(['Low', 'High']));
+    expect(now().querySelector('.rg-level')?.textContent).toBe('High');
+  });
+
+  it('asks for no levels and keeps bobr\'s six levels on the Thinking card when the operation names no model', async () => {
+    const store = objects();
+    store.operation.push(obj('operation', 'agents.plan', { group: 'demo', type: 'chat', settings: { thinking: 'max' } }));
+    const { calls } = await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    expect(steps(card)).toEqual(['None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
+    expect(card.querySelector('.rg-level')?.textContent).toBe('Max');
+    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(6);
+    expect(calls.filter((c) => c.path === '/admin/v1/thinking/levels')).toEqual([]);
+  });
+
+  it('warns on the Thinking card that no level is sent when the model has only none and the level set is another', async () => {
+    const { card } = await thinkingCard('off-1', 'high');
+    await within(card).findByText((_, el) => el?.textContent === 'off-1 does not have High. No level is sent.');
+    expect(steps(card)).toEqual(['None']);
+    expect(card.querySelectorAll('.ladder i.f')).toHaveLength(0);
+    expect(within(card).queryByText(/Sent as|gets/)).toBeNull();
+  });
+
   it('says the Settings rows, the A/B card and the type in words, with no JSON', async () => {
     const store = objects();
     store.operation.push(

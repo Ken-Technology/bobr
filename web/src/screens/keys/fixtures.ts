@@ -6,7 +6,8 @@
 // revoke, the bulk role change and the rename, as the server does; a rename moves the key's rows to its new
 // name and tells the spend fixture. Each key write also writes its change row, as the server does, and the
 // change list answers them for kind=key. Every other change read goes on to the observability fixture,
-// which hands it to the registry's.
+// which hands it to the registry's. It answers the quotas too (quotaFixtures.ts), on a store the rename
+// moves a key's quota in.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import { renameCaller, resetCallers } from '../../fixtures/callers';
@@ -14,6 +15,7 @@ import { sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { fixtures as observability } from '../observability/fixtures';
 import { NAME } from '../registry/registry';
+import { moveQuota, newQuotaStore, quotaRoutes } from './quotaFixtures';
 
 type APIKey = components['schemas']['APIKey'];
 type Change = components['schemas']['Change'];
@@ -75,13 +77,15 @@ const fieldsOf = (k: APIKey) => ({
 // KEY_NAME_RULE is the server's refusal of a key name its create would refuse too (core.KeyNameRule).
 const KEY_NAME_RULE = "a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit";
 
-// keyFixtures answers the key list, its create, its revoke, the bulk revoke and role change, the rename and
-// the key changes, from a store of its own. A new store forgets the spend fixture's renames too.
+// keyFixtures answers the key list, its create, its revoke, the bulk revoke and role change, the rename,
+// the key changes and the quotas, from a store of its own. A new store forgets the spend fixture's renames
+// too.
 export function keyFixtures(): FixtureRoute[] {
   resetCallers();
   const keys: APIKey[] = [];
   const changes: Change[] = []; // oldest first
   const former = new Map<string, string>(); // a former key name, to the key's name now
+  const quotas = newQuotaStore();
   let nextId = 1;
   let nextSet = 700; // the demo's key change sets, clear of the change-set fixture's own ids
   // keyChange is one key change row as the server writes it: its version follows the key's earlier rows.
@@ -150,6 +154,7 @@ export function keyFixtures(): FixtureRoute[] {
   }
 
   return [
+    ...quotaRoutes(quotas),
     { method: 'GET', path: '/admin/v1/keys', reply: () => ({ body: keys.map((k) => ({ ...k })) }) },
     {
       method: 'POST',
@@ -241,6 +246,7 @@ export function keyFixtures(): FixtureRoute[] {
         const before = fieldsOf(key);
         key.name = to;
         renameCaller(from, to);
+        moveQuota(quotas, from, to);
         const c = record(to, before, fieldsOf(key), reason, now, ACTOR, { renamed_from: from });
         return { body: { change_set: null, key: { ...key }, changes: [c] } };
       },

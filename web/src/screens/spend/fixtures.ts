@@ -153,6 +153,13 @@ export function tenantPaidCalls(tenant: string, now = hour()): number {
   return (spend(q, now).body as { total: Sums }).total.calls;
 }
 
+// operatorSpend is what a caller or tenant spent since, on the calls the operator paid: what a quota on it
+// counts. A renamed key's calls count under its name now.
+export function operatorSpend(field: 'caller' | 'tenant', name: string, since: Date, now = hour()): number {
+  const q = new URLSearchParams({ by: field, [field]: name, payer: 'operator', since: since.toISOString() });
+  return (spend(q, now).body as { total: Sums }).total.cost_usd;
+}
+
 export const fixtures: FixtureRoute[] = [
   { method: 'GET', path: '/admin/v1/spend', reply: (req) => spend(req.query, hour()) },
 ];

@@ -47,7 +47,7 @@ describe('keys and agents in bulk', () => {
     await tick(user, 'ci-deploy');
     await tick(user, 'dashboard-reader');
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
-    expect([...bar().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Change role', 'Rename', 'Revoke', 'Clear']);
+    expect([...bar().querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Change role', 'Rename', 'Revoke', 'Clear']);
 
     await user.click(action('Change role'));
     const dialog = screen.getByRole('dialog', { name: 'Change role · 2 keys' });
