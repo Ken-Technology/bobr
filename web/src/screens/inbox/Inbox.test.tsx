@@ -10,7 +10,7 @@ import { SECTIONS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { replaceHref as replacePage } from '../replace/replace';
 import { inboxItems, inboxRoutes } from './fixtures';
-import { openHref, replaceHref } from './links';
+import { inboxHref, openHref, replaceHref } from './links';
 import type { InboxItem } from './types';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
@@ -20,6 +20,16 @@ const table = () => screen.getByRole('table', { name: 'Inbox' });
 const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
 const dismissCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss');
 const one = (over: Partial<InboxItem>) => ({ ...inboxItems(new Date())[0], ...over }) as InboxItem;
+// holdList is the fixture routes with each list read that matches held until the test calls the release it is given.
+function holdList(match: (q: URLSearchParams) => boolean, held: (release: () => void) => void): FixtureRoute[] {
+  const routes = inboxRoutes();
+  const list = routes.find((r) => r.method === 'GET' && r.path === '/admin/v1/inbox')!;
+  const slow: FixtureRoute = {
+    ...list,
+    reply: (req, m) => (match(req.query) ? new Promise((done) => held(() => done(list.reply(req, m)))) : list.reply(req, m)),
+  };
+  return [slow, ...routes];
+}
 
 describe('inbox', () => {
   it('is the first section, with a count, and the landing page', async () => {
@@ -46,7 +56,7 @@ describe('inbox', () => {
       let open = 3; // what needs a decision grows by one between reads, as when bobr notices something new
       const count: FixtureRoute = {
         method: 'GET', path: '/admin/v1/inbox',
-        reply: () => ({ body: { items: [], counts: { open: open++, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [] } }),
+        reply: () => ({ body: { items: [], counts: { open: open++, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [], truncated: false } }),
       };
       const { calls } = renderWithApp({ hash: '#/nothing', routes: [count] });
       const nav = await screen.findByRole('navigation', { name: 'Sections' });
@@ -108,6 +118,83 @@ describe('inbox', () => {
     await user.click(within(chips).getByRole('button', { name: /Quality/ }));
     await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
     expect(within(table()).getAllByRole('row')).toHaveLength(4);
+  });
+
+  it('builds the inbox address with the state, group and kind that are not the defaults', () => {
+    expect(inboxHref({})).toBe('#/inbox');
+    expect(inboxHref({ state: 'open' })).toBe('#/inbox');
+    expect(inboxHref({ group: 'models', kind: 'price_change' })).toBe('#/inbox?group=models&kind=price_change');
+    expect(inboxHref({ state: 'dismissed', kind: 'alert' })).toBe('#/inbox?state=dismissed&kind=alert');
+  });
+
+  it('filters by kind, keeping the kind in the address and sending it to the server', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const menu = screen.getByRole('combobox', { name: 'Kind' });
+    expect((menu as HTMLSelectElement).value).toBe('');
+    await user.selectOptions(menu, 'price_change');
+    await waitFor(() => expect(location.hash).toBe('#/inbox?kind=price_change'));
+    await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2));
+    expect(rowOf('fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.')).toBeTruthy();
+    expect(calls.filter((c) => c.path === '/admin/v1/inbox' && c.query.get('limit') === '200').at(-1)?.query.get('kind')).toBe('price_change');
+    // The state tabs keep the kind; a group the kind is not in drops it.
+    const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
+    expect(within(tabs).getByRole('link', { name: /Dismissed/ }).getAttribute('href')).toBe('#/inbox?state=dismissed&kind=price_change');
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /Models/ }));
+    await waitFor(() => expect(location.hash).toBe('#/inbox?group=models&kind=price_change'));
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /Quality/ }));
+    await waitFor(() => expect(location.hash).toBe('#/inbox?group=quality'));
+  });
+
+  it('keeps the Kind menu and its focus while the list of the kind picked is read', async () => {
+    let release = () => {};
+    const { user } = renderWithApp({ hash: '#/inbox', routes: holdList((q) => q.get('kind') === 'alert', (r) => { release = r; }) });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const menu = screen.getByRole('combobox', { name: 'Kind' });
+    await user.selectOptions(menu, 'alert');
+    await waitFor(() => expect(location.hash).toBe('#/inbox?kind=alert'));
+    // While the alerts are read, the menu stays where it was, with the focus, and says what was picked.
+    expect(screen.getByRole('combobox', { name: 'Kind' })).toBe(menu);
+    expect(document.activeElement).toBe(menu);
+    expect((menu as HTMLSelectElement).value).toBe('alert');
+    release();
+    await waitFor(() => expect(within(table()).getAllByRole('row')).toHaveLength(2));
+    expect(rowOf('The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18%, above 5%.')).toBeTruthy();
+    expect(document.activeElement).toBe(menu);
+  });
+
+  it('shows nothing of the last state tab while another one is read', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox?kind=price_change', routes: holdList((q) => q.get('state') === 'dismissed', () => {}) });
+    await screen.findByRole('table', { name: 'Inbox' });
+    await user.click(within(screen.getByRole('navigation', { name: 'Inbox states' })).getByRole('link', { name: /Dismissed/ }));
+    await waitFor(() => expect(location.hash).toBe('#/inbox?state=dismissed&kind=price_change'));
+    expect(screen.queryByRole('table', { name: 'Inbox' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Kind' })).toBeNull();
+  });
+
+  it.each(['nope', 'alert'])('offers the kinds of the group shown, and ignores the kind %s, which is not one of them', async (k) => {
+    const { calls } = renderWithApp({ hash: `#/inbox?group=spend&kind=${k}`, routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const menu = screen.getByRole('combobox', { name: 'Kind' });
+    expect(within(menu).getAllByRole('option').map((o) => o.textContent)).toEqual(['Every kind', 'Price drift', 'Budgets']);
+    expect(calls.filter((c) => c.path === '/admin/v1/inbox').every((c) => !c.query.has('kind'))).toBe(true);
+  });
+
+  it('says when a kind has nothing', async () => {
+    renderWithApp({ hash: '#/inbox?kind=gone', routes: inboxRoutes() });
+    expect(await screen.findByText('Nothing of this kind')).toBeTruthy();
+  });
+
+  it.each([
+    ['#/inbox', 'The list holds the newest 1,000 stored items, so older ones are left out. Pick a kind to list more of one kind.'],
+    ['#/inbox?kind=alert', 'The list holds the newest 1,000 stored items of this kind, so older ones are left out.'],
+  ])('says when the list at %s was cut at the stored items it reads', async (hash, text) => {
+    const cut: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/inbox',
+      reply: () => ({ body: { items: [], counts: { open: 0, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [], truncated: true } }),
+    };
+    renderWithApp({ hash, routes: [cut] });
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it('draws each row its actions in its order, with Open where nothing else leads', async () => {

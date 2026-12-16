@@ -157,6 +157,15 @@ func TestInboxListAndDismiss(t *testing.T) {
 	}
 }
 
+// The list answer always says whether its stored read was cut.
+func TestInboxListTruncatedField(t *testing.T) {
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "GET", "/admin/v1/inbox", "")
+	if resp.StatusCode != http.StatusOK || at(decode(t, body), "truncated") != false {
+		t.Fatalf("list: %d %s", resp.StatusCode, body)
+	}
+}
+
 // An open item of the catalog review queue shows as one catalog_review item; dismissing it leaves the queue alone.
 func TestInboxCatalogReview(t *testing.T) {
 	srv := servertest.Start(t)

@@ -48,12 +48,16 @@ describe('model upstream states', () => {
     expect(within(upstreamOf('small-2')).getByText('Up to date')).toBeTruthy();
   });
 
-  it('shows the state on the model page, with a way to the inbox', async () => {
-    renderWithApp({ hash: '#/models/small-1', routes: [...upstreamModelRoutes(), ...registry] });
-    const pill = await screen.findByText('Newer version');
+  it.each([
+    ['small-1', 'Newer version', 'new_version'],
+    ['large-1', 'Price changed', 'price_change'],
+    ['mid-1', /^Retiring /, 'retiring'],
+  ])('shows the state on the page of %s, with a way to the inbox on its kind', async (model, words, kind) => {
+    renderWithApp({ hash: `#/models/${model}`, routes: [...upstreamModelRoutes(), ...registry] });
+    const pill = await screen.findByText(words);
     const row = pill.closest('div') as HTMLElement;
     expect(within(row).getByText('Upstream')).toBeTruthy();
-    expect(within(row).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe('#/inbox?group=models');
+    expect(within(row).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe(`#/inbox?group=models&kind=${kind}`);
   });
 
   it('leaves the column empty when the route fails', async () => {

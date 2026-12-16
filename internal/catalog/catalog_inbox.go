@@ -88,10 +88,11 @@ type inboxPage struct {
 	} `json:"counts"`
 	NextCursor  string   `json:"next_cursor"`
 	Unavailable []string `json:"unavailable"`
+	Truncated   bool     `json:"truncated"`
 }
 
 // printInboxList prints the counts, then one line per item: kind, title, actions and id (last, as it is long), then
-// the kinds that could not be read and the next page's cursor.
+// the kinds that could not be read, a cut line when the stored read reached its cap, and the next page's cursor.
 func printInboxList(w io.Writer, body []byte) error {
 	var ans inboxPage
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -120,6 +121,11 @@ func printInboxList(w io.Writer, body []byte) error {
 	}
 	if len(ans.Unavailable) > 0 {
 		if _, err := fmt.Fprintf(w, "could not read: %s\n", strings.Join(ans.Unavailable, ", ")); err != nil {
+			return err
+		}
+	}
+	if ans.Truncated {
+		if _, err := fmt.Fprintln(w, "cut: only the newest 1000 stored items were read; --kind lists more of one kind"); err != nil {
 			return err
 		}
 	}
