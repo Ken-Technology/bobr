@@ -5,6 +5,7 @@ package catalog_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -187,5 +188,40 @@ func TestEvalStartDataset(t *testing.T) {
 	out := e.Srv.MustCLI(t, "eval", "start", "--suite", "smoke", "--candidate", "variant:default", "--split", "all", "--dataset", "gold-2", "--dry-run")
 	if !strings.HasPrefix(out, "would run 5 cases x 1 candidate x 1 repeat = 5 items") {
 		t.Fatalf("eval start --dataset gold-2 --dry-run printed %q, want gold-2's 5 cases", out)
+	}
+}
+
+// TestEvalStartDatasetChecks: without --dataset the body names none and the run reads the suite's own; a
+// dataset of another operation, or one that does not exist, is refused in the server's words.
+func TestEvalStartDatasetChecks(t *testing.T) {
+	start, _, ok := catalog.Find([]string{"eval", "start"})
+	if !ok {
+		t.Fatal("no command eval start")
+	}
+	req, err := start.Build(catalog.Values{"suite": "smoke", "candidate": []string{"stable"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := json.Marshal(req.Body); err != nil || strings.Contains(string(body), `"dataset"`) {
+		t.Fatalf("eval start without --dataset sent %s (%v), want no dataset", body, err)
+	}
+
+	e := evaltest.Start(t)
+	e.Put(t, core.KindOperation, "support.classify", map[string]any{"group": "support", "type": "chat", "settings": map[string]any{"model": "small-1"}})
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(2)...)
+	e.Dataset(t, "labels-gold", "support.classify", evaltest.Cases(4)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "starts-good", Type: core.ScorerRegex, Pattern: "^GOOD"})
+	dry := []string{"eval", "start", "--suite", "smoke", "--candidate", "variant:default", "--split", "all", "--dry-run"}
+	if out := e.Srv.MustCLI(t, dry...); !strings.HasPrefix(out, "would run 2 cases x 1 candidate x 1 repeat = 2 items") {
+		t.Errorf("eval start --dry-run printed %q, want the suite's 2 cases", out)
+	}
+	for name, want := range map[string]string{
+		"labels-gold": "dataset labels-gold is for operation support.classify; suite smoke runs on support.reply",
+		"nope":        "dataset nope does not exist",
+	} {
+		out, errOut, code := e.Srv.CLI(t, append(dry, "--dataset", name)...)
+		if code == 0 || !strings.Contains(errOut, want) {
+			t.Errorf("eval start --dataset %s: exit %d, stdout %q, stderr %q; want a refusal saying %q", name, code, out, errOut, want)
+		}
 	}
 }
