@@ -147,6 +147,29 @@ describe('new key', () => {
     await waitFor(() => expect(within(table()).getByText('ci-runner')).toBeTruthy());
   });
 
+  it('lists a key the server made after the dialog was closed while it was creating', async () => {
+    // answer is set when the request reaches the route, which can be after the click returns; it lets the
+    // demo store make the key.
+    let answer: (() => void) | undefined;
+    const store = routes();
+    const create = store.find((r) => r.method === 'POST' && r.path === '/admin/v1/keys')!;
+    const held: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(create.reply(req, m)); }),
+    };
+    const { user } = await renderSettled({ routes: [held, ...store], hash: '#/keys' });
+    await user.click(screen.getByRole('button', { name: 'New key' }));
+    const dialog = screen.getByRole('dialog', { name: 'New key' });
+    await user.type(within(dialog).getByLabelText('Name'), 'late-key');
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
+    answer!();
+    // The key exists on the server, so the table lists it: another try would only find its name taken.
+    await waitFor(() => expect(within(table()).getByText('late-key')).toBeTruthy());
+    expect(document.body.textContent).not.toContain(DEMO_KEY);
+  });
+
   it('Escape closes the dialog and leaves the table', async () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await user.click(screen.getByRole('button', { name: 'New key' }));
@@ -186,6 +209,26 @@ describe('connect an agent', () => {
     expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull();
   });
 
+  it('lists an agent key the server made after the panel was closed while it was creating', async () => {
+    let answer: (() => void) | undefined;
+    const store = routes();
+    const create = store.find((r) => r.method === 'POST' && r.path === '/admin/v1/keys')!;
+    const held: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(create.reply(req, m)); }),
+    };
+    const { user } = await renderSettled({ routes: [held, ...store], hash: '#/keys/connect' });
+    const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
+    await user.type(within(panel).getByLabelText('Name'), 'late-agent');
+    await user.type(within(panel).getByLabelText('Reason'), 'for the release agent');
+    await user.click(within(panel).getByRole('button', { name: 'Create key' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    await user.click(within(panel).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull());
+    answer!();
+    await waitFor(() => expect(within(table()).getByText('late-agent')).toBeTruthy());
+    expect(document.body.textContent).not.toContain(DEMO_KEY);
+  });
+
   it('opens from #/agents', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     expect(await screen.findByRole('complementary', { name: 'Connect an agent' })).toBeTruthy();
@@ -197,4 +240,5 @@ describe('connect an agent', () => {
     expect(screen.queryByRole('button', { name: 'New key' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Connect an agent' })).toBeTruthy();
   });
+
 });

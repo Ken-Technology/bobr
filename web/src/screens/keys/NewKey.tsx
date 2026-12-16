@@ -28,8 +28,9 @@ const BAD_NOTE = 'Keep the note under 1000 bytes, on one line.';
 
 interface Problems { name?: string; note?: string; form?: string }
 
-// NewKeyDialog makes a key of any role. onCreated runs when the made key's dialog closes, so the list
-// can read again; the key itself lives only in this component's state.
+// NewKeyDialog makes a key of any role. onCreated runs when the made key's dialog closes, or when the key
+// is made after the dialog closed, so the list can read again; the key itself lives only in this
+// component's state.
 export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(): void }) {
   const id = useId();
   const [name, setName] = useState('');
@@ -61,7 +62,9 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
     setBusy(true);
     try {
       const res = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', body, { reason: why || undefined });
+      // A key made after the dialog closed still exists: the list reads it, and only its one showing is lost.
       if (live.current) setMade(res.key);
+      else onCreated();
     } catch (err) {
       if (!live.current) return;
       if (err instanceof ApiError && err.code === 'conflict') setProblems({ name: `A key named ${n} already exists. Choose another name.` });

@@ -218,9 +218,10 @@ function KeyCard({ onCreated }: { onCreated(): void }) {
     setBusy(true);
     try {
       const made = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', { name: n, role: 'change' }, { reason: why });
+      // The table lists the key even when the panel closed while it was made.
+      onCreated();
       if (!live.current) return;
       setKey(made.key);
-      onCreated();
     } catch (err) {
       if (!live.current) return;
       if (err instanceof ApiError && err.code === 'conflict') setProblems({ name: `A key named ${n} already exists. Choose another name.` });
