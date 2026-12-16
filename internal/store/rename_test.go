@@ -9,6 +9,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
@@ -580,6 +581,98 @@ func TestRenameBackOverStaleCachePlan(t *testing.T) {
 			t.Errorf("%s = %d, want %d", q, got, want)
 		}
 	}
+}
+
+// TestRenameBackCachePlanLeavesTheRest: renaming an operation back ends only the stale active plan its own active plan
+// replaces. A stale active plan of a variant the operation has only ended plans for stays active; ended plans, the
+// stale ones and the operation's own, keep how and when they ended; a dry run of the rename back ends and moves
+// nothing; and another project's plans under either name stay as they are.
+func TestRenameBackCachePlanLeavesTheRest(t *testing.T) {
+	ctx := context.Background()
+	st := renameStore(t)
+	newProject(t, st, "other")
+	const opSpec = `{"group":"support","type":"chat"}`
+	if _, _, err := st.Put(ctx, objPut(core.KindOperation, "support.reply", opSpec)); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(project, operation, variant, reason string, active bool, endReason string) {
+		t.Helper()
+		var ended *time.Time
+		if !active {
+			at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			ended = &at
+		}
+		if _, err := st.Pool().Exec(ctx, `INSERT INTO cache_plans (project, operation, variant, plan, expected_read_share,
+				saving_usd_day, reason, active, created_at, ended_at, end_reason)
+			VALUES ($1, $2, $3, '{}', 0.5, 1, $4, $5, now(), $6, $7)`, project, operation, variant, reason, active, ended, endReason); err != nil {
+			t.Fatalf("plan %s %s %s: %v", project, operation, reason, err)
+		}
+	}
+	plan("demo", "support.reply", "default", "own", true, "")
+	plan("demo", "support.reply", "default", "own-old", false, "replaced")
+	plan("demo", "support.reply", "short", "own-short", false, "off")
+	plan("other", "support.reply", "default", "other", true, "")
+	plan("other", "support.answer", "default", "other", true, "")
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindOperation, "support.reply", "support.answer", opSpec)}); err != nil {
+		t.Fatal(err)
+	}
+	plan("demo", "support.reply", "default", "stale", true, "")
+	plan("demo", "support.reply", "default", "stale-old", false, "off")
+	plan("demo", "support.reply", "short", "stale-short", true, "")
+
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := st.Pool().QueryRow(ctx, `SELECT count(*) FROM cache_plans WHERE `+q).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	check := func(when string, want map[string]int) {
+		t.Helper()
+		for q, n := range want {
+			if got := count(q); got != n {
+				t.Errorf("%s: %s = %d, want %d", when, q, got, n)
+			}
+		}
+	}
+	const endedAsSeeded = ` AND NOT active AND ended_at = '2026-01-02T03:04:05Z'`
+	other := map[string]int{
+		`project = 'other' AND operation = 'support.reply' AND active`:  1,
+		`project = 'other' AND operation = 'support.answer' AND active`: 1,
+		`project = 'other' AND NOT active`:                              0,
+	}
+
+	dry := renamePut(core.KindOperation, "support.answer", "support.reply", opSpec)
+	dry.DryRun = true
+	if _, changes, err := st.PutMany(ctx, []core.PutObject{dry}); err != nil || len(changes) != 1 || changes[0].ID != 0 {
+		t.Fatalf("dry run: %+v %v", changes, err)
+	}
+	check("after the dry run", map[string]int{
+		`project = 'demo' AND operation = 'support.answer'`:                                      3,
+		`project = 'demo' AND operation = 'support.reply' AND reason = 'stale' AND active`:       1,
+		`project = 'demo' AND operation = 'support.reply' AND reason = 'stale-short' AND active`: 1,
+		`project = 'demo' AND operation = 'support.reply' AND end_reason = 'replaced'`:           0,
+		`project = 'demo' AND reason = 'stale-old' AND end_reason = 'off'` + endedAsSeeded:       1,
+		`project = 'demo' AND reason = 'own-old' AND end_reason = 'replaced'` + endedAsSeeded:    1,
+	})
+	check("after the dry run", other)
+
+	if _, _, err := st.PutMany(ctx, []core.PutObject{renamePut(core.KindOperation, "support.answer", "support.reply", opSpec)}); err != nil {
+		t.Fatalf("rename back: %v", err)
+	}
+	check("after the rename back", map[string]int{
+		`project = 'demo' AND operation = 'support.answer'`:                                                                   0,
+		`project = 'demo' AND operation = 'support.reply' AND active`:                                                         2,
+		`project = 'demo' AND operation = 'support.reply' AND reason = 'own' AND active`:                                      1,
+		`project = 'demo' AND operation = 'support.reply' AND reason = 'stale-short' AND active`:                              1,
+		`project = 'demo' AND operation = 'support.reply' AND reason = 'own-short' AND end_reason = 'off'` + endedAsSeeded:    1,
+		`project = 'demo' AND operation = 'support.reply' AND reason = 'stale' AND end_reason = 'replaced' AND NOT active`:    1,
+		`project = 'demo' AND operation = 'support.reply' AND reason = 'stale-old' AND end_reason = 'off'` + endedAsSeeded:    1,
+		`project = 'demo' AND operation = 'support.reply' AND reason = 'own-old' AND end_reason = 'replaced'` + endedAsSeeded: 1,
+		`project = 'demo'`: 6,
+	})
+	check("after the rename back", other)
 }
 
 // TestRenameLeavesOtherProjects: a vendor rename moves only its own project's rows. Another project's vendor of the
