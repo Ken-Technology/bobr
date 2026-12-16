@@ -208,7 +208,7 @@ func New(p Parts) *API {
 	a.keyUse = &keyUse{used: map[string]time.Time{}}
 	// inbox: built from a.p, the parts after the defaults and every test tweak. It reads nothing until a request
 	// comes, so a nil Store (api.New(api.Parts{}) in the roles test) is fine.
-	a.inbox = inbox.New(inbox.Deps{Store: a.p.Store, Registry: a.p.Registry, Catalog: a.p.Catalog, Clock: a.p.Clock, Log: a.p.Log})
+	a.inbox = inbox.New(inbox.Deps{Store: a.p.Store, Registry: a.p.Registry, Catalog: a.p.Catalog, Prober: a, Clock: a.p.Clock, Log: a.p.Log})
 	for _, bind := range p.Bind {
 		bind(a)
 	}

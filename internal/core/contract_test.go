@@ -530,13 +530,14 @@ var contractCases = []contractCase{
 		keys: "operations calls_7d cost_usd_7d new_cost_usd_7d", always: "operations calls_7d cost_usd_7d new_cost_usd_7d"},
 	{name: "InboxItem",
 		value: InboxItem{ID: "price_change:small-1:fake-a:0123456789ab", Kind: InboxPriceChange, Group: InboxGroupModels, State: InboxOpen,
-			Title: "fake-a lowered the price of small-1.", Subject: InboxRef{Kind: "model", Name: "small-1"},
+			Title: "fake-a lowered the price of small-1.", Lines: []string{"Its run 7 would have changed nothing."},
+			Subject: InboxRef{Kind: "model", Name: "small-1"},
 			Touches: []InboxRef{{Kind: "operation", Name: "support.reply"}}, Actions: []string{InboxActApplyPrice, InboxActDismiss},
 			Guess: true, Vendor: "fake-a", Model: "small-1", NewModel: "small-1-1214", VendorModel: "small-1-1214",
 			PriceConfirmed: &inboxUnconfirmed, PriceBefore: &price, PriceAfter: &price, SetByHand: true, Due: "2027-01-15",
 			Changes: []InboxChange{{Field: "context_window", Before: "128000", After: "200000"}},
 			Impact:  &InboxImpact{Operations: 1}, ChangeIDs: []int64{9}, CreatedAt: t0, UpdatedAt: t1, ResolvedBy: "ana@example.com"},
-		keys: "id kind group state title subject touches actions guess vendor model new_model vendor_model price_confirmed " +
+		keys: "id kind group state title lines subject touches actions guess vendor model new_model vendor_model price_confirmed " +
 			"price_before price_after set_by_hand due changes impact change_ids created_at updated_at resolved_by",
 		always: "id kind group state title subject touches actions created_at updated_at"},
 	{name: "UpstreamVendorSeen",

@@ -227,6 +227,30 @@ func TestReviewListKeepsTheGuardText(t *testing.T) {
 	}
 }
 
+// The list takes source: only that source's guard items, whatever kind is asked for.
+func TestReviewListBySource(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	ctx := context.Background()
+	for _, it := range []core.ReviewItem{
+		{Kind: "guard", Subject: "demo:size", Details: json.RawMessage(`{"run_id": 1, "source": "demo", "guard": "shrink", "text": "the batch is empty: it has no models and no offers"}`)},
+		{Kind: "guard", Subject: "mirror:size", Details: json.RawMessage(`{"run_id": 2, "source": "mirror", "guard": "shrink", "text": "the batch is empty: it has no models and no offers"}`)},
+		{Project: "demo", Kind: "hold", Subject: "family:swift", Details: json.RawMessage(`{"source": "demo"}`)},
+	} {
+		it.OpenedAt = time.Now()
+		if _, _, err := srv.Store.AddReview(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{"?source=demo", "?status=open&kind=guard&source=demo"} {
+		if got := reviewList(t, srv, q, ""); len(got) != 1 || got[0].Subject != "demo:size" {
+			t.Errorf("%s: %+v, want demo:size alone", q, got)
+		}
+	}
+	if got := reviewList(t, srv, "?kind=hold&source=demo", ""); len(got) != 0 {
+		t.Errorf("a hold item has no source: %+v", got)
+	}
+}
+
 func TestReviewAcceptUnmatchedWritesTheMap(t *testing.T) {
 	srv, _, items := step3(t)
 	it := bySubject(t, items, "fake-a/Swift-2")

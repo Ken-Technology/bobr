@@ -30,6 +30,7 @@ type Deps struct {
 	Store    core.Store
 	Registry *registry.Memory
 	Catalog  *modelcat.Service // nil: the kinds that need the catalog answer none
+	Prober   core.Prober       // what a release's run probes with; nil: no probe can pass
 	Clock    core.Clock        // nil: the wall clock
 	Log      *slog.Logger      // nil: slog.Default()
 }

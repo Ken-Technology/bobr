@@ -87,6 +87,9 @@ const (
 	InboxActReviewSwitch = "review_switch"
 	InboxActOpen         = "open"
 	InboxActFixLevels    = "fix_levels"
+
+	// The server: runs a held catalog source once without its guards and accepts its guard items.
+	InboxActReleaseSource = "release_source"
 )
 
 // InboxRef names one object an item is about or touches. Kind is operation, model, vendor, family, budget, alert,
@@ -118,10 +121,11 @@ type InboxItem struct {
 	Kind    string     `json:"kind"`
 	Group   string     `json:"group"`
 	State   string     `json:"state"`
-	Title   string     `json:"title"`   // one plain sentence
-	Subject InboxRef   `json:"subject"` // what the item is about
-	Touches []InboxRef `json:"touches"` // what acting on it would change; never nil
-	Actions []string   `json:"actions"` // never nil; the first is the main one
+	Title   string     `json:"title"`           // one plain sentence
+	Lines   []string   `json:"lines,omitempty"` // more sentences under the title, one line each
+	Subject InboxRef   `json:"subject"`         // what the item is about
+	Touches []InboxRef `json:"touches"`         // what acting on it would change; never nil
+	Actions []string   `json:"actions"`         // never nil; the first is the main one
 
 	Guess          bool          `json:"guess,omitempty"`           // bobr guessed (a newer version found by its name)
 	Vendor         string        `json:"vendor,omitempty"`          // the vendor it is about
