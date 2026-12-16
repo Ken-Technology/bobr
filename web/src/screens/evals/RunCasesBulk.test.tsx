@@ -197,6 +197,9 @@ describe('ticked cases: the banner', () => {
   it('says what was queued and added, each count only when above 0', () => {
     expect(queuedText({ added: 3, duplicates: 1, skipped: 2 }, 'helpful')).toBe('Queued 3 answers for `helpful`; 1 already queued; 2 with no stored answer left out.');
     expect(queuedText({ added: 1, duplicates: 0, skipped: 0 }, 'helpful')).toBe('Queued 1 answer for `helpful`.');
+    expect(queuedText({ added: 0, duplicates: 2, skipped: 0 }, 'helpful')).toBe('Queued 0 answers for `helpful`; 2 already queued.');
+    expect(queuedText({ added: 0, duplicates: 0, skipped: 0 }, 'helpful')).toBe('Queued 0 answers for `helpful`.');
+    expect(queuedText({ added: 1200, duplicates: 0, skipped: 0 }, 'helpful')).toBe('Queued 1,200 answers for `helpful`.');
     expect(addedText({ added: 2, changed: 0, unchanged: 1 }, 'from-prod')).toBe('Added 2 cases to `from-prod`.');
     expect(addedText({ added: 1, changed: 1, unchanged: 0 }, 'from-prod')).toBe('Added 1 case to `from-prod`, replaced 1.');
   });
