@@ -13,7 +13,7 @@ import { describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import { ADAPTERS } from './fixtures';
-import { RouteEditor, tierTitle, withoutServerFields } from './RouteEditor';
+import { RouteEditor, routeProblems, tierTitle, withoutServerFields } from './RouteEditor';
 
 const vendor = (name: string, spec: Record<string, unknown> = {}): ApiObject => ({
   project: 'demo', kind: 'vendor', name, version: 1,
@@ -582,6 +582,22 @@ describe('route editor drawer', () => {
     expect(bodyOf(puts(writes)[0]).spec.route).toEqual([{ vendors: [{ vendor: 'fake-b', vendor_model: 'a-large', privacy: { zdr: 'account' } }] }]);
   });
 
+  it('sends the stored model as it is when nothing was edited: an empty pool, a Live lane and empty blocks stay', async () => {
+    const writes: ApiRequest[] = [];
+    const stored = {
+      ...MODEL, aliases: [], route: [
+        { vendors: [{ vendor: 'fake-a', vendor_model: 'a-large', lane: 'sync', limits: {}, on: {} }], pool: {} },
+        { vendors: [{ vendor: 'fake-c', vendor_model: 'c-large', weight: 0 }] },
+      ],
+    };
+    const { user } = renderWithApp({ routes: appRoutes(writes, seed(stored)), hash: '#/models/large-1' });
+    const drawer = await openRoute(user);
+    expect(within(drawer).getByRole('group', { name: tierTitle(0) }).querySelector('[role="switch"]')!.getAttribute('aria-checked')).toBe('true');
+    await user.click(button(drawer, 'Review changes'));
+    await waitFor(() => expect(puts(writes)).toHaveLength(1));
+    expect(bodyOf(puts(writes)[0]).spec).toEqual(stored);
+  });
+
   it("opens on the stored model an operation's family runs, and saves it with no family key added", async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: appRoutes(writes, seed(BARE)), hash: '#/operations/agents.plan/route' });
@@ -601,5 +617,66 @@ describe('route editor drawer', () => {
     renderWithApp({ routes: [reader, ...appRoutes([], seed())], hash: '#/operations/support.reply/route' });
     expect(await screen.findByText(/Route for/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit the route on the model' })).toBeNull();
+  });
+});
+
+// ---- The drawer's own check, on its own: the rows of the check the drawer tests above do not reach.
+
+describe('routeProblems', () => {
+  const v = (more: Record<string, unknown> = {}) => ({ vendor: 'fake-a', vendor_model: 'a-large', ...more });
+  const spec = (s: Record<string, unknown>) => ({ types: ['chat'], ...s }) as unknown as ModelSpec;
+
+  it('finds no problem in a valid stored model, so an untouched route goes to the dry run', () => {
+    expect(routeProblems(STORED as unknown as ModelSpec)).toBeUndefined();
+    expect(routeProblems(BARE as unknown as ModelSpec)).toBeUndefined();
+  });
+
+  it('wants a tier, a vendor in each tier, and a vendor and its model id on each entry', () => {
+    expect(routeProblems(spec({ route: [] }))).toEqual([{ field: 'route', message: 'The route needs at least one tier. Add one.' }]);
+    expect(routeProblems(spec({ route: [{ vendors: [v()] }, { vendors: [] }] }))).toEqual([
+      { field: 'route.1.vendors', message: 'Tier 1 needs at least one vendor. Add one, or remove the tier.' },
+    ]);
+    expect(routeProblems(spec({ route: [{ vendors: [v(), v({ vendor: '', vendor_model: '  ' })] }] }))).toEqual([
+      { field: 'route.0.vendors.1.vendor', message: 'Tier 0, vendor 2: the vendor is required. Pick the vendor that serves this model.' },
+      {
+        field: 'route.0.vendors.1.vendor_model',
+        message: "Tier 0, vendor 2: the vendor's model id is required. Enter the id this vendor gives the model.",
+      },
+    ]);
+  });
+
+  it('refuses a number below 0 on an entry, each on its own field', () => {
+    expect(routeProblems(spec({ route: [{ vendors: [v({ weight: -1, limits: { rpm: -1 }, timeout_ms: -5 })] }] }))).toEqual([
+      { field: 'route.0.vendors.0.weight', message: 'Tier 0, vendor 1: the weight is 0 or more.' },
+      { field: 'route.0.vendors.0.limits', message: 'Tier 0, vendor 1: a limit is 0 or more, or empty for no limit.' },
+      { field: 'route.0.vendors.0.timeout_ms', message: 'Tier 0, vendor 1: the timeout per attempt is 0 or more, or empty.' },
+    ]);
+  });
+
+  it('names a tier of one vendor by the tier alone when a vendor is in a lane twice, and lets another lane through', () => {
+    const route = [{ vendors: [v()] }, { vendors: [v({ vendor_model: 'a-2' }), v({ vendor_model: 'a-3', lane: 'flex' })] }];
+    expect(routeProblems(spec({ route }))).toEqual([{
+      field: 'route.1.vendors.0.lane',
+      message: 'Tier 1, vendor 1: vendor fake-a already serves the Live lane in tier 0, and a route uses a vendor once per lane. ' +
+        'Pick another lane here, or another vendor.',
+    }]);
+  });
+
+  it('caps the time kept for the last tier at 600 seconds and the aliases at 64', () => {
+    const route = [{ vendors: [v()] }, { vendors: [v({ vendor: 'fake-b' })] }];
+    expect(routeProblems(spec({ route, reserve_ms: 600_001 }))).toEqual([
+      { field: 'reserve_ms', message: 'The time kept for the last tier is at most 600 seconds.' },
+    ]);
+    expect(routeProblems(spec({ route, reserve_ms: 600_000 }))).toBeUndefined();
+    const aliases = Array.from({ length: 65 }, (_, i) => `large-${i}`);
+    expect(routeProblems(spec({ route, aliases }))).toEqual([{ field: 'aliases', message: 'A model has at most 64 aliases.' }]);
+    expect(routeProblems(spec({ route, aliases: aliases.slice(0, 64) }))).toBeUndefined();
+  });
+
+  it('counts only tiers with a Live entry toward keeping time for the last tier', () => {
+    const route = [{ vendors: [v()] }, { vendors: [v({ vendor: 'fake-b', lane: 'flex' })] }];
+    expect(routeProblems(spec({ route, reserve_ms: 1000 }))).toEqual([{
+      field: 'reserve_ms', message: 'Keeping time for the last tier needs at least two tiers with Live entries. Add a tier, or clear this.',
+    }]);
   });
 });
