@@ -121,7 +121,7 @@ This section says where the web app shows upstream changes and where you set wha
 
 **Settings > Upstream changes** (`#/upstream`) has three parts:
 
-- **What to do when something changes**: one row per kind (a price change, a newer version, a new model, a change of limits) with Apply automatically, Ask me in the inbox or Ignore, and what bobr saw of that kind in the last 30 days: how many, and how many were applied, applied automatically and dismissed, as `bobr upstream stats` counts them. A change of rule asks first and takes an optional note. Retirements have no rule: they always show.
+- **What to do when something changes**: one row per kind (a price change, a newer version, a new model, a change of limits) with Apply automatically, Ask me in the inbox or Ignore, and what bobr saw of that kind in the last 30 days: how many, and how many were applied, applied automatically and dismissed, as `bobr upstream stats` counts them. A change of rule asks first and takes an optional note. Retirements and models a vendor no longer lists have no rule: they always show.
 - **Per vendor**: each vendor's own rules, or the project's rule it follows. **Edit** sets a vendor's rule for any kind, or puts it back on the project's.
 - **Where bobr looks**: each vendor's own model list, with how many ids it lists and its last check, and each public catalog or file, with what it gives, how often it runs and its last check. A failed check shows its reason. **Check now** runs one source, **Check every vendor now** lists every vendor at once, and **Check everything now** runs every source that is on. A check asks no note, since it changes no config. Turning a source on or off stays `bobr catalog source enable` and `disable` ([The model catalog](catalog.md#sources)).
 
