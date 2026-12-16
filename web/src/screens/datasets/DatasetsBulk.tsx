@@ -60,7 +60,7 @@ export function datasetActions({ admin }: { admin: boolean }): ListAction<Datase
   const one = (picked: Dataset[]) => (picked.length === 1 ? undefined : 'One dataset at a time');
   return [
     {
-      ...renameAction<Dataset>({ target: (d) => ({ kind: 'dataset', name: d.name }) }),
+      ...renameAction<Dataset>({ target: (d) => ({ kind: 'dataset', name: d.name }), oneAtATime: true }),
       why: (picked) => one(picked) ?? (picked[0].kind === 'labels' ? 'A labels dataset keeps its name, which is how its rubric finds it' : undefined),
     },
     {

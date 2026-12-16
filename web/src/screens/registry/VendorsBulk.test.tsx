@@ -50,14 +50,15 @@ describe('vendor list: selection and the bar', () => {
     expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set limits', 'Price setting', 'Rotate key', 'Rename', 'Clear']);
   });
 
-  it('greys Rotate key and Rename with two vendors ticked, and Rotate key for a vendor with no key secret', async () => {
+  it('greys Rotate key, not Rename, with two vendors ticked, and Rotate key for a vendor with no key secret', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
     await tick(user, 'fake-a');
     await tick(user, 'fake-b');
     const rotate = within(bar()).getByRole('button', { name: 'Rotate key' }) as HTMLButtonElement;
     expect(rotate.disabled).toBe(true);
     expect(rotate.title).toBe('Rotate one key at a time');
-    expect((within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement).title).toBe('Rename one at a time');
+    const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
+    expect([rename.disabled, rename.title]).toEqual([false, '']);
     await user.click(within(bar()).getByRole('button', { name: 'Clear' }));
     await tick(user, 'fake-j');
     const none = within(bar()).getByRole('button', { name: 'Rotate key' }) as HTMLButtonElement;

@@ -98,10 +98,10 @@ describe('prompts bulk', () => {
     expect((within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('greys Rename for two prompts, and renames one into another folder', async () => {
+  it('takes Rename for two prompts, and renames one into another folder', async () => {
     const row = (name: string) => ({ name, labels: {}, bindings: [] }) as unknown as PromptSummary;
     const rename = promptActions({ labels: [] }).find((a) => a.label === 'Rename')!;
-    expect(rename.why!([row('support/tone'), row('support/triage')])).toBe('Rename one at a time');
+    expect(rename.why!([row('support/tone'), row('support/triage')])).toBeUndefined();
 
     const { user } = open();
     await tick(user, 'welcome');

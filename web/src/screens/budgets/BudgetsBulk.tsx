@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The budgets list's bulk actions: Edit (the fields budgets share, each left as it is until changed),
-// Rename (one at a time; a quota keeps its name) and Delete. A list row has its defaults filled and no
+// Rename (one, or many at once; a quota keeps its name) and Delete. A list row has its defaults filled and no
 // version, so each write is a merge patch of only the top-level fields that change, with no expected
 // version: whatever else a budget holds stays as stored, and a budget the edit does not change gets an
 // empty patch, which the server lists as already as asked.
@@ -148,7 +148,7 @@ export function budgetActions(): ListAction<BudgetStatus>[] {
   const rename = renameAction<BudgetStatus>({ target: (b) => ({ kind: 'budget', name: b.name }) });
   return [
     { key: 'edit', label: 'Edit', Drawer: EditDrawer },
-    { ...rename, why: (picked) => rename.why?.(picked) ?? (picked[0] && isQuota(picked[0].name) ? 'A quota keeps its name' : undefined) },
+    { ...rename, why: (picked) => rename.why?.(picked) ?? (picked.some((b) => isQuota(b.name)) ? 'A quota keeps its name' : undefined) },
     { key: 'delete', label: 'Delete', icon: 'trash', danger: true, Drawer: DeleteDrawer },
   ];
 }
