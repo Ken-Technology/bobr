@@ -38,10 +38,18 @@ function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
 }
 
+// renames is whether c renamed its object, as the server's Change.Renames: once the object is renamed back,
+// its history takes the old name again, and that change names the object it was renamed from.
+const renames = (c: Change) => Boolean(c.renamed_from) && c.renamed_from !== c.name;
+
 // RevertPreview says what reverting c does to the object as it is now (now: the newest change's after).
 // The server writes c's before, so every change after c is undone with it: later says how many there are.
+// A rename made alone is reverted by renaming the object back, with its spec from before.
 function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: number }) {
-  const lines = describeChange(c.kind, now, c.before);
+  const lines = [
+    ...(renames(c) ? [`Renames ${c.kind} ${code(c.name)} back to ${code(c.renamed_from ?? '')}.`] : []),
+    ...describeChange(c.kind, now, c.before),
+  ];
   return (
     <>
       {later > 0 && (
@@ -127,12 +135,21 @@ export function changeWords(c: Change): string[] {
   return c.revert_of ? [`Reverted change ${c.revert_of}.`, ...lines] : lines;
 }
 
-// Entry is one change. set is the change set it was made in, once read: the change names it, and Undo all
-// undoes the whole set beside Revert, which reverts this change alone.
-function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
-  c: Change; now: unknown; later: number; canRevert: boolean; set?: ChangeSet; onUndoSet(s: ChangeSet): void; onReverted(): void;
-}) {
+// entryWords are changeWords for a change listed on its own, which also says the name a rename moved it from
+// (a change set's review, ReviewList, says that itself).
+export function entryWords(c: Change): string[] {
   const lines = changeWords(c);
+  return c.renamed_from ? [`Renamed from ${code(c.renamed_from)}.`, ...lines] : lines;
+}
+
+// Entry is one change. set is the change set it was made in, once read: the change names it, and Undo all
+// undoes the whole set beside Revert, which reverts this change alone. A rename made in a set has no Revert:
+// the server undoes it only with its set, which also puts back every object it rewrote. onReverted gets the
+// name a reverted rename gave the object back.
+function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
+  c: Change; now: unknown; later: number; canRevert: boolean; set?: ChangeSet; onUndoSet(s: ChangeSet): void; onReverted(renamedTo?: string): void;
+}) {
+  const lines = entryWords(c);
   const [open, setOpen] = useState(false);
   return (
     <div className="chg">
@@ -159,7 +176,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             later={later}
             onDone={() => {
               setOpen(false);
-              onReverted();
+              onReverted(renames(c) ? c.renamed_from : undefined);
             }}
           />
         )}
@@ -171,7 +188,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             : (
               <>
                 {set && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
-                <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>
+                {!(renames(c) && c.change_set) && <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
               </>
             )}
         </span>
@@ -185,12 +202,13 @@ interface Pages { key: string; changes: Change[]; next: string; error?: unknown;
 // Changes lists GET /admin/v1/changes for one object, with Load more while there is a next page.
 // An editor can revert each change, and undo the change set a change was made in. version is the
 // object's: a new one loads the list again. A titled card links to all of the project's changes.
+// onReverted gets the object's name after a revert that renamed it back, so its page can follow it.
 export function Changes({ kind, name, title, version, onReverted }: {
   kind: ObjectKind;
   name: string;
   title?: string;
   version?: number;
-  onReverted?: () => void;
+  onReverted?: (renamedTo?: string) => void;
 }) {
   const session = useSession();
   const canRevert = can(session, editRole(kind));
@@ -258,9 +276,9 @@ export function Changes({ kind, name, title, version, onReverted }: {
             canRevert={canRevert}
             set={c.change_set ? sets.get(c.change_set) : undefined}
             onUndoSet={setUndoing}
-            onReverted={() => {
+            onReverted={(renamedTo) => {
               setTick((t) => t + 1);
-              onReverted?.();
+              onReverted?.(renamedTo);
             }}
           />
         ))}

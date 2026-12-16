@@ -19,7 +19,7 @@ import { ChangeLine } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Pill, Segmented } from '../../ui/kit';
 import { UndoSetDialog } from '../../ui/UndoSet';
-import { Avatar, changeWords } from '../registry/Changes';
+import { Avatar, changeWords, entryWords } from '../registry/Changes';
 
 const PAGE = 50;
 
@@ -48,7 +48,7 @@ function Who({ c }: { c: Pick<Change, 'actor' | 'on_behalf_of' | 'created_at'> }
 
 // OneChange is a change made alone: its object, its sentences, who and when, and its note.
 function OneChange({ c }: { c: Change }) {
-  const lines = changeWords(c);
+  const lines = entryWords(c);
   return (
     <div className="chg">
       <Avatar c={c} />

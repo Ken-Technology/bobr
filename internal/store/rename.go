@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,13 +27,68 @@ import (
 // sideColumn is a column of a live table that holds an object's name.
 type sideColumn struct{ Table, Column string }
 
-// renameSideState is the live state that moves with a renamed object, by kind. Historical tables (calls, spans,
-// captures, eval runs, cache entries) keep the name each row was written with. Table and column names come only
-// from this list, never from a request.
+// renameSideState is the live state that moves with a renamed object, by kind: for a vendor its learned capacity,
+// billing holds, imported bills, catalog listings, tenant keys, batch chunks and cache calibrations; for a budget
+// its counters, leases and fired alerts; for an alert its state and events. A batch chunk in flight carries its
+// model to the ledger rows it writes when it ends, so it follows a model rename too. History keeps the name each
+// row was written with: calls, calls_hourly, call_verdicts, verdict_daily, response_cache, cache_predictions,
+// cache_alerts, review_items and notices, as do spans, captures and eval runs. A budget's budget_defs rows are
+// dropped before they move (resetBudgetDefs reads the rename as a delete of the old name), so the recount job
+// counts the budget once more from the ledger. Table and column names come only from this list, never from a
+// request.
 var renameSideState = map[core.Kind][]sideColumn{
 	core.KindOperation: {{"picks", "operation"}, {"cache_plans", "operation"}},
-	core.KindModel:     {{"picks", "model"}},
+	core.KindModel:     {{"picks", "model"}, {"batch_chunks", "model"}},
 	core.KindGroup:     {{"picks", "group_name"}},
+	core.KindVendor: {{"vendor_capacity", "vendor"}, {"vendor_holds", "vendor"}, {"vendor_bills", "vendor"},
+		{"vendor_listings", "vendor"}, {"tenant_keys", "vendor"}, {"batch_chunks", "vendor"}, {"cache_calibrations", "vendor"}},
+	core.KindBudget: {{"budget_defs", "budget"}, {"budget_spend", "budget"}, {"budget_leases", "budget"}, {"budget_alerts", "budget"}},
+	core.KindAlert:  {{"alert_states", "alert"}, {"alert_events", "alert"}},
+}
+
+// renameSideKeys are, for each column of renameSideState that is part of a unique key, the key's other columns
+// (project aside). A process that has not read a rename yet can still write rows under the old name: a lease, an
+// alert evaluation, a hold. When the object is renamed back to that name, as an undo does, each of its own rows
+// takes the place of the stale row it would collide with; a budget's stale spend comes back with its recount, and
+// the stale rows that collide with nothing stay. A column in no unique key is not listed, and its rows under both
+// names are all kept.
+var renameSideKeys = map[sideColumn][]string{
+	{"picks", "operation"}:        {"group_name", "tenant", "entity"},
+	{"picks", "group_name"}:       {"operation", "tenant", "entity"},
+	{"vendor_holds", "vendor"}:    {"key_id"},
+	{"vendor_bills", "vendor"}:    {"day"},
+	{"vendor_listings", "vendor"}: {"vendor_model"},
+	{"budget_defs", "budget"}:     {"def_hash"},
+	{"budget_spend", "budget"}:    {"def_hash", "window_start", "bucket"},
+	{"budget_leases", "budget"}:   {"def_hash", "window_start", "bucket", "node"},
+	{"budget_alerts", "budget"}:   {"def_hash", "bucket", "window_start", "kind", "threshold"},
+	{"alert_states", "alert"}:     {"series"},
+}
+
+// renameGuards refuse a rename whose live state cannot follow it, by kind. They run in checkRename, so a dry run
+// reports them too.
+var renameGuards = map[core.Kind]func(ctx context.Context, tx pgx.Tx, project, from string) error{
+	core.KindVendor: vendorRenameGuard,
+}
+
+// vendorRenameGuard refuses a vendor with tenant keys that are not revoked: each is sealed with its vendor's name
+// (secretbox.TenantKeyAAD), and the store holds no box to seal it again under the new one. A revoked key holds
+// nothing sealed, so its row moves.
+func vendorRenameGuard(ctx context.Context, tx pgx.Tx, project, from string) error {
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM tenant_keys WHERE project = $1 AND vendor = $2 AND sealed IS NOT NULL`,
+		project, from).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return nil
+	}
+	keys := "tenant keys"
+	if n == 1 {
+		keys = "tenant key"
+	}
+	return core.Errorf(core.ErrConflict, "vendor %s holds %d %s, each sealed to the vendor's name; revoke them, rename the vendor, "+
+		"then add them again under the new name", from, n, keys)
 }
 
 // withRenameDeletes is puts with, after each rename, a delete of the name it leaves: what every batch check reads
@@ -167,6 +223,11 @@ func (s *PG) checkRename(ctx context.Context, tx pgx.Tx, in core.PutObject, cano
 	} else if ok && (ownerKind != in.Kind || owner != from) {
 		return nil, formerNameTaken(ownerKind, to, owner)
 	}
+	if guard := renameGuards[in.Kind]; guard != nil {
+		if err := guard(ctx, tx, in.Project, from); err != nil {
+			return nil, err
+		}
+	}
 	now := time.Now().UTC()
 	return &planned{exists: true, dryRun: in.DryRun, renameFrom: from,
 		obj: core.Object{Project: in.Project, Kind: in.Kind, Name: to, Version: cur + 1, Spec: canon, UpdatedAt: now, UpdatedBy: in.Actor},
@@ -197,6 +258,17 @@ func (s *PG) moveObject(ctx context.Context, tx pgx.Tx, pl *planned, updatedAt *
 		return err
 	}
 	for _, c := range renameSideState[o.Kind] {
+		if key := renameSideKeys[c]; len(key) > 0 {
+			same := make([]string, len(key))
+			for i, k := range key {
+				same[i] = fmt.Sprintf("o.%s = n.%s", k, k)
+			}
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`DELETE FROM %s n WHERE n.project = $1 AND n.%s = $3
+				AND EXISTS (SELECT 1 FROM %s o WHERE o.project = $1 AND o.%s = $2 AND %s)`,
+				c.Table, c.Column, c.Table, c.Column, strings.Join(same, " AND ")), o.Project, from, o.Name); err != nil {
+				return fmt.Errorf("clear %s.%s: %w", c.Table, c.Column, err)
+			}
+		}
 		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET %s = $3 WHERE project = $1 AND %s = $2`, c.Table, c.Column, c.Column),
 			o.Project, from, o.Name); err != nil {
 			return fmt.Errorf("move %s.%s: %w", c.Table, c.Column, err)

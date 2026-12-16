@@ -194,6 +194,15 @@ case t<any>
 
 `decided_by` names the scorer that settled the item: here `label`, the exact match, after `one-label` passed.
 
+### The same in the app
+
+A person with the role `change` can start this comparison from the app:
+
+1. Open Evals > Suites and click Start a run on the `triage` row.
+2. Under What to test, set the candidate's Kind to A model, its Model to `small-1` and its Thinking to High. Leave Compare with on the stable setup, and pick Dev under Which cases.
+3. Click Preview. Under What will be tested it shows `support.triage` on the dev cases of the dataset `triage`, what each side runs and the suite's checks, with how many answers the run makes and the cap it stops at.
+4. Click Start run. The run's page opens; once the run is done, it leads with the result for `model:small-1,thinking=high` against `stable`. Under Cases, Changed keeps the flipped cases, and a case's row opens in place with each side's answer and its checks marked passed or failed.
+
 ## 7. What it cost
 
 Each run's calls carry its id as their run tag, so the ledger sums them:

@@ -1,0 +1,5 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The rename drawer (ui/RenameDrawer.tsx): the notes under the new name. Its other parts use bulk.css. */
+.rn-notes{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-2)}
