@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { setTransport } from '../../api/client';
 import type { ApiObject, ObjectKind, OperationSpec, Settings } from '../../api/types';
+import { thinkingFixtures } from '../../fixtures/thinking';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import type { Registry } from './registry';
 import { inheritedFor, SettingsForm } from './SettingsForm';
@@ -232,19 +233,17 @@ describe('SettingsForm', () => {
     expect(thinking().disabled).toBe(false);
   });
 
-  it('turns thinking off at the variant level too, and leaves it on at the project and an override', async () => {
+  it('turns thinking off at the variant level too, and leaves it on at the project', async () => {
     const thinking = () => screen.getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
     render(<Harness start={{ model: 'small-1' }} level="variant" path="variants.0.settings" inherited={{}} admin />);
     // The next forms reach the select by its field's full path.
     await waitFor(() => expect(document.querySelector<HTMLSelectElement>('[data-field="variants.0.settings.thinking"] select')?.disabled).toBe(true));
     expect(document.querySelector('[data-field="variants.0.settings.thinking"] select')).toBe(thinking());
     cleanup();
-    for (const level of ['project', 'override'] as const) {
-      render(<Harness start={{ model: 'small-1' }} level={level} inherited={{}} admin />);
-      await waitFor(() => expect(within(fieldOf('thinking')).getByText(/small-1 has no thinking control: calls on it ignore this level/)).toBeTruthy());
-      expect(thinking().disabled).toBe(false);
-      cleanup();
-    }
+    // An override's own model is said by the select itself: see 'the thinking select' below.
+    render(<Harness start={{ model: 'small-1' }} level="project" inherited={{}} admin />);
+    await waitFor(() => expect(within(fieldOf('thinking')).getByText(/small-1 has no thinking control: calls on it ignore this level/)).toBeTruthy());
+    expect(thinking().disabled).toBe(false);
   });
 
   it('keeps a stored cache when the last other field is cleared, and draws the cache block set here', async () => {
@@ -363,5 +362,109 @@ describe('SettingsForm', () => {
     await user.selectOptions(by, 'label');
     expect(seen.at(-1)).toEqual({ prompt: { name: 'support/reply-system' } });
     expect(seen.some((s) => s?.prompt?.label !== undefined && s.prompt.version !== undefined)).toBe(false);
+  });
+});
+
+// The thinking select offers the levels of the one model a level set here runs on, as the server reads it, from
+// GET /admin/v1/thinking/levels (the demo's rows: large-1 has low, medium and high, and fake-c is sent High for
+// medium; small-1 has no thinking control; swift follows large-1). Where a level reaches several models it offers
+// the six levels.
+describe('SettingsForm: the thinking select', () => {
+  // asked is the model of each levels request, so a level that offers the six is seen to ask for none.
+  let asked: string[] = [];
+  beforeEach(() => {
+    asked = [];
+    const answer = fixtureTransport([...routes, ...thinkingFixtures()]);
+    setTransport((req) => {
+      if (req.path === '/admin/v1/thinking/levels') asked.push(req.query.get('model') ?? '');
+      return answer(req);
+    });
+  });
+
+  const SIX = ['Not set', 'None', 'Minimal', 'Low', 'Medium', 'High', 'Max'];
+  const LARGE = ['Not set', 'Low', 'Medium', 'High'];
+  const thinking = () => screen.getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
+  const texts = () => [...thinking().options].map((o) => o.textContent);
+  // offers waits for the levels to come, then checks the select offers no other.
+  const offers = async (want: string[]) => {
+    await waitFor(() => expect(document.querySelectorAll('[data-field="settings.thinking"] option').length).toBe(want.length));
+    expect(texts()).toEqual(want);
+  };
+  const support = { model: { value: 'large-1', from: 'group support' } };
+
+  it('offers the levels of an operation\'s model, its own or inherited, in the vendors\' words', async () => {
+    render(<Harness start={{ model: 'large-1', thinking: 'medium' }} level="operation" inherited={{}} admin />);
+    await offers(LARGE);
+    expect(within(fieldOf('thinking')).getByText('fake-a gets Medium, fake-b gets Medium, fake-c gets High')).toBeTruthy();
+    cleanup();
+    render(<Harness level="operation" group="support" inherited={support} admin />);
+    await offers(LARGE);
+    cleanup();
+    // A family is passed as written: the server answers it with its current model.
+    render(<Harness start={{ model: 'swift' }} level="variant" inherited={{}} admin />);
+    await offers(LARGE);
+  });
+
+  it('offers the six levels where calls may run another model: the project, a group, group unsorted, an override with no model', async () => {
+    // Each of these asks for no model's levels, so the six are not a wait for an answer.
+    render(<Harness start={{ model: 'large-1' }} level="project" inherited={{}} admin />);
+    expect(texts()).toEqual(SIX);
+    cleanup();
+    render(<Harness start={{ model: 'large-1' }} level="group" inherited={{}} admin />);
+    expect(texts()).toEqual(SIX);
+    cleanup();
+    // In group unsorted a call names its own model, which beats the group's.
+    render(<Harness level="operation" group="unsorted" inherited={{ model: { value: 'large-1', from: 'group unsorted' } }} admin />);
+    expect(texts()).toEqual(SIX);
+    cleanup();
+    render(<Harness level="override" inherited={support} admin />);
+    expect(texts()).toEqual(SIX);
+    cleanup();
+    expect(asked).toEqual([]);
+    // A model the operation sets wins over a call's, and an override's own model is the one its calls run.
+    render(<Harness level="variant" group="unsorted" inherited={{ model: { value: 'large-1', from: 'the operation' } }} admin />);
+    await offers(LARGE);
+    cleanup();
+    render(<Harness start={{ model: 'large-1' }} level="override" inherited={{}} admin />);
+    await offers(LARGE);
+    expect(asked).toEqual(['large-1', 'large-1']);
+  });
+
+  it('says once that an override\'s own model has no thinking control, and clears a level set on it', async () => {
+    const user = userEvent.setup();
+    const seen: (Settings | undefined)[] = [];
+    render(<Harness start={{ model: 'small-1', thinking: 'low' }} seen={seen} level="override" inherited={{}} admin />);
+    const field = fieldOf('thinking');
+    await waitFor(() => expect(field.querySelector('.th-none')?.textContent).toBe('small-1 has no thinking control.'));
+    expect(within(field).queryByRole('combobox')).toBeNull();
+    expect(within(field).getByText(/takes no thinking level\. Calls send none\./)).toBeTruthy();
+    expect(within(field).queryByText(/calls on it ignore this level/)).toBeNull();
+    await user.click(within(field).getByRole('button', { name: 'Clear' }));
+    expect(seen.at(-1)).toEqual({ model: 'small-1' });
+    expect(within(field).queryByText(/takes no thinking level/)).toBeNull();
+  });
+
+  it('leaves the form\'s own note and Clear on an operation whose model has no thinking control, and draws only the line', async () => {
+    render(<Harness start={{ model: 'small-1', thinking: 'low' }} level="operation" inherited={{}} admin />);
+    const field = fieldOf('thinking');
+    await waitFor(() => expect(field.querySelector('.th-none')?.textContent).toBe('small-1 has no thinking control.'));
+    expect(within(field).getByText(
+      'small-1 has no thinking control, so bobr sends it no thinking level. Pick a model that lists thinking levels to set one.',
+    )).toBeTruthy();
+    expect(within(field).queryByText(/takes no thinking level/)).toBeNull();
+    expect(within(field).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Clear Thinking']);
+  });
+
+  it('says what calls send when the model lacks the level, and picks it in one click', async () => {
+    const user = userEvent.setup();
+    const seen: (Settings | undefined)[] = [];
+    render(<Harness start={{ model: 'small-2', thinking: 'high' }} seen={seen} level="operation" inherited={{}} admin />);
+    const field = fieldOf('thinking');
+    expect(await within(field).findByText(/does not have High\. Calls send Low\./)).toBeTruthy();
+    expect(thinking().selectedOptions[0].textContent).toBe('High (not on small-2)');
+    await user.click(within(field).getByRole('button', { name: 'Use Low' }));
+    expect(seen.at(-1)).toEqual({ model: 'small-2', thinking: 'low' });
+    expect(within(field).queryByText(/does not have/)).toBeNull();
+    expect(document.activeElement).toBe(thinking());
   });
 });

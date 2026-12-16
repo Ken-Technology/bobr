@@ -223,7 +223,7 @@ function VariantTable({ r, draft, set, ctx, admin }: {
                       <td colSpan={5}>
                         <div id={ownId} className="of-own" role="group" aria-label={`Settings of variant ${v.name || i + 1}`}>
                           <SettingsForm value={v.settings} level="variant" inherited={inherited} admin={admin} disabled={ctx.readOnly}
-                            path={`variants.${i}.settings`} errorFor={ctx.errorFor}
+                            path={`variants.${i}.settings`} errorFor={ctx.errorFor} group={draft.group}
                             stored={ctx.stored?.variants?.find((x) => x.name === v.name)?.settings ?? {}}
                             onChange={(s) => setRow(i, patch(v, { settings: s }))} />
                         </div>
@@ -342,7 +342,7 @@ export function OperationEditor(p: {
             </Section>
             <Section title="Settings" hint="Each field set here wins over the group and the project defaults.">
               <SettingsForm value={draft.settings} level="operation" inherited={inheritedFor(r, { level: 'operation', group: draft.group })}
-                admin={admin} disabled={ctx.readOnly} path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}}
+                group={draft.group} admin={admin} disabled={ctx.readOnly} path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}}
                 onChange={(s) => set(patch(draft, { settings: s }))} />
             </Section>
             <Section title="Variants"
