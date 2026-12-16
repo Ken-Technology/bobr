@@ -2099,9 +2099,9 @@ export interface paths {
          * List a run's cases with each answer's first line
          * @description One row per case, by case id: the first line of its question and of its expected answer, and for each
          *     candidate whether it passed (the mean of its scored repeats against the suite's `item_pass`), the first
-         *     line of its answer, the checks it failed and the judges' reasons. `counts` counts every case the caller
-         *     sees, whatever `show` is. A caller that may not see held-out detail gets no held-out case, and
-         *     `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
+         *     line of its answer, the checks it failed, the checks that could not grade it and the judges' reasons.
+         *     `counts` counts every case the caller sees, whatever `show` is. A caller that may not see held-out detail
+         *     gets no held-out case, and `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
          */
         get: operations["listRunCases"];
         put?: never;
