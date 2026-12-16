@@ -29,7 +29,7 @@ func Result(r *core.Report) *core.ExperimentResult {
 		res.Sentence = untrustworthy(r.SplitCheck)
 		return res
 	case core.StatusNoControl:
-		res.Sentence = fmt.Sprintf("No result: control %s has no units in this phase.", r.Control)
+		res.Sentence = noControl(r)
 		return res
 	case core.StatusGuardrail:
 		guardrailResult(r, res)
@@ -85,6 +85,15 @@ func Result(r *core.Report) *core.ExperimentResult {
 	}
 	res.Sentence = s + others(primary.Comparisons, c.Variant)
 	return res
+}
+
+// noControl words a report with no control to compare with: a control with a weight that has had no units yet, as
+// right after a start, has no result yet; a control of weight 0, or one not in the phase, has none to compare with.
+func noControl(r *core.Report) string {
+	if slices.ContainsFunc(r.Arms, func(a core.ArmSummary) bool { return a.Control && a.Weight > 0 }) {
+		return fmt.Sprintf("No result yet: control %s has had no units in this phase.", r.Control)
+	}
+	return fmt.Sprintf("No result: control %s has weight 0 in this phase, so no arm is compared with it.", r.Control)
 }
 
 // untrustworthy is the sentence of a failed split check: a leak counts its units, a mismatch names the shares.

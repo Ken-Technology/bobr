@@ -53,9 +53,9 @@ func TestRenameOperationMovesJobsAndDatasets(t *testing.T) {
 	}
 }
 
-// TestRenameDropsOpenInboxItems: a model rename deletes the open stored items about the model, and a vendor rename
-// those about the vendor, so the next catalog run opens them again under the new name; an item in any other state
-// stays as history, and items about other models and vendors are untouched.
+// TestRenameDropsOpenInboxItems: a model rename moves the open price and limits items about the model to its new name
+// and deletes its other open items; a vendor rename deletes those about the vendor; an item in any other state stays as
+// history, and items about other models and vendors are untouched.
 func TestRenameDropsOpenInboxItems(t *testing.T) {
 	ctx := context.Background()
 	st := refsStore(t)
@@ -69,12 +69,19 @@ func TestRenameDropsOpenInboxItems(t *testing.T) {
 		}
 	}
 	item := func(id, vendor, model string) core.InboxItem {
-		return core.InboxItem{ID: id, Kind: core.InboxPriceChange, Title: "Price of " + model + " changed",
+		return core.InboxItem{ID: id, Kind: core.InboxPriceChange, Title: vendor + " lowered the price of " + model + ": output $8 -> $4 per 1M tokens.",
 			Subject: core.InboxRef{Kind: "model", Name: model}, Vendor: vendor, Model: model, CreatedAt: time.Now().UTC()}
 	}
+	solo := core.InboxRef{Kind: "model", Name: "solo-1"}
 	for _, it := range []core.InboxItem{
 		item("price_change:solo-1:fake-a:0000000000a1", "fake-a", "solo-1"),
 		item("price_change:solo-1:fake-a:0000000000a2", "fake-a", "solo-1"),
+		item("price_change:solo-1:fake-a:0000000000a3", "fake-a", "solo-1"),
+		item("price_change:solo-2:fake-a:0000000000a3", "fake-a", "solo-2"),
+		{ID: "limits_change:solo-1:0000000000d1", Kind: core.InboxLimitsChange, Title: "fake-a no longer lists tool use for solo-1.",
+			Subject: solo, Vendor: "fake-a", Model: "solo-1", CreatedAt: time.Now().UTC()},
+		{ID: "new_version:fake-a/solo-1-1214:solo-1", Kind: core.InboxNewVersion, Title: "fake-a lists solo-1-1214.",
+			Subject: solo, Vendor: "fake-a", Model: "solo-1", VendorModel: "solo-1-1214", CreatedAt: time.Now().UTC()},
 		item("price_change:other-1:fake-b:0000000000b1", "fake-b", "other-1"),
 		item("price_change:other-1:fake-q:0000000000c1", "fake-q", "other-1"),
 		item("price_change:other-1:fake-q:0000000000c2", "fake-q", "other-1"),
@@ -84,7 +91,7 @@ func TestRenameDropsOpenInboxItems(t *testing.T) {
 		}
 	}
 	if _, err := st.MoveInboxItems(ctx, core.InboxMove{Project: "demo",
-		Keys: []string{"price_change:solo-1:fake-a:0000000000a2", "price_change:other-1:fake-q:0000000000c2"},
+		Keys: []string{"price_change:solo-1:fake-a:0000000000a2", "price_change:solo-2:fake-a:0000000000a3", "price_change:other-1:fake-q:0000000000c2"},
 		From: []string{core.InboxOpen}, To: core.InboxDismissed, By: "admin", At: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,12 +119,36 @@ func TestRenameDropsOpenInboxItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := keys()
-	if _, ok := got["price_change:solo-1:fake-a:0000000000a1"]; ok {
-		t.Errorf("the open item of the renamed model is still stored: %v", got)
+	// The open price and limits items move to the new name; the newer-version item is dropped, and the price item
+	// whose new key is stored already (dismissed under solo-2) is dropped too, the stored row keeping its decision.
+	for _, gone := range []string{"price_change:solo-1:fake-a:0000000000a1", "limits_change:solo-1:0000000000d1",
+		"new_version:fake-a/solo-1-1214:solo-1", "price_change:solo-1:fake-a:0000000000a3"} {
+		if _, ok := got[gone]; ok {
+			t.Errorf("%s is still stored after the model rename: %v", gone, got)
+		}
+	}
+	if got["price_change:solo-2:fake-a:0000000000a1"] != core.InboxOpen || got["limits_change:solo-2:0000000000d1"] != core.InboxOpen ||
+		got["price_change:solo-2:fake-a:0000000000a3"] != core.InboxDismissed {
+		t.Errorf("after the model rename: %v, want the price and limits items open under solo-2, and its dismissed item kept", got)
 	}
 	if got["price_change:solo-1:fake-a:0000000000a2"] != core.InboxDismissed || got["price_change:other-1:fake-b:0000000000b1"] != core.InboxOpen ||
 		got["price_change:other-1:fake-q:0000000000c1"] != core.InboxOpen {
 		t.Fatalf("after the model rename: %v, want the dismissed item and the other model's items kept", got)
+	}
+	moved := func(key string) (title, model, subject string) {
+		t.Helper()
+		if err := st.Pool().QueryRow(ctx, `SELECT item->>'title', item->>'model', item->'subject'->>'name' FROM inbox_items
+			WHERE project = 'demo' AND key = $1`, key).Scan(&title, &model, &subject); err != nil {
+			t.Fatalf("read %s: %v", key, err)
+		}
+		return title, model, subject
+	}
+	if title, model, subject := moved("price_change:solo-2:fake-a:0000000000a1"); title != "fake-a lowered the price of solo-2: output $8 -> $4 per 1M tokens." ||
+		model != "solo-2" || subject != "solo-2" {
+		t.Errorf("the moved price item: %q %q %q", title, model, subject)
+	}
+	if title, _, _ := moved("limits_change:solo-2:0000000000d1"); title != "fake-a no longer lists tool use for solo-2." {
+		t.Errorf("the moved limits item: %q", title)
 	}
 	// A vendor rename drops the open items about the vendor: other-1 on fake-q goes, its dismissed item and other-1
 	// on fake-b stay.
@@ -129,9 +160,9 @@ func TestRenameDropsOpenInboxItems(t *testing.T) {
 		got["price_change:other-1:fake-q:0000000000c2"] != core.InboxDismissed {
 		t.Fatalf("after the vendor rename: %v", got)
 	}
-	// The item opens again under the new name: its new key is free.
-	if _, added, err := st.AddInboxItem(ctx, "demo", item("price_change:solo-2:fake-a:0000000000a1", "fake-a", "solo-2")); err != nil || !added {
-		t.Fatalf("the item under the new name: added %v, %v", added, err)
+	// The moved item holds its key under the new name, so the next catalog run finds it held and opens no second one.
+	if _, added, err := st.AddInboxItem(ctx, "demo", item("price_change:solo-2:fake-a:0000000000a1", "fake-a", "solo-2")); err != nil || added {
+		t.Fatalf("the item under the new name again: added %v, %v; want it held by the moved item", added, err)
 	}
 }
 

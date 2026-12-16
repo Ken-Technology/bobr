@@ -138,6 +138,8 @@ func QuotaBudgetName(field, value string) string {
 	return prefix + slug + "." + tag
 }
 
+const quotaAlertDefault = 0.8 // the alert of a quota whose budget names none
+
 // QuotaSpec is the budget spec of one quota: base (the stored budget of that name, or a zero spec) with every field
 // a quota decides set from r, and notify, note, timezone, fail and exempt kept as a person set them.
 func QuotaSpec(base BudgetSpec, field, value string, r QuotaRequest) BudgetSpec {
@@ -151,7 +153,9 @@ func QuotaSpec(base BudgetSpec, field, value string, r QuotaRequest) BudgetSpec 
 	s.SplitBy, s.BucketLimits, s.StartsAt = nil, nil, nil
 	s.Metric, s.Limit, s.Window = BudgetUSD, r.LimitUSD, r.Window
 	s.AlertAt = nil
-	if r.AlertAt != nil {
+	// A budget that names no alert alerts at quotaAlertDefault: asked for that again, it names none still, so a quota
+	// set again as it reads is no change.
+	if r.AlertAt != nil && (*r.AlertAt != quotaAlertDefault || len(base.AlertAt) > 0) {
 		s.AlertAt = []float64{*r.AlertAt}
 	}
 	s.Hard, s.Mode, s.SwitchTo = false, "", ""
@@ -187,7 +191,7 @@ func QuotaOf(name string, spec BudgetSpec) (Quota, bool) {
 		len(spec.AlertAt) > 1 || (w != BudgetDay && w != BudgetMonth) || name != QuotaBudgetName(field, value) {
 		return Quota{}, false
 	}
-	q := Quota{Budget: name, LimitUSD: spec.Limit, Window: w, AlertAt: 0.8, SwitchTo: spec.SwitchTo}
+	q := Quota{Budget: name, LimitUSD: spec.Limit, Window: w, AlertAt: quotaAlertDefault, SwitchTo: spec.SwitchTo}
 	if field == "caller" {
 		q.Caller = value
 	} else {

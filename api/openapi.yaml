@@ -14720,7 +14720,8 @@ components:
       type: object
       description: |
         One bulk edit: the changes one write made together, all of them or
-        none. A write that changes fewer than two objects makes no set.
+        none. A write that changes fewer than two objects makes no set. An
+        undo of a set makes one even for one object.
       required: [id, project, title, note, actor, actor_kind, size, created_at]
       properties:
         id:
@@ -14807,7 +14808,7 @@ components:
       required: [change_set, changes, unchanged, warnings]
       properties:
         change_set:
-          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed.
+          description: The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. An undo of a set makes one even for one object.
           anyOf:
             - $ref: "#/components/schemas/ChangeSet"
             - type: "null"
@@ -26654,8 +26655,9 @@ components:
           type: array
           description: |
             Lines in plain words, absent when there is none: that the dataset has no case on the split the
-            suite's gate reads, so a run that named no split runs on `all`, and that the run's split is not
-            the gate's, so its result will read undecided.
+            suite's gate reads, so a run that named no split runs on `all`, and that its result will read
+            undecided because the run's split is not the gate's, because it scores fewer cases than the gate's
+            `min_n`, or because no check of the suite counts.
           items:
             type: string
     RunCalls:
@@ -27001,6 +27003,9 @@ components:
           format: int64
         need_more:
           type: integer
+          description: |
+            About how many more scored cases would settle an undecided verdict. Absent when nothing is estimated:
+            no case yet, or an estimate past 1,000,000 cases (the reading sits too close to its line to settle).
         sentence:
           type: string
         reasons:
@@ -27074,6 +27079,11 @@ components:
       properties:
         operation:
           type: string
+        operation_now:
+          type: string
+          description: |
+            The operation's name now, when it was renamed since the run; absent when it keeps the name.
+            `operation` stays the name the run ran under. Only `GET /admin/v1/eval/runs/{id}` fills it.
         subject:
           $ref: "#/components/schemas/EvalSubject"
         dataset:
@@ -27508,7 +27518,7 @@ components:
             type: string
         need_more:
           type: integer
-          description: About how many more scored cases would settle it.
+          description: About how many more scored cases would settle it. Absent when nothing is estimated - no case yet, or an estimate past 1,000,000 cases.
     LabelItem:
       type: object
       description: One output waiting for people's labels on one rubric.

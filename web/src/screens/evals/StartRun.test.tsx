@@ -199,6 +199,16 @@ describe('Start a run', () => {
     expect(JSON.parse(starts(calls)[0].body!).split).toBe('all');
   });
 
+  // support-gold has 6 held-out cases and support-quality's gate needs 20: the demo's preview says so, as the server's does.
+  it('says a run on too few cases will read undecided', async () => {
+    const { user } = at('#/evals/runs/run-q2');
+    const dialog = await openOnQuality(user);
+    await user.click(within(within(dialog).getByRole('group', { name: 'Which cases' })).getByRole('button', { name: /^Held out/ }));
+    await user.click(button(dialog, 'Preview'));
+    const pv = within(dialog).getByRole('region', { name: 'Preview' });
+    expect(await within(pv).findByText('This run scores 6 cases, fewer than the 20 its gate needs (min_n): the run will read undecided.')).toBeTruthy();
+  });
+
   it('keeps Start run off when the preview has nothing to run', async () => {
     const empty: FixtureRoute = { method: 'POST', path: '/admin/v1/eval/runs', reply: () => ({ body: pvOf({ cases: 0, items: 0 }) }) };
     const { user } = at('#/evals/runs/run-q2', 'change', [empty]);

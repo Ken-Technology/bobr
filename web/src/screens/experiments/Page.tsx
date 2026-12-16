@@ -276,15 +276,19 @@ function Banner({ r }: { r: Report }) {
 }
 
 // StateLines say which phase the report reads, when it was computed, and what may make it wrong. An older
-// server's report, with no result sentence, keeps its verdict here.
+// server's report, with no result sentence, keeps its verdict here. A control with a weight and no units yet, as
+// right after a start, means no result yet, not a fault; only a control of weight 0 is warned of.
 function StateLines({ r }: { r: Report }) {
-  const verdict = r.result ? '' : ` Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`;
+  const weighted = r.arms.some((a) => a.control && a.weight > 0);
+  let verdict = '';
+  if (!r.result && r.verdict.status === 'no_control') verdict = weighted ? ' No result yet: the control has had no units.' : '';
+  else if (!r.result) verdict = ` Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`;
   return (
     <div className="exp-lines">
       <p>{`Phase ${r.phase}, ${dateShort(r.start)} to ${r.end ? dateShort(r.end) : 'now'}.${verdict}`}</p>
       <p>{`Computed ${ago(r.computed_at)}`}</p>
       {r.stale && <p className="exp-warn-t">This report is stale: the last two runs did not finish.</p>}
-      {r.no_control && <p className="exp-warn-t">No control: the control has weight 0 or no units in this phase.</p>}
+      {r.no_control && !weighted && <p className="exp-warn-t">No control: the control has weight 0 in this phase, so no arm is compared with it.</p>}
       {r.not_in_force && <p className="exp-warn-t">Not in force: another experiment runs on this operation.</p>}
     </div>
   );

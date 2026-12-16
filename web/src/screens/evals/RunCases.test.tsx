@@ -111,12 +111,12 @@ describe('a run: cases', () => {
   });
 
   // The demo's run-q2 passed on the code checks while helpful is advisory: its cases say the same, every case
-  // passing on its code score, a judge's error included.
+  // passing on its code score. A judge's error is shown on its case but not counted, so no case errs.
   it('passes and fails the demo run on the measure its result reads', async () => {
     at('#/evals/runs/run-q2');
     await waitFor(() => expect(ids()).toHaveLength(34));
     expect([...screen.getByRole('group', { name: 'Show cases' }).querySelectorAll('button')].map((b) => b.textContent))
-      .toEqual(['All 34', 'Changed 0', 'Failed 0', 'Errors 1']);
+      .toEqual(['All 34', 'Changed 0', 'Failed 0', 'Errors 0']);
     expect(screen.getByText('Pass and fail on the code checks')).toBeTruthy();
     const c05 = row('c05').children[4] as HTMLElement;
     expect(within(c05).getByText('1.000').closest('.st')!.className).toBe('st ok');

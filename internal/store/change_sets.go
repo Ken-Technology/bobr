@@ -26,13 +26,14 @@ func scanChangeSet(row pgx.Row) (core.ChangeSet, error) {
 // stampChangeSet is PutMany's part of a write that ctx marks with core.WithChangeSet. When two or more of the
 // batch's puts change their object, it writes the set row of their changes in tx (none on a dry run), stamps each
 // change with the set's ID, and reports the set in *out. With fewer, it writes nothing and leaves *out empty, so a
-// single edit stays exactly what it is without a set.
+// single edit stays exactly what it is without a set; an undo of a set (in.RevertOf) is a set even of one change, so
+// the set it undid is marked undone.
 func (s *PG) stampChangeSet(ctx context.Context, tx pgx.Tx, first core.PutObject, in core.ChangeSetInput, out *core.ChangeSet,
 	plans []*planned) error {
 	if out != nil {
 		*out = core.ChangeSet{} // a guard's earlier dry run through the same ctx may have filled it
 	}
-	if len(plans) < 2 {
+	if len(plans) == 0 || (len(plans) < 2 && in.RevertOf == nil) {
 		return nil
 	}
 	changes := make([]core.Change, len(plans))

@@ -207,17 +207,19 @@ func TestGetRunVerdictsOnANamedSplit(t *testing.T) {
 	e.Dataset(t, "devs", "support.reply", evaltest.Cases(3)...)
 	resp, out = e.Srv.Do(t, "POST", "/admin/v1/eval/runs?dry_run=true", `{"suite":"open","dataset":"devs","candidates":["stable"]}`)
 	dsWant(t, "preview on dev cases only", resp, out, http.StatusOK)
-	notes := []string{"dataset devs has no case on the holdout split, so this run is on the all split", wrong}
+	notes := []string{"dataset devs has no case on the holdout split, so this run is on the all split", wrong,
+		"this run scores 3 cases, fewer than the 20 its gate needs (min_n): the run will read undecided"}
 	if pv := dsDecode[core.EvalRunPreview](t, out); pv.Run.Split != core.SplitAll || pv.Tested.Cases != 3 || !slices.Equal(pv.Notes, notes) {
 		t.Errorf("preview on dev cases only: split %s, %d cases, notes %q, want all, 3 and %q", pv.Run.Split, pv.Tested.Cases, pv.Notes, notes)
 	}
 }
 
-// TestStartOnTheGateSplitItNames: a suite whose gate reads dev starts a run that names no split on dev, with nothing to
-// warn of; a start that names holdout runs on holdout as it did, and its preview says the result reads dev.
+// TestStartOnTheGateSplitItNames: a suite whose gate reads dev, and a min_n its dev cases meet, starts a run that names
+// no split on dev, with nothing to warn of; a start that names holdout runs on holdout as it did, and its preview says
+// the result reads dev.
 func TestStartOnTheGateSplitItNames(t *testing.T) {
 	e := splitEnv(t)
-	e.Put(t, core.KindSuite, "tuned", core.SuiteSpec{Operation: "support.reply", Dataset: "gold", Gate: core.GateSpec{Split: core.SplitDev},
+	e.Put(t, core.KindSuite, "tuned", core.SuiteSpec{Operation: "support.reply", Dataset: "gold", Gate: core.GateSpec{Split: core.SplitDev, MinN: 5},
 		Scorers: []core.ScorerSpec{{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"}}})
 
 	resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs?dry_run=true", `{"suite":"tuned","candidates":["stable","variant:default"]}`)
@@ -255,5 +257,38 @@ func TestRescoreKeepsItsParentsSplit(t *testing.T) {
 	dsWant(t, "rescore start", resp, out, http.StatusCreated)
 	if run := e.Wait(t, dsDecode[core.EvalRun](t, out).ID); run.Split != core.SplitAll {
 		t.Errorf("a start of kind rescore that names no split: split %s, want all", run.Split)
+	}
+}
+
+// TestPreviewSaysWhenTheRunCannotDecide: a preview says a run will read undecided when it scores fewer cases than its
+// gate's min_n, one case worded as one, and when no check of its suite counts.
+func TestPreviewSaysWhenTheRunCannotDecide(t *testing.T) {
+	e := splitEnv(t)
+	for _, tc := range []struct {
+		sample int
+		note   string
+	}{
+		{4, "this run scores 4 cases, fewer than the 20 its gate needs (min_n): the run will read undecided"},
+		{1, "this run scores 1 case, fewer than the 20 its gate needs (min_n): the run will read undecided"},
+	} {
+		resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs?dry_run=true",
+			fmt.Sprintf(`{"suite":"open","candidates":["stable","variant:default"],"sample":%d}`, tc.sample))
+		dsWant(t, "preview", resp, out, http.StatusOK)
+		if pv := dsDecode[core.EvalRunPreview](t, out); pv.Tested.Cases != tc.sample || !slices.Equal(pv.Notes, []string{tc.note}) {
+			t.Errorf("sample %d: %d cases, notes %q, want %q", tc.sample, pv.Tested.Cases, pv.Notes, tc.note)
+		}
+	}
+
+	// A suite of one judge no one calibrated has no check that counts.
+	e.Model(t, "judge-1", 3, 6, core.Capabilities{JSONSchema: true})
+	e.Put(t, core.KindRubric, "helpful", core.RubricSpec{Criteria: []core.Criterion{{Name: "helpful",
+		Question: "Does the reply answer what the customer asked?", Choices: []core.Choice{{Key: "yes", Score: 1}, {Key: "no", Score: 0}}}}})
+	e.Put(t, core.KindJudge, "helpful", core.JudgeSpec{Rubric: "helpful", Kind: core.JudgeClassify, Model: "judge-1", Reasoning: true})
+	e.Suite(t, "judged", "gold", core.ScorerSpec{Name: "helpful", Type: core.ScorerJudge, Judge: "helpful"})
+	resp, out := e.Srv.Do(t, "POST", "/admin/v1/eval/runs?dry_run=true", `{"suite":"judged","candidates":["stable","variant:default"]}`)
+	dsWant(t, "preview of a judged suite", resp, out, http.StatusOK)
+	none := "no score counts: no judge is trusted yet and the suite has no code check, so the run will read undecided"
+	if pv := dsDecode[core.EvalRunPreview](t, out); pv.Tested.Cases != 20 || !slices.Equal(pv.Notes, []string{none}) {
+		t.Errorf("preview of a judged suite: %d cases, notes %q, want 20 and %q", pv.Tested.Cases, pv.Notes, none)
 	}
 }

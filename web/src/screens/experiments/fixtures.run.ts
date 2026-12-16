@@ -43,6 +43,7 @@ export function firstReport(d: S['ExperimentDetail']): Omit<S['Report'], 'replay
   const p = d.phases[0];
   const control = d.spec.control ?? 'default';
   const sum = p.arms.reduce((n, a) => n + (p.weights[a] ?? 0), 0) || 1;
+  const weighted = (p.weights[control] ?? 0) > 0;
   return {
     project: 'demo', experiment: d.name, operation: d.spec.operation, phase: 1, phases: 1, state: 'running', control,
     unit: d.spec.unit ?? 'unit', mode: d.spec.mode ?? 'sequential', alpha: d.spec.alpha || 0.05, start: p.start, computed_at: p.start,
@@ -54,9 +55,15 @@ export function firstReport(d: S['ExperimentDetail']): Omit<S['Report'], 'replay
       variant: a, weight: p.weights[a] ?? 0, units: 0, calls: 0, spend_usd: 0, crossovers: 0, no_unit_calls: 0, ...(a === control ? { control: true } : {}),
     })),
     metrics: [],
-    // As the server reports a phase with no calls yet: the control has no units, so no_control (internal/ab/report).
+    // As the server reports a phase with no calls yet: the control has no units, so no_control, and its result says
+    // there is none yet (internal/ab/report).
     no_control: true,
     verdict: { status: 'no_control', decided: false },
+    // The result's sentence, as the server words it (noControl in internal/ab/report/result.go).
+    result: {
+      status: 'no_control', control,
+      sentence: weighted ? `No result yet: control ${control} has had no units in this phase.` : `No result: control ${control} has weight 0 in this phase, so no arm is compared with it.`,
+    },
   };
 }
 

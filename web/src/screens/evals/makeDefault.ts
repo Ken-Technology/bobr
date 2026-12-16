@@ -5,13 +5,15 @@
 // operation runs. A variant gets all the traffic: weight 100, every other variant 0. A settings candidate
 // (model:<model>,..., settings:{...} or settings:<file>) has its own settings laid over the operation's, a field at a
 // time, as a narrower level replaces a wider one in core.MergeSettings: a field it sets replaces the operation's whole,
-// and another model with no vendors of its own drops the operation's vendors. Any other kind has nothing to write.
+// and a model other than the one in force, with no vendors of its own, drops the operation's vendors. Any other kind
+// has nothing to write.
 // While an experiment runs on the operation nothing is written: its split is the variants' weights, and a settings
 // change would move both of its arms. The server's object write does not guard weights, so this refusal is the web's.
 import type { components } from '../../api/schema';
-import type { ApiObject, ChangeSetWriteItem, OperationSpec, Settings } from '../../api/types';
+import type { ApiObject, ChangeSetWriteItem, GroupSpec, OperationSpec, Settings, SettingsSpec } from '../../api/types';
 import { specWrite } from '../../lib/changeSets';
 import { specKey } from '../../lib/objects';
+import { effectiveSettings } from '../registry/registry';
 
 export type Candidate = components['schemas']['Candidate'];
 export type DefaultPlan = { kind: 'write'; write: ChangeSetWriteItem; says: string } | { kind: 'none'; says: string };
@@ -36,8 +38,8 @@ export const promotable = (c: Candidate): boolean => c.kind === 'variant' || ove
 const weight = (v: { weight?: number }) => v.weight ?? 0;
 
 // defaultWrite is the write that makes cand the default of op, or why there is none. running names the operation's
-// running experiments.
-export function defaultWrite(op: ApiObject, cand: Candidate, running: string[]): DefaultPlan {
+// running experiments; above holds its group's and the project's settings, where the model in force may come from.
+export function defaultWrite(op: ApiObject, cand: Candidate, running: string[], above: { group?: GroupSpec; project?: SettingsSpec } = {}): DefaultPlan {
   const spec = op.spec as unknown as OperationSpec;
   const name = code(op.name);
   if (running.length > 0) {
@@ -72,8 +74,11 @@ export function defaultWrite(op: ApiObject, cand: Candidate, running: string[]):
     };
   }
   // A serving variant's field wins over the operation's, so its calls would not run the candidate's. Another model
-  // drops the operation's vendors, never a variant's, so a variant's vendors count too then.
-  const remodel = over.model !== undefined && over.model !== own.model && !over.vendors;
+  // drops the operation's vendors, never a variant's, so a variant's vendors count too then. Another model drops the
+  // vendors a call inherited (core.MergeSettings), so the candidate's model is compared with the model in force, which
+  // may come from the group or the project, not only with the operation's own.
+  const inForce = effectiveSettings(spec, above.group, above.project).model?.value;
+  const remodel = over.model !== undefined && over.model !== inForce && !over.vendors;
   const touched = [...fields.filter((f) => f !== 'privacy'), ...(remodel ? ['vendors' as const] : [])];
   for (const x of variants.filter((y) => weight(y) > 0)) {
     const shadow = touched.filter((f) => x.settings?.[f] !== undefined && x.settings?.[f] !== null);

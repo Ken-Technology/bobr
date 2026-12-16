@@ -599,3 +599,35 @@ func TestDecideCandidate(t *testing.T) {
 		}
 	}
 }
+
+// TestDecideNearTheLine: a reading so close to its line that settling it takes more than a million cases has no
+// estimate, where it used to overflow; a reading further away keeps its estimate.
+func TestDecideNearTheLine(t *testing.T) {
+	for _, tc := range []struct {
+		d    float64
+		need int
+	}{
+		{-0.049, 239994},   // h 0.2, gap 0.001: ceil(6 * 40000) - 6
+		{-0.0499, 0},       // 23999994 more: past a million, no estimate
+		{-0.05 + 1e-13, 0}, // the estimate would overflow an int
+	} {
+		r := baseRun()
+		n := nums{score: 0.9, lo: 0.6, hi: 1, d: tc.d, dlo: -0.25, dhi: 0.15, n: 6}
+		r.Summary = summary(n, n)
+		d := decide(t, nil, r)
+		want(t, d, core.GateUndecided)
+		if d.NeedMore != tc.need {
+			t.Errorf("diff %v [-0.25, 0.15]: NeedMore %d, want %d", tc.d, d.NeedMore, tc.need)
+		}
+	}
+
+	// A lone candidate 1e-13 above its min, with an interval across it: no estimate either.
+	r := baseRun()
+	r.Candidates = r.Candidates[:1]
+	r.Summary = &core.RunSummary{Candidates: r.Summary.Candidates[:1]}
+	r.Summary.Candidates[0].Score, r.Summary.Candidates[0].Low, r.Summary.Candidates[0].High = p(0.6+1e-13), p(0.5), p(0.9)
+	r.Specs.Suite.Gate.Min = p(0.6)
+	if v := verdicts(t, nil, r)[0]; v.Result != core.RunResultUndecided || v.NeedMore != 0 {
+		t.Errorf("lone, a hair above min 0.6: %s, NeedMore %d, want undecided and 0", v.Result, v.NeedMore)
+	}
+}

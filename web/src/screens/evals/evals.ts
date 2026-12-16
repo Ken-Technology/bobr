@@ -71,6 +71,12 @@ export function seesHoldout(principal: Principal | undefined): boolean {
   return !!principal && (principal.kind === 'user' || principal.role === 'admin');
 }
 
+// operationOf is the operation a run's actions act on: its name now when it was renamed since the run
+// (tested.operation_now), else the name the run ran under.
+export function operationOf(run: Pick<EvalRunDetail, 'specs' | 'tested'>): string | undefined {
+  return run.tested?.operation_now || run.specs?.suite?.operation || undefined;
+}
+
 // codeDiffOf is the code-score diff of a summary or a diff answer for the same candidate and baseline as diff.
 export function codeDiffOf(summary: RunSummary | RunDiff | null | undefined, diff: PairedDiff): PairedDiff | undefined {
   return summary?.code_diffs?.find((d) => d.candidate === diff.candidate && d.baseline === diff.baseline);

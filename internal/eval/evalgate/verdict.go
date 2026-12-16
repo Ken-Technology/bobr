@@ -160,19 +160,19 @@ func baselineVerdict(ctx context.Context, st core.Store, run *core.EvalRun, base
 }
 
 // needMoreAlone estimates the cases that would settle one side against min, as needMore does for a diff: the cases
-// min_n still asks for, or ceil(n * (h / gap)^2) - n, h the half width of the score's interval and gap its distance
-// to min, whichever is more. Nothing is estimated with no case.
+// min_n still asks for, or moreCases with h the half width of the score's interval and gap its distance to min,
+// whichever is more. Nothing is estimated with no case, or past maxNeedMore.
 func needMoreAlone(v core.RunVerdict, g core.GateSpec) int {
 	if v.N == 0 {
 		return 0
 	}
 	need := g.MinN - v.N
 	if v.Score != nil && v.Low != nil && v.High != nil && g.Min != nil {
-		h := (*v.High - *v.Low) / 2
-		if gap := math.Abs(*v.Score - *g.Min); gap > 0 {
-			ratio := h / gap
-			need = max(need, int(math.Ceil(float64(v.N)*ratio*ratio-1e-9))-v.N)
+		more, ok := moreCases(v.N, (*v.High-*v.Low)/2, math.Abs(*v.Score-*g.Min))
+		if !ok {
+			return 0
 		}
+		need = max(need, more)
 	}
 	return max(need, 0)
 }
