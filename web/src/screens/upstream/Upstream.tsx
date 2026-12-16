@@ -6,7 +6,9 @@
 import { useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec, VendorSpec } from '../../api/types';
+import { NONE } from '../../lib/format';
 import { editRole, headerProblem, useObjects, writeObject } from '../../lib/objects';
+import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -16,9 +18,17 @@ import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Segmented } from '../../ui/kit';
 import { specOf } from '../registry/registry';
 import { type Rule, type RuleKind, RULE_KINDS, RULE_SHORT, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
+import { SourcesCard } from './Sources';
+import { STATS, type Stats, statText } from './sources';
 import { VendorRulesDialog } from './VendorRules';
 
 const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
+
+// counted draws a rule row's last 30 days; the dash (loading, or the retirement row) is faint. A phone hides the
+// table's head, so the cell names its column there.
+const counted = (text: string) => (
+  <><span className="up-lbl">Last 30 days: </span>{text === NONE ? <span className="faint">{NONE}</span> : text}</>
+);
 
 const CONFLICT = "Someone else changed the project's settings meanwhile. Change rule again to set it on their latest version.";
 
@@ -28,6 +38,7 @@ export function UpstreamPage() {
   const vendorAdmin = can(session, editRole('vendor'));
   const settings = useObjects('settings');
   const vendors = useObjects('vendor');
+  const stats = useApi<Stats>(STATS);
   const project = settings.data?.find((o) => o.name === 'project');
   const spec = specOf<SettingsSpec>(project);
   const rules = spec.catalog?.upstream;
@@ -99,7 +110,7 @@ export function UpstreamPage() {
             <CardHeader title="What to do when something changes"><span className="muted up-hint">The project's rule, for every vendor</span></CardHeader>
             <div className="up-wrap">
               <table className="up-rules">
-                <thead><tr><th scope="col">When</th><th scope="col">What bobr does</th></tr></thead>
+                <thead><tr><th scope="col">When</th><th scope="col">What bobr does</th><th scope="col" className="up-n">Last 30 days</th></tr></thead>
                 <tbody>
                   {RULE_KINDS.map((k) => (
                     <tr key={k.kind}>
@@ -114,6 +125,7 @@ export function UpstreamPage() {
                           />
                         ) : RULE_WORDS[ruleOf(rules, k.kind)]}
                       </td>
+                      <td className="muted up-n">{counted(statText(stats.data, k.kind))}</td>
                     </tr>
                   ))}
                   <tr>
@@ -122,6 +134,7 @@ export function UpstreamPage() {
                       <div className="muted up-note">Calls to a retired model fail, so these always show.</div>
                     </th>
                     <td className="muted">Always in the inbox</td>
+                    <td className="up-n up-skip">{counted(NONE)}</td>
                   </tr>
                 </tbody>
               </table>
@@ -135,6 +148,7 @@ export function UpstreamPage() {
             <CardHeader title="Per vendor"><span className="muted up-hint">A vendor's own rule wins over the project's</span></CardHeader>
             <DataTable label="Vendor rules" rows={vendors.data} rowKey={(v) => v.name} columns={columns} empty="No vendors yet." />
           </Card>
+          <SourcesCard canCheck={can(session, 'change')} />
         </div>
       </div>
     );

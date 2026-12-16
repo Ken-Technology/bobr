@@ -11,7 +11,7 @@ const ENTITY: Partial<Record<string, EntityKind>> = {
 };
 const NOUN: Record<string, string> = {
   operation: 'operation', group: 'group', model: 'model', vendor: 'vendor', budget: 'budget', alert: 'alert', judge: 'judge',
-  eval_run: 'run', family: 'family', settings: 'settings', source: 'catalog',
+  eval_run: 'run', family: 'family', settings: 'settings', source: 'sources',
 };
 
 export function openHref(it: InboxItem): string | undefined {
@@ -21,7 +21,7 @@ export function openHref(it: InboxItem): string | undefined {
   if (e) return entityHref(e, name);
   if (kind === 'family') return href('families', name);
   if (kind === 'settings') return href('settings');
-  if (kind === 'source') return href('catalog');
+  if (kind === 'source') return href('upstream');
   return undefined; // an override, a variant or a rate limit has no page of its own
 }
 
