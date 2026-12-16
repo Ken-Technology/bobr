@@ -6,15 +6,15 @@
 import { useState } from 'react';
 import { can, useSession } from '../../session/session';
 import { Button, Card, CardHeader, EmptyState, Field, Pill, Status } from '../../ui/kit';
+import { SecretField } from '../../ui/pickers';
 import { BAD_NAME, channelForm, type ChannelForm, type ChannelSpec, channelSpec, NAME, type Obs } from './observability';
 import { DeletePanel, FormPanel, TestLine, useSendTest } from './parts';
-
-const SET_HEALTH = `bobr set settings project --patch '{"observability":{"health_channel":"NAME"}}'`;
 
 export function Channels({ o }: { o: Obs }) {
   const admin = can(useSession(), 'admin');
   const [edit, setEdit] = useState<{ name?: string } | null>(null);
   const [remove, setRemove] = useState<string | null>(null);
+  const [health, setHealth] = useState(false);
   const channels = o.obs.channels ?? {};
   const names = Object.keys(channels).sort();
   const hc = o.obs.health_channel;
@@ -34,18 +34,16 @@ export function Channels({ o }: { o: Obs }) {
             ) : (
               <EmptyState title="No channels yet">Add a webhook or a Slack channel to get notifications.</EmptyState>
             )}
-            <p className="obs-note obs-foot">
-              {hc ? (
-                <>Health notifications go to <span className="mono">{hc}</span></>
-              ) : (
-                <>Health notifications: not set (<code className="mono">{SET_HEALTH}</code>)</>
-              )}
-            </p>
+            <div className="obs-note obs-foot obs-health">
+              <span>{hc ? <>Health notifications go to <span className="mono">{hc}</span>.</> : 'Health notifications are not sent anywhere yet.'}</span>
+              {admin && <Button size="xs" variant="ghost" onClick={() => setHealth(true)}>{hc ? 'Change' : 'Pick a channel'}</Button>}
+            </div>
           </Card>
         </div>
       </div>
       {edit && <ChannelPanel o={o} name={edit.name} onClose={() => setEdit(null)} />}
       {remove && <DeletePanel o={o} what="channel" name={remove} field="channels" onClose={() => setRemove(null)} />}
+      {health && <HealthPanel o={o} names={names} onClose={() => setHealth(false)} />}
     </>
   );
 }
@@ -125,19 +123,41 @@ function ChannelPanel({ o, name: editing, onClose }: { o: Obs; name?: string; on
       <Field
         label="URL secret"
         error={errors.url_ref}
-        hint={`${webhook ? 'A secret holding the URL' : "A secret holding Slack's incoming-webhook URL"}; store it with bobr secret set NAME --value -`}
+        hint={`${webhook ? 'The secret that holds the URL, if you would rather not keep it in the settings' : "The secret that holds Slack's incoming-webhook URL"}. Pick a stored one, or store a new one.`}
       >
-        <input className="input mono" value={f.url_ref} autoComplete="off" spellCheck={false} onChange={(e) => up('url_ref', e.target.value)} />
+        <SecretField value={f.url_ref || null} suggestedName={`${editing ?? (name || 'channel')}-url`} onChange={(v) => up('url_ref', v ?? '')} />
       </Field>
       {webhook && (
-        <Field label="Signing secret" hint="A secret whose value signs each body, sent as X-Bobr-Signature">
-          <input className="input mono" value={f.secret_ref} autoComplete="off" spellCheck={false} onChange={(e) => up('secret_ref', e.target.value)} />
+        <Field label="Signing secret" hint="The secret whose value signs each body, sent as X-Bobr-Signature.">
+          <SecretField value={f.secret_ref || null} suggestedName={`${editing ?? (name || 'channel')}-signing`} onChange={(v) => up('secret_ref', v ?? '')} />
         </Field>
       )}
       <label className="check">
         <input type="checkbox" checked={f.disabled} onChange={(e) => up('disabled', e.target.checked)} />
         Disabled
       </label>
+    </FormPanel>
+  );
+}
+
+// HealthPanel picks the channel health notifications go to, or none. A name the settings hold that is no longer a
+// channel stays in the list, so the select shows what is stored.
+function HealthPanel({ o, names, onClose }: { o: Obs; names: string[]; onClose(): void }) {
+  const hc = o.obs.health_channel ?? '';
+  const [pick, setPick] = useState(hc);
+  const options = hc && !names.includes(hc) ? [...names, hc].sort() : names;
+  return (
+    <FormPanel title="Health notifications" o={o} onClose={onClose}
+      onSubmit={() => (x) => {
+        const { health_channel: _was, ...rest } = x;
+        return pick ? { ...rest, health_channel: pick } : rest;
+      }}>
+      <Field label="Send them to" hint="A bobr process tells this channel when something is wrong with itself: ledger rows spilled or lost, an exporter or a channel that keeps failing, or ingest refusing spans over its limit. Each problem at most once an hour.">
+        <select className="input" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">Nowhere</option>
+          {options.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </Field>
     </FormPanel>
   );
 }
