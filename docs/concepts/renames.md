@@ -81,3 +81,5 @@ renamed operation support.sort to support.triage at version <any> (change <any>)
 ```
 
 A rename made alone, with nothing else naming the object, makes no set: `bobr audit revert <change id>` renames it back. A rename change that belongs to a set cannot be reverted on its own, since that would leave the places it rewrote behind.
+
+In the app, the page of an operation, a model or a vendor says what a rename from it did: with Undo all when the rename is a change set, or where its Revert is when it is a change made alone. After Undo all or Revert, from that line or from the page's history, the page follows the object back to its old name. An address that names a former name opens the object under its name now and says so, and the page's Formerly row lists its former names.

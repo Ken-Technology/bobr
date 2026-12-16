@@ -43,7 +43,7 @@ describe("an object's history and the sets of its changes", () => {
     id, project: 'demo', title: `Set ${id}`, note: '', actor: 'ana@example.com', actor_kind: 'user', size: 2, created_at: at, ...more,
   });
   const change = (id: number, of: number): Change => ({
-    id, project: 'demo', kind: 'operation', name: 'agents.plan', version: id, before: { group: 'agents' }, after: { group: 'search' },
+    id, project: 'demo', kind: 'operation', name: 'agents.plan', version: id, before: { group: 'agents' } as never, after: { group: 'search' } as never,
     reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: at, change_set: of,
   }) as Change;
   // One answer for the card's list and for each set's summary (change_set=<id>&limit=1): both read change_sets.
@@ -62,5 +62,76 @@ describe("an object's history and the sets of its changes", () => {
     expect(within(undone).queryByRole('button', { name: /^Undo all/ })).toBeNull();
     const never = screen.getByText('Edit 2 objects').closest('.chg') as HTMLElement;
     expect(within(never).queryByRole('button', { name: /^Undo all/ })).toBeNull();
+  });
+});
+
+describe('a page that renames its object', () => {
+  it('says what a rename made alone did, and where to undo it', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/operations/search.rerank' });
+    await rename(user, 'Rename · operation search.rerank', 'search.rank', 'Apply 1 change');
+    await waitFor(() => expect(location.hash).toBe('#/operations/search.rank'));
+    expect(await notice(/^Renamed operation/))
+      .toBe('Renamed operation search.rerank to search.rank. Calls to search.rerank still run here. To undo it, revert the rename on the Changes tab.');
+    expect(screen.queryByRole('button', { name: /^Undo all/ })).toBeNull();
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('search.rerank');
+  });
+
+  it('offers Undo all for a rename made in a set, and follows the name back after it', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
+    await rename(user, 'Rename · model embed-1', 'embed-2', 'Apply 2 changes');
+    await waitFor(() => expect(location.hash).toBe('#/models/embed-2'));
+    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-1 to embed-2. Calls to embed-1 still run here. One entry in history.');
+    const line = (await screen.findByText(/^Renamed model/)).closest('[role="status"]') as HTMLElement;
+    await user.click(within(line).getByRole('button', { name: 'Undo all 2' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Undo · Rename model embed-1 to embed-2' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Undo 2 changes' }));
+    await waitFor(() => expect(location.hash).toBe('#/models/embed-1'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'embed-1' })).toBeTruthy();
+    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-2 back to embed-1. One entry in history.');
+    expect(screen.queryByText(/No model named/)).toBeNull();
+  });
+
+  it("follows the name back after Undo all on the rename's own entry", async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/operations/support.reply/changes' });
+    await rename(user, 'Rename · operation support.reply', 'support.answer', 'Apply 3 changes');
+    await waitFor(() => expect(location.hash).toBe('#/operations/support.answer/changes'));
+    const entry = await entryOf('Renamed from support.reply.');
+    await user.click(await within(entry).findByRole('button', { name: 'Undo all 3' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Undo · Rename operation support.reply to support.answer' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Undo 3 changes' }));
+    await waitFor(() => expect(location.hash).toBe('#/operations/support.reply/changes'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'support.reply' })).toBeTruthy();
+    expect(await notice(/^Renamed operation/)).toBe('Renamed operation support.answer back to support.reply.');
+  });
+
+  it("follows a vendor back after the revert of its rename", async () => {
+    const { user } = await renderSettled({ routes: vendorDemo, hash: '#/vendors/fake-j' });
+    await rename(user, 'Rename · vendor fake-j', 'fake-k', 'Apply 1 change');
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-k'));
+    expect(await notice(/^Renamed vendor/)).toBe('Renamed vendor fake-j to fake-k. To undo it, revert the rename under History.');
+    const entry = await entryOf('Renamed from fake-j.');
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-j'));
+    expect(await notice(/^Renamed vendor/)).toBe('Renamed vendor fake-k back to fake-j.');
+    expect(screen.queryByText(/No vendor named/)).toBeNull();
+  });
+});
+
+describe('an address that names a former name', () => {
+  it('opens the operation under its name now, on the same tab, and says so', async () => {
+    setTransport(fixtureTransport(demo));
+    await api.send('POST', '/admin/v1/objects/operation/lead.fit/rename', { to: 'lead.score' }, { reason: 'clearer name' });
+    await renderSettled({ routes: demo, hash: '#/operations/lead.fit/route' });
+    await waitFor(() => expect(location.hash).toBe('#/operations/lead.score/route'));
+    expect(await notice(/is now called/)).toBe('Operation lead.fit is now called lead.score. Calls to lead.fit still run here.');
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('lead.fit');
+    expect(screen.queryByText(/No operation named/)).toBeNull();
+  });
+
+  it('keeps the empty page for a name no object ever had', async () => {
+    await renderSettled({ routes: demo, hash: '#/operations/never.was' });
+    expect(await screen.findByText('No operation named never.was.')).toBeTruthy();
+    expect(location.hash).toBe('#/operations/never.was');
   });
 });
