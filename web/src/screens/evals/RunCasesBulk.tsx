@@ -20,7 +20,7 @@ import { ChangeLine } from '../../ui/ChangeLine';
 import { Select } from '../../ui/form';
 import { Button, Field, Panel } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
-import { type EvalRunDetail, plural, seesHoldout } from './evals';
+import { type EvalRunDetail, operationOf, plural, seesHoldout } from './evals';
 import '../../styles/form.css';
 
 type S = components['schemas'];
@@ -163,7 +163,7 @@ function reviewLines(r: Review, source: string): string[] {
 
 function AddToDataset({ run, picked, onClose, onApplied }: { run: EvalRunDetail } & ActionProps<string>): ReactElement {
   const session = useSession();
-  const op = run.specs.suite?.operation;
+  const op = operationOf(run);
   const source = run.dataset ?? '';
   const list = useApi<S['DatasetList']>(DATASETS);
   // Another cases dataset of calls, on the run's operation or on none: the run's cases fit it.

@@ -88,7 +88,10 @@ function casesOf(runId: string, measure: RunCasePage['measure']): Kept[] {
       return {
         row, changed,
         failed: answers.some((a) => a.passed === false),
-        errors: rs.some((r) => r.status === 'error' || r.state === 'grader_error' || (r.scores ?? []).some((s) => s.state === 'grader_error')),
+        // While the code score counts, only a code check that could not grade is an error, as the server counts it.
+        errors: rs.some((r) => r.status === 'error' || (measure === 'code_score'
+          ? (r.scores ?? []).some((s) => s.source === 'code' && s.state === 'grader_error')
+          : r.state === 'grader_error' || (r.scores ?? []).some((s) => s.state === 'grader_error'))),
       };
     })
     .sort((a, b) => (a.row.case < b.row.case ? -1 : a.row.case > b.row.case ? 1 : 0));
