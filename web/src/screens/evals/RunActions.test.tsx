@@ -6,7 +6,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { Role4Key } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import { fixtures } from './fixtures';
+import { fixtures, runs } from './fixtures';
+import { runTested } from './fixtures.tested';
+import { rescoreLines } from './RunActions';
+import type { EvalRunPreview } from './StartRun';
 
 const asKey = (role: Role4Key): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci', kind: 'key', role } }),
@@ -75,5 +78,104 @@ describe('a run: run again', () => {
     at('#/evals/runs/run-q2', 'read');
     await screen.findAllByText('run-q2');
     expect(screen.queryByRole('button', { name: 'Run again' })).toBeNull();
+  });
+});
+
+describe('a run: rescore', () => {
+  const posts = (calls: { method: string; path: string; query: URLSearchParams; body?: string }[]) =>
+    calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/eval/runs/run-q2/rescore');
+
+  it('previews the rescore, then starts what it previewed and opens the new run', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2');
+    await user.click(await screen.findByRole('button', { name: 'Rescore' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rescore run-q2' });
+    const start = () => within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Rescore' });
+    expect(start().disabled).toBe(true);
+
+    await user.type(within(dialog).getByLabelText('Spend cap'), '2');
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+    await within(dialog).findByText('What will be scored');
+    expect(within(dialog).getByText('Scores up to 68 kept answers of 34 cases again. No candidate is called.')).toBeTruthy();
+    expect(within(dialog).getByText('It stops when it has spent $2.00.')).toBeTruthy();
+    expect(posts(calls)).toHaveLength(1);
+    expect(posts(calls)[0].query.get('dry_run')).toBe('true');
+    expect(JSON.parse(posts(calls)[0].body ?? '{}')).toEqual({ cap_usd: 2 });
+    expect(start().disabled).toBe(false);
+
+    await user.click(start());
+    await waitFor(() => expect(location.hash).toBe('#/evals/runs/run-q0'));
+    expect(posts(calls)).toHaveLength(2);
+    expect(posts(calls)[1].query.get('dry_run')).toBeNull();
+    expect(JSON.parse(posts(calls)[1].body ?? '{}')).toEqual({ cap_usd: 2 });
+  });
+
+  it('clears the preview on a change, and says when every judge is asked again', async () => {
+    const { user } = at('#/evals/runs/run-q2');
+    await user.click(await screen.findByRole('button', { name: 'Rescore' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rescore run-q2' });
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+    await within(dialog).findByText('What will be scored');
+    await user.click(within(dialog).getByRole('switch', { name: 'Ask every judge again' }));
+    expect(within(dialog).queryByText('What will be scored')).toBeNull();
+    expect(within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Rescore' }).disabled).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+    expect(await within(dialog).findByText('Every judge is asked again: no earlier verdict is reused.')).toBeTruthy();
+  });
+
+  it('refuses a cap of 0 and sends nothing', async () => {
+    const { calls, user } = at('#/evals/runs/run-q2');
+    await user.click(await screen.findByRole('button', { name: 'Rescore' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rescore run-q2' });
+    await user.type(within(dialog).getByLabelText('Spend cap'), '0');
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Enter a spend cap above $0.');
+    expect(posts(calls)).toHaveLength(0);
+  });
+
+  it("shows the server's refusal in the dialog", async () => {
+    const refuse: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/eval/runs/run-q2/rescore',
+      reply: () => ({ status: 400, body: { error: { code: 'invalid', message: 'run run-q2 has no kept outputs to re-score' } } }),
+    };
+    const { user } = at('#/evals/runs/run-q2', 'change', [refuse]);
+    await user.click(await screen.findByRole('button', { name: 'Rescore' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rescore run-q2' });
+    await user.click(within(dialog).getByRole('button', { name: 'Preview' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('run run-q2 has no kept outputs to re-score');
+  });
+
+  it('draws Rescore on a finished run only, for the role change', async () => {
+    at('#/evals/runs/run-q3');
+    await screen.findByRole('button', { name: 'Stop' });
+    expect(screen.queryByRole('button', { name: 'Rescore' })).toBeNull();
+  });
+
+  it('draws no Rescore on an imported run', async () => {
+    at('#/evals/runs/run-imp-1');
+    await screen.findAllByText('run-imp-1');
+    expect(screen.queryByRole('button', { name: 'Rescore' })).toBeNull();
+  });
+
+  it('draws no Rescore for the role read', async () => {
+    at('#/evals/runs/run-q2', 'read');
+    await screen.findAllByText('run-q2');
+    expect(screen.queryByRole('button', { name: 'Rescore' })).toBeNull();
+  });
+});
+
+describe('rescoreLines', () => {
+  const pv = (items: number, cases: number, over: Partial<EvalRunPreview['run']> = {}): EvalRunPreview => ({
+    run: { ...runs['run-q2'], id: '', kind: 'rescore', cap_usd: 1.5, status: 'running', ...over },
+    tested: { ...runTested['run-q2'], cases },
+    items,
+  });
+  it('counts the kept answers, says when judges are asked again, then the cap', () => {
+    expect(rescoreLines(pv(68, 34), false)).toEqual(['Scores up to 68 kept answers of 34 cases again. No candidate is called.', 'It stops when it has spent $1.50.']);
+    expect(rescoreLines(pv(1, 1), true)).toEqual([
+      'Scores up to 1 kept answer of 1 case again. No candidate is called.',
+      'Every judge is asked again: no earlier verdict is reused.',
+      'It stops when it has spent $1.50.',
+    ]);
+    expect(rescoreLines(pv(0, 0), false)[0]).toBe("Nothing to score: the run's dataset has no case on its split.");
   });
 });

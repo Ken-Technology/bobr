@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,4 +199,58 @@ func TestRescoreKinds(t *testing.T) {
 	if code, _, msg := rescore(t, e, parent.ID, `{"fresh": true, "colour": "red"}`); code != http.StatusBadRequest {
 		t.Errorf("a body with an unknown field: %d %q, want 400", code, msg)
 	}
+}
+
+// TestRescoreDryRun: POST /admin/v1/eval/runs/{id}/rescore?dry_run=true answers the rescore as it would start and
+// starts nothing, and refuses what the rescore refuses.
+func TestRescoreDryRun(t *testing.T) {
+	e := rescoreEnv(t, 10)
+	parent := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
+	if parent.Status != core.RunDone {
+		t.Fatalf("the parent run ended %s (%s)", parent.Status, parent.StopReason)
+	}
+	path := "/admin/v1/eval/runs/" + parent.ID + "/rescore"
+
+	resp, body := e.Srv.Do(t, "POST", path+"?dry_run=true", `{"cap_usd":2,"fresh":true}`)
+	dsWant(t, "preview", resp, body, http.StatusOK, `"items":10`, `"run":{"id":""`)
+	pv := dsDecode[core.EvalRunPreview](t, body)
+	if pv.Run.Kind != core.RunKindRescore || pv.Run.ParentRun != parent.ID || pv.Run.CapUSD != 2 || !pv.Run.Fresh ||
+		pv.Run.Dataset != "gold" || pv.Tested.Cases != 10 || len(pv.Run.Candidates) != 1 {
+		t.Fatalf("preview run %+v, %d cases; want a fresh rescore of %s on gold's 10 cases, cap 2, one candidate",
+			pv.Run, pv.Tested.Cases, parent.ID)
+	}
+	// The suite's gate reads holdout and the parent ran on all: the preview says the rescore will read undecided.
+	if !strings.Contains(strings.Join(pv.Notes, "\n"), "the run will read undecided") {
+		t.Errorf("preview notes %q, want the undecided line", pv.Notes)
+	}
+	resp, body = e.Srv.Do(t, "GET", "/admin/v1/eval/runs", "")
+	dsWant(t, "list", resp, body, http.StatusOK)
+	if runs := dsDecode[rtRuns](t, body).Runs; len(runs) != 1 {
+		t.Fatalf("after a preview the project has %d runs, want only the parent", len(runs))
+	}
+
+	resp, body = e.Srv.Do(t, "POST", path+"?dry_run=maybe", "")
+	dsWant(t, "a bad dry_run", resp, body, http.StatusBadRequest, "dry_run must be true or false")
+	resp, body = e.Srv.Do(t, "POST", "/admin/v1/eval/runs/"+core.NewID()+"/rescore?dry_run=true", "")
+	dsWant(t, "a missing run", resp, body, http.StatusNotFound)
+	resp, body = e.Srv.Do(t, "POST", path+"?dry_run=true", `{"colour":"red"}`)
+	dsWant(t, "an unknown field", resp, body, http.StatusBadRequest)
+
+	// Without dry_run, or with false, the route starts the rescore as before.
+	code, started, msg := rescore(t, e, parent.ID, "")
+	if code != http.StatusCreated || started.Kind != core.RunKindRescore {
+		t.Fatalf("rescore: %d %s", code, msg)
+	}
+	e.Wait(t, started.ID)
+	resp, body = e.Srv.Do(t, "POST", path+"?dry_run=false", "")
+	dsWant(t, "dry_run=false", resp, body, http.StatusCreated, `"kind":"rescore"`)
+	e.Wait(t, dsDecode[core.EvalRun](t, body).ID)
+
+	// A run whose outputs are gone has nothing to rescore, and its preview says so.
+	if _, err := e.Srv.Store.Pool().Exec(context.Background(),
+		`UPDATE eval_results SET output_expires_at = now() - interval '1 minute' WHERE run_id = $1`, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	resp, body = e.Srv.Do(t, "POST", path+"?dry_run=true", "")
+	dsWant(t, "no kept outputs", resp, body, http.StatusBadRequest, "run "+parent.ID+" has no kept outputs to re-score")
 }
