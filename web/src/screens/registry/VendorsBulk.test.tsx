@@ -1,0 +1,278 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
+import { api, type ApiRequest, setTransport } from '../../api/client';
+import type { Change, ChangeSetWrite, ModelSpec, VendorSpec } from '../../api/types';
+import { changeSetFixtures } from '../../fixtures/changeSets';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import { fixtures as capacity } from '../capacity/fixtures';
+import { fixtures as catalog } from '../catalog/fixtures';
+import { fixtures as spend } from '../spend/fixtures';
+import { fixtures as tenants } from '../tenants/fixtures';
+import { fixtures as registry } from './fixtures';
+import { withPriceRule } from './VendorsBulk';
+
+const all = [...changeSetFixtures, ...registry, ...tenants, ...capacity, ...catalog, ...spend];
+
+// signedInAs answers /admin/v1/me with a person of role.
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+const tick = (user: UserEvent, name: string) => user.click(screen.getByRole('checkbox', { name: `Select ${name}` }));
+const bar = () => screen.getByRole('group', { name: 'Selected vendors' });
+const rowText = (name: string) => screen.getByRole('link', { name }).closest('tr')?.textContent ?? '';
+const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
+
+describe('vendor list: selection and the bar', () => {
+  it('ticks vendors and offers Price setting, Rotate key and Rename', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    expect(screen.getByRole('table', { name: 'Vendors' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Selected vendors' })).toBeNull();
+    await tick(user, 'fake-a');
+    await tick(user, 'fake-c');
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+    expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Price setting', 'Rotate key', 'Rename', 'Clear']);
+  });
+
+  it('greys Rotate key and Rename with two vendors ticked, and Rotate key for a vendor with no key secret', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-a');
+    await tick(user, 'fake-b');
+    const rotate = within(bar()).getByRole('button', { name: 'Rotate key' }) as HTMLButtonElement;
+    expect(rotate.disabled).toBe(true);
+    expect(rotate.title).toBe('Rotate one key at a time');
+    expect((within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement).title).toBe('Rename one at a time');
+    await user.click(within(bar()).getByRole('button', { name: 'Clear' }));
+    await tick(user, 'fake-j');
+    const none = within(bar()).getByRole('button', { name: 'Rotate key' }) as HTMLButtonElement;
+    expect(none.disabled).toBe(true);
+    expect(none.title).toBe('fake-j has no key secret. Set one under Edit first.');
+  });
+
+  it('shows no checkboxes to a read person', async () => {
+    await renderSettled({ routes: [signedInAs('read'), ...all], hash: '#/vendors' });
+    expect(screen.getByRole('link', { name: 'fake-a' })).toBeTruthy();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('shows a change person no checkboxes, as every action here needs admin', async () => {
+    await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors' });
+    expect(screen.getByRole('link', { name: 'fake-a' })).toBeTruthy();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('filters by adapter and by text from the address', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors?adapter=anthropic' });
+    expect(screen.getByRole('link', { name: 'fake-c' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'fake-a' })).toBeNull();
+    cleanup();
+    await renderSettled({ routes: all, hash: '#/vendors?q=fake-b' });
+    expect(screen.getByRole('link', { name: 'fake-b' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'fake-c' })).toBeNull();
+  });
+});
+
+describe('Price setting', () => {
+  it('hands a vendor back to the project rule by removing its own', () => {
+    const base = { adapter: 'openai', base_url: 'https://fake-a.example.com/v1' } as VendorSpec;
+    expect(withPriceRule({ ...base, upstream: { price_change: 'auto' } }, 'project')).toEqual(base);
+    expect(withPriceRule({ ...base, upstream: { price_change: 'auto', new_model: 'ignore' } }, 'project')).toEqual({ ...base, upstream: { new_model: 'ignore' } });
+    expect(withPriceRule(base, 'ask')).toEqual({ ...base, upstream: { price_change: 'ask' } });
+    expect(withPriceRule({ ...base, upstream: { new_model: 'ignore' } }, 'auto')).toEqual({ ...base, upstream: { new_model: 'ignore', price_change: 'auto' } });
+  });
+
+  it('sets the price setting of two vendors in one change set', async () => {
+    const { user, calls } = await renderSettled({ routes: all, hash: '#/vendors' });
+    expect(rowText('fake-a')).toContain("Project's rule");
+    await tick(user, 'fake-a');
+    await tick(user, 'fake-c');
+    await user.click(within(bar()).getByRole('button', { name: 'Price setting' }));
+    const dialog = screen.getByRole('dialog', { name: 'Price setting · 2 vendors' });
+    const now = within(dialog).getByRole('list', { name: 'Now' });
+    expect(now.textContent).toContain('fake-a');
+    expect(now.textContent).toContain("Project's rule (Ask me in the inbox)");
+    expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.selectOptions(within(dialog).getByLabelText('When a vendor changes a price'), 'ignore');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain("Price changes: Project's rule (Ask me in the inbox) → Ignore.");
+    expect(within(dialog).getByText('One entry in history, undone in one step')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+    expect(await screen.findByText(/Price changes at 2 vendors are now ignored\. One entry in history\./)).toBeTruthy();
+    const sets = posts(calls, '/admin/v1/change-sets');
+    expect(sets.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    const body = JSON.parse(sets[1].body!) as ChangeSetWrite;
+    expect(body.writes.map((w) => [w.kind, w.name, w.expected_version, (w.spec as unknown as VendorSpec).upstream])).toEqual([
+      ['vendor', 'fake-a', 4, { price_change: 'ignore' }],
+      ['vendor', 'fake-c', 4, { price_change: 'ignore' }],
+    ]);
+    await waitFor(() => expect(rowText('fake-a')).toContain('Ignore'));
+    expect(rowText('fake-c')).toContain('Ignore');
+  });
+});
+
+describe('Rotate key', () => {
+  it('rotates one key, checked with the vendor first, and never shows it again', async () => {
+    const { user, calls } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-a');
+    await user.click(within(bar()).getByRole('button', { name: 'Rotate key' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rotate key · fake-a' });
+    expect(within(dialog).getByText(/cannot be undone/).textContent).toContain('keeps no copy of the old one');
+    const review = within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement;
+    expect(review.disabled).toBe(true);
+    const field = within(dialog).getByLabelText('New key') as HTMLInputElement;
+    expect(field.type).toBe('password');
+    await user.type(field, 'sk-new-1');
+    expect((within(dialog).getByRole('checkbox', { name: 'Check the key with fake-a first' }) as HTMLInputElement).checked).toBe(true);
+    await user.click(review);
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain('New key for fake-a, stored in the secret fake-a-key.');
+    expect(list.textContent).toContain('fake-a took it: it listed its models with the new key.');
+    expect(within(dialog).getByText('No undo: history records that the key changed, never the key.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Store the new key' }));
+    expect(await screen.findByText('Stored a new key for fake-a. fake-a took it.')).toBeTruthy();
+    const sent = posts(calls, '/admin/v1/vendors/fake-a/key');
+    expect(sent.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    expect(sent.map((c) => JSON.parse(c.body!))).toEqual([{ value: 'sk-new-1', check: true }, { value: 'sk-new-1', check: true }]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.textContent).not.toContain('sk-new-1');
+    expect([...document.querySelectorAll('input')].some((i) => i.value === 'sk-new-1')).toBe(false);
+  });
+
+  it("shows the vendor's refusal in the drawer's words, and stores the key unchecked when the box is unticked", async () => {
+    const { user, calls } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-b');
+    await user.click(within(bar()).getByRole('button', { name: 'Rotate key' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rotate key · fake-b' });
+    const field = within(dialog).getByLabelText('New key');
+    await user.type(field, 'sk-down-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const down = (await within(dialog).findByRole('alert')).textContent ?? '';
+    expect(down).toContain('could not check the key with fake-b');
+    expect(down).toContain('Untick "Check the key with fake-b first" to store it unchecked.');
+    expect(down).not.toContain('"check": false');
+    await user.clear(field);
+    await user.type(field, 'sk-wrong-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toContain('fake-b refused the key'));
+    expect(within(dialog).getByRole('alert').textContent).not.toContain('sk-wrong-1');
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Check the key with fake-b first' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    expect((await within(dialog).findByRole('list', { name: 'What changes' })).textContent).toContain('Not checked with fake-b.');
+    expect(JSON.parse(posts(calls, '/admin/v1/vendors/fake-b/key').at(-1)!.body!)).toEqual({ value: 'sk-wrong-1', check: false });
+  });
+});
+
+describe('Rename', () => {
+  it("refuses to rename a vendor that holds tenant keys, with the server's words", async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-a');
+    await user.click(within(bar()).getByRole('button', { name: 'Rename' }));
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByLabelText('New name');
+    await user.clear(field);
+    await user.type(field, 'fake-z');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(
+      "vendor fake-a holds 2 tenant keys, each sealed to the vendor's name; revoke them, rename the vendor, then add them again under the new name",
+    );
+  });
+
+  it('the demo renames a vendor everywhere it is named, and refuses one with tenant keys', async () => {
+    setTransport(fixtureTransport(all));
+    const res = await api.send<{ changes: Change[] }>('POST', '/admin/v1/objects/vendor/fake-c/rename', { to: 'fake-z' }, { dryRun: true });
+    expect(res.changes.map((c) => `${c.kind} ${c.name}`)).toEqual(expect.arrayContaining(['vendor fake-z', 'model large-1', 'model mid-1', 'operation agents.plan']));
+    const large = res.changes.find((c) => c.name === 'large-1')!.after as unknown as ModelSpec;
+    expect(large.route[1].vendors[0].vendor).toBe('fake-z');
+    const plan = res.changes.find((c) => c.name === 'agents.plan')!.after as unknown as { settings: { vendors: string[] } };
+    expect(plan.settings.vendors).toEqual(['fake-z', 'fake-a']);
+    await expect(api.send('POST', '/admin/v1/objects/vendor/fake-a/rename', { to: 'fake-z' }, { dryRun: true })).rejects.toMatchObject({
+      status: 409,
+      message: "vendor fake-a holds 2 tenant keys, each sealed to the vendor's name; revoke them, rename the vendor, then add them again under the new name",
+    });
+  });
+});
+
+describe('vendor page', () => {
+  it('has Rotate key and Rename in its header, and says when the key is stored', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
+    expect(screen.getByRole('button', { name: 'Rename' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Rotate key' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rotate key · fake-a' });
+    await user.type(within(dialog).getByLabelText('New key'), 'sk-page-1');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Store the new key' }));
+    expect(await screen.findByText('Stored a new key for fake-a. fake-a took it.')).toBeTruthy();
+  });
+
+  it('greys Rotate key on the page of a vendor with no key secret', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
+    const b = screen.getByRole('button', { name: 'Rotate key' }) as HTMLButtonElement;
+    expect(b.disabled).toBe(true);
+    expect(b.title).toBe('fake-j has no key secret. Set one under Edit first.');
+  });
+});
+
+// These run last: the page's rename renames fake-c in the shared fixture store.
+describe('vendor list: what the table keeps', () => {
+  const box = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` }) as HTMLInputElement;
+
+  it('ticks only the shown rows from the header, and starts from nothing ticked when the filter changes', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors?adapter=openai' });
+    await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+    expect([box('fake-a').checked, box('fake-b').checked]).toEqual([true, true]);
+    await act(async () => {
+      location.hash = '#/vendors?adapter=openai&q=fake-a';
+    });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'fake-b' })).toBeNull());
+    expect(screen.queryByRole('group', { name: 'Selected vendors' })).toBeNull();
+    expect(box('fake-a').checked).toBe(false);
+  });
+
+  it('ticks a range with Shift+click', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await tick(user, 'fake-a');
+    await user.keyboard('{Shift>}');
+    await tick(user, 'fake-c');
+    await user.keyboard('{/Shift}');
+    expect(within(bar()).getByText('3 selected')).toBeTruthy();
+    expect([box('fake-a').checked, box('fake-b').checked, box('fake-c').checked, box('fake-j').checked]).toEqual([true, true, true, false]);
+  });
+
+  it("keeps the row buttons: Edit opens its vendor's form and ticks no row", async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.click(screen.getByRole('button', { name: 'Edit vendor fake-b' }));
+    expect(await screen.findByRole('dialog', { name: 'vendor fake-b' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Selected vendors' })).toBeNull();
+    expect(box('fake-b').checked).toBe(false);
+  });
+
+  it('shows a change person no Rotate key or Rename on the page', async () => {
+    await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors/fake-a' });
+    expect(screen.getByRole('heading', { level: 1, name: 'fake-a' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rotate key' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+  });
+
+  it("renames a vendor from its page and opens the page under the new name", async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-c' });
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+    const dialog = await screen.findByRole('dialog');
+    const field = within(dialog).getByLabelText('New name');
+    await user.clear(field);
+    await user.type(field, 'fake-z');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain('large-1');
+    await user.click(within(dialog).getByRole('button', { name: /^Apply \d+ changes$/ }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-z'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'fake-z' })).toBeTruthy();
+    expect(screen.queryByText(/No vendor named/)).toBeNull();
+  });
+});

@@ -276,7 +276,7 @@ describe('vendors: add from a preset', () => {
       obj('fake-x', { adapter: 'openai', base_url: 'https://fake-x.example.com/v1', auth: 'header' }),
     ];
     renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
-    const row = async (name: string) => (await screen.findByText(name)).closest('.rg-tr') as HTMLElement;
+    const row = async (name: string) => (await screen.findByText(name)).closest('tr') as HTMLElement;
     expect(within(await row('fake-v')).getByText('vertex · us-central1')).toBeTruthy();
     expect(within(await row('fake-w')).getByText('aws_sigv4 · us-east-1')).toBeTruthy();
     expect((await row('fake-x')).querySelector('.vf-sub')).toBeNull();
