@@ -80,3 +80,49 @@
   .exp-page .exp-table td[data-label]::before{content:attr(data-label);display:block;font-size:11.5px;color:var(--muted)}
   .exp-page .exp-cmp{min-width:0}
 }
+
+/* Start: the traffic shares (TrafficShares.tsx) and the start panel (Start.tsx) */
+.exp-page .ts{display:flex;flex-direction:column;gap:10px;min-width:0}
+.exp-page .ts-rows{display:flex;flex-direction:column}
+.exp-page .ts-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 92px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.exp-page .ts-row:first-child{border-top:0}
+.exp-page .ts-n{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0}
+.exp-page .ts-name{min-width:0;font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.exp-page .ts-row.zero .ts-name{color:var(--muted)}
+.exp-page .ts-sw{flex:none;width:10px;height:10px;border-radius:3px}
+.exp-page .ts-none{font-size:12px;color:var(--faint)}
+.exp-page .ts-range{width:100%;min-width:0;margin:0;accent-color:var(--fill)}
+.exp-page .ts-bar{display:flex;gap:2px;height:22px;border-radius:6px;overflow:hidden;background:var(--track)}
+.exp-page .ts-seg{display:flex;flex:none;align-items:center;min-width:0;padding:0 6px;overflow:hidden;white-space:nowrap;font-family:var(--mono);font-size:11px;transition:width 160ms var(--ease)}
+.exp-page .ts-seg:empty{padding:0}
+.exp-page .ts-seg.off{display:none}
+/* arm colors from the gray ramp, the control darkest: green and red are for verdicts, violet for selection */
+.exp-page .ts-c0{background:var(--text-2);color:var(--surface)}
+.exp-page .ts-c1{background:var(--faint);color:var(--surface)}
+.exp-page .ts-c2{background:var(--line-strong);color:var(--text)}
+.exp-page .ts-c3{background:var(--track);color:var(--text)}
+.exp-page .ts-total{margin:0;font-size:12.5px;color:var(--muted)}
+.exp-page .ts-total.bad{color:var(--red);font-weight:500}
+.exp-page .ts-presets{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.exp-page .ts-hint{font-size:12px;color:var(--muted)}
+.exp-page .exs-intro{margin:0;font-size:13.5px;line-height:1.5}
+.exp-page .exs-planbox{display:flex;align-items:center;gap:12px}
+.exp-page .exs-planbox:has(.exs-plan){padding:10px 12px;border-radius:8px;background:var(--well)}
+.exp-page .exs-planbox > [role="status"]{flex:1;min-width:0}
+.exp-page .exs-plan{margin:0;font-size:13px;line-height:1.45}
+.exp-page .exs-plan.quiet{color:var(--muted)}
+.exp-page .exs-edit{flex:none}
+.exp-page .exs-words{display:flex;flex-direction:column;gap:6px}
+.exp-page .exs-words p{margin:0;font-size:13.5px;line-height:1.5}
+.exp-page .exs-changes > li{display:flex;flex-direction:column;gap:2px}
+.exp-page .exs-changes ul{margin:0;padding-left:18px;color:var(--text-2)}
+.exp-page .exs-obj{font-weight:500}
+.exp-page .exs-done{display:flex;flex-direction:column;gap:10px}
+.exp-page .exs-foot{flex-wrap:wrap;justify-content:flex-end}
+.exp-page .exs-err{flex-basis:100%;margin:0;font-size:12.5px;font-weight:500;color:var(--red);line-height:1.4;overflow-wrap:anywhere}
+.exp-page .exs-err ul{margin:4px 0 0;padding-left:18px;font-weight:400}
+.exp-page .exs-status{flex:1;min-width:0;font-size:12.5px;color:var(--muted)}
+@media (max-width:767px){
+  .exp-page .ts-row{grid-template-columns:minmax(0,1fr) 92px;row-gap:6px}
+  .exp-page .ts-range{grid-column:1 / -1;grid-row:2}
+}

@@ -96,7 +96,11 @@ Start with a small canary:
 bobr ab start draft-concise --weights default=90,concise=10 --note "canary"
 ```
 
-`bobr ab start` sets the weights it names and the state `running` in one audited change. Then watch the first report. When nothing looks wrong, ramp up:
+`bobr ab start` sets the weights it names and the state `running` in one audited change.
+
+In the app, Start on a draft's page does the same in two steps. First pick each variant's share of the traffic, in whole percents that add up to 100, with what the plan says at those shares. Then Review runs the start as a dry run and says what starts and what it writes; Start sends it, every variant's weight included, a 0 too.
+
+Then watch the first report. When nothing looks wrong, ramp up:
 
 ```sh
 bobr ab ramp draft-concise --weights default=50,concise=50 --note "ramp"

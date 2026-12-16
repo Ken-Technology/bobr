@@ -332,8 +332,9 @@ describe('operation page: running experiments', () => {
   });
 
   it('puts the link on a line of its own when the operation runs no A/B test', async () => {
-    renderWithApp({ routes: [answer({ experiments: [summary({ name: 'classify-tiny' })] }), ...registryFixtures], hash: '#/operations/support.classify' });
-    const link = await screen.findByRole('link', { name: 'Experiment classify-tiny' });
+    // agents.plan has no variants (support.classify has small, waiting at weight 0 for a start).
+    renderWithApp({ routes: [answer({ experiments: [summary({ name: 'plan-tiny' })] }), ...registryFixtures], hash: '#/operations/agents.plan' });
+    const link = await screen.findByRole('link', { name: 'Experiment plan-tiny' });
     expect(link.closest('.card')).toBeNull();
     expect(screen.queryByText('A/B test')).toBeNull();
   });
