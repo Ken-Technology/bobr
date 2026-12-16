@@ -135,3 +135,33 @@ describe('an address that names a former name', () => {
     expect(location.hash).toBe('#/operations/never.was');
   });
 });
+
+describe('an address that names a former name of a model or a vendor', () => {
+  it('opens the model under its name now, and says calls to the old name still run there', async () => {
+    setTransport(fixtureTransport(demo));
+    await api.send('POST', '/admin/v1/objects/model/mid-1/rename', { to: 'mid-2' }, { reason: 'clearer name' });
+    await renderSettled({ routes: demo, hash: '#/models/mid-1' });
+    await waitFor(() => expect(location.hash).toBe('#/models/mid-2'));
+    expect(await notice(/is now called/)).toBe('Model mid-1 is now called mid-2. Calls to mid-1 still run here.');
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('mid-1');
+    expect(screen.queryByText(/No model named/)).toBeNull();
+  });
+
+  it('opens the vendor under its name now, with no word about calls', async () => {
+    setTransport(fixtureTransport(vendorDemo));
+    await api.send('POST', '/admin/v1/objects/vendor/fake-c/rename', { to: 'fake-d' }, { reason: 'clearer name' });
+    await renderSettled({ routes: vendorDemo, hash: '#/vendors/fake-c' });
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-d'));
+    expect(await notice(/is now called/)).toBe('Vendor fake-c is now called fake-d.');
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('fake-c');
+    expect(screen.queryByText(/No vendor named/)).toBeNull();
+  });
+
+  it('shows no Formerly row and no line for an object never renamed', async () => {
+    await renderSettled({ routes: vendorDemo, hash: '#/vendors/fake-a' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'fake-a' })).toBeTruthy();
+    expect(location.hash).toBe('#/vendors/fake-a');
+    expect(screen.queryByText('Formerly')).toBeNull();
+    expect(screen.queryByText(/is now called/)).toBeNull();
+  });
+});
