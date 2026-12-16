@@ -315,7 +315,7 @@ const taken = () => new Set([...storedModels().map((m) => m.name), ...FAMILIES])
 
 // A Plan is the model write one inbox action makes, as the server's action writes it (internal/inbox/actions.go), and
 // what the item records after: the new model's name and whether its price is confirmed.
-interface Plan { name: string; before?: { version: number; spec: unknown }; after: ModelSpec; reason: string; added?: string; listed?: Listed; confirmed?: boolean }
+interface Plan { name: string; before?: { version: number; spec: unknown }; after: ModelSpec; reason: string; added?: string; confirmed?: boolean }
 
 // plan is the write of action on it, or the server's refusal: nothing is written.
 function plan(it: InboxItem, action: string, listings: Listings): Plan | ReturnType<typeof err> {
@@ -329,7 +329,7 @@ function plan(it: InboxItem, action: string, listings: Listings): Plan | ReturnT
     if (typeof name !== 'string') return { ...name, status: 409 };
     const built = buildModel(it.vendor, it.vendor_model, listed, it.kind === 'new_version' ? it.model : undefined);
     if ('status' in built) return { ...built, status: 409 };
-    return { name, after: built.spec, reason: `add ${name} from ${it.vendor} (from the inbox)`, added: name, listed, confirmed: built.price_confirmed };
+    return { name, after: built.spec, reason: `add ${name} from ${it.vendor} (from the inbox)`, added: name, confirmed: built.price_confirmed };
   }
   const model = it.model ?? '';
   const before = setKindObject('model', model);
@@ -389,16 +389,12 @@ function undoItem(it: InboxItem): Change[] | ReturnType<typeof err> {
 // inboxRoutes answers the list, dismiss, act and act-many from one store of its own, so each test starts fresh. A dismissed
 // item offers no actions; a restored one gets back the actions it had, as on the server. One that was
 // dismissed before the store saw it comes back with Open and Dismiss, as the server's derived kinds do. Act and act-many
-// write the registry's models through its change sets, so an applied item's change is in History and undoes from there;
-// an added model takes its id on the vendor's list, listings.
+// write the registry's models through its change sets, so an applied item's change is in History and undoes from there.
+// An add reads the vendor's list, listings, whose ids a model added from it routes from then on (listedNow).
 export function inboxRoutes(seed?: InboxItem[], listings: Listings = listedBy(new Date())): FixtureRoute[] {
   const store = { items: seed ?? inboxItems(new Date()) };
   const kept = new Map<string, InboxItem['actions']>(); // the actions of each dismissed item
   const OPEN_ACTIONS: InboxItem['actions'] = ['open', 'dismiss'];
-  // list marks the id a model was added for as in use by it, as the vendor's next list would.
-  const list = (p: Plan) => {
-    if (p.listed && p.added) Object.assign(p.listed, { model: p.added, status: 'in_use' });
-  };
   const counts = () => {
     const open = store.items.filter((i) => i.state === 'open');
     const tally = (key: (i: InboxItem) => string) =>
@@ -484,7 +480,6 @@ export function inboxRoutes(seed?: InboxItem[], listings: Listings = listedBy(ne
         if ('status' in p) return p;
         // A model that bills the new price already makes no change: the item is applied with none.
         const changes = p.before && same(p.before.spec, p.after) ? [] : writeSetKind('', '', [{ kind: 'model', name: p.name, spec: p.after, reason: note || p.reason }]).changes;
-        list(p);
         Object.assign(it, applied(it, p, changes[0], now));
         return { body: { item: it, changes, warnings: [] } };
       },
@@ -524,10 +519,7 @@ export function inboxRoutes(seed?: InboxItem[], listings: Listings = listedBy(ne
           return { body: { items: planned.map(({ it, p }, i) => applied(it, p, changes[i], now)), changes, change_set: set, warnings: [] } };
         }
         const { set, changes } = writeSetKind(title, note, planned.map(({ p }) => ({ kind: 'model', name: p.name, spec: p.after, reason: note || p.reason })));
-        const items = planned.map(({ it, p }, i) => {
-          list(p);
-          return Object.assign(it, applied(it, p, changes[i], now));
-        });
+        const items = planned.map(({ it, p }, i) => Object.assign(it, applied(it, p, changes[i], now)));
         return { body: { items, changes, change_set: set, warnings: [] } };
       },
     },
@@ -635,18 +627,38 @@ const NOT_LISTED: Record<string, string> = {
 // (web/src/screens/upstream/fixtures.ts, last good 26 hours ago), so its ids were last seen then.
 const LISTED_HOURS: Record<string, number> = { 'fake-c': 26 };
 
+// NEW_FOR is how long an id counts as new after the vendor first lists it (modelcat.listedNewFor).
+const NEW_FOR = 7 * 24 * H;
+
+// listedNow is a listed id as the server reads it (modelcat.VendorListedModels): the model whose route sends it now,
+// and its state from that. A gone id stays gone. One a model routes is retiring as its listing says, waits on a price
+// while an open price change of that model at the vendor does (as the listing says when items is not given), else is
+// in use; one nothing routes is new for 7 days after the vendor first listed it, else available. So an id whose add
+// was undone is free again.
+function listedNow(vendor: string, l: Listed, now: Date, items?: () => InboxItem[]): Listed {
+  if (l.status === 'gone') return l;
+  const model = routedAt(vendor, l.id);
+  const waits = items
+    ? items().some((i) => i.kind === 'price_change' && i.state === 'open' && i.vendor === vendor && i.model === model)
+    : l.status === 'price_changed' && l.model === model;
+  const status: Listed['status'] = !model ? (now.getTime() - Date.parse(l.first_seen) < NEW_FOR ? 'new' : 'available')
+    : l.status === 'retiring' && l.model === model ? 'retiring' : waits ? 'price_changed' : 'in_use';
+  return { ...l, model, status };
+}
+
 // vendorModelRoutes answers GET and POST /admin/v1/upstream/vendors/<name>/models from store: a real add writes each
 // model into the registry as the server builds it (from a model of the project, or from the listing), as one change set
-// titled "Add <N> models from <vendor>" for two or more, and turns each id "in_use" by its new model, as the server's next
-// list would.
-export function vendorModelRoutes(now = new Date(), store: Listings = listedBy(now)): FixtureRoute[] {
+// titled "Add <N> models from <vendor>" for two or more. A list reads each id's model and state from the registry then
+// (listedNow), so an added id is "in_use" by its new model, as the server's next list would say, until the add is
+// undone; items are the inbox items an open price change waits in.
+export function vendorModelRoutes(now = new Date(), store: Listings = listedBy(now), items?: () => InboxItem[]): FixtureRoute[] {
   const path = /^\/admin\/v1\/upstream\/vendors\/([^/]+)\/models$/;
   return [
     {
       method: 'GET', path,
       reply: (_req, m) => {
         const vendor = decodeURIComponent(m![1]);
-        const models = store[vendor] ?? [];
+        const models = (store[vendor] ?? []).map((l) => listedNow(vendor, l, now, items));
         const why = NOT_LISTED[vendor];
         return { body: { vendor, listed_at: models.length ? ago(now, LISTED_HOURS[vendor] ?? 0.2) : null, models, ...(why ? { not_listed: why } : {}) } };
       },
@@ -655,7 +667,7 @@ export function vendorModelRoutes(now = new Date(), store: Listings = listedBy(n
       method: 'POST', path,
       reply: (req, m) => {
         const vendor = decodeURIComponent(m![1]);
-        const list = store[vendor] ?? [];
+        const list = (store[vendor] ?? []).map((l) => listedNow(vendor, l, now, items));
         const wanted = (JSON.parse(req.body ?? '{}') as AddRequest).models ?? [];
         if (!wanted.length || wanted.length > 50) return err(400, 'invalid', `models holds ${wanted.length} ids; send 1 to 50`);
         const names = taken();
@@ -689,7 +701,6 @@ export function vendorModelRoutes(now = new Date(), store: Listings = listedBy(n
           return { body: { created, change_set: set, changes } satisfies AddResult };
         }
         const { set, changes } = writeSetKind(title, reason, writes);
-        for (const c of built) Object.assign(c.listed, { model: c.name, status: 'in_use' });
         return { body: { created, change_set: set, changes } satisfies AddResult };
       },
     },
@@ -785,5 +796,6 @@ export const demoItems: InboxItem[] = [...inboxItems(new Date()), ...levelItems(
 const LISTINGS = listedBy(new Date());
 
 export const fixtures: FixtureRoute[] = [
-  ...inboxRoutes(demoItems, LISTINGS), ...vendorModelRoutes(new Date(), LISTINGS), ...upstreamModelRoutes(() => demoItems), ...levelRoutes(),
+  ...inboxRoutes(demoItems, LISTINGS), ...vendorModelRoutes(new Date(), LISTINGS, () => demoItems), ...upstreamModelRoutes(() => demoItems),
+  ...levelRoutes(),
 ];

@@ -203,6 +203,17 @@ describe('what the demo writes can be undone', () => {
     await expect(api.get(`/admin/v1/objects/model/${small3}`)).rejects.toMatchObject({ status: 404 });
   });
 
+  it("frees a vendor's listed id again once the add that took it is undone", async () => {
+    const small3 = async () => (await api.get<{ models: { id: string; model: string; status: string }[] }>('/admin/v1/upstream/vendors/fake-a/models'))
+      .models.find((m) => m.id === 'fake-a/small-3')!;
+    expect(await small3()).toMatchObject({ model: '', status: 'available' });
+    const res = await api.send<{ created: { name: string }[]; change_set: { id: number } | null }>('POST', '/admin/v1/upstream/vendors/fake-a/models',
+      { models: [{ id: 'fake-a/small-3' }, { id: 'fake-a/large-1', name: 'large-1-again', from: 'large-1' }] });
+    expect(await small3()).toMatchObject({ model: res.created[0].name, status: 'in_use' });
+    await api.send('POST', `/admin/v1/change-sets/${res.change_set!.id}/revert`, {});
+    expect(await small3()).toMatchObject({ model: '', status: 'available' });
+  });
+
   it('applies two inbox items as one set, and Undo puts both back', async () => {
     const open = await items('open');
     const price = open.find((i) => i.kind === 'price_change' && i.model === 'large-1')!;
