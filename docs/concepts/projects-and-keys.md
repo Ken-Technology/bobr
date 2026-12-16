@@ -115,7 +115,7 @@ BOBR_KEY="$agent_key" bobr whoami
 
 ### Many keys at once
 
-`bobr key set-role` gives several keys one role, and `bobr key revoke-many` revokes several keys. Each runs as one write: every key changes, or none does, and when two or more keys change, their changes share one change set in the audit trail, whose note is the reason. Give each key's id with its own `--id`:
+`bobr key set-role` gives several keys one role, and `bobr key revoke-many` revokes several keys. Each runs as one write: every key changes, or none does, and when two or more keys change, their changes share one change set in the audit trail, whose note is the one you give with `--note`. Give each key's id with its own `--id`:
 
 ```sh test
 build_1=$(bobr key create build-1 --role change --note "docs: a build bot" --json | jq -r .api_key.id)
@@ -150,10 +150,10 @@ A key already revoked, or already at the role, is left as it is. A revoked key k
 `bobr key rename <id> <to>` renames a key. The key keeps working: its secret, role, tenant and grants stay as they are, and its history moves to the new name. A key's name is the caller of every call it makes, so the rename also rewrites each budget that names it as a caller, and moves its [quota](../budgets.md#quotas) to the new name. Those budgets remember the old name (`former_names.caller`), so the calls made before the rename keep counting, and spend by caller shows them under the new name. When a rename writes two or more changes, they share one change set:
 
 ```sh test
-ci_bot=$(bobr key create ci-bot --role call --reason "docs: a pipeline's key" --json | jq -r .api_key.id)
-bobr quota set --caller ci-bot --limit-usd 50 --window month --at-limit block --reason "docs: a monthly cap" > /dev/null
+ci_bot=$(bobr key create ci-bot --role call --note "docs: a pipeline's key" --json | jq -r .api_key.id)
+bobr quota set --caller ci-bot --limit-usd 50 --window month --at-limit block --note "docs: a monthly cap" > /dev/null
 bobr key rename "$ci_bot" ci-runner --dry-run
-bobr key rename "$ci_bot" ci-runner --reason "docs: one name per pipeline"
+bobr key rename "$ci_bot" ci-runner --note "docs: one name per pipeline"
 ```
 
 ```text output
@@ -164,7 +164,7 @@ renamed key ci-bot to ci-runner (change set <any>, 3 changes)
 The three changes are the key's, the delete of the quota budget `quota.caller.ci-bot`, and the same quota written again as `quota.caller.ci-runner`. A new name follows the rule a new key's name does: 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. The old name cannot be given to another key while the renamed key exists, since its calls count there:
 
 ```sh test exit=5
-bobr key create ci-bot --role call --reason "docs: the old name again" 2>&1
+bobr key create ci-bot --role call --note "docs: the old name again" 2>&1
 ```
 
 ```text output

@@ -83,7 +83,8 @@ describe('experiment page', () => {
   it('opens the draft the list links to', async () => {
     const { calls } = open('#/experiments/classify-small');
     expect(await screen.findByText('Not started yet')).toBeTruthy();
-    expect(screen.getByText('support.classify')).toBeTruthy();
+    // The line under the header names the operation; the draft's body names it too, in what Start does.
+    expect(within(document.querySelector('.exp-info') as HTMLElement).getByText('support.classify')).toBeTruthy();
     expect(screen.getByText('draft').className).toContain('nt');
     expect(screen.queryByText(/does not exist/)).toBeNull();
     expect(reports(calls)).toEqual([]);
@@ -626,7 +627,8 @@ describe('experiment page', () => {
     expect(await screen.findByText('Not started yet')).toBeTruthy();
     expect(screen.getByText('Split by tenant')).toBeTruthy();
     expect(screen.getByText('draft').className).toContain('nt');
-    expect(screen.getByText(/bobr ab start reply-long/)).toBeTruthy();
+    expect(document.body.textContent).toContain("Start sends support.reply's live calls to its variants at the shares you pick.");
+    expect(screen.queryByText(/bobr ab start/)).toBeNull();
     expect(screen.queryByRole('group', { name: 'Phase' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'History' })).toBeNull();
     for (const name of ['Ramp', 'Stop', 'Conclude']) expect(screen.queryByRole('button', { name })).toBeNull();

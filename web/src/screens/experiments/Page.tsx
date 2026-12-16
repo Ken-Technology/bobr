@@ -4,8 +4,8 @@
 // One experiment: its header, its result in one sentence and what each variant ran (Result.tsx), a phase picker,
 // and two tabs. Results reads the report of one phase (the split check, the metrics with their intervals, the
 // guardrails and the newest replay); History is task 15's. A person with the change role can edit a draft or a
-// running experiment in the experiment form (ExperimentForm.tsx), and ramp, stop or conclude it, each time with a
-// reason.
+// running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx), and ramp, stop or
+// conclude it, each time with a reason.
 import './page.css';
 import { type HTMLAttributes, useState } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -21,6 +21,7 @@ import { EditExperiment } from './ExperimentForm';
 import { History } from './History';
 import { fixed, places } from './places';
 import { ArmsSentCard, ExperimentResultCard } from './Result';
+import { StartExperiment } from './Start';
 
 type S = components['schemas'];
 type Detail = S['ExperimentDetail'];
@@ -123,6 +124,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const report = useApi<Report>(d && !draft ? `${path}/report` : null, asked ? { phase: asked } : undefined);
   const [action, setAction] = useState<Action | null>(null);
   const [editing, setEditing] = useState(false);
+  const [starting, setStarting] = useState(false);
   const reload = () => {
     exp.reload();
     report.reload();
@@ -134,6 +136,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   const buttons = [
     ...(changer && EDITABLE.has(state) ? [<Button key="edit" size="sm" onClick={() => setEditing(true)}>Edit</Button>] : []),
     ...offered.map((a) => <Button key={a} size="sm" onClick={() => setAction(a)}>{VERB[a]}</Button>),
+    ...(changer && draft ? [<Button key="start" size="sm" variant="primary" onClick={() => setStarting(true)}>Start</Button>] : []),
   ];
   const actions = buttons.length ? buttons : null;
   const header = (
@@ -160,7 +163,14 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
           <Info d={d} />
           {draft ? (
             <EmptyState title="Not started yet">
-              A draft is started from the CLI: <code className="mono">bobr ab start {name}</code>
+              {changer ? (
+                <>Start sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>
+              ) : (
+                <>
+                  Starting it sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares picked then. Until then
+                  nothing changes for users. Someone with the change role starts it here.
+                </>
+              )}
             </EmptyState>
           ) : (
             <>
@@ -211,6 +221,13 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
         <EditExperiment name={name} onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);
+            reload();
+          }} />
+      )}
+      {starting && (
+        <StartExperiment d={d} onClose={() => setStarting(false)} onEdited={exp.reload}
+          onStarted={() => {
+            setStarting(false);
             reload();
           }} />
       )}
