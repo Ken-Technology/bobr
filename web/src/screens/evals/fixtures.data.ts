@@ -236,7 +236,7 @@ function scoresOf(v: Verdict, resultId: string, runId: string): Score[] {
   if (v === 'tie') {
     return [{
       ...base, id: `${resultId}-prefer`, name: 'prefer', source: 'judge', state: 'scored', choice: 'tie', value: 0.5,
-      reason: 'Both replies answer the question in the same way.', judge: 'helpful-pair', judge_version: 1, judge_model_version: 1,
+      reason: 'Both replies answer the question in the same way.', judge: 'helpful-pair', judge_version: 1, judge_model_version: 1, criterion: 'helpful',
     }];
   }
   if (v === 'imported_pass' || v === 'imported_fail') {
@@ -247,7 +247,8 @@ function scoresOf(v: Verdict, resultId: string, runId: string): Score[] {
     }];
   }
   const format: Score = { ...base, id: `${resultId}-format`, name: 'format', source: 'code', state: 'scored', value: 1 };
-  const judge = { judge: 'helpful', judge_version: 2, judge_model_version: 1, criterion: 'answers' };
+  // The judge scores its rubric's one criterion, helpful, as the judges fixtures hold the rubric.
+  const judge = { judge: 'helpful', judge_version: 2, judge_model_version: 1, criterion: 'helpful' };
   if (v === 'grader_error') {
     return [format, { ...base, ...judge, id: `${resultId}-helpful`, name: 'helpful', source: 'judge', state: 'grader_error', reason: 'the judge answered text that is not JSON' }];
   }
@@ -264,7 +265,8 @@ function result(runId: string, caseId: string, candidate: string, v: Verdict, op
   const judged = opts.judged ?? true;
   const imported = v === 'imported_pass' || v === 'imported_fail';
   const score = v === 'good' || v === 'imported_pass' ? 1 : v === 'bad' || v === 'imported_fail' ? 0 : v === 'tie' ? 0.5 : null;
-  const text = v === 'bad' || v === 'imported_fail' ? 'BAD reply' : 'GOOD reply';
+  // A failed reply still starts with GOOD, so the format check passes it truthfully and the judge fails it.
+  const text = v === 'bad' || v === 'imported_fail' ? 'GOOD question. I cannot help with that.' : 'GOOD reply';
   let scores = scoresOf(v, id, runId);
   if (!judged) scores = scores.filter((s) => s.source === 'code');
   return {

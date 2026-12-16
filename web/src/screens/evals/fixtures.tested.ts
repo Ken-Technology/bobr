@@ -19,7 +19,7 @@ const FORMAT: RunCheck = {
 const HELPFUL: RunCheck = {
   name: 'helpful', type: 'judge', kind: 'judge', says: 'judge helpful asks: Does the reply answer what the customer asked?',
   required: false, sufficient: false, judge: 'helpful', judge_version: 2, judge_status: 'advisory', judge_models: ['small-2'], counts: false,
-  criteria: [{ name: 'answers', question: 'Does the reply answer what the customer asked?', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }],
+  criteria: [{ name: 'helpful', question: 'Does the reply answer what the customer asked?', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }],
 };
 const PREFER: RunCheck = {
   name: 'prefer', type: 'pairwise', kind: 'judge',
@@ -34,14 +34,17 @@ const DEFAULT_GATE: Gate = { split: 'holdout', min_n: 20, max_grader_errors: 0.1
 
 // The prompt versions and the judge's question are the ones the prompts and judges fixtures hold, so a link from
 // the card opens a page that agrees with it: support/reply-system's production label is on v1, and v3 is its newest.
+// support.reply's default ran what the registry sets it to: large-1, thinking medium, 1024 tokens, at large-1's
+// version 4. run-pair-1 finished 30 hours ago, before the models' version 4 (5 hours ago), so it ran version 3.
 const DEFAULT_RAN: Ran = {
-  source: 'gateway', operation: 'support.reply', variant: 'default', model: 'small-1', model_version: 3, vendors: ['fake-a', 'fake-b'],
-  thinking: 'low', thinking_sent: 'low', max_tokens: 400, prompt: 'support/reply-system', prompt_version: 1, prompt_label: 'production',
+  source: 'gateway', operation: 'support.reply', variant: 'default', model: 'large-1', model_version: 4, vendors: ['fake-a', 'fake-b'],
+  thinking: 'medium', thinking_sent: 'medium', max_tokens: 1024, prompt: 'support/reply-system', prompt_version: 1, prompt_label: 'production',
   config_hash: '3f9a1c2e',
 };
+// concise runs the same large-1 at max thinking, sent high, on the newest prompt.
 const CONCISE_RAN: Ran = {
-  source: 'gateway', operation: 'support.reply', variant: 'concise', model: 'large-1', model_version: 1, vendors: ['fake-a', 'fake-b'],
-  thinking: 'max', thinking_sent: 'high', max_tokens: 400, prompt: 'support/reply-system', prompt_version: 3, config_hash: '8b04d7e1',
+  source: 'gateway', operation: 'support.reply', variant: 'concise', model: 'large-1', model_version: 4, vendors: ['fake-a', 'fake-b'],
+  thinking: 'max', thinking_sent: 'high', max_tokens: 1024, prompt: 'support/reply-system', prompt_version: 3, config_hash: '8b04d7e1',
 };
 
 const gold = (id: string) => ({ dataset: 'support-gold', dataset_as_of: runs[id].dataset_as_of ?? undefined, dataset_cases: 40 });
@@ -67,8 +70,10 @@ export const runTested: Record<string, RunTested> = {
     operation: 'support.reply', ...gold('run-pair-1'), split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, suite_version: 1,
     gate: DEFAULT_GATE, checks: [PREFER],
     sides: [
-      { candidate: 'variant:default', role: 'baseline', kind: 'variant', ran: DEFAULT_RAN },
-      { candidate: 'model:small-2', role: 'candidate', kind: 'settings', ran: { ...DEFAULT_RAN, model: 'small-2', model_version: 1, config_hash: '5c71e0aa' } },
+      { candidate: 'variant:default', role: 'baseline', kind: 'variant', ran: { ...DEFAULT_RAN, model_version: 3 } },
+      // small-2 has thinking none and low: the operation's medium is sent low.
+      { candidate: 'model:small-2', role: 'candidate', kind: 'settings',
+        ran: { ...DEFAULT_RAN, model: 'small-2', model_version: 3, thinking: 'medium', thinking_sent: 'low', config_hash: '5c71e0aa' } },
     ],
   },
   'run-q1': {

@@ -177,8 +177,12 @@ describe('the demo reads the same on every page', () => {
     expect(q2.verdicts.find((v) => v.candidate === 'variant:concise')!.sentence).toContain('as good as variant:default on the code checks');
     const c12 = await api.get<{ results: { output: { content: { text: string }[] }; scores: { name: string; value?: number }[] }[] }>('/admin/v1/eval/runs/run-q2/results/c12');
     for (const r of c12.results) expect(r.scores.find((s) => s.name === 'format')!.value).toBe(/^GOOD/.test(r.output.content[0].text) ? 1 : 0);
-    const started = await api.send<{ id: string }>('POST', '/admin/v1/eval/runs', { suite: 'support-quality' });
-    expect((await api.get<{ verdicts?: unknown[] }>(`/admin/v1/eval/runs/${started.id}`)).verdicts?.length).toBeGreaterThan(0);
+    const started = await api.send<{ id: string }>('POST', '/admin/v1/eval/runs',
+      { suite: 'support-quality', baseline: 'variant:default', candidates: ['variant:concise'] });
+    const page = await api.get<{ verdicts?: { candidate: string; sentence: string }[] }>(`/admin/v1/eval/runs/${started.id}`);
+    expect(page.verdicts?.map((v) => v.sentence)).toEqual([
+      'variant:default is the baseline the other candidates are compared with.', 'variant:concise is undecided: the run is still running.',
+    ]);
   });
 
   it('sends traces to a label queue', async () => {

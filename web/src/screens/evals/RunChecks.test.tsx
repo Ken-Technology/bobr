@@ -99,7 +99,8 @@ describe('a run: results by check', () => {
   });
 
   it('draws nothing when the run has no check', async () => {
-    const { calls } = await renderSettled({ hash: '#/evals/runs/run-q1', routes: fixtures });
+    // Every demo run with results has checks, so this run answers none.
+    const { calls } = await renderSettled({ hash: '#/evals/runs/run-q1', routes: [rowsAnswer('run-q1', []), ...fixtures] });
     expect(calls.some((c) => c.path === '/admin/v1/eval/runs/run-q1/checks')).toBe(true);
     expect(screen.queryByText('Results by check')).toBeNull();
   });
