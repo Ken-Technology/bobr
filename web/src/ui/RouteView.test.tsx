@@ -1,9 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { setTransport } from '../api/client';
 import type { RouteVendor, Tier } from '../api/types';
+import { fixtureTransport } from '../fixtures/transport';
 import { RouteLanes, RouteView, routeSentence } from './RouteView';
 
 const A: RouteVendor = { vendor: 'fake-a', vendor_model: 'a-large' };
@@ -226,5 +228,90 @@ describe('RouteView says what the server does', () => {
     expect(texts(document, '.vrow .n')).toEqual(['fake-b']);
     expect(within(screen.getByRole('group', { name: 'Tier 0' })).getByText('First choice')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Tier 1' })).toBeNull();
+  });
+});
+
+describe('RouteView says when bobr stops sending to a vendor', () => {
+  const status = (extra: object) => fixtureTransport([{ method: 'GET', path: '/admin/v1/status', reply: () => ({ body: {
+    ready: true, version: 'test', project: 'demo', last_change_id: 1, skipped_objects: [], ...extra,
+  } }) }]);
+  // The other cases send no transport: put back one that answers nothing, so their order does not matter.
+  afterEach(() => setTransport(fixtureTransport([])));
+
+  it('says when bobr stops sending to a vendor, with the numbers the server runs', async () => {
+    setTransport(status({ breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } }));
+    render(<RouteView route={LARGE} />);
+    await waitFor(() => expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails', 'When a vendor keeps failing']));
+    expect(texts(document, '.rv-rules dd')[1]).toMatch(/^After 5 failures in a row, bobr stops sending this model's calls to that vendor for 30 s/);
+  });
+
+  it('puts it between a failed try and a vendor at its limit', async () => {
+    setTransport(status({ breaker: { failures: 3, cool_down_ms: 60_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } }));
+    render(<RouteView route={[{ vendors: [{ ...A, limits: { concurrency: 4 } }] }]} />);
+    await waitFor(() => expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails', 'When a vendor keeps failing', 'When a vendor is at its limit']));
+    expect(texts(document, '.rv-rules dd')[1]).toMatch(/^After 3 failures in a row, .* for 1 minute, then/);
+  });
+
+  it('draws no breaker line when the server does not say, or does not answer', async () => {
+    let asked = 0;
+    setTransport(async (req) => {
+      asked++;
+      return status({})(req);
+    });
+    const { unmount } = render(<RouteView route={LARGE} />);
+    await waitFor(() => expect(asked).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails']);
+    unmount();
+    setTransport(fixtureTransport([{ method: 'GET', path: '/admin/v1/status', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) }]));
+    render(<RouteView route={LARGE} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails']);
+  });
+
+  it('reads the status once for every route on the page, and draws no rules on the batch lane', async () => {
+    const asked: string[] = [];
+    const answer = status({ breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } });
+    setTransport((req) => {
+      asked.push(req.path);
+      return answer(req);
+    });
+    const lanes: Tier[] = [{ vendors: [A, { ...B, lane: 'flex' }, { ...C, lane: 'batch' }] }];
+    render(<RouteLanes route={lanes} model="large-1" />);
+    await waitFor(() => expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails', 'When a vendor keeps failing', 'When a try fails', 'When a vendor keeps failing']));
+    expect(asked).toEqual(['/admin/v1/status']);
+    expect(screen.getByRole('region', { name: 'Batch lane' }).querySelector('.rv-rules')).toBeNull();
+  });
+
+  it('draws no breaker line until the status answers, then draws it', async () => {
+    const answer = status({ breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } });
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    setTransport(async (req) => {
+      await held;
+      return answer(req);
+    });
+    render(<RouteView route={LARGE} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails']);
+    release();
+    await waitFor(() => expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails', 'When a vendor keeps failing']));
+  });
+
+  it('leaves the other rules and a compact route as they were', async () => {
+    setTransport(status({ breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 } }));
+    const { unmount } = render(<RouteView route={[{ vendors: [{ ...A, limits: { concurrency: 4 }, on: { timeout: 'retry' } }] }]} />);
+    await waitFor(() => expect(texts(document, '.rv-rules dt')).toHaveLength(3));
+    const dd = texts(document, '.rv-rules dd');
+    expect(dd[0]).toBe('bobr tries another vendor of the tier, then the next tier. A refusal, a bad request or a canceled call stops the call. Rules a vendor sets for itself are under its row.');
+    expect(dd[2]).toBe('A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure.');
+    unmount();
+    render(<RouteView route={LARGE} model="large-1" compact />);
+    await new Promise((r) => setTimeout(r, 50));
+    const route = screen.getByRole('group', { name: 'Route of large-1' });
+    expect(route.children).toHaveLength(1);
+    expect(route.querySelector('.rv-rules')).toBeNull();
   });
 });

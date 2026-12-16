@@ -1,10 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The base fixtures: sign-in. ?fixture= in the page's query picks a state:
-// signed-out (the server answers 401) and key (key sign-in; a key starting "bobr_" is accepted).
-// The default is signed in through single sign-on.
-import type { Health, Principal } from '../api/types';
+// The base fixtures: sign-in, and the server's status with its default breaker. ?fixture= in the page's
+// query picks a state: signed-out (the server answers 401) and key (key sign-in; a key starting "bobr_"
+// is accepted). The default is signed in through single sign-on.
+import type { Health, Principal, Status } from '../api/types';
 import type { ApiRequest } from '../api/client';
 import type { FixtureRoute } from './transport';
 
@@ -42,6 +42,15 @@ export function baseFixtures(): FixtureRoute[] {
           : { project: 'demo', name: 'ana@example.com', kind: 'user', role: 'admin' };
         return { body: me };
       },
+    },
+    {
+      // The server's defaults (internal/gate), which a route's drawing says under its tiers.
+      method: 'GET',
+      path: '/admin/v1/status',
+      reply: (req) => (signedIn(req) ? { body: {
+        ready: true, version: 'demo', project: 'demo', last_change_id: 1, skipped_objects: [],
+        breaker: { failures: 5, cool_down_ms: 30_000, vendor_cool_down_ms: 300_000, max_open_ms: 3_600_000, slow_timeout_ms: 5_000 },
+      } satisfies Status } : unauthorized),
     },
     { method: 'POST', path: '/auth/logout', reply: () => ({ status: 204 }) },
   ];
