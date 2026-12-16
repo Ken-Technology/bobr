@@ -200,6 +200,28 @@ func TestExportRegistry(t *testing.T) {
 	}
 }
 
+// TestExportRegistryNamedKindsOrder: the export writes experiments, budgets, alerts and rate limits where
+// GET /admin/v1/export's description names them, between override and catalog_source in core.AllKinds order,
+// each kind's objects by name.
+func TestExportRegistryNamedKindsOrder(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	routePut(t, srv, "rate_limit", "per-tenant", `{"split_by":["tenant"],"rpm":60,"at":"entry"}`)
+	routePut(t, srv, "alert", "slow", `{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.5}}`)
+	routePut(t, srv, "alert", "errors", `{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.2}}`)
+	routePut(t, srv, "budget", "monthly", `{"split_by":["tenant"],"limit":50}`)
+	routePut(t, srv, "experiment", "concise", `{"operation":"support.reply","primary":{"metric":"cost_per_call"}}`)
+	var got []string
+	for _, d := range registryfileExportJSON(t, srv) {
+		got = append(got, string(d.Kind)+" "+d.Name)
+	}
+	want := []string{"vendor fake-a", "vendor fake-b", "model small-1", "group support", "operation support.reply",
+		"experiment concise", "budget monthly", "alert errors", "alert slow", "rate_limit per-tenant"}
+	if strings.Join(got, ", ") != strings.Join(want, ", ") {
+		t.Fatalf("export order:\n got %v\nwant %v", got, want)
+	}
+}
+
 func registryfileJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

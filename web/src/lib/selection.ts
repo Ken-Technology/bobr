@@ -5,14 +5,21 @@
 // the list's filter as text: a new filter starts from nothing, so a bulk action never reaches a row the
 // person cannot see, and going back to an earlier filter does not bring its ticks back. live is the keys
 // the list holds now; a ticked key that left the list (deleted, renamed) drops out.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
-export interface Selection { selected: Set<string>; size: number; onSelect(keys: Set<string>): void; clear(): void }
+export interface Selection {
+  selected: Set<string>;
+  size: number;
+  onSelect(keys: Set<string>): void;
+  clear(): void;
+  anchor: { current: string | undefined }; // the last row clicked, for Shift+click across the tables of one list (DataTable's range)
+}
 
 const NOTHING: Set<string> = new Set();
 
 export function useSelection(scope: string, live?: readonly string[]): Selection {
   const [state, setState] = useState<{ scope: string; keys: Set<string> }>({ scope, keys: NOTHING });
+  const anchor = useRef<string | undefined>(undefined);
   let keys = state.keys;
   if (state.scope !== scope) {
     // A new filter: forget the ticks now, while rendering, so no render shows the old ones under it.
@@ -32,5 +39,6 @@ export function useSelection(scope: string, live?: readonly string[]): Selection
     size: selected.size,
     onSelect: (next) => setState({ scope, keys: next }),
     clear: () => setState({ scope, keys: NOTHING }),
+    anchor,
   };
 }
