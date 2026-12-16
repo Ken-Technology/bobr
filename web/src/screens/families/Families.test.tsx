@@ -65,17 +65,13 @@ describe('families', () => {
     expect(screen.getByText(/^bobr set family <name> --spec/).className).toContain('mono');
   });
 
-  it('turns following off with a reason', async () => {
+  it('turns following off with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families' });
     const sw = await screen.findByRole('group', { name: 'Follow swift' });
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
-    await user.click(within(panel).getByRole('button', { name: 'Save' }));
-    expect(within(panel).getByText('Say why you make this change.')).toBeTruthy();
-    expect(writes).toHaveLength(0);
-
-    await user.type(within(panel).getByLabelText('Reason'), 'hold swift while the refund eval is fixed');
+    expect(within(panel).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     const lists = gets(calls, '/admin/v1/objects/family');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Stop following for swift' })).toBeNull());
@@ -85,7 +81,7 @@ describe('families', () => {
     expect(JSON.parse(writes[0].body!)).toEqual({
       spec: { catalog_family: 'acme/swift', current: 'large-1', follow: 'off' }, expected_version: 4,
     });
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('hold swift while the refund eval is fixed');
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
     await waitFor(() => expect(gets(calls, '/admin/v1/objects/family')).toBe(lists + 1));
     const after = await screen.findByRole('group', { name: 'Follow swift' });
     await waitFor(() => expect(within(after).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('true'));
@@ -97,7 +93,7 @@ describe('families', () => {
     const sw = await screen.findByRole('group', { name: 'Follow swift' });
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'pause swift');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     expect(await within(panel).findByText('This family changed since you opened it. Close this and open it again to see the new version.')).toBeTruthy();
     expect(panelOf('Stop following for swift')).toBeTruthy();
@@ -112,7 +108,7 @@ describe('families', () => {
     const sw = await screen.findByRole('group', { name: 'Follow swift' });
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'pause swift');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     expect(await within(panel).findByText('Nothing to change: the family already does this.')).toBeTruthy();
   });
@@ -202,17 +198,13 @@ describe('families', () => {
     expect(screen.queryByRole('button', { name: 'Load more messages' })).toBeNull();
   });
 
-  it('reverts with a reason', async () => {
+  it('reverts with a note', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Revert' }));
     const panel = panelOf('Revert the last move of swift');
     expect(within(panel).getByText('swift goes back from large-1 to swift-2.')).toBeTruthy();
-    await user.click(within(panel).getByRole('button', { name: 'Revert' }));
-    expect(within(panel).getByText('Say why you make this change.')).toBeTruthy();
-    expect(writes).toHaveLength(0);
-
-    await user.type(within(panel).getByLabelText('Reason'), 'swift-3 answers refunds worse');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'swift-3 answers refunds worse');
     const moves = gets(calls, '/admin/v1/families/swift/moves');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Revert the last move of swift' })).toBeNull());
@@ -229,7 +221,7 @@ describe('families', () => {
     const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'try swift-3 again');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'try swift-3 again');
     await user.click(within(panel).getByRole('button', { name: 'Move' }));
     expect(within(panel).getByText('Name the model to move to.')).toBeTruthy();
     expect(writes).toHaveLength(0);
@@ -251,7 +243,7 @@ describe('families', () => {
     await user.click(await screen.findByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'acme/swift-3');
-    await user.type(within(panel).getByLabelText('Reason'), 'try swift-3 again');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'try swift-3 again');
     await user.click(within(panel).getByRole('button', { name: 'Move' }));
     expect(await within(panel).findByText('POST /admin/v1/families/{name}/move is not built yet')).toBeTruthy();
     expect(panelOf('Move swift')).toBeTruthy();
@@ -262,7 +254,7 @@ describe('families', () => {
     const { user } = renderWithApp({ routes: [refused, ...familyRoutes()], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Revert' }));
     const panel = panelOf('Revert the last move of swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'go back');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText('reverting a locked family needs the admin role')).toBeTruthy();
   });
@@ -303,7 +295,7 @@ describe('families', () => {
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
     expect(within(panel).getByText('swift stays on large-1 until someone moves it.')).toBeTruthy();
-    await user.type(within(panel).getByLabelText('Reason'), 'pause swift');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     const statuses = gets(calls, '/admin/v1/families/swift/status');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/status')).toBe(statuses + 1));
@@ -327,7 +319,7 @@ describe('families', () => {
     await user.click(await screen.findByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'swift-2');
-    await user.type(within(panel).getByLabelText('Reason'), 'back to swift-2');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'back to swift-2');
     const button = within(panel).getByRole('button', { name: 'Move' }) as HTMLButtonElement;
     await user.click(button);
     await waitFor(() => expect(button.disabled).toBe(true));
@@ -374,7 +366,7 @@ describe('families', () => {
     await user.click(screen.getByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'swift-2');
-    await user.type(within(panel).getByLabelText('Reason'), 'back to swift-2');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'back to swift-2');
     await user.click(within(panel).getByRole('button', { name: 'Move' }));
     expect(await screen.findByText('swift moved from large-1 to swift-2 (acme/swift-2).')).toBeTruthy();
     release();
@@ -399,7 +391,7 @@ describe('families', () => {
     expect(within(panel).getByText('swift goes back from large-1 to swift-2.')).toBeTruthy();
     // Meanwhile the catalog moves swift on to swift-4.
     data.moves.swift.unshift(move({ id: 4, from_model: 'large-1', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
-    await user.type(within(panel).getByLabelText('Reason'), 'go back');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText('This family moved since you opened this. Close this and open Revert again to see its last move.')).toBeTruthy();
     expect(writes).toHaveLength(0);
@@ -422,7 +414,7 @@ describe('families', () => {
     const { user } = renderWithApp({ routes: [racing, ...routes], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Revert' }));
     const panel = panelOf('Revert the last move of swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'go back');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText("family swift's last move to revert is move 4, not move 3; read its moves again")).toBeTruthy();
     expect(writes.map((w) => w.body)).toEqual(['{"expected_move":3}']);

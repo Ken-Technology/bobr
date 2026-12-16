@@ -91,7 +91,7 @@ function View({ stats, open, onOpen }: { stats: CacheStats; open?: string; onOpe
         <CardHeader title="By operation" />
         {rows.length ? <Table rows={rows} open={open} onOpen={onOpen} /> : (
           <EmptyState className="cr-empty" title="No call used the response cache in this window.">
-            Turn it on for an operation with <code className="mono">bobr op set &lt;op&gt; --cache-response on --reason ...</code>
+            Turn it on for an operation with <code className="mono">bobr op set &lt;op&gt; --cache-response on --note ...</code>
           </EmptyState>
         )}
       </Card>

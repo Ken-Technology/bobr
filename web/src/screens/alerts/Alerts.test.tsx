@@ -306,7 +306,7 @@ describe('alert panel', () => {
     expect(mutes).toEqual(['Mute 1 h', 'Mute 4 h', 'Mute 24 h']);
 
     await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
-    await user.type(p.getByLabelText('Reason'), 'quiet night');
+    await user.type(p.getByLabelText('Note (optional)'), 'quiet night');
     const listsBefore = lists(calls).length;
     await user.click(p.getByRole('button', { name: 'Save' }));
 
@@ -322,16 +322,44 @@ describe('alert panel', () => {
     const { muted_until: _m2, mute_reason: _r2, ...was } = SUPPORT_SPEC;
     expect(rest).toEqual(was);
     await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
-    expect(p.queryByLabelText('Reason')).toBeNull();
+    expect(p.queryByLabelText('Note (optional)')).toBeNull();
   });
 
-  it('a mute without a reason is not sent', async () => {
+  it('a mute with an empty note is sent with no header and no mute reason', async () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Mute 4 h' }));
+    expect(p.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.click(p.getByRole('button', { name: 'Save' }));
-    expect(p.getByText('Say why you make this change.')).toBeTruthy();
-    expect(calls.some((c) => c.path.startsWith('/admin/v1/objects/'))).toBe(false);
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    const put = puts(calls)[0];
+    expect(put.headers).not.toHaveProperty('X-Bobr-Reason');
+    const body = JSON.parse(put.body!) as { spec: AlertSpec };
+    expect(Math.abs(Date.parse(body.spec.muted_until!) - (Date.now() + 4 * 3_600_000))).toBeLessThan(60_000);
+    expect(body.spec).not.toHaveProperty('mute_reason');
+  });
+
+  it('a note of only spaces is sent as none, and is no mute reason', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
+    await user.type(p.getByLabelText('Note (optional)'), '   ');
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    expect((JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec }).spec).not.toHaveProperty('mute_reason');
+  });
+
+  it('unmute with an empty note still clears the mute reason', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
+    const p = await panel('cost-spike');
+    await user.click(p.getByRole('button', { name: 'Unmute' }));
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
+    expect(body.spec.muted_until).toBeNull();
+    expect(body.spec.mute_reason).toBe('');
   });
 
   it('a 409 reloads and says so', async () => {
@@ -339,7 +367,7 @@ describe('alert panel', () => {
     const { calls, user } = renderWithApp({ routes: routes({ put: conflict }), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Mute 24 h' }));
-    await user.type(p.getByLabelText('Reason'), 'deploy');
+    await user.type(p.getByLabelText('Note (optional)'), 'deploy');
     const listsBefore = lists(calls).length;
     await user.click(p.getByRole('button', { name: 'Save' }));
     expect(await p.findByText('This alert changed meanwhile. It has been reloaded; try again.')).toBeTruthy();
@@ -351,7 +379,7 @@ describe('alert panel', () => {
     const { user } = renderWithApp({ routes: routes({ put: refused }), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Disable' }));
-    await user.type(p.getByLabelText('Reason'), 'noisy');
+    await user.type(p.getByLabelText('Note (optional)'), 'noisy');
     await user.click(p.getByRole('button', { name: 'Save' }));
     expect(await p.findByText('this key needs the change role')).toBeTruthy();
   });
@@ -360,7 +388,7 @@ describe('alert panel', () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Disable' }));
-    await user.type(p.getByLabelText('Reason'), 'too noisy');
+    await user.type(p.getByLabelText('Note (optional)'), 'too noisy');
     await user.click(p.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
     const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
@@ -374,7 +402,7 @@ describe('alert panel', () => {
     expect(p.getByText('Off')).toBeTruthy();
     expect(p.queryByRole('button', { name: 'Disable' })).toBeNull();
     await user.click(p.getByRole('button', { name: 'Enable' }));
-    await user.type(p.getByLabelText('Reason'), 'back on');
+    await user.type(p.getByLabelText('Note (optional)'), 'back on');
     await user.click(p.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
     expect((JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec; expected_version: number })).toMatchObject({ spec: { disabled: false }, expected_version: 4 });
@@ -388,7 +416,7 @@ describe('alert panel', () => {
     expect(p.queryByLabelText(/^Threshold/)).toBeNull(); // a compare alert's threshold is a change, so no line
     expect(p.queryByRole('button', { name: /^Mute / })).toBeNull();
     await user.click(p.getByRole('button', { name: 'Unmute' }));
-    await user.type(p.getByLabelText('Reason'), 'backfill done');
+    await user.type(p.getByLabelText('Note (optional)'), 'backfill done');
     await user.click(p.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
     const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
