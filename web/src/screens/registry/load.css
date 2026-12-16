@@ -10,6 +10,12 @@
 .ld-track b{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:2px;background:var(--text)}
 .ld-ceil{position:absolute;right:0;top:-3px;bottom:-3px;width:2px;border-radius:2px;background:var(--faint)}
 .ld-lt{flex:none;min-width:72px;font-size:13px;color:var(--text-2);white-space:nowrap}
+/* the meter, or Not measured, with the circuit's words on a line under it. The words take the cell's width and
+   wrap there: they never widen the column. */
+.ld-load{display:flex;flex-wrap:wrap;align-items:center;row-gap:4px;min-width:0}
+.ld-load>.st{flex:1 1 100%;contain:inline-size;align-items:flex-start;line-height:1.45;white-space:normal;text-wrap:balance}
+/* the dot stays on the first line: half the line height, less half the dot */
+.ld-load>.st::before{margin-top:calc(.725em - 3px)}
 
 /* the Load now table under a model's route, and the line that stands in for it */
 .ld{border-top:1px solid var(--line)}

@@ -304,8 +304,11 @@ var contractCases = []contractCase{
 		keys: "model vendor vendor_model concurrency ceiling in_flight rpm tpm limits_source last_rate_limit_at share_last_hour " +
 			"rate_limits_last_hour saved_at",
 		always: "model vendor vendor_model concurrency ceiling in_flight rpm tpm limits_source share_last_hour rate_limits_last_hour"},
-	{name: "CapacityList", value: CapacityList{Members: []CapacityMember{capMember}, Holds: []VendorHold{budHold}},
-		keys: "members holds", always: "members holds"},
+	{name: "CapacityList", value: CapacityList{Members: []CapacityMember{capMember}, Holds: []VendorHold{budHold},
+		Circuits: []OpenCircuit{{Model: "m1", Vendor: "v1", Until: t0, Trial: true}}},
+		keys: "members holds circuits", always: "members holds circuits"},
+	{name: "OpenCircuit", value: OpenCircuit{Model: "m1", Vendor: "v1", Until: t0, Trial: true},
+		keys: "model vendor until trial", always: "vendor until trial"},
 	{name: "CapacityReset", value: CapacityReset{Vendor: "v1", VendorModel: "vm1"}, keys: "vendor vendor_model", always: "vendor"},
 	{name: "VendorHold", value: budHold,
 		keys: "project vendor key_id reason held_until set_at", always: "project vendor key_id reason held_until set_at"},
