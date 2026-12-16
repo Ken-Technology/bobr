@@ -160,7 +160,8 @@ function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; on
         ) : (
           <div className="foot">
             This model has no thinking control.
-            {level && (t?.source && t.source !== 'operation' ? ' The level it inherits is not sent.' : ' The level set here is not sent.')}
+            {/* The operation's level, or its only variant's, is set here; the group's or the project's is inherited. */}
+            {level && (t?.source === 'group' || t?.source === 'project' ? ' The level it inherits is not sent.' : ' The level set here is not sent.')}
           </div>
         )}
       </div>

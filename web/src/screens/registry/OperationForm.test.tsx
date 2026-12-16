@@ -622,6 +622,18 @@ describe('operation page in words', () => {
     await within(card).findByText('This model has no thinking control. The level it inherits is not sent.');
   });
 
+  it('says on the Thinking card that the level its only variant sets is set here, not inherited', async () => {
+    // One variant: every call runs it, so the card reads its settings, and its level is the operation's own.
+    const store = objects();
+    store.model.push(obj('model', 'mid-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid' }] }] }));
+    store.operation.push(obj('operation', 'agents.plan', {
+      group: 'support', type: 'chat', settings: { model: 'mid-1' }, variants: [{ name: 'only', weight: 1, settings: { thinking: 'low' } }],
+    }));
+    await renderSettled({ routes: [levelsRoute(), ...serve(store)], hash: '#/operations/agents.plan' });
+    const card = (await screen.findByText('Thinking', { selector: 'h2' })).closest('.card') as HTMLElement;
+    await within(card).findByText('This model has no thinking control. The level set here is not sent.');
+  });
+
   it("draws the Thinking card in the operation's vendor order: the first vendor's words, and only the vendors it calls", async () => {
     // fake-b first: its word for max is Max, where fake-a's is Xhigh.
     const store = objects();
