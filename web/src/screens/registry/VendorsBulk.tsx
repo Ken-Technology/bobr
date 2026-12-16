@@ -17,6 +17,7 @@ import { Field } from '../../ui/kit';
 import { renameAction } from '../../ui/RenameDrawer';
 import { type Rule, RULE_WORDS, RULES, ruleOf, ruleSentence, withVendorRules } from '../upstream/rules';
 import { type Registry, specOf } from './registry';
+import { vendorLimitsAction } from './VendorLimits';
 import './vendors-bulk.css';
 
 // The rules in words are the upstream screen's, so the list, the vendor page and the settings word them alike.
@@ -228,8 +229,8 @@ export function RotateKeyDrawer({ vendor, secret, onClose, onDone }: {
   );
 }
 
-// vendorActions are the vendor list's bulk actions, in bar order. Every one here writes a vendor or its key,
-// which needs admin. The list asks for actions from a person with the change role, for Set limits, a model write.
+// vendorActions are the vendor list's bulk actions, in bar order. Set limits writes models, which the change
+// role may; the rest write a vendor or its key, which needs admin.
 export function vendorActions(r: Registry, admin: boolean): ListAction<ApiObject>[] {
   const own: ListAction<ApiObject>[] = admin ? [
     { key: 'prices', label: 'Price setting', icon: 'spend', Drawer: (p) => <PriceDrawer {...p} project={projectPriceRule(r)} /> },
@@ -242,5 +243,5 @@ export function vendorActions(r: Registry, admin: boolean): ListAction<ApiObject
     },
     renameAction<ApiObject>({ target: (o) => ({ kind: 'vendor', name: o.name }) }),
   ] : [];
-  return [...own];
+  return [vendorLimitsAction(r), ...own];
 }

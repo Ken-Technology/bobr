@@ -29,14 +29,14 @@ const rowText = (name: string) => screen.getByRole('link', { name }).closest('tr
 const posts = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'POST' && c.path === path);
 
 describe('vendor list: selection and the bar', () => {
-  it('ticks vendors and offers Price setting, Rotate key and Rename', async () => {
+  it('ticks vendors and offers Set limits, Price setting, Rotate key and Rename', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
     expect(screen.getByRole('table', { name: 'Vendors' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Selected vendors' })).toBeNull();
     await tick(user, 'fake-a');
     await tick(user, 'fake-c');
     expect(within(bar()).getByText('2 selected')).toBeTruthy();
-    expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Price setting', 'Rotate key', 'Rename', 'Clear']);
+    expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set limits', 'Price setting', 'Rotate key', 'Rename', 'Clear']);
   });
 
   it('greys Rotate key and Rename with two vendors ticked, and Rotate key for a vendor with no key secret', async () => {
@@ -60,10 +60,10 @@ describe('vendor list: selection and the bar', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
-  it('shows a change person no checkboxes, as every action here needs admin', async () => {
-    await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors' });
-    expect(screen.getByRole('link', { name: 'fake-a' })).toBeTruthy();
-    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  it('offers a change person only Set limits, as the rest need admin', async () => {
+    const { user } = await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors' });
+    await tick(user, 'fake-b');
+    expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set limits', 'Clear']);
   });
 
   it('filters by adapter and by text from the address', async () => {
