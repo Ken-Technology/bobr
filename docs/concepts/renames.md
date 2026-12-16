@@ -47,7 +47,7 @@ X-Bobr-Renamed: operation support.triage is now support.sort
 
 The call is recorded under `support.sort`. The old name is never registered again, and no new object may take it while the renamed one exists: calls to it run there. To use it for something else, rename the object back, or delete it first.
 
-A rename is refused when the new name is taken: by a live object, by one that was deleted (its history keeps the name), or as a former name of another live object. Renaming an object back to one of its own former names is allowed.
+A rename is refused when the new name is taken: by a live object, by one that was deleted (its history keeps the name), or as a former name of another live object. Renaming an object back to one of its own former names is allowed. The operation a running experiment tests keeps its name until the experiment stops, and a prompt another prompt includes keeps its name until the include changes.
 
 ## Roles
 

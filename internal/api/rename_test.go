@@ -392,3 +392,36 @@ func TestRenameAdminRule(t *testing.T) {
 		t.Fatalf("a change key renames an operation: %d %s", resp.StatusCode, got)
 	}
 }
+
+// TestRenameRunningExperiment: the operation a running experiment tests keeps its name, since moving the experiment
+// to another operation mid-test is what the experiment guard refuses; a model it uses still renames.
+func TestRenameRunningExperiment(t *testing.T) {
+	srv, _ := startedExperiment(t)
+	status, _, got := rename(t, srv, "operation", "support.reply", "support.answer", "")
+	if status != http.StatusConflict || !strings.Contains(got, "experiment exp1: its operation cannot change while it runs") {
+		t.Fatalf("renamed the operation of a running experiment: %d %s", status, got)
+	}
+	if _, err := srv.Store.GetObject(context.Background(), "demo", core.KindOperation, "support.reply"); err != nil {
+		t.Fatalf("the refused rename moved the operation: %v", err)
+	}
+	status, _, got = rename(t, srv, "model", "small-1", "small-2", "")
+	if status != http.StatusOK {
+		t.Fatalf("rename a model of a running experiment: %d %s", status, got)
+	}
+	var op struct {
+		Variants []struct {
+			Settings struct {
+				Model string `json:"model"`
+			} `json:"settings"`
+		} `json:"variants"`
+	}
+	specOf(t, srv, core.KindOperation, "support.reply", &op)
+	for _, v := range op.Variants {
+		if v.Settings.Model != "small-2" {
+			t.Fatalf("a variant kept the old model: %+v", op.Variants)
+		}
+	}
+	if d := experimentDetail(t, srv, "exp1"); d.Spec.State != core.ExperimentRunning {
+		t.Fatalf("the experiment stopped: %+v", d)
+	}
+}
