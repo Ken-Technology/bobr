@@ -101,6 +101,8 @@ export function ItemActions(p: ActionProps) {
     const Draw = ACTIONS[a];
     return Draw && (p.canChange || !WRITES.has(a)) ? [[a, Draw] as const] : [];
   });
+  // Dismiss comes last, after every action that does something.
+  drawn.sort(([a], [b]) => Number(a === 'dismiss') - Number(b === 'dismiss'));
   // Dismiss alone (or nothing) leaves the row a dead end: Open leads to what it is about, first, as the
   // row's main action.
   const leads = drawn.some(([a]) => a !== 'dismiss');

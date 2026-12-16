@@ -325,6 +325,31 @@ describe('the prompt template', () => {
 });
 
 describe('a stored judge', () => {
+  it('names the version a save makes after Load the latest version, from the version loaded', async () => {
+    let first = true;
+    // The first dry run finds the judge moved on to version 4 with the same spec; the next ones answer as the server.
+    const put: FixtureRoute = {
+      method: 'PUT', path: '/admin/v1/objects/judge/helpful',
+      reply: (req) => {
+        const { spec, expected_version } = bodyOf(req);
+        if (first) {
+          first = false;
+          return { status: 409, body: { error: { code: 'conflict', message: 'judge helpful is at version 4, not 2' } } };
+        }
+        return { body: { object: { ...judge('helpful')!, spec, version: expected_version }, change: { id: 0, before: judge('helpful')!.spec, after: spec } } };
+      },
+    };
+    const { user } = renderWithApp({ hash: '#/judges/helpful', routes: routes([put]) });
+    const drawer = await openEdit(user, 'helpful');
+    store({ ...judge('helpful')!, version: 4 });
+    await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '0');
+    await user.click(button(drawer, 'Review changes'));
+    await user.click(await within(footer(drawer)).findByRole('button', { name: 'Load the latest version' }));
+    await within(drawer).findByText(/Loaded version 4/);
+    await review(user, drawer);
+    expect(drawer.textContent).toContain('Saving makes version 5 of this judge.');
+  });
+
   it('edits from its page, keeps the fields the form does not show, and reads the page again', async () => {
     (judge('helpful')!.spec as Record<string, unknown>).later_knob = 2;
     const { user, calls } = renderWithApp({ hash: '#/judges/helpful', routes: routes() });
@@ -460,8 +485,8 @@ describe('a stored judge', () => {
     expect(bodyOf(puts(calls)[0]).expected_version).toBe(2);
     await user.click(within(footer(drawer)).getByRole('button', { name: 'Load the latest version' }));
     await review(user, drawer);
-    // The drawer cannot tell the number of the version a save makes on top of one it loaded.
-    expect(drawer.textContent).toContain('Saving makes a new version of this judge.');
+    // A save on top of the version it loaded makes the one after it.
+    expect(drawer.textContent).toContain('Saving makes version 4 of this judge.');
     await user.click(button(drawer, 'Save judge'));
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
     expect(bodyOf(saved(calls)[0])).toMatchObject({ expected_version: 3, spec: { max_tokens: 500, temperature: 0 } });

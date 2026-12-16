@@ -59,10 +59,14 @@ function useDryRun(body: ReplaceRequest | undefined, round: number, onBehalfOf?:
   return { data: s.data, error: current ? s.error : undefined, loading: body !== undefined && !current };
 }
 
-// refusalText is a refused request in words.
+// AGAIN is what a 409 at apply leads to: the page reads the places again.
+const AGAIN = 'Something changed after this page read it, so the places were read again: check them, then apply again.';
+
+// refusalText is a refused request in words. The server's "the places changed after the preview" says what AGAIN
+// says, so a 409 with it reads AGAIN alone; another 409, such as a version conflict, names what changed first.
 function refusalText(e: unknown, applying = false): string {
   if (!(e instanceof ApiError)) return 'The server did not answer. Try again.';
-  if (applying && e.status === 409) return `${e.message}. Something changed after this page read it, so the places were read again: check them, then apply again.`;
+  if (applying && e.status === 409) return e.message.startsWith('the places changed after the preview') ? AGAIN : `${e.message}. ${AGAIN}`;
   if (e.code === 'forbidden') return `${e.message}. Untick that place to apply the rest.`;
   return e.message;
 }
@@ -302,7 +306,9 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
   // A follows row's problem from a preview that left it out is about being left out, so ticking it holds nothing:
   // the next preview says whether it can take the model.
   const blocked = refs.filter((x) => on.has(x.id) && x.problem && (x.role !== 'follows' || x.ticked));
-  const cannot = refs.filter((x) => x.problem);
+  // A follows row left out has a problem about being left out, which ticking fixes: it is not a place the new
+  // model cannot take.
+  const cannot = refs.filter((x) => x.problem && (x.role !== 'follows' || x.ticked));
   const remapped = refs.filter((x) => on.has(x.id) && (x.thinking_note || x.dropped_vendors?.length));
   const noteProblem = note.trim() ? headerProblem(note.trim()) : undefined;
   const hold = !refs.length ? undefined

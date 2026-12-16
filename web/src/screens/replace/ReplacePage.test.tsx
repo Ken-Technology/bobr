@@ -207,6 +207,8 @@ describe('Replace page', () => {
       blocks: (on) => (on.has(AGENTS.id) && !on.has(FOLLOWER.id) ? { [FOLLOWER.id]: LEFT_OUT } : undefined),
     });
     expect((await screen.findByRole('alert')).textContent).toMatch(/^Cannot apply: operation\/agents\.plan#\/settings\/model: it takes its model from group agents/);
+    // The follower's problem is about being left out, which ticking fixes: it is no place small-2 cannot take.
+    expect(screen.queryByText(/cannot take/)).toBeNull();
     expect(last().body.refs).toEqual([AGENTS.id]);
     expect(within(table('Operations')).getByText(LEFT_OUT)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
@@ -215,6 +217,16 @@ describe('Replace page', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(last().body.refs).toEqual([AGENTS.id, FOLLOWER.id]);
     expect(((await screen.findByRole('button', { name: /^Apply \d+ changes?$/ })) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('counts a ticked follower with a problem as a place the new model cannot take', async () => {
+    const stuck = { ...FOLLOWER, whenTicked: { problem: 'small-2 is routed to none of the vendors this setting orders: fake-c' } };
+    const { last, user } = await open('#/replace?from=large-1&to=small-2', [AGENTS, stuck]);
+    await screen.findByRole('table', { name: 'Operations' });
+    expect(screen.queryByText(/cannot take/)).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: /agents\.plan/ }));
+    await waitFor(() => expect(last().body.refs).toEqual([AGENTS.id, FOLLOWER.id]));
+    expect(await screen.findByText(/cannot take 1 place/)).toBeTruthy();
   });
 
   it('leaves an operation that follows a default unticked, sends it once ticked, and holds Apply with nothing ticked', async () => {
@@ -342,6 +354,20 @@ describe('Replace page', () => {
     const at = sent.findIndex((s) => !s.dry);
     await waitFor(() => expect(sent.slice(at + 1).map((s) => s.body.refs)).toContainEqual([]));
     expect(screen.getByRole('heading', { name: 'What changes' })).toBeTruthy();
+  });
+
+  it('says once that the places changed after the preview, in its own words', async () => {
+    const { sent, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN], {
+      refuse: (s) => (s.dry ? undefined : { status: 409, code: 'conflict', message: 'the places changed after the preview: preview again, then apply' }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    const alert = await screen.findByRole('alert');
+    const said = 'Something changed after this page read it, so the places were read again: check them, then apply again.';
+    expect(alert.textContent).toBe(said);
+    expect(screen.getAllByText(said)).toHaveLength(1);
+    expect(screen.queryByText(/preview again, then apply/)).toBeNull();
+    const at = sent.findIndex((s) => !s.dry);
+    await waitFor(() => expect(sent.length).toBeGreaterThan(at + 1));
   });
 
   it('keeps a place the person unticked unticked when the places are read again', async () => {

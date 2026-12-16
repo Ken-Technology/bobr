@@ -263,7 +263,7 @@ func TestPlanReplaceCreates(t *testing.T) {
 		t.Fatalf("create %+v, compare %+v", p.Create, p.Compare.To)
 	}
 	want := []string{"the prices and capabilities are small-1's: check them for acme/large-2",
-		"fake-a and fake-b are asked for large-2, the new name, in place of small-1: give their ids for large-2 in vendor_models if they call it something else",
+		"fake-a and fake-b are asked for large-2, the new name, in place of small-1: give their ids for large-2 as the vendor model if they call it something else",
 		"family swift follows acme/swift: the catalog may move its current model again"}
 	if !slices.Equal(p.Warnings, want) {
 		t.Fatalf("warnings %q", p.Warnings)
@@ -737,7 +737,7 @@ func TestPlanReplaceCreatesWithVendorModels(t *testing.T) {
 		t.Fatalf("put %s %s, compare %+v", puts[0].Name, puts[0].Spec, p.Compare.To)
 	}
 	// No catalog given: fake-a is renamed, and the family follows the catalog.
-	if want := []string{"fake-a is asked for large-2, the new name, in place of small-1: give its id for large-2 in vendor_models if fake-a calls it something else",
+	if want := []string{"fake-a is asked for large-2, the new name, in place of small-1: give its id for large-2 as the vendor model if fake-a calls it something else",
 		"family swift follows acme/swift: the catalog may move its current model again"}; !slices.Equal(p.Warnings, want) {
 		t.Fatalf("warnings %q", p.Warnings)
 	}

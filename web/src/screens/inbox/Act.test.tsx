@@ -10,7 +10,7 @@ import { actSentence } from './ActAction';
 import { inboxItems, inboxRoutes } from './fixtures';
 import type { InboxItem } from './types';
 
-const PRICE = 'fake-a lowered the price of large-1: input $3 -> $2.4 per million tokens. You set this price by hand.';
+const PRICE = 'fake-a lowered the price of large-1: input $3.00 -> $2.40 per 1M tokens. You set this price by hand.';
 const VERSION = 'fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).';
 const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
 const acts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act');
@@ -252,7 +252,7 @@ describe('inbox actions', () => {
 
   it('still leads a read person from what bobr applied by itself', async () => {
     renderWithApp({ hash: '#/inbox?state=auto_applied', routes: [signedInAs('read'), ...inboxRoutes()] });
-    const title = 'fake-b lowered the price of small-2: output $1.6 -> $1.2 per million tokens.';
+    const title = 'fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.';
     await screen.findByText(title);
     expect(within(rowOf(title)).queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(within(rowOf(title)).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/small-2');

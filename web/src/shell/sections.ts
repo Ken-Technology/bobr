@@ -21,13 +21,14 @@ export interface Section {
   icon: IconName;
   bar?: boolean; // also on the phone's bottom bar; at most four sections set it
   tabs: Tab[]; // in order; the sidebar link opens the first one the person sees
-  // a number on the sidebar link and the More sheet's row (with a dot on More), such as unread items; a hook
+  // a number on the sidebar link and the More sheet's row, such as unread items, with a dot on its phone bar link
+  // or on More; a hook
   useCount?: () => number | undefined;
 }
 
 export const SECTIONS: Section[] = [
-  // The landing page. Not on the phone bar, which is full: on a phone it is the first line of More.
-  { key: 'inbox', label: 'Inbox', icon: 'bell', tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
+  // The landing page, first on the phone bar.
+  { key: 'inbox', label: 'Inbox', icon: 'bell', bar: true, tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
   {
     key: 'spend', label: 'Spend', icon: 'spend', bar: true,
     tabs: [
@@ -64,7 +65,7 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    key: 'calls', label: 'Calls', icon: 'calls', bar: true,
+    key: 'calls', label: 'Calls', icon: 'calls',
     tabs: [
       { path: 'calls', label: 'Calls' },
       { path: 'traces', label: 'Traces' },

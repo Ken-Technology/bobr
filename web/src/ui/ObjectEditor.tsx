@@ -44,7 +44,9 @@ export interface ObjectEditorProps<S> {
   problem?(draft: S, name: string, stored?: S): Problems | undefined;
   summary?(draft: S): ReactNode; // drawn at the top, above the version line: the draft in words
   describe?(before: S | undefined, after: S): string[] | undefined; // the change in the form's words; default describeChange
-  notice?(before: S | undefined, after: S): ReactNode; // shown first in the review ("this starts a recount")
+  // shown first in the review ("this starts a recount"); version is the stored object's the draft is based on (the
+  // latest one after Load the latest version), 0 for a new object
+  notice?(before: S | undefined, after: S, version: number): ReactNode;
   extra?(before: S | undefined, after: S): ReactNode; // more of the review, under the change lines ("what it would have done")
   wide?: boolean;
   // title replaces the drawer's title (the noun and the name) on the form; the review keeps its own. It is
@@ -498,7 +500,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       const after = res.change ? res.change.after : res.object.spec;
       const words = attempt(() => p.describe?.(stored, at.draft), undefined);
       const lines = words?.length ? words : attempt(() => describeChange(kind, stored ?? null, after), [] as string[]);
-      setReview({ key: at.key, draft: at.draft, lines, notice: attempt(() => p.notice?.(stored, at.draft), undefined), warnings: res.warnings ?? [] });
+      setReview({ key: at.key, draft: at.draft, lines, notice: attempt(() => p.notice?.(stored, at.draft, version), undefined), warnings: res.warnings ?? [] });
       setStep('review');
     } catch (err) {
       failed(err);
@@ -749,7 +751,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
             </p>
             <h3 className="oe-h">{isNew ? 'What it creates' : 'What changes'}</h3>
             <ul className="oe-lines">
-              {(review.lines.length ? review.lines : ['No change to the spec']).map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}
+              {(review.lines.length ? review.lines : ['Nothing in its settings changes.']).map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}
             </ul>
             {p.extra && (
               <div className="oe-extra">

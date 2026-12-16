@@ -157,7 +157,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
     <div className="chg">
       <Avatar c={c} />
       <div>
-        {(lines.length ? lines : ['No change to the spec.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
+        {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
         <div className="meta">
           <span>{c.actor}</span>
           {c.on_behalf_of && <Pill title={`On behalf of ${c.on_behalf_of}`}>{c.on_behalf_of}</Pill>}

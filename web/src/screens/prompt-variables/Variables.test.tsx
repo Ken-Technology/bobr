@@ -129,7 +129,7 @@ describe('Prompts > Variables', () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     await screen.findByRole('link', { name: 'reply-system' });
     expect([...screen.getByRole('table', { name: 'Prompts' }).querySelectorAll('th[scope="col"]')].map((s) => s.textContent)).toEqual(
-      ['Name', 'Folder', 'Labels', 'Newest', 'Last change', 'Bound by', 'Calls, 7 days'],
+      ['Name', 'Folder', 'Labels', 'Newest', 'Last change', 'Used by', 'Calls, 7 days'],
     );
     const box = screen.getByRole('textbox', { name: 'Search prompts' });
     await user.type(box, 'label:production{Enter}');

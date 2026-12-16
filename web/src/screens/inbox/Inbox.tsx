@@ -34,6 +34,7 @@ const groupOf = (v: string | null): InboxGroup | undefined => GROUPS.find((g) =>
 const kindOf = (v: string | null, g?: InboxGroup): string | undefined =>
   (v && KINDS.includes(v) && (!g || KIND_GROUP[v] === g) ? v : undefined);
 const things = (n: number) => (n === 1 ? '1 thing needs' : `${count(n)} things need`);
+const NO_APPLY = 'None of the selected items has an action Apply can take here: open each one, or dismiss them.';
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const NO_IDS = new Set<string>();
 
@@ -215,10 +216,16 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   ];
 
   const counts = data?.counts ?? lastCounts;
+  // On the open tab the chips count from the server; with a kind chosen, All and the kind's own group count that kind
+  // (clicking either keeps it), and another group its own open items (clicking it drops the kind).
   const chipCount = (g?: InboxGroup) => {
-    if (state === 'open' && data) return g ? (data.counts.by_group[g] ?? 0) : data.counts.open;
+    if (state === 'open' && data) {
+      if (kind && (!g || KIND_GROUP[kind] === g)) return data.counts.by_kind[kind] ?? 0;
+      return g ? (data.counts.by_group[g] ?? 0) : data.counts.open;
+    }
     return g ? listed.filter((it) => it.group === g).length : listed.length;
   };
+  const applyable = pickedItems.some((it) => firstWrite(it));
   const chip = (label: string, n: number) => <>{label}<span className="ib-n">{count(n)}</span></>;
   const unavailable = data?.unavailable ?? [];
   const verb = state === 'dismissed' ? 'Restore' : 'Dismiss';
@@ -246,9 +253,12 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                   ...KINDS.filter((k) => !group || KIND_GROUP[k] === group).map((k) => ({ value: k, label: cap(KIND_WORDS[k]) }))]}
                 onChange={(v) => navigate(inboxHref({ state, group, kind: v || undefined }))} />
             </div>
-            {listed.length > 0 && (
+            {rows.length > 0 && (
               <p className="ib-lede">
-                {state === 'open' ? `${things(data.counts.open)} a decision, newest first. Nothing changes until you pick an action.` : LEDE[state]}
+                {state === 'open'
+                  ? `${things(kind ? data.counts.by_kind[kind] ?? 0 : group ? data.counts.by_group[group] ?? 0 : data.counts.open)} a decision, `
+                    + 'newest first. Nothing changes until you pick an action.'
+                  : LEDE[state]}
               </p>
             )}
             {unavailable.length > 0 && (
@@ -271,12 +281,12 @@ export function Inbox({ query }: { query: URLSearchParams }) {
               <div className="ib-bulk">
                 <b>{count(picked.length)} selected</b>
                 {state === 'open' && (
-                  <Button size="sm" icon="check" disabled={busy || !pickedItems.some((it) => firstWrite(it))}
+                  <Button size="sm" icon="check" disabled={busy || !applyable} title={applyable ? undefined : NO_APPLY}
                     aria-label={`Apply ${count(picked.length)}`} onClick={() => setApplying(pickedItems)}>Apply</Button>
                 )}
                 <Button size="sm" disabled={busy} aria-label={`${verb} ${count(picked.length)}`}
                   onClick={() => void change(picked, state === 'dismissed')}>{verb}</Button>
-                {state === 'open' && <span className="ib-bh">Apply takes each item's first action</span>}
+                {state === 'open' && <span className="ib-bh">{applyable ? "Apply takes each item's first action" : NO_APPLY}</span>}
                 <span className="sp" />
                 <Button size="sm" variant="ghost" onClick={() => setSelected(NO_IDS)}>Clear</Button>
               </div>

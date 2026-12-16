@@ -87,6 +87,16 @@ const columns: Column<Listed>[] = [
   { key: 'state', header: 'State', cell: (l) => <StatusCell s={l.status} /> },
 ];
 
+// notListedText says why bobr does not list a vendor's models. Where the server's reason names catalog.list, it
+// names the field a person sets in the app instead: Lister, under Catalog in the vendor's settings.
+function notListedText(reason: string): string {
+  if (reason.includes('catalog.list is off')) return "bobr does not list this vendor's models: Lister under Catalog in its settings is off.";
+  if (reason.includes('catalog.list')) {
+    return "This vendor's adapter cannot list its models. To list them, set Lister under Catalog in its settings to an adapter it serves, such as openai.";
+  }
+  return `bobr does not list this vendor's models: ${reason}.`;
+}
+
 // VendorListings is the vendor's own model list as bobr last read it. A person with the change role ticks ids
 // and adds them as models; Add counts only the ticked ids that are listed now and that no model sends, and says
 // what Add made, with one undo for the models added together. Another vendor's page starts with nothing ticked or
@@ -115,7 +125,7 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
     body = (
       <>
         <p className="rg-note">
-          {list.data.not_listed ? `bobr does not list this vendor's models: ${list.data.not_listed}.`
+          {list.data.not_listed ? notListedText(list.data.not_listed)
             : at ? `Listed ${ago(at)}, ${fresh ? `${count(fresh)} new` : 'nothing new'} this week.` : 'bobr has not read a model list from this vendor yet.'}
         </p>
         {done && (
