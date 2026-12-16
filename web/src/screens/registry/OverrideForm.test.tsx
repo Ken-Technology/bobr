@@ -402,3 +402,20 @@ describe('override form: who may edit, the other checks, and what the card lists
     ]);
   });
 });
+
+describe('override form: a thinking level the server would refuse', () => {
+  it('holds the review when the override names a model that lacks its own level', async () => {
+    const store = objects();
+    store.model.push(obj('model', 'small-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-small' }] }] }));
+    const { user, calls } = renderWithApp({ routes: serve(store), hash: '#/operations/support.reply' });
+    await card('Overrides');
+    await user.click(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' }));
+    const drawer = await screen.findByRole('dialog', { name: 'override tenant-7.support.reply' });
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model' }));
+    await user.click(await screen.findByRole('option', { name: /^small-1/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    const field = drawer.querySelector('[data-field="settings.thinking"]') as HTMLElement;
+    expect(await within(field).findByText('small-1 has no thinking control. Clear the thinking level to save.')).toBeTruthy();
+    expect(puts(calls)).toHaveLength(0);
+  });
+});

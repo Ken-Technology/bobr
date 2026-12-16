@@ -13,6 +13,7 @@ import type { components } from '../../api/schema';
 import type { ApiObject, GroupSpec, OperationSpec, Settings, Variant } from '../../api/types';
 import { percent } from '../../lib/format';
 import { NAME, patch, specKey, unlessDefault } from '../../lib/objects';
+import { operationRefusals, type Refused } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { NumberField, Section, Select, Switch } from '../../ui/form';
@@ -20,7 +21,7 @@ import { Button, Field, IconButton } from '../../ui/kit';
 import { type FormContext, type Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
-import { byName, ownSettings, type Registry, SETTING_KEYS, specOf } from './registry';
+import { byName, levelSource, ownSettings, refusalProblem, type Registry, SETTING_KEYS, specOf } from './registry';
 import { SETTING_LABEL, settingText } from './Settings';
 import { inheritedFor, SettingsForm } from './SettingsForm';
 
@@ -117,12 +118,15 @@ let seq = 0;
 // VariantTable is the variants, one row each: its name, weight, share of the calls and what it sets, with a
 // Settings button that opens the variant's own settings form under its row, and Remove. An empty table writes
 // no variants key; Add variant on it adds default and a new row, so half the calls keep the operation's settings.
-function VariantTable({ r, draft, set, ctx, admin }: {
+// refused is the draft's thinking levels the server would refuse: a variant's own shows in its Own settings
+// cell, live, as the review will hold it.
+function VariantTable({ r, draft, set, ctx, admin, refused }: {
   r: Registry;
   draft: OperationSpec;
   set(next: OperationSpec): void;
   ctx: FormContext<OperationSpec>;
   admin: boolean;
+  refused: Refused[];
 }) {
   const uid = useId();
   const root = useRef<HTMLDivElement>(null);
@@ -194,6 +198,8 @@ function VariantTable({ r, draft, set, ctx, admin }: {
               const own = ownText(v.settings);
               const isOpen = open === k;
               const ownId = `${uid}-own-${k}`;
+              const levelField = `variants.${i}.settings.thinking`;
+              const lacks = refused.find((x) => x.field === levelField);
               return (
                 <Fragment key={k}>
                   <tr data-row={k} className={isOpen ? 'of-row on' : 'of-row'}>
@@ -209,7 +215,11 @@ function VariantTable({ r, draft, set, ctx, admin }: {
                         onChange={(w) => setRow(i, w === null ? patch(v, { weight: undefined }) : { ...v, weight: w })} />
                     </td>
                     <td className="of-share of-num" data-k="Share">{shareText(v, sum)}</td>
-                    <td className={own ? 'of-set' : 'of-set muted'} data-k="Own settings">{own || "Runs the operation's settings"}</td>
+                    {/* The cell carries the level's field while the variant's form is closed, so the review scrolls to it. */}
+                    <td className={own ? 'of-set' : 'of-set muted'} data-k="Own settings" data-field={isOpen ? undefined : levelField}>
+                      {own || "Runs the operation's settings"}
+                      {lacks && <div className="field-err">{refusalProblem(lacks).message}</div>}
+                    </td>
                     <td className="of-acts">
                       <Button size="xs" className={isOpen ? 'of-tog on' : 'of-tog'} aria-label={`Settings of variant ${i + 1}`} aria-expanded={isOpen}
                         aria-controls={isOpen ? ownId : undefined} onClick={() => setOpen(isOpen ? null : k)}>
@@ -223,7 +233,7 @@ function VariantTable({ r, draft, set, ctx, admin }: {
                       <td colSpan={5}>
                         <div id={ownId} className="of-own" role="group" aria-label={`Settings of variant ${v.name || i + 1}`}>
                           <SettingsForm value={v.settings} level="variant" inherited={inherited} admin={admin} disabled={ctx.readOnly}
-                            path={`variants.${i}.settings`} errorFor={ctx.errorFor} group={draft.group}
+                            path={`variants.${i}.settings`} errorFor={ctx.errorFor} group={draft.group} levelRefused={!!lacks}
                             stored={ctx.stored?.variants?.find((x) => x.name === v.name)?.settings ?? {}}
                             onChange={(s) => setRow(i, patch(v, { settings: s }))} />
                         </div>
@@ -292,7 +302,8 @@ export function OperationEditor(p: {
   return (
     <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} wide initial={p.group ? { ...INITIAL, group: p.group } : INITIAL}
       nameHint={NAME_HINT}
-      name={p.name} problem={(d, _name, base) => operationProblems(d, base)} notice={notice} onClose={p.onClose}
+      name={p.name} notice={notice} onClose={p.onClose}
+      problem={(d, name, base) => [...operationProblems(d, base), ...operationRefusals(levelSource(r), name, d, base).map(refusalProblem)]}
       onSaved={(saved) => {
         p.onSaved(saved);
         p.onClose();
@@ -305,6 +316,8 @@ export function OperationEditor(p: {
         // An operation may not move into a group that has no object: the server refuses it.
         const missing = !!draft.group && draft.group !== ctx.stored?.group && draft.group !== UNSORTED && !r.loading
           && !byName(r.groups, draft.group) && NAME.test(draft.group);
+        // The thinking levels the server would refuse in the draft, live, for the fields that set them.
+        const refused = operationRefusals(levelSource(r), ctx.name, draft, ctx.stored);
         return (
           <div ref={root} className="of">
             <Section title="Operation" hint="What kind of call this is and where it belongs.">
@@ -343,11 +356,11 @@ export function OperationEditor(p: {
             <Section title="Settings" hint="Each field set here wins over the group and the project defaults.">
               <SettingsForm value={draft.settings} level="operation" inherited={inheritedFor(r, { level: 'operation', group: draft.group })}
                 group={draft.group} admin={admin} disabled={ctx.readOnly} path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}}
-                onChange={(s) => set(patch(draft, { settings: s }))} />
+                levelRefused={refused.some((x) => x.field === 'settings.thinking')} onChange={(s) => set(patch(draft, { settings: s }))} />
             </Section>
             <Section title="Variants"
               hint="Split this operation's calls between configs, for an A/B test. With none, one variant named default gets every call.">
-              <VariantTable r={r} draft={draft} set={set} ctx={ctx} admin={admin} />
+              <VariantTable r={r} draft={draft} set={set} ctx={ctx} admin={admin} refused={refused} />
             </Section>
           </div>
         );

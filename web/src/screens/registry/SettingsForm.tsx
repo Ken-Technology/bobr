@@ -12,6 +12,7 @@ import type { components } from '../../api/schema';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, Settings, SettingsSpec, ThinkingLevel } from '../../api/types';
 import { count } from '../../lib/format';
 import { patch, priceUsd, specKey, useObjects } from '../../lib/objects';
+import { levelsOf, useModelThinking } from '../../lib/thinking';
 import { Combobox, type Option } from '../../ui/Combobox';
 import { NumberField, RowList, Select } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
@@ -314,8 +315,13 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
 // admin a stored privacy requirement stays on, and a cache default the stored block did not hold is not
 // written. Without it, the value the form first drew counts as stored. group is the operation's group, for an
 // operation and its variants: in group unsorted a call names its own model, so the thinking select there is not
-// for the model inherited from the group or the project defaults.
-export function SettingsForm({ value, onChange, level, inherited, admin, sections = ALL, disabled, path = 'settings', errorFor, stored, below, group }: {
+// for the model inherited from the group or the project defaults. levelRefused is the editor's answer, by the
+// server's own rule (lib/thinking operationRefusals), to whether the thinking level set here will not save: the
+// operation editor gives it for the operation and each variant, as only it sees the whole operation (a variant's
+// level refused once the operation's model changes). Without it the form compares with stored.
+export function SettingsForm({
+  value, onChange, level, inherited, admin, sections = ALL, disabled, path = 'settings', errorFor, stored, below, group, levelRefused,
+}: {
   value: Settings | undefined;
   onChange(next: Settings | undefined): void; // undefined once no field is left set
   level: SettingsLevel;
@@ -329,6 +335,7 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
   // below is a line under a field, by key: the project defaults name the groups and operations that set it.
   below?: Partial<Record<Drawn, ReactNode>>;
   group?: string;
+  levelRefused?: boolean;
 }): ReactElement {
   const uid = useId();
   const [first] = useState(value);
@@ -376,15 +383,28 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
   const thinkingModel = level === 'operation' || level === 'variant'
     ? ownModel ?? (group === UNSORTED && above.model?.from !== THE_OPERATION ? undefined : inheritedModel)
     : level === 'override' ? ownModel : undefined;
-  // noThinking: the model in force is known and lists no thinking level, so bobr sends none for it, whatever
-  // a level sets (internal/thinking). For an operation or a variant whose calls run that model, the select is
-  // off and a level set here or above says it is ignored. The project defaults, a group and an operation in group
-  // unsorted reach calls that may run another model, so there the select stays on, with a note (in group unsorted,
-  // for the calls that name a model). An override's own model is said by the select itself.
-  const noThinking = !!run.spec && !caps?.thinking_levels?.length;
+  // levels is the levels of the model in force, by the server's rule (internal/thinking LevelsOf): the levels route's
+  // answer for thinkingModel, read once here and handed to the select; while it loads, and where a level reaches
+  // several models, the model's route as the registry holds it (levelsOf). noThinking: that model lists none, so bobr
+  // sends it none, whatever a level sets. For an operation or a variant whose calls run that model, the select is off
+  // and a level set here or above says it is ignored. The project defaults, a group and an operation in group unsorted
+  // reach calls that may run another model, so there the select stays on, with a note (in group unsorted, for the calls
+  // that name a model). An override's own model is said by the select itself.
+  const think = useModelThinking(thinkingModel);
+  const levels = think.data?.levels ?? (run.spec ? levelsOf(run.spec) : undefined);
+  const noThinking = !!levels && levels.length === 0;
   const thinkingOff = noThinking && (level === 'operation' || level === 'variant') && thinkingModel !== undefined;
+  // refused: the level set here is one the model lacks, and the model or the level is not what is stored, so the
+  // server refuses the save (internal/store/thinking_check.go; the editor holds the review with the same rule, in
+  // lib/thinking operationRefusals, and gives its answer as levelRefused). Then the select stays on so it can be
+  // cleared, and nothing says "ignores it".
+  const saved = stored ?? first;
+  const ownLevel = typeof own.thinking === 'string' && own.thinking ? own.thinking : undefined;
+  const refused = levelRefused ?? (thinkingModel !== undefined && !!levels && ownLevel !== undefined && !levels.includes(ownLevel)
+    && !(levels.length === 0 && ownLevel === 'none') && (ownLevel !== saved?.thinking || own.model !== saved?.model));
   const source = (k: Drawn) => {
     const from = above[k];
+    if (k === 'thinking' && refused) return `Set here: ${words(k, own[k])}, which ${run.model ?? thinkingModel} does not take`;
     if (k === 'thinking' && thinkingOff && (isSet(k, own[k]) || from)) {
       return isSet(k, own[k]) ? `Set here: ${words(k, own[k])}, but this model ignores it` : `Inherited: ${words(k, from!.value)}, from ${from!.from}, but this model ignores it`;
     }
@@ -408,6 +428,9 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
   const maxTokens = num('max_tokens');
   const temperature = num('temperature');
   const vendors = Array.isArray(own.vendors) ? (own.vendors as string[]) : [];
+  // order is the vendor order in force: the one set here, else the one inherited (above drops it when this level
+  // sets another model).
+  const order = vendors.length ? vendors : Array.isArray(above.vendors?.value) ? (above.vendors.value as string[]) : undefined;
   // stray is a vendor of the order that the live route of the model in force does not have: the server refuses it.
   const stray = known && run.spec ? vendors.find((v) => !vendorOptions.includes(v)) : undefined;
   const strayText = stray !== undefined && `Vendor ${stray} is not in the live route of ${run.model}. Remove it, or pick another model.`;
@@ -456,8 +479,8 @@ export function SettingsForm({ value, onChange, level, inherited, admin, section
             notes: note(strayText || (known && !run.spec && (modelName ? `${String(modelName)} is not in the registry, so its vendors are not known.` : 'Pick a model first: the vendors come from its route.'))),
           })}
           {line('thinking', (
-            <ThinkingSelect id={ids('thinking').id} model={thinkingModel} value={thinking} disabled={disabled || thinkingOff}
-              onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
+            <ThinkingSelect id={ids('thinking').id} model={thinkingModel} value={thinking} disabled={disabled || (thinkingOff && !refused)}
+              thinking={think} vendors={order} mustFix={refused} onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
           ), {
             notes: note(noThinking && (thinkingOff
               ? `${run.model} has no thinking control, so bobr sends it no thinking level. Pick a model that lists thinking levels to set one.`

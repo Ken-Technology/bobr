@@ -10,13 +10,14 @@ import { type ReactElement, useId, useMemo } from 'react';
 import type { ApiObject, OverrideSpec, Settings } from '../../api/types';
 import { count } from '../../lib/format';
 import { patch } from '../../lib/objects';
+import { overrideRefusals } from '../../lib/thinking';
 import { can, useSession } from '../../session/session';
 import { Section, Select } from '../../ui/form';
 import { Field, Icon } from '../../ui/kit';
 import type { Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { GroupPicker, OperationPicker, TenantPicker } from '../../ui/pickers';
-import type { PickPolicy, PrivacyNeed, Registry, TenantKeyUse } from './registry';
+import { levelSource, type PickPolicy, type PrivacyNeed, refusalProblem, type Registry, type TenantKeyUse } from './registry';
 import { settingText } from './Settings';
 import { inheritedFor, SettingsForm } from './SettingsForm';
 
@@ -160,7 +161,11 @@ export function OverrideEditor(p: {
   // an empty string.
   return (
     <ObjectEditor<OverrideSpec> kind="override" noun="override" object={p.object} name={p.name} nameHint={NAME_HINT} initial={{ tenant: '', ...p.preset }}
-      problem={overrideProblem} summary={(draft) => <InWords spec={draft} />} onClose={p.onClose}
+      problem={(d, name, base) => {
+        const out = [...(overrideProblem(d) ?? []), ...overrideRefusals(levelSource(p.r), name, d, base).map(refusalProblem)];
+        return out.length ? out : undefined;
+      }}
+      summary={(draft) => <InWords spec={draft} />} onClose={p.onClose}
       onSaved={(saved) => {
         p.onSaved(saved);
         p.onClose();

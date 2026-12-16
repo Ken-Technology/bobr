@@ -193,8 +193,8 @@ describe('SettingsForm', () => {
     expect([...thinking.options].map((o) => o.textContent)).toEqual(['Not set', 'None', 'Minimal', 'Low', 'Medium', 'High', 'Max']);
     expect(thinking.value).toBe('');
     expect(sourceOf('thinking')).toBe('Inherited: Low, from group support');
-    await user.selectOptions(thinking, 'Max');
-    expect(seen.at(-1)).toEqual({ model: 'large-1', thinking: 'max' });
+    await user.selectOptions(thinking, 'High');
+    expect(seen.at(-1)).toEqual({ model: 'large-1', thinking: 'high' });
     expect(sourceOf('thinking')).toBe('Set here, over Low from group support');
     await user.selectOptions(thinking, 'Not set');
     expect(seen.at(-1)).toEqual({ model: 'large-1' });
@@ -478,5 +478,50 @@ describe('SettingsForm: the thinking select', () => {
     expect(seen.at(-1)).toEqual({ model: 'small-2', thinking: 'low' });
     expect(within(field).queryByText(/does not have/)).toBeNull();
     expect(document.activeElement).toBe(thinking());
+  });
+});
+
+// A level set here that the model lacks, against the stored settings: a change says it will not save; a stored one
+// says it is ignored, as before. The levels route answers for small-2 (none, low); small-1 is known from the
+// registry objects only, so the form falls back to the model's route while it has no answer.
+describe('SettingsForm: a level the model lacks', () => {
+  beforeEach(() => setTransport(fixtureTransport([...routes, ...thinkingFixtures()])));
+  const thinking = () => screen.getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement;
+
+  it('says a changed level will not save, and keeps the select on so it can be cleared', async () => {
+    render(<Harness start={{ model: 'small-2', thinking: 'high' }} stored={{ model: 'large-1', thinking: 'high' }} level="operation" inherited={{}} admin />);
+    const field = fieldOf('thinking');
+    expect(await within(field).findByText(/does not have High: pick a level it has to save\./)).toBeTruthy();
+    expect(within(field).getByRole('button', { name: 'Use Low' })).toBeTruthy();
+    expect(sourceOf('thinking')).toBe('Set here: High, which small-2 does not take');
+    cleanup();
+
+    render(<Harness start={{ model: 'small-1', thinking: 'low' }} stored={{ model: 'large-1', thinking: 'low' }} level="operation" inherited={{}} admin />);
+    await waitFor(() => expect(fieldOf('thinking').querySelector('.th-none')?.textContent).toBe('small-1 has no thinking control.'));
+    expect(within(fieldOf('thinking')).getByText(/clear the level to save\./)).toBeTruthy();
+    expect(within(fieldOf('thinking')).getByRole('button', { name: 'Clear' })).toBeTruthy();
+    expect(sourceOf('thinking')).toBe('Set here: Low, which small-1 does not take');
+  });
+
+  it('reads the levels a route entry adds, not only the model\'s own', async () => {
+    // large-2 declares no level itself; its one route entry's own capabilities have low and high.
+    const entryOnly = obj('model', 'large-2', {
+      types: ['chat'], capabilities: { max_output_tokens: 1000 },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-large-2', capabilities: { thinking_levels: ['low', 'high'] } }] }],
+    });
+    setTransport(fixtureTransport([
+      { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [...OBJECTS.model!, entryOnly] }) },
+      ...routes,
+    ]));
+    render(<Harness start={{ model: 'large-2' }} level="group" inherited={{}} admin />);
+    // The max output note shows once the model list has answered, so the check below is not read before it.
+    expect(await within(fieldOf('max_tokens')).findByText('large-2 writes at most 1,000 tokens')).toBeTruthy();
+    expect(within(fieldOf('thinking')).queryByText(/has no thinking control/)).toBeNull();
+    expect(thinking().disabled).toBe(false);
+  });
+
+  it('labels the levels and says what each vendor gets in the vendor order in force', async () => {
+    render(<Harness start={{ model: 'large-1', vendors: ['fake-c', 'fake-a'], thinking: 'medium' }} level="operation" inherited={{}} admin />);
+    expect(await within(fieldOf('thinking')).findByText('fake-c gets High, fake-a gets Medium')).toBeTruthy();
   });
 });
