@@ -331,7 +331,7 @@ numbers: bobr judge status helpful
 
 ### Rubrics and judges
 
-A rubric (kind `rubric`) holds criteria with closed choices and a score per choice, optional codes (tags a judge or a person may add, such as `invented_fact`), instructions, and the calibration bar. A judge (kind `judge`) answers a rubric with one model (`model`), a panel of 2 to 5 models whose majority counts (`panel`), or a subscription CLI (`runner`, from `bobr eval run` only). It is of kind `classify`, which grades one answer, or `pairwise`, which compares two. Every write of a judge is a new version, and scores record the judge version they came from.
+A rubric (kind `rubric`) holds criteria with closed choices and a score per choice, optional codes (tags a judge or a person may add, such as `invented_fact`), instructions, and the calibration bar. A judge (kind `judge`) answers a rubric with one model (`model`), a panel of 2 to 5 models whose majority counts (`panel`), or a subscription CLI (`runner`, from `bobr eval run` only). It is of kind `classify`, which grades one answer, or `pairwise`, which compares two. Every write of a judge is a new version, and scores record the judge version they came from. A rubric is written with `bobr apply` or in the app's rubric form ([Rubrics in the app](#rubrics-in-the-app)).
 
 ```yaml
 kind: rubric
@@ -433,7 +433,7 @@ A judge that fails, times out or answers outside the rubric's choices gives a **
 
 ## In the app
 
-The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
+The app's Evals section has the tabs Runs, Suites, Judges, Labels and Datasets. Every screen reads with the role `read`. Starting and stopping a run, creating and editing a suite or a rubric and calibrating a judge need `change`, as the same commands do, and the app draws none of those buttons for a lower role. Each action calls the same admin API as the CLI, with the same checks.
 
 ### The runs list
 
@@ -482,12 +482,23 @@ New suite, in the tab's header, and Edit, on a suite's row, open the suite form:
 
 Review changes says in sentences what will change, then Save suite (Create suite for a new one) writes it with an optional note. The write is audited like `bobr apply`, and `bobr revert suite` undoes it. Delete suite is in the form's More menu ([Suites and scorers](#suites-and-scorers)).
 
+### Rubrics in the app
+
+New rubric, in the Labels tab's header and on each label queue's page, and Edit rubric, on a label queue's page and in the What it judges card of a judge's page, open the rubric form. Both need `change`.
+
+- **What it grades**: calls, agent traces or sessions, and the instructions the judge and the people who label read.
+- **Questions**: one card per question, with its name, its text, its choices and the score of each from 0 to 1, whether the choices are in order (worst to best), and its weight. A question needs at least two choices.
+- **Failure codes**: tags people and the judge attach to say why an answer is bad, each with what it means.
+- **Before it may gate**: the labels needed per question, the agreement needed (kappa at its lower bound) and the share labelled twice.
+
+Review changes says in sentences what will change and names the judges that use the rubric; a change to a question's choices drops a judge at `gate` to `advisory` until it is calibrated again. Create rubric or Save rubric writes it with an optional note, audited like `bobr apply`; `bobr revert rubric` undoes it. A new rubric opens its label queue. Delete rubric, in the form's More menu on a label queue's page, is refused for a rubric a judge uses.
+
 ### A judge's page
 
 Evals > Judges lists the judges with their kind, rubric and status, and how far each is from its bar. A judge's page (`#/judges/<name>`) reads from whether to trust it down; [Read a judge](#read-a-judge) has the same facts from the CLI:
 
 1. Whether its scores count, with no heading of its own: one sentence, such as Trusted: its scores count, or Not trusted yet: it has not been calibrated, then why and the next step, over a bar of its held-out labels against the rubric's bar. Label answers (Label N more after a calibration that had too few) opens the rubric's label queue (`#/labels/<rubric>`), and is the next step while the judge has fewer held-out labels than the bar, before its first calibration too. Once the rubric has labelled answers, Calibrate does what `bobr judge calibrate` does: it first says how many labelled answers the judge runs on and about how many judge calls that makes, then the page follows the calibration until it ends. A pairwise or runner judge has neither button: the server does not calibrate it.
-2. **What it judges**: its rubric's questions and choices with each choice's score, the model or panel it runs on, the suites that use it and its version.
+2. **What it judges**: its rubric's questions and choices with each choice's score, the model or panel it runs on, the suites that use it and its version. Edit rubric, in its header, opens its rubric's form ([Rubrics in the app](#rubrics-in-the-app)).
 3. **Where it disagreed with people**: up to 10 answers of its newest calibration where its choice and people's differ, with what was asked, both choices, its reason and a link to the case. A held-out answer is listed for a person signed in with single sign-on and for an `admin` key; a `read` or `change` key sees it only counted as left out ([Where it disagreed with people](#where-it-disagreed-with-people)).
 4. **Recent verdicts**: its current version's newest verdicts across every run, 20 at a time ([Recent verdicts](#recent-verdicts)).
 5. **The numbers**: its versions, its agreement by criterion with the kappa's interval against the bar, the confusion matrix, the bias checks, people's agreement, the dev labels and drift.
