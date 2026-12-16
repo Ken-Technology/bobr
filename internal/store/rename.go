@@ -51,7 +51,7 @@ var renameSideState = map[core.Kind][]sideColumn{
 // alert evaluation, a hold. When the object is renamed back to that name, as an undo does, each of its own rows
 // takes the place of the stale row it would collide with; a budget's stale spend comes back with its recount, and
 // the stale rows that collide with nothing stay. A column in no unique key is not listed, and its rows under both
-// names are all kept.
+// names are all kept. A column whose key is partial is in renameSideEnds instead.
 var renameSideKeys = map[sideColumn][]string{
 	{"picks", "operation"}:        {"group_name", "tenant", "entity"},
 	{"picks", "group_name"}:       {"operation", "tenant", "entity"},
@@ -63,6 +63,17 @@ var renameSideKeys = map[sideColumn][]string{
 	{"budget_leases", "budget"}:   {"def_hash", "window_start", "bucket", "node"},
 	{"budget_alerts", "budget"}:   {"def_hash", "bucket", "window_start", "kind", "threshold"},
 	{"alert_states", "alert"}:     {"series"},
+}
+
+// renameSideEnds are, for a column of renameSideState whose table's unique key is partial, the statement that ends
+// the stale rows a move would collide with, where renameSideKeys would delete them: only active cache plans are
+// unique per operation and variant (cache_plans_one_active), and an ended plan is the planner's history. The renamed
+// operation's own active plan of a variant replaces a stale active one under the name it takes, as the planner ends a
+// plan it replaces. $1 is the project, $2 the name the object leaves and $3 the name it takes.
+var renameSideEnds = map[sideColumn]string{
+	{"cache_plans", "operation"}: `UPDATE cache_plans n SET active = false, ended_at = now(), end_reason = 'replaced'
+		WHERE n.project = $1 AND n.operation = $3 AND n.active
+		AND EXISTS (SELECT 1 FROM cache_plans o WHERE o.project = $1 AND o.operation = $2 AND o.active AND o.variant = n.variant)`,
 }
 
 // renameGuards refuse a rename whose live state cannot follow it, by kind. They run in checkRename, so a dry run
@@ -258,6 +269,11 @@ func (s *PG) moveObject(ctx context.Context, tx pgx.Tx, pl *planned, updatedAt *
 		return err
 	}
 	for _, c := range renameSideState[o.Kind] {
+		if q := renameSideEnds[c]; q != "" {
+			if _, err := tx.Exec(ctx, q, o.Project, from, o.Name); err != nil {
+				return fmt.Errorf("end %s.%s: %w", c.Table, c.Column, err)
+			}
+		}
 		if key := renameSideKeys[c]; len(key) > 0 {
 			same := make([]string, len(key))
 			for i, k := range key {
