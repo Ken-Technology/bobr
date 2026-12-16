@@ -16,9 +16,9 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Pill } from '../../ui/kit';
-import { opsActions } from './OpsBulk';
 import { GroupEditor } from './GroupForm';
 import { OperationEditor } from './OperationForm';
+import { opsActions } from './OpsBulk';
 import { byName, editRole, modelsRun, type OpView, opView, type Registry, specOf } from './registry';
 import { FROM_LABEL } from './Settings';
 
