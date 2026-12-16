@@ -61,5 +61,5 @@ fi
 read -r BOBR_KEY <"$keyfile"
 export BOBR_KEY
 
-sed "s|http://localhost:9901/v1|$BOBR_FAKE_URL/v1|g" "$here/registry.yaml" | bobr apply - --reason "demo setup"
-printf 'sk-demo' | bobr vendor key set fake-a --value - --reason "demo setup"
+sed "s|http://localhost:9901/v1|$BOBR_FAKE_URL/v1|g" "$here/registry.yaml" | bobr apply - --note "demo setup"
+printf 'sk-demo' | bobr vendor key set fake-a --value - --note "demo setup"

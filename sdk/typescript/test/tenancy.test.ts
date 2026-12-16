@@ -266,15 +266,20 @@ test("setMode sends the mode", async () => {
   assert.equal("mode" in sent.body, false);
 });
 
-test("writes need a reason", async () => {
+test("a write's note is optional", async () => {
   const r = rig({ gateway: () => Response.json({ tenant_key: {}, change: null }) });
   const blank = { reason: " " };
-  await assert.rejects(r.client.tenantKeys.set("acme", "fake-a", { key: "sk-test-1", ...blank }), isError("invalid", 0, (e) => e.message === "a reason is required"));
-  await assert.rejects(r.client.tenantKeys.setMode("acme", "fake-a", "fallback", blank), isError("invalid", 0));
-  await assert.rejects(r.client.tenantKeys.revoke("acme", "fake-a", blank), isError("invalid", 0));
-  await assert.rejects(r.client.picks.set({ operation: "support.pickable", tenant: "t2", model: "alt-1" } as any), isError("invalid", 0));
-  await assert.rejects(r.client.picks.delete({ operation: "support.pickable", tenant: "t2", reason: "" }), isError("invalid", 0));
-  assert.equal(r.seen.length, 0);
+  await r.client.tenantKeys.set("acme", "fake-a", { key: "sk-test-1", ...blank });
+  await r.client.tenantKeys.setMode("acme", "fake-a", "fallback", {});
+  await r.client.tenantKeys.revoke("acme", "fake-a", blank);
+  await r.client.picks.set({ operation: "support.pickable", tenant: "t2", model: "alt-1" });
+  await r.client.picks.delete({ operation: "support.pickable", tenant: "t2", reason: "" });
+  await r.client.tenantKeys.revoke("acme", "fake-a", { reason: "\n" });
+  assert.equal(r.seen.length, 6);
+  for (const s of r.seen) assert.equal(s.headers.has("x-bobr-reason"), false, `${s.method} ${s.url} sent a note`);
+
+  await r.client.tenantKeys.setMode("acme", "fake-a", "fallback", { reason: " customer asked\n" });
+  assert.equal(r.seen.at(-1)!.headers.get("x-bobr-reason"), "customer asked");
 
   await r.client.tenantKeys.revoke("acme", "fake-a", { reason: "offboarding", onBehalfOf: "TICKET-9", dryRun: true });
   const sent = r.seen.at(-1)!;

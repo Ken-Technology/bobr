@@ -78,6 +78,10 @@ func TestPromptPrinters(t *testing.T) {
 				`"variables":[{"name":"name"},{"name":"plan","required":false,"default":"free"}]}}`,
 			"a/b v1 (text), newest v2, labels: production\nwritten by admin at 2026-06-01T10:00:00Z: first\n" +
 				"variables: name, plan (optional, default \"free\")\n\nHi {{name}} on {{plan}}\n"},
+		{"show without a note", printPromptShow,
+			`{"name":"c","version":2,"newest_version":2,"labels":[],"reason":"","actor":"x","created_at":"2026-06-01T10:00:00Z",` +
+				`"spec":{"type":"text","text":"Hi"}}`,
+			"c v2 (text), newest v2, labels: none\nwritten by x at 2026-06-01T10:00:00Z\nvariables: none\n\nHi\n"},
 		{"show chat", printPromptShow,
 			`{"name":"c","version":1,"newest_version":1,"labels":[],"reason":"r","actor":"x","created_at":"2026-06-01T10:00:00Z",` +
 				`"spec":{"type":"chat","messages":[{"role":"system","content":"Be brief."},{"placeholder":"history"}]}}`,

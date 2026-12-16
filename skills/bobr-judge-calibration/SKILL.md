@@ -12,7 +12,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 ## Rules
 
 1. **Check the key first.** Run `bobr whoami --json` and read `role`. With `change`, go on. A `read` key only reads: you can read the status and the labels, but stop before you queue or calibrate and say so. An `admin` key is refused: stop, and ask the person for a `change` key.
-2. **Every write is traceable.** A write that takes them carries a reason (`--reason`) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>`. `bobr label enqueue` and `bobr judge calibrate` take no reason: the server records the key that ran them.
+2. **Every write is traceable.** A write that takes them carries a note that says why (`--note`; bobr does not require one, but always give it) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>`. `bobr label enqueue` and `bobr judge calibrate` take no note: the server records the key that ran them.
 3. **Read failures from the JSON.** On a non-zero exit, read `error.code` in the `--json` output.
    - Exits 4 and 6 may be retried later. Exits 1, 2, 3 and 5 may not: fix the cause first. `bobr schema` lists every exit code.
    - A 403 (`forbidden`) means the server keeps that action for an admin or for people (labelling, label import), the object is locked, or the case is held out. Stop and report it. Never look for another way to the same action or the same case.
@@ -149,8 +149,8 @@ bobr eval explain <run> <case> --json > bobr-receipts/explain-<case>.json
 When the disagreements show the rubric's question or its choices are unclear, propose a clearer rubric or judge version to the person. It changes what every suite using the judge measures, so dry-run it, show the person the dry run, and apply it only with their written yes:
 
 ```sh
-bobr apply <file> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr apply <file> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/apply.json
+bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/apply.json
 ```
 
 Write down each change id with `bobr audit revert <change-id>`. The new version starts `uncalibrated`; calibrate it again (step 5).

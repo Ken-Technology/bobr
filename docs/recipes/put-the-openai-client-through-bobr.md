@@ -22,7 +22,7 @@ scripts/demo.sh up &&
 An app calls bobr with a `call` key: it can make calls and report rows, and it cannot change the config. The demo's `BOBR_KEY` is an admin key, so keep it for yourself and never put it in an app. bobr shows a new key once, so read it from the answer and keep it in the app's environment:
 
 ```sh test
-created=$(bobr key create app-1 --role call --reason "app-1 calls support.triage" --json)
+created=$(bobr key create app-1 --role call --note "app-1 calls support.triage" --json)
 export APP_KEY=$(echo "$created" | jq -r .key)
 echo "$created" | jq -r '"\(.api_key.name) \(.api_key.role)"'
 ```
@@ -101,7 +101,7 @@ Set up this way, a call fails when bobr is down. [Survive a gateway outage](surv
 Your app keeps its key. To remove it from the demo, revoke it by its id:
 
 ```sh test
-bobr key revoke "$(bobr key list --json | jq -r '.[] | select(.name == "app-1") | .id')" --reason "app-1 is gone"
+bobr key revoke "$(bobr key list --json | jq -r '.[] | select(.name == "app-1") | .id')" --note "app-1 is gone"
 ```
 
 ```text output

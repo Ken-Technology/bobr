@@ -28,7 +28,7 @@ docker compose -p "${COMPOSE_PROJECT_NAME:-bobr-demo}" --env-file .bobr-demo/.en
   fakevendor -listen 127.0.0.1:9902 -key sk-demo -rules /demo/fake-rules.json \
   -cache auto -cache-block 64 -cache-min 256 -cache-ttl 300s
 bobr set vendor fake-a --patch '{"base_url": "http://localhost:9902/v1"}' \
-  --reason "cache recipe: a fake vendor with a prompt cache" --on-behalf-of "recipe reader" > /dev/null
+  --note "cache recipe: a fake vendor with a prompt cache" --on-behalf-of "recipe reader" > /dev/null
 ```
 
 ## 1. Keys, a model and an operation
@@ -36,11 +36,11 @@ bobr set vendor fake-a --patch '{"base_url": "http://localhost:9902/v1"}' \
 Past the setup, the demo's admin key makes two keys and nothing else: a `call` key for the app that sends calls, and a `change` key for the agent that tunes the cache. The `change` key then applies `examples/demo/cache-tuning.yaml`: a model `cache-1` whose route vendor's `prompt_cache_rules` describe the fake vendor's cache, and an operation `support.answer` on it.
 
 ```sh test
-export APP_KEY=$(bobr key create answer-app --role call --reason "cache recipe" --json | jq -r .key)
-export BOBR_KEY=$(bobr key create cache-agent --role change --reason "cache recipe" --json | jq -r .key)
+export APP_KEY=$(bobr key create answer-app --role call --note "cache recipe" --json | jq -r .key)
+export BOBR_KEY=$(bobr key create cache-agent --role change --note "cache recipe" --json | jq -r .key)
 bobr whoami --json | jq -r .role
-bobr apply examples/demo/cache-tuning.yaml --reason "cache recipe" --on-behalf-of "recipe reader" --dry-run --json > /dev/null
-bobr apply examples/demo/cache-tuning.yaml --reason "cache recipe" --on-behalf-of "recipe reader" --json > /dev/null
+bobr apply examples/demo/cache-tuning.yaml --note "cache recipe" --on-behalf-of "recipe reader" --dry-run --json > /dev/null
+bobr apply examples/demo/cache-tuning.yaml --note "cache recipe" --on-behalf-of "recipe reader" --json > /dev/null
 bobr get model cache-1 --json | jq -c '.spec.route[0].vendors[0].prompt_cache_rules'
 ```
 
@@ -258,7 +258,7 @@ bobr cache simulate --op support.answer --since 7d --lever affinity=session --js
 When calls arrive while an identical one is still answering, explain says `in_flight`. Warm first holds such a call until the first one has written the cache. It trades latency for cost, so the planner never picks it: the operation's owner decides, and the skill asks for a written yes before it sets it:
 
 ```sh
-bobr op set support.answer --cache-hold 500ms --reason "<why>" --on-behalf-of "<person>" --dry-run --json
+bobr op set support.answer --cache-hold 500ms --note "<why>" --on-behalf-of "<person>" --dry-run --json
 ```
 
 Every plan bobr chose for the operation, and how each ended:
@@ -297,16 +297,16 @@ The report gives the share before and after with their windows (0 since `$T0`, 0
 This page changed no setting of `support.answer` and made no plan. To remove the objects of step 1, delete the operation and then the model, with the `change` key that made them (`BOBR_KEY` still holds it). The model's delete answers 409 while an operation uses it, so the order matters:
 
 ```sh
-bobr delete operation support.answer --reason "cache recipe: undo" --on-behalf-of "recipe reader" --dry-run --json
-bobr delete operation support.answer --reason "cache recipe: undo" --on-behalf-of "recipe reader"
-bobr delete model cache-1 --reason "cache recipe: undo" --on-behalf-of "recipe reader"
+bobr delete operation support.answer --note "cache recipe: undo" --on-behalf-of "recipe reader" --dry-run --json
+bobr delete operation support.answer --note "cache recipe: undo" --on-behalf-of "recipe reader"
+bobr delete model cache-1 --note "cache recipe: undo" --on-behalf-of "recipe reader"
 ```
 
 Then, with the demo's admin key, revoke the two keys with `bobr key revoke <id>` (`bobr key list` gives the ids), and point `fake-a` back at the demo's fake vendor:
 
 ```sh
 export BOBR_KEY=$(cat .bobr-demo/admin.key)
-bobr set vendor fake-a --patch "{\"base_url\": \"$BOBR_FAKE_URL/v1\"}" --reason "cache recipe: undo" --on-behalf-of "recipe reader"
+bobr set vendor fake-a --patch "{\"base_url\": \"$BOBR_FAKE_URL/v1\"}" --note "cache recipe: undo" --on-behalf-of "recipe reader"
 ```
 
 `scripts/demo.sh down` removes the whole demo stack, the second fake vendor with it.

@@ -182,7 +182,7 @@ func TestRevertDatasetNoChange(t *testing.T) {
 		t.Fatalf("a missing dataset: %v", err)
 	}
 	if _, _, err := st.RevertDataset(ctx, "demo", "gold", time.Time{}, core.Audit{}, false); !errors.Is(err, core.ErrInvalid) {
-		t.Fatalf("no reason: %v", err)
+		t.Fatalf("no actor: %v", err)
 	}
 }
 

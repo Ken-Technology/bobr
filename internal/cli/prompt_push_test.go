@@ -104,16 +104,16 @@ func TestPromptPushDir(t *testing.T) {
 	if b := promptShow(t, srv, "support/b"); b.Spec.Text != "B {{y}}\n" {
 		t.Fatalf("support/b: %+v", b)
 	}
-	// With no --reason, the reason is the command line.
 	changes, err := srv.Store.ListChanges(t.Context(), "demo", core.KindPrompt, "support/a", 0, 1)
 	if err != nil || len(changes) != 1 || changes[0].Reason != "first" {
 		t.Fatalf("the change of support/a: %+v %v", changes, err)
 	}
 	promptFiles(t, d, map[string]string{"support/c.txt": "C\n"})
 	wantCLI(t, srv, 0, "-", "prompt", "push", "--dir", d)
+	// With no --note, the change has no note.
 	if changes, _ := srv.Store.ListChanges(t.Context(), "demo", core.KindPrompt, "support/c", 0, 1); len(changes) != 1 ||
-		changes[0].Reason != "bobr prompt push --dir "+d {
-		t.Fatalf("the default reason: %+v", changes)
+		changes[0].Reason != "" {
+		t.Fatalf("a push with no note: %+v", changes)
 	}
 }
 

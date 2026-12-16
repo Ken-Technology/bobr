@@ -393,7 +393,7 @@ func TestTenantKeyInputChecks(t *testing.T) {
 		"no sealed value":            func(k *core.TenantKey, _ *core.Audit) { k.Sealed = nil },
 		"verified maybe":             func(k *core.TenantKey, _ *core.Audit) { k.Verified = "maybe" },
 		"a hint of 5 characters":     func(k *core.TenantKey, _ *core.Audit) { k.Hint = "cme-1" },
-		"no reason":                  func(_ *core.TenantKey, a *core.Audit) { a.Reason = "" },
+		"no actor":                   func(_ *core.TenantKey, a *core.Audit) { a.Actor = "" },
 	} {
 		k, a := tkKey(t, box, "demo", "acme", "fake-a", "acme-1"), tkAudit
 		edit(&k, &a)
@@ -407,12 +407,12 @@ func TestTenantKeyInputChecks(t *testing.T) {
 	if n := tkCount(t, st, `SELECT count(*) FROM registry_changes WHERE kind = 'tenant_key'`); n != 0 {
 		t.Errorf("%d change rows written", n)
 	}
-	noReason := core.Audit{Actor: "admin", ActorKind: "key"}
-	if _, _, err := st.SetTenantKeyMode(ctx, "demo", "acme", "fake-a", core.KeyModeFallback, noReason); !errors.Is(err, core.ErrInvalid) {
-		t.Errorf("a mode change without a reason: %v", err)
+	noActor := core.Audit{Reason: "test", ActorKind: "key"}
+	if _, _, err := st.SetTenantKeyMode(ctx, "demo", "acme", "fake-a", core.KeyModeFallback, noActor); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a mode change without an actor: %v", err)
 	}
-	if _, _, err := st.RevokeTenantKey(ctx, "demo", "acme", "fake-a", noReason); !errors.Is(err, core.ErrInvalid) {
-		t.Errorf("a revoke without a reason: %v", err)
+	if _, _, err := st.RevokeTenantKey(ctx, "demo", "acme", "fake-a", noActor); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("a revoke without an actor: %v", err)
 	}
 }
 

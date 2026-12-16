@@ -23,9 +23,9 @@ A sensitive operation's spans hold no text, no link to text and no error message
 An exporter is an OTLP/HTTP endpoint that gets the spans. Exporters live in the project's settings, so writing one needs the `admin` role, and each change is audited and can be reverted with `bobr revert settings`.
 
 ```sh
-bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --reason "trace backend"
+bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --note "trace backend"
 bobr otel exporter list
-bobr otel exporter delete local --reason "moved to another backend"
+bobr otel exporter delete local --note "moved to another backend"
 ```
 
 `bobr otel exporter set` replaces the whole exporter: a flag left out goes back to its default. Its flags:
@@ -47,7 +47,7 @@ Keep a header such as an API key out of the settings: store it as a secret and n
 
 ```sh
 printf '%s' 'x-api-key=<your backend key>' | bobr secret set otel-headers --value -
-bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --headers-secret otel-headers --reason "backend key"
+bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --headers-secret otel-headers --note "backend key"
 ```
 
 Every exporter URL goes through bobr's outbound URL check, the one vendor and webhook URLs pass: an http or https URL with no user info or fragment, and not a link-local or metadata address.
@@ -87,7 +87,7 @@ bobr otel status
 bobr otel test local
 bobr otel replay local --since 2h --dry-run
 bobr otel replay local --since 2h
-bobr otel trace-url 'https://traces.example.com/trace/{trace_id}' --reason "link calls to traces"
+bobr otel trace-url 'https://traces.example.com/trace/{trace_id}' --note "link calls to traces"
 ```
 
 - `bobr otel status` shows each exporter's health as each bobr process sees it (spans sent, dropped and failed today, the last success, the last error), and today's ingest funnel ([Spans in](#spans-in)). Each process writes its row every minute.
@@ -363,12 +363,12 @@ bobr analytics rebuild --since 60d
 An alert is a registry object of kind `alert`: a measure over a window, a condition, and the channels to tell. Write alerts with the generic registry commands; they need the `change` role, and each change is audited and can be reverted.
 
 ```sh
-bobr set alert support-errors --spec '{"measure":"error_rate","where":"operation:support.*","window":"5m","condition":{"op":">","value":0.2},"min_calls":20,"for":"2m","notify":["ops"]}' --reason "page on support errors"
-bobr set alert support-errors --patch '{"severity":"critical"}' --reason "it pages now"
+bobr set alert support-errors --spec '{"measure":"error_rate","where":"operation:support.*","window":"5m","condition":{"op":">","value":0.2},"min_calls":20,"for":"2m","notify":["ops"]}' --note "page on support errors"
+bobr set alert support-errors --patch '{"severity":"critical"}' --note "it pages now"
 bobr get alert support-errors
 bobr list alert
-bobr revert alert support-errors --reason "too noisy"
-bobr delete alert support-errors --reason "not needed"
+bobr revert alert support-errors --note "too noisy"
+bobr delete alert support-errors --note "not needed"
 ```
 
 ### The spec
@@ -402,7 +402,7 @@ A notification is sent before the new state is stored, so a process that runs th
 ```sh
 bobr alert status
 bobr alert events support-errors --limit 20
-bobr alert mute support-errors --for 2h --reason "vendor incident, known"
+bobr alert mute support-errors --for 2h --note "vendor incident, known"
 ```
 
 `bobr alert status` shows each series' state, value and calls; `bobr alert events` lists the state changes, newest first, with what each channel answered. A muted alert keeps its states and events but sends nothing until `muted_until`; `--for` takes `1m` to `30d`. To stop an alert for good, set `disabled` with `bobr set alert NAME --patch '{"disabled":true}'`, or delete it.
@@ -413,12 +413,12 @@ A channel is where notifications go. Channels live in the project's settings: wr
 
 ```sh
 bobr secret set hook-secret --value -
-bobr channel set ops --type webhook --url https://hooks.example.com/bobr --secret hook-secret --reason "ops webhook"
+bobr channel set ops --type webhook --url https://hooks.example.com/bobr --secret hook-secret --note "ops webhook"
 bobr secret set slack-url --value -
-bobr channel set team --type slack --url-secret slack-url --reason "team channel"
+bobr channel set team --type slack --url-secret slack-url --note "team channel"
 bobr channel list
 bobr channel test ops
-bobr channel delete team --reason "moved to ops"
+bobr channel delete team --note "moved to ops"
 ```
 
 `bobr channel set` replaces the channel: a flag left out is removed from it. A channel an alert sends to cannot be deleted. A delivery gets three tries, 1 and then 4 seconds apart, each with 10 seconds; no error, log line or metric holds a channel's URL or a secret.
@@ -459,7 +459,7 @@ A Slack channel posts the title in bold and the text to a Slack incoming webhook
 `observability.health_channel` in the settings names the channel that hears when a bobr process sees something wrong with itself:
 
 ```sh
-bobr set settings project --patch '{"observability":{"health_channel":"ops"}}' --reason "health to ops"
+bobr set settings project --patch '{"observability":{"health_channel":"ops"}}' --note "health to ops"
 ```
 
 Each process checks its own counters every minute and reports: ledger rows spilled to its spill file or lost, an exporter that sent nothing while failing for 10 minutes, a channel whose deliveries fail, and ingest refusing spans over its limit. Each problem is sent at most once an hour per process. `bobr channel list` shows which channel it is.

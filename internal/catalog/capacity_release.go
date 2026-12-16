@@ -19,8 +19,7 @@ func init() {
 			{Name: "vendor", Kind: ArgString, Required: true, Help: "the vendor that is held"},
 			{Name: "key-id", Kind: ArgString, Help: "the tenant key's id; leave it out for the operator's key"},
 		},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: "/admin/v1/capacity/release",
 				Body: core.HoldRelease{Vendor: v.String("vendor"), KeyID: v.String("key-id")}}, nil

@@ -54,8 +54,8 @@ func TestPutVersionsChangesAndDryRun(t *testing.T) {
 	if _, _, err := put(`{"nope":1}`); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("unknown field: want ErrInvalid, got %v", err)
 	}
-	if _, _, err := put(`{}`, func(in *core.PutObject) { in.Reason = "" }); !errors.Is(err, core.ErrInvalid) {
-		t.Fatalf("no reason: want ErrInvalid, got %v", err)
+	if _, _, err := put(`{}`, func(in *core.PutObject) { in.Actor = "" }); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("no actor: want ErrInvalid, got %v", err)
 	}
 
 	last, _ := st.LastChangeID(ctx, "demo")

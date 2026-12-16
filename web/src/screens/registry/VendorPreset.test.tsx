@@ -84,7 +84,7 @@ describe('vendors: add from a preset', () => {
     expect(value('Thinking field')).toBe('reasoning_effort'); // the preset's dialect
     await user.type(screen.getByLabelText('Name'), 'my-groq');
     expect(screen.getByText(/bobr vendor key set my-groq --value -/)).toBeTruthy();
-    await user.type(screen.getByLabelText('Reason'), 'add groq');
+    await user.type(screen.getByLabelText('Note (optional)'), 'add groq');
     expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Check' }));
@@ -109,18 +109,13 @@ describe('vendors: add from a preset', () => {
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/vendor').length).toBe(lists + 1));
   });
 
-  it('needs a reason and a valid name', async () => {
+  it('needs a valid name, and no note', async () => {
     const writes: ApiRequest[] = [];
     const { user } = await open(writes);
-    await user.type(screen.getByLabelText('Name'), 'my-vendor');
-    await user.click(screen.getByRole('button', { name: 'Check' }));
-    expect(await screen.findByText('Say why you make this change.')).toBeTruthy();
-    await user.clear(screen.getByLabelText('Name'));
     await user.type(screen.getByLabelText('Name'), 'My Vendor');
-    await user.type(screen.getByLabelText('Reason'), 'add it');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText(/A name is 1 to 128 characters/)).toBeTruthy();
-    expect(screen.queryByText('Say why you make this change.')).toBeNull();
+    expect(screen.queryByText(/Say why/)).toBeNull();
     expect(writes).toHaveLength(0);
 
     // Once the name is fixed, the problem with it goes, before the next Check.
@@ -135,7 +130,7 @@ describe('vendors: add from a preset', () => {
     const writes: ApiRequest[] = [];
     const { user } = await open(writes, 'groq', () => ({ status: 409, body: { error: { code: 'conflict', message } } }));
     await user.type(screen.getByLabelText('Name'), 'fake-a');
-    await user.type(screen.getByLabelText('Reason'), 'add groq');
+    await user.type(screen.getByLabelText('Note (optional)'), 'add groq');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect((await screen.findByRole('alert')).textContent).toBe(message);
     expect(screen.queryByText(/This object changed since you opened it/)).toBeNull();
@@ -163,7 +158,7 @@ describe('vendors: add from a preset', () => {
     expect(screen.getByLabelText('Service').getAttribute('placeholder')).toBe('bedrock');
     expect(screen.queryByLabelText('Key header')).toBeNull();
     await user.type(screen.getByLabelText('Name'), 'my-bedrock');
-    await user.type(screen.getByLabelText('Reason'), 'add bedrock');
+    await user.type(screen.getByLabelText('Note (optional)'), 'add bedrock');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     expect(await screen.findByText('A region is needed for this auth or platform.')).toBeTruthy();
     expect(writes).toHaveLength(0);
@@ -210,7 +205,7 @@ describe('vendors: add from a preset', () => {
 
     await user.selectOptions(select, 'openrouter');
     await user.type(screen.getByLabelText('Name'), 'my-router');
-    await user.type(screen.getByLabelText('Reason'), 'add openrouter');
+    await user.type(screen.getByLabelText('Note (optional)'), 'add openrouter');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(specOf(writes[0]).dialect).toEqual({ thinking: 'reasoning', cost_field: 'openrouter' });
@@ -227,7 +222,7 @@ describe('vendors: add from a preset', () => {
     await user.selectOptions(screen.getByLabelText('Image options'), 'provider_options');
 
     await user.type(screen.getByLabelText('Name'), 'my-gateway');
-    await user.type(screen.getByLabelText('Reason'), 'add a gateway');
+    await user.type(screen.getByLabelText('Note (optional)'), 'add a gateway');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(specOf(writes[0]).dialect).toEqual({ image_options: 'provider_options' });
@@ -244,7 +239,7 @@ describe('vendors: add from a preset', () => {
     await user.selectOptions(screen.getByLabelText('Image API'), 'chat');
 
     await user.type(screen.getByLabelText('Name'), 'my-router');
-    await user.type(screen.getByLabelText('Reason'), 'add a chat-served image host');
+    await user.type(screen.getByLabelText('Note (optional)'), 'add a chat-served image host');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(specOf(writes[0]).dialect).toEqual({ image_api: 'chat' });
@@ -258,7 +253,7 @@ describe('vendors: add from a preset', () => {
     await user.selectOptions(screen.getByLabelText('Fast mode'), 'provider_options');
 
     await user.type(screen.getByLabelText('Name'), 'my-gateway');
-    await user.type(screen.getByLabelText('Reason'), 'add a gateway with a fast mode');
+    await user.type(screen.getByLabelText('Note (optional)'), 'add a gateway with a fast mode');
     await user.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(specOf(writes[0]).dialect).toEqual({ speed: 'provider_options' });

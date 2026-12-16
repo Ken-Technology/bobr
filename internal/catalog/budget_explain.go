@@ -5,7 +5,6 @@ package catalog
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -52,16 +51,15 @@ func init() {
 		// It stores the new count, so its MCP tool is not read-only.
 		Mutates: true,
 		Args: []Arg{nameArg,
-			// Not Required: an MCP tool requires reason only when it is a Write; Build refuses a missing one.
-			{Name: "reason", Kind: ArgString, Help: "why you recount, required; the server logs it"},
+			{Name: "note", Kind: ArgString, Help: "an optional note: why you recount; the server logs it"},
+			{Name: "reason", Kind: ArgString, Help: "the older name of --note"},
 			{Name: "on-behalf-of", Kind: ArgString, Help: "the issue or person this recount is for"},
 		},
 		Build: func(v Values) (Request, error) {
-			reason := strings.TrimSpace(v.String("reason"))
-			if reason == "" {
-				return Request{}, errors.New("--reason is required")
+			header := map[string]string{}
+			if note := NoteOf(v); note != "" {
+				header[core.HeaderReason] = note
 			}
-			header := map[string]string{core.HeaderReason: reason}
 			if o := strings.TrimSpace(v.String("on-behalf-of")); o != "" {
 				header[core.HeaderOnBehalf] = o
 			}

@@ -107,8 +107,8 @@ func TestStopRefusals(t *testing.T) {
 	wantPrefix(t, status, v, http.StatusNotFound, "not_found", "")
 	status, v = abPost(t, srv, "/admin/v1/experiments/exp1/stop", "", rolesAs(readKey)...)
 	wantPrefix(t, status, v, http.StatusForbidden, "forbidden", "")
-	resp, body := srv.Do(t, "POST", "/admin/v1/experiments/exp1/stop", "", rolesAs(key)...)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body := srv.Do(t, "POST", "/admin/v1/experiments/exp1/stop", "", rolesAs(key, core.HeaderReason, longNote)...)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	if after := lastChange(t, srv); after != before {
 		t.Fatalf("the refusals wrote changes %d to %d", before, after)
 	}
@@ -227,8 +227,8 @@ func TestConcludeRefusals(t *testing.T) {
 	wantPrefix(t, status, v, http.StatusConflict, "conflict", "draft: experiment exp2 has not started")
 	status, v = abPost(t, srv, conclude, `{"ship":"default"}`, rolesAs(readKey)...)
 	wantPrefix(t, status, v, http.StatusForbidden, "forbidden", "")
-	resp, body := srv.Do(t, "POST", conclude, `{"ship":"default"}`, rolesAs(key)...)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body := srv.Do(t, "POST", conclude, `{"ship":"default"}`, rolesAs(key, core.HeaderReason, longNote)...)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	status, v = abPost(t, srv, conclude+"?dry_run=true", `{"ship":"concise"}`, rolesAs(key)...)
 	if w := abWriteOf(t, v); status != http.StatusOK || len(w.Changes) != 2 || w.Changes[0].ID != 0 || w.Changes[1].ID != 0 {
 		t.Fatalf("dry run: %d %v, want two changes with id 0", status, v)

@@ -7,7 +7,7 @@
 #
 # It assumes examples/evals/demo.yaml is applied (model judge-1). Only agent-checks names a dataset: the other
 # suites read traces. Apply it with:
-# bobr apply examples/traces/agent-evals.yaml --reason "trace evals"
+# bobr apply examples/traces/agent-evals.yaml --note "trace evals"
 #
 # Every name here is invented.
 kind: rubric

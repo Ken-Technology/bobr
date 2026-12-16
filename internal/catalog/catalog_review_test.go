@@ -56,7 +56,7 @@ func TestCatalogReviewCommands(t *testing.T) {
 
 	req = prepare("catalog", "review", "accept", "12")
 	if req.Method != "POST" || req.Path != "/admin/v1/catalog/review/12/accept" || req.Body != nil || len(req.Query) != 0 ||
-		req.Header[core.HeaderReason] != "bobr catalog review accept 12" {
+		req.Header[core.HeaderReason] != "" {
 		t.Errorf("accept with no identity: %+v", req)
 	}
 	req = prepare("catalog", "review", "accept", "12", "--identity", "acme/swift-2", "--reason", "Swift-2 is swift-2")
@@ -66,7 +66,7 @@ func TestCatalogReviewCommands(t *testing.T) {
 
 	req = prepare("catalog", "review", "reject", "12")
 	if req.Method != "POST" || req.Path != "/admin/v1/catalog/review/12/reject" || req.Body != nil || len(req.Query) != 0 ||
-		req.Header[core.HeaderReason] != "bobr catalog review reject 12" {
+		req.Header[core.HeaderReason] != "" {
 		t.Errorf("reject: %+v", req)
 	}
 	req = prepare("catalog", "review", "reject", "12", "--undo", "--reason", "t")

@@ -24,7 +24,7 @@ The demo runs `support.triage` on `small-1` with thinking `low`. It answers each
 The demo's admin key makes one `change` key, and every step after this one runs with it, as an agent would. An eval needs no more: a `change` key writes suites, judges and datasets and starts runs, and it cannot raise a spend cap or touch vendors and secrets.
 
 ```sh test
-export BOBR_KEY=$(bobr key create eval-agent --role change --reason "eval recipe" --json | jq -r .key)
+export BOBR_KEY=$(bobr key create eval-agent --role change --note "eval recipe" --json | jq -r .key)
 bobr whoami --json | jq -r .role
 ```
 
@@ -44,7 +44,7 @@ bobr whoami --json > "$R/whoami.json"
 `examples/demo/triage-suite.yaml` holds four objects: the suite `triage`, which scores label accuracy, and for calls with no gold label, the rubric and judge `triage-label` and the suite `triage-judged`. A dry run shows what it would write, then the real write keeps each change id with the command that reverts it:
 
 ```sh test
-bobr apply examples/demo/triage-suite.yaml --reason "triage eval" --on-behalf-of "recipe reader" --dry-run --json |
+bobr apply examples/demo/triage-suite.yaml --note "triage eval" --on-behalf-of "recipe reader" --dry-run --json |
   jq -r '.[] | "\(.kind) \(.name)"'
 ```
 
@@ -56,7 +56,7 @@ suite triage-judged
 ```
 
 ```sh test
-bobr apply examples/demo/triage-suite.yaml --reason "triage eval" --on-behalf-of "recipe reader" --json > "$R/apply.json"
+bobr apply examples/demo/triage-suite.yaml --note "triage eval" --on-behalf-of "recipe reader" --json > "$R/apply.json"
 jq -r '.[] | "\(.kind) \(.name): bobr audit revert \(.id)"' "$R/apply.json"
 bobr list suite --json | jq -r '.[].name'
 ```
@@ -88,8 +88,8 @@ The answer is a label, so the right scorer is an exact match with the case's exp
 A dataset belongs to one operation. Its cases come from `examples/demo/triage.jsonl`, one ticket per line, each with an `id`, the request as `input` and the label as `expected`:
 
 ```sh test
-bobr dataset create triage --op support.triage --reason "triage eval" --on-behalf-of "recipe reader" --json > "$R/dataset-create.json"
-bobr dataset add triage --file examples/demo/triage.jsonl --reason "triage eval" --on-behalf-of "recipe reader" --json | jq -c .
+bobr dataset create triage --op support.triage --note "triage eval" --on-behalf-of "recipe reader" --json > "$R/dataset-create.json"
+bobr dataset add triage --file examples/demo/triage.jsonl --note "triage eval" --on-behalf-of "recipe reader" --json | jq -c .
 ```
 
 ```text output

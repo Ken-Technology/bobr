@@ -81,6 +81,27 @@ func TestModelCacheSetKeepsOtherFields(t *testing.T) {
 	}
 }
 
+// TestModelCacheSetNote: the note is optional. With none the change has no note; --note wins over --reason.
+func TestModelCacheSetNote(t *testing.T) {
+	srv := laneServer(t)
+	newest := func() core.Change {
+		t.Helper()
+		chs, err := srv.Store.ListChanges(t.Context(), srv.Project, core.KindModel, "small-1", 0, 1)
+		if err != nil || len(chs) != 1 {
+			t.Fatalf("changes of small-1: %+v %v", chs, err)
+		}
+		return chs[0]
+	}
+	srv.MustCLI(t, "model", "cache", "set", "small-1", "--vendor", "fake-a", "--ttl", "2s")
+	if ch := newest(); ch.Version != 2 || ch.Reason != "" {
+		t.Fatalf("no note: %+v, want version 2 with no note", ch)
+	}
+	srv.MustCLI(t, "model", "cache", "set", "small-1", "--vendor", "fake-a", "--ttl", "3s", "--note", "n", "--reason", "r")
+	if ch := newest(); ch.Version != 3 || ch.Reason != "n" {
+		t.Fatalf("--note and --reason: %+v, want version 3 with the note n", ch)
+	}
+}
+
 func TestModelCacheSetStartsFromAdapterDefaults(t *testing.T) {
 	srv := laneServer(t)
 	srv.MustCLI(t, "model", "cache", "set", "small-1", "--vendor", "fake-b", "--ttl", "1s", "--long-ttl", "10s", "--reason", "demo")
@@ -136,11 +157,6 @@ func TestModelCacheSetRefuses(t *testing.T) {
 		t.Fatalf("an unknown vendor: exit %d, stderr %q", code, stderr)
 	}
 
-	_, stderr, code = srv.CLI(t, "model", "cache", "set", "small-1", "--vendor", "fake-a", "--mode", "none")
-	if code != cli.ExitUsage || !strings.Contains(stderr, "give --reason: why this change is made") {
-		t.Fatalf("no --reason: exit %d, stderr %q", code, stderr)
-	}
-
 	_, stderr, code = srv.CLI(t, "model", "cache", "set", "small-1", "--vendor", "fake-a", "--ttl", "1500ms", "--reason", "demo")
 	if code != cli.ExitUsage || !strings.Contains(stderr, "--ttl must be whole seconds, got 1.5s") {
 		t.Fatalf("--ttl 1500ms: exit %d, stderr %q", code, stderr)
@@ -174,7 +190,7 @@ func TestModelCacheSetHelp(t *testing.T) {
 		t.Fatalf("model cache set --help: exit %d\n%s", code, out)
 	}
 	for _, want := range []string{"Usage: bobr model cache set <model> --vendor V ", "\n  --vendor string ", "\n  --mode string ",
-		"\n  --ttl duration ", "\n  --clear ", "\n  --json ", "(required)"} {
+		"\n  --ttl duration ", "\n  --clear ", "\n  --json ", "\n  --note string ", "\n  --reason string "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("model cache set --help has no %q:\n%s", want, out)
 		}

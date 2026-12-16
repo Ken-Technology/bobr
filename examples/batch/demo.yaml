@@ -6,7 +6,7 @@
 # The vendors are the fakes examples/batch/compose.yaml runs, which take any key. Prices are USD per million
 # tokens, and invented: each flex and batch entry runs at half its sync price. Apply it with an admin key:
 #
-#   bobr apply examples/batch/demo.yaml --reason "batch demo"
+#   bobr apply examples/batch/demo.yaml --note "batch demo"
 #
 # Applying it replaces the project settings: a job's end goes to the channel ops.
 

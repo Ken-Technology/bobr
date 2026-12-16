@@ -51,7 +51,7 @@ func init() {
 			{Name: "vendor", Kind: ArgString, Positional: true, Required: true, Help: "vendor name"},
 			{Name: "value", Kind: ArgString, Required: true, Stdin: true, Help: "the key; prefer - to read it from standard input, so it stays out of shell history and the process list"},
 		},
-		Write: true, // audited: X-Bobr-Reason defaults to "bobr vendor key set <vendor>"
+		Write: true, // audited: --note is the change's optional note
 		// A key typed to an agent over MCP would sit in its transcript and its vendor's logs; the CLI reads it from stdin.
 		CLIOnly: true,
 		Build: func(v Values) (Request, error) {

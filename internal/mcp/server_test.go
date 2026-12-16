@@ -205,14 +205,13 @@ func TestToolCalls(t *testing.T) {
 		args map[string]any
 		want string // a word the usage message must hold
 	}{
-		{"no reason", map[string]any{"name": "a"}, "reason"},
-		{"a blank reason", map[string]any{"name": "a", "reason": "  "}, "reason"},
 		{"a string for an int", map[string]any{"name": "a", "reason": "r", "max-tokens": "3"}, "max-tokens"},
 		{"a fraction for an int", map[string]any{"name": "a", "reason": "r", "max-tokens": 3.5}, "max-tokens"},
 		{"an unknown argument", map[string]any{"name": "a", "reason": "r", "colour": "red"}, "colour"},
 		{"no name", map[string]any{"reason": "r"}, "name"},
 		{"- for a File argument", map[string]any{"name": "a", "reason": "r", "notes": "-"}, "notes"},
-		{"a line break in reason", map[string]any{"name": "a", "reason": "why\nnot"}, "reason must not hold control characters"},
+		{"a line break in reason", map[string]any{"name": "a", "reason": "why\nnot"}, "note must not hold control characters"},
+		{"a line break in note", map[string]any{"name": "a", "note": "why\nnot"}, "note must not hold control characters"},
 		{"a line break in on-behalf-of", map[string]any{"name": "a", "reason": "r", "on-behalf-of": "OPS\r\n7"}, "on-behalf-of must not hold control characters"},
 		{"a string for a bool", map[string]any{"name": "a", "reason": "r", "dry-run": "yes"}, "dry-run"},
 		{"a number in a list", map[string]any{"name": "a", "reason": "r", "owner": []any{"x", 1}}, "owner"},
@@ -221,6 +220,30 @@ func TestToolCalls(t *testing.T) {
 		d := &mcpFakeDoer{status: 200, body: `{}`}
 		if isErr, text := call(d, "thing_add", c.args); !isErr || !strings.Contains(text, `"usage"`) || !strings.Contains(text, c.want) || len(d.got) != 0 {
 			t.Errorf("%s: isError %v, text %q, %d requests; want a usage error naming %s and no request", c.name, isErr, text, len(d.got), c.want)
+		}
+	}
+
+	// The note is optional: with none, or a blank one, the write is sent with no X-Bobr-Reason. note wins over
+	// reason, its older name.
+	for _, c := range []struct {
+		name string
+		args map[string]any
+		want string // "" means no header
+	}{
+		{"no note", map[string]any{"name": "a"}, ""},
+		{"a blank note", map[string]any{"name": "a", "note": "  "}, ""},
+		{"a note", map[string]any{"name": "a", "note": " swap "}, "swap"},
+		{"the older name", map[string]any{"name": "a", "reason": "old"}, "old"},
+		{"note wins", map[string]any{"name": "a", "note": "n", "reason": "r"}, "n"},
+	} {
+		d := &mcpFakeDoer{status: 200, body: `{}`}
+		isErr, text := call(d, "thing_add", c.args)
+		if isErr || len(d.got) != 1 {
+			t.Errorf("%s: isError %v, text %q, %d requests; want one request", c.name, isErr, text, len(d.got))
+			continue
+		}
+		if got, has := d.got[0].Header["X-Bobr-Reason"]; got != c.want || (c.want == "" && has) {
+			t.Errorf("%s: sent X-Bobr-Reason %q (set %v), want %q", c.name, got, has, c.want)
 		}
 	}
 
@@ -331,7 +354,7 @@ func TestListAndDiscover(t *testing.T) {
 	}
 
 	add := mcpToolNamed(t, res, "thing_add")
-	if add["title"] != "bobr thing add" || !strings.Contains(add["description"].(string), "An audited write: give reason (why)") {
+	if add["title"] != "bobr thing add" || !strings.Contains(add["description"].(string), "An audited write: note (optional) says why") {
 		t.Errorf("thing_add: title %v, description %v", add["title"], add["description"])
 	}
 	schema, _ := add["inputSchema"].(map[string]any)
@@ -345,7 +368,7 @@ func TestListAndDiscover(t *testing.T) {
 	if want := mcpJSON(t, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}); !reflect.DeepEqual(props["owner"], want) {
 		t.Errorf("thing_add owner: %v, want %v", props["owner"], want)
 	}
-	for _, name := range []string{"name", "reason", "on-behalf-of", "dry-run"} {
+	for _, name := range []string{"name", "note", "reason", "on-behalf-of", "dry-run"} {
 		if props[name] == nil {
 			t.Errorf("thing_add has no property %s: %v", name, props)
 		}
@@ -353,8 +376,14 @@ func TestListAndDiscover(t *testing.T) {
 	if dry, _ := props["dry-run"].(map[string]any); dry["type"] != "boolean" {
 		t.Errorf("thing_add dry-run: %v", props["dry-run"])
 	}
-	if !reflect.DeepEqual(schema["required"], []any{"name", "reason"}) {
-		t.Errorf("thing_add required %v, want [name reason]", schema["required"])
+	if !reflect.DeepEqual(schema["required"], []any{"name"}) {
+		t.Errorf("thing_add required %v, want [name]", schema["required"])
+	}
+	if note, _ := props["note"].(map[string]any); note["description"] != catalog.NoteHelp {
+		t.Errorf("thing_add note: %v, want the help %q", props["note"], catalog.NoteHelp)
+	}
+	if reason, _ := props["reason"].(map[string]any); reason["description"] != "the older name of note" {
+		t.Errorf("thing_add reason: %v, want it named the older name of note", props["reason"])
 	}
 	if want := mcpJSON(t, map[string]any{"readOnlyHint": false, "destructiveHint": true}); !reflect.DeepEqual(add["annotations"], want) {
 		t.Errorf("thing_add annotations %v, want %v", add["annotations"], want)
@@ -581,8 +610,11 @@ func TestCatalogTools(t *testing.T) {
 			continue
 		}
 		required, _ := tool.InputSchema["required"].([]string)
-		if c.Write != slices.Contains(required, "reason") {
-			t.Errorf("%s: write %v, required %v", tool.Name, c.Write, required)
+		if slices.Contains(required, "note") || slices.Contains(required, "reason") {
+			t.Errorf("%s: write %v, required %v; a note is never required", tool.Name, c.Write, required)
+		}
+		if props, _ := tool.InputSchema["properties"].(map[string]any); c.Write && (props["note"] == nil || props["reason"] == nil) {
+			t.Errorf("%s: a write without note or reason: %v", tool.Name, props)
 		}
 		if tool.Annotations.ReadOnlyHint == (c.Write || c.Mutates || c.Destructive) || tool.Annotations.DestructiveHint != (c.Write || c.Destructive) {
 			t.Errorf("%s: write %v, mutates %v, destructive %v, annotations %+v", tool.Name, c.Write, c.Mutates, c.Destructive, tool.Annotations)

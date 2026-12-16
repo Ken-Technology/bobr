@@ -45,7 +45,7 @@ bobr model add promo-1 --tier fake-a=p-1 --price-input 1000 --price-output 2000
 bobr group add support --model chat-1
 bobr op add support.reply --group support
 bobr op add support.promo --group support --model promo-1
-bobr channel set ops-hook --type webhook --url "$HOOKS/hook/ops-hook" --reason "budget alerts to the ops webhook"
+bobr channel set ops-hook --type webhook --url "$HOOKS/hook/ops-hook" --note "budget alerts to the ops webhook"
 CALL_KEY=$(bobr key create app --role call --json | jq -r .key)
 CHANGE_KEY=$(bobr key create agent --role change --json | jq -r .key)
 ask() {
@@ -113,7 +113,7 @@ spec:
 A budget is a registry object of kind `budget`. You write it with the commands that work on any kind ([CLI](cli.md)). `--spec` writes the whole spec, and `--expected-version 0` refuses when the budget already exists:
 
 ```sh
-bobr set budget support-tenants --expected-version 0 --reason "cap each support customer" \
+bobr set budget support-tenants --expected-version 0 --note "cap each support customer" \
   --spec '{"match": {"group": ["support"]}, "exclude": {"vendor": ["fake-b"]}, "split_by": ["tenant"], "limit": 300, "bucket_limits": {"t-big": 2000}, "alert_at": [0.5, 0.8], "notify": ["ops-hook"], "exempt": [{"models": ["promo-1"], "until": "2030-01-01T00:00:00Z"}], "note": "per-customer cap"}'
 ```
 
@@ -124,11 +124,11 @@ budget support-tenants is now version 1 (change 15)
 `--patch` merges a JSON merge patch into it. A key of `bucket_limits` is the value of the one `split_by` dimension, `t1`, not the bucket name `tenant=t1`, and `null` clears one. bobr cannot catch that mistake for you: it takes `tenant=t1` as the limit of a tenant of that name.
 
 ```sh
-bobr set budget support-tenants --patch '{"limit": 400}' --reason "a bigger plan for everyone"
-bobr set budget support-tenants --patch '{"bucket_limits": {"t1": 2000, "t-big": null}}' --reason "t1 moved to the big plan"
+bobr set budget support-tenants --patch '{"limit": 400}' --note "a bigger plan for everyone"
+bobr set budget support-tenants --patch '{"bucket_limits": {"t1": 2000, "t-big": null}}' --note "t1 moved to the big plan"
 bobr get budget support-tenants
 bobr list budget
-bobr revert budget support-tenants --reason "t1 stays on the plan for now"
+bobr revert budget support-tenants --note "t1 stays on the plan for now"
 ```
 
 `bobr get budget` prints the spec as written, without its defaults. `bobr delete budget <name>` deletes one, and `bobr revert` brings it back. A project holds at most 1,000 budgets.
@@ -136,7 +136,7 @@ bobr revert budget support-tenants --reason "t1 stays on the plan for now"
 **Who may write.** Every write needs the `admin` role. A `change` key, which agents hold, can read, explain, preview, check and list alerts, and is refused on every write with 403 `forbidden` (exit 5):
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr set budget support-tenants --patch '{"limit": 1000}' --reason "more room" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr set budget support-tenants --patch '{"limit": 1000}' --note "more room" --on-behalf-of OPS-4
 ```
 
 ```text
@@ -148,10 +148,10 @@ Every write is audited. `bobr audit list --kind budget` lists the changes, with 
 **A key that sets one budget's bucket limits.** This is the one exception to "every write needs admin". An admin gives a `call` or `change` key the grant `budget-limits:<budget>`. That key may then set or clear that one budget's `bucket_limits`, and nothing else. With `split_by: [tenant]`, a key in `bucket_limits` is the tenant id as the app sends it in `X-Bobr-Tenant`. Any other field, any other budget, a write of the whole spec, a delete and a revert are refused with 403 `forbidden` (exit 5), and a key bound to a tenant cannot use the grant. The change row names the key: `actor` is its name and `actor_kind` is `key`. Reading the bucket back takes a key with the role `read` or more: `GET /admin/v1/budgets/ai-allowance?bucket=tenant%3Dacme`, which `bobr budget show ai-allowance --bucket tenant=acme` sends. A typical use is an app that sells AI credits per customer and sets each customer's limit when the customer's plan changes:
 
 ```sh
-bobr set budget ai-allowance --spec '{"split_by": ["tenant"], "limit": 50, "note": "AI credits per customer"}' --reason "AI credits per customer"
+bobr set budget ai-allowance --spec '{"split_by": ["tenant"], "limit": 50, "note": "AI credits per customer"}' --note "AI credits per customer"
 LIMITS_KEY=$(bobr key create acme-limits --role call --grant budget-limits:ai-allowance --json | jq -r .key)
-BOBR_KEY=$LIMITS_KEY bobr set budget ai-allowance --patch '{"bucket_limits": {"acme": 80}}' --reason "plan change"
-BOBR_KEY=$LIMITS_KEY bobr set budget ai-allowance --patch '{"limit": 80}' --reason "plan change"
+BOBR_KEY=$LIMITS_KEY bobr set budget ai-allowance --patch '{"bucket_limits": {"acme": 80}}' --note "plan change"
+BOBR_KEY=$LIMITS_KEY bobr set budget ai-allowance --patch '{"limit": 80}' --note "plan change"
 bobr budget show ai-allowance --bucket tenant=acme
 ```
 
@@ -212,7 +212,7 @@ The posted row is priced from bobr's own price table ($1.80 for 1,200 input and 
 **Who paid.** A call paid with a tenant's own vendor key ([Tenancy](tenancy.md#tenant-keys)) has the payer `tenant`. It counts only toward a budget whose `match.payer` names `tenant`. A budget with no `payer` counts only the rows the operator paid for (`operator`). To watch what tenants spend on their own keys:
 
 ```sh
-bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by": ["tenant"], "limit": 100, "mode": "observe"}' --reason "watch what tenants spend on their own keys"
+bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by": ["tenant"], "limit": 100, "mode": "observe"}' --note "watch what tenants spend on their own keys"
 ```
 
 **The metric.** What one row adds:
@@ -226,7 +226,7 @@ bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by":
 **Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant, payer and caller values are not checked against anything that exists (a tenant or caller value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
 
 ```sh
-bobr delete model promo-1 --reason "the promotion is over"
+bobr delete model promo-1 --note "the promotion is over"
 ```
 
 ```text
@@ -263,7 +263,7 @@ The ledger keeps the name each call was made with, and bobr never rewrites it: a
 A split budget caps each value, not the total. 300 per tenant with 50 tenants is up to 15,000. To cap the total too, add a budget with no split over the same calls:
 
 ```sh
-bobr set budget support-all --spec '{"match": {"group": ["support"]}, "limit": 2000, "notify": ["ops-hook"], "note": "the whole group"}' --reason "cap the support group as a whole"
+bobr set budget support-all --spec '{"match": {"group": ["support"]}, "limit": 2000, "notify": ["ops-hook"], "note": "the whole group"}' --note "cap the support group as a whole"
 bobr budget list
 ```
 
@@ -282,7 +282,7 @@ A bucket value is at most 128 printable characters, with no comma, though `X-Bob
 A hard budget refuses a call when its bucket is spent on every vendor the call could use. Here each trial tenant gets two calls a day:
 
 ```sh
-bobr set budget trial-calls --spec '{"match": {"tenant": ["trial-1", "trial-2"]}, "split_by": ["tenant"], "metric": "calls", "limit": 2, "window": "day", "hard": true, "notify": ["ops-hook"]}' --reason "two calls a day per trial tenant"
+bobr set budget trial-calls --spec '{"match": {"tenant": ["trial-1", "trial-2"]}, "split_by": ["tenant"], "metric": "calls", "limit": 2, "window": "day", "hard": true, "notify": ["ops-hook"]}' --note "two calls a day per trial tenant"
 sleep 3   # a new budget reads counting for a moment
 ask trial-1; ask trial-1; ask trial-1
 ```
@@ -371,7 +371,7 @@ trial-calls      tenant=trial-1  2      2      0          yes   enforce  no
 A budget's `switch_to`, or else the operation's `budget_model`, names a model that calls run on once the budget is spent and no vendor of the route is left. Setting an operation's `budget_model` needs the `admin` role:
 
 ```sh
-bobr set operation support.promo --patch '{"budget_model": "tiny-1"}' --reason "the cheaper model when a budget is spent"
+bobr set operation support.promo --patch '{"budget_model": "tiny-1"}' --note "the cheaper model when a budget is spent"
 ```
 
 - The model needs no evals unless a suite sets a quality floor on the operation: then the model must clear it first (see [Quality floor](evals.md#quality-floor)). bobr asks about each operation and switch model once a minute, and about a new one within 2 seconds, so a new budget or switch model switches within seconds.
@@ -385,8 +385,8 @@ bobr set operation support.promo --patch '{"budget_model": "tiny-1"}' --reason "
 To cap the cheaper model too, add a hard budget on that model, split by tenant for a per-customer cap. Here each customer gets two calls of the support group on `chat-1`, then up to $1 on `tiny-1`:
 
 ```sh
-bobr set budget support-credits --spec '{"match": {"group": ["support"]}, "split_by": ["tenant"], "metric": "calls", "limit": 2, "hard": true, "switch_to": "tiny-1", "notify": ["ops-hook"]}' --reason "support credits per customer"
-bobr set budget tiny-credits --spec '{"match": {"model": ["tiny-1"]}, "split_by": ["tenant"], "limit": 1, "hard": true}' --reason "cap the cheaper model per customer"
+bobr set budget support-credits --spec '{"match": {"group": ["support"]}, "split_by": ["tenant"], "metric": "calls", "limit": 2, "hard": true, "switch_to": "tiny-1", "notify": ["ops-hook"]}' --note "support credits per customer"
+bobr set budget tiny-credits --spec '{"match": {"model": ["tiny-1"]}, "split_by": ["tenant"], "limit": 1, "hard": true}' --note "cap the cheaper model per customer"
 sleep 3
 ask acme; ask acme
 sleep 3   # the switch reads the counted spend, which trails the calls by a moment
@@ -415,7 +415,7 @@ The switch reads the counted spend: it starts once a bucket's counted spend reac
 A quota is a budget limited to one caller (the key or the person that made a call) or one tenant. `bobr quota set` writes one budget for each caller and tenant you name, all in one change set, so each has its own limit and its own bar on the budgets page. Either every budget is written or none is, and each budget's change in history carries the change set's id (`change_set`). Here two keys, `ci-bot` and `nightly-job`, get $50 a month each:
 
 ```sh
-bobr quota set --caller ci-bot --caller nightly-job --limit-usd 50 --window month --at-limit block --reason "a monthly cap per key"
+bobr quota set --caller ci-bot --caller nightly-job --limit-usd 50 --window month --at-limit block --note "a monthly cap per key"
 bobr quota list
 ```
 
@@ -560,10 +560,10 @@ psql "$BOBR_DATABASE_URL" -c "$(bobr budget explain support-tenants --json | jq 
 (1 row)
 ```
 
-A daily check compares each budget's counter with the ledger for the current window and the last closed one, and recounts on any drift. `bobr budget recount <name> --reason <why>` (admin) recounts the current window now:
+A daily check compares each budget's counter with the ledger for the current window and the last closed one, and recounts on any drift. `bobr budget recount <name> --note <why>` (admin) recounts the current window now:
 
 ```sh
-bobr budget recount support-tenants --reason "check after a ledger import"
+bobr budget recount support-tenants --note "check after a ledger import"
 ```
 
 ```text
@@ -629,7 +629,7 @@ vendor,day,amount_usd
 fake-a,$(date -u +%F),0.40
 fake-b,$(date -u +%F),0.05
 EOF
-bobr bills import bills.csv --reason "this month's invoices"
+bobr bills import bills.csv --note "this month's invoices"
 bobr bills reconcile
 ```
 

@@ -13,7 +13,7 @@ Capture is a setting, `capture`, that the project defaults, a group, an operatio
 Only an admin changes a capture setting, at any level. Turn capture on for `support.triage` itself, so a project default of false cannot turn it off. `bobr op set` has no flag for it, so this uses the generic `bobr set`, which merges a JSON patch into the object's spec:
 
 ```sh test
-bobr set operation support.triage --patch '{"settings": {"capture": true}}' --reason "docs: capture triage calls"
+bobr set operation support.triage --patch '{"settings": {"capture": true}}' --note "docs: capture triage calls"
 ```
 
 ```text output
@@ -47,11 +47,11 @@ The capture holds the request bobr sent and the vendor's answer, with the keys b
 A key with the `change` role may write operations, but not a write that changes a capture setting or the sensitive flag. Create one and try to turn capture off with it:
 
 ```sh test
-editor_key=$(bobr key create editor-1 --role change --reason "docs: a change key" --json | jq -r .key)
+editor_key=$(bobr key create editor-1 --role change --note "docs: a change key" --json | jq -r .key)
 ```
 
 ```sh test exit=5
-BOBR_KEY="$editor_key" bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: stop capture" --on-behalf-of OPS-3 --json
+BOBR_KEY="$editor_key" bobr set operation support.triage --patch '{"settings": {"capture": false}}' --note "docs: stop capture" --on-behalf-of OPS-3 --json
 ```
 
 ```text output
@@ -73,7 +73,7 @@ Capture is decided for the whole trace: when it is off for any span of a trace, 
 An operation with `sensitive` true is never stored, whatever else is set: no capture, no response cache, no text in logs or spans. Its rows keep the counts, the cost and the error kind, never an error message that could quote the text: the only message they keep is bobr's own fixed text on an attempt the model's [`reserve_ms`](models-vendors-and-routes.md#keep-time-for-the-last-tier) skipped or cut. An admin sets the flag with `bobr op add --sensitive` or `bobr op set --sensitive`, and clears it with `--sensitive=false`:
 
 ```sh test
-bobr op set support.triage --sensitive --reason "docs: triage reads account details"
+bobr op set support.triage --sensitive --note "docs: triage reads account details"
 ```
 
 ```text output
@@ -119,20 +119,20 @@ There is one written exception. A vendor batch job of a sensitive operation must
 A privacy requirement says what a vendor must offer before a call may go to it. `zdr` asks for zero data retention: the vendor keeps nothing of the call. Set it with `--privacy zdr` on `bobr op add`, `bobr op set` or `bobr override add` (`privacy` in the settings), and a call can add it to its own config too. Each vendor of the route that does not claim zero retention is dropped for that call. With none left, bobr refuses the call with `privacy_unmet` and sends nothing, and a write that would leave an operation no vendor is refused at once:
 
 ```sh test exit=5
-bobr op add support.reply --group support --model small-1 --privacy zdr --reason "docs: replies keep nothing"
+bobr op add support.reply --group support --model small-1 --privacy zdr --note "docs: replies keep nothing"
 ```
 
-A claim lives on the vendor, or on one entry of a model's route, as `privacy`. `zdr` is `account` when the vendor keeps nothing for every call on the account, or `request` when it does so only for requests that carry certain fields, which the claim lists and bobr then adds to each such request. An `account` claim needs `evidence`: the source of the claim and the date someone checked it, such as a contract's section, or a plain statement that it is assumed and not proven. Making a claim is an admin write, and its change row records who made it, when and why:
+A claim lives on the vendor, or on one entry of a model's route, as `privacy`. `zdr` is `account` when the vendor keeps nothing for every call on the account, or `request` when it does so only for requests that carry certain fields, which the claim lists and bobr then adds to each such request. An `account` claim needs `evidence`: the source of the claim and the date someone checked it, such as a contract's section, or a plain statement that it is assumed and not proven. Making a claim is an admin write, and its change row records who made it, when and, with a note, why:
 
 ```sh test
-bobr set vendor fake-a --reason "docs: zero retention in the vendor contract" \
+bobr set vendor fake-a --note "docs: zero retention in the vendor contract" \
   --patch '{"privacy": {"zdr": "account", "evidence": "vendor contract, section 4, checked 2026-11-01"}}'
 bobr audit list --kind vendor --name fake-a --limit 1
 ```
 
 ```text output
 vendor fake-a is now version <any> (change <any>)
-ID<any>ACTOR<any>REASON
+ID<any>ACTOR<any>NOTE
 <any>vendor<any>fake-a<any>admin<any>docs: zero retention in the vendor contract
 ...
 ```
@@ -140,7 +140,7 @@ ID<any>ACTOR<any>REASON
 Now the operation can require it:
 
 ```sh test
-bobr op add support.reply --group support --model small-1 --privacy zdr --reason "docs: replies keep nothing"
+bobr op add support.reply --group support --model small-1 --privacy zdr --note "docs: replies keep nothing"
 bobr resolve --op support.reply --json | jq -c '{privacy: .settings.privacy, sensitive, no_direct_fallback}'
 ```
 

@@ -34,10 +34,9 @@ func init() {
 		Print:   printTracesSend,
 	})
 	register(Command{
-		Path:        []string{"traces", "delete"},
-		Summary:     "Delete one trace, or the traces a filter selects, with their spans, comments, scores and text; their calls stay",
-		Write:       true,
-		NeedsReason: true,
+		Path:    []string{"traces", "delete"},
+		Summary: "Delete one trace, or the traces a filter selects, with their spans, comments, scores and text; their calls stay",
+		Write:   true,
 		Args: []Arg{
 			{Name: "trace-id", Kind: ArgString, Positional: true, Help: "the trace to delete; leave it out to delete by --where and --since"},
 			{Name: "where", Kind: ArgString, Help: "delete the traces this trace filter selects, at most 100,000"},

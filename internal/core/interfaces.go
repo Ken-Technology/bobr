@@ -131,7 +131,7 @@ type PutObject struct {
 
 // Audit is who makes a key or secret write, and why. The store writes it on the change row.
 type Audit struct {
-	Reason     string // X-Bobr-Reason, required
+	Reason     string // X-Bobr-Reason: the change's note; "" when none
 	Actor      string // key name, user email, or the part of bobr that writes, like "gateway"
 	ActorKind  string // "key" | "user" | "system"
 	OnBehalfOf string // X-Bobr-On-Behalf-Of, optional

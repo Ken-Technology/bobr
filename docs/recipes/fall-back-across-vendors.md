@@ -22,8 +22,8 @@ scripts/demo.sh up &&
 In real life the second vendor is another company that serves the same model. On the demo it is the same fake vendor under a second name, `fake-b`, so you need no second account. The vendor key goes in through standard input, so it stays out of your shell history:
 
 ```sh test
-bobr vendor add fake-b --adapter openai --base-url "$BOBR_FAKE_URL/v1" --reason "a second vendor for small-1"
-printf '%s' sk-demo | bobr vendor key set fake-b --value - --reason "fake-b key"
+bobr vendor add fake-b --adapter openai --base-url "$BOBR_FAKE_URL/v1" --note "a second vendor for small-1"
+printf '%s' sk-demo | bobr vendor key set fake-b --value - --note "fake-b key"
 ```
 
 ```text output
@@ -46,7 +46,7 @@ bobr get model small-1 --json | jq -c .spec.route
 Add `fake-b` as a second tier. A patch replaces the whole `route` list, so it names `fake-a` again. `vendor_model` is the vendor's own name for the model:
 
 ```sh test
-bobr set model small-1 --reason "fall back to fake-b when fake-a fails" \
+bobr set model small-1 --note "fall back to fake-b when fake-a fails" \
   --patch '{"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "small-1"}]}, {"vendors": [{"vendor": "fake-b", "vendor_model": "small-1"}]}]}'
 ```
 
@@ -132,9 +132,9 @@ The try at `fake-a` is a row with error kind `timeout`. Calls that are not strea
 Put the route of `small-1` back, then delete `fake-b` and its key. The model goes first, because a route that names a vendor keeps it in use:
 
 ```sh test
-bobr revert model small-1 --reason "back to one vendor"
-bobr delete vendor fake-b --reason "done with the fall-back recipe"
-bobr secret delete fake-b --reason "done with the fall-back recipe"
+bobr revert model small-1 --note "back to one vendor"
+bobr delete vendor fake-b --note "done with the fall-back recipe"
+bobr secret delete fake-b --note "done with the fall-back recipe"
 ```
 
 ```text output

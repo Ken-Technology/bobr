@@ -89,6 +89,11 @@ func TestPriceHistoryPrint(t *testing.T) {
 		t.Fatalf("a delete: %q, %v", out.String(), err)
 	}
 	out.Reset()
+	noNote := strings.Replace(del, `"reason":"gone"`, `"reason":""`, 1)
+	if err := printPriceHistory(&out, []byte(noNote)); err != nil || !strings.Contains(out.String(), "version 4  2026-11-04T10:00:00Z  admin\n  deleted\n") {
+		t.Fatalf("a change without a note: %q, %v", out.String(), err)
+	}
+	out.Reset()
 	if err := printPriceHistory(&out, []byte(`{"changes":[],"next_cursor":""}`)); err != nil || out.String() != "no price changes on this page\n" {
 		t.Fatalf("an empty page: %q, %v", out.String(), err)
 	}

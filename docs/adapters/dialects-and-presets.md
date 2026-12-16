@@ -59,8 +59,8 @@ On such a call `image_options` says where the aspect ratio and resolution go: `i
 
 ```sh
 bobr vendor add fake-q --adapter openai --base-url http://127.0.0.1:9901/v1 \
-  --dialect thinking=enable_thinking --dialect stream_usage=always --reason "a host that takes a thinking toggle"
-bobr model add small-q --tier fake-q --thinking-levels none,high --reason "none and one level on a toggle host"
+  --dialect thinking=enable_thinking --dialect stream_usage=always --note "a host that takes a thinking toggle"
+bobr model add small-q --tier fake-q --thinking-levels none,high --note "none and one level on a toggle host"
 ```
 
 ## Auth modes
@@ -78,8 +78,8 @@ A vendor's `auth` says how its requests are signed. The auth material is always 
 **Setting the secret.** `bobr vendor key set <name> --value -` reads the secret from standard input, so it stays out of shell history and the process list. It is CLI-only: a key never passes through an MCP transcript. bobr checks a JSON secret for its mode before it stores it, and stores it compact, so a pretty-printed file is fine. With AWS's documented example key:
 
 ```sh
-bobr vendor add demo-bedrock --preset bedrock --region us-east-1 --reason "Bedrock in us-east-1"
-bobr vendor key set demo-bedrock --value - --reason "the Bedrock key" < aws-key.json
+bobr vendor add demo-bedrock --preset bedrock --region us-east-1 --note "Bedrock in us-east-1"
+bobr vendor key set demo-bedrock --value - --note "the Bedrock key" < aws-key.json
 ```
 
 ```json
@@ -121,8 +121,8 @@ The `bobr vendor add` flags:
 | `--query k=v` | a query parameter sent on every request; repeat for more |
 
 ```sh
-bobr vendor add demo-vertex --preset vertex-gemini --region us-central1 --project demo-proj --reason "Gemini on Vertex"
-bobr vendor key set demo-vertex --value - --reason "the demo-proj service account" < service-account.json
+bobr vendor add demo-vertex --preset vertex-gemini --region us-central1 --project demo-proj --note "Gemini on Vertex"
+bobr vendor key set demo-vertex --value - --note "the demo-proj service account" < service-account.json
 ```
 
 The stored vendor:
@@ -174,8 +174,8 @@ xai               openai      https://api.x.ai/v1                               
 `bobr vendor add <name> --preset P` starts from preset `P`, and any other flag overrides its field:
 
 ```sh
-bobr vendor add demo-or --preset openrouter --reason "OpenRouter from its preset"
-bobr vendor add demo-azure --preset azure-openai --base-url https://demo-proj.openai.azure.com/openai/v1 --reason "Azure OpenAI"
+bobr vendor add demo-or --preset openrouter --note "OpenRouter from its preset"
+bobr vendor add demo-azure --preset azure-openai --base-url https://demo-proj.openai.azure.com/openai/v1 --note "Azure OpenAI"
 ```
 
 An unknown preset is a usage error (exit 2) that lists the presets:

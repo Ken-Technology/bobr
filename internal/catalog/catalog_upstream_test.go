@@ -78,9 +78,11 @@ func TestUpstreamCommands(t *testing.T) {
 		}
 	}
 
+	// With no note, no X-Bobr-Reason is sent: the note is optional.
 	req := must("upstream", "set", "price_change", "auto")
+	_, noted := req.Header[core.HeaderReason]
 	if req.Method != "PATCH" || req.Path != "/admin/v1/objects/settings/project" ||
-		body(req) != `{"patch":{"catalog":{"upstream":{"price_change":"auto"}}}}` || req.Header[core.HeaderReason] != "bobr upstream set price_change auto" {
+		body(req) != `{"patch":{"catalog":{"upstream":{"price_change":"auto"}}}}` || noted {
 		t.Errorf("set for the project: %+v body %s", req, body(req))
 	}
 	req = must("upstream", "set", "new_model", "ignore", "--vendor", "fake-a", "--reason", "fake-a is a gateway")
@@ -100,9 +102,9 @@ func TestUpstreamCommands(t *testing.T) {
 	}
 
 	req = must("vendor", "add-models", "fake-a", "--id", "small-1-1214", "--id", "large-1-1214", "--from", "small-1")
+	_, noted = req.Header[core.HeaderReason]
 	if req.Method != "POST" || req.Path != "/admin/v1/upstream/vendors/fake-a/models" ||
-		body(req) != `{"models":[{"from":"small-1","id":"small-1-1214"},{"from":"small-1","id":"large-1-1214"}]}` ||
-		req.Header[core.HeaderReason] != "bobr vendor add-models fake-a" {
+		body(req) != `{"models":[{"from":"small-1","id":"small-1-1214"},{"from":"small-1","id":"large-1-1214"}]}` || noted {
 		t.Errorf("add-models: %+v body %s", req, body(req))
 	}
 	req = must("vendor", "add-models", "fake-a", "--id", "small-1-1214", "--name", "small-2")

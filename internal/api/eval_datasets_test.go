@@ -72,15 +72,15 @@ func TestDatasetRoutes(t *testing.T) {
 	srv, _ := dsStart(t)
 	const path = "/admin/v1/eval/datasets/gold"
 
-	// Every write needs X-Bobr-Reason.
+	// Every write checks the note it is given.
 	for _, w := range []struct{ method, path, body string }{
 		{"PUT", path, `{"kind":"cases","operation":"support.reply"}`},
 		{"POST", path + "/cases", `[]`},
 		{"DELETE", path + "/cases/c01", ""},
 		{"DELETE", path, ""},
 	} {
-		resp, body := srv.Do(t, w.method, w.path, w.body)
-		dsWant(t, w.method+" "+w.path+" with no reason", resp, body, http.StatusBadRequest, `"invalid"`, "X-Bobr-Reason is required")
+		resp, body := srv.Do(t, w.method, w.path, w.body, dsReason, longNote)
+		dsWant(t, w.method+" "+w.path+" with a long note", resp, body, http.StatusBadRequest, `"invalid"`, tooLongNote)
 	}
 
 	resp, body := srv.Do(t, "PUT", path, `{"kind":"cases","operation":"support.reply","description":"a few"}`, dsReason, "test")
