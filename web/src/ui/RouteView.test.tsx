@@ -198,3 +198,33 @@ describe('RouteLanes', () => {
     expect(screen.getAllByRole('group', { name: 'Route of large-1' })).toHaveLength(1);
   });
 });
+
+describe('RouteView says what the server does', () => {
+  it('drops a pool when a vendor order makes the route, so no shared load or wait is drawn', () => {
+    render(<RouteView route={[{ vendors: [A, B], pool: { initial: 8, queue_ms: 2000 } }, { vendors: [C] }]} vendors={['fake-b', 'fake-a']} />);
+    expect(document.querySelector('.rv-say')?.textContent).toBe('Calls go to fake-b. If it fails or is at its limit, they go to fake-a.');
+    expect(document.querySelector('.rv-pool')).toBeNull();
+    expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails']);
+  });
+
+  it('says a retry with no retry_ms as up to 2 more tries', () => {
+    render(<RouteView route={[{ vendors: [{ ...A, on: { server_error: 'retry', timeout: 'retry' } }] }]} />);
+    expect(texts(document, '.vrow .rv-notes p')).toEqual([
+      "Each try may take as long as the call's own deadline.",
+      'On a server error or a timeout, bobr retries it up to 2 times, then tries another vendor.',
+    ]);
+  });
+
+  it("says a later tier's pool wait does not apply", () => {
+    render(<RouteView route={[{ vendors: [A] }, { vendors: [B, C], pool: { queue_ms: 2000 } }]} />);
+    expect(texts(document, '.rv-pool')).toEqual(['Its vendors share the load by the limits bobr learns. Its wait for a free slot applies only on the first tier.']);
+    expect(texts(document, '.rv-rules dd')[1]).toBe('A vendor at its limit is skipped at once: the call goes to the next vendor, as after a failure.');
+  });
+
+  it('still draws only the live entries on the sync lane, numbering tiers after dropping one left empty', () => {
+    render(<RouteView route={[{ vendors: [{ ...A, lane: 'batch' }] }, { vendors: [B, { ...C, lane: 'flex' }] }]} model="large-1" />);
+    expect(texts(document, '.vrow .n')).toEqual(['fake-b']);
+    expect(within(screen.getByRole('group', { name: 'Tier 0' })).getByText('First choice')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Tier 1' })).toBeNull();
+  });
+});
