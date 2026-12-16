@@ -80,11 +80,13 @@ export function forVendors(m: ModelThinking, vendors?: string[]): ModelThinking 
 // What the server refuses about a thinking level (internal/store/thinking_check.go), worked out before any request,
 // for an operation or an override as a form writes it. LevelSource is what the rule reads besides the object: a
 // group's and the project defaults' settings, and the levels of a model or of a family's current model (undefined
-// when the registry does not hold it: the server then decides).
+// when the registry does not hold it: the server then decides). operation is an operation's spec, for the run a
+// stored override had through its operation; without it only the override's own settings count for that run.
 export interface LevelSource {
   group(name: string): Settings | undefined;
   defaults(): Settings | undefined;
   levels(model: string): { model: string; family?: string; levels: string[] } | undefined;
+  operation?(name: string): OperationSpec | undefined;
 }
 
 // Refused is one setting a write would make ask for a level its model lacks: the form's path of the field that sets
@@ -135,16 +137,31 @@ export function operationRefusals(src: LevelSource, name: string, d: OperationSp
   return runs(d).filter((r) => r.refusable && !known.has(keyOf(r.x))).map((r) => r.x);
 }
 
+// overrideRun is the model an override's calls run (resolved, as levels names it) and the level they ask for, as the
+// server's Runs reads them: the nearest of the override, its operation, its group (its own, else its operation's)
+// and the project defaults that sets each, where in group unsorted the last two set no model. An override with no
+// model of its own that names no operation, or one with variants, reaches several models: no run.
+function overrideRun(src: LevelSource, o: OverrideSpec): { model: string; level: string } | undefined {
+  const op = o.operation ? src.operation?.(o.operation) : undefined;
+  if (!o.settings?.model && (!op || op.variants?.length)) return undefined;
+  const g = o.group || op?.group;
+  const chain = [o.settings, op?.settings, g ? src.group(g) : undefined, src.defaults()];
+  const model = chain.slice(0, g === UNSORTED ? 2 : 4).map((s) => s?.model).find((x) => !!x);
+  const level = chain.map((s) => s?.thinking).find((x) => !!x);
+  const m = model && level ? src.levels(model) : undefined;
+  return m && level ? { model: m.model, level } : undefined;
+}
+
 // overrideRefusals is override name's own level when it names its own model too and that model lacks the level,
-// unless the stored override asked the same of the same model.
+// unless the stored override's calls already ran that model at that level (overrideRun), however it set them: the
+// server then knows the mismatch.
 export function overrideRefusals(src: LevelSource, name: string, d: OverrideSpec, stored?: OverrideSpec): Refused[] {
-  const own = (s: Settings | undefined): Refused | undefined => {
-    const m = s?.model && s.thinking ? lacking(src, s.model, s.thinking) : undefined;
-    return m && { field: 'settings.thinking', subject: `override ${name}`, level: s!.thinking!, model: m.model, family: m.family, levels: m.levels };
-  };
-  const x = own(d.settings);
-  const before = own(stored?.settings);
-  return x && !(before && keyOf(before) === keyOf(x)) ? [x] : [];
+  const s = d.settings;
+  const m = s?.model && s.thinking ? lacking(src, s.model, s.thinking) : undefined;
+  if (!m) return [];
+  const x: Refused = { field: 'settings.thinking', subject: `override ${name}`, level: s!.thinking!, model: m.model, family: m.family, levels: m.levels };
+  const before = stored && overrideRun(src, stored);
+  return before && before.model === x.model && before.level === x.level ? [] : [x];
 }
 
 const andWords = (ws: string[]) => (ws.length < 2 ? ws.join('') : `${ws.slice(0, -1).join(', ')} and ${ws[ws.length - 1]}`);

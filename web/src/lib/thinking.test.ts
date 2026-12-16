@@ -137,3 +137,45 @@ describe('the server\'s refusal of a thinking level', () => {
     expect(overrideRefusals(src, 't7', stored, stored)).toEqual([]);
   });
 });
+
+// The server keys a stored mismatch by the model and level the override's calls ran with, wherever the chain set
+// them: an override that ran small-1 at low before, and names them itself now, adds no mismatch, so it saves.
+describe('overrideRefusals: a mismatch the stored override already had', () => {
+  const LEVELS: Record<string, string[]> = { 'large-1': ['low', 'medium', 'high'], 'small-1': [], 'small-2': ['none', 'low'] };
+  const OPS: Record<string, OperationSpec> = {
+    'support.tag': { group: 'support', type: 'chat', settings: { model: 'small-1' } } as OperationSpec,
+    'support.reply': { group: 'support', type: 'chat', settings: { model: 'large-1', thinking: 'medium' } } as OperationSpec,
+    'support.ab': { group: 'support', type: 'chat', settings: { model: 'small-1' }, variants: [{ name: 'a', weight: 1 }] } as OperationSpec,
+  };
+  const src: LevelSource = {
+    group: (name) => (name === 'support' ? { thinking: 'low' } : name === 'unsorted' ? { model: 'small-1' } : undefined),
+    defaults: () => ({ model: 'small-1' }),
+    levels: (name) => (LEVELS[name] ? { model: name, levels: LEVELS[name] } : undefined),
+    operation: (name) => OPS[name],
+  };
+  const ov = (settings: OverrideSpec['settings'], scope: Partial<OverrideSpec> = { operation: 'support.tag' }): OverrideSpec => ({ tenant: 't7', ...scope, settings });
+
+  it('lets through a model and level the stored override ran with, from its own level, its operation or its group', () => {
+    // Its operation's model, its own level.
+    expect(overrideRefusals(src, 't7', ov({ model: 'small-1', thinking: 'low' }), ov({ thinking: 'low' }))).toEqual([]);
+    // Its own model, the level of its operation's group.
+    expect(overrideRefusals(src, 't7', ov({ model: 'small-1', thinking: 'low' }), ov({ model: 'small-1' }))).toEqual([]);
+    // Its own model, its operation's level.
+    expect(overrideRefusals(src, 't7', ov({ model: 'small-2', thinking: 'medium' }, { operation: 'support.reply' }),
+      ov({ model: 'small-2' }, { operation: 'support.reply' }))).toEqual([]);
+  });
+
+  it('still refuses a model or a level the stored override did not run with', () => {
+    // An operation with variants: the stored override with no model of its own reached several models, so no run.
+    expect(overrideRefusals(src, 't7', ov({ model: 'small-1', thinking: 'low' }, { operation: 'support.ab' }),
+      ov({ thinking: 'low' }, { operation: 'support.ab' })).map((x) => x.model)).toEqual(['small-1']);
+    // Another level than the one it ran with.
+    expect(overrideRefusals(src, 't7', ov({ model: 'small-1', thinking: 'high' }), ov({ thinking: 'low' })).map((x) => x.level)).toEqual(['high']);
+    // In group unsorted the group's and the project defaults' model is not the run's.
+    expect(overrideRefusals(src, 't7', ov({ model: 'small-1', thinking: 'low' }, { group: 'unsorted' }),
+      ov({ thinking: 'low' }, { group: 'unsorted' })).map((x) => x.model)).toEqual(['small-1']);
+    // With no operation lookup, only the override's own settings count, as before.
+    const { operation: _, ...bare } = src;
+    expect(overrideRefusals(bare, 't7', ov({ model: 'small-1', thinking: 'low' }), ov({ thinking: 'low' })).map((x) => x.model)).toEqual(['small-1']);
+  });
+});

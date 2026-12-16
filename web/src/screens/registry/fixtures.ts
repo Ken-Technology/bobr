@@ -535,6 +535,7 @@ const storeLevels: LevelSource = {
     const spec = store.get(keyOf('model', name))?.spec as ModelSpec | undefined;
     return spec ? { model: name, levels: levelsOf(spec) } : undefined;
   },
+  operation: (name) => store.get(keyOf('operation', name))?.spec as OperationSpec | undefined,
 };
 
 // thinkingRefusal is the store's refusal of a PUT that makes an operation or an override ask for its own level of a

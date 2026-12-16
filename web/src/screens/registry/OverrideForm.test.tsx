@@ -4,11 +4,12 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
-import type { ApiRequest } from '../../api/client';
+import { api, type ApiRequest, ApiError } from '../../api/client';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
+import { fixtures } from './fixtures';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind, name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -417,5 +418,37 @@ describe('override form: a thinking level the server would refuse', () => {
     const field = drawer.querySelector('[data-field="settings.thinking"]') as HTMLElement;
     expect(await within(field).findByText('small-1 has no thinking control. Clear the thinking level to save.')).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);
+  });
+
+  // support.reply runs small-1 here, so tenant-7's calls already ran small-1 at its own low: the server knows that
+  // mismatch, and naming small-1 on the override adds none.
+  it('saves an override that names the model its calls already ran, at the level they already asked', async () => {
+    const store = objects();
+    store.model.push(obj('model', 'small-1', { types: ['chat'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-small' }] }] }));
+    store.operation[0] = obj('operation', 'support.reply', { group: 'support', type: 'chat', settings: { model: 'small-1' } });
+    const { user, calls } = renderWithApp({ routes: serve(store), hash: '#/operations/support.reply' });
+    await card('Overrides');
+    await user.click(screen.getByRole('button', { name: 'Edit override tenant-7.support.reply' }));
+    const drawer = await screen.findByRole('dialog', { name: 'override tenant-7.support.reply' });
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model' }));
+    await user.click(await screen.findByRole('option', { name: /^small-1/ }));
+    const field = drawer.querySelector('[data-field="settings.thinking"]') as HTMLElement;
+    expect(field.querySelector('.sf-src')!.textContent).not.toMatch(/does not take/);
+    expect(within(field).queryByText(/to save/)).toBeNull();
+    await review(user, drawer);
+    expect((bodyOf(puts(calls)[0]).spec as { settings: unknown }).settings).toMatchObject({ model: 'small-1', thinking: 'low' });
+  });
+
+  it('is refused by the demo in the server\'s words, and a model with the level is not', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/operations/support.reply' });
+    const path = '/admin/v1/objects/override/tenant-7.support.reply';
+    const o = await api.get<{ version: number; spec: { settings: object } }>(path);
+    const put = (model: string) => api.send('PUT', path, { spec: { ...o.spec, settings: { ...o.spec.settings, model } }, expected_version: o.version },
+      { dryRun: true }).then(() => undefined, (e: unknown) => e);
+    const err = await put('small-1');
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(400);
+    expect((err as ApiError).message).toBe('override tenant-7.support.reply asks for thinking low, but model small-1 has no thinking control: leave the level unset');
+    expect(await put('small-2')).toBeUndefined();
   });
 });

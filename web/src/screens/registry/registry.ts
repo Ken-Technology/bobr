@@ -97,6 +97,10 @@ export function levelSource(r: Registry): LevelSource {
       const s = served(r, name);
       return s.spec && s.model ? { model: s.model, family: s.family, levels: modelLevels(s.spec) } : undefined;
     },
+    operation: (name) => {
+      const o = byName(r.operations, name);
+      return o && specOf<OperationSpec>(o);
+    },
   };
 }
 

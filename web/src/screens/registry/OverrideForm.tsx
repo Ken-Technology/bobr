@@ -176,15 +176,17 @@ export function OverrideEditor(p: {
       })}>
       {(draft, set, ctx) => (
         <OverrideFields r={p.r} draft={draft} set={set} admin={admin} readOnly={ctx.readOnly} errorFor={ctx.errorFor}
-          stored={ctx.stored?.settings ?? {}} />
+          stored={ctx.stored?.settings ?? {}} levelRefused={overrideRefusals(levelSource(p.r), ctx.name, draft, ctx.stored).length > 0} />
       )}
     </ObjectEditor>
   );
 }
 
 // OverrideFields is the form. stored is the saved override's settings ({} for a new one), which the settings
-// form reads for the rules that let through what is already stored.
-function OverrideFields({ r, draft, set, admin, readOnly, errorFor, stored }: {
+// form reads for the rules that let through what is already stored. levelRefused is the editor's answer, by the
+// server's rule (overrideRefusals), to whether the override's own thinking level will not save: the stored run it
+// compares with may take its model or level from the operation, which the settings form does not see.
+function OverrideFields({ r, draft, set, admin, readOnly, errorFor, stored, levelRefused }: {
   r: Registry;
   draft: OverrideSpec;
   set(next: OverrideSpec): void;
@@ -192,6 +194,7 @@ function OverrideFields({ r, draft, set, admin, readOnly, errorFor, stored }: {
   readOnly: boolean;
   errorFor(field: string): string | undefined;
   stored: Settings;
+  levelRefused: boolean;
 }): ReactElement {
   const uid = useId();
   const scope = scopeOf(draft);
@@ -236,7 +239,7 @@ function OverrideFields({ r, draft, set, admin, readOnly, errorFor, stored }: {
       </Section>
       <Section title="Settings" hint="Only what this tenant runs differently. Everything else comes from the operation.">
         <SettingsForm value={draft.settings} level="override" inherited={inherited} admin={admin} disabled={readOnly}
-          path="settings" errorFor={errorFor} stored={stored} onChange={(s) => set(patch(draft, { settings: s }))} />
+          path="settings" errorFor={errorFor} stored={stored} levelRefused={levelRefused} onChange={(s) => set(patch(draft, { settings: s }))} />
       </Section>
     </>
   );
