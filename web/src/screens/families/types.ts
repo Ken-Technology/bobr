@@ -13,6 +13,7 @@ export type Estimate = S['Estimate'];
 export type Notice = S['Notice'];
 export type NoticeList = S['NoticeList'];
 export type FamilyMoveResult = S['FamilyMoveResult'];
+export type CheckResult = S['CheckResult'];
 
 // Follow is the switch's two values: "" and "off" both read as off.
 export type Follow = 'latest' | 'off';

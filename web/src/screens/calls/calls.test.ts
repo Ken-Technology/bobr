@@ -219,12 +219,12 @@ const send = (level: string, sent: string, word: string, wire: string) => ({ lev
 const LARGE: ModelThinking = {
   name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high'],
   vendors: [
-    { vendor: 'fake-a', vendor_model: 'a-large', tier: 1, lane: 'sync', sends: [
+    { vendor: 'fake-a', vendor_model: 'a-large', tier: 0, lane: 'sync', sends: [
       send('none', 'low', 'Low', 'reasoning_effort: low'), send('minimal', 'low', 'Low', 'reasoning_effort: low'),
       send('low', 'low', 'Low', 'reasoning_effort: low'), send('medium', 'medium', 'Medium', 'reasoning_effort: medium'),
       send('high', 'high', 'High', 'reasoning_effort: high'), send('max', 'high', 'High', 'reasoning_effort: high'),
     ] },
-    { vendor: 'fake-b', vendor_model: 'b-large', tier: 1, lane: 'sync', sends: [
+    { vendor: 'fake-b', vendor_model: 'b-large', tier: 0, lane: 'sync', sends: [
       send('none', 'low', 'Low', 'output_config.effort: low, thinking.type: adaptive'),
       send('minimal', 'low', 'Low', 'output_config.effort: low, thinking.type: adaptive'),
       send('low', 'low', 'Low', 'output_config.effort: low, thinking.type: adaptive'),
