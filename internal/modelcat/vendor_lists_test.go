@@ -5,6 +5,8 @@ package modelcat
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,13 @@ import (
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
+
+// unlistable is an adapter no lister serves, as a speech or a mapped adapter is.
+const unlistable = "unlistable"
+
+func init() {
+	core.RegisterAdapter(core.AdapterInfo{Name: unlistable, Types: []core.OperationType{core.TypeChat}})
+}
 
 func TestListsVendor(t *testing.T) {
 	for _, c := range []struct {
@@ -29,6 +38,10 @@ func TestListsVendor(t *testing.T) {
 		{"openai, list off", core.VendorSpec{Adapter: "openai", Catalog: &core.VendorCatalog{List: "off"}}, false},
 		{"anthropic, opted in", core.VendorSpec{Adapter: "anthropic", Catalog: &core.VendorCatalog{List: "openai"}}, true},
 		{"bound", core.VendorSpec{Adapter: "anthropic", Catalog: &core.VendorCatalog{Provider: "acme"}}, true},
+		{"no lister, prices only", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{Prices: "manual"}}, false},
+		{"no lister, bound", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{Provider: "acme"}}, false},
+		{"no lister, opted in", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{List: "openai"}}, true},
+		{"a list that names no lister", core.VendorSpec{Adapter: unlistable, Catalog: &core.VendorCatalog{List: "opnai"}}, true},
 	} {
 		if got := ListsVendor(c.spec); got != c.want {
 			t.Errorf("%s: ListsVendor = %v, want %v", c.name, got, c.want)
@@ -222,5 +235,78 @@ func TestVendorListsBoundUnchanged(t *testing.T) {
 	}
 	if n := e.count(t, "review_items", "kind = 'unmatched'"); n != 1 {
 		t.Errorf("%d unmatched items, want still only the first run's", n)
+	}
+}
+
+// A vendor whose adapter no lister serves is not listed, even with a catalog block: it never enters a run's Failed
+// and gets no state of its own, however many runs pass, so it never opens a source_failing item. A vendor beside it
+// on the openai adapter is listed as before.
+func TestVendorListsSkipVendorsNoListerServes(t *testing.T) {
+	withSteps(t)
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	a, b := fakevendor.Start(t), fakevendor.Start(t)
+	a.SetModels(fakevendor.Model{ID: "small-1"})
+	factsPut(t, e, core.KindVendor, "fake-a", `{"adapter":"openai","base_url":"`+a.URL+`/v1","catalog":{"prices":"manual"}}`)
+	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"`+unlistable+`","base_url":"`+b.URL+`/v1","catalog":{"prices":"manual"}}`)
+	for i := 1; i <= staleFailures; i++ {
+		e.clock.Add(time.Hour)
+		rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{})
+		if err != nil || rr.Run.Status != "ok" || rr.Run.Counts["listings"] != 1 || rr.Run.Counts["failed_vendors"] != 0 || rr.Run.Error != "" {
+			t.Fatalf("run %d: %+v %v, want ok with fake-a's id and nothing failed", i, rr.Run, err)
+		}
+	}
+	if reqs := b.Requests(); len(reqs) != 0 {
+		t.Errorf("fake-b got %d requests, want none: no lister serves its adapter", len(reqs))
+	}
+	if st, err := e.st.GetSourceState(ctx, VendorStateName("demo", "fake-b")); err != nil || st.LastRun != 0 || st.Failures != 0 {
+		t.Errorf("fake-b state %+v %v, want none", st, err)
+	}
+	if st, err := e.st.GetSourceState(ctx, VendorStateName("demo", "fake-a")); err != nil || st.Failures != 0 || !st.LastOKAt.Equal(e.clock.Now()) {
+		t.Errorf("fake-a state %+v %v, want a good list now", st, err)
+	}
+	got, err := e.s.VendorStates(ctx, "demo")
+	if err != nil || len(got) != 1 || got[0].Vendor != "fake-a" {
+		t.Fatalf("VendorStates %+v %v, want only fake-a", got, err)
+	}
+	list, err := e.s.VendorListedModels(ctx, "demo", "fake-b")
+	if err != nil || list.Vendor != "fake-b" || list.ListedAt != nil || len(list.Models) != 0 {
+		t.Errorf("fake-b's listed models %+v %v, want none and never listed", list, err)
+	}
+}
+
+// A vendor write that sets catalog.list to a name no lister has is refused, with the listers' names. A vendor stored
+// with one before keeps it through a write of another field, and its list fails each run with the same words.
+func TestVendorCatalogListNamesNoLister(t *testing.T) {
+	withSteps(t)
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	const want = "catalog.list names opnai, which is not a lister; the listers are anthropic, openai, or off"
+	put := func(spec string) error {
+		_, _, err := e.st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindVendor, Name: "fake-b", Spec: json.RawMessage(spec),
+			Reason: "test", Actor: "admin", ActorKind: "key"})
+		return err
+	}
+	if err := put(`{"adapter":"` + unlistable + `","base_url":"http://127.0.0.1:9/v1","catalog":{"list":"opnai"}}`); !errors.Is(err, core.ErrInvalid) ||
+		!strings.Contains(err.Error(), want) {
+		t.Fatalf("a list that names no lister: %v, want ErrInvalid %q", err, want)
+	}
+	for _, list := range []string{"openai", "anthropic", "off", ""} {
+		if err := put(`{"adapter":"` + unlistable + `","base_url":"http://127.0.0.1:9/v1","catalog":{"list":"` + list + `"}}`); err != nil {
+			t.Fatalf("list %q: %v", list, err)
+		}
+	}
+
+	// Stored before writes refused it: the run fails fake-b with the words a write gives.
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{catalog,list}', '"opnai"')
+		WHERE project = 'demo' AND kind = 'vendor' AND name = 'fake-b'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := put(`{"adapter":"` + unlistable + `","base_url":"http://127.0.0.1:8/v1","catalog":{"list":"opnai"}}`); err != nil {
+		t.Fatalf("a write that keeps the stored list: %v, want it taken", err)
+	}
+	rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{})
+	if err != nil || rr.Run.Counts["failed_vendors"] != 1 || rr.Run.Error != "fake-b: "+want {
+		t.Fatalf("vendors run %+v %v, want fake-b failed with %q", rr.Run, err, want)
 	}
 }
