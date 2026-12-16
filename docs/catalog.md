@@ -502,6 +502,7 @@ What becomes of each kind of price:
 - A `carried` price, copied from another model and not confirmed, follows the rule once a catalog lists a price for it. Its item says a catalog now lists the price.
 - A price with no source or `source: manual` is a person's and is never written. When a run changes its offer's price, the inbox asks, whatever the rule, with Apply price, Dismiss and Follow price.
 - A price of a vendor whose `catalog.prices` is `manual` is never written and asks nothing.
+- A route entry's own price on the batch or flex lane, at a service tier or at fast speed is a rate of its own. The catalog gives one standard price, so that price is never written and asks nothing, and Apply price leaves it as it is.
 
 A price change at one vendor changes only that vendor's bill: another vendor that was billed at the model's price keeps its old price as its own. Each entry's price is read from its own vendor's offer or listing. A change is stored once: the same price fetched again changes nothing, a price a person dismissed or undid does not come back while no other price is applied for that model and vendor, and a different price is a new item. A price that comes back after another price was applied, or after bobr dismissed its item because a newer price replaced it or the entry came to bill it, counts as a new change: it gets an item of its own, applied or waiting as the rule says, and the earlier item stays as it was. Setting a rule to `auto` does not apply the items already waiting: apply them in the inbox.
 

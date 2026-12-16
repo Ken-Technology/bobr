@@ -12531,7 +12531,8 @@ export interface components {
         InboxKind: "price_change" | "new_version" | "new_model" | "limits_change" | "retiring" | "gone" | "catalog_review" | "family_move" | "source_failing" | "vendor_key" | "price_drift" | "budget" | "alert" | "eval_gate" | "judge_labels" | "thinking_level";
         /**
          * @description `open` needs a person. `auto_applied` bobr applied on its own. `applied` a person applied from the inbox.
-         *     `dismissed` a person dismissed. `undone` an applied item a person undid.
+         *     `dismissed` a person dismissed, or bobr did (no `resolved_by`) because it no longer applies, such as a price
+         *     change a newer one replaced. `undone` an applied item a person undid.
          * @enum {string}
          */
         InboxState: "open" | "auto_applied" | "applied" | "dismissed" | "undone";

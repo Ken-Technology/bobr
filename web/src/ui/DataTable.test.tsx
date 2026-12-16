@@ -31,10 +31,10 @@ function names(): string[] {
 }
 
 // Selectable keeps the selection the way a screen does, and reports each change.
-function Selectable({ rows = OPS, onSelect }: { rows?: Op[]; onSelect?: (keys: Set<string>) => void }) {
+function Selectable({ rows = OPS, onSelect, canSelect }: { rows?: Op[]; onSelect?: (keys: Set<string>) => void; canSelect?: (r: Op) => boolean }) {
   const [selected, setSelected] = useState(new Set<string>());
   return (
-    <DataTable rows={rows} columns={COLUMNS} rowKey={key} label="Operations" selected={selected}
+    <DataTable rows={rows} columns={COLUMNS} rowKey={key} label="Operations" selected={selected} canSelect={canSelect}
       onSelect={(keys) => { setSelected(keys); onSelect?.(keys); }} />
   );
 }
@@ -202,6 +202,32 @@ describe('DataTable', () => {
     await user.keyboard('{/Shift}');
     // Each table keeps its own last click: from another table, Shift+click ticks the one row.
     expect(onSelect).toHaveBeenLastCalledWith(new Set(['docs.summarize', 'agents.plan']));
+  });
+
+  it('leaves out the rows canSelect refuses: their box is off, and select all and a span skip them', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<Selectable onSelect={onSelect} canSelect={(r) => r.group !== 'docs'} />);
+    const off = screen.getByRole('checkbox', { name: 'Select docs.summarize' }) as HTMLInputElement;
+    expect(off.disabled).toBe(true);
+    await user.click(off);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    const all = screen.getByRole('checkbox', { name: 'Select all shown rows' }) as HTMLInputElement;
+    await user.click(all);
+    const others = new Set(OPS.map(key).filter((k) => k !== 'docs.summarize'));
+    expect(onSelect).toHaveBeenLastCalledWith(others);
+    expect(all.checked).toBe(true);
+    expect(all.indeterminate).toBe(false);
+    await user.click(all);
+    expect(onSelect).toHaveBeenLastCalledWith(new Set());
+
+    // support.reply, docs.summarize, search.rerank as drawn: a span over the refused row ticks the rows around it.
+    await user.click(screen.getByRole('checkbox', { name: 'Select support.reply' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: 'Select search.rerank' }));
+    await user.keyboard('{/Shift}');
+    expect(onSelect).toHaveBeenLastCalledWith(new Set(['support.reply', 'search.rerank']));
   });
 
   it('keeps keys it does not show when selecting all', async () => {

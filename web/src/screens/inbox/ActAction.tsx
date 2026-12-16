@@ -21,7 +21,7 @@ export function actOn(id: string, action: ActName, note?: string): Promise<{ ite
   return api.send<{ item: InboxItem }>('POST', '/admin/v1/inbox/act', { id, action }, { reason: note || undefined });
 }
 
-const UNDO = 'bobr puts back what this change replaced, as one change in history. This item will not open again.';
+const UNDO = 'bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.';
 const UNDONE = 'Undone. bobr put back what the change replaced.';
 
 const price = (p?: Price) => (p ? priceText([p]) : 'no price');

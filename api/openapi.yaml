@@ -23570,7 +23570,8 @@ components:
       type: string
       description: |
         `open` needs a person. `auto_applied` bobr applied on its own. `applied` a person applied from the inbox.
-        `dismissed` a person dismissed. `undone` an applied item a person undid.
+        `dismissed` a person dismissed, or bobr did (no `resolved_by`) because it no longer applies, such as a price
+        change a newer one replaced. `undone` an applied item a person undid.
       enum:
         - open
         - auto_applied
