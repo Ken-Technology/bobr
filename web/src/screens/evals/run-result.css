@@ -27,15 +27,28 @@
 .ev-page .rr-vs{font-size:13px;font-weight:400;color:var(--muted)}
 .ev-page .rr-num .s{font-size:12.5px;color:var(--muted)}
 .ev-page .rr-others{display:flex;flex-direction:column;gap:6px;margin:0 0 0 46px;padding:0;list-style:none;font-size:13.5px}
-.ev-page .rr-others li{display:flex;gap:10px;align-items:baseline}
-.ev-page .rr-others .st{flex:none;font-size:13px}
+/* direct children only: a drawer opened from a line (Make it the default) sits in it, with lists of its own */
+.ev-page .rr-others > li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.ev-page .rr-others > li > .st{flex:none;font-size:13px}
+.ev-page .rr-others > li > .rr-line{flex:1 1 0;min-width:0}
 /* the baseline's line is one sentence, not a result and its words: no gap after its name */
 .ev-page .rr-others .rr-base{display:block;color:var(--muted)}
 .ev-page .rr-cal{margin:0;font-size:13px}
+/* Make it the default (MakeDefault.tsx): under the lead's sentence, the button and its line; on another
+   candidate's line, a small button at the line's end, and after the write the done line on a row of its own
+   under the sentence, as it is too long to share one. The drawer's sentence is set here, as the drawer sits
+   in the banner or in a line with a text size of its own */
+.ev-page .rr-go{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:12px}
+.ev-page .rr-go > .s{font-size:12.5px;color:var(--muted)}
+.ev-page .rr-go.sm{flex:none;margin:0}
+.ev-page .rr-go.sm.rr-done{flex:1 0 100%}
+.ev-page .rr-done{font-size:13px;color:var(--text-2)}
+.ev-page .rr-plan{margin:0;font-size:14px;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
 
 /* a phone: the strip and the lines use the full width, the numbers stack */
 @media (max-width:767px){
   .ev-page .rr-ban{padding:16px}
   .ev-page .rr-nums,.ev-page .rr-others{margin-left:0}
   .ev-page .rr-num,.ev-page .rr-num:first-child{flex-basis:100%}
+  .ev-page .rr-go.sm{flex-basis:100%}
 }
