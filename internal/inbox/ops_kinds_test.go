@@ -94,13 +94,13 @@ func TestAlertKind(t *testing.T) {
 		t.Fatalf("ids %v, want %s and %s", ids, jumpID, errorsID)
 	}
 	e := got[errorsID]
-	if e.Kind != core.InboxAlert || e.Title != "The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18% over 5m, above 10%." ||
+	if e.Kind != core.InboxAlert || e.Title != "The alert support-errors is firing since 14:05 UTC: error rate for operation support.reply is 18% over 5 minutes, above 10%." ||
 		e.Subject != (core.InboxRef{Kind: "alert", Name: "support-errors"}) || !e.CreatedAt.Equal(at) ||
 		!slices.Equal(e.Touches, []core.InboxRef{{Kind: "alert", Name: "support-errors"}, {Kind: "operation", Name: "support.reply"}}) ||
 		!slices.Equal(e.Actions, []string{core.InboxActOpen, core.InboxActDismiss}) {
 		t.Fatalf("support-errors %+v", e)
 	}
-	if j := got[jumpID]; j.Title != "The alert spend-jump is firing since 2026-11-30 22:00 UTC: cost_usd changed +45.2% against the previous window, above 20%." ||
+	if j := got[jumpID]; j.Title != "The alert spend-jump is firing since 2026-11-30 22:00 UTC: cost changed +45.2% against the previous 1 hour, above 20%." ||
 		!slices.Equal(j.Touches, []core.InboxRef{{Kind: "alert", Name: "spend-jump"}}) {
 		t.Fatalf("spend-jump %+v", j)
 	}
@@ -212,19 +212,19 @@ func TestOpsTitleWords(t *testing.T) {
 	}
 	for _, c := range []struct{ got, want string }{
 		{alert(`{"measure":"cost_per_call_usd","by":"model","window":"1h","condition":{"op":">","value":0.002}}`, "small-1", 0.0031),
-			"The alert a is firing since 14:05 UTC: cost_per_call_usd for model small-1 is $0.0031 over 1h, above $0.0020."},
+			"The alert a is firing since 14:05 UTC: cost per call for model small-1 is $0.0031 over 1 hour, above $0.0020."},
 		{alert(`{"measure":"cost_usd","window":"1d","condition":{"op":">","value":10}}`, "", 12.4),
-			"The alert a is firing since 14:05 UTC: cost_usd is $12.40 over 1d, above $10.00."},
+			"The alert a is firing since 14:05 UTC: cost is $12.40 over 1d, above $10.00."},
 		{alert(`{"measure":"cost_usd","window":"1h","condition":{"op":">","value":0.5}}`, "", 0.000022),
-			"The alert a is firing since 14:05 UTC: cost_usd is $0.000022 over 1h, above $0.5000."},
+			"The alert a is firing since 14:05 UTC: cost is $0.000022 over 1 hour, above $0.5000."},
 		{alert(`{"measure":"latency_p95_ms","window":"5m","condition":{"op":">=","value":800}}`, "", 850.4),
-			"The alert a is firing since 14:05 UTC: latency_p95_ms is 850 ms over 5m, at or above 800 ms."},
+			"The alert a is firing since 14:05 UTC: latency p95 is 850 ms over 5 minutes, at or above 800 ms."},
 		{alert(`{"measure":"calls","by":"tenant","window":"1h","condition":{"op":"<","value":10}}`, "t-1", 3),
-			"The alert a is firing since 14:05 UTC: calls for tenant t-1 is 3 over 1h, below 10."},
+			"The alert a is firing since 14:05 UTC: calls for tenant t-1 is 3 over 1 hour, below 10."},
 		{alert(`{"measure":"cache_share","window":"1h","condition":{"op":"<=","value":0.2}}`, "", 0.123456),
-			"The alert a is firing since 14:05 UTC: cache_share is 12.3% over 1h, at or below 20%."},
+			"The alert a is firing since 14:05 UTC: cache share is 12.3% over 1 hour, at or below 20%."},
 		{alert(`{"measure":"calls","window":"1h","condition":{"op":"<","value":-20},"compare":"week"}`, "", -30.04),
-			"The alert a is firing since 14:05 UTC: calls changed -30% against the same window a week earlier, below -20%."},
+			"The alert a is firing since 14:05 UTC: calls changed -30% against the same 1 hour last week, below -20%."},
 		{opsBudgetTitle(core.BudgetStatus{Name: "b", Spec: core.BudgetSpec{Window: core.BudgetWeek, SplitBy: []core.BudgetDim{"tenant"}},
 			State: core.BudgetLevelAlert, BucketCounts: map[core.BudgetLevel]int{core.BudgetLevelAlert: 1, core.BudgetLevelOK: 4}}),
 			"The budget b has 1 bucket at or past its alert level this week."},
@@ -237,6 +237,20 @@ func TestOpsTitleWords(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("got  %q\nwant %q", c.got, c.want)
+		}
+	}
+}
+
+// The words match the alerts page's measureWords and windowWords (web/src/screens/alerts/alerts.ts).
+func TestOpsMeasureAndWindowWords(t *testing.T) {
+	for in, want := range map[string]string{"error_rate": "error rate", "latency_p95_ms": "latency p95", "cost_per_call_usd": "cost per call", "calls": "calls"} {
+		if got := opsMeasureWords(in); got != want {
+			t.Errorf("opsMeasureWords(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"30s": "30 seconds", "1m": "1 minute", "90m": "90 minutes", "1h": "1 hour", "1h30m": "1h30m", "": ""} {
+		if got := opsWindowWords(in); got != want {
+			t.Errorf("opsWindowWords(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

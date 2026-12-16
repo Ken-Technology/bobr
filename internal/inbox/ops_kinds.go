@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/alerts"
@@ -83,25 +85,27 @@ func alertCollector(d Deps) Collector {
 	}
 }
 
-// opsAlertTitle: "The alert support-errors is firing since 14:05 UTC: error_rate for operation support.reply is 18%
-// over 5m, above 10%." With compare: "... cost_usd changed +45.2% against the previous window, above 20%."
+// opsAlertTitle, in the alerts page's words: "The alert support-errors is firing since 14:05 UTC: error rate for
+// operation support.reply is 18% over 5 minutes, above 10%." With compare: "... cost changed +45.2% against the
+// previous 1 hour, above 20%."
 func opsAlertTitle(s core.AlertState, spec core.AlertSpec, now time.Time) string {
 	of := ""
 	if s.Series != "" {
 		of = " for " + spec.By + " " + s.Series
 	}
-	head := fmt.Sprintf("The alert %s is firing since %s: %s%s", s.Alert, opsClock(s.Since, now), spec.Measure, of)
+	head := fmt.Sprintf("The alert %s is firing since %s: %s%s", s.Alert, opsClock(s.Since, now), opsMeasureWords(spec.Measure), of)
 	op := opsOps[spec.Condition.Op]
+	window := opsWindowWords(spec.Window)
 	if spec.Compare == "" {
 		unit := ""
 		if m, ok := core.MeasureByName(spec.Measure); ok {
 			unit = m.Unit
 		}
-		return fmt.Sprintf("%s is %s over %s, %s %s.", head, opsValue(unit, s.Value), spec.Window, op, opsValue(unit, spec.Condition.Value))
+		return fmt.Sprintf("%s is %s over %s, %s %s.", head, opsValue(unit, s.Value), window, op, opsValue(unit, spec.Condition.Value))
 	}
-	against := "the previous window"
+	against := "the previous " + window
 	if spec.Compare == "week" {
-		against = "the same window a week earlier"
+		against = "the same " + window + " last week"
 	}
 	change := opsNumber(math.Round(s.Value*10) / 10)
 	if s.Value >= 0 {
@@ -111,6 +115,39 @@ func opsAlertTitle(s core.AlertState, spec core.AlertSpec, now time.Time) string
 }
 
 var opsOps = map[string]string{">": "above", ">=": "at or above", "<": "below", "<=": "at or below"}
+
+// opsMeasureWords is a measure's name in words, as the alerts page writes it (measureWords in
+// web/src/screens/alerts/alerts.ts): the unit suffix dropped and each "_" a space.
+func opsMeasureWords(m string) string {
+	if s, ok := strings.CutSuffix(m, "_usd"); ok {
+		m = s
+	} else {
+		m = strings.TrimSuffix(m, "_ms")
+	}
+	return strings.ReplaceAll(m, "_", " ")
+}
+
+// opsWindowRE is a window the alerts page writes in words: a whole number of seconds, minutes or hours.
+var opsWindowRE = regexp.MustCompile(`^(\d+)([smh])$`)
+
+var opsUnits = map[string]string{"s": "second", "m": "minute", "h": "hour"}
+
+// opsWindowWords is a window in words, as the alerts page writes it (windowWords): "5 minutes", "1 hour". Any
+// other window, such as "1h30m", stays as written.
+func opsWindowWords(w string) string {
+	m := opsWindowRE.FindStringSubmatch(w)
+	if m == nil {
+		return w
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return w
+	}
+	if n == 1 {
+		return "1 " + opsUnits[m[2]]
+	}
+	return strconv.Itoa(n) + " " + opsUnits[m[2]] + "s"
+}
 
 // opsValue writes a value in its measure's unit: 18%, $12.40, 850 ms or a plain number.
 func opsValue(unit string, v float64) string {

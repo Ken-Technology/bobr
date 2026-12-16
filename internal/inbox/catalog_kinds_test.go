@@ -238,7 +238,7 @@ func TestSourceFailingKind(t *testing.T) {
 		t.Fatalf("ids %v, want the vendors source, fake-b's list and litellm", catIDs(items))
 	}
 	vendors := byID[fmt.Sprintf("source_failing:vendors:%d", okAt.Unix())]
-	if vendors.Title != "The vendors source has failed 3 times in a row since its last good run on 2026-11-20: fake-b: 503 Service Unavailable." ||
+	if vendors.Title != "The check of your vendors' lists has failed 3 times in a row since its last good run on 2026-11-20: fake-b: 503 Service Unavailable." ||
 		vendors.Subject != (core.InboxRef{Kind: "source", Name: "vendors"}) ||
 		!slices.Equal(vendors.Actions, []string{core.InboxActOpen, core.InboxActDismiss}) {
 		t.Fatalf("vendors %+v", vendors)
@@ -249,7 +249,7 @@ func TestSourceFailingKind(t *testing.T) {
 		t.Fatalf("fake-b %+v", fakeB)
 	}
 	litellm := byID[fmt.Sprintf("source_failing:litellm:%d", staleAt.Unix())]
-	if litellm.Title != "The litellm source has had no good run since 2026-11-30 06:00 UTC." {
+	if litellm.Title != "The LiteLLM catalog has had no good run since 2026-11-30 06:00 UTC." {
 		t.Fatalf("litellm %+v", litellm)
 	}
 	if items, err := sourceFailingCollector(Deps{Store: e.st, Registry: e.reg})(ctx, "demo", catNow); err != nil || items != nil {
@@ -398,7 +398,17 @@ func TestCatTitles(t *testing.T) {
 			"Listing fake-b's models has had no good list since 2026-11-30 06:00 UTC: fake-b: 401 key revoked."},
 		// A cut that falls right after a period ends in three dots, not four.
 		{catSourceTitle("source", "litellm", core.SourceState{Failures: 3, LastError: strings.Repeat("x", 119) + ". Then more."}),
-			"The litellm source has failed 3 times in a row and never worked: " + strings.Repeat("x", 119) + "..."},
+			"The LiteLLM catalog has failed 3 times in a row and never worked: " + strings.Repeat("x", 119) + "..."},
+		// An HTTP answer reads in words: a vendor's refused key, a catalog's refused access, any other code.
+		{catSourceTitle("vendor", "fake-c", core.SourceState{Failures: 3, LastError: "GET https://fake-c.example.com/v1/models: HTTP 401"}),
+			"Listing fake-c's models has failed 3 times in a row and never worked: the key was refused (HTTP 401)."},
+		{catSourceTitle("source", "vendors", core.SourceState{Failures: 3,
+			LastError: "fake-b: GET https://fake-b.example.com/v1/models: HTTP 403; fake-c: GET https://fake-c.example.com/v1/models: HTTP 502"}),
+			"The check of your vendors' lists has failed 3 times in a row and never worked: fake-b: the key was refused (HTTP 403); fake-c: could not be read (HTTP 502)."},
+		{catSourceTitle("source", "modelsdev", core.SourceState{Failures: 4, LastError: "GET https://models.dev/api.json: HTTP 401"}),
+			"The models.dev catalog has failed 4 times in a row and never worked: access was refused (HTTP 401)."},
+		{catSourceTitle("source", "extra", core.SourceState{Failures: 3, LastError: "dial tcp: connection refused"}),
+			"The extra source has failed 3 times in a row and never worked: dial tcp: connection refused."},
 	} {
 		if c.got != c.want {
 			t.Errorf("title %q, want %q", c.got, c.want)

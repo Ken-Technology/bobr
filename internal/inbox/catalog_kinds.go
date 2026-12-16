@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -255,13 +256,14 @@ func catSourceItem(kind, name, keyName string, st core.SourceState, now time.Tim
 	return it
 }
 
-// catSourceTitle: "The modelsdev source has failed 3 times in a row since its last good run on 2026-11-20: <error>."
+// catSourceTitle: "The models.dev catalog has failed 3 times in a row since its last good run on 2026-11-20: <error>."
+// A built-in source goes by its label (catSourceLabels), any other by its name.
 func catSourceTitle(kind, name string, st core.SourceState) string {
-	what, good := "The "+name+" source", "good run"
+	what, good := cmp.Or(catSourceLabels[name], "The "+name+" source"), "good run"
 	if kind == "vendor" {
 		what, good = "Listing "+name+"'s models", "good list"
 	}
-	last := catErrorText(st.LastError)
+	last := catErrorText(catErrorWords(st.LastError, kind == "vendor" || name == "vendors"))
 	switch {
 	case st.Failures >= catStaleFailures && !st.LastOKAt.IsZero():
 		return catSentence(fmt.Sprintf("%s has failed %d times in a row since its last %s on %s%s", what, st.Failures, good,
@@ -283,6 +285,32 @@ func catErrorText(e string) string {
 		e = strings.TrimRight(string(r[:catErrorRunes]), " .") + "..." // a cut after a period ends in "...", not "...."
 	}
 	return ": " + e
+}
+
+// catSourceLabels name the built-in sources as Settings > Upstream changes does (web/src/screens/upstream/sources.ts,
+// KINDS). A source item is a built-in source, whose name is its kind, or a file source.
+var catSourceLabels = map[string]string{
+	"modelsdev": "The models.dev catalog", "litellm": "The LiteLLM catalog", "openrouter": "The OpenRouter catalog",
+	"vercel": "The Vercel AI Gateway catalog", "vendors": "The check of your vendors' lists",
+}
+
+// catHTTPAnswer is how bobr keeps a fetch that answered other than 200 (internal/modelcat/fetch.go, statusError).
+var catHTTPAnswer = regexp.MustCompile(`GET \S+: HTTP (\d{3})`)
+
+// catErrorWords is e with each HTTP answer in words: 401 and 403 are "the key was refused (HTTP 401)" for a vendor's
+// list (key), else "access was refused (HTTP 401)"; any other code is "could not be read (HTTP 503)". Other text
+// stays as written. The web says the same (errorWords in web/src/screens/upstream/sources.ts).
+func catErrorWords(e string, key bool) string {
+	return catHTTPAnswer.ReplaceAllStringFunc(e, func(m string) string {
+		code := m[len(m)-3:]
+		switch {
+		case (code == "401" || code == "403") && key:
+			return "the key was refused (HTTP " + code + ")"
+		case code == "401" || code == "403":
+			return "access was refused (HTTP " + code + ")"
+		}
+		return "could not be read (HTTP " + code + ")"
+	})
 }
 
 // catSentence ends s with a period, unless it ends with "...".
