@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setTransport } from '../api/client';
 import { fixtureTransport } from '../fixtures/transport';
@@ -161,6 +161,22 @@ describe('ThinkingSelect for a model', () => {
     expect(line.id).toBe('th');
     expect(document.querySelector('label')!.htmlFor).toBe('th');
     expect(screen.queryByText(/takes no thinking level/)).toBeNull();
+  });
+
+  it('keeps only its button when the form says the refusal itself', async () => {
+    render(<Field label="Thinking"><ThinkingSelect model="small-1" value="max" mustFix said onChange={() => undefined} /></Field>);
+    expect(await screen.findByRole('button', { name: 'Use High' })).toBeTruthy();
+    expect(screen.queryByText(/does not have Max/)).toBeNull();
+    cleanup();
+    render(<Field label="Thinking"><ThinkingSelect model="small-2" value="low" mustFix said onChange={() => undefined} /></Field>);
+    expect(await screen.findByRole('button', { name: 'Clear' })).toBeTruthy();
+    expect(screen.queryByText(/clear the level to save/)).toBeNull();
+  });
+
+  it('names the empty choice as the form asks', () => {
+    render(<Field label="Thinking"><ThinkingSelect value={undefined} unsetLabel="the operation's" onChange={() => undefined} /></Field>);
+    const select = screen.getByLabelText('Thinking') as HTMLSelectElement;
+    expect(select.options[0].text).toBe("the operation's");
   });
 
   it('says so and proposes the nearest level when the model changes under a level it lacks', async () => {

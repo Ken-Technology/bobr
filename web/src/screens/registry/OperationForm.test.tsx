@@ -821,6 +821,10 @@ describe('operation form: a thinking level the server would refuse', () => {
     expect(thinkingOf(drawer).querySelector('.sf-src')!.textContent).toBe('Set here: Medium, which small-2 does not take');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(await within(thinkingOf(drawer)).findByText('small-2 does not have Medium. Pick None or Low, or clear the level.')).toBeTruthy();
+    // Said once: the select's own sentence goes once the form shows the refusal; its button stays.
+    expect(within(thinkingOf(drawer)).queryByText(/pick a level it has to save/)).toBeNull();
+    expect(within(thinkingOf(drawer)).getAllByText(/does not have Medium/)).toHaveLength(1);
+    expect(within(thinkingOf(drawer)).getByRole('button', { name: 'Use Low' })).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);
     await user.click(within(thinkingOf(drawer)).getByRole('button', { name: 'Use Low' }));
     await review(user, drawer);

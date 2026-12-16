@@ -481,7 +481,8 @@ export function SettingsForm({
           })}
           {line('thinking', (
             <ThinkingSelect id={ids('thinking').id} model={thinkingModel} value={thinking} disabled={disabled || thinkingOff}
-              thinking={think} vendors={order} mustFix={refused} onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
+              thinking={think} vendors={order} mustFix={refused} said={!!errorOf('thinking')}
+              onChange={(t) => write({ thinking: t as ThinkingLevel | undefined })} />
           ), {
             notes: note(noThinking && (thinkingOff
               ? `bobr sends ${run.model} no thinking level. Pick a model that lists thinking levels to set one.`
