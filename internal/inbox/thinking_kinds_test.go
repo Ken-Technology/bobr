@@ -170,3 +170,32 @@ func TestThinkingLevelFoldTellsEveryVariant(t *testing.T) {
 		t.Errorf("touches %v, want %v", plan.Touches, want)
 	}
 }
+
+// What is not a mismatch is no item: a level the model takes, a deleted setting, a model with no thinking control
+// asked none, an override that reaches several models, and a setting with no level.
+func TestThinkingLevelKindLeavesTheRest(t *testing.T) {
+	st := tlProject(t)
+	ctx := context.Background()
+	tlPut(t, st, core.KindModel, "small-1", tlModel("low", "high"))
+	tlPut(t, st, core.KindModel, "embed-1", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"embed-1"}]}]}`)
+	tlPut(t, st, core.KindGroup, "support", `{}`)
+	tlPut(t, st, core.KindOperation, "support.classify", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"low"}}`)
+	tlPut(t, st, core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"high"}}`)
+	tlPut(t, st, core.KindOperation, "search.embed", `{"group":"support","type":"chat","settings":{"model":"embed-1","thinking":"none"}}`)
+	tlPut(t, st, core.KindOperation, "agents.plan", `{"group":"support","type":"chat","settings":{"model":"small-1"},
+		"variants":[{"name":"a","weight":50,"settings":{}},{"name":"b","weight":50,"settings":{}}]}`)
+	tlPut(t, st, core.KindOverride, "pin-t1", `{"tenant":"t-1","operation":"agents.plan","settings":{"thinking":"high"}}`)
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindOperation, Name: "support.reply", Delete: true,
+		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
+		t.Fatal(err)
+	}
+	tlPut(t, st, core.KindModel, "small-1", tlModel("low", "medium"))
+
+	items, err := thinkingLevelCollector(Deps{Store: st})(ctx, "demo", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items != nil {
+		t.Fatalf("items %+v, want none", items)
+	}
+}

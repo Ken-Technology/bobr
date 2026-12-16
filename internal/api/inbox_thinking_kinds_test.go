@@ -57,6 +57,19 @@ func TestInboxThinkingLevelKind(t *testing.T) {
 	if ids := inboxThinkingIDs(t, srv); len(ids) != 0 {
 		t.Fatalf("after dismiss: %v", ids)
 	}
+	// Dismissing hides the item and changes no setting: the mismatch route still lists it.
+	resp, body = srv.Do(t, "GET", "/admin/v1/thinking/mismatches", "")
+	var mm struct {
+		Mismatches []struct {
+			Name  string `json:"name"`
+			Model string `json:"model"`
+			Level string `json:"level"`
+		} `json:"mismatches"`
+	}
+	if err := json.Unmarshal(body, &mm); err != nil || resp.StatusCode != http.StatusOK || len(mm.Mismatches) != 1 ||
+		mm.Mismatches[0].Name != "support.reply" || mm.Mismatches[0].Model != "small-1" || mm.Mismatches[0].Level != "high" {
+		t.Fatalf("mismatches after dismiss: %d %s", resp.StatusCode, body)
+	}
 
 	// The operation moves to large-1, which takes high; then large-1 loses high: a new mismatch, a new key.
 	put(t, srv, "operation", "support.reply", `{"group":"support","type":"chat","settings":{"model":"large-1","thinking":"high"}}`)
