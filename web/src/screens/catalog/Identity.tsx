@@ -3,15 +3,18 @@
 
 // One catalog identity: its facts, every vendor's offer of it side by side, its family in release
 // order, and the project's models that are it.
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { tokens } from '../../lib/format';
+import { editRole, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { filterHref } from '../../ui/filter';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { AddModelDialog } from './AddModel';
 import { identityHref, priceCell, retryable } from './catalog';
 import { StatusText } from './Catalog';
-import type { CatalogModel, CatalogModelDetail, Offer } from './types';
+import type { CatalogModel, CatalogModelDetail, ListingList, Offer } from './types';
 
 const size = (n?: number) => (n ? tokens(n) : '-');
 const list = (xs?: string[]) => (xs?.length ? xs.join(', ') : '-');
@@ -114,19 +117,44 @@ function Timeline({ id, members }: { id: string; members: CatalogModel[] }) {
   );
 }
 
+// InProject is the project's models that are this identity and, for someone who may change models, the
+// button that adds it.
 function InProject({ id, names }: { id: string; names: string[] }) {
-  if (!names.length) {
-    return (
-      <div className="ct-note">
-        <p>None of this project's models is this identity.</p>
-        <p className="mono ct-cmd">{`bobr model import <name> ${id} --tier <vendor> --reason "..."`}</p>
-      </div>
-    );
-  }
+  const mayAdd = can(useSession(), editRole('model'));
   return (
-    <ul className="ct-names">
-      {names.map((n) => <li key={n}><a className="mono ct-link" href={href('models', n)}>{n}</a></li>)}
-    </ul>
+    <div className="ct-note">
+      {names.length ? (
+        <ul className="ct-names">
+          {names.map((n) => <li key={n}><a className="mono ct-link" href={href('models', n)}>{n}</a></li>)}
+        </ul>
+      ) : (
+        <p>None of this project's models is this identity.</p>
+      )}
+      {mayAdd && <AddToProject id={id} />}
+    </div>
+  );
+}
+
+// AddToProject is the button that adds the identity id. The vendors offered are the project's vendors whose
+// own list has it now: a deleted vendor's listings stay on the server, so a listing counts only while its
+// vendor is still one of the project's.
+function AddToProject({ id }: { id: string }) {
+  const listings = useApi<ListingList>('/admin/v1/catalog/listings', { matched: 'true' });
+  const objects = useObjects('vendor');
+  const [adding, setAdding] = useState(false);
+  const project = new Set((objects.data ?? []).map((o) => o.name));
+  const vendors = (listings.data?.listings ?? []).filter((l) => l.model_id === id && !l.gone_since && project.has(l.vendor));
+  const read = listings.data !== undefined && objects.data !== undefined;
+  const failed = listings.error !== undefined || objects.error !== undefined;
+  return (
+    <>
+      <div className="ct-add">
+        <Button size="sm" icon="plus" disabled={!vendors.length} onClick={() => setAdding(true)}>Add to project</Button>
+        {read && !failed && !vendors.length && <span>No vendor in this project lists <span className="mono">{id}</span>.</span>}
+        {failed && <span className="ct-err">The vendors' lists could not be read. Reload the page to try again.</span>}
+      </div>
+      {adding && <AddModelDialog id={id} vendors={vendors} onClose={() => setAdding(false)} />}
+    </>
   );
 }
 

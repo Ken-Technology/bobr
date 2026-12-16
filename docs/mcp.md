@@ -14,7 +14,7 @@ There are two transports:
 
 ## A key for an agent
 
-Give each agent a key of its own with the role `change`, never an `admin` key. An admin creates it once, and bobr shows the key this once:
+Give each agent a key of its own with the role `change`, never an `admin` key. An admin creates it once, and bobr shows the key this once. In the app, Connect an agent on Spend > Keys and agents makes it, with the setup for each client next to it; with the CLI:
 
 ```sh
 bobr key create triage-agent --role change --note "a key for the triage agent"
@@ -26,7 +26,7 @@ Key (shown once):
 bobr_...
 ```
 
-A `change` key can do what an agent needs to tune an operation, always on behalf of an issue or a person: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, or Revoke on the app's API keys (Spend > Keys and agents), ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
+A `change` key can do what an agent needs to tune an operation, always on behalf of an issue or a person: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, or Revoke on its row of the app's Spend > Keys and agents, ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
 
 On the demo, create one and keep it in `AGENT_KEY` instead of on the screen, then check its role:
 
