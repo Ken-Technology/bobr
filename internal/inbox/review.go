@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,7 +17,8 @@ import (
 )
 
 // The catalog_review kind: each open item of the catalog's review queue the project sees (its own and the
-// server's) is one inbox item. Dismissing it hides it from the inbox only; the review queue keeps it open.
+// server's) is one inbox item. Dismissing it hides it from the inbox only; the review queue keeps it open. An
+// unmatched id that a new_model or new_version item names is left out: one id is one inbox item.
 func init() { addCollector(core.InboxCatalogReview, reviewCollector) }
 
 func reviewCollector(d Deps) Collector {
@@ -24,12 +27,44 @@ func reviewCollector(d Deps) Collector {
 		if err != nil {
 			return nil, err
 		}
-		items := make([]core.InboxItem, 0, len(rows))
+		all := make([]core.InboxItem, 0, len(rows))
+		vendors := map[string]bool{} // vendors with an unmatched id
 		for _, r := range rows {
-			items = append(items, reviewItem(r))
+			it := reviewItem(r)
+			if r.Kind == "unmatched" && it.VendorModel != "" {
+				vendors[it.Vendor] = true
+			}
+			all = append(all, it)
+		}
+		named, err := upstreamNamed(ctx, d.Store, project, slices.Sorted(maps.Keys(vendors)))
+		if err != nil {
+			return nil, err
+		}
+		items := all[:0]
+		for _, it := range all {
+			if it.VendorModel != "" && named[it.Vendor+"/"+it.VendorModel] {
+				continue // the new_model or new_version item of this id is the one with the action
+			}
+			items = append(items, it)
 		}
 		return items, nil
 	}
+}
+
+// upstreamNamed answers the vendor/id pairs that a stored new_model or new_version item of project names, in any
+// state, for each of vendors: one read per vendor.
+func upstreamNamed(ctx context.Context, st core.Store, project string, vendors []string) (map[string]bool, error) {
+	named := map[string]bool{}
+	for _, v := range vendors {
+		items, err := st.ListInboxItems(ctx, core.InboxQuery{Project: project, Kinds: []string{core.InboxNewModel, core.InboxNewVersion}, Vendor: v})
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range items {
+			named[it.Vendor+"/"+it.VendorModel] = true
+		}
+	}
+	return named, nil
 }
 
 // reviewDetails are the fields of a review item's details its sentence reads; each kind sets some of them.
