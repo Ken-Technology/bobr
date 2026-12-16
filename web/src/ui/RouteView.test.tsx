@@ -105,6 +105,12 @@ describe('RouteView', () => {
     expect(texts(document, '.rv-rules dt')).toEqual(['When a try fails']);
   });
 
+  it("names the body fields an entry sends, in name order", () => {
+    render(<RouteView route={[{ vendors: [{ ...A, body: { route_hint: 'x', provider: { ignore: ['h1'] } } }] }]} />);
+    const a = document.querySelector('.vrow') as HTMLElement;
+    expect(texts(a, '.rv-notes p')).toContain('Each request to it sends the body fields provider, route_hint as set here.');
+  });
+
   it("draws a pool tier's sharing, and its wait as the first tier's", () => {
     render(<RouteView route={[{ vendors: [A, B], pool: { initial: 8, min: 2, queue_ms: 2000 } }, { vendors: [C] }]} />);
     expect(texts(document, '.rv-pool')).toEqual([

@@ -1,16 +1,22 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Every operation, in one card per group, with a filter kept in the hash query.
+// Every operation, in one card per group, with a filter kept in the hash query. Each card is a table; a person
+// who may edit operations ticks rows in any of them, one selection for the page: a card's header box ticks its
+// group, and a new filter starts from nothing. The bar above the cards holds the actions (OpsBulk.tsx).
 import { useState } from 'react';
-import type { OperationSpec } from '../../api/types';
+import type { GroupSpec, OperationSpec } from '../../api/types';
+import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { useBulk } from '../../ui/BulkBar';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Pill } from '../../ui/kit';
-import { byName, editRole, modelsRun, type OpView, opView, type Registry } from './registry';
+import { opsActions } from './OpsBulk';
+import { byName, editRole, modelsRun, type OpView, opView, type Registry, specOf } from './registry';
 import { FROM_LABEL } from './Settings';
 import { type EditTarget, SpecEditor } from './SpecEditor';
 
@@ -34,48 +40,44 @@ export function Sensitive() {
   );
 }
 
-// Head labels the columns of a group's rows. A phone shows no head: the type and thinking level go on a
-// line under the name.
-function Head() {
-  return (
-    <div className="rg-tr rg-op th">
-      <span>Operation</span>
-      <span className="rg-type">Type</span>
-      <span>Model</span>
-      <span className="rg-think">Thinking</span>
-      <span />
-    </div>
-  );
-}
-
-function Row({ v }: { v: OpView }) {
-  const model = v.settings.model;
-  const thinking = v.settings.thinking;
-  return (
-    <div className="rg-tr rg-op">
-      <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a>
-      <span className="muted rg-type">{v.spec.type}</span>
-      <span className="rg-ell">
-        {model ? (
-          <>
-            <span className="mono">{String(model.value)}</span>
-            {model.source !== 'operation' && <span className="muted rg-src">{FROM_LABEL[model.source]}</span>}
-          </>
-        ) : (
-          <span className="faint">No model</span>
-        )}
-      </span>
-      <span className={thinking && thinking.source !== 'operation' ? 'rg-think muted' : 'rg-think'} title={thinking && thinking.source !== 'operation' ? FROM_LABEL[thinking.source] : undefined}>
-        {thinking ? String(thinking.value) : ''}
-      </span>
+// The columns of every group's table. The first cell is the name link alone: the table names a row's checkbox
+// after it ("Select support.reply"). The flags sit beside the name on a phone.
+const COLUMNS: Column<OpView>[] = [
+  { key: 'name', header: 'Operation', cell: (v) => <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
+  { key: 'type', header: 'Type', width: '120px', cell: (v) => <span className="muted">{v.spec.type}</span> },
+  {
+    key: 'model', header: 'Model', width: '34%',
+    cell: (v) => {
+      const model = v.settings.model;
+      if (!model) return <span className="faint">No model</span>;
+      return (
+        <>
+          <span className="mono">{String(model.value)}</span>
+          {model.source !== 'operation' && <span className="muted rg-src">{FROM_LABEL[model.source]}</span>}
+        </>
+      );
+    },
+  },
+  {
+    key: 'thinking', header: 'Thinking', width: '110px',
+    cell: (v) => {
+      const t = v.settings.thinking;
+      if (!t) return '';
+      return t.source === 'operation' ? String(t.value) : <span className="muted" title={FROM_LABEL[t.source]}>{String(t.value)}</span>;
+    },
+  },
+  {
+    key: 'flags', header: '', width: '72px', align: 'right', phoneAside: true,
+    cell: (v) => (
       <span className="rg-flags">
         {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="violet" title="Runs an A/B test">A/B</Pill>}
         {v.spec.sensitive && <Sensitive />}
       </span>
-      <span className="muted rg-sub">{thinking ? `${v.spec.type} · thinking ${String(thinking.value)}` : v.spec.type}</span>
-    </div>
-  );
-}
+    ),
+  },
+];
+
+const nameOf = (v: OpView) => v.name;
 
 export function OperationList({ r, query }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
@@ -94,6 +96,14 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const cards = groups
     .map((g) => ({ name: g, object: byName(r.groups, g), ops: shown.filter((v) => v.spec.group === g) }))
     .filter((c) => c.ops.length > 0 || !filtering);
+  const canEdit = can(session, editRole('operation'));
+  // One selection for every card, scoped by the filter: a new filter starts from nothing, and a row the filter
+  // hides or a reload drops leaves it.
+  const sel = useSelection(JSON.stringify([filters, q]), shown.map(nameOf));
+  const bulk = useBulk({
+    noun: 'operations', actions: opsActions(r), picked: shown.filter((v) => sel.selected.has(v.name)),
+    onClear: sel.clear, reload: r.reload,
+  });
 
   let body;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
@@ -104,6 +114,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
     body = (
       <div className="scroll">
         <div className="content rg-stack">
+          {canEdit && bulk.banner}
           <FilterBar
             facets={facets}
             value={filters}
@@ -111,26 +122,34 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
             placeholder="Filter operations"
             onChange={(f, free) => navigate(filterHref('operations', { ...f, q: free }))}
           />
+          {canEdit && bulk.bar}
           {cards.length === 0 ? (
             <EmptyState title="No operations match." action={<a className="link" href={href('operations')}>Clear the filter</a>} />
           ) : (
-            cards.map((c) => (
-              <Card key={c.name} className="rg-list">
-                <CardHeader title={<span className="mono">{c.name}</span>}>
-                  {!c.object && <span className="faint rg-hint">No group object</span>}
-                  {can(session, editRole('group')) && (
-                    <IconButton
-                      icon="settings"
-                      label="Edit group"
-                      onClick={() => setEdit(c.object ? { kind: 'group', object: c.object } : { kind: 'group', name: c.name })}
-                    />
+            cards.map((c) => {
+              const model = specOf<GroupSpec>(c.object).settings?.model;
+              return (
+                <Card key={c.name} className="rg-list">
+                  <CardHeader title={<span className="mono">{c.name}</span>}>
+                    {model && <span className="muted rg-gm">Model <span className="mono">{model}</span></span>}
+                    {!c.object && <span className="faint rg-hint">No group object</span>}
+                    {can(session, editRole('group')) && (
+                      <IconButton
+                        icon="settings"
+                        label="Edit group"
+                        onClick={() => setEdit(c.object ? { kind: 'group', object: c.object } : { kind: 'group', name: c.name })}
+                      />
+                    )}
+                  </CardHeader>
+                  {c.ops.length ? (
+                    <DataTable rows={c.ops} columns={COLUMNS} rowKey={nameOf} label={`Operations in ${c.name}`}
+                      selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined} />
+                  ) : (
+                    <p className="rg-note">No operations in this group yet.</p>
                   )}
-                </CardHeader>
-                {c.ops.length
-                  ? <><Head />{c.ops.map((v) => <Row key={v.name} v={v} />)}</>
-                  : <p className="rg-note">No operations in this group yet.</p>}
-              </Card>
-            ))
+                </Card>
+              );
+            })
           )}
         </div>
       </div>
@@ -145,6 +164,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
         )}
       />
       {body}
+      {bulk.drawer}
       {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
     </>
   );

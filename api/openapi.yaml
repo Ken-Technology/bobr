@@ -14899,6 +14899,20 @@ components:
             `chat`: this chat model serves the model's evaluation or OCR type
             through bobr's bridge. Absent means the vendor serves the type
             itself.
+        body:
+          type: object
+          additionalProperties: true
+          description: |
+            Top-level body fields every request at this entry sends as they
+            are, such as an OpenAI-compatible router's own `provider`
+            preferences. A field bobr writes itself must hold the same value.
+            When the call relies on a `request` privacy claim, the claim's
+            body fields merge with these: two objects key by key, and any
+            other value both set must be the same JSON. Either conflict
+            refuses the attempt with kind `privacy` before anything is sent,
+            and the route moves on. A write refuses it on a vendor whose
+            adapter sends no body fields (only `openai`, `anthropic` and
+            `mapped` do) and on a `lane: batch` entry.
         privacy:
           $ref: "#/components/schemas/VendorPrivacy"
           description: What this entry offers about where data goes, over its vendor's `privacy`.
@@ -21968,7 +21982,7 @@ components:
           description: The catalog provider whose offers this vendor serves, such as `demo-a`.
         list:
           type: string
-          description: The lister. Absent means the one named like the adapter; `off` means none.
+          description: The lister. Absent means the one named like the adapter, and none when no lister has that name; `off` means none. Any other value names a lister (`openai` and `anthropic` ship), and a write that names one that does not exist is refused.
         prices:
           type: string
           description: Absent or `catalog` lets prices come from the catalog; `manual` never writes them.

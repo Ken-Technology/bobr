@@ -322,12 +322,18 @@ func TestRunnerVendorWithoutLister(t *testing.T) {
 	e := newDBEnv(t, config.Config{})
 	ctx := context.Background()
 	if _, _, err := e.st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindVendor, Name: "v1",
-		Spec:   json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"nolister"}}`),
+		Spec:   json.RawMessage(`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"off"}}`),
 		Reason: "test", Actor: "admin", ActorKind: "key"}); err != nil {
 		t.Fatal(err)
 	}
+	// A write refuses a list that names no lister, so this one was stored before writes did.
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{catalog,list}', '"nolister"')
+		WHERE project = 'demo' AND kind = 'vendor' AND name = 'v1'`); err != nil {
+		t.Fatal(err)
+	}
 	rr, err := e.s.Run(ctx, "vendors", "demo", RunOptions{})
-	if err != nil || rr.Run.Status != "failed" || rr.Run.Error != "v1: no lister named nolister" || rr.Run.Counts["failed_vendors"] != 1 {
+	if err != nil || rr.Run.Status != "failed" || rr.Run.Counts["failed_vendors"] != 1 ||
+		rr.Run.Error != "v1: catalog.list names nolister, which is not a lister; the listers are anthropic, openai, or off" {
 		t.Fatalf("a vendor whose lister does not exist: %+v %v", rr.Run, err)
 	}
 	if _, err := e.s.Run(ctx, "vendors", "", RunOptions{}); !errors.Is(err, core.ErrInvalid) {

@@ -137,6 +137,9 @@ func routeProblem(model string, m *core.ModelSpec, rv core.RouteVendor, v *core.
 	if rv.Dialect != nil && !info.Dialects {
 		return fmt.Sprintf("model %s: vendor %s (adapter %s) takes no dialect", model, rv.Vendor, v.Adapter)
 	}
+	if len(rv.Body) > 0 && !info.BodyFields {
+		return fmt.Sprintf("model %s: vendor %s (adapter %s) sends no body fields of a route entry", model, rv.Vendor, v.Adapter)
+	}
 	if rv.Speed != "" {
 		cannot := fmt.Sprintf("model %s: vendor %s (adapter %s) cannot send speed %s", model, rv.Vendor, v.Adapter, rv.Speed)
 		if info.FastMode == nil {
