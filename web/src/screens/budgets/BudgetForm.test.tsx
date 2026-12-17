@@ -38,9 +38,10 @@ const inWordsOf = (drawer: HTMLElement) => within(drawer).getByRole('region', { 
 const dayFrom = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 // nextMonth is the 15th of next month, as YYYY-MM-DD.
 const nextMonth = new Date(Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth() + 1, 15)).toISOString().slice(0, 10);
-// scopeOf is the list's Scope cell of budget name: the cell whose label (the phone card's) is Scope.
+// scopeOf is what the list's Scope cell of budget name says it counts (the window is on its own line under
+// it): the cell whose label (the phone card's) is Scope.
 const scopeOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('td')]
-  .find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Scope')!.querySelector('.dtbl-v')!.textContent;
+  .find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Scope')!.querySelector('.bud-scope-l')!.textContent;
 // linesOf is the review's lines as the drawer shows them.
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent);
 // wordsFor is what the review says for a change from before (null for a new budget) to after: the shared

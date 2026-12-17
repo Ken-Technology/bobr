@@ -16,7 +16,7 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 });
 
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
-const listed = () => screen.getAllByRole('row').slice(1).map((r) => within(r).getByRole('link').textContent);
+const listed = () => screen.getAllByRole('row').slice(1).map((r) => r.querySelector('.bud-link')!.textContent);
 
 // override replaces one fixture route's reply.
 function override(routes: FixtureRoute[], method: string, reply: FixtureRoute['reply']): FixtureRoute {
@@ -41,24 +41,42 @@ describe('budgets screen', () => {
 
     const cap = within(rowOf('tenant-cap'));
     expect(cap.getByText('hard')).toBeTruthy();
+    expect(cap.getByText('hard').className).toBe('pill nt');
     expect(cap.getByText('$9.60 in 5 buckets, $3.00 each')).toBeTruthy();
     expect(screen.getByRole('meter', { name: 'tenant-cap used' }).getAttribute('aria-valuenow')).toBe('100');
     expect(screen.getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
 
     expect(within(rowOf('watch')).getByText('observe')).toBeTruthy();
     expect(within(rowOf('fc')).getByText(dateShort(new Date(now.getTime() + 3 * DAY).toISOString()))).toBeTruthy();
-    expect(within(rowOf('fc')).getByText(/^total since .*, Europe\/Berlin$/)).toBeTruthy();
+    expect(rowOf('fc').querySelector('.bud-win')!.textContent).toMatch(/^Total since .*, Europe\/Berlin$/);
     expect(within(rowOf('new-one')).getByText('counting')).toBeTruthy();
     expect(within(rowOf('new-one')).getByText(NONE)).toBeTruthy();
 
     const fakeA = within(rowOf('fake-a-monthly'));
-    expect(fakeA.getByText('vendor fake-a')).toBeTruthy();
-    expect(fakeA.getByText('month')).toBeTruthy();
+    expect(rowOf('fake-a-monthly').querySelector('.bud-scope-l')!.textContent).toBe('vendor fake-a');
+    expect(fakeA.getByText('Each month')).toBeTruthy();
     expect(fakeA.getByText('$4.10 of $5.00')).toBeTruthy();
     const meter = screen.getByRole('meter', { name: 'fake-a-monthly used' });
     expect(meter.getAttribute('aria-valuenow')).toBe('82');
     expect(meter.querySelectorAll('.bud-tick')).toHaveLength(1);
     expect(meter.querySelector('.bud-fill')!.className).toContain('warn');
+  });
+
+  it('names what a budget counts, each name a link, with its window under it, and every type in one grey pill', async () => {
+    renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await screen.findByRole('link', { name: 'metered-op' });
+    const scope = (name: string) => rowOf(name).querySelector('.bud-scope') as HTMLElement;
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Window');
+    expect(within(scope('fake-a-monthly')).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(within(scope('fake-a-monthly')).getByText('vendor').className).toBe('bud-k');
+    expect(scope('new-one').querySelector('.bud-scope-l')!.textContent).toBe('model large-1 or small-2, not vendor fake-c');
+    expect(within(scope('new-one')).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
+    expect(scope('tenant-cap').querySelector('.bud-scope-l')!.textContent).toBe('operation support.reply, each tenant');
+    expect(within(scope('watch')).getByRole('link', { name: 'search' }).getAttribute('href')).toBe('#/operations?group=search');
+    expect(scope('watch').querySelector('.bud-win')!.textContent).toBe('Each week');
+    for (const name of ['metered-op', 'tenant-cap', 'watch']) {
+      expect(rowOf(name).querySelector('.pill')!.className).toBe('pill nt');
+    }
   });
 
   it('labels the run-out date for the phone card', async () => {
