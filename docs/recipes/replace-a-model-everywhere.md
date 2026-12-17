@@ -23,7 +23,7 @@ The demo runs `support.triage` on `small-1` with thinking `low`. This page shows
 
 ## 1. See where a model is used
 
-A model's page has a Used by card: every place that names the model, grouped by what holds it (Operations, Variants, Group defaults, Project settings, Overrides, Budgets, Rate limits, Families, Judges, Suites, Experiments, Models, Alerts), each group's first 14 rows, then `Show N more`. A group or project default says which operations take their model from it, as in "`support.triage` takes its model from here." The pages of a vendor, an operation, a prompt and a judge have the same card for what names them.
+A model's page has a Used by card: every place that names the model, grouped by what holds it (Operations, Variants, Group defaults, Project settings, Overrides, Budgets, Rate limits, Families, Judges, Suites, Experiments, Models, Alerts), each group's first 14 rows, then `Show N more`. Each row ends in how that place uses the model, such as "default for its operations" or "switches to it when spent". A group or project default says which operations take their model from it, as in "`support.triage` takes its model from here." The pages of a vendor, an operation, a prompt and a judge have the same card for what names them.
 
 `bobr refs` lists the same places from a shell. Both read the route `GET /admin/v1/objects/{kind}/{name}/references`:
 
