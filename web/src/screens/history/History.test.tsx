@@ -279,7 +279,7 @@ function pageOf(first: object, next?: object): FixtureRoute {
 }
 
 describe('Settings > History: badges, names and blocks', () => {
-  it("draws each actor's badge as a glyph in a ring, named by its title", async () => {
+  it("draws each actor's badge as a glyph in a ring, and a person as initials, named by its title", async () => {
     const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
       change(162, 'model', 'small-1', { price: { input: 0.2 } }, { price: { input: 0.3 } }, { actor: 'ops-agent', actor_kind: 'key' }),
       change(161, 'model', 'large-1', { price: { input: 1 } }, { price: { input: 2 } }, { actor: 'bo@example.com', created_at: '2026-12-15T09:00:00Z' }),
@@ -287,15 +287,14 @@ describe('Settings > History: badges, names and blocks', () => {
     ], next_cursor: '' } }) };
     await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
     const badge = (name: string) => screen.getByRole('link', { name }).closest('.chg')!.querySelector('.avatar') as HTMLElement;
-    expect(['small-1', 'large-1', 'embed-1'].map((n) => [badge(n).className, badge(n).title])).toEqual([
-      ['avatar who', 'An agent or a script, with an API key'],
-      ['avatar who', 'A person'],
-      ['avatar who', 'Written by bobr itself'],
+    expect(['small-1', 'large-1', 'embed-1'].map((n) => [badge(n).className, badge(n).title, badge(n).textContent])).toEqual([
+      ['avatar who', 'An agent or a script, with an API key', ''],
+      ['avatar who ini', 'A person', 'BO'],
+      ['avatar who', 'Written by bobr itself', ''],
     ]);
-    for (const n of ['small-1', 'large-1', 'embed-1']) {
-      expect(badge(n).querySelector('svg')).toBeTruthy();
-      expect(badge(n).textContent).toBe(''); // a glyph, no initials
-    }
+    expect(badge('small-1').querySelector('svg')).toBeTruthy();
+    expect(badge('embed-1').querySelector('svg')).toBeTruthy();
+    expect(badge('large-1').querySelector('svg')).toBeNull();
   });
 
   it("lets an object's name break only at its parts", async () => {

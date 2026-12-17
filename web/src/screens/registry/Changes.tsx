@@ -24,16 +24,24 @@ import { editRole, headerProblem } from './registry';
 
 const PAGE = 20;
 
-// Avatar is who made a change or a change set: a glyph in a ring, named by its title. A person, an API key (an agent
-// or a script), the first admin key, or bobr itself.
+// initials are a person's two letters, as the account badge draws them (shell/Shell.tsx, which a screen cannot import:
+// the shell imports every screen): "Ana Moss" is AM, "bo@example.com" is BO.
+function initials(name: string): string {
+  const words = name.split('@')[0].split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const two = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2);
+  return two.toUpperCase();
+}
+
+// Avatar is who made a change or a change set: a person's initials, or a glyph in a ring, named by its title. A
+// person, an API key (an agent or a script), the first admin key, or bobr itself.
 export function Avatar({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
   switch (c.actor_kind) {
     case 'user':
-      return <span className="avatar who" title="A person"><Icon name="user" size={14} /></span>;
+      return <span className="avatar who ini" title="A person">{initials(c.actor)}</span>;
     case 'key':
       return <span className="avatar who" title="An agent or a script, with an API key"><Icon name="bot" size={14} /></span>;
     case 'bootstrap':
-      return <span className="avatar who" title="The project's first admin key"><Mark size={14} /></span>;
+      return <span className="avatar who" title="The project's first admin key"><Mark size={16} /></span>;
     default:
       return <span className="avatar who" title="Written by bobr itself"><Icon name="sync" size={14} /></span>;
   }
@@ -166,6 +174,8 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   const moved = routeMoved(c);
   const after = c.after as ModelSpec | null;
   const names = namesIn(c.before, c.after);
+  const revertable = !created && !(renames(c) && c.change_set);
+  const undoAll = set && setUndoable(set) ? set : undefined;
   return (
     <div className="chg">
       <Avatar c={c} />
@@ -191,35 +201,35 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             {set.undone_by ? <>, undone by <a className="link" href={historyHref({ set: set.undone_by })}>change set {set.undone_by}</a></> : null}
           </div>
         )}
-        {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
-        {moved && route && after && (
-          <div className="rg-route-after">
-            <RouteLanes route={after.route ?? []} model={c.name} modelPrice={after.price} />
-          </div>
-        )}
-        {open && (
-          <Revert
-            c={c}
-            now={now}
-            later={later}
-            onDone={() => {
-              setOpen(false);
-              onReverted(renames(c) ? c.renamed_from : undefined);
-            }}
-          />
-        )}
       </div>
-      {canRevert && (
+      {canRevert && (open || undoAll || revertable) && (
         <span className="rg-chg-acts">
           {open
             ? <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             : (
               <>
-                {set && setUndoable(set) && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
-                {!created && !(renames(c) && c.change_set) && <Button size="xs" variant="ghost" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
+                {undoAll && <Button size="xs" icon="undo" onClick={() => onUndoSet(undoAll)}>Undo all {count(undoAll.size)}</Button>}
+                {revertable && <Button size="xs" variant="ghost" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
               </>
             )}
         </span>
+      )}
+      {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
+      {moved && route && after && (
+        <div className="rg-route-after">
+          <RouteLanes route={after.route ?? []} model={c.name} modelPrice={after.price} />
+        </div>
+      )}
+      {open && (
+        <Revert
+          c={c}
+          now={now}
+          later={later}
+          onDone={() => {
+            setOpen(false);
+            onReverted(renames(c) ? c.renamed_from : undefined);
+          }}
+        />
       )}
     </div>
   );
