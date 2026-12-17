@@ -309,6 +309,21 @@ describe('Replace page', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('names each old model on its own Used by card before a pick, and drops the cards and the hint once one is picked', async () => {
+    const { sent, user } = await open('#/replace?from=small-1,large-1', []);
+    expect(await screen.findByRole('heading', { name: 'Used by small-1' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Used by large-1' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Used by' })).toBeNull();
+    expect(sent).toHaveLength(0);
+    await user.click(screen.getByRole('combobox', { name: 'New model' }));
+    await user.click(screen.getByRole('option', { name: /small-2/ }));
+    await waitFor(() => expect(sent[0]?.body).toEqual({ from: ['small-1', 'large-1'], to: 'small-2', refs: [] }));
+    expect(screen.queryByRole('heading', { name: /^Used by/ })).toBeNull();
+    expect(screen.queryByText('Pick the new model to see what each of these places becomes, and choose which ones move.')).toBeNull();
+    const field = screen.getByText('New model', { selector: 'label' }).closest('.field') as HTMLElement;
+    expect(field.querySelector('.field-hint')).toBeNull();
+  });
+
   it('waits for a new model when the vendor id is no valid name, then sends no create for a model that exists', async () => {
     const { sent, user } = await open('#/replace?from=small-1&vendor=fake-b&vendor_model=Small%2F1', [{ ...GROUP, model: 'small-1' }]);
     expect(sent).toHaveLength(0);
