@@ -199,7 +199,8 @@ describe('kit', () => {
     await user.click(edit);
     expect(document.activeElement?.textContent).toBe('Loading');
     const name = await screen.findByLabelText('Name');
-    expect(document.activeElement).toBe(name);
+    // The panel moves the focus in an effect, which can run a moment after the field is on the page.
+    await waitFor(() => expect(document.activeElement).toBe(name));
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.querySelector('[inert]')).toBeNull();
