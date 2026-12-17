@@ -178,7 +178,9 @@ describe('Duplicate on the model page', () => {
   it('keeps Edit beside Duplicate, opening the editor and not the dialog', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
     const header = screen.getByRole('button', { name: 'Duplicate' }).parentElement!;
-    expect([...header.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Rename', 'Duplicate', 'Edit']);
+    // The phone's More menu holds the same three; the wide header's buttons are these, in this order.
+    expect([...header.querySelectorAll('button')].filter((b) => !b.closest('.only-phone')).map((b) => b.textContent))
+      .toEqual(['Rename', 'Duplicate', 'Edit']);
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByRole('dialog', { name: 'model large-1' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Duplicate large-1' })).toBeNull();
