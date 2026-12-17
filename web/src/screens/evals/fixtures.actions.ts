@@ -6,7 +6,8 @@
 // with dry_run=true, built from the run as the start's preview is, and a started rescore without it (the
 // fixture rescore run-q0). A start keeps the run its preview shows under a new id (run-new-1, run-new-2, ...),
 // running, so the runs list and the page it opens show it; a stop answers the run as stopped and leaves it as
-// it was. A preview on another dataset names it, and keeps support-gold's counts. Every name is invented.
+// it was. A preview on another dataset names it, and keeps support-gold's counts; an experiment's replay passes
+// the counts of the dataset it made. Every name is invented.
 import type { components } from '../../api/schema';
 import type { ModelSpec } from '../../api/types';
 import { setKindObject } from '../../fixtures/changeSets';
@@ -21,8 +22,10 @@ type StartBody = components['schemas']['StartRun'];
 type EvalRunPreview = components['schemas']['EvalRunPreview'];
 type Scorer = SuiteSpec['scorers'][number];
 
-// CASES is support-gold's cases on each split, as the run fixtures hold them: 34 dev and 6 held out.
-const CASES = { dev: 34, holdout: 6, all: 40 } as const;
+// Counts is a dataset's cases on each split. CASES is support-gold's, as the run fixtures hold them: 34 dev and 6
+// held out.
+type Counts = { dev: number; holdout: number; all: number };
+const CASES: Counts = { dev: 34, holdout: 6, all: 40 };
 // DEFAULT_CAP is the project's run cap when neither the request nor the suite sets one.
 const DEFAULT_CAP = 5;
 // QUESTION is what the judges of the fixtures ask, as the run fixtures and the judges screen say it.
@@ -91,24 +94,25 @@ function checkOf(s: Scorer): RunCheck {
 // preview answers a dry run of body as the server would: the run as it would start (no id), on the split the
 // body names, else the one the suite's gate reads (all when the dataset has none of its cases), what it would
 // test with the cases it would score, its items, the cases times the candidates times the repeats, and its notes.
-function preview(body: StartBody): { status?: number; body?: unknown } {
+// counts is the dataset's cases: support-gold's, unless the caller made the dataset (an experiment's replay).
+function preview(body: StartBody, counts = CASES): { status?: number; body?: unknown } {
   const spec = specOf(body.suite);
   if (!spec) return fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
   const raws = [...(body.baseline ? [body.baseline] : []), ...(body.candidates ?? [])];
   if (!raws.length) return fail(400, 'invalid', 'a run needs at least one candidate');
   const gate = spec.gate?.split ?? 'holdout';
-  const split = body.split ?? (CASES[gate] > 0 ? gate : 'all');
+  const split = body.split ?? (counts[gate] > 0 ? gate : 'all');
   const notes: string[] = [];
   if (!body.split && split === 'all' && gate !== 'all') notes.push(`dataset ${spec.dataset} has no case on the ${gate} split, so this run is on the all split`);
   if (split !== gate) notes.push(`this run is on the ${split} split, and the result reads the ${gate} split: the run will read undecided`);
   const repeats = body.repeats ?? spec.repeats ?? 1;
-  const cases = Math.min(CASES[split], body.sample ?? Infinity);
+  const cases = Math.min(counts[split], body.sample ?? Infinity);
   // The server lists the baseline first: with one, the first side is the baseline.
   const sides: RunSide[] = raws.map((raw, i) => ({
     candidate: raw, role: !!body.baseline && i === 0 ? 'baseline' : 'candidate', kind: kindOf(raw), ran: ranOf(raw),
   }));
   const tested: RunTested = {
-    operation: spec.operation, dataset: body.dataset ?? spec.dataset, split, cases, dataset_cases: CASES.all, repeats, item_pass: spec.item_pass ?? 0.5,
+    operation: spec.operation, dataset: body.dataset ?? spec.dataset, split, cases, dataset_cases: counts.all, repeats, item_pass: spec.item_pass ?? 0.5,
     suite_version: 1, gate: { split: 'holdout', min_n: 20, max_grader_errors: 0.1, max_errors: 0.1, ...spec.gate },
     checks: spec.scorers.map(checkOf), sides,
     ...(body.sample !== undefined && { sample_n: body.sample }),
@@ -130,11 +134,12 @@ function preview(body: StartBody): { status?: number; body?: unknown } {
 let started = 0;
 
 // startRun starts body as the server does without dry_run: the run its preview shows, under a new id (run-new-1,
-// run-new-2, ...), kept so the runs list and its page show it. An experiment's replay starts its run here too.
-export function startRun(body: StartBody): { status?: number; body?: unknown } {
+// run-new-2, ...), kept so the runs list and its page show it. An experiment's replay starts its run here too, on the
+// dataset it made, whose counts it passes.
+export function startRun(body: StartBody, counts = CASES): { status?: number; body?: unknown } {
   const spec = specOf(body.suite);
   if (!spec) return fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
-  const res = preview(body);
+  const res = preview(body, counts);
   if (res.status) return res;
   const { run, tested } = res.body as EvalRunPreview;
   const id = `run-new-${++started}`;

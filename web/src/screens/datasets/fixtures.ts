@@ -102,6 +102,29 @@ async function heldOut(id: string): Promise<boolean> {
   }
 }
 
+// captured counts the calls fromCalls took, so each case's id is new.
+let captured = 0x1000;
+
+// fromCalls adds dataset name on operation, filled from captured calls as an experiment's replay fills one: the given
+// number of calls of each variant, each held out by the rule above. A case names no call in its meta: the calls page
+// holds none of these, so a link to one would open nothing. It answers the dataset's cases on each split, which a
+// run on it reads.
+export async function fromCalls(name: string, operation: string, perVariant: number[]): Promise<{ dev: number; holdout: number; all: number }> {
+  const at = new Date().toISOString();
+  const made: Case[] = [];
+  for (const n of perVariant) {
+    for (let i = 0; i < n; i++) {
+      const id = callId(++captured);
+      const split = (await heldOut(id)) ? 'holdout' : 'dev';
+      made.push({ id, split, input: ask(QUESTIONS[made.length % QUESTIONS.length]), valid_from: at });
+    }
+  }
+  const holdout = made.filter((c) => c.split === 'holdout').length;
+  datasets.push({ name, kind: 'cases', operation, created_at: at, cases: made.length, dev: made.length - holdout, holdout });
+  cases.set(name, made);
+  return { dev: made.length - holdout, holdout, all: made.length };
+}
+
 // listCases answers a page of 25 cases by id after cursor; held-out cases only with include_holdout.
 function listCases(req: ApiRequest, name: string) {
   const q = req.query;

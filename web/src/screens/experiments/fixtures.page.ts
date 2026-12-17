@@ -9,7 +9,9 @@
 // with neither.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { datasets, fromCalls } from '../datasets/fixtures';
 import { startRun } from '../evals/fixtures.actions';
+import { suiteObjects } from '../evals/fixtures.data';
 import type { Replay } from './Page';
 
 type S = components['schemas'];
@@ -365,10 +367,13 @@ export const pageFixtures: FixtureRoute[] = [
   {
     method: 'POST',
     path: /^\/admin\/v1\/experiments\/([^/]+)\/replay$/,
-    // A dry run answers each arm's share of the sample. A replay starts its run as the server's replay.Start does: the
-    // suite on the replayed calls, the control as the baseline and each other arm a candidate, on split all, under the
-    // replay's cap. The run is the evals demo's, so the link the page shows opens it. The report keeps its newest replay.
-    reply: (req, m) => {
+    // A dry run answers each arm's share of the sample. A replay does what the server's replay.Start does: it fills a
+    // dataset named for the phase and the second with each arm's share of the calls, then starts its run: the suite on
+    // that dataset, the control as the baseline and each other arm a candidate, on split all, under the replay's cap.
+    // The run and the dataset are the evals demo's, so the links the pages show open them. As the server, it checks the
+    // suite before it makes the dataset, and a dataset of that name is another replay of the phase in the same second.
+    // The report keeps its newest replay.
+    reply: async (req, m) => {
       const e = experiments[name(m)];
       if (!e) return notFound(name(m));
       const body = JSON.parse(req.body ?? '{}') as S['ReplayRequest'];
@@ -376,12 +381,19 @@ export const pageFixtures: FixtureRoute[] = [
       const phase = e.detail.phases.find((p) => p.number === n);
       if (!phase) return { status: 400, body: { error: { code: 'invalid', message: `experiment ${name(m)} has no phase ${n}` } } };
       const share = Math.ceil((body.sample ?? 50) / phase.arms.length); // as the server rounds it
-      const dataset = `ab.${name(m)}.p${n}-1764000000`;
+      const dataset = `ab.${name(m)}.p${n}-${Math.floor(Date.now() / 1000)}`;
       const baseline = `variant:${e.detail.spec.control ?? 'default'}`;
       const candidates = phase.arms.map((a) => `variant:${a}`);
       let runId = '';
       if (req.query.get('dry_run') !== 'true') {
-        const run = startRun({ suite: body.suite, dataset, baseline, candidates: candidates.filter((c) => c !== baseline), split: 'all', cap_usd: 2 });
+        if (!suiteObjects.some((o) => o.name === body.suite)) {
+          return { status: 400, body: { error: { code: 'invalid', message: `suite ${body.suite ?? ''} does not exist` } } };
+        }
+        if (datasets.some((d) => d.name === dataset)) {
+          return { status: 409, body: { error: { code: 'conflict', message: `dataset ${dataset} already exists; try again in a second` } } };
+        }
+        const counts = await fromCalls(dataset, e.detail.spec.operation, phase.arms.map(() => share));
+        const run = startRun({ suite: body.suite, dataset, baseline, candidates: candidates.filter((c) => c !== baseline), split: 'all', cap_usd: 2 }, counts);
         if (run.status !== 201) return run;
         runId = (run.body as { id: string }).id;
       }

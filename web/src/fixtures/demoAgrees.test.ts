@@ -6,7 +6,7 @@
 // tests come first and the tests that write come last, in that order: vitest runs a file's tests in order, and the
 // demo's stores are shared.
 import { describe, expect, it } from 'vitest';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import type { ApiObject, ChangeList, ChangeSetResult } from '../api/types';
 import { formatValue, measureWords, windowWords } from '../screens/alerts/alerts';
 import { usageSince } from '../screens/registry/usage';
@@ -308,8 +308,23 @@ describe('what the demo writes can be undone', () => {
     expect(await names()).not.toContain('quota.tenant.tenant-9');
   });
 
-  it('starts a replay run that the evals pages show', async () => {
-    const r = await api.send<{ run_id: string }>('POST', '/admin/v1/experiments/reply-thinking/replay', { suite: 'support-quality', phase: 1, sample: 20 });
-    expect(await api.get(`/admin/v1/eval/runs/${r.run_id}`)).toMatchObject({ id: r.run_id, suite: 'support-quality', baseline: 'variant:default', status: 'running' });
+  it('starts a replay run that the evals pages show, on a dataset of the replayed calls', async () => {
+    const r = await api.send<{ run_id: string; dataset: string; cases: Record<string, number> }>(
+      'POST', '/admin/v1/experiments/reply-thinking/replay', { suite: 'support-quality', phase: 1, sample: 20 });
+    expect(await api.get(`/admin/v1/eval/runs/${r.run_id}`)).toMatchObject({
+      id: r.run_id, suite: 'support-quality', dataset: r.dataset, baseline: 'variant:default', status: 'running',
+      tested: { dataset: r.dataset, dataset_cases: 20, cases: 0 },
+    });
+    // The server fills the dataset from the phase's calls before the run starts (internal/ab/replay), so the run
+    // page's dataset link opens it, holding the cases the replay answered.
+    expect(Object.values(r.cases)).toEqual([10, 10]);
+    expect(await api.get(`/admin/v1/eval/datasets/${r.dataset}`)).toMatchObject({ name: r.dataset, kind: 'cases', operation: 'support.reply', cases: 20 });
+  });
+
+  it('refuses a replay on a suite the demo lacks, and keeps no dataset for it', async () => {
+    const before = (await api.get<{ datasets: { name: string }[] }>('/admin/v1/eval/datasets')).datasets.length;
+    const err = await api.send('POST', '/admin/v1/experiments/reply-thinking/replay', { suite: 'no-such-suite', phase: 1 }).catch((e: ApiError) => e);
+    expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'suite no-such-suite does not exist']);
+    expect((await api.get<{ datasets: { name: string }[] }>('/admin/v1/eval/datasets')).datasets).toHaveLength(before);
   });
 });
