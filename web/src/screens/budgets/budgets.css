@@ -16,8 +16,7 @@
 /* the list: the shared table in a card, the bulk bar above it. A name stays on one line; one too long for
    its column ends in an ellipsis, the whole name in its title */
 .bud .bud-list{overflow:hidden}
-.bud .bud-link{display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;color:var(--text);text-decoration:none}
-.bud .bud-link:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.bud .bud-link{display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px}
 .bud .bud-amt{font-size:12px;color:var(--muted)}
 

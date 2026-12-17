@@ -21,8 +21,7 @@
 .bj .bj-table tbody tr:hover{background:var(--hover)}
 .bj .bj-table tbody tr:last-child > :first-child{border-radius:0 0 0 10px}
 .bj .bj-table tbody tr:last-child > :last-child{border-radius:0 0 10px 0}
-.bj .bj-table a.mono{color:var(--violet);font-weight:500}
-.bj .bj-table a.mono:hover{text-decoration:underline;text-underline-offset:3px}
+.bj .bj-table a.mono{font-weight:500}
 .bj .bj-op{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .bj .bj-events td{vertical-align:top}
 .bj .bj-events .bj-detail{white-space:normal;overflow-wrap:anywhere;color:var(--text-2);min-width:240px}

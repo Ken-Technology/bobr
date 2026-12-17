@@ -81,8 +81,6 @@
 .ev-page .ev-dc{margin-top:4px;font-size:13px;color:var(--text-2)}
 .ev-page .ev-flips{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:13px}
 .ev-page .ev-fl{display:inline-flex;gap:6px}
-.ev-page .ev-fl a{color:var(--violet)}
-.ev-page .ev-fl a:hover{text-decoration:underline;text-underline-offset:3px}
 .ev-page .ev-hf{margin-top:6px;font-size:13px}
 .ev-page .ev-pw{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:10px 16px;border-top:1px solid var(--line);font-size:13.5px}
 

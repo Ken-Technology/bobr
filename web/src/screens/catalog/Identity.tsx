@@ -27,7 +27,7 @@ const webLink = (url?: string) => !!url && /^https?:\/\//i.test(url);
 export function Facts({ m, title = 'Facts', children }: { m: CatalogModel; title?: string; children?: ReactNode }) {
   const facts: [string, ReactNode][] = [
     ['Lab', <span className="mono">{m.lab}</span>],
-    ['Family', m.family ? <a className="mono ct-link" href={filterHref('catalog', { family: m.family })}>{m.family}</a> : '-'],
+    ['Family', m.family ? <a className="ent mono" href={filterHref('catalog', { family: m.family })}>{m.family}</a> : '-'],
     ['Released', m.release_date || '-'],
     ['Knowledge cutoff', m.knowledge_cutoff || '-'],
     ['Status', <StatusText status={m.status} />],
@@ -105,7 +105,7 @@ function Timeline({ id, members }: { id: string; members: CatalogModel[] }) {
           <li key={m.id} aria-current={here ? 'true' : undefined} className={here ? 'on' : undefined}>
             <span className="muted ct-date">{m.release_date || '-'}</span>
             <i aria-hidden="true" />
-            <a className="mono ct-name" href={identityHref(m.id)}>{m.id}</a>
+            <a className="ent mono ct-name" href={identityHref(m.id)}>{m.id}</a>
             <span className="ct-tl-end">
               {here && <Pill tone="violet">this model</Pill>}
               <StatusText status={m.status} />
@@ -125,7 +125,7 @@ function InProject({ id, names }: { id: string; names: string[] }) {
     <div className="ct-note">
       {names.length ? (
         <ul className="ct-names">
-          {names.map((n) => <li key={n}><a className="mono ct-link" href={href('models', n)}>{n}</a></li>)}
+          {names.map((n) => <li key={n}><a className="ent mono" href={href('models', n)}>{n}</a></li>)}
         </ul>
       ) : (
         <p>None of this project's models is this identity.</p>

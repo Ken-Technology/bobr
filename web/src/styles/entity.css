@@ -1,10 +1,7 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* EntityLink (ui/EntityLink.tsx): the link, and the preview card a hover or a keyboard focus opens */
-/* an entity link (EntityLink): a name that opens its page, in the color of the text around it, underlined on hover */
-.ent{color:inherit;text-decoration:underline;text-decoration-color:transparent;text-decoration-thickness:1px;text-underline-offset:3px;transition:text-decoration-color 150ms var(--ease)}
-.ent:hover,.ent:focus-visible,.ent[aria-describedby]{text-decoration-color:color-mix(in srgb,currentColor 55%,transparent)}
+/* EntityLink (ui/EntityLink.tsx): the preview card a hover or a keyboard focus opens. The link's own look is the kit's (styles/kit.css, the class ent). */
 /* the entity preview: a small card under the name with the facts a list leaves out */
 .hc{position:fixed;z-index:60;width:300px;max-width:calc(100vw - 16px);padding:12px 14px 10px;background:var(--raised);border-radius:12px;box-shadow:var(--sh-menu);font-size:13px;line-height:1.45;color:var(--text);animation:hcin 160ms var(--ease) backwards}
 @keyframes hcin{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:none}}
@@ -16,8 +13,6 @@
 .hc-row{display:grid;grid-template-columns:96px 1fr;gap:10px;min-width:0}
 .hc-row > span:first-child{color:var(--muted)}
 .hc-row > span:last-child{min-width:0;overflow-wrap:anywhere}
-/* in the preview, a linked value reads as a link at rest: the card is small, and each link is a next step */
-.hc-row .ent{text-decoration-color:color-mix(in srgb,currentColor 35%,transparent)}
 .hc-f{display:flex;gap:16px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;font-weight:500}
 .hc-f a{color:var(--text-2);text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
 .hc-f a:hover,.hc-f a:focus-visible{color:var(--text);text-decoration-color:currentColor}

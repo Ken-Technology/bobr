@@ -56,6 +56,12 @@
 .ibtn:hover{background:var(--hover);color:var(--text)}
 .link{color:var(--violet);font-weight:500;font-size:13px}
 .link:hover{text-decoration:underline;text-underline-offset:3px}
+/* A linked name (EntityLink, or an <a> with the class ent): the name or id of a stored thing that opens its page. It
+   keeps the color and face of the text around it, with a dotted grey underline at rest, and turns violet with a solid
+   underline on hover, on keyboard focus and while its preview card is open. a.ent outranks a screen's own two-class
+   rule. A text link in a sentence is .link. */
+.ent{color:inherit;text-decoration:underline dotted var(--faint);text-decoration-thickness:1px;text-underline-offset:3px;transition:color 150ms var(--ease),text-decoration-color 150ms var(--ease)}
+a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text-decoration-style:solid;text-decoration-color:currentColor}
 .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;flex:none}
 .pill.ol{box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
 .pill.vi{background:var(--violet-tint);color:var(--violet)}

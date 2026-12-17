@@ -21,7 +21,7 @@ export function WithinControl({ query, go }: { query: URLSearchParams; go(change
 }
 
 function Identity({ id }: { id: string }) {
-  return id ? <a className="mono rv-link" href={catalogHref(id)}>{cut(id)}</a> : <span className="faint">-</span>;
+  return id ? <a className="ent mono" href={catalogHref(id)}>{cut(id)}</a> : <span className="faint">-</span>;
 }
 
 function Named({ o }: { o: NamedBy }) {
@@ -29,7 +29,7 @@ function Named({ o }: { o: NamedBy }) {
   return (
     <span className="rv-obj">
       <span className="muted">{cut(o.kind)}</span>{' '}
-      {link ? <a className="mono rv-link" href={link}>{cut(o.name)}</a> : <span className="mono">{cut(o.name)}</span>}
+      {link ? <a className="ent mono" href={link}>{cut(o.name)}</a> : <span className="mono">{cut(o.name)}</span>}
     </span>
   );
 }
@@ -51,7 +51,7 @@ function Successor({ s }: { s: RetiringRow['successor'] }) {
 function Row({ r }: { r: RetiringRow }) {
   return (
     <div className="rv-tr rv-ret">
-      <a className="mono rv-link rv-ell" href={href('models', r.model)}>{cut(r.model)}</a>
+      <a className="ent mono rv-ell" href={href('models', r.model)}>{cut(r.model)}</a>
       <span className="rv-ell rv-id"><Identity id={r.catalog} /></span>
       <span className="rv-days">
         <Status tone={daysTone(r.days_left)}>{r.days_left}<span className="rv-ph">{r.days_left === 1 ? ' day left' : ' days left'}</span></Status>

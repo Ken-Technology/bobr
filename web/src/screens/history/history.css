@@ -5,7 +5,8 @@
 .hs .hs-bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
 .hs .hs-empty{padding-top:16px}
 .hs .hs-obj{margin-bottom:2px;font-size:12.5px;color:var(--muted)}
-.hs .hs-obj .mono,.hs .hs-obj a{color:var(--text);font-size:12.5px}
+/* the name in the text color; one rank under a.ent:hover, so a linked name still turns violet */
+.hs-obj .mono,.hs-obj a{color:var(--text);font-size:12.5px}
 .hs .hs-set .bulk-rv{margin-top:10px}
 .hs .hs-set .hs-err{margin-top:10px}
 .hs .chg .meta .hs-of{font-size:12.5px}

@@ -353,7 +353,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
       </div>
       {list.map((b) => (
         <div key={b.bucket} className={b.bucket === asked ? 'bdt-tr on' : 'bdt-tr'} role="row">
-          <span className="bdt-b" role="cell"><a href={bucketHref(name, b.bucket)}><BucketName bucket={b.bucket} /></a></span>
+          <span className="bdt-b" role="cell"><a className="ent" href={bucketHref(name, b.bucket)}><BucketName bucket={b.bucket} /></a></span>
           <span className="bdt-n" role="cell">{amount(spec.metric, b.spent)}</span>
           <span className="bdt-n bdt-lim" role="cell">{amount(spec.metric, b.limit)}</span>
           <span className="bdt-u" role="cell">

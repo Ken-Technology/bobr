@@ -70,7 +70,7 @@ export function Lanes({ job }: { job: Job }) {
 function Row({ job, now }: { job: Job; now: Date }) {
   return (
     <tr>
-      <td><a className="mono" href={href('batch', job.id)}>{shortId(job.id)}</a></td>
+      <td><a className="ent mono" href={href('batch', job.id)}>{shortId(job.id)}</a></td>
       <td className="mono bj-op">{job.operation}</td>
       <td><JobState state={job.state} /></td>
       <td><DoneBar job={job} /></td>

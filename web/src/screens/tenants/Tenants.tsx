@@ -49,7 +49,7 @@ function columns(o: { keysKnown: boolean; picksKnown: boolean; quotas?: Map<stri
       key: 'tenant', header: 'Tenant', sort: (a, b) => (a.tenant < b.tenant ? -1 : a.tenant > b.tenant ? 1 : 0),
       cell: (r) => (
         <span className="tn-tname">
-          <a className="mono tn-name" href={href('tenants', r.tenant)}>{r.tenant}</a>
+          <a className="ent mono tn-name" href={href('tenants', r.tenant)}>{r.tenant}</a>
           {r.privacy && <Pill tone="neutral" title="An override for this tenant sets a privacy requirement">privacy</Pill>}
         </span>
       ),
