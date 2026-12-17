@@ -292,6 +292,17 @@ describe('kit', () => {
       // Notifications spans 0 to 80 there, under the left fade: the row scrolls back 24px.
       expect(row.scrollLeft).toBe(176);
     });
+
+    it('leaves a row that fits alone, its tab near an end too, as such a row never fades', () => {
+      place();
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('tabs') ? 390 : 0; });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('tabs') ? 390 : 0; });
+      // Integrations spans 300 to 380, 10px from the right edge of a row with nothing past it.
+      const { container } = render(<Tabs value="integrations" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      expect(row.scrollLeft).toBe(0);
+      expect(row.hasAttribute('data-more')).toBe(false);
+    });
   });
 
   describe('a row that scrolls sideways', () => {
