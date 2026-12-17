@@ -9,6 +9,9 @@ import { type RefObject, useLayoutEffect, useState } from 'react';
 // More is the ends of a row with more of it past them.
 export type More = 'start' | 'end' | 'both';
 
+// FADE is how far in from an end kit.css fades a row with more past that end ([data-more]).
+const FADE = 24;
+
 // moreOf reads a row's ends. A pixel of slack keeps a width that rounds from fading an end that shows everything.
 export function moreOf(row: HTMLElement): More | undefined {
   const start = row.scrollLeft > 1;
@@ -18,6 +21,8 @@ export function moreOf(row: HTMLElement): More | undefined {
 
 // useSideScroll scrolls row to the item that matches on whenever key changes: by hand, since scrollIntoView would
 // scroll the page under it too, and again once the fonts are in, since a web font that loads late widens the items.
+// In a row that scrolls, the item stops FADE short of an end, so a fade never covers it; at the row's last item the
+// row runs out of room first, and that end has nothing past it to fade.
 // It answers the row's More, read again after each render (a count that loads widens a chip), on a scroll, and when
 // the row's size changes.
 export function useSideScroll(row: RefObject<HTMLElement | null>, on: string, key: unknown): More | undefined {
@@ -27,10 +32,11 @@ export function useSideScroll(row: RefObject<HTMLElement | null>, on: string, ke
       const el = row.current;
       const item = el?.querySelector(on);
       if (!el || !item) return;
+      const fade = el.scrollWidth > el.clientWidth ? FADE : 0;
       const r = el.getBoundingClientRect();
       const t = item.getBoundingClientRect();
-      if (t.right > r.right) el.scrollLeft += t.right - r.right;
-      else if (t.left < r.left) el.scrollLeft -= r.left - t.left;
+      if (t.right > r.right - fade) el.scrollLeft += t.right - r.right + fade;
+      else if (t.left < r.left + fade) el.scrollLeft -= r.left + fade - t.left;
       setMore(moreOf(el));
     };
     show();
