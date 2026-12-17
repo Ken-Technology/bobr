@@ -6,6 +6,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import { fixtures as datasetFixtures } from '../datasets/fixtures';
 import { fixtures } from './fixtures';
 import { RUN_ORDER, runs } from './fixtures.data';
 import { runTested } from './fixtures.tested';
@@ -169,6 +170,20 @@ describe('a run: what was tested', () => {
     expect(within(c).getByText('A whole trace')).toBeTruthy();
     expect(c.querySelector('thead th')!.textContent).toBe('variant:default');
     expect(within(c).queryByText('differs')).toBeNull();
+  });
+
+  it('still says whether a judge counts on the card alone, as the start preview draws it', () => {
+    render(<TestedCard tested={runTested['run-q3']} />);
+    const list = screen.getByRole('list', { name: 'Checks on every case' });
+    expect(list.querySelector('.rt-judge')!.textContent).toBe('Judge helpful v2 on small-2, not trusted yet: its scores do not count');
+  });
+
+  it('counts an ended run over every split of its dataset, with no progress and no read of the dataset', async () => {
+    const { calls } = at('#/evals/runs/run-q2', datasetFixtures);
+    expect((await card()).textContent).toContain('34 of 40 cases, the dev split');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByText('done', { selector: '.pill .ev-ell' })).toBeTruthy();
+    expect(calls.some((c) => c.path.startsWith('/admin/v1/eval/datasets/'))).toBe(false);
   });
 
   it('draws only the imported-run line when an answer has no tested', async () => {

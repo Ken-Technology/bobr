@@ -43,6 +43,20 @@ describe('a running run', () => {
     expect((bar.firstElementChild as HTMLElement).style.width).toMatch(/^26\.47/);
   });
 
+  it('shows no progress once it has more cases with a result than its split has now', async () => {
+    // The dataset was edited during the run: its dev split now has 5 cases, under the 9 run-q3 has a result for.
+    const shrunk: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/eval/datasets/support-gold',
+      reply: () => ({ body: { name: 'support-gold', cases: 40, dev: 5, holdout: 35 } }),
+    };
+    const { calls } = renderWithApp({ hash: '#/evals/runs/run-q3', routes: [shrunk, ...fixtures, ...datasetFixtures, calibrationRoute] });
+    expect(await screen.findByText(/9 of 40 cases so far, the dev split/)).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/eval/datasets/support-gold')).toBe(true));
+    expect(screen.getByText('running')).toBeTruthy();
+    expect(screen.queryByText(/running ·/)).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
   it('is read again with its checks and cases every few seconds, once more when it ends, then no more', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const run = ending(2);
