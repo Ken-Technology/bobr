@@ -4,8 +4,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { NONE } from '../../lib/format';
-import { renderWithApp } from '../../test/render';
+import { renderSettled, renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { budgetFixtures, budgetList } from '../budgets/fixtures';
 
 // cssOf is a stylesheet of this screen, with its comments removed.
 async function cssOf(file: string): Promise<string> {
@@ -62,7 +63,7 @@ describe('spend', () => {
 
     expect(await screen.findByText('$500.00')).toBeTruthy();                // spent this month
     expect(screen.getByText('+117.4%')).toBeTruthy();                      // 500 against 230
-    expect(screen.getByText(/against \$230\.00 on Oct 1-23/)).toBeTruthy(); // October's days 1 to 23
+    expect(screen.getByText(/against \$230\.00 on Oct 1\u201323/)).toBeTruthy(); // October's days 1 to 23
     expect(screen.getByText('$477.27')).toBeTruthy(); // projected from the days that ended: 350 over Nov 1-22, times 30 / 22
     expect(screen.getByText(/October closed at \$530\.00/)).toBeTruthy();
 
@@ -257,10 +258,58 @@ describe('spend', () => {
     // Nov 1 to Nov 22 have ended: 22 points, 21 segments, and the area adds two to the baseline.
     expect(svg.querySelector('.g-cur')!.getAttribute('d')!.match(/L/g)).toHaveLength(21);
     expect(svg.querySelector('.g-area')!.getAttribute('d')!.match(/L/g)).toHaveLength(23);
-    expect(svg.querySelector('.g-today')!.getAttribute('d')!.match(/L/g)).toHaveLength(1);
+    expect(svg.querySelector('.g-today')).toBeNull(); // no line drops to today
     expect(svg.querySelector('circle.g-now')).toBeTruthy();
     expect(svg.querySelector('.g-nowlbl')!.textContent).toBe('Today so far');
     expect(svg.querySelectorAll('circle.g-dot')).toHaveLength(1); // on Nov 22, the last day that ended
+  });
+
+  it('draws the month in the text colour with a faint fill of it, and today a hollow dot', async () => {
+    const css = await cssOf('spend.css');
+    expect(css).toMatch(/\.spend \.g-cur\{fill:none;stroke:var\(--text\);/);
+    expect(css).toMatch(/\.spend \.g-area\{fill:var\(--text\);opacity:\.06\}/);
+    expect(css).toMatch(/\.spend \.g-now\{fill:var\(--surface\);stroke:var\(--text\);stroke-width:2\}/);
+    expect(css).toMatch(/\.spend \.spend-legend i\{[^}]*background:var\(--text\)\}/);
+    expect(css).toMatch(/\.spend \.g-prev\{fill:none;stroke:var\(--faint\);stroke-width:1\.5;stroke-dasharray:3 4;opacity:\.8\}/);
+    expect(css).not.toMatch(/g-today/);
+    expect(css.slice(css.indexOf('.spend .spend-legend'), css.indexOf('.spend .spend-gap'))).not.toContain('--violet');
+  });
+
+  it('lists the budgets near a limit under the figures, worst first, from one read', async () => {
+    const { calls } = renderWithApp({ routes: [spend, ...budgetFixtures()], hash: '#/spend' });
+    const card = (await screen.findByRole('heading', { name: 'Near a limit' })).closest('.card') as HTMLElement;
+    const rows = [...card.querySelectorAll('.sp-near-row')] as HTMLElement[];
+    // metered-op is 129% used; tenant-cap and watch are at 100%, by name; fake-a-monthly (alert, 82%) would be fourth.
+    expect(rows.map((r) => r.querySelector('a')!.textContent)).toEqual(['metered-op', 'tenant-cap', 'watch']);
+    const name = within(rows[0]).getByRole('link', { name: 'metered-op' });
+    expect([name.getAttribute('href'), name.className]).toEqual(['#/budget/metered-op', 'ent mono sp-near-name']);
+    expect(rows[0].querySelector('.st')!.textContent).toBe('over, not blocking');
+    expect(within(rows[0]).getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
+    expect(rows[0].querySelector('.bud-amt')!.textContent).toMatch(/ of 7/);
+    expect(within(card).getByRole('link', { name: 'See all 6 budgets' }).getAttribute('href')).toBe('#/budgets');
+    // Under the figures, above Daily spend.
+    const daily = screen.getByRole('heading', { name: 'Daily spend' });
+    expect(document.querySelector('.spend-stats')!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(daily) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(calls.filter((c) => c.path === '/admin/v1/budgets')).toHaveLength(1);
+  });
+
+  it('draws no Near a limit card when every budget is fine, the budgets cannot be read, or the month is past', async () => {
+    const fine: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: budgetList().filter((b) => b.name === 'fc') } }) };
+    await renderSettled({ routes: [spend, fine], hash: '#/spend' });
+    expect(screen.getByText('$500.00')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Near a limit' })).toBeNull();
+    cleanup();
+    const broken: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/budgets', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'budgets are down' } } }),
+    };
+    await renderSettled({ routes: [spend, broken], hash: '#/spend' });
+    expect(screen.getByText('$500.00')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Near a limit' })).toBeNull();
+    expect(screen.queryByText('budgets are down')).toBeNull();
+    cleanup();
+    const { calls } = await renderSettled({ routes: [spend, ...budgetFixtures()], hash: '#/spend?month=2026-10' });
+    expect(calls.some((c) => c.path === '/admin/v1/budgets')).toBe(false);
   });
 
   it('projects nothing on the 1st, when no day of the month has ended', async () => {
@@ -432,7 +481,7 @@ describe('spend', () => {
   it('says when the filter matches nothing, and links to the month without it', async () => {
     const { user } = renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend?by=operation&group=nope' });
     expect(await screen.findByText('No calls in November match this filter.')).toBeTruthy();
-    expect(screen.getByText('Nothing spent on Oct 1-23')).toBeTruthy();  // the same days of last month
+    expect(screen.getByText('Nothing spent on Oct 1\u201323')).toBeTruthy();  // the same days of last month
     // An all-zero month has no scale: the chart draws its $0 baseline and no gridline or label above it.
     const chart = screen.getByRole('img', { name: /^Daily spend/ });
     expect(chart.querySelectorAll('line.g-line')).toHaveLength(1);
@@ -465,7 +514,21 @@ describe('spend', () => {
         ? [row('support', '2026-12-31', 120)] : [row('support', '2026-11-30', 100)] } }),
     };
     renderWithApp({ routes: [dec], hash: '#/spend' });
-    expect(await screen.findByText(/against \$100\.00 on Nov 1-30/)).toBeTruthy();
+    expect(await screen.findByText(/against \$100\.00 on Nov 1\u201330/)).toBeTruthy();
+  });
+
+  it('writes a fall with a real minus sign, in the headline and in the vs column', async () => {
+    const down: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11') ? [row('support', '2026-11-01', 100)] : [row('support', '2026-10-01', 200)] } }),
+    };
+    renderWithApp({ routes: [down], hash: '#/spend' });
+    expect(await screen.findByText(/against \$200\.00 on Oct 1\u201323/)).toBeTruthy();
+    expect(screen.getByText('\u221250.0%', { selector: '.dl b' })).toBeTruthy();
+    const tr = screen.getByRole('link', { name: 'support' }).closest('.tr') as HTMLElement;
+    expect(tr.lastElementChild!.textContent).toBe('\u221250.0%');
+    expect(document.body.textContent).not.toContain('-50.0%');
   });
 
   it('leaves room for the y labels of a spend under a dollar', async () => {

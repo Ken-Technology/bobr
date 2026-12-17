@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import {
-  axisFormat, callerLink, callsLink, dailyCost, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, sameDays, totalsByKey,
+  axisFormat, callerLink, callsLink, dailyCost, deltaText, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, sameDays, totalsByKey,
 } from './data';
 
 const now = new Date('2026-11-23T12:00:00Z');
@@ -172,9 +172,9 @@ describe('sameDays', () => {
   it('is the days of a month the headline compares with, up to its last', () => {
     const oct = monthOf('2026-10', new Date('2026-11-23T12:00:00Z'));
     const nov = monthOf('2026-11', new Date('2026-11-23T12:00:00Z'));
-    expect(sameDays(oct, 23)).toBe('Oct 1-23');
+    expect(sameDays(oct, 23)).toBe('Oct 1\u201323');
     expect(sameDays(oct, 1)).toBe('Oct 1');
-    expect(sameDays(nov, 31)).toBe('Nov 1-30'); // on Dec 31, November's same days end on Nov 30
+    expect(sameDays(nov, 31)).toBe('Nov 1\u201330'); // on Dec 31, November's same days end on Nov 30
   });
 });
 
@@ -184,5 +184,13 @@ describe('callerLink', () => {
     expect(callerLink('checkout-web', now)).toBe('#/calls?q=caller%3Acheckout-web&since=2026-12-01&until=2027-01-01');
     expect(callerLink('ana@example.com', now)).toBe('#/calls?q=caller%3Aana%40example.com&since=2026-12-01&until=2027-01-01');
     expect(callerLink('my bot', now)).toBe('#/calls?q=caller%3A%22my+bot%22&since=2026-12-01&until=2027-01-01');
+  });
+});
+
+describe('deltaText', () => {
+  it('writes a fall with a real minus sign', () => {
+    expect(deltaText(-0.026)).toBe('\u22122.6%');
+    expect(deltaText(0.084)).toBe('+8.4%');
+    expect(deltaText(0)).toBe('0.0%');
   });
 });
