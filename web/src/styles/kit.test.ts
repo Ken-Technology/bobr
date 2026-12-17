@@ -25,6 +25,13 @@ describe('kit.css on a phone', () => {
       '.hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}',
     );
   });
+
+  it('scrolls a row of tabs or chips sideways, with no scrollbar', async () => {
+    // At 390 px the inbox's chips cut "Quality" to "Q", and a budget list's chips wrapped one chip onto a line of its own.
+    const rules = await phoneRules();
+    expect(rules).toContain('.tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}');
+    expect(rules).toContain('.tabs::-webkit-scrollbar,.seg::-webkit-scrollbar{display:none}');
+  });
 });
 
 describe('kit.css: one look on every screen', () => {
@@ -52,5 +59,12 @@ describe('kit.css: one look on every screen', () => {
     expect(css).not.toContain('.btn:disabled,.btn[aria-disabled="true"]{opacity');
     // A disabled danger action is grey, not a faded red that reads as pink.
     expect(await sheet('bulk.css')).toContain('.bulk-bar .btn.bulk-danger:not(:disabled){color:var(--red)}');
+  });
+
+  it('fades a row that scrolls sideways at the edge with more of it past it', async () => {
+    const css = await sheet('kit.css');
+    expect(css).toContain('[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}');
+    expect(css).toContain('[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent)}');
+    expect(css).toContain('[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent)}');
   });
 });

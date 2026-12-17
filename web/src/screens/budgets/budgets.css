@@ -8,7 +8,7 @@
 .bud .muted{color:var(--muted)}
 
 /* the state filter */
-.bud .bud-filter{margin-bottom:16px;max-width:100%;flex-wrap:wrap}
+.bud .bud-filter{margin-bottom:16px;max-width:100%}
 .bud .bud-n{color:var(--faint);font-variant-numeric:tabular-nums}
 .bud .seg button.on .bud-n{color:var(--muted)}
 .bud .bud-none{min-height:160px}

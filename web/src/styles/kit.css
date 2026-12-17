@@ -92,6 +92,11 @@ a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text
 .tab{display:inline-flex;align-items:center;padding:2px 0 0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:500;white-space:nowrap}
 .tab:hover{color:var(--text)}
 .tab.on{color:var(--violet);border-bottom-color:var(--violet)}
+/* A row that scrolls sideways (Tabs, Segmented: ui/sideScroll.ts sets data-more) fades out at an edge with more of it
+   past it. */
+[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent)}
+[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
 .input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);outline:none}
 textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 .input:focus{box-shadow:inset 0 0 0 1px var(--text-2)}
@@ -128,6 +133,9 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .hdr .crumb.back{display:inline-flex;align-items:center;gap:2px;height:30px;margin-left:-4px}
   .hdr .crumb.back svg{transform:rotate(180deg)}
   .content{padding:18px 16px 32px}
+  /* a row of tabs or chips scrolls sideways, with no scrollbar, rather than wrap or run off the screen */
+  .tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar,.seg::-webkit-scrollbar{display:none}
   .panel,.panel.wide{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
   /* a modal panel covers the whole screen, the tab bar too */
   .panel.modal{position:fixed;z-index:50;border-radius:0}

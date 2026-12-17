@@ -277,6 +277,39 @@ describe('kit', () => {
     });
   });
 
+  describe('a row that scrolls sideways', () => {
+    // jsdom lays nothing out: the row is 390px wide, as on a phone, and holds scrollWidth px of chips.
+    const wide = (row: HTMLElement, scrollWidth: number) => {
+      Object.defineProperty(row, 'clientWidth', { configurable: true, value: 390 });
+      Object.defineProperty(row, 'scrollWidth', { configurable: true, value: scrollWidth });
+    };
+    const CHIPS = ['all', 'models', 'vendors', 'spend', 'quality'].map((v) => ({ value: v, label: v }));
+
+    it('marks the edges of a row of chips that have more past them, for the fade', () => {
+      const { container } = render(<Segmented label="Show" value="all" onChange={() => undefined} options={CHIPS} />);
+      const row = container.querySelector('.seg') as HTMLElement;
+      expect(row.hasAttribute('data-more')).toBe(false);
+      wide(row, 600);
+      fireEvent.scroll(row);
+      expect(row.getAttribute('data-more')).toBe('end');
+      row.scrollLeft = 100;
+      fireEvent.scroll(row);
+      expect(row.getAttribute('data-more')).toBe('both');
+      row.scrollLeft = 210;
+      fireEvent.scroll(row);
+      expect(row.getAttribute('data-more')).toBe('start');
+    });
+
+    it('marks nothing on a row of tabs that fits', () => {
+      const tabs = ['Project', 'Access', 'Export'].map((label) => ({ value: label.toLowerCase(), label, href: `#/${label.toLowerCase()}` }));
+      const { container } = render(<Tabs value="project" tabs={tabs} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      wide(row, 390);
+      fireEvent.scroll(row);
+      expect(row.hasAttribute('data-more')).toBe(false);
+    });
+  });
+
   it('keeps the last crumb on a phone, as a back link in the mark\'s place', () => {
     // jsdom applies no stylesheet, so this reads the classes kit.css hides and shows by.
     const { container, rerender } = render(<PageHeader icon="ops" title="support.reply"
