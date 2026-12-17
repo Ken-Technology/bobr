@@ -11,6 +11,7 @@
 .rg .vb-sub{display:block;font-size:12px;white-space:nowrap}
 .rg .vb-host{max-width:220px;overflow:hidden;text-overflow:ellipsis}
 .rg .vb-needs{color:var(--amber)}
+.rg a.vb-needs{text-decoration:underline;text-underline-offset:2px}
 .rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}
 
 /* The drawers: the Now block of Price setting, and Rotate key's warning and hint. */

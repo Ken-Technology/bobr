@@ -10,6 +10,7 @@ import type { RouteVendor, Tier } from '../api/types';
 import { breakerWords, useBreakerRules } from '../lib/breaker';
 import { andList, code, FAILURE_WORDS, ordinal, timeSpan } from '../lib/describeChange';
 import { count, percent } from '../lib/format';
+import { href } from '../shell/route';
 import { type Price, priced, ratesText } from '../screens/registry/price';
 import { claimBadges } from '../screens/registry/registry';
 import { ChangeLine } from './ChangeLine';
@@ -239,7 +240,7 @@ function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane
   const notes = lane === 'batch' ? [] : entryNotes(v);
   return (
     <div className="vrow">
-      <span className="n">{v.vendor}</span>
+      <span className="n"><a className="ent mono" href={href('vendors', v.vendor)}>{v.vendor}</a></span>
       <span className="vm">
         <span className="mono">{v.vendor_model}</span>
         {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}

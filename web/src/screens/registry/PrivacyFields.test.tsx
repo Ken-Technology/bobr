@@ -99,7 +99,9 @@ describe('privacy block', () => {
   it('says what the levels above require, never that this level sets it over them', () => {
     const r = reg({ groups: [obj('group', 'support', { settings: { privacy: { zdr: true } } })] });
     render(<Harness start={{ privacy: { zdr: true } }} level="operation" inherited={inheritedFor(r, { level: 'operation', group: 'support' })} admin />);
-    expect(screen.getByText('Required above: zero data retention, from group support')).toBeTruthy();
+    const req = screen.getByText(/^Required above:/);
+    expect(req.textContent).toBe('Required above: zero data retention, from group support');
+    expect(within(req).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     expect(screen.queryByText(/Set here, over/)).toBeNull();
     cleanup();
     render(<Harness level="group" inherited={{}} admin />);

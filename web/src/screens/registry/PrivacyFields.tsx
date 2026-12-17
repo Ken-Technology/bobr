@@ -7,7 +7,7 @@
 // the levels above require, never that this level sets one over them. Below admin a requirement this level
 // already stores cannot be turned off: the server answers 403 for any write that loosens one, and the editor
 // shows that answer. SettingsForm mounts it. Every change goes through patch, so a field it does not draw is kept.
-import { type ReactElement, useId, useMemo, useState } from 'react';
+import { type ReactElement, type ReactNode, useId, useMemo, useState } from 'react';
 import type { ApiObject, Settings } from '../../api/types';
 import { patch, specKey, useObjects } from '../../lib/objects';
 import { MultiSelect, type Option } from '../../ui/Combobox';
@@ -15,7 +15,7 @@ import { NumberField, RowList, Select, Switch } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
 import { ModelPicker } from '../../ui/pickers';
 import { needWords, type PickPolicy, type PrivacyNeed, privacyText, specOf, type VendorPrivacy } from './registry';
-import { describedBy, type FieldsProps, SettingLine, sourceText, unsetWord } from './SettingLine';
+import { describedBy, type FieldsProps, FromName, SettingLine, sourceText, unsetWord } from './SettingLine';
 
 type PickModel = PickPolicy['models'][number];
 type Flex = NonNullable<Settings['flex']>;
@@ -179,12 +179,12 @@ export function PrivacyFields({ value, onChange, level, inherited, admin, disabl
     </div>
   );
 
-  let picksSource = sourceText(picks, inherited.picks, (v) => picksText(v as PickPolicy), "no picks, so calls run the operation's model");
+  let picksSource: ReactNode = sourceText(picks, inherited.picks, (v) => picksText(v as PickPolicy), "no picks, so calls run the operation's model");
   if (picks && !(picks.models ?? []).length) picksSource = 'Set here: none, so picks are off';
 
   return (
     <>
-      <div className="sf-note sf-req" id={req}>{required ? `Required above: ${needWords(required)}, from ${above!.from}` : level === 'project' ? 'Nothing is required yet.' : 'No level above requires anything.'}</div>
+      <div className="sf-note sf-req" id={req}>{required ? <>Required above: {needWords(required)}, from <FromName from={above!.from} /></> : level === 'project' ? 'Nothing is required yet.' : 'No level above requires anything.'}</div>
       {toggle('zdr')}
       {toggle('no_training')}
       <SettingLine field={field('privacy.regions')} id={id('regions')} label="Allowed regions" error={err('privacy.regions')}

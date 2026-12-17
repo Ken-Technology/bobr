@@ -17,7 +17,7 @@ import { type CachePolicy, cacheText } from './CacheFields';
 import { ProjectEditor } from './ProjectForm';
 import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, type Source, specOf } from './registry';
 
-type PromptRef = NonNullable<SettingsT['prompt']>;
+export type PromptRef = NonNullable<SettingsT['prompt']>;
 
 export const FROM_LABEL: Record<string, string> = { variant: 'from variant', group: 'from group', project: 'from project' };
 

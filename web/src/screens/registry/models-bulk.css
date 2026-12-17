@@ -4,14 +4,10 @@
 /* The Models list's toolbar and price line (under .rg), and the fields the registry's bulk drawers share. A
    drawer is a modal outside .rg, so its rules are not scoped to it. */
 
-/* The toolbar: the filter field, then the type chips. The current chip is grey: violet is for selection. */
+/* The toolbar: the filter field, then the type chips, the kit's Segmented row. */
 .rg .mb-tb{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .rg .mb-tb .filter{flex:0 1 320px}
-.rg .mb-chips{display:flex;gap:6px}
-.rg .mb-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);font-size:12.5px;font-weight:500;text-decoration:none;white-space:nowrap}
-.rg .mb-chip:hover{background:var(--hover)}
-.rg .mb-chip[aria-current="true"]{background:var(--sel);box-shadow:none;color:var(--text)}
-.rg .mb-chip .n{color:var(--faint);font-weight:400;font-variant-numeric:tabular-nums}
+.rg .mb-types .n{color:var(--faint);font-weight:400;font-variant-numeric:tabular-nums}
 
 /* The price cells: In with how the price is kept on a small line under it, and Out; right-aligned figures. */
 .rg .mb-price{display:flex;flex-direction:column;align-items:flex-end;gap:2px;line-height:1.3}
@@ -43,9 +39,11 @@
 .mb-hint{margin:0;font-size:12.5px;color:var(--muted)}
 .mb-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--text);font-size:13px}
 
-@media (max-width:640px){
-  /* In a column the field's width basis would be its height. */
-  .rg .mb-tb{flex-direction:column;align-items:stretch}
-  .rg .mb-tb .filter{flex:none}
-  .rg .mb-chips{overflow-x:auto}
+@media (max-width:767px){
+  /* In a column the field's width basis would be its height. The field and the chip row end inside the page; the
+     chips scroll sideways with the kit's edge fade. */
+  .rg .mb-tb{flex-direction:column;align-items:stretch;min-width:0}
+  .rg .mb-tb > *{min-width:0;max-width:100%}
+  .rg .mb-tb .filter{flex:none;width:100%}
+  .rg .mb-tb .mb-types{align-self:flex-start}
 }

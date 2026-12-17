@@ -3,7 +3,7 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -15,7 +15,7 @@ import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
@@ -32,7 +32,7 @@ import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from 
 import { KEEPING_WORDS, modelActions, priceKeeping, UNCONFIRMED_TEXT } from './ModelsBulk';
 import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
-import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
+import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamNotice, UpstreamState, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
@@ -83,6 +83,22 @@ function PriceCell({ m }: { m: ModelSpec }) {
   );
 }
 
+// RouteNames is a model's route on the list as routeText words it ("fake-a, fake-b → fake-c"), each vendor a link.
+function RouteNames({ route }: { route: ModelSpec['route'] }) {
+  const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
+  if (!tiers.length) return <span className="faint">No route</span>;
+  return (
+    <span className="rg-route">
+      {tiers.map((t, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' → '}
+          {t.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<a className="ent mono" href={href('vendors', v)}>{v}</a></Fragment>)}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 const COLUMNS: Column<ApiObject>[] = [
   { key: 'name', header: 'Model', cell: (o) => <a className="ent mono rg-name" href={href('models', o.name)}>{o.name}</a>, sort: (a, b) => byText(a.name, b.name) },
   { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
@@ -94,7 +110,7 @@ const COLUMNS: Column<ApiObject>[] = [
       return out ? <span className="mb-out">{out}</span> : undefined;
     },
   },
-  { key: 'route', header: 'Route', cell: (o) => routeText(specOf<ModelSpec>(o).route) || <span className="faint">No route</span> },
+  { key: 'route', header: 'Route', cell: (o) => <RouteNames route={specOf<ModelSpec>(o).route} /> },
 ];
 
 // ModelList is every model in the shared table, with type chips and a filter kept in the hash query. Someone who
@@ -130,22 +146,21 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
       </EmptyState>
     );
   } else {
-    const chip = (type: string | undefined, label: string, n: number) => (
-      <a key={label} className="mb-chip" aria-current={filters.type === type ? 'true' : undefined}
-        href={filterHref('models', { ...filters, type: type ?? '', q })}>
-        {label} <span className="n">{count(n)}</span>
-      </a>
-    );
     body = (
       <div className="scroll">
         <div className="content rg-stack">
           <div className="mb-tb">
             <FilterBar facets={facets} value={filters} free={q} placeholder="Filter models"
               onChange={(f, free) => navigate(filterHref('models', { ...f, q: free }))} />
-            <nav className="mb-chips" aria-label="Types">
-              {chip(undefined, 'All', r.models.length)}
-              {types.map((t) => chip(t, typeWord(t), r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length))}
-            </nav>
+            <Segmented label="Types" className="mb-types" value={filters.type ?? ''}
+              onChange={(t) => navigate(filterHref('models', { ...filters, type: t, q }))}
+              options={[
+                { value: '', label: <>All <span className="n">{count(r.models.length)}</span></> },
+                ...types.map((t) => ({
+                  value: t,
+                  label: <>{typeWord(t)} <span className="n">{count(r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length)}</span></>,
+                })),
+              ]} />
           </div>
           {bulk.banner}
           {bulk.bar}

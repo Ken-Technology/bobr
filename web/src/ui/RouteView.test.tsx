@@ -46,6 +46,13 @@ describe('routeSentence', () => {
 });
 
 describe('RouteView', () => {
+  it("links each entry's vendor to its page", () => {
+    render(<RouteView route={LARGE} model="large-1" />);
+    expect([...document.querySelectorAll('.vrow .n a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['fake-a', '#/vendors/fake-a', 'ent mono'], ['fake-b', '#/vendors/fake-b', 'ent mono'], ['fake-c', '#/vendors/fake-c', 'ent mono'],
+    ]);
+  });
+
   it("names a third tier's place in words, with its stored number under it", () => {
     render(<RouteView route={[{ vendors: [A] }, { vendors: [B] }, { vendors: [C] }]} model="large-1" />);
     expect(texts(document, '.tier .tl b')).toEqual(['First choice', 'Fallback', 'Second fallback']);

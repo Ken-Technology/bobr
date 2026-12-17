@@ -599,6 +599,24 @@ async function thinkingCard(model: string, level: string, levels = levelsRoute()
 const steps = (card: HTMLElement) => [...card.querySelectorAll('.lad-l span')].map((s) => s.textContent);
 
 describe('operation page in words', () => {
+  it("links the names in a drawer's source line: the inherited model and the group it comes from", async () => {
+    // A fresh registry: the demo store keeps what the tests above wrote to support.classify.
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.classify' });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const drawer = await screen.findByRole('dialog', { name: 'operation support.classify' });
+    const src = drawer.querySelector('[data-field="settings.model"] .sf-src') as HTMLElement;
+    expect(src.textContent).toBe('Inherited: small-1, from group support');
+    expect(within(src).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+    expect(within(src).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
+    expect([...src.querySelectorAll('a')].every((a) => a.classList.contains('ent') && a.classList.contains('mono'))).toBe(true);
+  });
+
+  it("links each vendor of an operation's settings", async () => {
+    renderWithApp({ routes: fixtures, hash: '#/operations/lead.fit' });
+    await waitFor(() => expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')).not.toBeNull());
+    expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')?.className).toBe('ent mono');
+  });
+
   it("draws the model's levels in its vendor's words on the Thinking card, and what each vendor is sent", async () => {
     const { card, asked } = await thinkingCard('large-1', 'max');
     expect(asked).toContain('large-1');
@@ -770,7 +788,8 @@ describe('operation page in words', () => {
       'Vendorsfake-a, fake-b', 'Max tokens2,048', 'Temperature0.7', 'PromptNot set',
       'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set (off)',
     ]);
-    expect(settings.querySelector('.rg-kvr dd .mono')?.textContent).toBe('fake-a, fake-b');
+    // Each vendor is its name in mono, a link to its page.
+    expect([...settings.querySelector('.rg-kvr dd')!.querySelectorAll('a.ent.mono')].map((a) => a.textContent)).toEqual(['fake-a', 'fake-b']);
     noJson(settings);
     const ab = screen.getByText('A/B test').closest('.card') as HTMLElement;
     expect([...ab.querySelectorAll('.var .spec')].map((s) => s.textContent)).toEqual([

@@ -59,6 +59,13 @@ describe('registry stylesheets', () => {
     expect(css).not.toContain('.rg-upr');
   });
 
+  it("keeps the Models list's toolbar inside a phone's page, with the type chips in the kit's scrolling row", async () => {
+    const css = await sheet('models-bulk.css');
+    expect(phone(css)).toContain('.rg .mb-tb > *{min-width:0;max-width:100%}');
+    expect(phone(css)).toContain('.rg .mb-tb .filter{flex:none;width:100%}');
+    expect(css).not.toContain('.mb-chip');
+  });
+
   it('draws the A/B split, the variant tags and the thinking track in greys, and the chosen level in text weight 600', async () => {
     const css = await sheet('registry.css');
     expect(css).toContain('.rg .wbar .a{background:var(--fill)}');
