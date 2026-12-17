@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -35,11 +36,14 @@ import (
 //   - rows that name the tenant: A/B outcomes, prompt archive versions, archived A/B experiments with their readouts
 //     and assignments, stored picks, tenant keys (live and revoked), and response cache entries, as purgeWhere's
 //     tenant filter selects them.
-//   - its batch rows: batch_rows.tenant, with their sealed request and result. Only rows that have ended go
-//     (terminalRowStates), each batch under its jobs' row locks, as the scheduler takes them before it moves a row, and
-//     the bytes of their requests come off their jobs' bytes, as retention and a sensitive read take them. A row still
-//     queued or running stays, and is counted in remaining, so the run is not complete until a rerun after its job
-//     ends. The jobs' counts and totals stay: they count rows, not anyone's content.
+//   - its batch rows: batch_rows.tenant, with their sealed request and result, one job at a time, each batch under the
+//     job's row lock, as the scheduler takes it before it moves a row (deleteBatchRows). A row still queued is
+//     canceled first, so its job never sends it, and goes with the rows that have ended (terminalRowStates); the bytes
+//     of their requests come off the job's bytes, as retention and a sensitive read take them. A row still running
+//     stays, and so does every row of a job whose vendor batch the late poller still polls, since a billed answer of
+//     it needs its row to be recorded: both are counted in remaining, so the run is not complete until a rerun after
+//     they end. The jobs' totals stay, and their counts but for the queued rows moved to canceled: they count rows,
+//     not anyone's content.
 //
 // keep=usage (core.TenantKeepUsage) keeps the ledger rows as usage records: every step above runs as it does without
 // it, the eval results, captures, call prefixes, verdicts, scores and label items on the rows included, but the rows
@@ -98,9 +102,6 @@ type tenantPlan struct {
 	traces   []string   // candidateTraces; splitTraces decides
 	results  []string   // the eval results on its ledger rows (callResultsSQL), read by planIDs
 	labels   labelIndex // the label items on what the run may delete (labelItemsSQL), read by planIDs
-	// its batch rows (batchRowsSQL), each a job id and a sequence number, read by planIDs
-	batchJobs []string
-	batchSeqs []int64
 }
 
 // labelIndex holds the ids of label items by what each hangs on: a call id, a trace, a result, or a session (an item
@@ -420,24 +421,11 @@ func (r *tenantRun) plan(ctx context.Context, read tdRead) (tenantPlan, error) {
 	return p, nil
 }
 
-// planIDs reads, after plan, the ids of the eval results on the tenant's ledger rows, the keys of its batch rows, and
-// the ids of the label items on what the run may delete, each read through read, into r.p.
+// planIDs reads, after plan, the ids of the eval results on the tenant's ledger rows and the ids of the label items on
+// what the run may delete, each read through read, into r.p.
 func (r *tenantRun) planIDs(ctx context.Context, read tdRead) error {
 	if err := read(func(q tdQuerier) (err error) {
 		r.p.results, err = r.collect(ctx, q, callResultsSQL)
-		return err
-	}); err != nil {
-		return err
-	}
-	if err := read(func(q tdQuerier) error {
-		r.p.batchJobs, r.p.batchSeqs = nil, nil
-		rows, _ := q.Query(ctx, batchRowsSQL, r.project, r.tenant)
-		var job string
-		var seq int64
-		_, err := pgx.ForEachRow(rows, []any{&job, &seq}, func() error {
-			r.p.batchJobs, r.p.batchSeqs = append(r.p.batchJobs, job), append(r.p.batchSeqs, seq)
-			return nil
-		})
 		return err
 	}); err != nil {
 		return err
@@ -858,6 +846,11 @@ var usageCleared = []struct{ col, empty string }{
 	{"has_capture", "false"}, // the call's text, which goes
 	{"usage_raw", "NULL"},    // the vendor's usage object as sent, or any object an app posted; no read sums it
 	{"tenant_key_id", "''"},  // the tenant key the attempt went out with, which the delete removes, or an app's text
+	// experiment and variant_forced: with its unit and outcomes gone, a kept call would count in its A/B arm as a unit
+	// of its own with no outcome, and in the A/B planner's baseline too. The row leaves every A/B read, as it does when
+	// it is deleted: no experiment, and marked as a call whose variant was not drawn, which no A/B read counts.
+	{"experiment", "''"},
+	{"variant_forced", "true"},
 	// cache_hit_of: on a hit, the call id whose answer was served, which the cache stats read for the time saved; any
 	// other text (an app's, on a row it posted) goes.
 	{"cache_hit_of", `CASE WHEN cache_hit_of ~ '` + uuidPattern + `' THEN cache_hit_of ELSE '' END`},
@@ -901,8 +894,10 @@ var usageClearSQL = `UPDATE calls SET ` + usageSet + `
 	WHERE project = $1 AND id = ANY($2::uuid[]) AND (` + usageContent + `)`
 
 // usageContentLeftSQL counts the tenant's ledger rows that still hold content: rows written after keepCalls went past
-// their time. It reads every row of the tenant by its time index.
-var usageContentLeftSQL = `SELECT count(*) FROM calls WHERE project = $1 AND tenant = $2 AND tenant <> '' AND (` + usageContent + `)`
+// their time, and rows a capture landed on after keepCalls cleared them, such as one queued when the delete started.
+// It reads every row of the tenant by its time index, and each row's captures by the captures primary key.
+var usageContentLeftSQL = `SELECT count(*) FROM calls c WHERE c.project = $1 AND c.tenant = $2 AND c.tenant <> ''
+	AND ((` + usageContent + `) OR EXISTS (SELECT 1 FROM captures k WHERE k.call_id IN (c.id, c.call_id) AND k.project = c.project))`
 
 // keepCalls keeps the tenant's ledger rows as usage records, tenantRowBatch a transaction, the oldest first: with
 // each batch it deletes what hangs on the rows, as deleteCalls does, and clears their content columns (usageCleared).
@@ -1098,51 +1093,105 @@ func (r *tenantRun) deleteNamedRows(ctx context.Context, d *core.TenantDeletion)
 	}
 }
 
-// batchRowsOf joins the batch rows r of tenant $2 in the jobs j of project $1. batch_rows has no index on the
-// tenant: it reads the rows of the project's jobs by the jobs' project index and the rows' primary key.
-const batchRowsOf = `batch_jobs j JOIN batch_rows r ON r.job_id = j.id WHERE j.project = $1 AND r.tenant = $2 AND r.tenant <> ''`
+// batchJobsSQL selects the ids of project $1's batch jobs, in id order, by the jobs' project index.
+const batchJobsSQL = `SELECT id::text FROM batch_jobs WHERE project = $1 ORDER BY id`
 
-// batchRowsSQL selects the keys of the tenant's batch rows, in every state, for the plan; batchRowsLeftSQL counts
-// them at the end of a run, before its last transaction.
-const (
-	batchRowsSQL     = `SELECT r.job_id::text, r.seq FROM ` + batchRowsOf + ` ORDER BY 1, 2`
-	batchRowsLeftSQL = `SELECT count(*) FROM ` + batchRowsOf
-)
+// batchRowSeqsSQL selects the sequence numbers of tenant $2's rows of batch job $1, in every state. batch_rows has no
+// index on the tenant: it reads every row of the job by the primary key.
+const batchRowSeqsSQL = `SELECT seq FROM batch_rows WHERE job_id = $1 AND tenant = $2 AND tenant <> '' ORDER BY seq`
 
-// batchRowsLockSQL takes the row locks of jobs $1, in id order, before a batch deletes their rows: the order the
-// scheduler takes them in, a job before its rows.
-const batchRowsLockSQL = `SELECT 1 FROM batch_jobs WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`
+// batchRowsLeftSQL counts the tenant's batch rows at the end of a run, before its last transaction: it reads the rows
+// of the project's jobs by the jobs' project index and the rows' primary key.
+const batchRowsLeftSQL = `SELECT count(*) FROM batch_jobs j JOIN batch_rows r ON r.job_id = j.id
+	WHERE j.project = $1 AND r.tenant = $2 AND r.tenant <> ''`
 
-// batchRowsDeleteSQL deletes the batch rows (job $1[i], seq $2[i]) of tenant $3 that are in a state of $4, the ended
-// ones, takes the bytes of each request it deletes off its job's bytes, as retention and takeSensitiveText do, and
-// counts them. A row whose request a sensitive read already took counts no bytes.
-const batchRowsDeleteSQL = `WITH gone AS (
-		DELETE FROM batch_rows r USING unnest($1::uuid[], $2::bigint[]) AS u(job_id, seq)
-		WHERE r.job_id = u.job_id AND r.seq = u.seq AND r.tenant = $3 AND r.state = ANY($4)
-		RETURNING r.job_id, CASE WHEN r.request IS NOT NULL THEN r.bytes ELSE 0 END AS b),
+// batchLateHeld is the condition that job (an SQL expression of its id) has a vendor batch the late poller still
+// polls, submitted after oldest (lateChunkCond): a billed answer of it can still come for any of the job's rows, a
+// row escalated from it and since answered or queued included, and recording that answer reads the row. A tenant
+// delete deletes no row of such a job.
+func batchLateHeld(job, oldest string) string {
+	return `EXISTS (SELECT 1 FROM batch_chunks c WHERE c.job_id = ` + job + ` AND ` + lateChunkCond("c.", oldest) + `)`
+}
+
+// batchGoneStates are the states of the batch rows a tenant delete deletes, for the dry run's count: those that have
+// ended, and those still queued, which it cancels first.
+var batchGoneStates = append(slices.Clone(terminalRowStates), string(core.RowQueued))
+
+// batchRowCanceled is the error message of a batch row a tenant delete canceled.
+const batchRowCanceled = "the tenant's data was deleted"
+
+// batchRowsCancelSQL cancels tenant $3's rows of job $1 among seqs $2 that are still queued, with message $4, as a
+// job's cancel cancels its rows (MoveBatchJob), so the job never sends them, and counts them.
+const batchRowsCancelSQL = `WITH canceled AS (
+		UPDATE batch_rows SET state = 'canceled', error_kind = 'canceled', error_message = $4, updated_at = now()
+		WHERE job_id = $1 AND seq = ANY($2) AND tenant = $3 AND tenant <> '' AND state = 'queued'
+		RETURNING 1)
+	SELECT count(*) FROM canceled`
+
+// batchRowsDeleteSQL deletes tenant $3's rows of job $1 among seqs $2 that are in a state of $4 (those that have
+// ended, the ones batchRowsCancelSQL just canceled included), unless the job has a vendor batch the late poller still
+// polls, submitted after $5. It takes the bytes of each request it deletes off the job's bytes, as retention and
+// takeSensitiveText do, and counts the rows. A row whose request a sensitive read already took counts no bytes.
+var batchRowsDeleteSQL = `WITH gone AS (
+		DELETE FROM batch_rows r WHERE r.job_id = $1 AND r.seq = ANY($2) AND r.tenant = $3 AND r.tenant <> '' AND r.state = ANY($4)
+			AND NOT ` + batchLateHeld("$1", "$5") + `
+		RETURNING CASE WHEN r.request IS NOT NULL THEN r.bytes ELSE 0 END AS b),
 	freed AS (
-		UPDATE batch_jobs j SET bytes = greatest(j.bytes - g.b, 0)
-		FROM (SELECT job_id, sum(b)::bigint AS b FROM gone GROUP BY job_id) g WHERE j.id = g.job_id AND g.b > 0)
+		UPDATE batch_jobs SET bytes = greatest(bytes - (SELECT sum(b) FROM gone), 0) WHERE id = $1 AND (SELECT sum(b) FROM gone) > 0)
 	SELECT count(*) FROM gone`
 
-// deleteBatchRows deletes the tenant's batch rows that have ended, of those the plan read, tenantRowBatch a
-// transaction, each under its jobs' row locks. A row still queued or running stays: its job may yet send it, and it is
-// counted in remaining, so a rerun after the job ends deletes it.
+// deleteBatchRows goes through the project's batch jobs one at a time, and reads the keys of the tenant's rows of each,
+// so it holds one job's keys at most. For each tenantRowBatch of them, in a transaction of its own under the job's row
+// lock (lockJob, as the scheduler takes it before it moves a row), it cancels the rows still queued, so the job never
+// sends them, and moves the job's counts from queued to canceled as a job's cancel does; then it deletes the rows that
+// have ended, those just canceled included. A row still running stays: its vendor batch may still answer it. No row of
+// a job whose vendor batch the late poller still polls goes (batchLateHeld), as far back as the poller looks
+// (core.BatchLateHorizon). The rows that stay are counted in remaining, so a rerun after they end deletes them.
 func (r *tenantRun) deleteBatchRows(ctx context.Context, d *core.TenantDeletion) error {
-	for i := 0; i < len(r.p.batchJobs); i += tenantRowBatch {
-		end := min(i+tenantRowBatch, len(r.p.batchJobs))
-		jobs, seqs := r.p.batchJobs[i:end], r.p.batchSeqs[i:end]
-		err := r.batch(ctx, d, func(tx pgx.Tx, d *core.TenantDeletion) error {
-			if _, err := tx.Exec(ctx, batchRowsLockSQL, jobs); err != nil {
-				return err
-			}
-			return tx.QueryRow(ctx, batchRowsDeleteSQL, jobs, seqs, r.tenant, terminalRowStates).Scan(&d.BatchRows)
-		})
+	rows, _ := r.s.pool.Query(ctx, batchJobsSQL, r.project)
+	jobs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, job := range jobs {
+		rows, _ := r.s.pool.Query(ctx, batchRowSeqsSQL, job, r.tenant)
+		seqs, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 		if err != nil {
 			return err
 		}
+		for batch := range slices.Chunk(seqs, tenantRowBatch) {
+			if err := r.batch(ctx, d, func(tx pgx.Tx, d *core.TenantDeletion) error {
+				return r.deleteJobRows(ctx, tx, job, batch, d)
+			}); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
+}
+
+// deleteJobRows is one batch of deleteBatchRows: the tenant's rows of job among seqs, in tx.
+func (r *tenantRun) deleteJobRows(ctx context.Context, tx pgx.Tx, job string, seqs []int64, d *core.TenantDeletion) error {
+	if err := lockJob(ctx, tx, job); err != nil {
+		if errors.Is(err, core.ErrNotFound) {
+			return nil // retention deleted the job since, and its rows with it
+		}
+		return err
+	}
+	var canceled int64
+	if err := tx.QueryRow(ctx, batchRowsCancelSQL, job, seqs, r.tenant, batchRowCanceled).Scan(&canceled); err != nil {
+		return err
+	}
+	if canceled > 0 {
+		args := []any{job}
+		counts := jsonAddExpr("counts", []jsonAdd{{[]string{string(core.RowQueued)}, -canceled},
+			{[]string{string(core.RowCanceled)}, canceled}}, &args)
+		if _, err := tx.Exec(ctx, `UPDATE batch_jobs SET counts = `+counts+` WHERE id = $1`, args...); err != nil {
+			return err
+		}
+	}
+	return tx.QueryRow(ctx, batchRowsDeleteSQL, job, seqs, r.tenant, terminalRowStates, time.Now().Add(-core.BatchLateHorizon)).
+		Scan(&d.BatchRows)
 }
 
 // The dry run's counts, one statement a kind over the plan, each the union of what the delete's steps remove of that
@@ -1166,7 +1215,8 @@ const (
 )
 
 // tdCounts are the dry run's count statements, by kind. Picks and tenant keys count what start deletes; batch rows the
-// ended ones deleteBatchRows deletes (@ended); the cache's is counted apart, by purgeWhere.
+// ones deleteBatchRows deletes (@batch_gone: ended, or queued and canceled first, in a job no vendor batch of which
+// the late poller polls since @late_oldest); the cache's is counted apart, by purgeWhere.
 var tdCounts = []struct {
 	n   func(*core.TenantDeletion) *int64
 	sql string
@@ -1229,7 +1279,8 @@ var tdCounts = []struct {
 	{func(d *core.TenantDeletion) *int64 { return &d.TenantKeys }, `SELECT count(*) FROM tenant_keys WHERE project = @project AND tenant = @tenant`},
 	{func(d *core.TenantDeletion) *int64 { return &d.Picks }, `SELECT count(*) FROM picks WHERE project = @project AND tenant = @tenant`},
 	{func(d *core.TenantDeletion) *int64 { return &d.BatchRows }, `SELECT count(*) FROM batch_jobs j JOIN batch_rows r ON r.job_id = j.id
-		WHERE j.project = @project AND r.tenant = @tenant AND r.tenant <> '' AND r.state = ANY(@ended::text[])`},
+		WHERE j.project = @project AND r.tenant = @tenant AND r.tenant <> '' AND r.state = ANY(@batch_gone::text[])
+			AND NOT ` + batchLateHeld("j.id", "@late_oldest")},
 }
 
 // count answers what a delete of the tenant would remove, taking no lock a delete takes, each read in a read-only
@@ -1263,7 +1314,8 @@ func (r *tenantRun) count(ctx context.Context) (core.TenantDeletion, error) {
 		}
 	}
 	args := pgx.NamedArgs{"project": r.project, "tenant": r.tenant, "runs": nonNil(r.p.runs), "foreign": r.p.foreign,
-		"sessions": nonNil(owned), "whole": nonNil(whole), "mixed": nonNil(mixed), "ended": terminalRowStates}
+		"sessions": nonNil(owned), "whole": nonNil(whole), "mixed": nonNil(mixed), "batch_gone": batchGoneStates,
+		"late_oldest": time.Now().Add(-core.BatchLateHorizon)}
 	for _, c := range tdCounts {
 		if err := read(func(q tdQuerier) error { return q.QueryRow(ctx, c.sql, args).Scan(c.n(&d)) }); err != nil {
 			return d, err

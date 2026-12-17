@@ -17,6 +17,14 @@ const (
 	ChunkHeld = "budget"
 )
 
+// How long a vendor batch cancelled ahead, held and cancelled, or abandoned is polled for late answers: until its
+// submit plus its window plus BatchLateGrace, at most BatchLateHorizon after its submit (the longest window plus the
+// grace). A billed answer may come until then, and recording it needs the row it names.
+const (
+	BatchLateGrace   = 6 * time.Hour
+	BatchLateHorizon = maxBatchWindowHours*time.Hour + BatchLateGrace
+)
+
 // BatchLateStore holds what escalation and late answers read and write: cancelled and abandoned vendor batches
 // polled until the vendor ends them, the chunks the cost cap holds, and billed answers that came after their
 // row left the vendor batch. Methods: task 11 (escalation).
