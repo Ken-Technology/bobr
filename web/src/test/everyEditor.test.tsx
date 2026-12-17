@@ -148,6 +148,14 @@ const PATHS: Path[] = [
   // Experiments: web/src/screens/experiments (ExperimentForm).
   { screen: 'experiments', name: 'new experiment', route: '#/experiments', open: (u) => editor(u, 'New experiment', /^New experiment/) },
   { screen: 'experiments', name: 'edit an experiment, from its page', route: '#/experiments/classify-small', open: (u) => editor(u, 'Edit', /^experiment classify-small/) },
+
+  // Settings > History: web/src/screens/history (RevertChangeDialog), once its dry run has drawn the review.
+  { screen: 'history', name: 'revert a change made alone', route: '#/history',
+    open: async (u) => {
+      const drawer = await pressThen(u, 'Revert', /^Revert · /);
+      await within(drawer).findByLabelText('Note (optional)');
+      return drawer;
+    } },
 ];
 
 describe('every create and edit path opens on a form', () => {
