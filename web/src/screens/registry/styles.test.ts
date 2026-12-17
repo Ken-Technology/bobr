@@ -35,6 +35,18 @@ describe('registry stylesheets', () => {
     expect(phone(css)).toContain('.rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}');
   });
 
+  it("shows an override's settings on a phone, on a line under its tenant", async () => {
+    const p = phone(await sheet('registry.css'));
+    expect(p).not.toContain('.rg .rg-ov > :nth-child(2){display:none}');
+    expect(p).toContain('.rg .rg-ov > :nth-child(2){grid-column:1;grid-row:2;font-size:13px;color:var(--muted);white-space:normal}');
+  });
+
+  it('lets a route bar wrap rather than cut a vendor name', async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .rv .rbar{flex-wrap:wrap;height:auto;row-gap:3px}');
+    expect(css).toContain('.rg .rv .rseg{min-width:fit-content;height:34px}');
+  });
+
   it('draws an unmet privacy check as an amber box', async () => {
     expect(await sheet('registry.css')).toContain(
       '.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}');

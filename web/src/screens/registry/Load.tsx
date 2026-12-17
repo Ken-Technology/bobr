@@ -170,7 +170,7 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
         return r.c ? <span className="ld-load">{load}<CircuitText c={r.c} now={now} /></span> : load;
       },
     },
-    { key: 'rates', header: 'Limit a minute', hidePhone: true, cell: (r) => (r.m ? rateLimitText(r.m) : '') },
+    { key: 'rates', header: 'Limit a minute', cell: (r) => (r.m ? rateLimitText(r.m) : '') },
     { key: '429', header: 'Last 429', cell: (r) => (r.m ? last429Text(r.m, now) : '') },
     { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : '') },
   ];

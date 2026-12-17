@@ -140,6 +140,10 @@
 .rg .subtabs{display:none}
 
 /* route */
+/* A route bar's segment keeps its vendor and share whole: one too narrow for its words takes their width, at most the
+   bar's, and the tier's segments wrap to a second line of the bar. Scoped to these screens: route.css is shared. */
+.rg .rv .rbar{flex-wrap:wrap;height:auto;row-gap:3px}
+.rg .rv .rseg{min-width:fit-content;height:34px}
 .rg .rg-order{margin:0;padding:2px 16px 4px;font-size:13px;color:var(--muted)}
 .rg .rg-source{margin-bottom:0}
 .rg .rg-route-after{margin-top:8px}
@@ -187,8 +191,10 @@
   .rg .chg{padding:14px;grid-template-columns:28px minmax(0,1fr)}
   .rg .chg .btn,.rg .chg .rg-chg-acts{grid-column:2;justify-self:start}
   .rg .rg-tr{padding:0 14px}
-  .rg .rg-ov{grid-template-columns:minmax(0,1fr) auto}
-  .rg .rg-ov > :nth-child(2){display:none}
+  /* an override: who it is for, what it sets on a line under that, and Edit beside both */
+  .rg .rg-ov{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding-top:8px;padding-bottom:8px}
+  .rg .rg-ov > :nth-child(2){grid-column:1;grid-row:2;font-size:13px;color:var(--muted);white-space:normal}
+  .rg .rg-ov > :nth-child(3){grid-column:2;grid-row:1 / span 2}
   .rg .rg-ops .dtbl thead{display:none}
   /* a settings row: the label on its own line, the value full width under it, its source under that */
   .rg .kv.rg-set{grid-template-columns:minmax(0,1fr);row-gap:2px}

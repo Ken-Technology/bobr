@@ -195,7 +195,7 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
         return e.c ? <span className="ld-load">{load}<CircuitText c={e.c} now={now} /></span> : load;
       },
     },
-    { key: 'rates', header: 'Limit a minute', hidePhone: true, cell: (e) => (e.m ? rateLimitText(e.m) : '') },
+    { key: 'rates', header: 'Limit a minute', cell: (e) => (e.m ? rateLimitText(e.m) : '') },
     { key: '429', header: 'Last 429', cell: (e) => (e.m ? last429Text(e.m, now) : '') },
   ];
   const holds = cap.data?.holds ?? [];
