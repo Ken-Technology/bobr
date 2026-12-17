@@ -20,4 +20,8 @@ describe('change rows stylesheet', () => {
     expect(css).toMatch(/\.rg \.chg \.avatar\.who\{background:transparent;box-shadow:inset 0 0 0 1px var\(--line\);color:var\(--muted\)\}/);
     expect(css).not.toMatch(/violet/);
   });
+
+  it("turns a quiet button's word to the text color on focus, as on hover", () => {
+    expect(css).toMatch(/\.rg \.chg \.btn\.gh:focus-visible\{color:var\(--text\)\}/);
+  });
 });

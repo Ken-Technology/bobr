@@ -209,7 +209,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             : (
               <>
                 {set && setUndoable(set) && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
-                {!created && !(renames(c) && c.change_set) && <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
+                {!created && !(renames(c) && c.change_set) && <Button size="xs" variant="ghost" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
               </>
             )}
         </span>

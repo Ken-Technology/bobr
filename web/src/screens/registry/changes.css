@@ -7,3 +7,5 @@
 /* Who made a change: a 14px glyph in the secondary text color, in a hairline ring. Actors differ by glyph and
    title, never by color. */
 .rg .chg .avatar.who{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}
+/* A change's Revert is quiet text (.btn.gh): the secondary text color, the text color on hover (kit) and on focus */
+.rg .chg .btn.gh:focus-visible{color:var(--text)}

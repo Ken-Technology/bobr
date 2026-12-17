@@ -256,6 +256,14 @@ describe('Settings > History', () => {
     expect(order(entry(REVERT_LINE))).toEqual(['meta', 'why', 'hs-obj', 'what']);
     expect(order(entry('Move 2 operations to search'))).toEqual(['meta', 'why', 'what']);
   });
+
+  it("draws a change's Revert as a quiet text button with its icon, and keeps Undo's ring", async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const revert = within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' });
+    expect(revert.classList.contains('gh')).toBe(true);
+    expect(revert.querySelector('svg')).toBeTruthy();
+    expect(within(entry('Move 2 operations to search')).getByRole('button', { name: 'Undo' }).classList.contains('gh')).toBe(false);
+  });
 });
 
 // pageOf answers GET /admin/v1/changes with page, and the next page from the cursor when one is given.

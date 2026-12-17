@@ -72,7 +72,7 @@ function OneChange({ c, bare, onReverted }: { c: Change; bare?: boolean; onRever
         </div>
         {canRevert && (
           <span className="rg-chg-acts">
-            <Button size="xs" icon="undo" onClick={() => setReverting(true)}>Revert</Button>
+            <Button size="xs" variant="ghost" icon="undo" onClick={() => setReverting(true)}>Revert</Button>
           </span>
         )}
       </div>
