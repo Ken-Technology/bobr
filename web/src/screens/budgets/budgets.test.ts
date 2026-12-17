@@ -42,7 +42,7 @@ describe('blockedCallers', () => {
     expect(blockedCallers(spent({ switch_to: 'small-1' }))).toEqual([]);
     expect(blockedCallers(spent({ match: { caller: ['ci-bot'], vendor: ['fake-a'] } }))).toEqual([]);
     expect(blockedCallers(spent({ exclude: { tenant: ['t-9'] } }))).toEqual([]);
-    expect(blockedCallers(spent({ split_by: ['caller'] }))).toEqual([]);
+    expect(blockedCallers(spent({ split_by: ['tenant'] }))).toEqual([]);
     expect(blockedCallers(spent({ mode: 'observe' }))).toEqual([]);
   });
 });
