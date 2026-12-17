@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // #/prompt-variables: every template variable across the project's prompts, with the prompts that use it,
-// whether they require it, its default and its description, from GET /admin/v1/prompt-variables. The search
+// whether they leave it optional, its default and its description, from GET /admin/v1/prompt-variables. The search
 // sends label: and tag: to the route and keeps the rows whose variable, description or prompt holds the free
 // text. Download CSV saves the rows shown. PromptVariablesCard is the same CSV as a card on Settings > Export.
 // A prompt is named as EntityLink names things, in the color of the text around it, but links to the version
@@ -21,8 +21,8 @@ import { Button, Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui
 import { PromptParts } from '../prompts/PromptParts';
 import '../../styles/entity.css';
 import {
-  defaultOf, descriptionOf, many, type PromptVariableList, type PromptVariableUse, promptHref, requiredIn,
-  requiredWords, variablesCsv,
+  defaultOf, descriptionOf, many, optionalWords, type PromptVariableList, type PromptVariableUse, promptHref, requiredIn,
+  variablesCsv,
 } from './variables';
 
 const ROUTE = '/admin/v1/prompt-variables';
@@ -42,7 +42,14 @@ function PromptRef({ p }: { p: { prompt: string; version: number } }) {
 
 const COLUMNS: Column<PromptVariableUse>[] = [
   { key: 'name', header: 'Variable', mono: true, sort: byName, cell: (v) => v.name },
-  { key: 'required', header: 'Needed', phoneAside: true, sort: (a, b) => requiredIn(a) - requiredIn(b), cell: (v) => <Pill tone="neutral">{requiredWords(v)}</Pill> },
+  {
+    key: 'required', header: 'Optional', phoneAside: true, sort: (a, b) => requiredIn(a) - requiredIn(b),
+    // A variable every prompt requires has the faint dash, which a phone card leaves out.
+    cell: (v) => {
+      const words = optionalWords(v);
+      return words ? <Pill tone="neutral">{words}</Pill> : <span className="none pv-req">{NONE}</span>;
+    },
+  },
   {
     key: 'default',
     header: 'Default',

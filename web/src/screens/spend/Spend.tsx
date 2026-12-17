@@ -4,10 +4,11 @@
 // The spend screen: this month against the same days of last month, day by day, and split by group,
 // operation, model, vendor, tenant, caller (the key or person that made the call) or variant. It reads
 // GET /admin/v1/spend twice, once per month, and sums the rows, except for calls: a call that fell back
-// is on two vendors' rows, so the count comes from the total.
+// is on two vendors' rows, so the count comes from the total. For the current month, a card under the figures lists
+// the budgets near a limit (NearLimit.tsx).
 import { type ReactNode, useRef, useState } from 'react';
 import type { SpendReport } from '../../api/types';
-import { count, dateShort, delta, money, NONE, percent } from '../../lib/format';
+import { count, dateShort, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
@@ -18,8 +19,9 @@ import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Segmented } from '../../ui/kit';
 import { CALL_FACETS } from '../calls/calls';
 import { Chart } from './Chart';
+import { NearLimit } from './NearLimit';
 import {
-  callsLink, dailyCost, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, sameDays, totalsByKey,
+  callsLink, dailyCost, deltaText, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, sameDays, totalsByKey,
 } from './data';
 
 type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'caller' | 'variant';
@@ -50,9 +52,9 @@ function short(m: Month, day: number): string {
   return dateShort(new Date(m.start.getUTCFullYear(), m.start.getUTCMonth(), day).toISOString());
 }
 
-// change is "+8.4%" for cur against prev, or nothing when prev is 0.
+// change is "+8.4%" or "−2.6%" for cur against prev, or nothing when prev is 0.
 function change(cur: number, prev: number): string {
-  return prev > 0 ? delta(cur / prev - 1) : '';
+  return prev > 0 ? deltaText(cur / prev - 1) : '';
 }
 
 // Total is the month's total, which counts each call once. The demo's fixtures and an older server send
@@ -180,11 +182,11 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const prevShort = prevMonth.name.slice(0, 3);
   const monthLink = callsLink(month.start, month.end, filters);
 
-  // The same days of last month, "on Oct 1-23", or the whole month, "in October". The month before may
+  // The same days of last month, "on Oct 1–23", or the whole month, "in October". The month before may
   // be shorter: on Dec 31 its same days end on Nov 30.
   const when = today ? `on ${sameDays(prevMonth, today)}` : `in ${prevMonth.name}`;
   const against = prevSame > 0
-    ? <><b>{delta(total / prevSame - 1)}</b> against {money(prevSame)} {when}</>
+    ? <><b>{deltaText(total / prevSame - 1)}</b> against {money(prevSame)} {when}</>
     : <>Nothing spent {when}</>;
 
   const hasWasted = cur.some((r) => r.wasted_cost_usd !== undefined);
@@ -240,6 +242,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
           {unpriced === 1 ? '1 call had no price and counts as $0.' : `${count(unpriced)} calls had no price and count as $0.`}
         </p>
       )}
+      {isCurrent && <NearLimit />}
 
       <Card>
         <CardHeader title={key === undefined ? 'Daily spend' : <>Daily spend: {page ? <EntityLink kind={page} name={key} preview={false} /> : <span className="mono">{key}</span>}</>}>

@@ -4,7 +4,7 @@
 // The spend screen's arithmetic: months in UTC, and the sums over the rows of GET /admin/v1/spend.
 // Everything here is pure, so the screen only renders what these functions return.
 import type { SpendRow } from '../../api/types';
-import { count } from '../../lib/format';
+import { count, delta } from '../../lib/format';
 import { type Filters, filterHref } from '../../ui/filter';
 
 const DAY = 86_400_000;
@@ -113,13 +113,25 @@ export function callsLink(since: Date, until: Date, filters: Filters): string {
   return filterHref('calls', { ...filters, since: isoDate(since), until: isoDate(until) });
 }
 
-// sameDays is m's days 1 to day, the days the headline compares with: "Oct 1-23", or "Oct 1" alone.
-// The month may be shorter than the one it is compared with, so day stops at its last day.
+// callerLink is a caller's calls this month on the Calls page: "#/calls?q=caller%3Aci-bot&since=2026-12-01&until=2027-01-01".
+// The Calls page has no caller chip, but its search sends q to the server, whose grammar filters on caller. A value
+// with a space, a comma, a quote, *, <, > or a backslash is quoted, as the Calls page quotes one (calls/calls.ts).
+export function callerLink(caller: string, now: Date): string {
+  const m = monthOf(null, now);
+  const v = caller === '' || /[\s,"*<>\\]/.test(caller) ? `"${caller.replace(/["\\]/g, '\\$&')}"` : caller;
+  return callsLink(m.start, m.end, { q: `caller:${v}` });
+}
+
+// sameDays is m's days 1 to day, the days the headline compares with: "Oct 1–23" (an en dash, no spaces), or
+// "Oct 1" alone. The month may be shorter than the one it is compared with, so day stops at its last day.
 export function sameDays(m: Month, day: number): string {
   const last = Math.min(day, m.days);
   const mon = m.name.slice(0, 3);
-  return last > 1 ? `${mon} 1-${last}` : `${mon} 1`;
+  return last > 1 ? `${mon} 1\u2013${last}` : `${mon} 1`;
 }
+
+// deltaText is a change as delta writes it, with a real minus sign for a fall: "−2.6%", "+8.4%", "0.0%".
+export const deltaText = (fraction: number): string => delta(fraction).replace(/^-/, '\u2212');
 
 const STEPS = [1, 2, 2.5, 4, 5, 10];
 

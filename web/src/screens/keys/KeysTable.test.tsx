@@ -72,7 +72,7 @@ describe('keys and agents', () => {
     // eval caller, listed for its quota.
     expect(names().slice(0, 3)).toEqual(['checkout-web', 'support-bot', 'ana@example.com']);
     expect(names().slice(3).sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'evals']);
-    expect(value('admin', 'Spend this month')).toBe('$0.00');
+    expect(value('admin', 'Spend')).toBe('$0.00');
     expect(value('admin', 'Calls, 7 days')).toBe('0');
     expect(value('checkout-web', 'Calls, 7 days')).toMatch(/^[\d,]+$/);
 
@@ -87,7 +87,7 @@ describe('keys and agents', () => {
 
     // bobr's own caller is no person, and has its quota with no calls.
     expect(value('evals', 'Kind')).toBe('bobr itself');
-    expect(value('evals', 'Spend this month')).toBe('$0.00');
+    expect(value('evals', 'Spend')).toBe('$0.00');
     expect(value('evals', 'Quota')).toBe('$0.00 of $50.00 a day');
     // A person past a small quota: red, with what that does to the calls.
     expect(cell('ana@example.com', 'Quota').querySelector('.qt.over')).toBeTruthy();
@@ -103,7 +103,7 @@ describe('keys and agents', () => {
     const line = screen.getByText(/^3 of \d+ callers spent/);
     expect(line.textContent).toMatch(new RegExp(`^3 of ${underAll} callers spent \\$[\\d,.]+ this month\\. 2 revoked keys are under Revoked\\.$`));
     expect(screen.queryByText(/key of any role with New key/)).toBeNull();
-    expect(screen.getByText("A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend this month counts every call, a tenant's own key included.")).toBeTruthy();
+    expect(screen.getByText("A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend counts every call this month, a tenant's own key included.")).toBeTruthy();
     expect(screen.queryByText(/top 1,000/)).toBeNull();
     // Never a whole key: "bobr_" and 40 base62 characters.
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{40}/);
@@ -162,12 +162,32 @@ describe('keys and agents', () => {
     expect(within(cell('checkout-web', 'Role')).getByRole('link', { name: 'tenant-a' }).getAttribute('href')).toBe('#/tenants/tenant-a');
   });
 
+  it("links each name to that caller's calls this month", async () => {
+    await renderSettled({ routes: routes(), hash: '#/keys' });
+    const key = within(row('checkout-web')).getByRole('link', { name: 'checkout-web' });
+    expect([key.getAttribute('href'), key.className]).toEqual(['#/calls?q=caller%3Acheckout-web&since=2026-12-01&until=2027-01-01', 'ent mono ky-ell']);
+    expect(within(row('ana@example.com')).getByRole('link', { name: 'ana@example.com' }).getAttribute('href'))
+      .toBe('#/calls?q=caller%3Aana%40example.com&since=2026-12-01&until=2027-01-01');
+  });
+
   it('keeps Last used on a phone, and puts the quota amount over its bar there', async () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
     expect(within(table()).getByRole('columnheader', { name: /Last used/ }).classList.contains('hide-phone')).toBe(false);
     expect(cell('support-bot', 'Last used').classList.contains('hide-phone')).toBe(false);
     const css = await cssOf('keys.css');
     expect(css.slice(css.indexOf('@media (max-width:767px)'))).toMatch(/\.ky \.qt \.qt-t\{order:-1\}/);
+  });
+
+  it('keeps every header on one line, its sort mark beside its words', async () => {
+    await renderSettled({ routes: routes(), hash: '#/keys' });
+    const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    for (const h of ['Spend', 'Calls, 7 days', 'Last used']) expect(headers).toContain(h);
+    expect(headers).not.toContain('Spend this month');
+    const css = await cssOf('keys.css');
+    expect(css).not.toMatch(/thead th\{[^}]*white-space:normal/);
+    expect(css).not.toMatch(/\.dtbl-sort\{[^}]*white-space:normal/);
+    // Kind may take two lines ("bobr itself"), so the table keeps to its card at 1280 px.
+    expect(cell('evals', 'Kind').querySelector('.ky-nw')).toBeNull();
   });
 
   it('lets the created date and who made the key wrap on a phone', async () => {
@@ -189,7 +209,16 @@ describe('keys and agents', () => {
     expect(quota.slice(quota.indexOf('@media (max-width:767px)'))).toMatch(/\.qt \.qt-bud\{width:auto;min-width:0;overflow:visible;white-space:normal;overflow-wrap:anywhere\}/);
   });
 
-  it('draws a key name at the text weight: it opens nothing', async () => {
+  it('writes a quota in grey, as Budgets does: the colour is on the bar and the Blocked by line', async () => {
+    const quota = await cssOf('quota.css');
+    expect(quota).toMatch(/\.qt \.qt-t\{font-size:12px;color:var\(--muted\)\}/);
+    expect(quota).not.toMatch(/\.qt\.(warn|over) \.qt-t\{/);
+    expect(quota).toMatch(/\.qt\.warn \.qt-fill\{background:var\(--amber-dot\)\}/);
+    expect(quota).toMatch(/\.qt\.over \.qt-fill\{background:var\(--red-dot\)\}/);
+    expect(quota).toMatch(/\.qt \.qt-over\{[^}]*color:var\(--red\)/);
+  });
+
+  it('draws a key name at the text weight, as a link to its calls', async () => {
     expect(await cssOf('keys.css')).toMatch(/\.ky \.ky-name\{display:flex;align-items:center;gap:6px;min-width:0\}/);
   });
 
@@ -270,7 +299,7 @@ describe('keys and agents', () => {
     // The callers spend names, and evals for its quota.
     expect(names().sort()).toEqual(['ana@example.com', 'checkout-web', 'evals', 'support-bot']);
     expect(value('checkout-web', 'Kind')).toBe('–');
-    expect(value('checkout-web', 'Spend this month')).toMatch(/^\$[\d,.]+$/);
+    expect(value('checkout-web', 'Spend')).toMatch(/^\$[\d,.]+$/);
     expect(within(screen.getByRole('group', { name: 'Show' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['All']);
     expect(screen.getByText('Only an admin sees which callers are keys.')).toBeTruthy();
     expect(within(table()).queryByRole('button', { name: /Revoke/ })).toBeNull();
@@ -286,8 +315,8 @@ describe('keys and agents', () => {
     const { user } = await renderSettled({ routes: [flaky, ...keyFixtures()], hash: '#/keys' });
     // The 5 live keys, and the callers with a quota and no key: ana@example.com and evals.
     expect(names()).toHaveLength(7);
-    expect(value('ana@example.com', 'Spend this month')).toBe('–');
-    expect(value('checkout-web', 'Spend this month')).toBe('–');
+    expect(value('ana@example.com', 'Spend')).toBe('–');
+    expect(value('checkout-web', 'Spend')).toBe('–');
     expect(value('checkout-web', 'Calls, 7 days')).toBe('–');
     expect(screen.getByText(/Could not read spend\./)).toBeTruthy();
     fail = false;
@@ -342,8 +371,8 @@ describe('keys and agents', () => {
 
   it('does not know the spend of a key folded past the top 1,000, and says so', async () => {
     await renderSettled({ routes: [answer([['checkout-web', 40, 300], ['_other', 2, 10]]), ...keyFixtures()], hash: '#/keys' });
-    expect(value('checkout-web', 'Spend this month')).toBe('$40.00');
-    expect(value('ci-deploy', 'Spend this month')).toBe('–');
+    expect(value('checkout-web', 'Spend')).toBe('$40.00');
+    expect(value('ci-deploy', 'Spend')).toBe('–');
     expect(names()).not.toContain('');
     expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
     expect(screen.getByText(/^More than 1 caller spent \$42\.00 this month\./)).toBeTruthy();
@@ -368,9 +397,9 @@ describe('keys and agents', () => {
     };
     await renderSettled({ routes: [byWindow, ...keyFixtures()], hash: '#/keys' });
     expect(value('checkout-web', 'Calls, 7 days')).toBe('90');
-    expect(value('ana@example.com', 'Spend this month')).toBe('$3.00');
+    expect(value('ana@example.com', 'Spend')).toBe('$3.00');
     expect(value('ana@example.com', 'Calls, 7 days')).toBe('–');
-    expect(value('ci-deploy', 'Spend this month')).toBe('$0.00');
+    expect(value('ci-deploy', 'Spend')).toBe('$0.00');
     expect(value('ci-deploy', 'Calls, 7 days')).toBe('–');
     expect(screen.getByText(/^2 of \d+ callers spent \$43\.00 this month\./)).toBeTruthy();
     expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
@@ -385,7 +414,7 @@ describe('keys and agents', () => {
 
   it('shows the spend Spend shows for the same caller this month', async () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
-    const shown = value('checkout-web', 'Spend this month');
+    const shown = value('checkout-web', 'Spend');
     const report = (await spendFixtures[0].reply({ method: 'GET', path: '/admin/v1/spend', headers: {},
       query: new URLSearchParams({ by: 'caller', caller: 'checkout-web', since: '2026-12-01T00:00:00Z' }) }, null)) as { body: { total: { cost_usd: number } } };
     expect(shown).toBe(money(report.body.total.cost_usd));

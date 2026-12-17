@@ -39,7 +39,7 @@ describe('quotas on keys and agents', () => {
   it('shows each row its quota, after its spend', async () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
     const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers.indexOf('Quota')).toBe(headers.indexOf('Spend this month') + 1);
+    expect(headers.indexOf('Quota')).toBe(headers.indexOf('Spend') + 1);
     expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000\.00 a month$/);
     expect(value('support-bot', 'Quota')).toMatch(/^\$[\d,.]+ of \$3,000\.00 a month$/);
     // A person far past a small quota: red, and what that does to the calls.

@@ -4,12 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import { calibrations } from './fixtures';
 import {
-  barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, driftPoints, fewestLabels, fmtKappa,
-  heldOutWords, type JudgeTrust, type JudgeWhat, kappaWords, lowestBound, rangeWords, statusTone, trustWords, VERSION_WORDS, versionStatuses,
+  barOf, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, driftPoints, fewestLabels, fmtKappa,
+  heldOutWords, type JudgeTrust, type JudgeWhat, kappaWords, labelsLine, lowestBound, statusTone, trustWords, VERSION_WORDS, versionStatuses,
   weakestCriterion,
 } from './judges';
-
-const BAR = barOf(undefined);
 
 function criterion(over: Partial<CriterionMetrics>): CriterionMetrics {
   return {
@@ -66,34 +64,6 @@ describe('versionStatuses', () => {
   it('reads the fixtures: helpful v2 advisory, v1 never calibrated', () => {
     const lines = versionStatuses(calibrations.helpful);
     expect(lines.map((l) => [l.version, l.status, l.calibrated ?? null])).toEqual([[2, 'advisory', '2026-11-24T09:00:00Z'], [1, 'uncalibrated', null]]);
-  });
-});
-
-describe('belowBar', () => {
-  it('is empty at the bar', () => {
-    expect(belowBar(criterion({ held_out: 30, kappa_lower: 0.6 }), BAR)).toEqual([]);
-  });
-
-  it('names too few labels', () => {
-    expect(belowBar(criterion({ held_out: 29, kappa_lower: 0.9 }), BAR)).toEqual(['too few labels']);
-  });
-
-  it('names a lowest likely agreement under the bar', () => {
-    expect(belowBar(criterion({ held_out: 40, kappa_lower: 0.59 }), BAR)).toEqual(['lowest likely agreement under 0.60']);
-  });
-
-  it('names a missing lowest likely agreement as under the bar', () => {
-    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), BAR)).toEqual(['lowest likely agreement under 0.60']);
-    // Even with a bar of 0, which a null lower bound would pass if it counted as 0.
-    const zero = barOf({ criteria: [], calibration: { min_kappa: 0 } });
-    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), zero)).toEqual(['lowest likely agreement under 0.00']);
-    expect(belowBar(criterion({ held_out: 40, kappa_lower: 0 }), zero)).toEqual([]);
-  });
-
-  it('names both, and uses the rubric\'s own bar', () => {
-    const bar = barOf({ criteria: [], calibration: { min_labels: 20, min_kappa: 0.7 } });
-    expect(belowBar(criterion({ held_out: 19, kappa_lower: 0.65 }), bar)).toEqual(['too few labels', 'lowest likely agreement under 0.70']);
-    expect(belowBar(criterion({ held_out: 20, kappa_lower: 0.7 }), bar)).toEqual([]);
   });
 });
 
@@ -160,7 +130,7 @@ describe('formatting', () => {
     expect(fmtKappa(null)).toBe('-');
     expect(statusTone('gate')).toBe('green');
     expect(statusTone('advisory')).toBe('amber');
-    expect(statusTone('uncalibrated')).toBe('outline');
+    expect(statusTone('uncalibrated')).toBe('neutral');
   });
 
   it('orders a matrix by the rubric\'s choices, then the calibration\'s own', () => {
@@ -273,16 +243,19 @@ describe('heldOutWords', () => {
   });
 });
 
+describe('labelsLine', () => {
+  it("says a criterion's held-out labels against the bar, and how many are still to go", () => {
+    expect(labelsLine(19, 30)).toBe('Held-out labels 19 of 30, 11 to go');
+    expect(labelsLine(30, 30)).toBe('Held-out labels 30 (30 needed)');
+    expect(labelsLine(1_200, 30)).toBe('Held-out labels 1,200 (30 needed)');
+  });
+});
+
 describe('kappaWords', () => {
   it('gives the agreement, its lowest likely value the bar checks, and the bar, each with 2 decimals', () => {
     expect(kappaWords(0.93, 0.76, 0.6)).toBe('Agreement 0.93, lowest likely 0.76, needs 0.60');
     expect(kappaWords(null, 0.76, 0.6)).toBe('Agreement: lowest likely 0.76, needs 0.60');
     expect(kappaWords(0.93, null, 0.6)).toBe('No agreement measured yet, needs 0.60');
-  });
-
-  it('says a range in words', () => {
-    expect(rangeWords(0.42, 0.88)).toBe('likely between 0.42 and 0.88');
-    expect(rangeWords(1, 1)).toBe('likely 1.00');
   });
 
   it('names a version as the trust card does', () => {

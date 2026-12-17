@@ -2,26 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { defaultOf, type PromptVariableUse, requiredWords, variablesCsv } from './variables';
+import { defaultOf, optionalWords, type PromptVariableUse, variablesCsv } from './variables';
 
 const use = (prompts: PromptVariableUse['prompts']): PromptVariableUse => ({ name: 'tone', prompts });
 
-describe('requiredWords', () => {
-  it('is required when every prompt requires the variable', () => {
-    expect(requiredWords(use([{ prompt: 'a', version: 1, required: true }, { prompt: 'b', version: 2, required: true }]))).toBe('required');
-  });
-
-  it('is optional when none does', () => {
-    expect(requiredWords(use([{ prompt: 'a', version: 1, required: false }]))).toBe('optional');
-  });
-
-  it('counts the prompts that do when only some do', () => {
-    const v = use([
-      { prompt: 'a', version: 1, required: true },
-      { prompt: 'b', version: 1, required: false },
-      { prompt: 'c', version: 1, required: true },
-    ]);
-    expect(requiredWords(v)).toBe('required in 2 of 3');
+describe('optionalWords', () => {
+  it('says how many of the prompts that use a variable leave it optional, and nothing when every one requires it', () => {
+    expect(optionalWords(use([{ prompt: 'a', version: 1, required: true }, { prompt: 'b', version: 2, required: true }]))).toBeUndefined();
+    expect(optionalWords(use([{ prompt: 'a', version: 1, required: false }]))).toBe('optional');
+    expect(optionalWords(use([
+      { prompt: 'a', version: 1, required: true }, { prompt: 'b', version: 2, required: false }, { prompt: 'c', version: 3, required: false },
+    ]))).toBe('optional in 2 of 3');
   });
 });
 

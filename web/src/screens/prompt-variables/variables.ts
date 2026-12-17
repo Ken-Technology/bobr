@@ -16,13 +16,12 @@ export const many = (n: number, noun: string) => `${count(n)} ${noun}${n === 1 ?
 export const promptText = (p: { prompt: string; version: number }) => `${p.prompt} v${p.version}`;
 export const promptHref = (p: { prompt: string; version: number }) => `${href('prompts', p.prompt)}?version=${p.version}`;
 
-// requiredWords says whether the prompts that use v require it, as its pill does: "required", "optional",
-// "required in 2 of 3".
-export function requiredWords(v: PromptVariableUse): string {
-  const n = requiredIn(v);
-  if (n === v.prompts.length) return 'required';
-  if (n === 0) return 'optional';
-  return `required in ${n} of ${v.prompts.length}`;
+// optionalWords says how many of the prompts that use v leave it optional, as its pill does: "optional" when every one
+// does, "optional in 2 of 3" when some do, and nothing when every one requires it.
+export function optionalWords(v: PromptVariableUse): string | undefined {
+  const n = v.prompts.length - requiredIn(v);
+  if (n === 0) return undefined;
+  return n === v.prompts.length ? 'optional' : `optional in ${count(n)} of ${count(v.prompts.length)}`;
 }
 
 // requiredIn is how many of the prompts that use v require it.

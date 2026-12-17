@@ -25,7 +25,7 @@ describe('a key\'s grants', () => {
     expect(shown('prompts:support/reply')).toMatchObject({ text: 'writes prompt support/reply', mono: ['support/reply'] });
   });
 
-  it('keeps a grant on one line inside its pill, and wraps it inside the pill only on a phone', async () => {
+  it('wraps a grant inside its pill', async () => {
     const pill = render(<GrantPill grant="budget-limits:support" />).container.firstElementChild as HTMLElement;
     expect(pill.classList.contains('ky-grant')).toBe(true);
     const fsName: string = 'node:fs';
@@ -36,10 +36,10 @@ describe('a key\'s grants', () => {
     const rules = [...css.matchAll(/\.ky \.pill\.ky-grant\{([^}]*)\}/g)];
     const wide = rules.filter((m) => m.index < phone).map((m) => m[1]).join(';');
     const narrow = rules.filter((m) => m.index > phone).map((m) => m[1]).join(';');
-    expect(wide).toBe('flex:none');
-    expect(narrow).toMatch(/white-space:normal/);
-    expect(narrow).toMatch(/max-width:100%/);
-    expect(narrow).toMatch(/display:inline-block/);
+    expect(wide).toMatch(/white-space:normal/);
+    expect(wide).toMatch(/max-width:100%/);
+    expect(wide).toMatch(/display:inline-block/);
+    expect(narrow).toBe('');
   });
 
   it('shows a grant it does not know, or one with no name, as written', () => {

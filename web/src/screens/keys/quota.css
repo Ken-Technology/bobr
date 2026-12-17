@@ -1,19 +1,17 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* A quota in a list row: a thin bar over its text, coloured as the budgets screen's bars, amber from the
-   quota's alert on, red past its limit with what that does to the calls under it. The text wraps only
-   after "of", so a full table squeezes the column to two lines. Not scoped to a screen: Keys and agents
-   and Tenants both draw it. */
+/* A quota in a list row: a thin bar over its text. The text is grey, as the budgets screen's amounts. The bar is
+   amber from the quota's alert on and red past its limit, and a red line under it says what that does to the calls.
+   The text wraps only after "of", so a full table squeezes the column to two lines. Not scoped to a screen: Keys
+   and agents and Tenants both draw it. */
 .qt{display:flex;flex-direction:column;gap:4px;min-width:0}
 .qt .qt-bar{display:block;width:100%;max-width:160px;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
 .qt .qt-fill{display:block;height:100%;border-radius:4px;background:color-mix(in srgb,var(--text) 40%,var(--track))}
 .qt.warn .qt-fill{background:var(--amber-dot)}
 .qt .qt-t{font-size:12px;color:var(--muted)}
 .qt .qt-nw{white-space:nowrap}
-.qt.warn .qt-t{color:var(--amber)}
 .qt.over .qt-fill{background:var(--red-dot)}
-.qt.over .qt-t{color:var(--red)}
 .qt .qt-over{font-size:12px;font-weight:500;color:var(--red);white-space:nowrap}
 /* the budget that blocks, on a line under "Blocked by": it takes the column's width and is cut there with an
    ellipsis, adding nothing to how wide the column must be (width 0, then at least the cell's width), so the Keys

@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The daily spend chart: the shown month as a violet line with its area, the month before as a dashed
-// line, both by day of the month. Today, a partial day, is a dashed segment to a hollow dot, "Today so far".
+// The daily spend chart: the shown month as a line in the text colour with a faint area, the month before as a grey
+// dashed line, both by day of the month. Today, a partial day, is a hollow dot, "Today so far", with no line to it.
 // Hovering shows a hairline and a tooltip; a click opens that day.
 import { type PointerEvent, useLayoutEffect, useRef, useState } from 'react';
 import { money } from '../../lib/format';
@@ -115,7 +115,6 @@ export function Chart({ days, current, previous, label, previousLabel, monthName
           )}
           {partial && (
             <>
-              {lastFull >= 0 && <path className="g-today" d={`M${x(lastFull).toFixed(1)} ${y(full[lastFull]).toFixed(1)}L${x(last).toFixed(1)} ${nowY.toFixed(1)}`} />}
               <circle className="g-now" r={3} cx={x(last)} cy={nowY} />
               <text className="g-nowlbl" x={nowLeft ? x(last) - 8 : x(last) + 8} y={Math.max(T + 10, nowY - 8)} textAnchor={nowLeft ? 'end' : 'start'}>Today so far</text>
             </>
