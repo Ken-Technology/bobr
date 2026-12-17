@@ -107,6 +107,8 @@ describe('vendor page', () => {
     expect(rows.map((r) => r.split('Vendor id')[0])).toEqual(['embed-1', 'large-1', 'mid-1', 'small-1', 'small-2']);
     expect(rows.find((r) => r.startsWith('large-1'))).toMatch(/fake-a\/large-1.*Tier 0, first choice.*No limits.*9 in flight of 24 learned/);
     expect(rows.find((r) => r.startsWith('small-1'))).toMatch(/Tier 1, fallback/);
+    // The place keeps its words, each part whole, so the table fits its card: "Tier 1," may go over "fallback".
+    expect(within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText('fallback').every((s) => s.classList.contains('ld-nw'))).toBe(true);
     expect(rows.find((r) => r.startsWith('small-2'))).toMatch(/3 in flight of 4 learned.*2 min ago, 4 in the last hour/);
     expect(rows.find((r) => r.startsWith('embed-1'))).toContain('Not measured');
     const table = screen.getByRole('table', { name: 'Limits and load' });

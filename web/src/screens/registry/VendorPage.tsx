@@ -186,7 +186,8 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
     { key: 'model', header: 'Model', cell: (e) => modelLink(e.model) },
     // A vendor id is a name: it keeps to one line (ld-nw) while the limits, rates and times wrap.
     { key: 'id', header: 'Vendor id', mono: true, cell: (e) => <span className="ld-nw">{e.v.vendor_model}</span> },
-    { key: 'place', header: 'Place', cell: (e) => <span className="ld-nw">{tierName(e.tier)}</span> },
+    // The place in words, each part whole: "Tier 0," and "first choice" may take a line each, so the table fits its card.
+    { key: 'place', header: 'Place', cell: (e) => <Whole text={tierName(e.tier)} /> },
     { key: 'limits', header: 'Route limits', cell: (e) => limitsText(e.v.limits) },
     {
       key: 'load', header: 'Load now',
