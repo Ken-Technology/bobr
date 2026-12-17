@@ -28,8 +28,8 @@ import {
   type SettingKey, THINKING_LADDER,
 } from './registry';
 import {
-  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, reasonWords, type Source,
-  unmetHeadline,
+  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, needWords, type PickPolicy, type PrivacyCheck, privacyText, reasonWords,
+  type Source, unmetHeadline,
 } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
 import { breakable, FromNote, type PromptRef, SETTING_LABEL, settingWords } from './Settings';
@@ -53,8 +53,12 @@ function RunningExperiments({ name, line }: { name: string; line?: boolean }) {
   const running = useApi<components['schemas']['ExperimentList']>('/admin/v1/experiments', { operation: name, state: 'running' });
   const list = running.data?.experiments ?? [];
   if (!list.length) return null;
-  const links = list.map((e) => <a key={e.name} className="link" href={href('experiments', e.name)}>{`Experiment ${e.name}`}</a>);
-  return line ? <div className="rg-acts">{links}</div> : <>{links}</>;
+  const links = list.map((e) => (
+    <span key={e.name} className="rg-exp">
+      Experiment <a className="ent mono" href={href('experiments', e.name)} aria-label={`Experiment ${e.name}`}>{e.name}</a>
+    </span>
+  ));
+  return line ? <div className="rg-acts rg-gap">{links}</div> : <>{links}</>;
 }
 
 // ABTest shows the operation's variants: the split of the calls, and what each variant sets, in words.
@@ -62,7 +66,7 @@ function ABTest({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   const variants = v.spec.variants ?? [];
   const total = variants.reduce((n, x) => n + x.weight, 0) || 1;
   return (
-    <Card className="rg-ab">
+    <Card className="rg-ab rg-gap">
       <CardHeader title="A/B test">
         <RunningExperiments name={v.name} />
         <span className="muted rg-hint hide-phone">Weights {variants.map((x) => x.weight).join(' / ')}</span>
@@ -142,9 +146,10 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
 // names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
 // first vendor is sent, with what each vendor gets, and says when the level set is one the model lacks and what
 // calls send instead, or that no level is sent (a model with only none, asked another: core.MapThinking never
-// turns thinking off). The words and the vendors follow the operation's vendor order in force. While they load,
-// when they cannot be read, and with no model, it is LadderCard.
-function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onChange?: () => void }) {
+// turns thinking off). The words and the vendors follow the operation's vendor order in force. A line under the
+// scale names run, the model whose levels it draws. While they load, when they cannot be read, and with no model, it
+// is LadderCard.
+function ThinkingCard({ v, model, run, onChange }: { v: OpView; model?: ModelSpec; run?: string; onChange?: () => void }) {
   const t = v.settings.thinking;
   const level = t?.value as ThinkingLevel | undefined;
   const name = v.settings.model?.value as string | undefined;
@@ -172,6 +177,7 @@ function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; on
             <div className="lad-l" style={n}>
               {levels.map((l, i) => <span key={l} className={cx(i === at && 'on')}>{labels[l]}</span>)}
             </div>
+            {run && <div className="foot rg-takes">The levels <EntityLink kind="model" name={run} preview={false} /> takes.</div>}
             {level && sent !== level && (
               <div className="foot rg-warn">
                 <EntityLink kind="model" name={name ?? ''} preview={false} /> does not have {LEVEL_WORDS[level] ?? level}.{' '}
@@ -267,7 +273,7 @@ function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (
     <>
       {reqs.map((q, i) => (
         <div key={`r${i}`} className={q.met_by?.length ? undefined : 'rg-warn'}>
-          <ScopeName scope={q.scope} />{`: ${q.need}, met by `}
+          <ScopeName scope={q.scope} />{': '}<span className="mono">{q.need}</span>{', met by '}
           {q.met_by?.length
             ? q.met_by.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<EntityLink kind="vendor" name={v} preview={false} /></Fragment>)
             : 'no vendor'}
@@ -291,8 +297,8 @@ function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (
   );
 }
 
-// TenancyCard shows what the operation requires of a vendor, the models callers may pick, the
-// tenant_keys setting, and the server's privacy check for this operation. onEditOverride opens an override's drawer
+// TenancyCard shows what the operation requires of a vendor, in words, with the level that sets each part, the models
+// callers may pick, the tenant_keys setting, and the server's privacy check for this operation. onEditOverride opens an override's drawer
 // from the check.
 function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => void; onEditOverride?: (override: string) => void }) {
   const only = v.spec.variants?.length === 1 ? v.spec.variants[0] : undefined;
@@ -300,7 +306,6 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
   const picks = effectivePicks(v, only);
   const use = effectiveUse(v, only);
   const keys = USE_WORDS[use.use || 'use']; // as the form's list names it; effectiveUse never returns "", which the type allows
-  const need = privacyText(privacy.need);
   const model = typeof v.settings.model?.value === 'string' ? v.settings.model.value : undefined;
   const line = (text: ReactNode, key?: string) => <div key={key} className="muted rg-hint rg-zero">{text}</div>;
   const from = (s: Source) => <FromNote source={s} group={v.spec.group} operation />;
@@ -314,8 +319,9 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
           <div className="rg-kvr">
             <dt>Requires</dt>
             <dd>
-              {need ? <span className="mono">{need}</span> : <span className="faint rg-zero">Nothing</span>}
-              {privacy.levels.map((l) => line(<>{privacyText(l.need)} {from(l.source)}</>, l.source))}
+              {privacy.levels.length ? privacy.levels.map((l) => (
+                <div key={l.source} className="rg-need">{cap(needWords(privacyText(l.need)))} {from(l.source)}</div>
+              )) : <span className="faint rg-zero">Nothing</span>}
             </dd>
           </div>
           <div className="rg-kvr">
@@ -332,7 +338,7 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
             </dd>
           </div>
           <div className="rg-kvr">
-            <dt>Check</dt>
+            <dt>Vendors that qualify</dt>
             <dd><CheckLines name={v.name} onEditOverride={onEditOverride} /></dd>
           </div>
         </dl>
@@ -402,13 +408,13 @@ function Overview({ r, v, onTenancy, onOperation }: {
   };
   return (
     <>
+      <div className="two rg-first">
+        <ModelCard v={v} run={run} onChange={onOperation && (() => onOperation('model'))} />
+        <ThinkingCard v={v} model={run.spec} run={run.model} onChange={onOperation && (() => onOperation('thinking'))} />
+      </div>
       {(v.spec.variants?.length ?? 0) > 1
         ? <ABTest v={v} onEdit={onOperation && (() => onOperation('variants'))} />
         : <RunningExperiments name={v.name} line />}
-      <div className="two">
-        <ModelCard v={v} run={run} onChange={onOperation && (() => onOperation('model'))} />
-        <ThinkingCard v={v} model={run.spec} onChange={onOperation && (() => onOperation('thinking'))} />
-      </div>
       <Card className="rg-gap">
         <CardHeader title="Settings">
           {onOperation && <Button size="xs" aria-label={`Edit settings of ${v.name}`} onClick={() => onOperation('model')}>Edit</Button>}
@@ -562,7 +568,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
           <p className="rg-done" role="status">{said}</p>
           {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
           <dl className="props">
-            <div><dt>Group</dt><dd className="mono">{v.spec.group}</dd></div>
+            <div><dt>Group</dt><dd><EntityLink kind="group" name={v.spec.group} preview={false} /></dd></div>
             <div><dt>Type</dt><dd>{TYPE_LABEL[v.spec.type] ?? v.spec.type}</dd></div>
             {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
             <div><dt>Sensitive</dt><dd className="rg-flags">{v.spec.sensitive ? <><Sensitive />Yes, never stored</> : 'No'}</dd></div>

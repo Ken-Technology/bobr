@@ -105,7 +105,9 @@ describe('vendor list: Your models and Last change seen', () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     const table = screen.getByRole('table', { name: 'Vendors' });
     expect(table.querySelectorAll('tr.dtbl-hd > th.hide-phone')).toHaveLength(0);
-    expect(within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Needs you').className).toBe('vb-sub vb-needs');
+    const needs = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Needs you');
+    expect(needs.className).toBe('pill am vb-needs');
+    expect(needs.tagName).toBe('A');
   });
 
   it('links Needs you to the inbox on its kind, and Your models to the Models list of that vendor', async () => {

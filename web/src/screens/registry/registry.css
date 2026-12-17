@@ -76,6 +76,8 @@
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}
 .rg .two{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+/* An operation's Model and Thinking cards come first, right under its facts strip. */
+.rg .two.rg-first{margin-top:0}
 /* a vendor's Connection card: the values left-aligned beside their labels (its Prices card uses .rg-lines) */
 .rg .rg-conn{grid-template-columns:minmax(72px,auto) minmax(0,1fr)}
 .rg .rg-conn dd{text-align:left;min-width:0}
@@ -86,6 +88,8 @@
 .rg .cb .foot{margin-top:12px;font-size:12.5px;color:var(--muted)}
 .rg .cb .foot.rg-warn{color:var(--amber)}
 .rg .cb .foot.rg-warn+.foot{margin-top:4px}
+/* the line under the thinking scale that names whose levels it draws */
+.rg .cb .foot.rg-takes{margin-top:8px}
 
 /* a model's thinking levels, each with how many operations ask for it */
 .rg .rg-levels{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
@@ -115,6 +119,8 @@
 .rg .vtag.b,.rg .vtag.c{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
 .rg .var .vn{font-weight:500}
 .rg .var .spec{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+/* a running experiment on the operation: "Experiment" and its name, a link */
+.rg .rg-exp{font-size:13px;color:var(--text-2)}
 
 /* model and thinking */
 .rg .model{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

@@ -153,7 +153,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
           <span title={w.title || undefined}>
             <span className="vb-nw">{w.kind},</span> <span className="vb-nw">{w.when}</span>
             {w.state && (open
-              ? <a className="vb-sub vb-needs" href={inboxHref({ group: KIND_GROUP[kind], kind })}>{w.state}</a>
+              ? <span className="vb-sub"><a className="pill am vb-needs" href={inboxHref({ group: KIND_GROUP[kind], kind })}>{w.state}</a></span>
               : <span className="muted vb-sub">{w.state}</span>)}
           </span>
         );
