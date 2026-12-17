@@ -49,7 +49,7 @@ export function overWords(q: Pick<Quota, 'at_limit' | 'switch_to'>): ReactNode {
   return <>Switched to <span className="mono">{q.switch_to ?? ''}</span></>;
 }
 
-// QuotaCell is a row's quota: amber from the quota's alert on, red past the limit with what that does to the
+// QuotaCell is a row's quota: its bar amber from the quota's alert on, red past the limit with what that does to the
 // calls. With linkBudget, a quota that blocks names its budget as a link: "Blocked by quota.caller.ci-bot". Its text
 // keeps to one line where the table has room, else wraps after "of", so the column takes little of a full table.
 export function QuotaCell({ q, linkBudget = false }: { q?: Quota; linkBudget?: boolean }): ReactElement {

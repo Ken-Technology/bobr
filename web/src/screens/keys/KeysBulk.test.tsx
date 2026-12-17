@@ -214,7 +214,7 @@ describe('keys and agents in bulk', () => {
 
   it('renames one key, and its row keeps its spend under the new name', async () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
-    const spent = value('checkout-web', 'Spend this month');
+    const spent = value('checkout-web', 'Spend');
     await tick(user, 'checkout-web');
     await user.click(action('Rename'));
     const dialog = screen.getByRole('dialog', { name: 'Rename · key checkout-web' });
@@ -231,7 +231,7 @@ describe('keys and agents in bulk', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     // The keys and the spend are read again: the row has the new name and the same spend, and the old name
     // does not come back as a person, since spend counts the key's calls under its new name.
-    await waitFor(() => expect(value('checkout-app', 'Spend this month')).toBe(spent));
+    await waitFor(() => expect(value('checkout-app', 'Spend')).toBe(spent));
     expect(names()).not.toContain('checkout-web');
     expect(posts(calls, '/admin/v1/keys/key-5/rename').length).toBeGreaterThan(0);
   });

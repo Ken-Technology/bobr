@@ -19,6 +19,7 @@ import type { Column } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, Card, ErrorState, Pill, Segmented } from '../../ui/kit';
+import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
 import { keyActions } from './KeysBulk';
 import { GrantPill } from './grants';
@@ -75,8 +76,8 @@ const KIND_WORD: Record<SpenderKind, string> = { key: 'API key', agent: 'Agent',
 // BOBR_HINT is the hover of the kind of bobr's own callers.
 const BOBR_HINT = 'Calls bobr makes on its own: evals for its eval runs, catalog for its catalog probes.';
 
-// QUOTA_LINE is the line under the table when a row has a quota: why its bar and Spend this month differ.
-export const QUOTA_LINE = "A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend this month counts every call, a tenant's own key included.";
+// QUOTA_LINE is the line under the table when a row has a quota: why its bar and Spend differ.
+export const QUOTA_LINE = "A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend counts every call this month, a tenant's own key included.";
 
 // USED_HINT is the Last used header's hover.
 const USED_HINT = 'The last request the key authenticated, to about a minute. People signed in to the app are not keys.';
@@ -89,7 +90,7 @@ const num = (v: number | undefined) => v ?? -1;
 const local = (s: string) => (s.includes('@') ? s.slice(0, s.indexOf('@')) : s);
 const domain = (s: string) => (s.includes('@') ? s.slice(s.indexOf('@')) : '');
 
-// SPENDER_COLUMNS are the table's columns, in order. The Quota column follows "Spend this month"; it shows
+// SPENDER_COLUMNS are the table's columns, in order. The Quota column follows Spend, this month's; it shows
 // no value while the quotas load or when they could not be read. quotas are the callers' quotas by name.
 // Last used stays for someone who is not an admin, who sees no keys, so the table is the same for
 // everyone. who names who created and revoked each key; mine marks the key you are signed in with. Under
@@ -102,12 +103,12 @@ export const SPENDER_COLUMNS = (opts: {
       key: 'name', header: 'Name', sort: (a, b) => a.name.localeCompare(b.name),
       cell: (r) => (
         <span className="ky-name">
-          <span className="mono ky-ell" title={r.key ? `${r.name}, ${r.key.prefix}…` : r.name}>{r.name}</span>
+          <a className="ent mono ky-ell" href={callerLink(r.name, new Date())} title={r.key ? `${r.name}, ${r.key.prefix}…` : r.name}>{r.name}</a>
           {r.key && opts.mine?.(r.key) && <Pill tone="amber" title="You are signed in with this key">you</Pill>}
         </span>
       ),
     },
-    { key: 'kind', header: 'Kind', cell: (r) => (r.kind ? <span className="ky-nw" title={r.kind === 'bobr' ? BOBR_HINT : undefined}>{KIND_WORD[r.kind]}</span> : '-'), sort: (a, b) => (a.kind ? KIND_WORD[a.kind] : '').localeCompare(b.kind ? KIND_WORD[b.kind] : '') },
+    { key: 'kind', header: 'Kind', cell: (r) => (r.kind ? <span title={r.kind === 'bobr' ? BOBR_HINT : undefined}>{KIND_WORD[r.kind]}</span> : '-'), sort: (a, b) => (a.kind ? KIND_WORD[a.kind] : '').localeCompare(b.kind ? KIND_WORD[b.kind] : '') },
     {
       key: 'role', header: 'Role',
       cell: (r) => r.key ? (
@@ -118,7 +119,7 @@ export const SPENDER_COLUMNS = (opts: {
       ) : '-',
     },
     {
-      key: 'month', header: 'Spend this month', align: 'right', phoneAside: true,
+      key: 'month', header: 'Spend', align: 'right', phoneAside: true,
       cell: (r) => (r.month_usd === undefined ? '-' : money(r.month_usd)), sort: (a, b) => num(a.month_usd) - num(b.month_usd),
     },
     {
