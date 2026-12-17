@@ -9,7 +9,9 @@ import type {
   ApiObject, Change, ChangeList, ChangeSet, GroupSpec, ModelSpec, NoChange, ObjectKind, OperationSpec, OverrideSpec, ReferenceList, SettingsSpec,
   WriteResult,
 } from '../../api/types';
-import { registerSetCheck, registerSetGuard, registerSetKind, registerSetMover, sets, setKindObject, setOf, type SetWriteMeta } from '../../fixtures/changeSets';
+import {
+  registerSetCheck, registerSetGuard, registerSetKind, registerSetMover, type SetGuard, sets, setKindObject, setOf, type SetWriteMeta,
+} from '../../fixtures/changeSets';
 import { registerRenamer } from '../../fixtures/renames';
 import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -537,9 +539,10 @@ registerSetGuard((plan) => {
 // sets a model wins: the operation's own (skipped when it has variants: every call runs a variant), each variant's
 // (variant, operation, group, project defaults), and an override's (override, operation, group, defaults; skipped
 // when it sets no model on an operation with variants). An unsorted operation's group and defaults do not count. A
-// family name is not in the store as a model, so the check skips it, as the thinking check does.
+// family name is not in the store as a model, so the check skips it, as the thinking check does. A PUT runs it on its
+// one object, as the store checks every write (internal/store/vendors.go).
 type Block = { model?: string } | undefined;
-registerSetGuard((plan) => {
+const typeRefusal: SetGuard = (plan) => {
   const planned = new Map(plan.map((w) => [keyOf(w.kind, w.name), w.after]));
   const read = (kind: string, name: string): unknown => (planned.has(keyOf(kind, name)) ? planned.get(keyOf(kind, name)) : store.get(keyOf(kind, name))?.spec);
   const defaults = (read('settings', 'project') as SettingsSpec | null | undefined)?.defaults;
@@ -576,7 +579,8 @@ registerSetGuard((plan) => {
     }
   }
   return undefined;
-});
+};
+registerSetGuard(typeRefusal);
 
 // As the server does on a dry run, the demo warns about each changed operation whose model lacks the thinking level
 // it runs with, and says where a level it does not set itself comes from: "operation support.classify takes
@@ -770,6 +774,8 @@ export const fixtures: FixtureRoute[] = [
       }
       const refused = thinkingRefusal(kind, name, body.spec);
       if (refused) return refused;
+      const typed = typeRefusal([{ kind, name, after: body.spec }]);
+      if (typed) return invalid(typed.message);
       return write(req, kind, name, body.spec);
     },
   },

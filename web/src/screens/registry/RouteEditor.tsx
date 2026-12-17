@@ -405,8 +405,8 @@ function VendorRow({ v, set, at, n, label, share, hints, pooled, model, disabled
           <ErrorRules value={v.on} at={`${at}.on`} disabled={disabled} onChange={(on) => set(patch(v, { on }))} />
           <RouteEntryFields entry={v} set={set} at={at} types={types} pooled={pooled} model={model} hints={hints} disabled={disabled}
             errorFor={errorFor} />
-          <RouteEntryOverrides entry={v} onChange={set} at={at} label={label} vendor={spec} adapter={adapter} modelPrice={modelPrice}
-            modelCapabilities={modelCapabilities} errorFor={errorFor ?? noError} disabled={disabled} />
+          <RouteEntryOverrides entry={v} onChange={set} at={at} label={label} vendor={spec} vendorsRead={vendors.data !== undefined}
+            adapter={adapter} modelPrice={modelPrice} modelCapabilities={modelCapabilities} errorFor={errorFor ?? noError} disabled={disabled} />
         </div>
       )}
       {kept.length > 0 && <p className="re-note">Also set on this entry, kept as they are: {kept.join(', ')}.</p>}

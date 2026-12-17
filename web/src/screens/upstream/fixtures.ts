@@ -1,9 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The demo's sources, its 30 days of upstream counts, each vendor's last change seen and its sync: two vendors that
-// list, one whose key is refused, the public catalogs (one off) and a file source whose last check failed. The counts
-// each vendor listed and its last change come from the inbox's fixtures, so the vendor pages and the inbox agree.
+// The demo's sources, its 30 days of upstream counts (counted from the inbox's items), each vendor's last change seen
+// and its sync: two vendors that list, one whose key is refused, the public catalogs (one off) and a file source whose
+// last check failed. The counts each vendor listed and its last change come from the inbox's fixtures, so the vendor
+// pages and the inbox agree.
 import type { FixtureRoute } from '../../fixtures/transport';
 import { demoItems, listedCount } from '../inbox/fixtures';
 import type { InboxItem } from '../inbox/types';
@@ -43,15 +44,22 @@ export function sources(): Source[] {
   ];
 }
 
-export function upstreamStats(): Stats {
+// upstreamStats is GET /admin/v1/upstream/stats as the server counts it (store.CountInboxOutcomes): the items of the
+// four kinds updated in the last 30 days, by state, a dismissal with no resolver counted as closed by bobr, and seen
+// their sum. It reads the demo's items when asked, so applying or dismissing one moves the counts.
+export function upstreamStats(items: InboxItem[] = demoItems): Stats {
+  const since = Date.now() - 30 * 86400e3;
   return {
     days: 30,
-    kinds: [
-      { kind: 'price_change', seen: 6, waiting: 2, applied: 2, auto_applied: 1, dismissed: 1, closed_by_bobr: 0, undone: 0 },
-      { kind: 'new_version', seen: 2, waiting: 1, applied: 0, auto_applied: 0, dismissed: 0, closed_by_bobr: 1, undone: 0 },
-      { kind: 'new_model', seen: 38, waiting: 5, applied: 3, auto_applied: 0, dismissed: 4, closed_by_bobr: 26, undone: 0 },
-      { kind: 'limits_change', seen: 0, waiting: 0, applied: 0, auto_applied: 0, dismissed: 0, closed_by_bobr: 0, undone: 0 },
-    ],
+    kinds: (SEEN_KINDS as Stats['kinds'][number]['kind'][]).map((kind) => {
+      const of = items.filter((i) => i.kind === kind && Date.parse(i.updated_at) >= since);
+      const n = (test: (i: InboxItem) => boolean) => of.filter(test).length;
+      return {
+        kind, seen: of.length, waiting: n((i) => i.state === 'open'), applied: n((i) => i.state === 'applied'),
+        auto_applied: n((i) => i.state === 'auto_applied'), dismissed: n((i) => i.state === 'dismissed' && !!i.resolved_by),
+        closed_by_bobr: n((i) => i.state === 'dismissed' && !i.resolved_by), undone: n((i) => i.state === 'undone'),
+      };
+    }),
   };
 }
 

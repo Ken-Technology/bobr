@@ -224,10 +224,10 @@ export function inboxItems(now: Date): InboxItem[] {
     }),
     budgetItem(now),
     item(now, {
-      id: 'thinking_level:support.classify:small-1:low', kind: 'thinking_level', hours: 6,
-      title: 'support.classify takes thinking level low from the project defaults, which small-1 does not take. Calls are sent no thinking level instead.',
-      subject: op('support.classify'), touches: [op('support.classify'), { kind: 'model', name: 'small-1' }],
-      actions: ['fix_levels', 'dismiss'], model: 'small-1',
+      id: 'thinking_level:agents.plan:large-1:max', kind: 'thinking_level', hours: 7,
+      title: 'agents.plan asks for thinking level max, which large-1 does not take. Calls are sent high instead.',
+      subject: op('agents.plan'), touches: [op('agents.plan'), { kind: 'model', name: 'large-1' }],
+      actions: ['fix_levels', 'dismiss'], model: 'large-1',
     }),
     ...alertItems(now),
     ...evalGateItems(now),
@@ -716,6 +716,8 @@ export function listedCount(vendor: string): number {
 // answers them: support.classify takes the project's low on small-1, which has no thinking control, and
 // agents.plan's max is sent high on large-1. lead.fit (on small-1 from group support, sent to fake-b alone as its
 // vendors say) and search.embed (on embed-1) take the project's low on a model with no thinking control too.
+// The inbox raises an item for agents.plan alone: a level only inherited on a model with no thinking control raises
+// none (internal/inbox/thinking_kinds.go).
 export function mismatches(): unknown[] {
   return [
     {
@@ -745,30 +747,8 @@ export function mismatches(): unknown[] {
   ];
 }
 
-// levelItems are the demo's inbox items for the operations the mismatches list names beside support.classify, added
-// to the demo only (the tests count the others): agents.plan, whose max large-1 sends high, and lead.fit and
-// search.embed, which take the project's low on a model with no thinking control. The server raises one item for each.
-export function levelItems(now: Date): InboxItem[] {
-  const runs = [
-    { name: 'agents.plan', model: 'large-1', hours: 7, level: 'max',
-      title: 'agents.plan asks for thinking level max, which large-1 does not take. Calls are sent high instead.' },
-    ...[{ name: 'lead.fit', model: 'small-1', hours: 8 }, { name: 'search.embed', model: 'embed-1', hours: 9 }].map((r) => ({
-      ...r, level: 'low',
-      title: `${r.name} takes thinking level low from the project defaults, which ${r.model} does not take. Calls are sent no thinking level instead.`,
-    })),
-  ];
-  return runs.map(({ name, model, hours, level, title }) => {
-    const at = ago(now, hours);
-    return {
-      id: `thinking_level:${name}:${model}:${level}`, kind: 'thinking_level', group: 'config', state: 'open', title,
-      subject: { kind: 'operation', name }, touches: [{ kind: 'operation', name }, { kind: 'model', name: model }],
-      actions: ['fix_levels', 'dismiss'], model, created_at: at, updated_at: at,
-    };
-  });
-}
-
 // heldItem is the demo's held catalog source: demo, whose run 7 the review queue's guard items 31 (a price) and 32
-// (its size) hold. Added to the demo only, as levelItems are (the tests count the others).
+// (its size) hold. Added to the demo only (the tests count the others).
 export function heldItem(now: Date): InboxItem {
   const at = ago(now, 26);
   return {
@@ -790,7 +770,7 @@ export function levelRoutes(rows: unknown[] = mismatches()): FixtureRoute[] {
 
 // demoItems is the one array of items the demo's inbox serves and changes: the upstream states and each vendor's last
 // change seen read it too, so they follow what a person applies or dismisses.
-export const demoItems: InboxItem[] = [...inboxItems(new Date()), ...levelItems(new Date()), heldItem(new Date())];
+export const demoItems: InboxItem[] = [...inboxItems(new Date()), heldItem(new Date())];
 
 // LISTINGS are the demo vendors' lists, shared by the vendor page and the inbox: a model added from either takes its id.
 const LISTINGS = listedBy(new Date());

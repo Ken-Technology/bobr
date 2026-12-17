@@ -268,19 +268,19 @@ export function isZero(n: number): boolean {
   return Math.abs(n) < 1e-9;
 }
 
-// lookupBucket is the bucket a search asks the server for: the text when it holds "=", as the API writes a bucket;
-// the text read as the table writes it ("tenant t-new, vendor fake-a", "no tenant") when it gives a value for each
-// dimension the budget splits by; else "<dimension>=<text>" for a budget split by one dimension; null when the text
-// cannot name one.
+// lookupBucket is the bucket a search asks the server for: the text read as pairs ("tenant t-new, vendor fake-a",
+// "no tenant", "vendor=fake-a,tenant=t-1") when it gives one value for each dimension the budget splits by, in any
+// order, named in split_by order as the server names buckets; else the text when it holds "="; else
+// "<dimension>=<text>" for a budget split by one dimension; null when the text cannot name one.
 export function lookupBucket(text: string, spec: BudgetSpec): string | null {
   const t = text.trim();
   if (!t) return null;
-  if (t.includes('=')) return t;
   const dims: readonly string[] = spec.split_by ?? [];
-  const parts = t.split(',').map((p) => /^no (\S+)$/.exec(p.trim()) ?? /^(\S+)\s+(.+)$/.exec(p.trim()));
-  if (parts.length === dims.length && parts.every((m) => m && dims.includes(m[1]))) {
-    return parts.map((m) => `${m![1]}=${(m![2] ?? '').trim()}`).join(',');
-  }
+  const pairs = t.split(',').map((p) => p.trim())
+    .map((p) => /^([^=\s]+)=(.*)$/.exec(p) ?? /^no (\S+)$/.exec(p) ?? /^(\S+)\s+(.+)$/.exec(p));
+  const named = new Map(pairs.flatMap((m) => (m && dims.includes(m[1]) ? [[m[1], (m[2] ?? '').trim()] as const] : [])));
+  if (pairs.length === dims.length && named.size === dims.length) return dims.map((d) => `${d}=${named.get(d)}`).join(',');
+  if (t.includes('=')) return t;
   return dims.length === 1 ? `${dims[0]}=${t}` : null;
 }
 

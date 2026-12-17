@@ -200,6 +200,13 @@ describe('route entry overrides', () => {
     expect(hintOf('Own prompt cache rules')).toBe("The rules start as the defaults of fake-a's adapter, so this waits until its settings are read.");
   });
 
+  it('says a vendor the list does not hold does not exist, once the list is read', () => {
+    draw({ ...BASE, vendor: 'fake-z' }, { vendorsRead: true });
+    expect((on('Own privacy claim') as HTMLButtonElement).disabled).toBe(true);
+    expect(hintOf('Own privacy claim')).toBe('There is no vendor fake-z: pick a vendor that exists, and the claim starts as a copy of its own.');
+    expect(hintOf('Own prompt cache rules')).toBe("There is no vendor fake-z: pick a vendor that exists, and the rules start as its adapter's defaults.");
+  });
+
   it("starts own prompt cache rules from the adapter's defaults, and shows the fields each mode reads", async () => {
     const { user, last } = draw(BASE, { adapter: ANTHROPIC, vendor: { adapter: 'anthropic', base_url: 'https://x.example.com' } });
     expect(hintOf('Own prompt cache rules')).toBe("Cache prediction at this entry reads the anthropic adapter's default rules. Turned on, they start as a copy of them.");

@@ -265,10 +265,11 @@ export async function replaceReply(req: ApiRequest, objects: () => FixtureObject
       // An operation's block that would still take a level from above, as the plan leaves the blocks above, gets none:
       // what its calls get. A group and the project defaults reach other models, and the rest inherit nothing here.
       const up = !asked && now && !next && r.kind === 'operation' ? (inherit(key, base, 'thinking', true) as Level | undefined) : undefined;
+      const why = levels.length ? `${to} has only none` : `${to} takes no thinking level`; // as internal/modelops/replace.go
       if (up && up !== 'none') {
         next = 'none';
-        r.thinking_note = `${to} takes no thinking level: thinking is set to none here, where it would take ${up} from above`;
-      } else if (!asked && now && !next) r.thinking_note = `${to} takes no thinking level: thinking is left out here`;
+        r.thinking_note = `${why}: thinking is set to none here, where it would take ${up} from above`;
+      } else if (!asked && now && !next) r.thinking_note = `${why}: thinking is left out here`;
       else if (!asked && now && next !== now) r.thinking_note = `${now} is not a level of ${to}: it will use ${next}`;
       if (next) r.new_thinking = next;
       if (!next) removeLevel = own !== undefined;

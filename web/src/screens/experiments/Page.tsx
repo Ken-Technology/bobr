@@ -51,7 +51,9 @@ function Chip({ tone, className, ...rest }: { tone: Tone } & HTMLAttributes<HTML
   return <Pill {...rest} tone={tone === 'red' ? 'neutral' : tone} className={cx(tone === 'red' && 'exp-red', className)} />;
 }
 
-const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'violet' };
+// A state's tone: green while it runs, amber once stopped, neutral for a draft, outline once concluded, as a finished
+// experiment asks nothing of anyone. Violet is only for selection, focus and the active tab.
+const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'outline' };
 const SPLIT_TONE: Record<string, Tone> = { ok: 'green', too_few: 'neutral', mismatch: 'red', leak: 'red' };
 const VERDICT_TONE: Record<string, Tone> = { better: 'green', worse: 'red' };
 const GATE_TONE: Record<string, Tone> = { pass: 'green', regression: 'red' };

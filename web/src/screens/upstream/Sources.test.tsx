@@ -219,7 +219,7 @@ describe('where bobr looks', () => {
 
   it('names the count in each rule row for a phone, whose table head is hidden, and leaves the retirement row out', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    const cell = (await screen.findByText('6 seen: 2 waiting, 2 applied, 1 applied automatically, 1 dismissed')).closest('td') as HTMLElement;
+    const cell = (await screen.findByText('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr')).closest('td') as HTMLElement;
     expect(within(cell).getByText('Last 30 days:').className).toBe('up-lbl');
     const retiring = screen.getByText('A model is retiring, or a vendor no longer lists it').closest('tr') as HTMLElement;
     expect(retiring.querySelector('td.up-n')!.classList.contains('up-skip')).toBe(true);
@@ -229,7 +229,7 @@ describe('where bobr looks', () => {
     renderWithApp({ hash: '#/upstream', routes: [signedInAs('read'), ...sourceRoutes(), ...registry] });
     await screen.findByRole('table', { name: 'Catalog sources' });
     expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
-    expect(await screen.findByText('6 seen: 2 waiting, 2 applied, 1 applied automatically, 1 dismissed')).toBeTruthy();
+    expect(await screen.findByText('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Last 30 days' })).toBeTruthy();
   });
 });

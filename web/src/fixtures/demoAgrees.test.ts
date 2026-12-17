@@ -6,7 +6,7 @@
 // tests come first and the tests that write come last, in that order: vitest runs a file's tests in order, and the
 // demo's stores are shared.
 import { describe, expect, it } from 'vitest';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import type { ApiObject, ChangeList, ChangeSetResult } from '../api/types';
 import { formatValue, measureWords, windowWords } from '../screens/alerts/alerts';
 import { usageSince } from '../screens/registry/usage';
@@ -136,10 +136,14 @@ describe('the demo reads the same on every page', () => {
     expect(mismatches.find((m) => m.name === 'agents.plan')!.level).toBe(plan.settings.thinking);
   });
 
-  it('names the same operations in the inbox and the Fix levels list', async () => {
-    const { mismatches } = await api.get<{ mismatches: { name: string }[] }>('/admin/v1/thinking/mismatches');
+  it('raises a thinking item for each mismatch the server raises one for, and none for a level only inherited on a model with no thinking control', async () => {
+    type Row = { name: string; own_level: boolean; level_from: string; levels: string[] };
+    const { mismatches } = await api.get<{ mismatches: Row[] }>('/admin/v1/thinking/mismatches');
+    // internal/inbox/thinking_kinds.go: a level the setting only takes from above, on a model with no levels, raises no item.
+    const raised = mismatches.filter((m) => m.own_level || m.level_from === '' || m.levels.length > 0).map((m) => m.name);
     const levels = (await items('open')).filter((i) => i.kind === 'thinking_level').map((i) => i.id.split(':')[1]);
-    expect(levels.sort()).toEqual(mismatches.map((m) => m.name).sort());
+    expect(levels.sort()).toEqual(raised.sort());
+    expect(levels).toEqual(['agents.plan']);
   });
 
   it('says support.reply ran what it is set to run', async () => {
@@ -192,13 +196,45 @@ describe('the demo reads the same on every page', () => {
     expect((await spec<{ price: { output: number } }>('model', 'small-2')).price.output).toBe(1.6);
   });
 
-  it('sends traces to a label queue', async () => {
-    const r = await api.send('POST', '/admin/v1/eval/labels/enqueue', { rubric: 'helpful', traces: { trace_ids: ['t-1', 't-2'] } });
-    expect(r).toEqual({ added: 2, duplicates: 0, skipped: 0 });
+  it("counts the upstream changes of the last 30 days from the inbox's items, as the server does", async () => {
+    type Kind = { kind: string; seen: number; waiting: number; applied: number; auto_applied: number; dismissed: number; closed_by_bobr: number; undone: number };
+    const { kinds } = await api.get<{ kinds: Kind[] }>('/admin/v1/upstream/stats');
+    const all = (await Promise.all(['open', 'applied', 'auto_applied', 'dismissed'].map(items))).flat();
+    for (const k of kinds) {
+      const of = all.filter((i) => i.kind === k.kind);
+      const n = (state: string) => of.filter((i) => i.state === state).length;
+      expect(k, k.kind).toMatchObject({
+        seen: of.length, waiting: n('open'), applied: n('applied'), auto_applied: n('auto_applied'),
+        dismissed: of.filter((i) => i.state === 'dismissed' && i.resolved_by).length,
+        closed_by_bobr: of.filter((i) => i.state === 'dismissed' && !i.resolved_by).length,
+      });
+    }
+    expect(kinds.find((k) => k.kind === 'price_change')).toMatchObject({ seen: 3, waiting: 1, auto_applied: 1, closed_by_bobr: 1 });
+  });
+
+  it('sends traces to a label queue, which counts them, and a second send finds them queued', async () => {
+    const pending = async () => (await api.get<{ queues: { rubric: string; pending: number }[] }>('/admin/v1/eval/labels')).queues.find((q) => q.rubric === 'helpful')!.pending;
+    const before = await pending();
+    const send = () => api.send('POST', '/admin/v1/eval/labels/enqueue', { rubric: 'helpful', traces: { trace_ids: ['t-1', 't-2'] } });
+    expect(await send()).toEqual({ added: 2, duplicates: 0, skipped: 0 });
+    expect(await pending()).toBe(before + 2);
+    expect(await send()).toEqual({ added: 0, duplicates: 2, skipped: 0 });
+    expect(await pending()).toBe(before + 2);
   });
 });
 
 describe('what the demo writes can be undone', () => {
+  it('moves the upstream counts when a person dismisses an item, and back when it is restored', async () => {
+    const price = async () => (await api.get<{ kinds: { kind: string }[] }>('/admin/v1/upstream/stats')).kinds.find((k) => k.kind === 'price_change');
+    const open = (await items('open')).find((i) => i.kind === 'price_change')!;
+    expect(await price()).toMatchObject({ seen: 3, waiting: 1, dismissed: 0, auto_applied: 1, closed_by_bobr: 1 });
+    await api.send('POST', '/admin/v1/inbox/dismiss', { ids: [open.id] });
+    // A person's dismissal has a resolver: it counts as dismissed, not closed by bobr.
+    expect(await price()).toMatchObject({ seen: 3, waiting: 0, dismissed: 1, auto_applied: 1, closed_by_bobr: 1 });
+    await api.send('POST', '/admin/v1/inbox/dismiss', { ids: [open.id], undo: true });
+    expect(await price()).toMatchObject({ seen: 3, waiting: 1, dismissed: 0, auto_applied: 1, closed_by_bobr: 1 });
+  });
+
   it('adds models from a vendor list as one set, and its undo takes them out', async () => {
     const res = await api.send<{ created: { name: string }[]; change_set: { id: number; size: number } | null }>('POST', '/admin/v1/upstream/vendors/fake-a/models',
       { models: [{ id: 'fake-a/small-3' }, { id: 'fake-a/large-1', name: 'large-1-copy', from: 'large-1' }] });
@@ -281,5 +317,25 @@ describe('what the demo writes can be undone', () => {
     const { quotas } = await api.get<{ quotas: { tenant?: string }[] }>('/admin/v1/quotas');
     expect(quotas.some((q) => q.tenant === 'tenant-9')).toBe(false);
     expect(await names()).not.toContain('quota.tenant.tenant-9');
+  });
+
+  it('starts a replay run that the evals pages show, on a dataset of the replayed calls', async () => {
+    const r = await api.send<{ run_id: string; dataset: string; cases: Record<string, number> }>(
+      'POST', '/admin/v1/experiments/reply-thinking/replay', { suite: 'support-quality', phase: 1, sample: 20 });
+    expect(await api.get(`/admin/v1/eval/runs/${r.run_id}`)).toMatchObject({
+      id: r.run_id, suite: 'support-quality', dataset: r.dataset, baseline: 'variant:default', status: 'running',
+      tested: { dataset: r.dataset, dataset_cases: 20, cases: 0 },
+    });
+    // The server fills the dataset from the phase's calls before the run starts (internal/ab/replay), so the run
+    // page's dataset link opens it, holding the cases the replay answered.
+    expect(Object.values(r.cases)).toEqual([10, 10]);
+    expect(await api.get(`/admin/v1/eval/datasets/${r.dataset}`)).toMatchObject({ name: r.dataset, kind: 'cases', operation: 'support.reply', cases: 20 });
+  });
+
+  it('refuses a replay on a suite the demo lacks, and keeps no dataset for it', async () => {
+    const before = (await api.get<{ datasets: { name: string }[] }>('/admin/v1/eval/datasets')).datasets.length;
+    const err = await api.send('POST', '/admin/v1/experiments/reply-thinking/replay', { suite: 'no-such-suite', phase: 1 }).catch((e: ApiError) => e);
+    expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'suite no-such-suite does not exist']);
+    expect((await api.get<{ datasets: { name: string }[] }>('/admin/v1/eval/datasets')).datasets).toHaveLength(before);
   });
 });

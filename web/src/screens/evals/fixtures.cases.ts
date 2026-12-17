@@ -8,6 +8,7 @@
 // last case id; the server's is opaque). The demo signs in as a person, who sees every held-out case, so hidden is
 // 0 unless a test asks for more. It also answers POST /admin/v1/eval/labels/enqueue for a run's ticked cases.
 import type { FixtureRoute } from '../../fixtures/transport';
+import { enqueue } from '../labels/fixtures';
 import type { CaseAnswer, EvalResult, RunCasePage, RunCaseRow } from './evals';
 import { explains, notFound, runs } from './fixtures.data';
 import { runVerdicts } from './fixtures.verdicts';
@@ -131,20 +132,22 @@ export const caseFixtures: FixtureRoute[] = [
   },
   // POST /admin/v1/eval/labels/enqueue for a run: every answer to the cases asked (every case when none) that has
   // an output is added; an errored one or one with no output is skipped. For traces, each trace id adds one: the
-  // traces page lists traces whose calls were captured. Nothing is stored, so asking again adds them again.
+  // traces page lists traces whose calls were captured. Each goes on the rubric's label queue, and one queued already
+  // is a duplicate, as the server answers.
   {
     method: 'POST',
     path: '/admin/v1/eval/labels/enqueue',
     reply: (req) => {
       const body = JSON.parse(req.body ?? '{}') as { rubric?: string; run?: string; cases?: string[]; traces?: { trace_ids?: string[] } };
       if (!body.rubric) return { status: 400, body: { error: { code: 'invalid', message: 'rubric is required' } } };
-      if (body.traces) return { body: { added: body.traces.trace_ids?.length ?? 0, duplicates: 0, skipped: 0 } };
+      if (body.traces) return { body: { ...enqueue(body.rubric, body.traces.trace_ids ?? []), skipped: 0 } };
       const run = body.run ? runs[body.run] : undefined;
       if (!run) return notFound(`run ${body.run ?? ''}`);
       const want = body.cases?.length ? new Set(body.cases) : undefined;
       const asked = Object.entries(explains[run.id] ?? {}).filter(([id]) => !want || want.has(id)).flatMap(([, e]) => e.results);
       const skipped = asked.filter((r) => r.status === 'error' || !r.output).length;
-      return { body: { added: asked.length - skipped, duplicates: 0, skipped } };
+      const kept = asked.filter((r) => r.status !== 'error' && r.output).map((r) => r.id);
+      return { body: { ...enqueue(body.rubric, kept), skipped } };
     },
   },
 ];

@@ -52,7 +52,9 @@ export function stateTitle(s: ModelState, now = new Date()): string {
   }
 }
 
-const TONE: Record<string, 'violet' | 'amber'> = { newer_version: 'violet', price_changed: 'amber', retiring: 'amber' };
+// Amber for what bills or breaks (a price moved, a model retiring), neutral for a newer version, which needs a look and
+// changes nothing by itself. Violet is only for selection, focus and the active tab.
+const TONE: Record<string, 'neutral' | 'amber'> = { newer_version: 'neutral', price_changed: 'amber', retiring: 'amber' };
 
 // needsLook: a state other than up to date, which the list draws as a pill and the page links to the inbox.
 export const needsLook = (s: ModelState | undefined): s is ModelState => !!s && s.state !== 'up_to_date';

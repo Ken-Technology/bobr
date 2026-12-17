@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { api, ApiError, setTransport } from '../../api/client';
-import type { ChangeSetResult } from '../../api/types';
+import type { ApiObject, ChangeSetResult } from '../../api/types';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -60,6 +60,27 @@ describe('the demo thinking warning', () => {
       { kind: 'operation', name: 'lead.fit', patch: { settings: { model: 'mid-1' } } },
     ] }, { dryRun: true }).catch((e: ApiError) => e);
     expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'operation lead.fit: model mid-1 does not serve evaluation calls']);
+  });
+
+  it('refuses a plain write that moves an operation to a model that does not serve its type, as the server', async () => {
+    setTransport(fixtureTransport(ROUTES));
+    const o = await api.get<ApiObject>('/admin/v1/objects/operation/support.draft');
+    const spec = o.spec as { settings?: Record<string, unknown> };
+    const err = await api.send('PUT', '/admin/v1/objects/operation/support.draft',
+      { spec: { ...spec, settings: { ...spec.settings, model: 'embed-1' } }, expected_version: o.version }).catch((e: ApiError) => e);
+    expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'operation support.draft: model embed-1 does not serve chat calls']);
+  });
+
+  it('keeps taking a plain write onto a model that serves the operation, and a model write the check does not read', async () => {
+    setTransport(fixtureTransport(ROUTES));
+    const o = await api.get<ApiObject>('/admin/v1/objects/operation/support.draft');
+    const spec = o.spec as { settings?: Record<string, unknown> };
+    const put = (path: string, body: object) => api.send<{ changed?: boolean; change?: { after: unknown } }>('PUT', path, body, { dryRun: true });
+    const moved = await put('/admin/v1/objects/operation/support.draft', { spec: { ...spec, settings: { ...spec.settings, model: 'included-1' } }, expected_version: o.version });
+    expect((moved.change!.after as typeof spec).settings).toMatchObject({ model: 'included-1' });
+    // A model's own write passes the check, which reads operations and overrides: the same spec answers no change.
+    const embed = await api.get<ApiObject>('/admin/v1/objects/model/embed-1');
+    expect(await put('/admin/v1/objects/model/embed-1', { spec: embed.spec, expected_version: embed.version })).toMatchObject({ changed: false });
   });
 });
 

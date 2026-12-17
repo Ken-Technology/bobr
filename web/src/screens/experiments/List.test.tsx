@@ -63,7 +63,7 @@ describe('experiment list', () => {
     for (const text of ['support.draft', 'concluded', 'Phase 3', '10 days', 'ok', 'cost_per_call', '-90.3%', '[-94.2%, -86.4%]', 'guardrail']) {
       expect(concluded.getByText(text), text).toBeTruthy();
     }
-    expect(concluded.getByText('concluded').className).toContain('vi');
+    expect(concluded.getByText('concluded').className.split(' ')).toContain('ol');
     expect(concluded.getByText('ok').className).toContain('gr');
     // The experiment's verdict replaces the metric's.
     expect(concluded.getByText('guardrail').className).toContain('exl-red');
@@ -220,10 +220,10 @@ describe('experiment list', () => {
     expect(leaked.getAttribute('title')).toBe('Some units reached more than one arm');
   });
 
-  it('shows an equivalent arm in violet', async () => {
+  it('shows an equivalent arm in grey, as the experiment page does', async () => {
     renderWithApp({ routes: [answer({ experiments: [summary({}, { verdict: 'equivalent' })] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
-    expect(within(rowOf('reply-short')).getByText('equivalent').className).toContain('vi');
+    expect(within(rowOf('reply-short')).getByText('equivalent').className.split(' ')).toContain('nt');
   });
 
   it('shows no interval when the report gives none', async () => {
