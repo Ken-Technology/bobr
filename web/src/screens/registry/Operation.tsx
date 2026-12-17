@@ -297,8 +297,8 @@ function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (
 }
 
 // TenancyCard shows what the operation requires of a vendor, in words, with the level that sets each part, the models
-// callers may pick, the tenant_keys setting, and the server's privacy check for this operation. onEditOverride opens an override's drawer
-// from the check.
+// callers may pick, the tenant_keys setting, and the server's privacy check for this operation. onEditOverride opens
+// an override's drawer from the check.
 function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => void; onEditOverride?: (override: string) => void }) {
   const only = v.spec.variants?.length === 1 ? v.spec.variants[0] : undefined;
   const privacy = effectivePrivacy(v, only);
