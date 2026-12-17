@@ -19,9 +19,8 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 const GUARD_PRICE =
   'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.';
 const GUARD_SHRINK = 'The catalog source demo needs a check: the source shrank from 4 to 2 models, below 80% of its last good run 6.';
-const HOW = "Each item's first button says what accepting it does. Close item and Reject change nothing else: they close the item as accepted or as rejected.";
 // ACCEPT is any accept button: its words say what accepting does to the item's kind.
-const ACCEPT = /^(Map this id|Write this price|Run without guards|Close item)$/;
+const ACCEPT = /^(Map this id|Write this price|Run without guards|Keep as is)$/;
 const UNDO = 'A later catalog run does not open this id again, so it stays rejected until someone reopens it.';
 
 // itemOf is the queue row whose subject is subject: the stored key, which is its label's tooltip.
@@ -48,10 +47,11 @@ describe('review screen', () => {
     expect(sectionOf('review')).toBeUndefined();
   });
 
-  it('lists each item as a sentence, under a line that says what the buttons do', async () => {
+  it('lists each item as a sentence, with no help line over the list', async () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
-    expect(document.querySelector('.rv-how')?.textContent).toBe(HOW);
+    expect(document.querySelector('.rv-how')).toBeNull();
+    expect(screen.queryByText(/Close item/)).toBeNull();
     expect(subjects()).toEqual([
       'demo:size',
       'demo:offer:fake-a/swift-3 price.input',
@@ -272,8 +272,17 @@ describe('review screen', () => {
     expect(first('demo:offer:fake-a/swift-3 price.input')).toBe('Run without guards');
     expect(first('demo:size')).toBe('Run without guards');
     for (const s of ['family:swift:acme/swift-4', 'family:swift:acme/swift-4b', 'offer:fake-a/swift-3', 'family:cirrus:nimbus/cirrus-1']) {
-      expect(first(s)).toBe('Close item');
+      expect(first(s)).toBe('Keep as is');
     }
+  });
+
+  it('draws Reject as a quiet text button, last in the row', async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    const buttons = within(itemOf('family:swift:acme/swift-4')).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Keep as is', 'Reject']);
+    expect(buttons[1].classList.contains('gh')).toBe(true);
+    expect(buttons[0].classList.contains('gh')).toBe(false);
   });
 
   it('accepts an unmatched id with a suggestion', async () => {

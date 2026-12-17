@@ -16,7 +16,7 @@ import { href } from '../../shell/route';
 import { sentenceParts } from '../inbox/Sentence';
 import { headerProblem } from '../registry/registry';
 import {
-  acceptable, acceptLabel, cut, detailsOf, HOW, kindTone, kindWords, LINE, namesOfItem, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
+  acceptable, acceptLabel, cut, detailsOf, kindTone, kindWords, LINE, namesOfItem, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
   sortItems, sourceOf, STATUS_WORDS, type StatusChoice, statusOf, subjectLabel, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
@@ -291,7 +291,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
             ) : isOpen ? (
               <>
                 {admin && acceptable(item) && <Button size="xs" onClick={() => setForm('accept')}>{acceptLabel(item)}</Button>}
-                {editor && <Button size="xs" onClick={() => setForm('reject')}>Reject</Button>}
+                {editor && <Button size="xs" variant="ghost" onClick={() => setForm('reject')}>Reject</Button>}
               </>
             ) : (
               <Button size="xs" onClick={() => setForm('reopen')}>Reopen</Button>
@@ -342,7 +342,6 @@ export function Queue({ query }: { query: URLSearchParams }) {
   return (
     <>
       {only}
-      <p className="muted rv-plain rv-hint rv-how">{HOW}</p>
       <Card className="rv-list">
         {items.map((i) => <Item key={i.id} item={i} admin={admin} editor={editor} onDone={list.reload} />)}
       </Card>

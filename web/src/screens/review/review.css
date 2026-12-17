@@ -65,6 +65,8 @@
   .rv .rv-main{grid-column:1 / -1;grid-row:2}
   .rv .rv-when{grid-column:2;grid-row:1}
   .rv .rv-btns{grid-column:1 / -1;justify-content:flex-start}
+  /* Reject is quiet text, as the inbox's Dismiss: at the row's right end, after the accept button */
+  .rv .rv-btns > .btn.gh:not(:first-child){margin-left:auto}
   .rv .rv-form{margin:0 14px 14px}
   .rv .rv-fields{grid-template-columns:1fr}
   .rv .rv-typed{margin-left:0;max-width:none}

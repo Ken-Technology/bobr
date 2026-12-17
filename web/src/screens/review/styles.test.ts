@@ -28,4 +28,9 @@ describe('review stylesheet', () => {
   it('puts the shared-catalog mark on the id line', () => {
     expect(css).toMatch(/\.rv \.rv-idline\{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;min-width:0\}/);
   });
+
+  it('pushes Reject to the right end of its row on a phone', () => {
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.rv \.rv-btns > \.btn\.gh:not\(:first-child\)\{margin-left:auto\}/);
+  });
 });
