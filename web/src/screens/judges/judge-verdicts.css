@@ -26,3 +26,10 @@
 .jg .jgv-none{margin:0;font-size:13.5px;color:var(--muted)}
 /* On a phone the time sits beside the case with no "when" after it: "4 h ago" says what it is. */
 .jg .jgv .dtbl-aside .dtbl-lbl{display:none}
+
+/* a phone card: its rows 8px apart, as on the other phone cards, and up to 4 lines of the answer */
+@media (max-width:767px){
+  .jg .jgv .dtbl tbody th,.jg .jgv .dtbl tbody td{padding-top:0;padding-bottom:0}
+  .jg .jgv .dtbl .dtbl-row{row-gap:8px}
+  .jg .jgv-ex{-webkit-line-clamp:4}
+}

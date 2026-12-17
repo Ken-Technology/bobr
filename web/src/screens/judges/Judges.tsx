@@ -31,8 +31,8 @@ import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
 import {
   type Bar, barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
-  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, kappaWords, type RubricObject,
-  type RubricSpec, statusTone, versionStatuses, weakestCriterion,
+  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, kappaWords, rangeWords, type RubricObject,
+  type RubricSpec, statusTone, VERSION_WORDS, versionStatuses, weakestCriterion,
 } from './judges';
 
 // The list reads at most this many calibrations at once; a row past it shows "-".
@@ -248,7 +248,7 @@ function Versions({ answer }: { answer: CalibrationAnswer }) {
       {versionStatuses(answer).map((v) => (
         <div key={v.version} className="jg-ver">
           <span className="mono jg-vn">v{v.version}</span>
-          <StatusPill status={v.status} />
+          <Pill tone={statusTone(v.status)}>{VERSION_WORDS[v.status]}</Pill>
           <span className="muted jg-ell">{v.reason}</span>
           <span className="muted jg-r">{v.calibrated ? `Calibrated ${dateShort(v.calibrated)}` : 'Never calibrated'}</span>
         </div>
@@ -268,7 +268,7 @@ function Interval({ m, bar }: { m: CriterionMetrics; bar: Bar }) {
     <span
       className="jg-track jg-iv"
       role="img"
-      aria-label={known ? `Interval ${fmtKappa(lo)} to ${fmtKappa(hi)} on -1 to 1, the bar at ${bar.min_kappa}` : `No interval, the bar at ${bar.min_kappa}`}
+      aria-label={known ? `Interval ${fmtKappa(lo)} to ${fmtKappa(hi)} on -1 to 1, the bar at ${fmtKappa(bar.min_kappa)}` : `No interval, the bar at ${fmtKappa(bar.min_kappa)}`}
     >
       {/* An interval of one point is a dot at its value. */}
       {known && (hi > lo
@@ -290,9 +290,9 @@ function CriterionRow({ m, question, bar }: { m: CriterionMetrics; question?: st
         {question && <span className="muted jg-q">{question}</span>}
       </div>
       <div className="jg-kappa">
-        <span className="muted jg-lab">kappa</span>
+        <span className="muted jg-lab">agreement</span>
         <span className="jg-k">{fmtKappa(m.kappa)}</span>
-        {known && <span className="mono muted">{`[${fmtKappa(m.kappa_lower)}, ${fmtKappa(m.kappa_upper)}]`}</span>}
+        {known && <span className="muted">{rangeWords(m.kappa_lower!, m.kappa_upper!)}</span>}
         <Interval m={m} bar={bar} />
       </div>
       <div className="jg-acc">
@@ -301,7 +301,7 @@ function CriterionRow({ m, question, bar }: { m: CriterionMetrics; question?: st
       </div>
       <div className="jg-labels">
         <span>{heldOutWords(m.held_out, bar.min_labels)}</span>
-        <span className="jg-track jg-pb" aria-hidden="true">
+        <span className={`jg-track jg-pb${m.held_out < bar.min_labels ? ' short' : ''}`} aria-hidden="true">
           <i className="jg-fill" style={{ width: `${Math.min(1, m.held_out / bar.min_labels) * 100}%` }} />
         </span>
       </div>
@@ -327,7 +327,7 @@ function Agreement({ c, rubric, bar }: { c: Calibration; rubric?: RubricSpec; ba
   return (
     <Card>
       <CardHeader title="Agreement by criterion">
-        <span className="muted jg-hint">{`Held-out labels; the bar is ${bar.min_labels} labels and a kappa lower bound of ${bar.min_kappa}`}</span>
+        <span className="muted jg-hint">{`Held-out labels; the bar is ${count(bar.min_labels)} labels and a lowest likely agreement of ${fmtKappa(bar.min_kappa)}`}</span>
       </CardHeader>
       {c.metrics.criteria.map((m) => (
         <CriterionRow key={m.criterion} m={m} bar={bar} question={rubric?.criteria.find((r) => r.name === m.criterion)?.question} />
@@ -346,39 +346,41 @@ function Confusion({ m, rubric }: { m: CriterionMetrics; rubric?: RubricSpec }) 
         <span className="mono muted">{m.criterion}</span>
       </CardHeader>
       <div className="jg-body">
-        <div className="jg-wide">
-          <table className="jg-cm" aria-label={`Confusion matrix of ${m.criterion}`}>
-            <thead>
-              <tr>
-                <td />
-                {order.map((col) => <th key={col.key} scope="col">Judge: {col.key}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {order.map((row) => (
-                <tr key={row.key}>
-                  <th scope="row">People: {row.key}</th>
-                  {order.map((col) => (
-                    <td key={col.key} className={row.key === col.key ? 'jg-agree' : undefined}>
-                      {m.confusion[row.at]?.[col.at] ?? '-'}
-                    </td>
-                  ))}
+        <div className="jg-cmbox">
+          <div className="jg-wide">
+            <table className="jg-cm" aria-label={`Confusion matrix of ${m.criterion}`}>
+              <thead>
+                <tr>
+                  <td />
+                  {order.map((col) => <th key={col.key} scope="col">Judge: {col.key}</th>)}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="jg-kv">
-          <span className="jg-kvh">Choice</span>
-          <span className="jg-kvh jg-r">Precision</span>
-          <span className="jg-kvh jg-r">Recall</span>
-          {order.map((o) => (
-            <span key={o.key} className="jg-kvr">
-              <span className="mono">{o.key}</span>
-              <span className="jg-r">{pct(m.precision?.[o.key])}</span>
-              <span className="jg-r">{pct(m.recall?.[o.key])}</span>
-            </span>
-          ))}
+              </thead>
+              <tbody>
+                {order.map((row) => (
+                  <tr key={row.key}>
+                    <th scope="row">People: {row.key}</th>
+                    {order.map((col) => (
+                      <td key={col.key} className={row.key === col.key ? 'jg-agree' : undefined}>
+                        {m.confusion[row.at]?.[col.at] ?? '-'}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="jg-kv">
+            <span className="jg-kvh">Choice</span>
+            <span className="jg-kvh jg-r">Precision</span>
+            <span className="jg-kvh jg-r">Recall</span>
+            {order.map((o) => (
+              <span key={o.key} className="jg-kvr">
+                <span className="mono">{o.key}</span>
+                <span className="jg-r">{pct(m.precision?.[o.key])}</span>
+                <span className="jg-r">{pct(m.recall?.[o.key])}</span>
+              </span>
+            ))}
+          </div>
         </div>
         {codes.length > 0 && (
           <div className="jg-codes">
@@ -516,16 +518,16 @@ function Drift({ points, bar }: { points: DriftPoint[]; bar: Bar }) {
   return (
     <Card>
       <CardHeader title="Drift">
-        <span className="muted jg-hint">Lowest kappa lower bound per calibration</span>
+        <span className="muted jg-hint">Lowest likely agreement per calibration</span>
       </CardHeader>
       <div className="jg-body">
         <div ref={ref}>
-          <svg className="jg-drift" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Lowest kappa lower bound of ${points.length} calibrations, the bar at ${bar.min_kappa}`}>
+          <svg className="jg-drift" width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Lowest likely agreement of ${points.length} calibrations, the bar at ${fmtKappa(bar.min_kappa)}`}>
             <line className="jg-axis" x1={PX} x2={W - PX} y1={y(0)} y2={y(0)} />
             <text className="jg-svgt" x={PX - 8} y={y(0) + 4} textAnchor="end">0</text>
             <text className="jg-svgt" x={PX - 8} y={y(1) + 4} textAnchor="end">1</text>
             <line className="jg-barline" x1={PX} x2={W - PX} y1={y(bar.min_kappa)} y2={y(bar.min_kappa)} strokeDasharray="5 4" />
-            <text className="jg-svgt" x={W - PX} y={y(bar.min_kappa) - 5} textAnchor="end">{`bar ${bar.min_kappa}`}</text>
+            <text className="jg-svgt" x={W - PX} y={y(bar.min_kappa) - 5} textAnchor="end">{`bar ${fmtKappa(bar.min_kappa)}`}</text>
             {points.length > 1 && <polyline className="jg-line" points={points.map((p, i) => `${x(i)},${y(p.lower)}`).join(' ')} />}
             {points.map((p, i) => (
               <circle key={`${p.at}-${i}`} className="jg-pt" cx={x(i)} cy={y(p.lower)} r={4}>

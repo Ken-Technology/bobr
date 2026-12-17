@@ -74,6 +74,15 @@ async function card(title: string): Promise<HTMLElement> {
 }
 
 // criterionRow is one criterion's row in Agreement by criterion.
+// cssOf is a stylesheet beside this test, without its comments: jsdom lays nothing out, so a layout rule is read
+// from the file.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 async function criterionRow(name: string): Promise<HTMLElement> {
   const agreement = await card('Agreement by criterion');
   return within(agreement).getByText(name).closest('.jg-crit') as HTMLElement;
@@ -92,11 +101,11 @@ describe('judges list', () => {
     expect(await within(helpful).findByText('advisory')).toBeTruthy();
     expect(within(helpful).getByText('too few held-out labels')).toBeTruthy();
     expect(within(helpful).getByText('19 of 30 held-out labels')).toBeTruthy();
-    expect(within(helpful).getByText('Agreement (kappa) 1.00, low end 1.00, needs 0.60')).toBeTruthy();
+    expect(within(helpful).getByText('Agreement 1.00, lowest likely 1.00, needs 0.60')).toBeTruthy();
     const tone = await row('tone');
     expect(within(tone).getByText('advisory')).toBeTruthy();
     expect(within(tone).getByText('12 of 30 held-out labels')).toBeTruthy();
-    expect(within(tone).getByText('Agreement (kappa) 0.71, low end 0.42, needs 0.60')).toBeTruthy();
+    expect(within(tone).getByText('Agreement 0.71, lowest likely 0.42, needs 0.60')).toBeTruthy();
     const pair = await row('helpful-pair');
     expect(within(pair).getByText('pairwise')).toBeTruthy();
     expect(within(pair).getByText('uncalibrated').className).toContain('ol');
@@ -284,7 +293,7 @@ describe('judges list', () => {
     expect(screen.queryByRole('link', { name: /^Label (answers|[\d,]+ more)$/ })).toBeNull();
     expect(screen.queryByText(/bobr judge calibrate/)).toBeNull();
     expect(screen.queryByText('Not calibrated yet')).toBeNull();
-    expect(within(await card('Versions')).getByText('uncalibrated')).toBeTruthy();
+    expect(within(await card('Versions')).getByText('not calibrated')).toBeTruthy();
   });
 });
 
@@ -293,10 +302,11 @@ describe('judge page', () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const versions = await card('Versions');
     const v2 = within(versions).getByText('v2').closest('.jg-ver') as HTMLElement;
-    expect(within(v2).getByText('advisory')).toBeTruthy();
+    expect(within(v2).getByText('not trusted yet')).toBeTruthy();
+    expect(within(v2).getByText('not trusted yet').className).toContain('am');
     expect(within(v2).getByText(`Calibrated ${dateShort(calibrations.helpful.calibration.created_at)}`)).toBeTruthy();
     const v1 = within(versions).getByText('v1').closest('.jg-ver') as HTMLElement;
-    expect(within(v1).getByText('uncalibrated')).toBeTruthy();
+    expect(within(v1).getByText('not calibrated')).toBeTruthy();
     expect(within(v1).getByText('Never calibrated')).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Judges' }).getAttribute('href')).toBe('#/judges');
@@ -304,21 +314,43 @@ describe('judge page', () => {
     expect(within(header).queryByText('advisory')).toBeNull();
   });
 
-  it('shows kappa with its interval and the bar per criterion', async () => {
+  it('shows the agreement with its likely range and the bar per criterion', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
     const warmth = await criterionRow('warmth');
     expect(within(warmth).getByText('How warm is the reply?')).toBeTruthy();
-    for (const text of ['weighted', '0.71', '[0.42, 0.88]', '75%', '12 of 30 held-out labels', 'below the bar', 'too few labels', 'kappa lower bound under 0.6']) {
+    for (const text of ['weighted', '0.71', 'likely between 0.42 and 0.88', '75%', '12 of 30 held-out labels', 'below the bar', 'too few labels', 'lowest likely agreement under 0.60']) {
       expect(within(warmth).getByText(text)).toBeTruthy();
     }
+    expect(within(warmth).getByText('agreement', { selector: '.jg-lab' })).toBeTruthy();
+    expect(screen.getByText('Held-out labels; the bar is 30 labels and a lowest likely agreement of 0.60')).toBeTruthy();
     window.location.hash = '#/judges/helpful';
     await screen.findAllByText('Does the reply answer what the customer asked?');
     const helpful = await criterionRow('helpful');
-    for (const text of ['1.00', '[1.00, 1.00]', '19 of 30 held-out labels', 'below the bar', 'too few labels']) {
+    for (const text of ['1.00', 'likely 1.00', '19 of 30 held-out labels', 'below the bar', 'too few labels']) {
       expect(within(helpful).getByText(text)).toBeTruthy();
     }
     expect(within(helpful).queryByText('weighted')).toBeNull();
-    expect(within(helpful).queryByText(/kappa lower bound under/)).toBeNull();
+    expect(within(helpful).queryByText(/lowest likely agreement under/)).toBeNull();
+  });
+
+  it("draws the label bar near-black, the agreement range dark grey, and a short bar's missing part amber", async () => {
+    const css = await cssOf('judges.css');
+    expect(css).toMatch(/\.jg \.jg-track \.jg-fill\{[^}]*background:var\(--text\)\}/);
+    expect(css).toMatch(/\.jg \.jg-iv \.jg-fill,\.jg \.jg-iv \.jg-dot\{background:var\(--text-2\)\}/);
+    expect(css).toMatch(/\.jg \.jg-pb\.short\{background:color-mix\(in srgb,var\(--amber-dot\) 40%,var\(--track\)\)\}/);
+    expect(css).not.toMatch(/\.jg-(fill|dot)\{[^}]*--violet/);
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    expect((await criterionRow('warmth')).querySelector('.jg-pb')!.classList.contains('short')).toBe(true); // 12 of 30
+  });
+
+  it('writes the matrix counts in the text font, with Precision and Recall as wide as the matrix', async () => {
+    const css = await cssOf('judges.css');
+    expect(css).toMatch(/\.jg \.jg-cm td\{min-width:56px;text-align:right;font-variant-numeric:tabular-nums\}/);
+    expect(css).toMatch(/\.jg \.jg-cmbox\{display:grid;width:max-content;max-width:100%\}/);
+    expect(css).toMatch(/\.jg \.jg-kv\{display:grid;grid-template-columns:minmax\(0,1fr\) 80px 80px;/);
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const box = (await screen.findByRole('table', { name: 'Confusion matrix of helpful' })).closest('.jg-cmbox')!;
+    expect(box.querySelector('.jg-kv')).toBeTruthy();
   });
 
   it('shows a judge at gate', async () => {
@@ -562,7 +594,7 @@ describe('judge page', () => {
     expect((document.querySelector('.scroll > .content') as HTMLElement).firstElementChild).toBe(trust);
     expect(within(trust).getByRole('link', { name: 'Label 11 more' }).getAttribute('href')).toBe('#/labels/helpful');
     expect(within(trust).getByRole('progressbar', { name: 'Held-out labels' }).getAttribute('aria-valuenow')).toBe('19');
-    for (const text of ['19 of 30 held-out labels', '11 to go', 'Agreement (kappa) 1.00, low end 1.00, needs 0.60', `Calibrated ${dateShort(calibrations.helpful.calibration.created_at)} in run run-cal-h3`]) {
+    for (const text of ['19 of 30 held-out labels', '11 to go', 'Agreement 1.00, lowest likely 1.00, needs 0.60', `Calibrated ${dateShort(calibrations.helpful.calibration.created_at)} in run run-cal-h3`]) {
       expect(trust.textContent).toContain(text);
     }
     expect(within(trust).getByRole('link', { name: 'run-cal-h3' }).getAttribute('href')).toBe('#/evals/runs/run-cal-h3');
@@ -602,7 +634,7 @@ describe('judge page', () => {
   it('at gate, offers labelling but not as the next step, and keeps the bar in range', async () => {
     renderWithApp({ routes: [overviewRoute('helpful', { body: gateOverview }), ...fixtures], hash: '#/judges/helpful' });
     const trust = (await screen.findByRole('heading', { name: 'Trusted: its scores count' })).closest('section') as HTMLElement;
-    expect(trust.textContent).toContain('It agrees with people on 34 of 34 held-out answers. Agreement (kappa) 1.00, low end 1.00, needs 0.60.');
+    expect(trust.textContent).toContain('It agrees with people on 34 of 34 held-out answers. Agreement 1.00, lowest likely 1.00, needs 0.60.');
     expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('out');
     for (const text of ['34 held-out labels (30 needed)', 'Enough labels']) expect(trust.textContent).toContain(text);
     // 34 labels against a bar of 30: the bar is full, and its value stays within its range.

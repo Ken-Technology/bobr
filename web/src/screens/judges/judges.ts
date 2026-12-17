@@ -58,14 +58,26 @@ export function heldOutWords(n: number, min?: number): string {
   return n < min ? `${count(n)} of ${count(min)} held-out labels` : `${labels} (${count(min)} needed)`;
 }
 
-// kappaWords says a judge's agreement against the bar in words: the kappa, then the low end of its interval,
-// which is the number the bar checks, then the bar: "Agreement (kappa) 0.93, low end 0.76, needs 0.60". With no
-// point estimate, "Agreement (kappa) low end 0.76, needs 0.60"; with no low end, "No agreement (kappa) yet, needs 0.60".
+// kappaWords says a judge's agreement with people against the bar, each number with 2 decimals: the agreement
+// (Cohen's kappa), its lowest likely value (the low end of its interval, which the bar checks), then the bar:
+// "Agreement 0.93, lowest likely 0.76, needs 0.60". With no point estimate, "Agreement: lowest likely 0.76, needs
+// 0.60"; with no low end, "No agreement measured yet, needs 0.60".
 export function kappaWords(estimate: number | null | undefined, lower: number | null | undefined, bar: number): string {
-  if (lower === null || lower === undefined) return `No agreement (kappa) yet, needs ${fmtKappa(bar)}`;
-  const low = `low end ${fmtKappa(lower)}, needs ${fmtKappa(bar)}`;
-  return estimate === null || estimate === undefined ? `Agreement (kappa) ${low}` : `Agreement (kappa) ${fmtKappa(estimate)}, ${low}`;
+  if (lower === null || lower === undefined) return `No agreement measured yet, needs ${fmtKappa(bar)}`;
+  const low = `lowest likely ${fmtKappa(lower)}, needs ${fmtKappa(bar)}`;
+  return estimate === null || estimate === undefined ? `Agreement: ${low}` : `Agreement ${fmtKappa(estimate)}, ${low}`;
 }
+
+// rangeWords is an agreement's interval in words: "likely between 0.42 and 0.88", or "likely 1.00" when both ends
+// read the same.
+export function rangeWords(lo: number, hi: number): string {
+  const [a, b] = [fmtKappa(lo), fmtKappa(hi)];
+  return a === b ? `likely ${a}` : `likely between ${a} and ${b}`;
+}
+
+// VERSION_WORDS is a version's status as the trust card above it says it. The judges list keeps the status names,
+// which its filter types.
+export const VERSION_WORDS: Record<JudgeStatus, string> = { gate: 'trusted', advisory: 'not trusted yet', uncalibrated: 'not calibrated' };
 
 // TrustWords is what a judge's page leads with: a title whose part up to its first colon carries the tone,
 // one sentence under it, and the tone (ok green, warn amber, none grey).
@@ -138,7 +150,7 @@ export function trustWords(t: JudgeTrust, what: JudgeWhat): TrustWords {
     return {
       title: 'Not trusted: it agrees with people too seldom',
       detail: t.kappa === null
-        ? `Its agreement (kappa) could not be measured on these answers. It needs ${bar}.`
+        ? `Its agreement could not be measured on these answers. It needs ${bar}.`
         : `${firstUpper(agrees)}. ${kappaWords(t.kappa_estimate, t.kappa, t.min_kappa)}.`,
       tone: 'warn',
     };
@@ -167,11 +179,19 @@ function allCalibrations(answer: CalibrationAnswer): Calibration[] {
 const madeAt = (c: Calibration) => Date.parse(c.created_at);
 const newestFirst = (a: Calibration, b: Calibration) => madeAt(b) - madeAt(a);
 
+// measuredAt is when the calibration c measured the judge. A copy carried forward to a new rubric or model version
+// keeps its run and is written later, so it is the oldest time among the calibrations with c's run, as the server's
+// runCalibration answers it. A calibration with no run, a demotion's copy, keeps its own time.
+function measuredAt(c: Calibration, all: Calibration[]): string {
+  if (!c.run_id) return c.created_at;
+  return all.filter((o) => o.run_id === c.run_id).reduce((a, o) => (madeAt(o) < madeAt(a) ? o : a), c).created_at;
+}
+
 export interface VersionStatus {
   version: number;
   status: JudgeStatus;
   reason?: string;
-  calibrated?: string; // the created_at of the version's newest calibration
+  calibrated?: string; // when the version's newest calibration measured the judge
 }
 
 // versionStatuses is one line per version, newest down to 1. The newest version takes the answer's
@@ -182,9 +202,9 @@ export function versionStatuses(answer: CalibrationAnswer): VersionStatus[] {
   for (let v = answer.version; v >= 1; v--) {
     const newest = all.find((c) => c.judge_version === v);
     if (v === answer.version) {
-      out.push({ version: v, status: answer.status, reason: answer.reason || undefined, calibrated: newest?.created_at });
+      out.push({ version: v, status: answer.status, reason: answer.reason || undefined, calibrated: newest && measuredAt(newest, all) });
     } else if (newest) {
-      out.push({ version: v, status: newest.status, reason: newest.reason || undefined, calibrated: newest.created_at });
+      out.push({ version: v, status: newest.status, reason: newest.reason || undefined, calibrated: measuredAt(newest, all) });
     } else {
       out.push({ version: v, status: 'uncalibrated' });
     }
@@ -192,13 +212,13 @@ export function versionStatuses(answer: CalibrationAnswer): VersionStatus[] {
   return out;
 }
 
-// belowBar names why a criterion is under the bar: too few held-out labels, a kappa lower bound
-// under min_kappa or missing, or both. Empty when it meets the bar.
+// belowBar names why a criterion is under the bar: too few held-out labels, a lowest likely agreement (the kappa's
+// lower bound) under min_kappa or missing, or both. Empty when it meets the bar.
 export function belowBar(c: CriterionMetrics, bar: Bar): string[] {
   const out: string[] = [];
   if (c.held_out < bar.min_labels) out.push('too few labels');
   if (c.kappa_lower === null || c.kappa_lower === undefined || c.kappa_lower < bar.min_kappa) {
-    out.push(`kappa lower bound under ${bar.min_kappa}`);
+    out.push(`lowest likely agreement under ${fmtKappa(bar.min_kappa)}`);
   }
   return out;
 }

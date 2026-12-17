@@ -175,7 +175,10 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
     { value: 'error', label: 'Could not score' },
   ];
   const listed = rows.filter((r) => shows(r.v, show));
-  const none = rows.length === 1 ? 'The one verdict read so far is not one of these.' : `None of the ${count(rows.length)} verdicts read so far.`;
+  // A filter reads only the verdicts read so far: it says so while older ones can be read.
+  const readMore = next ? ' Show more reads older ones.' : '';
+  const none = (rows.length === 1 ? 'The one verdict read so far is not one of these.' : `None of the ${count(rows.length)} verdicts read so far.`) + readMore;
+  const some = `${count(listed.length)} of the ${count(rows.length)} verdicts read so far.${readMore}`;
   return (
     <>
       {heading}
@@ -188,6 +191,7 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
           <DataTable label={TITLE} rows={listed} rowKey={(r) => String(r.n)} columns={columns(criteria.length > 1, manyCandidates)} />
         )}
         {rows.length > 0 && listed.length === 0 && <p className="jgv-p muted">{none}</p>}
+        {show !== 'all' && next && listed.length > 0 && <p className="jgv-p muted">{some}</p>}
         {hidden > 0 && <p className="jgv-p muted">{leftOutLine(hidden)}</p>}
         {next && (
           <div className="jgv-more">
