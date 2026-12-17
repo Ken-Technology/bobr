@@ -6704,7 +6704,8 @@ paths:
           description: "`usage` keeps the tenant's ledger rows as usage records, their content cleared. Any other value is refused with 400; without it the ledger rows go too."
           schema:
             type: string
-            enum: [usage]
+            enum:
+              - usage
       responses:
         "200":
           description: What was deleted, or on a dry run what would be.
@@ -22596,7 +22597,8 @@ components:
           type: string
         keep:
           type: string
-          enum: [usage]
+          enum:
+            - usage
           description: What the delete kept, as `keep` asked, on a dry run too; absent when it kept nothing.
         dry_run:
           type: boolean
