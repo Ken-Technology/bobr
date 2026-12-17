@@ -192,7 +192,7 @@ describe('a run: the result', () => {
     const b = await banner();
     expect(title(b).textContent).toBe('variant:concise is undecided: the run is still running.');
     expect(b.querySelector('.rr-hl')!.className).toContain('warn');
-    expect(texts(b, '.rr-why li')).toEqual(['The run has no numbers yet.']);
+    expect(texts(b, '.rr-why li')).toEqual(['So far 9 cases have a result.']);
     expect(b.querySelector('.rr-nums')).toBeNull();
   });
 

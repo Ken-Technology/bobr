@@ -117,6 +117,13 @@ export function reasonWords(r: VerdictReason): string {
   return Object.hasOwn(WORDS, r.code) ? (WORDS[r.code](r) ?? r.text) : r.text;
 }
 
+// soFarWords stands for "The run has no numbers yet." while a run is running or paused: how many cases have a
+// result, as What was tested counts them.
+export function soFarWords(cases: number): string {
+  if (cases === 0) return 'No case has a result yet.';
+  return cases === 1 ? 'So far 1 case has a result.' : `So far ${count(cases)} cases have a result.`;
+}
+
 // holdsBack is a line that keeps a verdict from passing: one that blocks it or fails it.
 const holdsBack = (r: VerdictReason) => r.effect === 'blocks' || r.effect === 'fails';
 

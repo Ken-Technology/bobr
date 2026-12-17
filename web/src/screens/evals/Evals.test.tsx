@@ -277,9 +277,11 @@ describe('a run', () => {
     expect(screen.getByText(`${money(0.0712)} of ${money(1)}`)).toBeTruthy();
   });
 
-  it('says when a run has no summary yet', async () => {
+  it('leaves The numbers out while a run is running and has nothing to show there', async () => {
     at('#/evals/runs/run-q3');
-    expect(await screen.findByText('No summary yet: the run is running.')).toBeTruthy();
+    await screen.findByRole('region', { name: 'Result' });
+    expect(screen.queryByRole('heading', { name: 'The numbers' })).toBeNull();
+    expect(screen.queryByText(/^No summary yet/)).toBeNull();
   });
 
   it('shows the paired diff and its flips', async () => {
