@@ -62,6 +62,13 @@ describe('registry stylesheets', () => {
     expect(await sheet('models-bulk.css')).toContain('.rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}');
   });
 
+  it('puts the Vendors list in the shared page, says Needs you in amber, and lets a row menu open past the table', async () => {
+    const css = await sheet('vendors-bulk.css');
+    expect(css).not.toContain('.vb-page');
+    expect(css).toContain('.rg .vb-needs{color:var(--amber)}');
+    expect(css).toContain('.rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}');
+  });
+
   it('draws an unmet privacy check as an amber box', async () => {
     expect(await sheet('registry.css')).toContain(
       '.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}');

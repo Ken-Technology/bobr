@@ -381,9 +381,10 @@ describe('vendor list: what the table keeps', () => {
     expect([box('fake-a').checked, box('fake-b').checked, box('fake-c').checked, box('fake-j').checked]).toEqual([true, true, true, false]);
   });
 
-  it("keeps the row buttons: Edit opens its vendor's form and ticks no row", async () => {
+  it("keeps the row menu: Edit opens its vendor's form and ticks no row", async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
-    await user.click(screen.getByRole('button', { name: 'Edit vendor fake-b' }));
+    await user.click(screen.getByRole('button', { name: 'More for vendor fake-b' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     expect(await screen.findByRole('dialog', { name: 'vendor fake-b' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Selected vendors' })).toBeNull();
     expect(box('fake-b').checked).toBe(false);

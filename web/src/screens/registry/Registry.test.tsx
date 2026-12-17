@@ -260,35 +260,45 @@ describe('registry: screens', () => {
     ],
   };
 
-  it('lists the vendors with the secret that holds each key and the count of extra headers', async () => {
-    renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
+  it('lists the vendors with the secret that holds each key, the count of extra headers and the host, and opens a row', async () => {
+    const { user } = renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
     expect(await screen.findByText('fake-a')).toBeTruthy();
     expect(vendorRow('fake-a').textContent).toContain('secret fake-a-key');
     expect(vendorRow('fake-a').textContent).not.toContain('Key from secret');
     // The cells cut long text, so each keeps its full value in its title.
     expect(within(vendorRow('fake-a')).getByText('fake-a-key').parentElement?.getAttribute('title')).toBe('Key from secret fake-a-key');
-    expect(within(vendorRow('fake-a')).getByText('https://fake-a.example.com/v1').getAttribute('title')).toBe('https://fake-a.example.com/v1');
+    expect(within(vendorRow('fake-a')).getByText('fake-a.example.com').getAttribute('title')).toBe('https://fake-a.example.com/v1');
+    expect(screen.queryByRole('columnheader', { name: 'Base URL' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Adapter and host' })).toBeTruthy();
     expect(vendorRow('fake-a').textContent).toContain('1 extra header');
     expect(vendorRow('fake-b').textContent).toContain('No key');
     expect(vendorRow('fake-b').textContent).toContain('No extra headers');
     expect(vendorRow('fake-c').textContent).toContain('2 extra headers');
-    expect(screen.getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New vendor' })).toBeTruthy();
+    await user.click(within(vendorRow('fake-b')).getByText('No key'));
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-b'));
   });
 
-  it("keeps each vendor's Privacy, Edit and Mapping buttons in its row", async () => {
-    const mapped: Objects = { ...vendors, vendor: [...vendors.vendor, obj('vendor', 'fake-j', { adapter: 'mapped', base_url: 'http://127.0.0.1:9923' })] };
-    renderWithApp({ routes: routes([], mapped), hash: '#/vendors' });
+  it("keeps each vendor's Edit, Privacy and Mapping in one row menu", async () => {
+    const mapped: Objects = { ...vendors, vendor: [...vendors.vendor, obj('vendor', 'fake-j', { adapter: 'mapped', base_url: 'https://fake-j.example.com' })] };
+    const { user } = renderWithApp({ routes: routes([], mapped), hash: '#/vendors' });
     await screen.findByText('fake-j');
-    expect(within(vendorRow('fake-j')).getByRole('button', { name: 'Mapping of vendor fake-j' })).toBeTruthy();
-    expect(within(vendorRow('fake-a')).queryByRole('button', { name: 'Mapping of vendor fake-a' })).toBeNull();
-    expect(within(vendorRow('fake-a')).getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
+    const items = async (name: string) => {
+      await user.click(within(vendorRow(name)).getByRole('button', { name: `More for vendor ${name}` }));
+      const list = within(vendorRow(name)).getAllByRole('menuitem').map((m) => m.textContent);
+      await user.keyboard('{Escape}');
+      return list;
+    };
+    expect(await items('fake-j')).toEqual(['Edit', 'Privacy', 'Mapping']);
+    expect(await items('fake-a')).toEqual(['Edit', 'Privacy']);
+    expect(within(vendorRow('fake-a')).queryByRole('button', { name: /^(Edit|Privacy|Mapping)/ })).toBeNull();
   });
 
   it('shows no vendor edits below admin', async () => {
     renderWithApp({ routes: [signedInAs('change'), ...routes([], vendors)], hash: '#/vendors' });
     expect(await screen.findByText('fake-a')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Edit vendor/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for vendor/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New vendor' })).toBeNull();
   });
 

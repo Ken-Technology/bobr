@@ -3,10 +3,10 @@
 
 // The vendors: where each one is reached, which secret holds its key, what bobr does with its price changes, how
 // many of the project's models route to each and the last upstream change bobr saw there (vendorSeen.ts), in a
-// table that selects rows. Header values are never shown; the screen has no need for them. A vendor's
-// name opens its page (VendorPage.tsx). New vendor, Edit and Privacy open the vendor form (VendorForm.tsx); Add
-// from preset fills it; Mapping opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions
-// of VendorsBulk.tsx.
+// table that selects rows. Header values are never shown; the screen has no need for them. A vendor's row opens
+// its page (VendorPage.tsx). New vendor opens the vendor form (VendorForm.tsx), and so do Edit and Privacy in a
+// row's More menu; Add from preset fills it; Mapping in the menu opens the Mapping drawer (VendorMapping.tsx).
+// Ticked rows get the bulk actions of VendorsBulk.tsx.
 import { useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -19,6 +19,7 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
 import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
@@ -34,6 +35,15 @@ export function whereOf(v: VendorSpec): string {
 // headersText is how many extra headers a vendor sends: "No extra headers", "1 extra header", "2 extra headers".
 export function headersText(n: number): string {
   return n === 0 ? 'No extra headers' : n === 1 ? '1 extra header' : `${count(n)} extra headers`;
+}
+
+// hostOf is a base URL's host, "fake-a.example.com", or the text as it is when it is no URL.
+export function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }
 
 // matches is whether vendor o passes the filter: its adapter, and free text in its name or base URL.
@@ -71,22 +81,24 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     { key: 'name', header: 'Vendor', cell: (o) => <a className="mono rg-name" href={href('vendors', o.name)}>{o.name}</a> },
     {
       // How many of the project's models route to the vendor, in any tier and lane.
-      key: 'models', header: 'Your models', align: 'right', hidePhone: true,
+      key: 'models', header: 'Your models', align: 'right',
       cell: (o) => {
         const n = modelCount(r.models, o.name);
         return <span className={n ? 'vb-nw' : 'faint vb-nw'}>{count(n)}</span>;
       },
     },
     {
-      key: 'adapter', header: 'Adapter',
+      // The adapter, where it runs, and the host of its base URL, whose title is the whole URL.
+      key: 'adapter', header: 'Adapter and host',
       cell: (o) => {
         const v = specOf<VendorSpec>(o);
-        return <span className="muted">{v.adapter}{whereOf(v) && <span className="vf-sub">{whereOf(v)}</span>}</span>;
+        return (
+          <span className="muted">
+            {v.adapter}{whereOf(v) && <span className="vf-sub">{whereOf(v)}</span>}
+            {v.base_url && <span className="mono vb-sub vb-host" title={v.base_url}>{hostOf(v.base_url)}</span>}
+          </span>
+        );
       },
-    },
-    {
-      key: 'url', header: 'Base URL', hidePhone: true, width: '22%',
-      cell: (o) => <span className="mono rg-ell vb-url" title={specOf<VendorSpec>(o).base_url}>{specOf<VendorSpec>(o).base_url}</span>,
     },
     {
       // The key, and under it the extra headers sent with it: how bobr signs in to the vendor.
@@ -108,7 +120,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       cell: (o) => <span className="rg-priv"><span className="rg-priv-l">Privacy:</span><PrivacyBadges p={specOf<VendorSpec>(o).privacy} none="None declared" /></span>,
     },
     {
-      key: 'prices', header: 'Price changes', hidePhone: true,
+      key: 'prices', header: 'Price changes',
       cell: (o) => {
         const spec = specOf<VendorSpec>(o);
         // No catalog reads faint, as the project's rule does: it is no setting of the vendor's, By hand is.
@@ -121,30 +133,32 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       },
     },
     {
-      key: 'seen', header: 'Last change seen', hidePhone: true,
+      key: 'seen', header: 'Last change seen',
       cell: (o) => {
         if (!upstream.data) return '';
         const w = seenWords(seen.get(o.name), now);
+        const open = seen.get(o.name)?.last_change_state === 'open';
         if (!w) return <span className="muted vb-nw">Nothing seen yet</span>;
         // The kind and the time each stay whole; where the list is tight, the time goes under the kind.
         return (
           <span title={w.title || undefined}>
             <span className="vb-nw">{w.kind},</span> <span className="vb-nw">{w.when}</span>
-            {w.state && <span className="muted vb-sub">{w.state}</span>}
+            {w.state && <span className={open ? 'vb-sub vb-needs' : 'muted vb-sub'}>{w.state}</span>}
           </span>
         );
       },
     },
   ];
   if (admin) {
+    // One menu a row, at the right; on a phone, at the card's top right beside the name.
     columns.push({
-      key: 'edit', header: '', width: '144px',
+      key: 'more', header: '', width: '56px', align: 'right', phoneAside: true,
       cell: (o) => (
-        <span className="rg-flags">
-          <Button size="xs" aria-label={`Edit privacy of vendor ${o.name}`} onClick={() => setEdit({ object: o, focus: 'privacy' })}>Privacy</Button>
-          <Button size="xs" aria-label={`Edit vendor ${o.name}`} onClick={() => setEdit({ object: o })}>Edit</Button>
-          {specOf<VendorSpec>(o).adapter === 'mapped' && <Button size="xs" aria-label={`Mapping of vendor ${o.name}`} onClick={() => setMappingOf(o)}>Mapping</Button>}
-        </span>
+        <MoreMenu label={`More for vendor ${o.name}`} items={[
+          { key: 'edit', label: 'Edit', run: () => setEdit({ object: o }) },
+          { key: 'privacy', label: 'Privacy', run: () => setEdit({ object: o, focus: 'privacy' }) },
+          ...(specOf<VendorSpec>(o).adapter === 'mapped' ? [{ key: 'mapping', label: 'Mapping', run: () => setMappingOf(o) }] : []),
+        ]} />
       ),
     });
   }
@@ -156,13 +170,14 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   else {
     body = (
       <div className="scroll">
-        <div className="content rg-stack vb-page">
+        <div className="content rg-stack">
           {bulk.banner}
           <FilterBar facets={facets} value={filters} free={q} placeholder="Filter vendors"
             onChange={(f, free) => navigate(filterHref('vendors', { ...f, q: free }))} />
           <Card className="rg-list vb-list">
             {bulk.bar}
             <DataTable label="Vendors" rows={shown} columns={columns} rowKey={(o) => o.name}
+              onRowClick={(o) => navigate(href('vendors', o.name))}
               selected={actions.length ? sel.selected : undefined} onSelect={actions.length ? sel.onSelect : undefined}
               empty={<span>No vendors match. <a className="link" href={href('vendors')}>Clear the filter</a></span>} />
           </Card>

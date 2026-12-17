@@ -87,7 +87,8 @@ const evaluation = FAKE_J.mapping!.evaluation;
 async function open(answer?: unknown, put?: FixtureRoute['reply'], vendors = VENDORS) {
   const log: Log = { writes: [], tests: [] };
   const app = renderWithApp({ routes: routes(log, answer, put, vendors), hash: '#/vendors' });
-  await app.user.click(await screen.findByRole('button', { name: 'Mapping of vendor fake-j' }));
+  await app.user.click(await screen.findByRole('button', { name: 'More for vendor fake-j' }));
+  await app.user.click(await screen.findByRole('menuitem', { name: 'Mapping' }));
   const drawer = await screen.findByRole('dialog', { name: 'Mapping of fake-j' });
   const types = await within(drawer).findByRole('region', { name: 'Call types' });
   const pane = () => within(drawer).getByRole('region', { name: 'Test' });
@@ -102,9 +103,12 @@ async function review(user: UserEvent, drawer: HTMLElement) {
 
 describe('vendors: the Mapping drawer', () => {
   it('offers Mapping only on a mapped vendor', async () => {
-    renderWithApp({ routes: routes({ writes: [], tests: [] }), hash: '#/vendors' });
-    expect(await screen.findByRole('button', { name: 'Mapping of vendor fake-j' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Mapping of vendor fake-a' })).toBeNull();
+    const { user } = renderWithApp({ routes: routes({ writes: [], tests: [] }), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'More for vendor fake-j' }));
+    expect(screen.getByRole('menuitem', { name: 'Mapping' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'More for vendor fake-a' }));
+    expect(screen.queryByRole('menuitem', { name: 'Mapping' })).toBeNull();
   });
 
   it('draws each call type and its samples as fields, with only the two bodies as code fields', async () => {
@@ -323,7 +327,8 @@ describe('vendors: the Mapping drawer', () => {
 
   it('a keystroke in the vendor form does not parse the sample bodies again', async () => {
     const { user } = renderWithApp({ routes: routes({ writes: [], tests: [] }), hash: '#/vendors' });
-    await user.click(await screen.findByRole('button', { name: 'Edit vendor fake-j' }));
+    await user.click(await screen.findByRole('button', { name: 'More for vendor fake-j' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'vendor fake-j' });
     await within(drawer).findByRole('region', { name: 'Call types' });
     // The test pane is the Mapping drawer's only.
@@ -340,7 +345,8 @@ describe('vendors: the Mapping drawer', () => {
   it('draws no call types for a vendor that is not mapped, and writes none', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: routes({ writes, tests: [] }), hash: '#/vendors' });
-    await user.click(await screen.findByRole('button', { name: 'Edit vendor fake-a' }));
+    await user.click(await screen.findByRole('button', { name: 'More for vendor fake-a' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'vendor fake-a' });
     await within(drawer).findByLabelText('Adapter');
     expect(within(drawer).queryByRole('region', { name: 'Call types' })).toBeNull();
@@ -360,7 +366,8 @@ describe('vendors: the Mapping drawer', () => {
 
   it("runs fake-j's sample on the demo fixtures", async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: '#/vendors' });
-    await user.click(await screen.findByRole('button', { name: 'Mapping of vendor fake-j' }));
+    await user.click(await screen.findByRole('button', { name: 'More for vendor fake-j' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Mapping' }));
     const drawer = await screen.findByRole('dialog', { name: 'Mapping of fake-j' });
     const pane = await within(drawer).findByRole('region', { name: 'Test' });
     await user.click(button(pane, 'Run samples'));

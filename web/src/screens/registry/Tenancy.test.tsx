@@ -130,9 +130,10 @@ describe('tenancy: vendor badges', () => {
 });
 
 describe('tenancy: vendor privacy form', () => {
-  // drawerOf opens the vendor form on Privacy from the list.
+  // drawerOf opens the vendor form on Privacy from the list's row menu.
   async function drawerOf(user: UserEvent, name: string): Promise<HTMLElement> {
-    await user.click(await screen.findByRole('button', { name: `Edit privacy of vendor ${name}` }));
+    await user.click(await screen.findByRole('button', { name: `More for vendor ${name}` }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Privacy' }));
     const drawer = await screen.findByRole('dialog', { name: `vendor ${name}` });
     await within(drawer).findByLabelText('Zero data retention');
     return drawer;

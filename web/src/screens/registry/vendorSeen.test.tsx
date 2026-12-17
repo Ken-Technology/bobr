@@ -92,18 +92,20 @@ describe('vendor list: Your models and Last change seen', () => {
       .toBe('New model, 2 h agoNeeds you');
   });
 
-  it('fits 1280 px with an admin\'s buttons: the time may go under the kind, and the list is wider', async () => {
+  it("fits the shared page with an admin's row menu: the time may go under the kind", async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     // The kind and the time each stay on one line, with a space between them where the line may break.
     const seen = screen.getByTitle('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect([...seen.querySelectorAll('.vb-nw')].map((s) => s.textContent)).toEqual(['New version,', '42 min ago']);
-    // The list's content is the wider one, and its stylesheet lets it pass the 1000px of other pages.
-    expect(screen.getByRole('table', { name: 'Vendors' }).closest('.content')?.classList.contains('vb-page')).toBe(true);
-    const fsName: string = 'node:fs';
-    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-    const css = fs.readFileSync(`${dir}/vendors-bulk.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(css).toMatch(/\.rg \.vb-page\{max-width:1240px\}/);
+    // The list sits in the page container every list uses.
+    expect(screen.getByRole('table', { name: 'Vendors' }).closest('.content')?.className).toBe('content rg-stack');
+  });
+
+  it('keeps every column on a phone, and says Needs you in amber', async () => {
+    await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
+    const table = screen.getByRole('table', { name: 'Vendors' });
+    expect(table.querySelectorAll('tr.dtbl-hd > th.hide-phone')).toHaveLength(0);
+    expect(within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Needs you').className).toBe('vb-sub vb-needs');
   });
 
   it('shows the dash when the route fails, and the rest of the list as before', async () => {

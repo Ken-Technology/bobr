@@ -3,15 +3,15 @@
 
 /* The vendor list (Vendors.tsx) and its bulk drawers (VendorsBulk.tsx). Under .rg like registry.css. */
 
-/* The list: the base URL takes the room the other columns leave and cuts what does not fit (its title holds it
-   whole), short values stay on one line, the extra headers sit under the key, and a mapped vendor's Mapping
-   wraps under its other buttons. The list is as wide as Evals and Prompts allow, not the 1000px of other
-   pages: with Your models, Last change seen and an admin's buttons its columns need more than that at 1280px. */
-.rg .vb-page{max-width:1240px}
-.rg .vb-url{display:block;width:0;min-width:100%}
+/* The list: short values stay on one line, the extra headers sit under the key, and the host under the adapter
+   (cut where it does not fit; its title holds the whole URL). The table fits the shared 1000px page. "Needs you"
+   is amber: it waits on a person. A row's More menu drops below the table, so the table's sideways scroll lets it
+   out while it is open. */
 .rg .vb-nw{white-space:nowrap}
 .rg .vb-sub{display:block;font-size:12px;white-space:nowrap}
-.rg .vb-list .rg-flags{flex-wrap:wrap}
+.rg .vb-host{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.rg .vb-needs{color:var(--amber)}
+.rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}
 
 /* The drawers: the Now block of Price setting, and Rotate key's warning and hint. */
 .rg .vb-block{display:flex;flex-direction:column;gap:6px}
