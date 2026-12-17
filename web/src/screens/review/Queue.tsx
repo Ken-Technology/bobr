@@ -9,28 +9,17 @@ import { Fragment, type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, Card, EmptyState, ErrorState, Field, Pill, Segmented, Status } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Field, Pill, Status } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { sentenceParts } from '../inbox/Sentence';
 import { headerProblem } from '../registry/registry';
 import {
-  acceptable, acceptLabel, cut, detailsOf, HOW, kindTone, kindWords, LINE, namesOfItem, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
-  sortItems, sourceOf, STATUS_WORDS, type StatusChoice, statusOf, subjectLabel, suggestionsOf, UNDO,
+  acceptable, acceptLabel, cut, detailsOf, kindTone, kindWords, LINE, namesOfItem, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
+  sortItems, sourceOf, STATUS_WORDS, statusOf, subjectLabel, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
-
-const STATUSES: { value: StatusChoice; label: string }[] = [
-  { value: 'open', label: 'Open' },
-  { value: 'all', label: 'All' },
-];
-
-export function StatusControl({ query, go }: { query: URLSearchParams; go(changes: Record<string, string | undefined>): void }) {
-  return (
-    <Segmented label="Status" value={statusOf(query)} options={STATUSES} onChange={(v) => go({ status: v === 'open' ? undefined : v })} />
-  );
-}
 
 type Action = 'accept' | 'reject' | 'reopen';
 
@@ -291,7 +280,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
             ) : isOpen ? (
               <>
                 {admin && acceptable(item) && <Button size="xs" onClick={() => setForm('accept')}>{acceptLabel(item)}</Button>}
-                {editor && <Button size="xs" onClick={() => setForm('reject')}>Reject</Button>}
+                {editor && <Button size="xs" variant="ghost" onClick={() => setForm('reject')}>Reject</Button>}
               </>
             ) : (
               <Button size="xs" onClick={() => setForm('reopen')}>Reopen</Button>
@@ -342,7 +331,6 @@ export function Queue({ query }: { query: URLSearchParams }) {
   return (
     <>
       {only}
-      <p className="muted rv-plain rv-hint rv-how">{HOW}</p>
       <Card className="rv-list">
         {items.map((i) => <Item key={i.id} item={i} admin={admin} editor={editor} onDone={list.reload} />)}
       </Card>

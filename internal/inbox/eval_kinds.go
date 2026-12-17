@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -84,8 +85,13 @@ func evalGateCollector(d Deps) Collector {
 	}
 }
 
+// wrongSplit is the gate's reason for a run on another split than it reads, as internal/eval/evalgate writes it:
+// "the run is on split dev; the gate reads holdout".
+var wrongSplit = regexp.MustCompile(`^the run is on split (\S+); the gate reads (\S+)$`)
+
 // evalWhy is what would settle an undecided gate: "about 12 more cases would settle it", else the gate's first reason
-// that is neither the code checks line nor one of the judges' lines skip: those say which score the gate read.
+// that is neither the code checks line nor one of the judges' lines skip: those say which score the gate read. A wrong
+// split is said in words.
 func evalWhy(dec core.GateDecision, skip []string) string {
 	switch {
 	case dec.NeedMore == 1:
@@ -95,6 +101,9 @@ func evalWhy(dec core.GateDecision, skip []string) string {
 	}
 	for _, r := range dec.Reasons {
 		if r != evalgate.CodeChecks && !slices.Contains(skip, r) {
+			if m := wrongSplit.FindStringSubmatch(r); m != nil {
+				return fmt.Sprintf("it ran on the %s split, and the gate reads the %s split", m[1], m[2])
+			}
 			return strings.TrimSuffix(r, ".")
 		}
 	}

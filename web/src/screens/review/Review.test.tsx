@@ -17,11 +17,10 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 });
 
 const GUARD_PRICE =
-  'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.';
+  'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.';
 const GUARD_SHRINK = 'The catalog source demo needs a check: the source shrank from 4 to 2 models, below 80% of its last good run 6.';
-const HOW = "Each item's first button says what accepting it does. Close item and Reject change nothing else: they close the item as accepted or as rejected.";
 // ACCEPT is any accept button: its words say what accepting does to the item's kind.
-const ACCEPT = /^(Map this id|Write this price|Run without guards|Close item)$/;
+const ACCEPT = /^(Map this id|Write this price|Run without guards|Keep as is)$/;
 const UNDO = 'A later catalog run does not open this id again, so it stays rejected until someone reopens it.';
 
 // itemOf is the queue row whose subject is subject: the stored key, which is its label's tooltip.
@@ -48,10 +47,11 @@ describe('review screen', () => {
     expect(sectionOf('review')).toBeUndefined();
   });
 
-  it('lists each item as a sentence, under a line that says what the buttons do', async () => {
+  it('lists each item as a sentence, with no help line over the list', async () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
-    expect(document.querySelector('.rv-how')?.textContent).toBe(HOW);
+    expect(document.querySelector('.rv-how')).toBeNull();
+    expect(screen.queryByText(/Close item/)).toBeNull();
     expect(subjects()).toEqual([
       'demo:size',
       'demo:offer:fake-a/swift-3 price.input',
@@ -92,7 +92,7 @@ describe('review screen', () => {
     expect(screen.queryByText('server')).toBeNull();
     expect(screen.getAllByText('· shared catalog')).toHaveLength(1);
     expect(screen.queryByText('fake-b/swift-x')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Status' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Show' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'All' }));
     const resolved = await findItem('fake-b/swift-x');
@@ -106,6 +106,31 @@ describe('review screen', () => {
     expect(resolved.querySelector('.rv-routed')?.textContent).toBe('No route of this project sends this id, so it prices no call.');
     expect(within(resolved).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reopen']);
     expect(location.hash).toContain('status=all');
+  });
+
+  it('picks Open, All or Retiring with one switch at the left of the row', async () => {
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    const show = screen.getByRole('group', { name: 'Show' });
+    expect(within(show).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open', 'All', 'Retiring']);
+    expect(document.querySelector('.rv-bar')!.firstElementChild!.contains(show)).toBe(true);
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Status' })).toBeNull();
+    await user.click(within(show).getByRole('button', { name: 'Retiring' }));
+    await waitFor(() => expect(location.hash).toBe('#/review?view=retiring'));
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(location.hash).toBe('#/review?status=all'));
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(location.hash).toBe('#/review'));
+  });
+
+  it.each([
+    ['#/review', 'Open'], ['#/review?status=all', 'All'], ['#/review?view=retiring', 'Retiring'],
+    ['#/review?view=retiring&status=all', 'Retiring'], ['#/review?view=queue', 'Open'],
+  ])('reads the old address %s as %s', async (hash, on) => {
+    renderWithApp({ hash, routes: reviewRoutes() });
+    const show = await screen.findByRole('group', { name: 'Show' });
+    expect(within(show).getByRole('button', { name: on }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('says whether a route of the project sends an unmatched id', async () => {
@@ -272,8 +297,17 @@ describe('review screen', () => {
     expect(first('demo:offer:fake-a/swift-3 price.input')).toBe('Run without guards');
     expect(first('demo:size')).toBe('Run without guards');
     for (const s of ['family:swift:acme/swift-4', 'family:swift:acme/swift-4b', 'offer:fake-a/swift-3', 'family:cirrus:nimbus/cirrus-1']) {
-      expect(first(s)).toBe('Close item');
+      expect(first(s)).toBe('Keep as is');
     }
+  });
+
+  it('draws Reject as a quiet text button, last in the row', async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    const buttons = within(itemOf('family:swift:acme/swift-4')).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Keep as is', 'Reject']);
+    expect(buttons[1].classList.contains('gh')).toBe(true);
+    expect(buttons[0].classList.contains('gh')).toBe(false);
   });
 
   it('accepts an unmatched id with a suggestion', async () => {

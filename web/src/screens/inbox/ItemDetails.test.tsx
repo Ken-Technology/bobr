@@ -83,6 +83,18 @@ describe('item details', () => {
     expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 
+  it('says what an item touches only when that names an object its sentence does not', () => {
+    const key = inboxItems(new Date()).find((i) => i.kind === 'vendor_key')!;
+    expect(key.title).toMatch(/^fake-c /);
+    const { container, rerender } = render(<ItemDetails item={key} />);
+    expect(container.querySelector('.ib-touch')).toBeNull();
+    rerender(<ItemDetails item={{ ...key, touches: [...key.touches, { kind: 'operation', name: 'support.reply' }] }} />);
+    expect(container.querySelector('.ib-touch')?.textContent).toBe('Touchesvendor fake-c; operation support.reply');
+    // Project settings are never a name in a sentence: they always say something new.
+    rerender(<ItemDetails item={{ ...key, touches: [{ kind: 'settings', name: 'project' }] }} />);
+    expect(container.querySelector('.ib-touch')?.textContent).toBe('Touchesproject settings');
+  });
+
   it('draws nothing for an item with no marks, touches or impact', () => {
     const { container } = render(<ItemDetails item={byId('catalog_review:14')} />);
     expect(container.innerHTML).toBe('');
@@ -186,7 +198,7 @@ describe('item details, edges', () => {
     const row = (await findTitle(title)).closest('tr') as HTMLElement;
     expect(row.querySelector('.ib-title')?.textContent).toBe(sentenceText(title));
     expect(within(row).getByText('5 h ago')).toBeTruthy();
-    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Follow price', 'Dismiss']);
+    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Use this price', 'Always follow', 'Dismiss']);
     const confirmed = (await findTitle(/^fake-a lists fake-a\/nimbus-2/)).closest('tr') as HTMLElement;
     expect(confirmed.querySelector('.ib-marks')).toBeNull();
     expect(confirmed.querySelector('.ib-meta')).toBeNull();

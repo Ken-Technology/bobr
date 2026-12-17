@@ -1028,24 +1028,25 @@ func TestFactsPriceAppliedReturnsAsk(t *testing.T) {
 	}
 }
 
-func TestRateUSD(t *testing.T) {
+func TestPriceUSD(t *testing.T) {
 	for v, want := range map[float64]string{2.4: "$2.40", 2: "$2.00", 4.25: "$4.25", 0.075: "$0.075", 1.23456: "$1.2346",
-		0.0042: "$0.0042", 0.005: "$0.005", 0: "$0.00", -3: "-$3.00"} {
-		if got := rateUSD(v); got != want {
-			t.Errorf("rateUSD(%v) = %q, want %q", v, got, want)
+		0.0042: "$0.0042", 0.005: "$0.005", 0: "$0.00", -3: "-$3.00", 0.1113: "$0.1113", 1234.5: "$1,234.50",
+		3000: "$3,000.00", 1234567.125: "$1,234,567.125", -1500: "-$1,500.00", 0.0001: "$0.0001"} {
+		if got := PriceUSD(v); got != want {
+			t.Errorf("PriceUSD(%v) = %q, want %q", v, got, want)
 		}
 	}
 }
 
 // An inbox title's amounts read as the app writes a price at every size: three significant digits under a cent,
-// no thousands separator from $1,000, a field's label, and unset on either side of the arrow.
+// a thousands separator from $1,000, a field's label, and unset on either side of the arrow.
 func TestFactsTitleAmount(t *testing.T) {
 	for _, c := range []struct {
 		change priceTextChange
 		want   string
 	}{
 		{priceTextChange{Field: "cache_read", Before: 0, After: 0.3}, "cache read unset -> $0.30"},
-		{priceTextChange{Field: "audio_input", Before: 0.00123456, After: 1234.5}, "audio input $0.00123 -> $1234.50"},
+		{priceTextChange{Field: "audio_input", Before: 0.00123456, After: 1234.5}, "audio input $0.00123 -> $1,234.50"},
 		{priceTextChange{Field: "input", Before: 0, After: 0.5}, "input $0.00 -> $0.50"}, // input has no unset: 0 is a price
 		{priceTextChange{Field: "per_unit", Before: 0.25, After: 0.0042}, "per unit $0.25 -> $0.0042"},
 		{priceTextChange{Field: priceTextUnitKind, AfterKind: "image"}, "unit kind none -> image"},
@@ -1053,6 +1054,40 @@ func TestFactsTitleAmount(t *testing.T) {
 		if got := factsTitleAmount(c.change); got != c.want {
 			t.Errorf("factsTitleAmount(%+v) = %q, want %q", c.change, got, c.want)
 		}
+	}
+}
+
+// The change note's amounts read as the app writes a price: two decimals at least, a thousands separator, a label,
+// and unset on either side of the arrow.
+func TestFactsAmounts(t *testing.T) {
+	got := factsAmounts([]priceTextChange{{Field: "input", Before: 3, After: 2.4}, {Field: "output", Before: 1500, After: 1.2},
+		{Field: "cache_read", Before: 0, After: 0.3}, {Field: priceTextUnitKind, AfterKind: "image"}})
+	if want := "input $3.00 -> $2.40, output $1,500.00 -> $1.20, cache read unset -> $0.30, unit kind none -> image"; got != want {
+		t.Errorf("factsAmounts = %q, want %q", got, want)
+	}
+}
+
+// A price that rounds up to a thousand takes its separator, as the app's priceUsd does; a price under a cent
+// that rounds up to one reads as a cent.
+func TestPriceUSDRoundsIntoAThousand(t *testing.T) {
+	for v, want := range map[float64]string{999.99999: "$1,000.00", 999999.99999: "$1,000,000.00", 100: "$100.00",
+		1000: "$1,000.00", 12345.6789: "$12,345.6789", -0.0042: "-$0.0042", 0.009999: "$0.01"} {
+		if got := PriceUSD(v); got != want {
+			t.Errorf("PriceUSD(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+// A model write's note writes a price over $1,000 with its separator, and a change of the source alone keeps its
+// words; the notice of the same change keeps its shortest amounts, with no separator.
+func TestFactsReasonThousands(t *testing.T) {
+	var w factsWrite
+	w.price("fake-b", "https://example.com/b", core.Price{Output: 1500, Source: "catalog"}, core.Price{Output: 3000, Source: "listing"})
+	if got, want := w.reason(), "catalog facts from https://example.com/b: fake-b output $1,500.00 -> $3,000.00, source catalog -> listing"; got != want {
+		t.Errorf("reason %q\nwant %q", got, want)
+	}
+	if got, want := priceTextAmount(priceTextChange{Field: "output", Before: 1500, After: 3000}, true), "output $1500 -> $3000"; got != want {
+		t.Errorf("notice amount %q, want %q", got, want)
 	}
 }
 

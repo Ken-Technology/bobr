@@ -101,6 +101,12 @@ function alertItems(now: Date): InboxItem[] {
   });
 }
 
+// gateWhy is a gate reason as the inbox's sentence says it (internal/inbox/eval_kinds.go, evalWhy): a wrong split in
+// words, any other reason as it is.
+const gateWhy = (r: { code: string; text: string; split?: string; want_split?: string }) =>
+  (r.code === 'wrong_split' && r.split && r.want_split
+    ? `it ran on the ${r.split} split, and the gate reads the ${r.want_split} split` : r.text.replace(/\.$/, ''));
+
 // evalGateItems is one item per candidate a run of the last 30 days could not decide on, from the run's verdicts, as the
 // server words it (internal/inbox/eval_kinds.go): what would settle it, else the verdict's first reason that is not the
 // code checks line, nor a judge's line when the gate read the code checks.
@@ -118,7 +124,7 @@ function evalGateItems(now: Date): InboxItem[] {
       const codeChecks = v.reasons.some((r) => r.code === 'code_checks');
       const reason = v.reasons.find((r) => r.code !== 'code_checks' && !(codeChecks && r.judge));
       const why = v.need_more === 1 ? 'about 1 more case would settle it' : v.need_more ? `about ${v.need_more} more cases would settle it`
-        : reason ? reason.text.replace(/\.$/, '') : 'the gate has no answer yet';
+        : reason ? gateWhy(reason) : 'the gate has no answer yet';
       out.push(item(now, {
         id: `eval_gate:${id}:${c.raw}`, kind: 'eval_gate', at: finished,
         title: `The eval run ${id} could not decide on ${c.raw.replace(/^model:/, '')}: ${why}.`,

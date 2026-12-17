@@ -14,6 +14,7 @@ import { ago, count } from '../../lib/format';
 import { specKey } from '../../lib/objects';
 import { renamedBack, renameLine, renames } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
 import { useBehalf } from '../../ui/ObjectEditor';
@@ -23,19 +24,33 @@ import { editRole, headerProblem } from './registry';
 
 const PAGE = 20;
 
-// Avatar is who made a change or a change set: a glyph in a ring, named by its title. A person, an API key (an agent
-// or a script), the first admin key, or bobr itself.
+// initials are a person's two letters, as the account badge draws them (shell/Shell.tsx, which a screen cannot import:
+// the shell imports every screen): "Ana Moss" is AM, "bo@example.com" is BO.
+function initials(name: string): string {
+  const words = name.split('@')[0].split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const two = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2);
+  return two.toUpperCase();
+}
+
+// Avatar is who made a change or a change set: a person's initials, or a glyph in a ring, named by its title. A
+// person, an API key (an agent or a script), the first admin key, or bobr itself.
 export function Avatar({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
   switch (c.actor_kind) {
     case 'user':
-      return <span className="avatar who" title="A person"><Icon name="user" size={14} /></span>;
+      return <span className="avatar who ini" title="A person">{initials(c.actor)}</span>;
     case 'key':
       return <span className="avatar who" title="An agent or a script, with an API key"><Icon name="bot" size={14} /></span>;
     case 'bootstrap':
-      return <span className="avatar who" title="The project's first admin key"><Mark size={14} /></span>;
+      return <span className="avatar who" title="The project's first admin key"><Mark size={16} /></span>;
     default:
       return <span className="avatar who" title="Written by bobr itself"><Icon name="sync" size={14} /></span>;
   }
+}
+
+// Actor is who made a change, in words. bobr's catalog applies changes under the upstream rules, so its name links to
+// Settings > Upstream changes, where they are set.
+export function Actor({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
+  return c.actor_kind === 'system' && c.actor === 'catalog' ? <a className="link" href={href('upstream')}>catalog</a> : <>{c.actor}</>;
 }
 
 function refusal(e: unknown): string {
@@ -159,18 +174,20 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   const moved = routeMoved(c);
   const after = c.after as ModelSpec | null;
   const names = namesIn(c.before, c.after);
+  const revertable = !created && !(renames(c) && c.change_set);
+  const undoAll = set && setUndoable(set) ? set : undefined;
   return (
     <div className="chg">
       <Avatar c={c} />
       <div>
-        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} /></div>)}
+        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} breaks /></div>)}
         {folds && (
           <button type="button" className="rg-fold" aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Show fewer' : `and ${count(said.length - 1)} more changes`}
           </button>
         )}
         <div className="meta">
-          <span>{c.actor}</span>
+          <span><Actor c={c} /></span>
           {c.on_behalf_of && <Pill title={`On behalf of ${c.on_behalf_of}`}>{c.on_behalf_of}</Pill>}
           <span>{ago(c.created_at)}</span>
           <span>v{c.version}</span>
@@ -184,35 +201,35 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             {set.undone_by ? <>, undone by <a className="link" href={historyHref({ set: set.undone_by })}>change set {set.undone_by}</a></> : null}
           </div>
         )}
-        {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
-        {moved && route && after && (
-          <div className="rg-route-after">
-            <RouteLanes route={after.route ?? []} model={c.name} modelPrice={after.price} />
-          </div>
-        )}
-        {open && (
-          <Revert
-            c={c}
-            now={now}
-            later={later}
-            onDone={() => {
-              setOpen(false);
-              onReverted(renames(c) ? c.renamed_from : undefined);
-            }}
-          />
-        )}
       </div>
-      {canRevert && (
+      {canRevert && (open || undoAll || revertable) && (
         <span className="rg-chg-acts">
           {open
             ? <Button size="xs" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
             : (
               <>
-                {set && setUndoable(set) && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
-                {!created && !(renames(c) && c.change_set) && <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
+                {undoAll && <Button size="xs" icon="undo" onClick={() => onUndoSet(undoAll)}>Undo all {count(undoAll.size)}</Button>}
+                {revertable && <Button size="xs" variant="ghost" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
               </>
             )}
         </span>
+      )}
+      {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
+      {moved && route && after && (
+        <div className="rg-route-after">
+          <RouteLanes route={after.route ?? []} model={c.name} modelPrice={after.price} />
+        </div>
+      )}
+      {open && (
+        <Revert
+          c={c}
+          now={now}
+          later={later}
+          onDone={() => {
+            setOpen(false);
+            onReverted(renames(c) ? c.renamed_from : undefined);
+          }}
+        />
       )}
     </div>
   );

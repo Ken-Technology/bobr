@@ -56,7 +56,7 @@ export function reviewItems(): ReviewItem[] {
       run_id: 7, source: 'demo', guard: 'price',
       text: 'offer fake-a/swift-3 price.input would change from 3 to 3000: more than 3x, and outside 0.001 to 1000 USD per million tokens',
     }, '2026-11-24T09:00:00Z',
-    'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x, ' +
+    'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, ' +
       'and outside 0.001 to 1000 USD per million tokens.'),
     open(32, 'guard', 'demo:size',
       { run_id: 7, source: 'demo', guard: 'shrink', text: 'the source shrank from 4 to 2 models, below 80% of its last good run 6' },

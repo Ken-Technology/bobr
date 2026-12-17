@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Settings > History: every change to the project's objects, newest first, each change set once under
-// its title (collapse=sets). A set opens to every object's change in sentences and undoes in one step;
-// a change made alone reads as its sentences and reverts in one step, after the server's dry run says
-// what the revert writes. Changes made alone, side by side, by one actor on one behalf with one note in one
-// minute show who and the note once, then each change with its own Revert. The rows reuse the registry's change
-// rows (.rg .chg).
+// its title (collapse=sets). Each entry reads who and when, its note, then its change. A set opens to every
+// object's change in sentences and undoes in one step; a change made alone reads as its sentences and reverts in
+// one step, after the server's dry run says what the revert writes. Changes made alone, side by side, by one actor
+// on one behalf with one note in one minute show who and the note once, then each change with its own Revert. The
+// rows reuse the registry's change rows (.rg .chg).
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ChangeSetDetail } from '../../api/types';
@@ -19,11 +19,11 @@ import { can, useSession } from '../../session/session';
 import { navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ReviewList } from '../../ui/BulkDrawer';
-import { ChangeLine } from '../../ui/ChangeLine';
+import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Segmented } from '../../ui/kit';
 import { UndoSetDialog } from '../../ui/UndoSet';
-import { Avatar, changeWords, entryWords } from '../registry/Changes';
+import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
 import { RevertChangeDialog } from './RevertChange';
 
 const PAGE = 50;
@@ -35,22 +35,24 @@ function ObjectName({ kind, name }: { kind: string; name: string }) {
   return (
     <div className="hs-obj">
       <span className="hs-kind">{kind.replace(/_/g, ' ')}</span>{' '}
-      {LINKED.has(kind) ? <EntityLink kind={kind as EntityKind} name={name} /> : <code className="mono">{name}</code>}
+      {LINKED.has(kind)
+        ? <EntityLink kind={kind as EntityKind} name={name}>{nameBreaks(name)}</EntityLink>
+        : <code className="mono">{nameBreaks(name)}</code>}
     </div>
   );
 }
 
 // Who is who made a change or a set, on whose behalf, and when.
-function Who({ c }: { c: Pick<Change, 'actor' | 'on_behalf_of' | 'created_at'> }) {
+function Who({ c }: { c: Pick<Change, 'actor' | 'actor_kind' | 'on_behalf_of' | 'created_at'> }) {
   return (
     <>
-      <span>{c.actor}{c.on_behalf_of && ` on behalf of ${c.on_behalf_of}`}</span>
+      <span><Actor c={c} />{c.on_behalf_of && ` on behalf of ${c.on_behalf_of}`}</span>
       <span>{ago(c.created_at)}</span>
     </>
   );
 }
 
-// OneChange is a change made alone: its object, its sentences, who and when, and its note. Revert opens the
+// OneChange is a change made alone: who and when, its note, its object and its sentences. Revert opens the
 // revert's review. A reader gets none, and neither does a change of a kind bobr never reverts (a key's, a secret's).
 // bare is a change in a Block, whose who, when and note the block says once: it draws its object, its sentences and
 // its Revert.
@@ -65,14 +67,14 @@ function OneChange({ c, bare, onReverted }: { c: Change; bare?: boolean; onRever
       <div className={bare ? 'hs-sub' : 'chg'}>
         {!bare && <Avatar c={c} />}
         <div>
-          <ObjectName kind={c.kind} name={c.name} />
-          {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} /></div>)}
           {!bare && <div className="meta"><Who c={c} /><span>version {c.version}</span></div>}
           {!bare && c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
+          <ObjectName kind={c.kind} name={c.name} />
+          {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} breaks /></div>)}
         </div>
         {canRevert && (
           <span className="rg-chg-acts">
-            <Button size="xs" icon="undo" onClick={() => setReverting(true)}>Revert</Button>
+            <Button size="xs" variant="ghost" icon="undo" onClick={() => setReverting(true)}>Revert</Button>
           </span>
         )}
       </div>
@@ -126,7 +128,7 @@ function Block({ changes, onReverted }: { changes: Change[]; onReverted(): void 
   );
 }
 
-// SetEntry is one change set: its title, who and when, how many changes, its note. Show changes reads
+// SetEntry is one change set: who and when, how many changes, its note, then its title. Show changes reads
 // the set and lists each object's change; Undo opens the undo's review. detail is the set when the
 // caller has read it already; kind is the kind of the set's change the list shows.
 function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
@@ -154,7 +156,6 @@ function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
       <div className="chg hs-set">
         <Avatar c={set} />
         <div>
-          <div className="what">{set.title}</div>
           <div className="meta">
             <Who c={set} />
             <span>{howMany(set.size, 'change')}</span>
@@ -162,6 +163,7 @@ function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
             {set.undone_by ? <a className="link hs-of" href={historyHref({ set: set.undone_by })}>Undone by change set {set.undone_by}</a> : null}
           </div>
           {set.note && <div className="why"><span>Note: </span>{set.note}</div>}
+          <div className="what">{set.title}</div>
           {open && (error !== undefined
             ? <ErrorState className="hs-err" error={error} onRetry={() => setError(undefined)} />
             : detail && <ReviewList result={detail} describe={changeWords} />)}
@@ -218,11 +220,14 @@ function AllChanges({ upstream }: { upstream: boolean }) {
   };
 
   const filter = (
-    <div className="hs-bar">
-      <Segmented label="Whose changes" value={upstream ? 'upstream' : 'all'}
-        options={[{ value: 'all', label: 'All changes' }, { value: 'upstream', label: 'Made by bobr' }]}
-        onChange={(v) => navigate(historyHref(v === 'upstream' ? { actor: 'upstream' } : {}))} />
-    </div>
+    <>
+      <div className="hs-bar">
+        <Segmented label="Whose changes" value={upstream ? 'upstream' : 'all'}
+          options={[{ value: 'all', label: 'All changes' }, { value: 'upstream', label: 'Made by bobr' }]}
+          onChange={(v) => navigate(historyHref(v === 'upstream' ? { actor: 'upstream' } : {}))} />
+      </div>
+      <p className="hs-lede">Every change to this project, newest first. Revert writes the old value back as a new change.</p>
+    </>
   );
   if (!pages) return filter;
   if (pages.error !== undefined) return <>{filter}<ErrorState error={pages.error} onRetry={() => setTick((t) => t + 1)} /></>;

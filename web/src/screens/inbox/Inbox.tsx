@@ -9,6 +9,7 @@ import { api } from '../../api/client';
 import { revertChangeSet } from '../../lib/changeSets';
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -90,6 +91,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const canChange = can(useSession(), 'change');
   const page = useApi<InboxList>(INBOX, { state, limit: LIMIT, kind });
   const reloadCount = useReloadInbox();
+  const phone = usePhone();
   const [more, setMore] = useState<More>();
   const [selected, setSelected] = useState<Set<string>>(NO_IDS);
   const [notice, setNotice] = useState<Notice>();
@@ -199,9 +201,15 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const columns: Column<InboxItem>[] = [
     {
       key: 'what', header: 'What happened',
-      cell: (it) => <div className="ib-what"><div className="ib-title"><Sentence text={it.title} item={it} /></div><ItemDetails item={it} /></div>,
+      cell: (it) => (
+        <div className="ib-what">
+          {phone && <span className="ib-when ib-at">{ago(it.created_at)}</span>}
+          <div className="ib-title"><Sentence text={it.title} item={it} /></div>
+          <ItemDetails item={it} />
+        </div>
+      ),
     },
-    { key: 'when', header: 'When', width: '96px', cell: (it) => <span className="ib-when">{ago(it.created_at)}</span> },
+    { key: 'when', header: 'When', width: '96px', hidePhone: true, cell: (it) => <span className="ib-when">{ago(it.created_at)}</span> },
     {
       key: 'act', header: 'Action', align: 'right',
       cell: (it) => {
@@ -237,6 +245,8 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const chip = (label: string, n: number) => <>{label}<span className="ib-n">{count(n)}</span></>;
   const unavailable = data?.unavailable ?? [];
   const verb = state === 'dismissed' ? 'Restore' : 'Dismiss';
+  // kinds are the kinds of the chip shown: a chip of one kind has nothing to pick, so it draws no menu.
+  const kinds = KINDS.filter((k) => !group || KIND_GROUP[k] === group);
 
   return (
     <div className="ib">
@@ -256,13 +266,14 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                   const g = v === 'all' ? undefined : v;
                   navigate(inboxHref({ state, group: g, kind: kind && (!g || KIND_GROUP[kind] === g) ? kind : undefined }));
                 }} />
-              <label className="ib-kf">
-                <span className="ib-kt">Kind</span>
-                <Select aria-label="Kind" className="ib-kind" value={kind ?? ''}
-                  options={[{ value: '', label: 'Every kind' },
-                    ...KINDS.filter((k) => !group || KIND_GROUP[k] === group).map((k) => ({ value: k, label: cap(KIND_WORDS[k]) }))]}
-                  onChange={(v) => navigate(inboxHref({ state, group, kind: v || undefined }))} />
-              </label>
+              {kinds.length > 1 && (
+                <label className="ib-kf">
+                  <span className="ib-kt">Kind</span>
+                  <Select aria-label="Kind" className="ib-kind" value={kind ?? ''}
+                    options={[{ value: '', label: 'Every kind' }, ...kinds.map((k) => ({ value: k, label: cap(KIND_WORDS[k]) }))]}
+                    onChange={(v) => navigate(inboxHref({ state, group, kind: v || undefined }))} />
+                </label>
+              )}
             </div>
             {rows.length > 0 && (
               <p className="ib-lede">

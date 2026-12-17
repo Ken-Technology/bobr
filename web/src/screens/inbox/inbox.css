@@ -47,6 +47,9 @@
 .ib .ib-names{color:var(--text-2)}
 .ib .ib-k{margin-right:6px;color:var(--faint)}
 .ib .ib-when{font-size:12.5px;color:var(--muted);white-space:nowrap}
+/* On a phone the time floats at the top right of the row's first line, as the review queue has it. The sentence's
+   line is 21px (14px at 1.5). */
+.ib .ib-at{float:right;margin-left:12px;line-height:21px}
 .ib .ib-acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
 .ib .ib-by{font-size:12.5px;color:var(--muted);align-self:center}
 .ib .ib-more{display:flex;justify-content:center;margin-top:12px}
@@ -80,6 +83,8 @@
   .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start;gap:8px 12px}
   /* Dismiss has no ring: with no side padding its word starts at the left edge when it wraps, as the buttons above do */
   .ib .ib-acts .btn.gh{padding-left:0;padding-right:0}
+  /* Dismiss is quiet text at the right end of the buttons, on the last line when they wrap */
+  .ib .ib-acts > .btn.gh:not(:first-child){margin-left:auto}
   .ib .ib-kf{margin-left:0;width:100%}
   .ib .ib-kf .ib-kind{flex:1;max-width:none}
   /* the header's checkbox ticks every row shown: say so beside it */

@@ -55,14 +55,14 @@ describe('inbox actions', () => {
   it('applies a price after asking, then undoes it from the status line', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await findTitle(PRICE);
-    const apply = within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' });
+    const apply = within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' });
     expect(apply.classList.contains('pri')).toBe(true);
-    expect(within(rowOf(PRICE)).getByRole('button', { name: 'Follow price' }).classList.contains('out')).toBe(true);
+    expect(within(rowOf(PRICE)).getByRole('button', { name: 'Always follow' }).classList.contains('out')).toBe(true);
     await user.click(apply);
-    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    const dialog = screen.getByRole('dialog', { name: 'Use this price for large-1' });
     expect(dialog.querySelector('.dlg-text .mono')?.textContent).toBe('large-1');
     await user.type(within(dialog).getByRole('textbox', { name: 'Note (optional)' }), 'cheaper now');
-    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Use this price' }));
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
     expect(within(screen.getByText('Applied the new price to large-1.').closest('.ib-notice') as HTMLElement).queryByRole('link')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -79,14 +79,14 @@ describe('inbox actions', () => {
   it('asks a change key on whose behalf it applies a price, and undoes for the same', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: [changeKey, ...inboxRoutes()] });
     await findTitle(PRICE);
-    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
-    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Use this price for large-1' });
     const field = within(dialog).getByLabelText('On behalf of');
-    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Use this price' }));
     expect(acts(calls)).toHaveLength(0);
     expect(document.activeElement).toBe(field);
     await user.type(field, 'OPS-142');
-    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Use this price' }));
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
     expect(behalfOf(acts(calls)[0])).toBe('OPS-142');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
@@ -132,8 +132,8 @@ describe('inbox actions', () => {
   it('follows a price and applies limits, each with its own words', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await findTitle(PRICE);
-    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Follow price' }));
-    await user.click(within(screen.getByRole('dialog', { name: 'Follow price for large-1' })).getByRole('button', { name: 'Follow price' }));
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Always follow' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Always follow the price of large-1' })).getByRole('button', { name: 'Always follow' }));
     expect(await screen.findByText('large-1 now follows the price at fake-a.')).toBeTruthy();
     const limits = "The catalog raised large-1's max output from 32,000 to 64,000 tokens.";
     await user.click(within(rowOf(limits)).getByRole('button', { name: 'Apply limits' }));
@@ -164,11 +164,11 @@ describe('inbox actions', () => {
       reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'inbox item "x" is applied, not open' } } }) };
     const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
     await findTitle(PRICE);
-    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
-    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
-    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Use this price for large-1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Use this price' }));
     expect(await within(dialog).findByText('inbox item "x" is applied, not open')).toBeTruthy();
-    expect(screen.getByRole('dialog', { name: 'Apply price to large-1' })).toBe(dialog);
+    expect(screen.getByRole('dialog', { name: 'Use this price for large-1' })).toBe(dialog);
     expect(byTitle(PRICE)).toBeTruthy();
   });
 
@@ -179,25 +179,25 @@ describe('inbox actions', () => {
     }) };
     const { user } = renderWithApp({ hash: '#/inbox', routes: [refuse, ...inboxRoutes()] });
     await findTitle(PRICE);
-    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
-    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
-    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Use this price for large-1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Use this price' }));
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     await act(async () => release());
-    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
-    const again = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' }));
+    const again = screen.getByRole('dialog', { name: 'Use this price for large-1' });
     expect(within(again).queryByRole('alert')).toBeNull();
   });
 
   it('refuses a note a header cannot carry, in the dialog, and sends nothing', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await findTitle(PRICE);
-    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
-    const dialog = screen.getByRole('dialog', { name: 'Apply price to large-1' });
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' }));
+    const dialog = screen.getByRole('dialog', { name: 'Use this price for large-1' });
     await user.click(within(dialog).getByRole('textbox', { name: 'Note (optional)' }));
     await user.paste('x'.repeat(1001));
-    await user.click(within(dialog).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Use this price' }));
     expect(within(dialog).getByRole('alert').textContent).toMatch(/^Too long: a request header holds at most 1,000 bytes/);
     expect(acts(calls)).toHaveLength(0);
   });
@@ -209,8 +209,8 @@ describe('inbox actions', () => {
     } };
     const { user } = renderWithApp({ hash: '#/inbox', routes: [applied, ...inboxRoutes()] });
     await findTitle(PRICE);
-    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Apply price' }));
-    await user.click(within(screen.getByRole('dialog', { name: 'Apply price to large-1' })).getByRole('button', { name: 'Apply price' }));
+    await user.click(within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Use this price for large-1' })).getByRole('button', { name: 'Use this price' }));
     expect(await screen.findByText('Applied the new price to large-1.')).toBeTruthy();
     expect(within(screen.getByRole('status')).queryByRole('button', { name: 'Undo' })).toBeNull();
   });
@@ -229,8 +229,8 @@ describe('inbox actions', () => {
   it('shows a read person no action buttons', async () => {
     renderWithApp({ hash: '#/inbox', routes: [signedInAs('read'), ...inboxRoutes()] });
     await findTitle(PRICE);
-    expect(within(rowOf(PRICE)).queryByRole('button', { name: 'Apply price' })).toBeNull();
-    expect(within(rowOf(PRICE)).queryByRole('button', { name: 'Follow price' })).toBeNull();
+    expect(within(rowOf(PRICE)).queryByRole('button', { name: 'Use this price' })).toBeNull();
+    expect(within(rowOf(PRICE)).queryByRole('button', { name: 'Always follow' })).toBeNull();
     expect(within(rowOf(VERSION)).queryByRole('button', { name: 'Add model only' })).toBeNull();
   });
 

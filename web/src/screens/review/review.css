@@ -59,12 +59,15 @@
 .rv .rv-ph{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 @media (max-width:767px){
-  .rv .rv-list{background:transparent;box-shadow:none;display:flex;flex-direction:column;gap:10px}
-  .rv .rv-item{border-top:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card)}
   .rv .rv-row{grid-template-columns:auto minmax(0,1fr);padding:12px 14px}
   .rv .rv-main{grid-column:1 / -1;grid-row:2}
   .rv .rv-when{grid-column:2;grid-row:1}
   .rv .rv-btns{grid-column:1 / -1;justify-content:flex-start}
+  /* Reject is quiet text, as the inbox's Dismiss: at the row's right end, after the accept button */
+  .rv .rv-btns > .btn.gh:not(:first-child){margin-left:auto}
+  /* and with no side padding, as the inbox's Dismiss on a phone: a lone Reject or Cancel starts at the text's left edge,
+     and a Reject at the end stops at the row's right edge, under the time */
+  .rv .rv-btns .btn.gh{padding-left:0;padding-right:0}
   .rv .rv-form{margin:0 14px 14px}
   .rv .rv-fields{grid-template-columns:1fr}
   .rv .rv-typed{margin-left:0;max-width:none}

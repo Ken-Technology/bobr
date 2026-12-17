@@ -22,7 +22,7 @@ import { inboxHref } from '../inbox/links';
 import { followsCatalogPrices, noPriceWhy } from '../registry/VendorsBulk';
 import { type Rule, type RuleKind, RULE_KINDS, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
 import { SourcesCard } from './Sources';
-import { STATS, type Stats, statParts } from './sources';
+import { SEP, STATS, type Stats, statParts } from './sources';
 import { VendorRulesDialog } from './VendorRules';
 
 const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
@@ -39,7 +39,7 @@ function Counted({ stats, kind }: { stats: Stats | undefined; kind: string }) {
           {s.seen}:{' '}
           {s.parts.map((p, i) => (
             <Fragment key={p.text}>
-              {i > 0 && ', '}
+              {i > 0 && SEP}
               {p.state ? <a className="link" href={inboxHref({ state: p.state, kind })}>{p.text}</a> : p.text}
             </Fragment>
           ))}
@@ -107,7 +107,9 @@ export function UpstreamPage() {
       cell: (v) => {
         const spec = specOf<VendorSpec>(v);
         const none = k.kind === 'price_change' ? noPriceWhy(spec) : undefined;
-        if (none) return <span className="faint" title={none.why}>{none.short}</span>;
+        // A vendor bobr never writes a price for differs from the project's rule, so it reads in the text color. With no
+        // catalog settings it is never asked either: its price changes are ignored.
+        if (none) return <span className="up-own" title={none.why}>{spec.catalog ? none.short : 'Ignored: no catalog price'}</span>;
         const own = spec.upstream?.[k.kind];
         if (own) return <span className="up-own">{RULE_WORDS[own]}</span>;
         const project = RULE_WORDS[ruleOf(rules, k.kind)];

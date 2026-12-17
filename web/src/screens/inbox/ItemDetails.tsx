@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The lines under an inbox item's sentence: marks (when it lands, a guess, a copied price, a price set by
-// hand), what acting on it touches, by kind ("operations support.reply and agents.plan; group support"),
-// and, first and in the text color, what last week's calls cost: for a price change, what the new price changes in a week.
+// hand), what acting on it touches (when that names an object the sentence does not), by kind ("operations
+// support.reply and agents.plan; group support"), and, first and in the text color, what last week's calls cost:
+// for a price change, what the new price changes in a week.
 import { Fragment, type ReactNode } from 'react';
 import { count, money } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
 import { Pill } from '../../ui/kit';
-import { LINKS, Sentence } from './Sentence';
+import { LINKS, Sentence, sentenceParts } from './Sentence';
 import type { InboxItem } from './types';
 
 const SHOWN = 3;
@@ -97,6 +98,13 @@ function Names({ kind, names, more }: { kind: string; names: string[]; more: num
 // it is the screen's own red on a neutral one.
 const FAILING: Partial<Record<string, string>> = { vendor_key: 'Calls failing', alert: 'Firing' };
 
+// saysMore: an item's Touches line shows only when it names an object its sentence does not name already. Project
+// settings are never a name in a sentence, so they always count.
+function saysMore(item: InboxItem): boolean {
+  const named = new Set(sentenceParts(item.title).filter((p) => p.token).map((p) => p.text));
+  return item.touches.some((t) => t.kind === 'settings' || !named.has(t.name));
+}
+
 export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
   const due = item.due ? dueText(item.due, new Date()) : undefined;
   const marks = [
@@ -108,7 +116,7 @@ export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
       : <Pill key="price" tone="amber" title={PRICE_TIP}>Price not confirmed</Pill>),
     item.set_by_hand && <Pill key="hand">Price set by hand</Pill>,
   ].filter(Boolean);
-  const groups = touchGroups(item.touches);
+  const groups = saysMore(item) ? touchGroups(item.touches) : [];
   return (
     <>
       {item.impact && <div className="ib-cost">{impactText(item.impact, item.kind === 'price_change')}</div>}

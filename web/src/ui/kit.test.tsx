@@ -274,8 +274,8 @@ describe('kit', () => {
       expect((container.querySelector('.tabs') as HTMLElement).scrollLeft).toBe(0);
     });
 
-    it('keeps the tab that is on clear of the 24px fade at an end of a row that scrolls', () => {
-      // A row that scrolls fades out over 24px at an end with more past it (kit.css, [data-more]). The inbox's
+    it('keeps the tab that is on clear of the 32px fade at an end of a row that scrolls', () => {
+      // A row that scrolls fades out over 32px at an end with more past it (kit.css, [data-more]). The inbox's
       // Dismissed tab ended under that fade, its count all but gone, because a row's padding was still past it.
       place();
       const width = (px: number) => function (this: Element) { return this.classList.contains('tabs') ? px : 0; };
@@ -283,12 +283,12 @@ describe('kit', () => {
       vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(width(480));
       const { container, rerender } = render(<Tabs value="integrations" tabs={TABS} />);
       const row = container.querySelector('.tabs') as HTMLElement;
-      // Integrations spans 300 to 380, inside the row but under its right fade: the row scrolls 14px.
-      expect(row.scrollLeft).toBe(14);
+      // Integrations spans 300 to 380, inside the row but under its right fade: the row scrolls 22px.
+      expect(row.scrollLeft).toBe(22);
       row.scrollLeft = 200;
       rerender(<Tabs value="notifications" tabs={TABS} />);
-      // Notifications spans 0 to 80 there, under the left fade: the row scrolls back 24px.
-      expect(row.scrollLeft).toBe(176);
+      // Notifications spans 0 to 80 there, under the left fade: the row scrolls back 32px.
+      expect(row.scrollLeft).toBe(168);
     });
 
     it('leaves a row that fits alone, its tab near an end too, as such a row never fades', () => {

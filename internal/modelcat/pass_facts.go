@@ -175,7 +175,7 @@ func (w *factsWrite) price(where, from string, before, after core.Price) {
 	}
 	var said []string
 	if len(changes) > 0 {
-		said = append(said, priceTextAmounts(changes))
+		said = append(said, factsAmounts(changes))
 		if len(w.changes) == 0 {
 			w.sourceURL, w.asOf = after.SourceURL, after.AsOf
 		}

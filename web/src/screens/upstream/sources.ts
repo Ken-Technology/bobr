@@ -147,8 +147,11 @@ export function statParts(stats: { kinds: KindStats[] } | undefined, kind: strin
   };
 }
 
-// statText is statParts in one line: "38 seen: 5 waiting, 3 applied, 4 dismissed, 26 closed by bobr".
+// SEP parts the counts: a middle dot, with a no-break space before it so a wrapped line never starts with one.
+export const SEP = '\u00a0· ';
+
+// statText is statParts in one line: "38 seen: 5 waiting · 3 applied · 4 dismissed · 26 closed by bobr".
 export function statText(stats: { kinds: KindStats[] } | undefined, kind: string): string {
   const s = statParts(stats, kind);
-  return typeof s === 'string' ? s : `${s.seen}: ${s.parts.map((p) => p.text).join(', ')}`;
+  return typeof s === 'string' ? s : `${s.seen}: ${s.parts.map((p) => p.text).join(SEP)}`;
 }

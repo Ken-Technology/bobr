@@ -48,6 +48,12 @@ describe('inbox sentence', () => {
     expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(entityHref('model', name));
   });
 
+  it('says a wrong split in words on an eval gate row, as the server does', () => {
+    const gates = items().filter((i) => i.kind === 'eval_gate').map((i) => i.title);
+    expect(gates.some((t) => t.includes(': it ran on the dev split, and the gate reads the holdout split.'))).toBe(true);
+    expect(gates.filter((t) => t.includes('the run is on split'))).toEqual([]);
+  });
+
   it('never takes a word of the project settings for a name', () => {
     expect(namesOf({ ...byId(VERSION), touches: [{ kind: 'settings', name: 'project' }] }).has('project')).toBe(false);
   });

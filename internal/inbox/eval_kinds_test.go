@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
@@ -143,6 +144,47 @@ func TestEvalGateKind(t *testing.T) {
 	}
 	if e := got[emptyID]; e.Title != fmt.Sprintf("The eval run %s could not decide on large-1: the run has no summary yet.", empty.ID) {
 		t.Fatalf("empty %+v", e)
+	}
+}
+
+// A run on another split than the gate reads says so in words, from the gate's own reason.
+func TestEvalGateSaysTheSplit(t *testing.T) {
+	if got, want := evalWhy(core.GateDecision{Reasons: []string{"the run is on split dev; the gate reads holdout", "the run has no summary yet"}}, nil),
+		"it ran on the dev split, and the gate reads the holdout split"; got != want {
+		t.Fatalf("evalWhy = %q, want %q", got, want)
+	}
+	if got := evalWhy(core.GateDecision{Reasons: []string{"the run has no summary yet."}}, nil); got != "the run has no summary yet" {
+		t.Fatalf("evalWhy = %q, want any other reason as it is", got)
+	}
+	st := newEvalStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	run := evalRunEdit(t, st, core.RunKindRun, now.Add(-time.Hour), nil, func(r *core.EvalRun) { r.Split = core.SplitDev }, "model:large-1")
+	got := evalCollect(t, st, evalGateCollector, now)
+	want := fmt.Sprintf("The eval run %s could not decide on large-1: it ran on the dev split, and the gate reads the holdout split.", run.ID)
+	if it := got["eval_gate:"+run.ID+":model:large-1"]; it.Title != want {
+		t.Fatalf("title %q, want %q", it.Title, want)
+	}
+}
+
+// The split in words changes only the reason evalWhy picks: what would settle the gate still comes first, and the
+// code checks line and a judge's line are still passed over.
+func TestEvalWhyKeepsItsOrder(t *testing.T) {
+	split := "the run is on split dev; the gate reads holdout"
+	for _, c := range []struct {
+		dec  core.GateDecision
+		skip []string
+		want string
+	}{
+		{core.GateDecision{NeedMore: 3, Reasons: []string{split}}, nil, "about 3 more cases would settle it"},
+		{core.GateDecision{NeedMore: 1, Reasons: []string{split}}, nil, "about 1 more case would settle it"},
+		{core.GateDecision{Reasons: []string{evalgate.CodeChecks, "judge tone read 0.4", split}}, []string{"judge tone read 0.4"},
+			"it ran on the dev split, and the gate reads the holdout split"},
+		{core.GateDecision{Reasons: []string{"the baseline run-1 is an imported run", split}}, nil, "the baseline run-1 is an imported run"},
+		{core.GateDecision{Reasons: []string{"the run is on split dev"}}, nil, "the run is on split dev"}, // only the gate's whole reason is reworded
+	} {
+		if got := evalWhy(c.dec, c.skip); got != c.want {
+			t.Errorf("evalWhy(%+v, %v) = %q, want %q", c.dec, c.skip, got, c.want)
+		}
 	}
 }
 

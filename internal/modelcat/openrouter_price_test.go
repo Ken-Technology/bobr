@@ -130,7 +130,7 @@ func TestOpenRouterPriceNamesItsList(t *testing.T) {
 	if _, _, or := g.entries(t); or == nil || or.SourceURL != g.where {
 		t.Errorf("openrouter entry price %+v, want read at %s", or, g.where)
 	}
-	if r, want := factsLastReason(t, g.e, "small-1"), "catalog facts from "+g.where+": openrouter input $1 -> $1.2, output $4 -> $4.8"; r != want {
+	if r, want := factsLastReason(t, g.e, "small-1"), "catalog facts from "+g.where+": openrouter input $1.00 -> $1.20, output $4.00 -> $4.80"; r != want {
 		t.Errorf("reason %q, want %q", r, want)
 	}
 	if ns := factsNotices(t, g.e, "price.changed"); len(ns) != 1 || factsData(t, ns[0]).SourceURL != g.where {

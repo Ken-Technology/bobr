@@ -6,6 +6,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { PHONE } from '../../lib/usePhone';
 import { parseHash } from '../../shell/route';
 import { SECTIONS } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
@@ -22,6 +23,7 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 const table = () => screen.getByRole('table', { name: 'Inbox' });
 const rowOf = (title: string) => byTitle(title).closest('tr') as HTMLElement;
 const BOBR = 'fake-a lowered the price of small-1: input $0.20 -> $0.18 per 1M tokens.';
+const LARGE = 'fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.';
 // titleOf is the title of the demo's first item of kind: an alert's names the time it started firing.
 const titleOf = (kind: string) => inboxItems(new Date()).find((i) => i.kind === kind)!.title;
 const dismissCalls = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/dismiss');
@@ -186,6 +188,12 @@ describe('inbox', () => {
     expect(calls.filter((c) => c.path === '/admin/v1/inbox').every((c) => !c.query.has('kind'))).toBe(true);
   });
 
+  it('draws no Kind menu on a chip that holds one kind', async () => {
+    renderWithApp({ hash: '#/inbox?group=config', routes: inboxRoutes() });
+    await screen.findByRole('group', { name: 'Show' });
+    expect(screen.queryByRole('combobox', { name: 'Kind' })).toBeNull();
+  });
+
   it('says when a kind has nothing', async () => {
     renderWithApp({ hash: '#/inbox?kind=gone', routes: inboxRoutes() });
     expect(await screen.findByText('Nothing of this kind')).toBeTruthy();
@@ -212,9 +220,9 @@ describe('inbox', () => {
     expect(within(version).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
       .toBe(replacePage({ from: ['small-1'], vendor: 'fake-b', vendorModel: 'small-1-1214' }));
     expect(within(version).getByRole('button', { name: 'Add model only' })).toBeTruthy();
-    // An item whose own actions lead somewhere gets no Open: Apply price leads, then Follow price; Dismiss comes last.
+    // An item whose own actions lead somewhere gets no Open: Use this price leads, then Always follow; Dismiss comes last.
     const price = rowOf('fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.');
-    expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Follow price', 'Dismiss']);
+    expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Use this price', 'Always follow', 'Dismiss']);
     expect(within(price).queryByRole('link', { name: 'Open model' })).toBeNull();
     expect(within(rowOf('fake-b lists mid-1-b, and no catalog model matches it.')).getByRole('link', { name: 'Open the review queue' })
       .getAttribute('href')).toBe('#/review');
@@ -502,12 +510,24 @@ describe('inbox', () => {
     expect(answer).toMatchObject({ status: 409, body: { error: { code: 'conflict' } } });
   });
 
-  it('keeps When on a phone, as a labelled line', async () => {
+  it('puts the time at the top right of a row on a phone, with no When line', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+    try {
+      renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+      const title = await findTitle(LARGE);
+      const at = (title.parentElement as HTMLElement).firstElementChild as HTMLElement;
+      expect([at.className, at.textContent]).toEqual(['ib-when ib-at', '5 h ago']);
+      const when = (title.closest('tr') as HTMLElement).querySelector('.ib-when:not(.ib-at)')!.closest('td') as HTMLElement;
+      expect(when.classList.contains('hide-phone')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps the time in its own column on a wide screen', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await screen.findByRole('table', { name: 'Inbox' });
-    const when = document.querySelector('.ib-when')!.closest('td') as HTMLElement;
-    expect(when.classList.contains('hide-phone')).toBe(false);
-    expect(within(when).getByText('When').className).toBe('dtbl-lbl');
+    expect(document.querySelector('.ib-at')).toBeNull();
   });
 
   it('names the kind menu beside it, at the end of the chip row', async () => {

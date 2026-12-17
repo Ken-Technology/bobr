@@ -246,6 +246,31 @@ describe('Settings > History', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Show changes' })).toHaveLength(2);
   });
+
+  it('reads every entry as who and when, then the note, then the change, under one line that says what the page is', async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const lede = screen.getByText('Every change to this project, newest first. Revert writes the old value back as a new change.');
+    expect([lede.tagName, lede.className]).toEqual(['P', 'hs-lede']);
+    expect(document.querySelector('.hs-bar')!.nextElementSibling).toBe(lede);
+    const order = (el: HTMLElement) => [...(el.querySelector(':scope > div') as HTMLElement).children].map((c) => c.className);
+    expect(order(entry(REVERT_LINE))).toEqual(['meta', 'why', 'hs-obj', 'what']);
+    expect(order(entry('Move 2 operations to search'))).toEqual(['meta', 'why', 'what']);
+  });
+
+  it("draws a change's Revert as a quiet text button with its icon, and keeps Undo's ring", async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const revert = within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' });
+    expect(revert.classList.contains('gh')).toBe(true);
+    expect(revert.querySelector('svg')).toBeTruthy();
+    expect(within(entry('Move 2 operations to search')).getByRole('button', { name: 'Undo' }).classList.contains('gh')).toBe(false);
+  });
+
+  it("links the catalog's name on its changes to Settings > Upstream changes, and leaves a person's as text", async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const catalog = within(entry('Edit 2 models')).getByRole('link', { name: 'catalog' });
+    expect([catalog.getAttribute('href'), catalog.className]).toEqual(['#/upstream', 'link']);
+    expect(within(entry('Move 2 operations to search')).queryByRole('link', { name: 'ana@example.com' })).toBeNull();
+  });
 });
 
 // pageOf answers GET /admin/v1/changes with page, and the next page from the cursor when one is given.
@@ -254,7 +279,7 @@ function pageOf(first: object, next?: object): FixtureRoute {
 }
 
 describe('Settings > History: badges, names and blocks', () => {
-  it("draws each actor's badge as a glyph in a ring, named by its title", async () => {
+  it("draws each actor's badge as a glyph in a ring, and a person as initials, named by its title", async () => {
     const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
       change(162, 'model', 'small-1', { price: { input: 0.2 } }, { price: { input: 0.3 } }, { actor: 'ops-agent', actor_kind: 'key' }),
       change(161, 'model', 'large-1', { price: { input: 1 } }, { price: { input: 2 } }, { actor: 'bo@example.com', created_at: '2026-12-15T09:00:00Z' }),
@@ -262,15 +287,23 @@ describe('Settings > History: badges, names and blocks', () => {
     ], next_cursor: '' } }) };
     await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
     const badge = (name: string) => screen.getByRole('link', { name }).closest('.chg')!.querySelector('.avatar') as HTMLElement;
-    expect(['small-1', 'large-1', 'embed-1'].map((n) => [badge(n).className, badge(n).title])).toEqual([
-      ['avatar who', 'An agent or a script, with an API key'],
-      ['avatar who', 'A person'],
-      ['avatar who', 'Written by bobr itself'],
+    expect(['small-1', 'large-1', 'embed-1'].map((n) => [badge(n).className, badge(n).title, badge(n).textContent])).toEqual([
+      ['avatar who', 'An agent or a script, with an API key', ''],
+      ['avatar who ini', 'A person', 'BO'],
+      ['avatar who', 'Written by bobr itself', ''],
     ]);
-    for (const n of ['small-1', 'large-1', 'embed-1']) {
-      expect(badge(n).querySelector('svg')).toBeTruthy();
-      expect(badge(n).textContent).toBe(''); // a glyph, no initials
-    }
+    expect(badge('small-1').querySelector('svg')).toBeTruthy();
+    expect(badge('embed-1').querySelector('svg')).toBeTruthy();
+    expect(badge('large-1').querySelector('svg')).toBeNull();
+  });
+
+  it("lets an object's name break only at its parts", async () => {
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(171, 'operation', 'tenant-a.support.classify', { model: 'small-1' }, { model: 'large-1' }),
+    ], next_cursor: '' } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    const name = screen.getByRole('link', { name: 'tenant-a.support.classify' });
+    expect(name.innerHTML).toBe('tenant-<wbr>a.<wbr>support.<wbr>classify');
   });
 
   it('links a vendor or a model a change sentence names, as its header does', async () => {
