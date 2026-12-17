@@ -43,6 +43,11 @@ describe('upstream stylesheet', () => {
     expect(css).toMatch(/@media \(min-width:768px\)\{\.up \.up-src \.dtbl td\.r > \.dtbl-v\{display:flex;justify-content:flex-end\}\}/);
   });
 
+  it('gives Last 30 days room for one or two lines, taken from When', () => {
+    expect(css).toMatch(/\.up \.up-rules tbody th\{font-weight:500;width:28%\}/);
+    expect(css).toMatch(/\.up \.up-rules \.up-n\{width:32%;font-size:13px\}/);
+  });
+
   it("sets a vendor's own rule in the text color, heavier than one that follows the project", () => {
     expect(css).toMatch(/\.up \.up-own\{color:var\(--text\);font-weight:500\}/);
   });

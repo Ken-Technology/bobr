@@ -22,7 +22,7 @@ import { inboxHref } from '../inbox/links';
 import { followsCatalogPrices, noPriceWhy } from '../registry/VendorsBulk';
 import { type Rule, type RuleKind, RULE_KINDS, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
 import { SourcesCard } from './Sources';
-import { STATS, type Stats, statParts } from './sources';
+import { SEP, STATS, type Stats, statParts } from './sources';
 import { VendorRulesDialog } from './VendorRules';
 
 const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
@@ -39,7 +39,7 @@ function Counted({ stats, kind }: { stats: Stats | undefined; kind: string }) {
           {s.seen}:{' '}
           {s.parts.map((p, i) => (
             <Fragment key={p.text}>
-              {i > 0 && ', '}
+              {i > 0 && SEP}
               {p.state ? <a className="link" href={inboxHref({ state: p.state, kind })}>{p.text}</a> : p.text}
             </Fragment>
           ))}

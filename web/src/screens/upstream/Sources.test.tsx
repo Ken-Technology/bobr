@@ -28,6 +28,7 @@ const countCell = (text: string) => waitFor(() => {
   if (!td) throw new Error(`no count cell reads ${text}`);
   return td as HTMLElement;
 });
+const DOT = '\u00a0· ';
 
 describe('sources in words', () => {
   it('says how often', () => {
@@ -104,9 +105,9 @@ describe('sources in words', () => {
       { ...zero, kind: 'new_version', seen: 2, auto_applied: 1, undone: 1 },
       { ...zero, kind: 'new_model', seen: 38, waiting: 5, applied: 3, dismissed: 4, closed_by_bobr: 26 },
       { ...zero, kind: 'limits_change', seen: 0 }] };
-    expect(statText(stats, 'price_change')).toBe('6 seen: 2 waiting, 2 applied, 1 applied automatically, 1 dismissed');
-    expect(statText(stats, 'new_version')).toBe('2 seen: 1 applied automatically, 1 undone');
-    expect(statText(stats, 'new_model')).toBe('38 seen: 5 waiting, 3 applied, 4 dismissed, 26 closed by bobr');
+    expect(statText(stats, 'price_change')).toBe(`6 seen: 2 waiting${DOT}2 applied${DOT}1 applied automatically${DOT}1 dismissed`);
+    expect(statText(stats, 'new_version')).toBe(`2 seen: 1 applied automatically${DOT}1 undone`);
+    expect(statText(stats, 'new_model')).toBe(`38 seen: 5 waiting${DOT}3 applied${DOT}4 dismissed${DOT}26 closed by bobr`);
     expect(statText(stats, 'limits_change')).toBe('None');
     expect(statText(undefined, 'price_change')).toBe('–');
   });
@@ -120,7 +121,7 @@ describe('sources in words', () => {
     ] });
     const parts = (statParts(stats, 'price_change') as { parts: { text: string; state?: string }[] }).parts;
     expect(parts.filter((p) => p.state === undefined).map((p) => p.text)).toEqual(['1 applied', '1 undone']);
-    expect(statText(stats, 'price_change')).toBe('6 seen: 1 waiting, 1 applied, 1 applied automatically, 1 dismissed, 1 closed by bobr, 1 undone');
+    expect(statText(stats, 'price_change')).toBe(`6 seen: 1 waiting${DOT}1 applied${DOT}1 applied automatically${DOT}1 dismissed${DOT}1 closed by bobr${DOT}1 undone`);
     expect([statParts(undefined, 'price_change'), statParts({ kinds: [{ ...stats.kinds[0], seen: 0 }] }, 'price_change')]).toEqual(['–', 'None']);
   });
 
@@ -240,7 +241,7 @@ describe('where bobr looks', () => {
 
   it('names the count in each rule row for a phone, whose table head is hidden, and leaves the retirement row out', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    const cell = await countCell('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr');
+    const cell = await countCell(`3 seen: 1 waiting${DOT}1 applied automatically${DOT}1 closed by bobr`);
     expect(within(cell).getByText('Last 30 days:').className).toBe('up-lbl');
     const retiring = screen.getByText('A model is retiring, or a vendor no longer lists it').closest('tr') as HTMLElement;
     expect(retiring.querySelector('td.up-n')!.classList.contains('up-skip')).toBe(true);
@@ -251,13 +252,13 @@ describe('where bobr looks', () => {
     renderWithApp({ hash: '#/upstream', routes: [signedInAs('read'), ...sourceRoutes(), ...registry] });
     await screen.findByRole('table', { name: 'Catalog sources' });
     expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
-    expect(await countCell('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr')).toBeTruthy();
+    expect(await countCell(`3 seen: 1 waiting${DOT}1 applied automatically${DOT}1 closed by bobr`)).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Last 30 days' })).toBeTruthy();
   });
 
   it('links each count to the inbox tab that lists its items, filtered to the kind', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    const cell = await countCell('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr');
+    const cell = await countCell(`3 seen: 1 waiting${DOT}1 applied automatically${DOT}1 closed by bobr`);
     const kind = RULE_KINDS.find((k) => cell.closest('tr')!.textContent!.startsWith(k.when))!.kind;
     expect(within(cell).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
       ['1 waiting', `#/inbox?kind=${kind}`, 'link'],
