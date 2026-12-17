@@ -253,15 +253,15 @@ describe('tenants', () => {
     const changes = await within(dialog).findByRole('list', { name: 'What changes' });
     for (const t of ['acme', 'beta']) {
       const item = within(changes).getByText(t).closest('li')!.textContent ?? '';
-      expect(item).toContain('Quota: none → $100 a month.');
+      expect(item).toContain('Quota: none → $100.00 a month.');
       expect(item).toContain('At the limit: none → only alert.');
       expect(item).toContain('Alert at: none → 80%.');
     }
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
 
-    expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $100 a month on 2 tenants. One entry in history.');
-    await waitFor(() => expect(listCell('acme', 'Quota')).toBe('$0.00 of $100 a month'));
-    expect(listCell('beta', 'Quota')).toBe('$0.00 of $100 a month');
+    expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $100.00 a month on 2 tenants. One entry in history.');
+    await waitFor(() => expect(listCell('acme', 'Quota')).toBe('$0.00 of $100.00 a month'));
+    expect(listCell('beta', 'Quota')).toBe('$0.00 of $100.00 a month');
     expect(listCell('t2', 'Quota')).toBe('No quota');
     expect(screen.queryByRole('group', { name: 'Selected tenants' })).toBeNull();
     const put = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas');
@@ -294,12 +294,12 @@ describe('tenants', () => {
       }),
     };
     renderWithApp({ routes: [quotas, ...routes()], hash: '#/tenants' });
-    await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$1.50 of $10 a day'));
+    await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$1.50 of $10.00 a day'));
     expect(listCell('acme', 'Quota')).toBe('No quota');
     expect(listCell('t2', 'Quota')).toBe('No quota');
     // A caller quota makes no tenant row; a tenant quota with no calls, keys or picks does.
     expect(within(listTable()).queryByRole('link', { name: 'tenant-9' })).toBeTruthy();
-    expect(listCell('tenant-9', 'Quota')).toBe('$0.00 of $500 a month');
+    expect(listCell('tenant-9', 'Quota')).toBe('$0.00 of $500.00 a month');
     expect(listCell('tenant-9', 'Spend, 30 days')).toBe('$0.00');
   });
 
@@ -313,7 +313,7 @@ describe('tenants', () => {
     await user.type(within(dialog).getByLabelText('Quota'), '100');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 2 changes' }));
-    await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$0.00 of $100 a month'));
+    await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$0.00 of $100.00 a month'));
 
     await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
     const undo = await screen.findByRole('dialog', { name: 'Undo · Set quota for 2 tenants' });
@@ -331,14 +331,14 @@ describe('tenants', () => {
     await user.type(within(set).getByLabelText('Quota'), '100');
     await user.click(within(set).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(set).findByRole('button', { name: 'Apply 1 change' }));
-    expect(await screen.findByText('Set a quota of $100 a month on 1 tenant.')).toBeTruthy();
-    expect(await screen.findByText('$100 a month')).toBeTruthy();
+    expect(await screen.findByText('Set a quota of $100.00 a month on 1 tenant.')).toBeTruthy();
+    expect(await screen.findByText('$100.00 a month')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Remove quota' }));
     const dialog = screen.getByRole('dialog', { name: 'Remove quota · 1 tenant' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const changes = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(within(changes).getByText('acme').closest('li')!.textContent).toContain('Quota: $100 a month → none.');
+    expect(within(changes).getByText('acme').closest('li')!.textContent).toContain('Quota: $100.00 a month → none.');
     await user.click(within(dialog).getByRole('button', { name: 'Remove 1 quota' }));
     expect(await screen.findByText('Removed the quota of 1 tenant.')).toBeTruthy();
     expect(await screen.findByText('No quota')).toBeTruthy();

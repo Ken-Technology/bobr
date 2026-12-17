@@ -14,13 +14,13 @@ import '../styles/bulk.css';
 // A button of the bar. disabled is the reason it cannot run now: it greys the button and is its tooltip.
 export interface BulkAction { key: string; label: string; icon?: IconName; danger?: boolean; disabled?: string; run(): void }
 
-// BulkBar draws nothing with no row ticked. A danger action (Delete) comes after the others, in red.
+// BulkBar draws nothing with no row ticked. A danger action (Delete) comes after the others, with a red label.
 export function BulkBar({ count: n, noun, actions, onClear }: { count: number; noun: string; actions: BulkAction[]; onClear(): void }): ReactElement | null {
   if (n === 0) return null;
   const plain = actions.filter((a) => !a.danger);
   const danger = actions.filter((a) => a.danger);
   const button = (a: BulkAction) => (
-    <Button key={a.key} size="sm" variant={a.danger ? 'ghost' : 'outline'} icon={a.icon} className={a.danger ? 'bulk-danger' : undefined}
+    <Button key={a.key} size="sm" variant="outline" icon={a.icon} className={a.danger ? 'bulk-danger' : undefined}
       disabled={Boolean(a.disabled)} title={a.disabled || undefined} onClick={a.run}>{a.label}</Button>
   );
   return (

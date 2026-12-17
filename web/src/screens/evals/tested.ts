@@ -3,7 +3,8 @@
 
 // The words of "What was tested": the data a run read, what each side ran, each check and the bar to pass,
 // from the run's `tested`. Pure functions, so every sentence a person reads is tested on its own.
-import { count, dateShort, decimal, duration, money, percent } from '../../lib/format';
+import { count, dateShort, decimal, duration, percent } from '../../lib/format';
+import { priceUsd } from '../../lib/objects';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { plural, type RunCheck, type RunSide, type RunTested } from './evals';
 
@@ -171,7 +172,7 @@ export function passWords(t: Pick<RunTested, 'gate' | 'item_pass' | 'sides'>): s
   const scored = paired ? plural(minN, 'case scored by both sides', 'cases scored by both sides') : plural(minN, 'scored case');
   out.push(`The gate reads ${splitWords(g.split ?? 'holdout')} and needs at least ${scored}, with at most ${percent(g.max_grader_errors ?? 0.1)} grader errors and ${percent(g.max_errors ?? 0.1)} generation errors.`);
   const limits: string[] = [];
-  if (g.max_cost_usd) limits.push(`it costs more than ${money(g.max_cost_usd)} a case`);
+  if (g.max_cost_usd) limits.push(`it costs more than ${priceUsd(g.max_cost_usd)} a case`);
   if (g.max_latency_ms) limits.push(`its p95 latency is over ${duration(g.max_latency_ms)}`);
   if (limits.length) out.push(`A candidate fails when ${limits.join(' or ')}.`);
   out.push(caseBar);

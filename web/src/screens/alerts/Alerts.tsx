@@ -75,7 +75,7 @@ export function Alerts({ openName }: { openName?: string }) {
   const actions = alertActions({ onRenamed: (to) => picked[0]?.name === openName && navigate(href('alerts', to)) });
   const bulk = useBulk({ noun: 'alerts', actions, picked, onClear: sel.clear, reload: list.reload });
   const columns: Column<AlertStatus>[] = [
-    { key: 'name', header: 'Name', cell: (a) => <a className="mono al-link" href={href('alerts', a.name)}>{a.name}</a> },
+    { key: 'name', header: 'Name', cell: (a) => <a className="ent mono" href={href('alerts', a.name)}>{a.name}</a> },
     { key: 'state', header: 'State', phoneAside: true, cell: (a) => <State a={a} now={now} /> },
     { key: 'rule', header: 'Rule', cell: (a) => <span className="al-rule">{ruleText(a.spec)}</span> },
     {

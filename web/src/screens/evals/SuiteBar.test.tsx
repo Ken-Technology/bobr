@@ -79,14 +79,14 @@ describe('Passing', () => {
   it("says the project's run cap, and $5 when it sets none", async () => {
     show({}, { tests: { run_cap_usd: 25 } });
     const s = section('Passing');
-    expect(await within(s).findByText("A run stops when it has spent this. Empty: the project's $25.")).toBeTruthy();
+    expect(await within(s).findByText("A run stops when it has spent this. Empty: the project's $25.00.")).toBeTruthy();
     expect(num(s, 'Spend cap for one run').placeholder).toBe('25');
   });
 
   it.each([{}, { tests: {} }, { tests: { run_cap_usd: 0 } }, { tests: { run_cap_usd: -1 } }])('reads the cap as $5 from %j', async (settings) => {
     show({}, settings);
     const s = section('Passing');
-    expect(await within(s).findByText("A run stops when it has spent this. Empty: the project's $5.")).toBeTruthy();
+    expect(await within(s).findByText("A run stops when it has spent this. Empty: the project's $5.00.")).toBeTruthy();
     expect(num(s, 'Spend cap for one run').placeholder).toBe('5');
   });
 
@@ -334,11 +334,15 @@ describe('the bar in words', () => {
     expect(gateWords(suiteOf({ scorers: JUDGED, gate: FULL_GATE }))).toEqual([
       "A candidate passes when bobr is sure its score is at most 0.02 below the baseline's, and fails when bobr is sure it is more than 0.02 below.",
       'It also needs its own score: it fails when bobr is sure that is below 0.6, and passes only when bobr is sure it is at least 0.6.',
-      "It fails when one answer of the candidate costs more than $0.0020 to make (judges not counted), or when the candidate's slowest 5% of answers take longer than 3.0 s.",
+      "It fails when one answer of the candidate costs more than $0.002 to make (judges not counted), or when the candidate's slowest 5% of answers take longer than 3.0 s.",
       "When bobr is not sure either way, the answer is undecided, and so it is when fewer than 30 cases are scored on both sides or more than 5% of either side's calls fail.",
       "While each judge check's judge counts in the gate, more than 20% of either side's cases that a check could not score also makes it undecided. Until then the gate decides on the code checks alone.",
     ]);
     expect(gateWords(suiteOf({ gate: { max_latency_ms: 800 } }))[1]).toBe("It fails when the candidate's slowest 5% of answers take longer than 800 ms.");
+  });
+
+  it('says a cost limit per answer as it was set, not rounded to the cent', () => {
+    expect(gateWords(suiteOf({ gate: { max_cost_usd: 0.012 } }))[1]).toBe('It fails when one answer of the candidate costs more than $0.012 to make (judges not counted).');
   });
 
   it('says where bobr uses the suite by itself', () => {

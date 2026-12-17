@@ -322,7 +322,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
         {names.map((l) => (
           <div key={l} className="pr-tr pr-label">
             <span className="mono">{l}</span>
-            <a className="mono link" href={detailHref(name, { version: labels[l] })}>v{labels[l]}</a>
+            <a className="ent mono" href={detailHref(name, { version: labels[l] })}>v{labels[l]}</a>
             <span className="pr-acts">
               {canChange && <Button size="xs" aria-label={`Promote ${l}`} onClick={() => setPromote({ version: version ?? newest, label: l })}>Promote</Button>}
               {canChange && <Button size="xs" aria-label={`Remove ${l}`} onClick={() => setRemoving(l)}>Remove</Button>}

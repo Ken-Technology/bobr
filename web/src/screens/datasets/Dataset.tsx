@@ -170,7 +170,7 @@ function CaseRow({ c }: { c: Case }) {
         <span className="ds-ell ds-in">{oneLine(lastAsk(c.input))}</span>
         <span className="ds-ell ds-ex muted">{expectedText(c.expected)}</span>
         <span className="muted ds-opt">{c.recorded != null ? 'recorded' : '-'}</span>
-        <span className="ds-ell ds-opt">{callId ? <a className="mono" href={href('calls', callId)}>{callId}</a> : <span className="muted">-</span>}</span>
+        <span className="ds-ell ds-opt">{callId ? <a className="ent mono" href={href('calls', callId)}>{callId}</a> : <span className="muted">-</span>}</span>
         <span className="muted ds-r ds-opt">{c.valid_from ? dateShort(c.valid_from) : '-'}</span>
       </div>
       {open && <CaseDetail c={c} />}

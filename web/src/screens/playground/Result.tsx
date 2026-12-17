@@ -15,7 +15,7 @@ const CAP_HINT = 'Raise tests.playground_daily_cap_usd (or tests.daily_cap_usd, 
 
 export function Result({ result }: { result: ColumnResult }) {
   const [open, setOpen] = useState(false);
-  const call = result.call_id && <a className="pg-call mono" href={href('calls', result.call_id)}>{result.call_id}</a>;
+  const call = result.call_id && <a className="ent mono pg-call" href={href('calls', result.call_id)}>{result.call_id}</a>;
 
   const e = result.error;
   if (e) {

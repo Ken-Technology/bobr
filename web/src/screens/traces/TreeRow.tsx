@@ -85,7 +85,7 @@ export function TreeRow({ item, selected, onSelect, onMore }: {
       {node && (prompt || node.attempts.length > 0) && (
         <div className="tv-sub">
           {prompt && (
-            <a className="tv-prompt mono" href={`${href('prompts', prompt.name)}?version=${encodeURIComponent(prompt.version)}`}>{node.prompt}</a>
+            <a className="ent mono tv-prompt" href={`${href('prompts', prompt.name)}?version=${encodeURIComponent(prompt.version)}`}>{node.prompt}</a>
           )}
           {node.attempts.map((a) => <Attempt key={a.row_id || a.span_id} a={a} />)}
         </div>

@@ -138,7 +138,7 @@ export function List({ query }: { query: URLSearchParams }) {
       key: 'name', header: 'Name', cell: (p) => (
         <span className="pr-cell-name" data-prompt={p.name}>
           <Icon name="prompt" size={14} className="faint" />
-          <a className="pr-name mono" href={href('prompts', p.name)} title={p.name}>{p.name.split('/').at(-1)}</a>
+          <a className="ent mono pr-name" href={href('prompts', p.name)} title={p.name}>{p.name.split('/').at(-1)}</a>
         </span>
       ),
     },

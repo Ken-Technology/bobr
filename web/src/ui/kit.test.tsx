@@ -275,6 +275,67 @@ describe('kit', () => {
       const { container } = render(<Tabs value="access" tabs={TABS} />);
       expect((container.querySelector('.tabs') as HTMLElement).scrollLeft).toBe(0);
     });
+
+    it('keeps the tab that is on clear of the 24px fade at an end of a row that scrolls', () => {
+      // A row that scrolls fades out over 24px at an end with more past it (kit.css, [data-more]). The inbox's
+      // Dismissed tab ended under that fade, its count all but gone, because a row's padding was still past it.
+      place();
+      const width = (px: number) => function (this: Element) { return this.classList.contains('tabs') ? px : 0; };
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(width(390));
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(width(480));
+      const { container, rerender } = render(<Tabs value="integrations" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      // Integrations spans 300 to 380, inside the row but under its right fade: the row scrolls 14px.
+      expect(row.scrollLeft).toBe(14);
+      row.scrollLeft = 200;
+      rerender(<Tabs value="notifications" tabs={TABS} />);
+      // Notifications spans 0 to 80 there, under the left fade: the row scrolls back 24px.
+      expect(row.scrollLeft).toBe(176);
+    });
+
+    it('leaves a row that fits alone, its tab near an end too, as such a row never fades', () => {
+      place();
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('tabs') ? 390 : 0; });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('tabs') ? 390 : 0; });
+      // Integrations spans 300 to 380, 10px from the right edge of a row with nothing past it.
+      const { container } = render(<Tabs value="integrations" tabs={TABS} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      expect(row.scrollLeft).toBe(0);
+      expect(row.hasAttribute('data-more')).toBe(false);
+    });
+  });
+
+  describe('a row that scrolls sideways', () => {
+    // jsdom lays nothing out: the row is 390px wide, as on a phone, and holds scrollWidth px of chips.
+    const wide = (row: HTMLElement, scrollWidth: number) => {
+      Object.defineProperty(row, 'clientWidth', { configurable: true, value: 390 });
+      Object.defineProperty(row, 'scrollWidth', { configurable: true, value: scrollWidth });
+    };
+    const CHIPS = ['all', 'models', 'vendors', 'spend', 'quality'].map((v) => ({ value: v, label: v }));
+
+    it('marks the edges of a row of chips that have more past them, for the fade', () => {
+      const { container } = render(<Segmented label="Show" value="all" onChange={() => undefined} options={CHIPS} />);
+      const row = container.querySelector('.seg') as HTMLElement;
+      expect(row.hasAttribute('data-more')).toBe(false);
+      wide(row, 600);
+      fireEvent.scroll(row);
+      expect(row.getAttribute('data-more')).toBe('end');
+      row.scrollLeft = 100;
+      fireEvent.scroll(row);
+      expect(row.getAttribute('data-more')).toBe('both');
+      row.scrollLeft = 210;
+      fireEvent.scroll(row);
+      expect(row.getAttribute('data-more')).toBe('start');
+    });
+
+    it('marks nothing on a row of tabs that fits', () => {
+      const tabs = ['Project', 'Access', 'Export'].map((label) => ({ value: label.toLowerCase(), label, href: `#/${label.toLowerCase()}` }));
+      const { container } = render(<Tabs value="project" tabs={tabs} />);
+      const row = container.querySelector('.tabs') as HTMLElement;
+      wide(row, 390);
+      fireEvent.scroll(row);
+      expect(row.hasAttribute('data-more')).toBe(false);
+    });
   });
 
   it('keeps the last crumb on a phone, as a back link in the mark\'s place', () => {

@@ -69,7 +69,7 @@ export function LabelQueues() {
           {queues.map((q) => (
             <li key={q.rubric} className="lb-qrow">
               <span className="lb-qwho">
-                <a className="lb-qname" href={href('labels', q.rubric)}>{q.rubric}</a>
+                <a className="ent lb-qname" href={href('labels', q.rubric)}>{q.rubric}</a>
                 <JudgeNeeds queue={q} />
               </span>
               <span className="lb-sp" />
@@ -446,7 +446,7 @@ function OutputCard({ item }: { item: Item }) {
       <CardHeader title="Output" />
       <div className="lb-text lb-output">{item.output}</div>
       <div className="lb-meta">
-        {item.call_id && <span>call <a className="mono" href={href('calls', item.call_id)}>{item.call_id}</a></span>}
+        {item.call_id && <span>call <a className="ent mono" href={href('calls', item.call_id)}>{item.call_id}</a></span>}
         {!item.call_id && item.run_id && (
           <span>run <span className="mono">{item.run_id}</span>{item.case_id && <>, case <span className="mono">{item.case_id}</span></>}</span>
         )}

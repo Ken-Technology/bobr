@@ -11,7 +11,6 @@
 .rv .rv-hint{font-size:13px}
 .rv .rv-err{margin:0;font-size:12.5px;color:var(--red);overflow-wrap:anywhere}
 .rv .rv-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rv .rv-link:hover{color:var(--violet)}
 
 /* the queue: one row per item, its form under it. Each row is a grid of its own, so the columns are fixed to line up
    from row to row; the buttons column fits Run without guards beside Reject, and wraps a wider pair. */

@@ -55,14 +55,14 @@ function useRunPages(filters: Filters) {
 }
 
 const COLUMNS: Column<RunListItem>[] = [
-  { key: 'run', header: 'Run', cell: (r) => <a className="mono rl-id" href={runHref(r.id)}>{r.id}</a> },
+  { key: 'run', header: 'Run', cell: (r) => <a className="ent mono rl-id" href={runHref(r.id)}>{r.id}</a> },
   {
     key: 'suite',
     header: 'Suite',
     cell: (r) => {
       const imp = importOf(r);
       if (imp) return imp.source ? <span className="mono muted">{imp.source}</span> : null;
-      return r.suite ? <a className="mono rl-suite" href={filterHref('evals', { suite: r.suite })}>{r.suite}</a> : null;
+      return r.suite ? <a className="ent mono rl-suite" href={filterHref('evals', { suite: r.suite })}>{r.suite}</a> : null;
     },
   },
   { key: 'operation', header: 'Operation', cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} /> : null) },

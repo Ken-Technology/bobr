@@ -35,9 +35,9 @@ function Row({ o, onFollow }: { o: ApiObject; onFollow(to: Follow): void }) {
   const spec = familySpec(o);
   return (
     <div className="fm-tr fm-fam">
-      <a className="mono fm-name" href={href('families', o.name)}>{o.name}</a>
-      <a className="fm-a fm-ell fm-cat" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a>
-      <a className="mono fm-a fm-ell" href={href('models', spec.current)}>{spec.current}</a>
+      <a className="ent mono fm-name" href={href('families', o.name)}>{o.name}</a>
+      <a className="ent fm-ell fm-cat" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a>
+      <a className="ent mono fm-ell" href={href('models', spec.current)}>{spec.current}</a>
       <span className="fm-sw"><FollowSwitch name={o.name} spec={spec} onPick={onFollow} /></span>
       <span className="fm-next"><Next name={o.name} /></span>
       <span className="fm-flags">
