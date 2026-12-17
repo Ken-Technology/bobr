@@ -299,10 +299,22 @@ describe('Replace page', () => {
       'price settings of small-1, and asks fake-a for small-1-1214, its new name, and calls it small-1-1214 at fake-b.');
   });
 
+  it('shows what names the model under the picker until a new one is picked, with the hint under the field', async () => {
+    const { sent } = await open('#/replace?from=small-1', []);
+    const field = screen.getByText('New model', { selector: 'label' }).closest('.field') as HTMLElement;
+    expect(field.querySelector('.field-hint')?.textContent).toBe('Pick the model that takes its place, or type a new name.');
+    expect(screen.getByText('Pick the new model to see what each of these places becomes, and choose which ones move.')).toBeTruthy();
+    const used = (await screen.findByRole('heading', { name: 'Used by' })).closest('.card') as HTMLElement;
+    expect(await within(used).findByRole('list', { name: 'Group defaults' })).toBeTruthy();
+    expect(sent).toHaveLength(0);
+  });
+
   it('waits for a new model when the vendor id is no valid name, then sends no create for a model that exists', async () => {
     const { sent, user } = await open('#/replace?from=small-1&vendor=fake-b&vendor_model=Small%2F1', [{ ...GROUP, model: 'small-1' }]);
     expect(sent).toHaveLength(0);
-    expect(screen.getByText('Pick the model that takes its place, or type a new name.')).toBeTruthy();
+    // Small/1 is no model name, so the field starts empty, with its hint under it and the Used by card below.
+    expect(screen.getByText('Pick the model that takes its place, or type a new name.').classList.contains('field-hint')).toBe(true);
+    expect(await screen.findByRole('heading', { name: 'Used by' })).toBeTruthy();
     await user.click(screen.getByRole('combobox', { name: 'New model' }));
     await user.click(screen.getByRole('option', { name: /large-1/ }));
     await waitFor(() => expect(sent[0]?.body).toEqual({ from: ['small-1'], to: 'large-1', refs: [] }));

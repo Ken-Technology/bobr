@@ -3,8 +3,9 @@
 
 // The Replace page, #/replace?from=<a>[,<b>][&to=<model>][&vendor=<v>&vendor_model=<id>]: moves every place that
 // names the old models to a new one in one change set. Card 1 picks the new model and compares them, card 2 lists
-// each place from the server's dry run with a checkbox, card 3 sums it up and applies. Nothing is written before
-// Apply, and the old models stay in the project. The server plans every place; this page shows its answers.
+// each place from the server's dry run with a checkbox, card 3 sums it up and applies. Until a model is picked, card
+// 1 is followed by each old model's Used by card. Nothing is written before Apply, and the old models stay in the
+// project. The server plans every place; this page shows its answers.
 import { type ReactElement, type ReactNode, useEffect, useId, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelSpec, ThinkingLevel } from '../../api/types';
@@ -26,6 +27,7 @@ import { NoteField } from '../../ui/NoteField';
 import { asksBehalf, useBehalf } from '../../ui/ObjectEditor';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { UndoSetDialog } from '../../ui/UndoSet';
+import { WhereUsed } from '../../ui/WhereUsed';
 import { renamedVendors } from '../registry/DuplicateModel';
 import { byName, specOf, useRegistry } from '../registry/registry';
 import { useUsage } from '../registry/usage';
@@ -61,6 +63,9 @@ function useDryRun(body: ReplaceRequest | undefined, round: number, onBehalfOf?:
 
 // AGAIN is what a 409 at apply leads to: the page reads the places again.
 const AGAIN = 'Something changed after this page read it, so the places were read again: check them, then apply again.';
+
+// PICK_HINT is the line under the New model field until a model is picked.
+const PICK_HINT = 'Pick the model that takes its place, or type a new name.';
 
 // refusalText is a refused request in words. The server's "the places changed after the preview" says what AGAIN
 // says, so a 409 with it reads AGAIN alone; another 409, such as a version conflict, names what changed first.
@@ -125,7 +130,7 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
     : undefined;
   const picker = (
     <div className="rp-pick">
-      <Field label="New model" error={problem}>
+      <Field label="New model" error={problem} hint={to === null ? PICK_HINT : undefined}>
         <Combobox value={to} allowCustom placeholder="Pick a model or type a new name" onChange={setTo}
           options={r.models.filter((o) => !from.includes(o.name)).map((o) => ({ value: o.name, hint: vendorsOf(specOf<ModelSpec>(o)).join(', ') }))} />
       </Field>
@@ -145,8 +150,10 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
           <>
             <Lede from={from} />
             <Step n={1} title="Replace with">
-              <div className="rp-b rp-one">{picker}<p className="muted">Pick the model that takes its place, or type a new name.</p></div>
+              <div className="rp-b rp-one">{picker}</div>
             </Step>
+            <p className="rp-lede">Pick the new model to see what each of these places becomes, and choose which ones move.</p>
+            {from.map((f) => <WhereUsed key={f} kind="model" name={f} title={from.length > 1 ? `Used by ${f}` : 'Used by'} />)}
           </>
         ) : (
           <ReplaceFlow key={to} from={from} to={to} exists={exists} vendor={address.vendor} vendorModel={address.vendorModel}
