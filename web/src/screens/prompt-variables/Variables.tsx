@@ -10,13 +10,14 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { downloadText } from '../../lib/download';
+import { NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import { PROMPT_TABS } from '../prompts/tabs';
 import '../../styles/entity.css';
 import {
@@ -35,7 +36,7 @@ const byName = (a: PromptVariableUse, b: PromptVariableUse) => (a.name < b.name 
 
 const COLUMNS: Column<PromptVariableUse>[] = [
   { key: 'name', header: 'Variable', mono: true, sort: byName, cell: (v) => v.name },
-  { key: 'required', header: 'Required', sort: (a, b) => requiredIn(a) - requiredIn(b), cell: requiredWords },
+  { key: 'required', header: 'Needed', phoneAside: true, sort: (a, b) => requiredIn(a) - requiredIn(b), cell: (v) => <Pill tone="neutral">{requiredWords(v)}</Pill> },
   {
     key: 'default',
     header: 'Default',
@@ -57,7 +58,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
         </span>
       )),
   },
-  { key: 'description', header: 'Description', hidePhone: true, cell: descriptionOf },
+  { key: 'description', header: 'Description', cell: (v) => descriptionOf(v) || <span className="none pv-nodesc">{NONE}</span> },
 ];
 
 // matches says whether v's name, a description or a prompt's name holds text, case aside.

@@ -86,7 +86,7 @@ describe('keys', () => {
     expect(within(ci).getByText('Agent')).toBeTruthy();
     expect(within(row('admin')).getByText('by bootstrap', { selector: '.ky-by' })).toBeTruthy();
     // What a key is bound to: its tenant and its grants, beside its role.
-    expect(within(row('checkout-web')).getByText('tenant tenant-a')).toBeTruthy();
+    expect(within(row('checkout-web')).getByTitle('The tenant the key acts for').textContent).toBe('tenant tenant-a');
     expect(within(row('checkout-web')).getByText('API key')).toBeTruthy();
     const bot = row('support-bot');
     expect(within(bot).getByText('sets tenant keys')).toBeTruthy();
@@ -189,7 +189,10 @@ describe('keys', () => {
     renderWithApp({ routes: [broken, ...keyFixtures()], hash: '#/keys' });
     await shown();
     expect(names()).toHaveLength(7); // the 5 live keys, and ana@example.com and evals for their quotas
-    expect(table().textContent).not.toMatch(/ by /);
+    // No author under any key's date. (A blocked quota still says "Blocked by" its budget.)
+    const dates = [...table().querySelectorAll('.ky-when')].map((w) => w.textContent);
+    expect(dates.length).toBeGreaterThan(0);
+    expect(dates.join('|')).not.toMatch(/ by /);
   });
 });
 

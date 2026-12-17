@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { RunVerdict, VerdictReason } from './evals';
-import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, sentenceReason, whyLines } from './verdicts';
+import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, sentenceReason, soFarWords, whyLines } from './verdicts';
 
 // ALL is every reason code the API names. It is typed by the API's enum, so typecheck fails here when
 // the API adds a code or drops one.
@@ -102,6 +102,14 @@ describe('reasonWords', () => {
     expect(reasonWords(noSplit)).toBe(noSplit.text);
     const proto = { ...full('run_running'), code: 'constructor', text: 'a line named like a built-in' } as unknown as VerdictReason;
     expect(reasonWords(proto)).toBe(proto.text);
+  });
+});
+
+describe('soFarWords', () => {
+  it('says how many cases have a result so far', () => {
+    expect(soFarWords(0)).toBe('No case has a result yet.');
+    expect(soFarWords(1)).toBe('So far 1 case has a result.');
+    expect(soFarWords(1200)).toBe('So far 1,200 cases have a result.');
   });
 });
 

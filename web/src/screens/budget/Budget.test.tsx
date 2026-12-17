@@ -85,6 +85,7 @@ describe('budget detail screen', () => {
     expect(screen.getByText('82% of $5.00 used')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'fake-a-monthly' })).toBeTruthy();
     expect(screen.getByText('soft')).toBeTruthy();
+    expect(screen.getByText('soft').className).toBe('pill nt');
     expect(screen.getByText('alert')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Budgets', current: false }).getAttribute('href')).toBe('#/budgets');
     const current = [...document.querySelectorAll('a[aria-current="page"]')];
@@ -97,6 +98,7 @@ describe('budget detail screen', () => {
     expect(await screen.findByText('When spent, calls run on small-1')).toBeTruthy();
     expect(screen.getByText('Limit $3.00 per bucket')).toBeTruthy();
     expect(screen.getByText('hard')).toBeTruthy();
+    expect(screen.getByText('hard').className).toBe('pill nt');
 
     cleanup();
     renderWithApp({ hash: '#/budget/fc', routes: routesAt(now) });
