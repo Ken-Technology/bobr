@@ -67,6 +67,7 @@ export function howMany(n: number, one: string, more = `${one}s`): string {
 // internal/core/registry.go): a change set that holds one cannot be undone, so no Undo is offered for it.
 export const NO_UNDO_KINDS: ReadonlySet<string> = new Set([
   'key', 'secret', 'cache', 'origin', 'capacity', 'hold', 'bills', 'dataset', 'judge_status', 'trace_deletion', 'pick', 'tenant_key',
+  'tenant_deletion',
 ]);
 
 // undoable is whether a change set with these changes can be undone in one step.

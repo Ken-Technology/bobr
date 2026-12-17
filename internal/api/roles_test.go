@@ -44,14 +44,32 @@ func TestRolesEveryRoute(t *testing.T) {
 	srv := servertest.Start(t)
 	keys := rolesKeys(t, srv)
 	below := map[core.Role4Key]core.Role4Key{core.RoleRead: core.RoleCall, core.RoleChange: core.RoleRead, core.RoleAdmin: core.RoleChange}
-	fill := strings.NewReplacer("{kind}", "group", "{name}", "nope", "{id}", "1")
+	fill := strings.NewReplacer("{kind}", "group", "{name}", "nope", "{id}", "1", "{tenant}", "acme", "{session}", "chat-1")
+	// Routes open to call whose handler needs admin or a grant: every key below admin without the grant gets the
+	// handler's 403, and an admin key does not.
+	byHandler := map[string]string{
+		"DELETE /admin/v1/tenants/{tenant}/data":                      "deleting a tenant's data needs the admin role or the tenant_data grant",
+		"DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores": "deleting a tenant's data needs the admin role or the tenant_data grant",
+	}
 	checked := 0
 	for _, rt := range api.New(srv.Parts).Routes() {
+		method, path, _ := strings.Cut(rt.Pattern, " ")
+		path = fill.Replace(path)
+		if msg, ok := byHandler[rt.Pattern]; ok {
+			delete(byHandler, rt.Pattern)
+			for _, role := range []core.Role4Key{core.RoleCall, core.RoleRead, core.RoleChange} {
+				resp, body := srv.Do(t, method, path, "{}", "Authorization", "Bearer "+keys[role], core.HeaderReason, "test")
+				if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(body), msg) {
+					t.Errorf("%s with a %s key: %d %s, want 403 %q", rt.Pattern, role, resp.StatusCode, body, msg)
+				}
+			}
+			if resp, body := srv.Do(t, method, path, "{}", "Authorization", "Bearer "+keys[core.RoleAdmin], core.HeaderReason, "test"); resp.StatusCode == http.StatusForbidden {
+				t.Errorf("%s with an admin key: 403 %s", rt.Pattern, body)
+			}
+		}
 		if rt.Role == api.RoleNone || rt.Role == core.RoleCall {
 			continue
 		}
-		method, path, _ := strings.Cut(rt.Pattern, " ")
-		path = fill.Replace(path)
 		resp, body := srv.Do(t, method, path, "{}", "Authorization", "Bearer "+keys[below[rt.Role]], core.HeaderReason, "test")
 		forbidden := `"forbidden"`
 		if rt.Format == api.FormatLangfuse { // Langfuse names an error by its status
@@ -74,6 +92,9 @@ func TestRolesEveryRoute(t *testing.T) {
 	}
 	if checked < 19 { // the route table has 19 routes above call: 10 read, 4 change, 5 admin
 		t.Fatalf("checked %d routes; the route table has more", checked)
+	}
+	for pattern := range byHandler {
+		t.Errorf("%s is not in the route table", pattern)
 	}
 }
 

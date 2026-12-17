@@ -21,7 +21,7 @@ func TestGrantSchemaMaxLength(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := strings.Repeat("a", 128) + "/" + strings.Repeat("b", 127) // a prompt name of core.MaxPromptNameLen
-	valid := []string{core.GrantTenantKeys, core.BudgetLimitsGrant(strings.Repeat("a", 128)),
+	valid := []string{core.GrantTenantKeys, core.GrantTenantData, core.BudgetLimitsGrant(strings.Repeat("a", 128)),
 		core.RateLimitsGrant(strings.Repeat("a", 128)), core.PromptsGrant(name + "/")}
 	tooLong := core.PromptsGrant(name + "b/")
 	for _, schema := range []string{"APIKey", "Principal", "CreateKeyRequest"} {

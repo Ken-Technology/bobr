@@ -122,6 +122,10 @@ operation support.triage is now version 2 (change <any>)
 
 Mark an operation sensitive when its text must never be stored anywhere: no capture, no response cache, no text in logs ([Capture, sensitive and zero-retention calls](../concepts/capture-and-sensitive-calls.md)).
 
+## Deleting a customer's data
+
+When a customer of your product leaves or asks to be erased, an `admin` key, or a `call` or `change` key with the grant `tenant_data`, deletes everything its tenant owns in a project with `bobr tenant delete`: its ledger rows and captures, its traces, the scores on its sessions, its imported feedback, prompt archive versions, A/B outcomes, tenant keys, picks and cache entries. `bobr tenant delete-session-scores` deletes the scores of one session only. Both count first with `--dry-run`, need a note, run again safely, and write a `tenant_deletion` change that records who, why and how much. Neither is an MCP tool. Give the backend that erases customers a key with the grant rather than an admin key: the grant opens only these two deletes, which also remove the tenant's own vendor keys, and a key bound to a tenant can never carry it. [Deleting a tenant's data](../tenancy.md#deleting-a-tenants-data) says what goes and what stays.
+
 ## Signing in to the app
 
 Without OpenID Connect, the app signs in with a key of role `read` or higher, pasted into the sign-in page. To let people sign in with your identity provider, register bobr there with the redirect URL `<BOBR_PUBLIC_URL>/auth/callback`, and set:

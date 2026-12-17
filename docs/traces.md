@@ -283,6 +283,8 @@ A deletion holds the lock of each trace it deletes, as a span write does, until 
 bobr traces delete --where 'user:user-7' --since 90d --note "user asked for deletion"
 ```
 
+To delete a whole tenant's traces with the rest of its data, ledger rows included, use `bobr tenant delete` ([Deleting a tenant's data](tenancy.md#deleting-a-tenants-data)). It deletes a trace whole only when no other tenant's span or call is in it.
+
 ## The app
 
 The web app's **Traces** page, a tab of Calls, lists traces with a filter box that takes the trace filter. A text search shows each trace's matches as chips that open the trace at that step. It has three parts: All (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).

@@ -360,6 +360,7 @@ type Store interface {
 	// tenancy: the tenants' store interface.
 	TenantKeyStore
 	PickStore
+	TenantDataStore
 
 	// surfaces: the CLI's, MCP's and web app's store interface.
 }

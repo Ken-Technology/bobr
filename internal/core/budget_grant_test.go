@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
-// ValidGrant knows tenant_keys, budget-limits:<a valid name> and rate-limits:<a valid name>, and nothing else.
+// ValidGrant knows tenant_keys, tenant_data, budget-limits:<a valid name> and rate-limits:<a valid name>, and nothing else.
 func TestValidGrant(t *testing.T) {
 	for _, g := range []string{
 		GrantTenantKeys,
+		GrantTenantData,
 		"budget-limits:ai-allowance",
 		"budget-limits:" + strings.Repeat("a", 128),
 		BudgetLimitsGrant("team.support_v2"),
@@ -32,6 +33,8 @@ func TestValidGrant(t *testing.T) {
 		"budget-limits",
 		"bogus",
 		"tenant_keys,budget-limits:a",
+		"tenant_data:acme",
+		"tenant-data",
 		"rate-limits:",
 		"rate-limits:Bad Name",
 	} {

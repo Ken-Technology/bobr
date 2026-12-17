@@ -37,6 +37,7 @@ type mapping struct {
 	RunTenant      string        `yaml:"run_tenant"`      // the tenant the run belongs to
 	Items          string        `yaml:"items"`           // the list of items; "" means the root is the list
 	CaseID         string        `yaml:"case_id"`         // required
+	SessionID      string        `yaml:"session_id"`      // the session each item came from, as calls name it
 	Candidate      string        `yaml:"candidate"`       // a path, or
 	CandidateValue string        `yaml:"candidate_value"` // one name for every item; both "" mean imported
 	Output         string        `yaml:"output"`          // required
@@ -210,6 +211,14 @@ func (m *mapping) result(i int, item any) (core.EvalResult, error) {
 	}
 	if res.CaseID, ok = idText(v); !ok || res.CaseID == "" {
 		return res, notA("case_id", m.CaseID, "a string or a number")
+	}
+	if m.SessionID != "" {
+		if v, ok = lookup(item, m.SessionID); !ok {
+			return res, missing("session_id", m.SessionID)
+		}
+		if res.SessionID, ok = idText(v); !ok || res.SessionID == "" {
+			return res, notA("session_id", m.SessionID, "a string or a number")
+		}
 	}
 	if m.Candidate != "" {
 		if v, ok = lookup(item, m.Candidate); !ok {
