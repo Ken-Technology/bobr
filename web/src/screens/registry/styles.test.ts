@@ -51,11 +51,12 @@ describe('registry stylesheets', () => {
     expect(css).toContain('.rg .rv .rseg{min-width:fit-content;height:34px}');
   });
 
-  it("lays a page's props out as two columns on a phone, with the upstream state on a row of its own", async () => {
-    const p = phone(await sheet('registry.css'));
-    expect(p).toContain('.rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}');
-    expect(p).toContain('.rg .props .rg-upr{grid-column:1 / -1}');
-    expect(p).toContain('.rg .rg-up .link{white-space:nowrap}');
+  it("lays a page's props out as two columns on a phone, and a model's upstream state as an amber line above its cards", async () => {
+    const css = await sheet('registry.css');
+    expect(phone(css)).toContain('.rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}');
+    expect(css).toContain('.rg .props{display:flex;flex-wrap:wrap;gap:8px 24px;margin:0 0 20px;font-size:13px}');
+    expect(css).toContain('.rg .rg-upn{margin:0 0 16px}');
+    expect(css).not.toContain('.rg-upr');
   });
 
   it("draws a history entry's fold toggle as a grey line", async () => {

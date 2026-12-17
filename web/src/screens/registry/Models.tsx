@@ -34,7 +34,7 @@ import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
-import { UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
+import { UpstreamNotice, UpstreamState, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
 import './models-bulk.css';
 
@@ -267,18 +267,13 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         title={<span className="mono">{name}</span>}
         actions={o && can(session, editRole('model')) && (
           <>
-            <Button size="sm" className="hide-phone" onClick={() => setRenaming(true)}>Rename</Button>
-            <Button size="sm" className="hide-phone" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
-            <Button size="sm" className="hide-phone" onClick={() => setEditing('form')}>Edit</Button>
+            {/* Edit and Replace everywhere are buttons at every width; the rarer actions are one menu beside them. */}
+            <MoreMenu label={`More for model ${name}`} items={[
+              { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
+              { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
+            ]} />
+            <Button size="sm" onClick={() => setEditing('form')}>Edit</Button>
             <ReplaceButton from={[name]} primary />
-            {/* On a phone the header keeps Replace everywhere, and the rest is one menu. */}
-            <span className="only-phone">
-              <MoreMenu label={`More for model ${name}`} items={[
-                { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
-                { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
-                { key: 'edit', label: 'Edit', run: () => setEditing('form') },
-              ]} />
-            </span>
           </>
         )}
       />
@@ -307,7 +302,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const price = source.from === 'none' ? undefined : source.price;
   const unconfirmed = priceKeeping(m) === 'unconfirmed';
   const caps = m.capabilities ?? {};
-  // A model with no thinking control, or no catalog link, says so in its props: a card for one line is too much.
+  // A model with no thinking control says so in Capabilities, and one with no catalog link in its props: a card for one
+  // line is too much.
   const noThinking = (thinking.data?.levels ?? caps.thinking_levels ?? []).length === 0;
   const thinkingCard = noThinking ? null : <ThinkingCard r={r} name={name} levels={caps.thinking_levels} words={thinking.data} />;
   const catalogCard = m.catalog ? <CatalogFactsCard id={m.catalog} detail={facts} /> : null;
@@ -316,6 +312,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
       <CardHeader title="Capabilities" />
       <div className="cb">
         <dl className="kv rg-price">
+          {noThinking && <div className="rg-kvr"><dt>Thinking</dt><dd>No control</dd></div>}
           <div className="rg-kvr"><dt>Tools</dt><dd>{yes(caps.tools)}</dd></div>
           <div className="rg-kvr"><dt>JSON schema</dt><dd>{yes(caps.json_schema)}</dd></div>
           <div className="rg-kvr"><dt>Streaming</dt><dd>{yes(caps.streaming)}</dd></div>
@@ -335,10 +332,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <dl className="props">
             {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
             <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
-            {noThinking && <div><dt>Thinking</dt><dd>No control</dd></div>}
             {!m.catalog && <div><dt>Catalog</dt><dd>Not linked</dd></div>}
             {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
-            <UpstreamRow name={name} />
             {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
             {known?.release_date ? <div><dt>Released</dt><dd>{known.release_date}</dd></div> : null}
             {use.error ? <UnreadUseProp /> : (
@@ -347,10 +342,10 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
                 <div><dt>Spend, 7 days</dt><dd>{week ? money(week.cost) : '-'}</dd></div>
               </>
             )}
-            <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>
           {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
+          <UpstreamNotice name={name} />
           <div className="two rg-top">
             <Card>
               <CardHeader title="Price">
@@ -387,7 +382,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
               {catalogCard}
             </div>
           )}
-          <ModelUsedBy name={name} action={can(session, editRole('model')) ? <ReplaceButton from={[name]} /> : undefined} />
+          <ModelUsedBy name={name} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version}
               onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, backWords('model', name, renamedTo)) : r.reload())} />

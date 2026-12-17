@@ -14,9 +14,16 @@ const signedInAs = (role: string): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
-// open clicks the page's Rename, types the new name and asks for the review; it answers the dialog.
+// open picks the page's Rename (a button on an operation's or a vendor's page, an item of the More menu on a
+// model's), types the new name and asks for the review; it answers the dialog.
 async function open(user: UserEvent, dialogName: string, to: string): Promise<HTMLElement> {
-  await user.click(screen.getByRole('button', { name: 'Rename' }));
+  const more = screen.queryByRole('button', { name: /^More for model / });
+  if (more) {
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+  } else {
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+  }
   const d = screen.getByRole('dialog', { name: dialogName });
   const input = within(d).getByLabelText('New name');
   await user.clear(input);
@@ -107,9 +114,10 @@ describe('Rename from an object page', () => {
     expect(headerButtons()).toEqual(['Rename', 'Edit']);
   });
 
-  it('puts Rename first on a model page', async () => {
-    await renderSettled({ routes: demo, hash: '#/models/embed-1' });
-    expect(headerButtons()).toEqual(['Rename', 'Duplicate', 'Edit']);
+  it('puts Rename first in the More menu on a model page', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
+    await user.click(screen.getByRole('button', { name: 'More for model embed-1' }));
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate']);
   });
 
   it('says the change was a rename, on the page and in the history', async () => {

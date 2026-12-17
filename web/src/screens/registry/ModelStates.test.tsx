@@ -20,6 +20,11 @@ const NOW = new Date('2026-12-16T10:00:00Z');
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
 // upstreamOf is the Upstream cell of a model's row.
 const upstreamOf = (name: string) => [...rowOf(name).querySelectorAll('td')].pop() as HTMLElement;
+// notice is the model page's amber upstream line, once the states are read.
+const notice = async () => {
+  await waitFor(() => expect(document.querySelector('.rg-upn')).not.toBeNull());
+  return document.querySelector('.rg-upn') as HTMLElement;
+};
 
 describe('model upstream states', () => {
   it('says each state in words', () => {
@@ -55,20 +60,22 @@ describe('model upstream states', () => {
   });
 
   it.each([
-    ['small-1', 'Newer version', 'new_version'],
-    ['large-1', 'Price changed', 'price_change'],
-    ['mid-1', /^Retiring /, 'retiring'],
-  ])('shows the state on the page of %s, with a way to the inbox on its kind', async (model, words, kind) => {
+    ['small-1', /^A newer version of small-1 is out: small-1-1214 at fake-b\./, 'new_version'],
+    ['large-1', /^A vendor changed the price calls to large-1 bill\./, 'price_change'],
+    ['mid-1', /^mid-1 (retires|retired) on /, 'retiring'],
+  ])('says the state of %s in an amber line above Price, with a way to the inbox on its kind', async (model, words, kind) => {
     renderWithApp({ hash: `#/models/${model}`, routes: [...upstreamModelRoutes(), ...registry] });
-    const pill = await screen.findByText(words);
-    const row = pill.closest('div') as HTMLElement;
-    expect(within(row).getByText('Upstream')).toBeTruthy();
-    expect(within(row).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe(`#/inbox?group=models&kind=${kind}`);
+    const line = await notice();
+    expect(line.classList.contains('rg-unmet')).toBe(true);
+    expect(line.querySelector('.rg-unmet-h')?.textContent).toMatch(words);
+    expect(line.nextElementSibling?.classList.contains('rg-top')).toBe(true);
+    expect(within(line).getByRole('link', { name: 'Open in inbox' }).getAttribute('href')).toBe(`#/inbox?group=models&kind=${kind}`);
+    expect(document.querySelector('.props')?.textContent).not.toContain('Upstream');
   });
 
   it('gives a change person Review switch to the newer version, and the inbox only while an item waits', async () => {
     renderWithApp({ hash: '#/models/small-1', routes: [signedInAs('change'), ...upstreamModelRoutes(), ...registry] });
-    const row = (await screen.findByText('Newer version')).closest('div') as HTMLElement;
+    const row = await notice();
     expect((await within(row).findByRole('link', { name: 'Review switch' })).getAttribute('href'))
       .toBe('#/replace?from=small-1&vendor=fake-b&vendor_model=small-1-1214');
     expect(within(row).getByRole('link', { name: 'Open in inbox' })).toBeTruthy();
@@ -81,14 +88,14 @@ describe('model upstream states', () => {
         price: 'set_by_hand', price_vendor: '' })] } }),
     };
     renderWithApp({ hash: '#/models/small-1', routes: [signedInAs('change'), added, ...registry] });
-    const row = (await screen.findByText('Newer version')).closest('div') as HTMLElement;
+    const row = await notice();
     expect((await within(row).findByRole('link', { name: 'Review switch' })).getAttribute('href')).toBe('#/replace?from=small-1&to=small-1-1214');
     expect(within(row).queryByRole('link', { name: 'Open in inbox' })).toBeNull();
   });
 
   it('gives a read person no Review switch', async () => {
     renderWithApp({ hash: '#/models/small-1', routes: [signedInAs('read'), ...upstreamModelRoutes(), ...registry] });
-    const row = (await screen.findByText('Newer version')).closest('div') as HTMLElement;
+    const row = await notice();
     expect(within(row).getByRole('link', { name: 'Open in inbox' })).toBeTruthy();
     expect(within(row).queryByRole('link', { name: 'Review switch' })).toBeNull();
   });
@@ -127,12 +134,13 @@ describe('model upstream states', () => {
     expect(calls.filter((c) => c.path === '/admin/v1/upstream/models')).toHaveLength(1);
   });
 
-  it('links an up to date model to nothing', async () => {
-    renderWithApp({ hash: '#/models/small-2', routes: [...upstreamModelRoutes(), ...registry] });
-    const word = await screen.findByText('Up to date');
-    const row = word.closest('div') as HTMLElement;
-    expect(within(row).getByText('Upstream')).toBeTruthy();
-    expect(within(row).queryByRole('link')).toBeNull();
+  it('draws no upstream line for an up to date model', async () => {
+    const { calls } = renderWithApp({ hash: '#/models/small-2', routes: [...upstreamModelRoutes(), ...registry] });
+    await screen.findByText('Types');
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/upstream/models')).toBe(true));
+    await act(async () => {}); // the answer reaches the page
+    expect(document.querySelector('.rg-upn')).toBeNull();
+    expect(screen.queryByText('Upstream')).toBeNull();
   });
 
   it('keeps the model page whole when the route fails', async () => {
@@ -150,7 +158,8 @@ describe('model upstream states', () => {
     await act(async () => {});
     expect(screen.queryByText('Upstream')).toBeNull();
     expect(screen.queryByRole('link', { name: 'Open in inbox' })).toBeNull();
-    expect(screen.getByText('Version')).toBeTruthy();
+    expect(screen.getByText('Updated')).toBeTruthy();
+    expect(document.querySelector('.rg-upn')).toBeNull();
     // the registry's test routes answer no live load, which says so on its own; nothing says the upstream read failed
     expect(screen.queryAllByRole('alert').filter((a) => a.textContent?.includes('no such route'))).toEqual([]);
   });
