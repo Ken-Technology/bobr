@@ -32,13 +32,20 @@ describe('inbox sentence', () => {
     expect(screen.getByText('fake-a/nimbus-2').className).toBe('mono');
   });
 
-  it('leaves a name the item does not carry as words, and links a successor the server names', () => {
+  it('links the successor a retiring item names, and leaves a name the item does not carry as words', () => {
     const retiring = items().find((i) => i.kind === 'retiring')!;
     draw(retiring);
     expect(screen.getByRole('link', { name: 'mid-1' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'large-1' })).toBeNull(); // the demo item carries no new_model
-    draw({ ...retiring, new_model: 'large-1' });
-    expect(screen.getByRole('link', { name: 'large-1' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe(entityHref('model', 'large-1'));
+    draw({ ...retiring, new_model: undefined });
+    expect(screen.getAllByRole('link', { name: 'large-1' })).toHaveLength(1); // the second drawing leaves it as words
+  });
+
+  it("links an eval gate's candidate model, which its id names", () => {
+    const gate = items().find((i) => i.kind === 'eval_gate' && i.id.includes(':model:'))!;
+    const name = gate.id.slice(gate.id.lastIndexOf(':model:') + ':model:'.length);
+    draw(gate);
+    expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(entityHref('model', name));
   });
 
   it('never takes a word of the project settings for a name', () => {

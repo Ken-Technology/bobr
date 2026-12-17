@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { retiringRows, reviewItems } from './fixtures';
 import {
-  cut, daysTone, kindTone, kindWords, NOT_ROUTED, NOT_SENT, objectHref, reasonLines, reviewHref, ROUTED, routedLine, signedMoney, sortItems,
-  sortRetiring, statusOf, suggestionsOf, viewOf, withinOf,
+  cut, daysTone, kindTone, kindWords, namesOfItem, NOT_ROUTED, NOT_SENT, objectHref, reasonLines, reviewHref, ROUTED, routedLine, signedMoney,
+  sortItems, sortRetiring, statusOf, subjectLabel, suggestionsOf, viewOf, withinOf,
 } from './review';
 import type { ReviewItem, RetiringRow } from './types';
 
@@ -33,6 +33,34 @@ describe('reasonLines', () => {
     // The emoji's two units sit at 6 and 7; a cut at 7 would keep only the first.
     expect(cut('abcdef😀ghijk', 10)).toBe('abcdef...');
     expect(cut('abcde😀ghijkl', 10)).toBe('abcde😀...');
+  });
+});
+
+describe('namesOfItem', () => {
+  it("names each value an item's details hold, with its page when it has one", () => {
+    expect([...namesOfItem(byId(21))]).toStrictEqual([
+      ['swift', '#/families/swift'], ['large-1', '#/models/large-1'], ['acme/swift-4', '#/catalog/acme/swift-4'],
+    ]);
+    expect([...namesOfItem(byId(12))]).toStrictEqual([['fake-a', '#/vendors/fake-a'], ['Swift-2', undefined]]);
+    expect([...namesOfItem(byId(31))]).toStrictEqual([['demo', undefined], ['fake-a/swift-3', undefined]]);
+    // cirrus-1 has no lab before it, so it may not be a model of the project: no page.
+    expect([...namesOfItem(byId(51))]).toStrictEqual([
+      ['fake-b', '#/vendors/fake-b'], ['cirrus', '#/families/cirrus'], ['cirrus-1', undefined], ['nimbus/cirrus-1', '#/catalog/nimbus/cirrus-1'],
+    ]);
+  });
+});
+
+describe('subjectLabel', () => {
+  it("reads an item's key as what it is about, its name and what a guard checks", () => {
+    expect(subjectLabel(byId(32))).toEqual({ lead: 'Source', name: 'demo', tail: 'size check' });
+    expect(subjectLabel(withDetails({ source: 'demo', guard: 'churn' }, { kind: 'guard', subject: 'demo:churn' })))
+      .toEqual({ lead: 'Source', name: 'demo', tail: 'change check' });
+    expect(subjectLabel(withDetails({ source: 'demo', guard: 'disagree' }, { kind: 'guard', subject: 'demo:disagree' })).tail)
+      .toBe('check against the other sources');
+    expect(subjectLabel(withDetails({}, { kind: 'hold', subject: 'family:x:a/b' }))).toEqual({ lead: 'Family', name: 'x' });
+    expect(subjectLabel(byId(41))).toEqual({ lead: 'Offer', name: 'fake-a/swift-3' });
+    expect(subjectLabel(byId(12))).toEqual({ lead: '', name: 'fake-a/Swift-2' });
+    expect(subjectLabel(withDetails({}, { kind: 'later' as unknown as ReviewItem['kind'], subject: 'x:y' }))).toEqual({ lead: '', name: 'x:y' });
   });
 });
 

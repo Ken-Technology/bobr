@@ -125,20 +125,30 @@ export function syncText(res: SyncResult): string {
 // KindStats is one kind's counts; kind is a string so a caller can ask about any row of the rules table.
 type KindStats = Omit<S['UpstreamKindStats'], 'kind'> & { kind: string };
 
-// statText is a rule row's last 30 days: "38 seen: 5 waiting, 3 applied, 4 dismissed, 26 closed by bobr". Each item
-// counts once, so the parts add up to seen; dismissed is a person's, closed by bobr is an item bobr closed itself. The
-// faint dash while the counts load or for a kind they leave out.
-export function statText(stats: { kinds: KindStats[] } | undefined, kind: string): string {
+// StatPart is one count of a rule row's last 30 days, with the inbox tab that lists its items when one does: waiting
+// items are under Needs you, what bobr applied under Applied automatically, and dismissals, a person's or bobr's,
+// under Dismissed. Applied and undone items have no tab.
+export interface StatPart { text: string; state?: 'open' | 'auto_applied' | 'dismissed' }
+
+// statParts is a rule row's last 30 days: "38 seen" and each count. Each item counts once, so the counts add up to
+// seen; dismissed is a person's, closed by bobr is an item bobr closed itself. NONE (the faint dash) while the counts
+// load or for a kind they leave out, "None" when nothing was seen.
+export function statParts(stats: { kinds: KindStats[] } | undefined, kind: string): string | { seen: string; parts: StatPart[] } {
   const s = stats?.kinds.find((k) => k.kind === kind);
   if (!s) return NONE;
   if (!s.seen) return 'None';
-  const parts = [
-    s.waiting ? `${count(s.waiting)} waiting` : '',
-    s.applied ? `${count(s.applied)} applied` : '',
-    s.auto_applied ? `${count(s.auto_applied)} applied automatically` : '',
-    s.dismissed ? `${count(s.dismissed)} dismissed` : '',
-    s.closed_by_bobr ? `${count(s.closed_by_bobr)} closed by bobr` : '',
-    s.undone ? `${count(s.undone)} undone` : '',
-  ].filter(Boolean);
-  return `${count(s.seen)} seen: ${parts.join(', ')}`;
+  const part = (n: number | undefined, words: string, state?: StatPart['state']): StatPart[] => (n ? [{ text: `${count(n)} ${words}`, state }] : []);
+  return {
+    seen: `${count(s.seen)} seen`,
+    parts: [
+      ...part(s.waiting, 'waiting', 'open'), ...part(s.applied, 'applied'), ...part(s.auto_applied, 'applied automatically', 'auto_applied'),
+      ...part(s.dismissed, 'dismissed', 'dismissed'), ...part(s.closed_by_bobr, 'closed by bobr', 'dismissed'), ...part(s.undone, 'undone'),
+    ],
+  };
+}
+
+// statText is statParts in one line: "38 seen: 5 waiting, 3 applied, 4 dismissed, 26 closed by bobr".
+export function statText(stats: { kinds: KindStats[] } | undefined, kind: string): string {
+  const s = statParts(stats, kind);
+  return typeof s === 'string' ? s : `${s.seen}: ${s.parts.map((p) => p.text).join(', ')}`;
 }

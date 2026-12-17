@@ -23,8 +23,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // dayWords is a YYYY-MM-DD date as a person reads it: "Jan 16, 2027". Noon keeps it on its day in every zone.
 export const dayWords = (ymd: string): string => `${dateShort(`${ymd}T12:00:00`)}, ${ymd.slice(0, 4)}`;
 
-// parts splits a sentence into its words and the runs that may be names or dates, in order.
-function parts(text: string): { text: string; token: boolean }[] {
+// sentenceParts splits a sentence into its words and the runs that may be names or dates, in order.
+export function sentenceParts(text: string): { text: string; token: boolean }[] {
   const out: { text: string; token: boolean }[] = [];
   let at = 0;
   for (const m of text.matchAll(TOKEN)) {
@@ -39,7 +39,7 @@ function parts(text: string): { text: string; token: boolean }[] {
 
 // sentenceText is a sentence's words as Sentence draws them: the same words, each date written out.
 export const sentenceText = (text: string): string =>
-  parts(text).map((p) => (p.token && DATE.test(p.text) ? dayWords(p.text) : p.text)).join('');
+  sentenceParts(text).map((p) => (p.token && DATE.test(p.text) ? dayWords(p.text) : p.text)).join('');
 
 // namesOf is each name an item carries, with its kind. The project's settings are no name: "this project" stays
 // a word.
@@ -52,6 +52,9 @@ export function namesOf(item: InboxItem): Map<string, string> {
   for (const t of item.touches ?? []) put(t.name, t.kind);
   put(item.model, 'model');
   put(item.new_model, 'model');
+  // An eval gate's id ends with its candidate, "eval_gate:<run>:model:<model>": the model its sentence names.
+  const gate = `eval_gate:${item.subject?.name ?? ''}:model:`;
+  if (item.kind === 'eval_gate' && item.id.startsWith(gate)) put(item.id.slice(gate.length), 'model');
   put(item.vendor, 'vendor');
   put(item.vendor_model, 'vendor_model');
   return names;
@@ -61,7 +64,7 @@ export function Sentence({ text, item }: { text: string; item: InboxItem }): Rea
   const names = namesOf(item);
   return (
     <>
-      {parts(text).map((p, i) => {
+      {sentenceParts(text).map((p, i) => {
         if (p.token && DATE.test(p.text)) return <Fragment key={i}>{dayWords(p.text)}</Fragment>;
         const kind = p.token ? names.get(p.text) : undefined;
         if (kind === undefined) return <Fragment key={i}>{p.text}</Fragment>;

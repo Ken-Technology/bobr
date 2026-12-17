@@ -22,12 +22,16 @@
   .up .up-rules tbody tr{display:grid;border-top:1px solid var(--line)}
   .up .up-rules tbody th,.up .up-rules tbody td{width:auto;border-top:0}
   .up .up-rules tbody td{padding-top:0}
-  /* The three choices share the row and wrap their words, so none is cut off on a narrow phone. */
-  .up .up-rules .seg{display:flex;border-radius:12px}
-  .up .up-rules .seg button{flex:1 1 0;min-width:0;height:auto;min-height:30px;padding:4px 6px;border-radius:10px;white-space:normal;line-height:1.25;text-align:center}
+  /* The three choices stack, full width, in the same order: no label wraps and none is cut off. */
+  .up .up-rules .seg{display:flex;flex-direction:column;align-items:stretch;gap:2px;border-radius:10px;overflow:visible}
+  .up .up-rules .seg button{justify-content:flex-start;height:36px;padding:0 12px;border-radius:8px;white-space:normal;text-align:left}
+  /* A card's heading and its note stack. */
+  .up .card-h{flex-wrap:wrap}
+  .up .card-h > .up-hint{flex-basis:100%}
 }
 /* The rules table's third column, the last 30 days: the counts wrap. */
 .up .up-rules .up-n{width:24%;font-size:13px}
+.up .up-rules .up-n .link{font-size:inherit}
 /* The "Where bobr looks" card. */
 .up .up-src .up-nw{white-space:nowrap}
 .up .up-desc{margin:0;padding:6px 16px 4px;color:var(--muted);font-size:13px;line-height:1.5;max-width:80ch}
@@ -35,20 +39,32 @@
 .up .up-said:empty{margin:0}
 .up .up-h{display:flex;align-items:center;gap:10px;min-height:30px;padding:14px 16px 2px}
 .up .up-h h3{margin:0;font-size:13px;font-weight:600}
-.up .up-h .muted{font-size:12.5px}
-.up .up-h .btn{margin-left:auto}
+.up .up-hl > .muted{font-size:12.5px}
+.up .up-hl{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;min-width:0}
+/* The heading's switch and Check now sit over the tables' switch and button columns (Sources.tsx, GRID). The
+   heading's 16px right padding is inside the table's last 96px column, so its last column here is 80px. */
+.up .up-ends{display:grid;grid-template-columns:96px 80px;align-items:center;margin-left:auto;flex:none}
+.up .up-ends .up-swt{grid-column:1;padding-left:10px}
+.up .up-ends .btn{grid-column:2;justify-self:end}
 /* A source's switch, with On or Off beside it: its row or heading names the source. */
 .up .up-src .up-swt{display:inline-flex;flex:none;align-items:center;gap:6px;vertical-align:middle}
 .up .up-src .up-swt .swt{margin-top:0}
 .up .up-src .up-swt .swt-t{flex:none}
 .up .up-src .up-swt .swt-t label{font-size:12.5px;white-space:nowrap}
-/* In a heading it sits at the right, before the Check button when there is one. */
-.up .up-h .up-swt{margin-left:auto}
-.up .up-h .up-swt ~ .btn{margin-left:0}
 /* A last check can be long (a failure and its reason): it wraps, and a failure reads red. */
 .up .up-src .st{white-space:normal;align-items:flex-start;line-height:1.45}
 .up .up-src .st::before{margin-top:6px}
 .up .up-src .st.fail{color:var(--red)}
+/* a vendor whose list failed links its page, under the failure, in line with its words */
+.up .up-src .up-fix{display:block;margin:2px 0 0 14px;font-size:12.5px}
+/* Both tables share one grid (Sources.tsx, GRID), whose fixed columns take 732px: from 1200px wide the details
+   column keeps at least 176px of the card. A narrower window sizes each table by its words, so the details never
+   shrink to nothing under their neighbours and the table never scrolls sideways. */
+@media (min-width:1200px){.up .up-src .dtbl{table-layout:fixed}}
+@media (min-width:768px) and (max-width:1199px){.up .up-src .dtbl col{width:auto !important}}
+/* Check now is wider than its 96px column's padded box: it keeps to the column's right edge and takes the room it
+   lacks from the padding on its left, so it lines up with the heading's (.up-ends) and the table never scrolls sideways. */
+@media (min-width:768px){.up .up-src .dtbl td.r > .dtbl-v{display:flex;justify-content:flex-end}}
 /* The rules table's head names the count column; a phone hides that head, so each cell names it. */
 .up .up-rules .up-lbl{display:none}
 @media (max-width:640px){
@@ -56,7 +72,9 @@
   .up .up-rules .up-lbl{display:inline}
   /* The retirement row is not counted: its dash says nothing on a phone. */
   .up .up-rules .up-n.up-skip{display:none}
-  /* A section's title, how often and its button wrap as a whole rather than word by word. */
-  .up .up-h{flex-wrap:wrap}
-  .up .up-h h3,.up .up-h>.muted{white-space:nowrap}
+  /* A section's title, how often and its state stack at the left; its switch and Check now stay at the right. */
+  .up .up-h{align-items:flex-start}
+  .up .up-hl{flex-direction:column;align-items:flex-start;gap:2px}
+  .up .up-hl h3,.up .up-hl > .muted{white-space:nowrap}
+  .up .up-ends{display:flex;gap:8px}
 }

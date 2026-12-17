@@ -12,7 +12,8 @@ import { openHref, openLabel } from '../inbox/links';
 import type { InboxItem } from '../inbox/types';
 import { fixtures as registry } from '../registry/fixtures';
 import { sourceRoutes, sources } from './fixtures';
-import { errorWords, every, sourceState, statText, switchedText, switchSentence, syncText, vendorState } from './sources';
+import { RULE_KINDS } from './rules';
+import { errorWords, every, sourceState, statParts, statText, switchedText, switchSentence, syncText, vendorState } from './sources';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -21,6 +22,12 @@ const NOW = new Date('2026-12-15T12:00:00Z');
 const at = (min: number) => new Date(NOW.getTime() - min * 60e3).toISOString();
 const named = (n: string) => sources().find((s) => s.name === n)!;
 const syncs = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/catalog/sync');
+// countCell is the rule row's Last 30 days cell that reads text.
+const countCell = (text: string) => waitFor(() => {
+  const td = [...document.querySelectorAll('.up-rules td.up-n')].find((c) => c.textContent === `Last 30 days: ${text}`);
+  if (!td) throw new Error(`no count cell reads ${text}`);
+  return td as HTMLElement;
+});
 
 describe('sources in words', () => {
   it('says how often', () => {
@@ -102,6 +109,19 @@ describe('sources in words', () => {
     expect(statText(stats, 'new_model')).toBe('38 seen: 5 waiting, 3 applied, 4 dismissed, 26 closed by bobr');
     expect(statText(stats, 'limits_change')).toBe('None');
     expect(statText(undefined, 'price_change')).toBe('–');
+  });
+
+  it('gives each count the inbox tab that lists its items, and none to applied or undone', () => {
+    const stats = { days: 30, kinds: [
+      { kind: 'price_change', seen: 6, waiting: 1, applied: 1, auto_applied: 1, dismissed: 1, closed_by_bobr: 1, undone: 1 }] };
+    expect(statParts(stats, 'price_change')).toEqual({ seen: '6 seen', parts: [
+      { text: '1 waiting', state: 'open' }, { text: '1 applied' }, { text: '1 applied automatically', state: 'auto_applied' },
+      { text: '1 dismissed', state: 'dismissed' }, { text: '1 closed by bobr', state: 'dismissed' }, { text: '1 undone' },
+    ] });
+    const parts = (statParts(stats, 'price_change') as { parts: { text: string; state?: string }[] }).parts;
+    expect(parts.filter((p) => p.state === undefined).map((p) => p.text)).toEqual(['1 applied', '1 undone']);
+    expect(statText(stats, 'price_change')).toBe('6 seen: 1 waiting, 1 applied, 1 applied automatically, 1 dismissed, 1 closed by bobr, 1 undone');
+    expect([statParts(undefined, 'price_change'), statParts({ kinds: [{ ...stats.kinds[0], seen: 0 }] }, 'price_change')]).toEqual(['–', 'None']);
   });
 
   it('opens a failing source item on this page', () => {
@@ -220,7 +240,7 @@ describe('where bobr looks', () => {
 
   it('names the count in each rule row for a phone, whose table head is hidden, and leaves the retirement row out', async () => {
     renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
-    const cell = (await screen.findByText('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr')).closest('td') as HTMLElement;
+    const cell = await countCell('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr');
     expect(within(cell).getByText('Last 30 days:').className).toBe('up-lbl');
     const retiring = screen.getByText('A model is retiring, or a vendor no longer lists it').closest('tr') as HTMLElement;
     expect(retiring.querySelector('td.up-n')!.classList.contains('up-skip')).toBe(true);
@@ -231,8 +251,38 @@ describe('where bobr looks', () => {
     renderWithApp({ hash: '#/upstream', routes: [signedInAs('read'), ...sourceRoutes(), ...registry] });
     await screen.findByRole('table', { name: 'Catalog sources' });
     expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
-    expect(await screen.findByText('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr')).toBeTruthy();
+    expect(await countCell('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Last 30 days' })).toBeTruthy();
+  });
+
+  it('links each count to the inbox tab that lists its items, filtered to the kind', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const cell = await countCell('3 seen: 1 waiting, 1 applied automatically, 1 closed by bobr');
+    const kind = RULE_KINDS.find((k) => cell.closest('tr')!.textContent!.startsWith(k.when))!.kind;
+    expect(within(cell).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['1 waiting', `#/inbox?kind=${kind}`, 'link'],
+      ['1 applied automatically', `#/inbox?state=auto_applied&kind=${kind}`, 'link'],
+      ['1 closed by bobr', `#/inbox?state=dismissed&kind=${kind}`, 'link'],
+    ]);
+  });
+
+  it("links a vendor whose list failed to the vendor's page", async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const lists = await screen.findByRole('table', { name: 'Vendor lists' });
+    const c = within(lists).getByText('fake-c').closest('tr') as HTMLElement;
+    expect(within(c).getByRole('link', { name: 'Open the vendor page' }).getAttribute('href')).toBe('#/vendors/fake-c');
+    const a = within(lists).getByText('fake-a').closest('tr') as HTMLElement;
+    expect(within(a).queryByRole('link', { name: 'Open the vendor page' })).toBeNull();
+  });
+
+  it('lays both tables on one grid, so Last check, the switches and Check now line up', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    const lists = screen.getByRole('table', { name: 'Vendor lists' });
+    const widths = (t: HTMLElement) => [...t.querySelectorAll('col')].map((c) => (c as HTMLElement).style.width);
+    expect(widths(catalogs)).toEqual(['180px', '', '120px', '240px', '96px', '96px']);
+    expect(widths(lists)).toEqual(widths(catalogs));
+    expect(lists.querySelectorAll('.none')).toHaveLength(0); // a column that does not apply is blank, not a dash
   });
 });
 
@@ -283,6 +333,10 @@ describe('turning a source on or off', () => {
     // The heading's switch, with its words, comes before the vendors' Check now.
     const head = screen.getByRole('switch', { name: "Your vendors' lists on" }).closest('.up-h') as HTMLElement;
     expect(head.textContent!.indexOf('On')).toBeLessThan(head.textContent!.indexOf('Check now'));
+    const ends = head.querySelector('.up-ends') as HTMLElement;
+    expect(within(ends).getByRole('switch', { name: "Your vendors' lists on" })).toBeTruthy();
+    expect(within(ends).getByRole('button', { name: 'Check every vendor now' })).toBeTruthy();
+    expect(within(md).getByRole('button', { name: 'Check models.dev now' }).closest('td')!.classList.contains('dtbl-aside')).toBe(true);
     const seed = within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement;
     expect(within(seed).getByText('Runs once').className).toBe('muted up-nw');
     expect(within(seed).queryByRole('switch')).toBeNull();

@@ -197,7 +197,7 @@ export function inboxItems(now: Date): InboxItem[] {
     item(now, {
       id: `retiring:mid-1:${dateIn(now, 31)}`, kind: 'retiring', hours: 24,
       title: `mid-1 retires on ${dateIn(now, 31)}, in 31 days. The newest version its vendors serve is large-1.`,
-      subject: { kind: 'model', name: 'mid-1' }, actions: ['review_switch', 'dismiss'], model: 'mid-1', due: dateIn(now, 31),
+      subject: { kind: 'model', name: 'mid-1' }, actions: ['review_switch', 'dismiss'], model: 'mid-1', new_model: 'large-1', due: dateIn(now, 31),
     }),
     item(now, {
       id: 'limits_change:large-1:9b1c2d3e4f5a', kind: 'limits_change', hours: 9,

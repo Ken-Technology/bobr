@@ -3,7 +3,7 @@
 
 // The lines under an inbox item's sentence: marks (when it lands, a guess, a copied price, a price set by
 // hand), what acting on it touches, by kind ("operations support.reply and agents.plan; group support"),
-// and what last week's calls cost: for a price change, first and in the text color, what the new price changes in a week.
+// and, first and in the text color, what last week's calls cost: for a price change, what the new price changes in a week.
 import { Fragment, type ReactNode } from 'react';
 import { count, money } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
@@ -92,9 +92,15 @@ function Names({ kind, names, more }: { kind: string; names: string[]; more: num
   );
 }
 
+// FAILING is the pill of an open item whose calls fail now: a vendor that refuses bobr's key, and a firing alert. An
+// alert can watch cost or latency too, so its pill says it is firing, not that calls fail. The kit has no red pill:
+// it is the screen's own red on a neutral one.
+const FAILING: Partial<Record<string, string>> = { vendor_key: 'Calls failing', alert: 'Firing' };
+
 export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
   const due = item.due ? dueText(item.due, new Date()) : undefined;
   const marks = [
+    item.state === 'open' && FAILING[item.kind] && <Pill key="fail" tone="neutral" className="ib-red">{FAILING[item.kind]}</Pill>,
     due && <Pill key="due" tone={due.soon ? 'amber' : 'neutral'}>{due.text}</Pill>,
     item.guess && <Pill key="guess" title={GUESS_TIP}>A guess from its name</Pill>,
     item.price_confirmed === false && (item.kind === 'new_model'
@@ -103,11 +109,11 @@ export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
     item.set_by_hand && <Pill key="hand">Price set by hand</Pill>,
   ].filter(Boolean);
   const groups = touchGroups(item.touches);
-  const price = item.kind === 'price_change';
   return (
     <>
-      {price && item.impact && <div className="ib-cost">{impactText(item.impact)}</div>}
-      {item.lines?.map((line) => <div key={line} className="ib-meta"><Sentence text={line} item={item} /></div>)}
+      {item.impact && <div className="ib-cost">{impactText(item.impact, item.kind === 'price_change')}</div>}
+      {/* Only a held source's item carries lines: they read as one paragraph. */}
+      {item.lines?.length ? <div className="ib-meta"><Sentence text={item.lines.join(' ')} item={item} /></div> : null}
       {marks.length > 0 && <div className="ib-marks">{marks}</div>}
       {groups.length > 0 && (
         <div className="ib-meta ib-touch">
@@ -122,7 +128,6 @@ export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
           ))}
         </div>
       )}
-      {!price && item.impact && <div className="ib-meta">{impactText(item.impact, false)}</div>}
     </>
   );
 }

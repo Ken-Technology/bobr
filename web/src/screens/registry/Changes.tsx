@@ -5,10 +5,11 @@
 // (describeChange), and Revert first says what reverting would change. A change made in a change set
 // names its set, links it in Settings > History, and offers Undo all, which undoes the whole set.
 import { useEffect, useState } from 'react';
+import './changes.css';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ModelSpec, ObjectKind } from '../../api/types';
 import { changeSetSummary, historyHref, howMany, setUndoable } from '../../lib/changeSets';
-import { code, describeChange } from '../../lib/describeChange';
+import { code, describeChange, namesIn } from '../../lib/describeChange';
 import { ago, count } from '../../lib/format';
 import { specKey } from '../../lib/objects';
 import { renamedBack, renameLine, renames } from '../../lib/renames';
@@ -18,21 +19,22 @@ import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '.
 import { useBehalf } from '../../ui/ObjectEditor';
 import { RouteLanes } from '../../ui/RouteView';
 import { UndoSetDialog } from '../../ui/UndoSet';
-import { editRole, headerProblem, initials } from './registry';
+import { editRole, headerProblem } from './registry';
 
 const PAGE = 20;
 
-// Avatar is who made a change or a change set: a person's initials, a key, the first admin key, or bobr.
+// Avatar is who made a change or a change set: a glyph in a ring, named by its title. A person, an API key (an agent
+// or a script), the first admin key, or bobr itself.
 export function Avatar({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
   switch (c.actor_kind) {
     case 'user':
-      return <span className="avatar" aria-hidden="true">{initials(c.actor)}</span>;
+      return <span className="avatar who" title="A person"><Icon name="user" size={14} /></span>;
     case 'key':
-      return <span className="avatar ag" title="API key"><Icon name="key" size={14} /></span>;
+      return <span className="avatar who" title="An agent or a script, with an API key"><Icon name="bot" size={14} /></span>;
     case 'bootstrap':
-      return <span className="avatar sys" title="The project's first admin key"><Mark size={14} /></span>;
+      return <span className="avatar who" title="The project's first admin key"><Mark size={14} /></span>;
     default:
-      return <span className="avatar sys" title="Written by bobr itself"><Icon name="bot" size={14} /></span>;
+      return <span className="avatar who" title="Written by bobr itself"><Icon name="sync" size={14} /></span>;
   }
 }
 
@@ -67,8 +69,8 @@ function RevertPreview({ c, now, later }: { c: Change; now: unknown; later: numb
   );
 }
 
-// Revert takes an optional note, then posts the revert; the server writes the change's before, or
-// deletes the object when the change created it.
+// Revert takes an optional note, then posts the revert; the server writes the change's before. The change that
+// created the object is not offered here: Settings > History reverts it, which deletes the object.
 function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: number; onDone(): void }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
@@ -99,9 +101,7 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
         void go();
       }}
     >
-      {c.before === null || c.before === undefined
-        ? <p className="rg-plain rg-warn">This change created {c.kind} {c.name}, so reverting it deletes the {c.kind}.</p>
-        : <RevertPreview c={c} now={now} later={later} />}
+      <RevertPreview c={c} now={now} later={later} />
       <Field label="Note (optional)">
         <input className="input" value={reason} autoComplete="off" autoFocus placeholder="Why, for whoever reads the history"
           onChange={(e) => setReason(e.target.value)} />
@@ -115,19 +115,11 @@ function Revert({ c, now, later, onDone }: { c: Change; now: unknown; later: num
   );
 }
 
-// RouteAfter offers the route a model change left, for a change that changed the route. The drawing is made
-// only when the person opens it.
-function RouteAfter({ c }: { c: Change }) {
-  const [open, setOpen] = useState(false);
+// routeMoved: a model change that changed the route, whose route after it a person can open.
+function routeMoved(c: Change): boolean {
   const before = c.before as ModelSpec | null;
   const after = c.after as ModelSpec | null;
-  if (c.kind !== 'model' || !after || specKey(before?.route ?? []) === specKey(after.route ?? [])) return null;
-  return (
-    <div className="rg-route-after">
-      <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>Route after this change</Button>
-      {open && <RouteLanes route={after.route ?? []} model={c.name} modelPrice={after.price} />}
-    </div>
-  );
+  return c.kind === 'model' && !!after && specKey(before?.route ?? []) !== specKey(after.route ?? []);
 }
 
 // changeWords are the sentences of one change in the history: a revert first names the change it reverts.
@@ -150,8 +142,10 @@ const FOLD = 4;
 // Entry is one change. An entry of FOLD sentences or more shows its first, then "and N more changes", which opens
 // the rest. set is the change set it was made in, once read: the change names it, and Undo all
 // undoes the whole set beside Revert, which reverts this change alone. A rename made in a set has no Revert:
-// the server undoes it only with its set, which also puts back every object it rewrote. A set the server never
-// undoes, or one already undone, has no Undo all. onReverted gets the name a reverted rename gave the object back.
+// the server undoes it only with its set, which also puts back every object it rewrote. The change that created the
+// object has none either: Settings > History reverts it, which deletes the object. A set the server never undoes, or
+// one already undone, has no Undo all. onReverted gets the name a reverted rename gave the object back. A model change
+// that moved the route offers the route after it from its meta line; the drawing is made only when it is opened.
 function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   c: Change; now: unknown; later: number; canRevert: boolean; set?: ChangeSet; onUndoSet(s: ChangeSet): void; onReverted(renamedTo?: string): void;
 }) {
@@ -159,12 +153,17 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
   const [open, setOpen] = useState(false);
   const said = lines.length ? lines : ['Saved again with no change to its settings.'];
   const [all, setAll] = useState(false);
+  const [route, setRoute] = useState(false);
   const folds = said.length >= FOLD;
+  const created = c.before === null || c.before === undefined;
+  const moved = routeMoved(c);
+  const after = c.after as ModelSpec | null;
+  const names = namesIn(c.before, c.after);
   return (
     <div className="chg">
       <Avatar c={c} />
       <div>
-        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
+        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} /></div>)}
         {folds && (
           <button type="button" className="rg-fold" aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Show fewer' : `and ${count(said.length - 1)} more changes`}
@@ -175,6 +174,9 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
           {c.on_behalf_of && <Pill title={`On behalf of ${c.on_behalf_of}`}>{c.on_behalf_of}</Pill>}
           <span>{ago(c.created_at)}</span>
           <span>v{c.version}</span>
+          {moved && (
+            <button type="button" className="link rg-route-link" aria-expanded={route} onClick={() => setRoute(!route)}>Route after this change</button>
+          )}
         </div>
         {set && (
           <div className="rg-set">
@@ -183,7 +185,11 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
           </div>
         )}
         {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
-        <RouteAfter c={c} />
+        {moved && route && after && (
+          <div className="rg-route-after">
+            <RouteLanes route={after.route ?? []} model={c.name} modelPrice={after.price} />
+          </div>
+        )}
         {open && (
           <Revert
             c={c}
@@ -203,7 +209,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
             : (
               <>
                 {set && setUndoable(set) && <Button size="xs" icon="undo" onClick={() => onUndoSet(set)}>Undo all {count(set.size)}</Button>}
-                {!(renames(c) && c.change_set) && <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
+                {!created && !(renames(c) && c.change_set) && <Button size="xs" icon="undo" onClick={() => setOpen(true)}>Revert</Button>}
               </>
             )}
         </span>

@@ -1097,7 +1097,7 @@ describe('registry: changes', () => {
     expect(within(edit).getByRole('button', { name: 'Revert' })).toBeTruthy(); // still allowed
   });
 
-  it('counts the later changes a revert undoes, and keeps the delete warning on the change that created the object', async () => {
+  it('counts the later changes a revert undoes, and offers no Revert on the change that created the object', async () => {
     const back = {
       ...CHANGES.changes[0], id: 13, version: 4, revert_of: 12, reason: '', on_behalf_of: undefined,
       before: { settings: { max_tokens: 512 } }, after: { settings: { max_tokens: 256 } }, created_at: '2026-11-23T10:00:00Z',
@@ -1115,12 +1115,9 @@ describe('registry: changes', () => {
     expect(within(edit).getByText('This is not the newest change: reverting it also undoes the 2 later changes above.')).toBeTruthy();
     expect([...edit.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Cleared the temperature (was 0.2).']);
 
-    // The change that created the object: reverting it deletes it, said as before, with no list of changes.
+    // The change that created the object has no Revert here: Settings > History reverts it, which deletes the object.
     const created = screen.getByText('Created the operation.').closest('.chg') as HTMLElement;
-    await user.click(within(created).getByRole('button', { name: 'Revert' }));
-    expect(within(created).getByText('This change created operation support.reply, so reverting it deletes the operation.')).toBeTruthy();
-    expect(created.querySelector('.rg-rv')).toBeNull();
-    expect(within(created).queryByText('Reverting makes these changes:')).toBeNull();
+    expect(within(created).queryByRole('button', { name: 'Revert' })).toBeNull();
   });
 
   it('offers the route a model change left, only for a change that changed the route', async () => {
@@ -1139,7 +1136,10 @@ describe('registry: changes', () => {
     expect(within(typesOnly).queryByRole('button', { name: 'Route after this change' })).toBeNull();
     const moved = document.querySelectorAll('.chg')[1] as HTMLElement;
     expect(moved.querySelector('.what')?.textContent).toBe('Added fake-b to the second tier, as b-large.');
+    expect(within(moved).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
     const open = within(moved).getByRole('button', { name: 'Route after this change' });
+    expect(open.className).toBe('link rg-route-link');
+    expect(open.closest('.meta')).toBeTruthy(); // on the meta line, after the version
     expect(open.getAttribute('aria-expanded')).toBe('false');
     expect(moved.querySelector('.rv')).toBeNull(); // drawn only when opened
     await user.click(open);
@@ -1250,14 +1250,12 @@ describe('registry: editing', () => {
     expect(screen.queryByText(/Say why/)).toBeNull();
   });
 
-  it('says that reverting the change that created the object deletes it', async () => {
-    const { user } = renderWithApp({ routes: [changesRoute, ...routes([])], hash: '#/operations/support.reply/changes' });
+  it('offers no Revert on the change that created the object, and Revert on the others', async () => {
+    renderWithApp({ routes: [changesRoute, ...routes([])], hash: '#/operations/support.reply/changes' });
     const created = (await screen.findByText('Created the operation.')).closest('.chg') as HTMLElement;
     const edit = screen.getByText('Raised the max tokens to 512 (was 256).').closest('.chg') as HTMLElement;
-    await user.click(within(created).getByRole('button', { name: 'Revert' }));
-    expect(within(created).getByText('This change created operation support.reply, so reverting it deletes the operation.')).toBeTruthy();
-    await user.click(within(edit).getByRole('button', { name: 'Revert' }));
-    expect(within(edit).queryByText(/deletes/)).toBeNull();
+    expect(within(created).queryByRole('button', { name: 'Revert' })).toBeNull();
+    expect(within(edit).getByRole('button', { name: 'Revert' })).toBeTruthy();
   });
 
   it('shows the server\'s refusal of a revert under the button', async () => {
