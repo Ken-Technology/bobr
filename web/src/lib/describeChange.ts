@@ -20,6 +20,37 @@ const unset = (v: unknown) => v === undefined || v === null || v === '';
 // code is s as a name in a sentence: in backticks, with any backtick in it made a quote so ChangeLine can split it.
 export const code = (s: string): string => '`' + s.replace(/`/g, "'") + '`';
 
+// NAME_KEYS are the spec keys whose string value names a vendor or a model of the project.
+const NAME_KEYS: Record<string, 'vendor' | 'model'> = { vendor: 'vendor', model: 'model', budget_model: 'model', switch_to: 'model' };
+
+// FREE_MAPS are the spec keys whose own keys a person or a vendor picks (a vendor's query parameters and headers, its
+// id map, mappings and samples, a project's members, a prompt's labels, a budget's buckets and former names): a key
+// in them named model or vendor is no name of the project.
+const FREE_MAPS = new Set(['query', 'headers', 'map', 'mapping', 'samples', 'members', 'labels', 'bucket_limits', 'former_names']);
+
+// namesIn is each vendor and model a change's specs name, by the keys that hold them: a route entry's vendor, an
+// operation's model, the models a caller may pick, a vendor order. The history links the ones its sentences write in
+// backticks. A catalog identity (acme/swift-4) and a vendor's own id (vendor_model) are no object of the project.
+export function namesIn(before: unknown, after: unknown): Map<string, 'vendor' | 'model'> {
+  const names = new Map<string, 'vendor' | 'model'>();
+  const put = (v: unknown, kind: 'vendor' | 'model') => {
+    if (typeof v === 'string' && v && !v.includes('/') && !names.has(v)) names.set(v, kind);
+  };
+  const walk = (v: unknown): void => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!isObj(v)) return;
+    for (const [k, x] of Object.entries(v)) {
+      if (FREE_MAPS.has(k)) continue;
+      if (NAME_KEYS[k]) put(x, NAME_KEYS[k]);
+      else if (k === 'vendors' && Array.isArray(x) && x.every((e) => typeof e === 'string')) x.forEach((e) => put(e, 'vendor'));
+      else walk(x);
+    }
+  };
+  walk(before);
+  walk(after);
+  return names;
+}
+
 const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
 
 // ordinal is the place of tier i, counted from 0: 0 is "first", 9 is "tenth", 10 is "11th", 20 is "21st".

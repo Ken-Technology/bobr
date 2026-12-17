@@ -5,6 +5,7 @@
 // order of the queue and of the retirement map, and the links and choices kept in the address.
 import { money } from '../../lib/format';
 import { href } from '../../shell/route';
+import { entityHref } from '../../ui/EntityLink';
 import type { Details, ReviewItem, ReviewKind, RetiringRow } from './types';
 
 // LINE is the longest line the screen shows of a value that comes from outside bobr.
@@ -143,6 +144,59 @@ export function objectHref(kind: string, name: string): string | undefined {
 // catalogHref is an identity's catalog page: acme/swift-2 is #/catalog/acme/swift-2.
 export function catalogHref(identity: string): string {
   return href('catalog', ...identity.split('/'));
+}
+
+// namesOfItem is each name an item's details hold, with its page when it has one. A vendor, a family, a catalog
+// identity (acme/swift-4) and the family's current model link there; a vendor's id, an offer, a source and a model
+// named without its lab have no page. The sentence comes from the server, so only the item's own details say what
+// is a name.
+export function namesOfItem(item: ReviewItem): Map<string, string | undefined> {
+  const d = detailsOf(item);
+  const names = new Map<string, string | undefined>();
+  const put = (v: unknown, to?: (s: string) => string | undefined) => {
+    if (typeof v === 'string' && v && !names.has(v)) names.set(v, to?.(v));
+  };
+  const identity = (s: string) => (s.includes('/') ? catalogHref(s) : undefined);
+  put(d.vendor, (s) => entityHref('vendor', s));
+  put(d.family, (s) => href('families', s));
+  put(d.current, (s) => entityHref('model', s));
+  for (const k of ['model', 'identity', 'kept', 'refused']) put(d[k], identity);
+  for (const k of ['id', 'source', 'offer']) put(d[k]);
+  // A conflict's subject is offer:<offer>, a price guard's <source>:offer:<offer> <price>.
+  put(/^(?:[^:\s]+:)?offer:(\S+)/.exec(item.subject)?.[1]);
+  return names;
+}
+
+// GUARD_WORDS say what a source's guard checks, after the source's name: "Source demo, size check".
+const GUARD_WORDS: Record<string, string> = {
+  shrink: 'size check', churn: 'change check', price: 'price check', disagree: 'check against the other sources',
+};
+
+// subjectLabel is an item's key as a person reads it: what it is about, its name (mono), and for a source's guard what
+// the guard checks. The queue keeps the stored key as the label's tooltip. An unmatched id reads whole (fake-a/Swift-2
+// is already a vendor and its id), and so does a key of a shape the queue does not know.
+export function subjectLabel(item: ReviewItem): { lead: string; name: string; tail?: string } {
+  const d = detailsOf(item);
+  const str = (k: string) => (typeof d[k] === 'string' && d[k] ? (d[k] as string) : undefined);
+  const [head, second] = item.subject.split(':');
+  switch (item.kind) {
+    case 'hold':
+    case 'tie':
+    case 'probe': {
+      const family = str('family') ?? (head === 'family' && second ? second : undefined);
+      if (family) return { lead: 'Family', name: family };
+      break;
+    }
+    case 'guard': {
+      const source = str('source') ?? head;
+      const guard = str('guard');
+      return { lead: 'Source', name: source, tail: guard ? GUARD_WORDS[guard] : undefined };
+    }
+    case 'conflict':
+      if (head === 'offer' && item.subject.length > 6) return { lead: 'Offer', name: item.subject.slice(6) };
+      break;
+  }
+  return { lead: '', name: item.subject };
 }
 
 // signedMoney is money with a + before a rise.

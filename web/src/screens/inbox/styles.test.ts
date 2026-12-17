@@ -28,6 +28,10 @@ describe('inbox stylesheet', () => {
     expect(css).not.toMatch(/\.ent\s*[,{]/); // no rule styles a link itself
   });
 
+  it('draws a failing pill in the red of an error, on the kit\'s neutral pill', () => {
+    expect(css).toMatch(/\.ib \.pill\.ib-red\{background:var\(--red-bg\);color:var\(--red\)\}/);
+  });
+
   it('sets the cost of a price change in the text color, under the sentence', () => {
     expect(css).toMatch(/\.ib \.ib-cost\{margin-top:3px;font-size:13px;font-weight:500;line-height:1\.5;color:var\(--text\)\}/);
   });
@@ -36,8 +40,22 @@ describe('inbox stylesheet', () => {
     const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.ib \.ib-card \.dtbl-row > td:last-child\{display:block;margin-top:6px\}/);
     expect(phone).toMatch(/\.ib \.ib-card \.dtbl-row > td:last-child > \.dtbl-lbl\{display:none\}/);
-    expect(phone).toMatch(/\.ib \.ib-acts\{flex-wrap:wrap;justify-content:flex-start;gap:8px\}/);
+    expect(phone).toMatch(/\.ib \.ib-acts\{flex-wrap:wrap;justify-content:flex-start;gap:8px 12px\}/);
+    expect(phone).toMatch(/\.ib \.ib-acts \.btn\.gh\{padding-left:0;padding-right:0\}/);
     expect(phone).toMatch(/\.ib \.ib-card \.dtbl-hd::after\{content:"Select all";font-size:12\.5px;color:var\(--muted\)\}/);
+  });
+
+  it("lines a row's When, buttons and tick box up with its first line on a wide screen", () => {
+    const wide = css.slice(css.indexOf('@media (min-width:768px)'));
+    expect(wide).toMatch(/\.ib \.ib-card \.dtbl-row > th,\.ib \.ib-card \.dtbl-row > td\{vertical-align:top;padding-top:10px;padding-bottom:10px\}/);
+    expect(wide).toMatch(/\.ib \.ib-card \.dtbl-row \.ib-acts\{margin-top:-4px\}/);
+    expect(wide).toMatch(/\.ib \.ib-card \.dtbl-row > \.dtbl-ck input\{margin-top:3px\}/);
+  });
+
+  it('puts the kind menu at the end of the chip row, under it on a phone', () => {
+    expect(css).toMatch(/\.ib \.ib-kf\{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12\.5px;color:var\(--muted\)\}/);
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.ib \.ib-kf\{margin-left:0;width:100%\}/);
   });
 
   it('leaves inline links to the kit', () => {

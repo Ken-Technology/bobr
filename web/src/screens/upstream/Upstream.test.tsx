@@ -164,6 +164,12 @@ describe('upstream rules', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it("draws a vendor's Edit at the right of its first line on a phone", async () => {
+    renderWithApp({ hash: '#/upstream', routes: routes([]) });
+    const edit = await screen.findByRole('button', { name: 'Edit rules for fake-b' });
+    expect(edit.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
+  });
+
   it('removes the upstream block of a vendor that sets no rule, with the note', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });

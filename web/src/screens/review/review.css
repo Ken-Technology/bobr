@@ -23,6 +23,8 @@
 .rv .rv-subj{display:flex;align-items:center;gap:8px;min-width:0}
 .rv .rv-sentence{font-weight:500;min-width:0;overflow-wrap:anywhere}
 .rv .rv-subject{font-size:12px;min-width:0;overflow-wrap:anywhere}
+/* Sentences use proportional figures: the body's tabular ones give a hyphen and each digit one wide cell. */
+.rv .rv-sentence,.rv .rv-subject{font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 .rv .rv-idline{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;min-width:0}
 .rv .rv-shared{font-size:12px}
 .rv .rv-line{font-size:12.5px;overflow-wrap:anywhere}
