@@ -754,10 +754,16 @@ type tdBatchRow struct {
 // late poller polls it until the vendor ends it, so a billed answer of it can still come for any row of the job.
 func tdLateChunk(t *testing.T, st *store.PG, project, job string) string {
 	t.Helper()
+	return tdVendorChunk(t, st, project, job, "abandoned", "")
+}
+
+// tdVendorChunk gives job a vendor batch sent now and not ended, in state with error chunkErr, and answers its id.
+func tdVendorChunk(t *testing.T, st *store.PG, project, job, state, chunkErr string) string {
+	t.Helper()
 	id := core.NewID()
 	tdExec(t, st, `INSERT INTO batch_chunks (id, job_id, project, lane, model, vendor, vendor_model, state, vendor_batch_id,
-		submitted_at, next_poll_at) VALUES ($1, $2, $3, 'batch', 'small', 'fake', 'small-1', 'abandoned', 'vb-1', now(), now())`,
-		id, job, project)
+		submitted_at, next_poll_at, error) VALUES ($1, $2, $3, 'batch', 'small', 'fake', 'small-1', $4, 'vb-1', now(), now(), $5)`,
+		id, job, project, state, chunkErr)
 	return id
 }
 
@@ -779,6 +785,23 @@ func tdBatchState(t *testing.T, st *store.PG, job string) (bytes int64, counts s
 		t.Fatal(err)
 	}
 	return bytes, counts, rows
+}
+
+// tdRowMeta answers each of a job's rows as stored but for its request and result, as JSON.
+func tdRowMeta(t *testing.T, st *store.PG, job string) map[int64]string {
+	t.Helper()
+	q, err := st.Pool().Query(context.Background(), `SELECT seq, (to_jsonb(r) - 'request' - 'result')::text FROM batch_rows r
+		WHERE job_id = $1 ORDER BY seq`, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := map[int64]string{}
+	var seq int64
+	var row string
+	if _, err := pgx.ForEachRow(q, []any{&seq, &row}, func() error { rows[seq] = row; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return rows
 }
 
 // tdCountsOf answers a job's counts by state.
@@ -810,9 +833,10 @@ func tdQueued(t *testing.T, st *store.PG, job string) []int64 {
 // result, and takes their requests' bytes off the job's; it cancels the tenant's rows still queued first, so the job
 // never sends them, moves them from queued to canceled in the job's counts, and deletes them too. It counts them on a
 // dry run the same. A row of the tenant still running stays, and keeps the run from being complete, with
-// remaining.batch_rows, until a rerun after it ended. So does every row of the tenant in a job whose vendor batch the
-// late poller still polls: none of them goes, though its queued row is canceled. Another tenant's rows in the same
-// jobs, the tenant's row in another project's job, and the job's totals stay as they were.
+// remaining.batch_rows, until a rerun after it ended. So does every row of the tenant in a job with a vendor batch that
+// has not ended: none of them goes, though its queued row is canceled, and the request and result of each that has
+// ended go at once, their bytes off the job's. Another tenant's rows in the same jobs, the tenant's row in another
+// project's job, and the job's totals stay as they were.
 func TestDeleteTenantDataBatchRows(t *testing.T) {
 	for _, keep := range []string{"", core.TenantKeepUsage} {
 		t.Run("keep="+keep, func(t *testing.T) {
@@ -840,7 +864,7 @@ func TestDeleteTenantDataBatchRows(t *testing.T) {
 				t.Fatalf("the job holds %d bytes, want 11900", bytes)
 			}
 			counts := tdCountsOf(t, st, job)
-			_, _, heldBefore := tdBatchState(t, st, held)
+			heldBefore := tdRowMeta(t, st, held)
 			_, _, otherBefore := tdBatchState(t, st, other)
 
 			dry, err := st.DeleteTenantData(ctx, "demo", "acme", keep, true, tdAudit)
@@ -852,6 +876,9 @@ func TestDeleteTenantDataBatchRows(t *testing.T) {
 			}
 			if got := tdQueued(t, st, held); !slices.Equal(got, []int64{1}) {
 				t.Fatalf("the dry run canceled a row: the held job's queued rows are %v", got)
+			}
+			if b, _, _ := tdBatchState(t, st, held); b != 300 {
+				t.Fatalf("the dry run took text: the held job holds %d bytes, want 300", b)
 			}
 			res, err := st.DeleteTenantData(ctx, "demo", "acme", keep, false, tdAudit)
 			if err != nil {
@@ -887,10 +914,16 @@ func TestDeleteTenantDataBatchRows(t *testing.T) {
 				t.Errorf("the job would send rows %v next, want beta's 6 alone", got)
 			}
 
-			// The held job: no row went, its bytes stay, and acme's queued row is canceled, so it is never sent.
-			heldBytes, _, heldAfter := tdBatchState(t, st, held)
-			if heldBytes != 300 || heldAfter[0] != heldBefore[0] || len(heldAfter) != 2 {
-				t.Errorf("the held job holds %d bytes and rows %v, want 300 and both rows", heldBytes, heldAfter)
+			// The held job: no row went, but their request and result did, with their bytes; acme's queued row is
+			// canceled, so it is never sent.
+			heldBytes, _, _ := tdBatchState(t, st, held)
+			heldAfter := tdRowMeta(t, st, held)
+			if heldBytes != 0 || heldAfter[0] != heldBefore[0] || len(heldAfter) != 2 {
+				t.Errorf("the held job holds %d bytes and rows %v, want 0 and both rows, row 0 as it was:\n%v", heldBytes,
+					heldAfter, heldBefore[0])
+			}
+			if n := delCount(t, st, `batch_rows WHERE job_id = $1 AND (request IS NOT NULL OR result IS NOT NULL)`, held); n != 0 {
+				t.Errorf("%d rows of the held job keep their text, want none", n)
 			}
 			if got := tdQueued(t, st, held); len(got) != 0 {
 				t.Errorf("the held job would send rows %v next, want none", got)
@@ -934,6 +967,55 @@ func TestDeleteTenantDataBatchRows(t *testing.T) {
 			}
 			if _, _, got := tdBatchState(t, st, held); len(got) != 0 {
 				t.Errorf("after the rerun the held job has rows %v, want none", got)
+			}
+		})
+	}
+}
+
+// A vendor batch still running holds the rows of its job as an abandoned one does. When a deadline or the cost cap
+// ends a held batch, its rows fail with kind budget a page at a time, each page in a transaction of its own, and only
+// then does the batch read abandoned; the vendor's cancel can still return a billed answer for each of those rows, and
+// recording it needs the row. A delete in between, with keep usage and without, finds the batch running with error
+// budget and the tenant's row failed: it keeps the row, takes its request and result with their bytes, and counts it in
+// remaining; the dry run counts no row.
+func TestDeleteTenantDataBatchRowsRunningBatch(t *testing.T) {
+	for _, keep := range []string{"", core.TenantKeepUsage} {
+		t.Run("keep="+keep, func(t *testing.T) {
+			ctx := context.Background()
+			st := testdb.Store(t)
+			newProject(t, st, "demo")
+			job := tdBatchJob(t, st, "demo", []tdBatchRow{
+				{tenant: "acme", state: "failed", bytes: 100},
+				{tenant: "acme", state: "running", bytes: 200},
+			})
+			tdVendorChunk(t, st, "demo", job, "running", core.ChunkHeld)
+			tdExec(t, st, `UPDATE batch_rows SET error_kind = 'budget' WHERE job_id = $1 AND seq = 0`, job)
+			before := tdRowMeta(t, st, job)
+
+			dry, err := st.DeleteTenantData(ctx, "demo", "acme", keep, true, tdAudit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if dry.Counts != (core.TenantDeletion{}) {
+				t.Errorf("dry run %+v, want no row", dry.Counts)
+			}
+			res, err := st.DeleteTenantData(ctx, "demo", "acme", keep, false, tdAudit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Counts != (core.TenantDeletion{}) || res.Complete == nil || *res.Complete || res.Remaining == nil ||
+				*res.Remaining != (core.TenantRemaining{BatchRows: 2}) {
+				t.Errorf("delete %+v complete %v remaining %v: want no row deleted, not complete, the 2 rows left", res.Counts,
+					res.Complete, res.Remaining)
+			}
+			if after := tdRowMeta(t, st, job); !maps.Equal(after, before) {
+				t.Errorf("the job's rows after the delete:\n%v\nwant both as they were:\n%v", after, before)
+			}
+			if n := delCount(t, st, `batch_rows WHERE job_id = $1 AND seq = 0 AND request IS NULL AND result IS NULL`, job); n != 1 {
+				t.Errorf("acme's failed row is gone or keeps its text")
+			}
+			if b, _, _ := tdBatchState(t, st, job); b != 200 {
+				t.Errorf("the job holds %d bytes, want 200: the running row's", b)
 			}
 		})
 	}

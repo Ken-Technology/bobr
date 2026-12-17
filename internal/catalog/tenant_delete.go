@@ -151,7 +151,7 @@ func printTenantDelete(w io.Writer, body []byte) error {
 	}
 	wait := "wait a minute"
 	if left.BatchRows > 0 {
-		// A batch row goes once it has ended, and once its job's vendor batches are no longer polled for late answers.
+		// A batch row goes once it has ended, and once its job's vendor batches have ended.
 		wait = "wait until its batch jobs and their vendor batches end and a minute more"
 	}
 	_, err := fmt.Fprintln(w, "Stop its traffic and revoke the keys bound to it, "+wait+" so queued captures and span "+
