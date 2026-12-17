@@ -17,5 +17,6 @@
 .rg.hs .chg .why span{color:var(--faint)}
 /* Every actor's badge is the same grey: actors differ by icon and name, never by color. */
 .rg.hs .chg .avatar.ag,.rg.hs .chg .avatar.sys{background:var(--sel);box-shadow:none;color:var(--muted)}
-/* The meta line reads as one line of words: "ops-agent on behalf of TASK-7 · 5 h ago · version 4". */
-.hs .chg .meta > span + span::before{content:"·";margin-right:8px;color:var(--faint)}
+/* The meta line reads as one line of words: "ops-agent on behalf of TASK-7 · 5 h ago · version 4". The dot ends a
+   part, so when the line wraps on a phone the next line starts with a word, not a dot. */
+.hs .chg .meta > span:not(:last-child)::after{content:"·";margin-left:8px;color:var(--faint)}

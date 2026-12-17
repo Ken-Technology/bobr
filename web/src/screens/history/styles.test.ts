@@ -27,7 +27,9 @@ describe('history stylesheet', () => {
     expect(css).not.toMatch(/\.hs-obj a\{|\.hs-obj \.mono,/);
   });
 
-  it('parts the meta line\'s words with a middle dot', () => {
-    expect(css).toMatch(/\.hs \.chg \.meta > span \+ span::before\{content:"·";margin-right:8px;color:var\(--faint\)\}/);
+  it('parts the meta line\'s words with a middle dot that ends a part, so a wrapped line never starts with one', () => {
+    expect(css).toMatch(/\.hs \.chg \.meta > span:not\(:last-child\)::after\{content:"·";margin-left:8px;color:var\(--faint\)\}/);
+    // The line wraps on a phone: a dot before a part would lead the next line there (". version 4").
+    expect(css).not.toMatch(/::before\{content:"·"/);
   });
 });
