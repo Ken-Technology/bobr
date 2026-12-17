@@ -8,6 +8,15 @@ import { money, NONE } from '../../lib/format';
 import { renderSettled } from '../../test/render';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
+import { quotaBudgetName } from './quotaFixtures';
+
+// cssOf is a stylesheet of this screen, with its comments removed.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
 
 const routes = () => [...keyFixtures(), ...spendFixtures];
 const table = () => screen.getByRole('table', { name: 'Keys and agents' });
@@ -82,7 +91,10 @@ describe('keys and agents', () => {
     expect(value('evals', 'Quota')).toBe('$0.00 of $50 a day');
     // A person past a small quota: red, with what that does to the calls.
     expect(cell('ana@example.com', 'Quota').querySelector('.qt.over')).toBeTruthy();
-    expect(cell('ana@example.com', 'Quota').querySelector('.qt-over')!.textContent).toBe('Blocked');
+    const budget = quotaBudgetName('caller', 'ana@example.com');
+    const blocked = cell('ana@example.com', 'Quota').querySelector('.qt-over') as HTMLElement;
+    expect(blocked.textContent).toBe(`Blocked by ${budget}`);
+    expect(within(blocked).getByRole('link', { name: budget }).getAttribute('href')).toBe(`#/budget/${budget}`);
     expect(cell('checkout-web', 'Quota').querySelector('.qt-over')).toBeNull();
 
     // The lines under the table: how many callers spent how much, and what a quota counts.
@@ -136,20 +148,28 @@ describe('keys and agents', () => {
     expect(value('nightly', 'Last used')).toBe('Jan 5');
   });
 
-  it('leaves Last used out on a phone', async () => {
+  it('draws every role, tenant and grant as one grey pill, and links the tenant', async () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
-    expect(within(table()).getByRole('columnheader', { name: /Last used/ }).classList.contains('hide-phone')).toBe(true);
-    expect(cell('support-bot', 'Last used').classList.contains('hide-phone')).toBe(true);
-    expect(within(table()).getByRole('columnheader', { name: /Created/ }).classList.contains('hide-phone')).toBe(false);
+    for (const name of ['admin', 'ci-deploy', 'dashboard-reader', 'checkout-web', 'support-bot']) {
+      const pills = [...cell(name, 'Role').querySelectorAll('.pill')];
+      expect(pills.length).toBeGreaterThan(0);
+      for (const p of pills) expect(p.classList.contains('nt')).toBe(true);
+    }
+    expect(within(cell('checkout-web', 'Role')).getByRole('link', { name: 'tenant-a' }).getAttribute('href')).toBe('#/tenants/tenant-a');
+  });
+
+  it('keeps Last used on a phone, and puts the quota amount over its bar there', async () => {
+    await renderSettled({ routes: routes(), hash: '#/keys' });
+    expect(within(table()).getByRole('columnheader', { name: /Last used/ }).classList.contains('hide-phone')).toBe(false);
+    expect(cell('support-bot', 'Last used').classList.contains('hide-phone')).toBe(false);
+    const css = await cssOf('keys.css');
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toMatch(/\.ky \.qt \.qt-t\{order:-1\}/);
   });
 
   it('lets the created date and who made the key wrap on a phone', async () => {
     // Created draws the date and who made the key as two lines, each kept to one line with an ellipsis at
     // 1280 px, where the hover has them in full. A phone has no hover: there both lines wrap instead.
-    const fsName: string = 'node:fs';
-    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
-    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-    const css = fs.readFileSync(`${dir}/keys.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const css = await cssOf('keys.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     const lines = [...phone.matchAll(/\.ky \.ky-when > \.ky-ell\{([^}]*)\}/g)].map((m) => m[1]).join(';');
     expect(lines).toMatch(/white-space:normal/);

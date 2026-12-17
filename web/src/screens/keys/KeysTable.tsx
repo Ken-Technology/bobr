@@ -9,7 +9,7 @@
 // (`GET /admin/v1/quotas`), a budget limited to that caller. The API answers a key's first 12
 // characters, never the key: a key is shown once, where it is made.
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import type { APIKey, Change, Role4Key, SpendReport } from '../../api/types';
+import type { APIKey, Change, SpendReport } from '../../api/types';
 import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
@@ -18,15 +18,13 @@ import { href } from '../../shell/route';
 import { useBulk } from '../../ui/BulkBar';
 import type { Column } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { Button, Card, ErrorState, Pill, Segmented } from '../../ui/kit';
 import { useAll } from '../tenants/tenants';
 import { keyActions } from './KeysBulk';
 import { GrantPill } from './grants';
 import { type Quota, QuotaCell, useQuotas } from './quota';
 import { monthStart, revokedOf, type Spender, type SpenderKind, spendersOf, weekStart } from './spenders';
-
-// The role pills of the members list in Settings.
-const ROLE_TONE: Record<Role4Key, 'violet' | 'neutral' | 'outline'> = { admin: 'violet', change: 'neutral', read: 'outline', call: 'outline' };
 
 // Authors is who created a key and who revoked it, from the key's change rows.
 export interface Authors { created?: string; revoked?: string }
@@ -67,7 +65,7 @@ function when(iso: string, by?: string): { text: string; title: string } {
 function Bound({ k }: { k: APIKey }) {
   return (
     <>
-      {k.tenant && <Pill title="The tenant the key acts for">tenant {k.tenant}</Pill>}
+      {k.tenant && <Pill tone="neutral" title="The tenant the key acts for">tenant <EntityLink kind="tenant" name={k.tenant} preview={false} /></Pill>}
       {k.grants?.map((g) => <GrantPill key={g} grant={g} />)}
     </>
   );
@@ -110,7 +108,7 @@ export const SPENDER_COLUMNS = (opts: {
       key: 'role', header: 'Role',
       cell: (r) => r.key ? (
         <span className="ky-bound">
-          <Pill tone={ROLE_TONE[r.key.role]}>{r.key.role}</Pill>
+          <Pill tone="neutral">{r.key.role}</Pill>
           <Bound k={r.key} />
         </span>
       ) : '-',
@@ -122,7 +120,7 @@ export const SPENDER_COLUMNS = (opts: {
     {
       // Sorted by the share used, a row with no quota under every row with one.
       key: 'quota', header: 'Quota',
-      cell: (r) => (opts.quotas ? <QuotaCell q={opts.quotas.get(r.name)} /> : '-'),
+      cell: (r) => (opts.quotas ? <QuotaCell q={opts.quotas.get(r.name)} linkBudget /> : '-'),
       sort: (a, b) => num(opts.quotas?.get(a.name)?.share) - num(opts.quotas?.get(b.name)?.share),
     },
     {
@@ -147,7 +145,7 @@ export const SPENDER_COLUMNS = (opts: {
     {
       // A key not used since the server started recording, and a person, have no last use: newest first
       // lists them last. stamp, as Created: a last use in another year gives its year.
-      key: 'used', header: <span title={USED_HINT}>Last used</span>, hidePhone: true,
+      key: 'used', header: <span title={USED_HINT}>Last used</span>,
       cell: (r) => (r.key?.last_used_at ? <span className="ky-nw" title={`${utcStamp(r.key.last_used_at)} UTC`}>{stamp(r.key.last_used_at)}</span> : '-'),
       sort: (a, b) => (a.key?.last_used_at ?? '').localeCompare(b.key?.last_used_at ?? ''),
     },
