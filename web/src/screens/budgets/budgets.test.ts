@@ -3,14 +3,49 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  afterLimitText, amount, badge, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
-  recountWhy, sameMoment, scopeWords, setWhenSpent, soFar, sortBudgets, switchAllowed, ticks, usedText, windowTitle, windowWords, zoneMidnight,
+  afterLimitText, amount, badge, blockedCallers, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
+  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, soFar, sortBudgets, switchAllowed, ticks, usedText, windowLine, windowTitle, windowWords, zoneMidnight,
 } from './budgets';
 import * as days from '../../lib/days';
 import { budgetList } from './fixtures';
 
 // The tests run in Node; the app's types leave Node's out, so name the one global they read.
 declare const process: { env: Record<string, string | undefined> };
+
+describe('scopeParts and windowLine', () => {
+  it('splits a scope into kinds and names, in scopeWords order', () => {
+    expect(scopeParts({ limit: 1 })).toEqual([{ kind: 'everything', names: [] }]);
+    expect(scopeParts({ limit: 1, match: { model: ['large-1', 'small-2'] }, exclude: { vendor: ['fake-c'] }, split_by: ['tenant'] })).toEqual([
+      { kind: 'model', names: ['large-1', 'small-2'], field: 'model' },
+      { kind: 'not vendor', names: ['fake-c'], field: 'vendor' },
+      { kind: 'each tenant', names: [] },
+    ]);
+  });
+  it('says the window as a line of its own', () => {
+    expect(windowLine({ limit: 1 })).toBe('Each month');
+    expect(windowLine({ limit: 1, window: 'day', timezone: 'Europe/Berlin' })).toBe('Each day, Europe/Berlin');
+    expect(windowLine({ limit: 1, window: 'total' })).toBe('Total');
+    expect(windowLine({ limit: 1, window: 'total', starts_at: '2026-11-01T00:00:00Z', timezone: 'UTC' })).toBe('Total since Nov 1');
+  });
+});
+
+describe('blockedCallers', () => {
+  const spent = (spec: Partial<BudgetStatus['spec']>, state: BudgetStatus['state'] = 'exhausted') =>
+    ({ name: 'b', spec: { limit: 5, hard: true, mode: 'enforce', match: { caller: ['ana@example.com'] }, ...spec }, state }) as BudgetStatus;
+  it('names the callers a spent hard budget on callers alone blocks', () => {
+    expect(blockedCallers(spent({}))).toEqual(['ana@example.com']);
+    expect(blockedCallers(spent({ match: { caller: ['ci-bot', 'nightly'] } }, 'over'))).toEqual(['ci-bot', 'nightly']);
+  });
+  it('names nobody for a budget that is not spent, not hard, switches, or counts more than callers', () => {
+    expect(blockedCallers(spent({}, 'alert'))).toEqual([]);
+    expect(blockedCallers(spent({ hard: false }))).toEqual([]);
+    expect(blockedCallers(spent({ switch_to: 'small-1' }))).toEqual([]);
+    expect(blockedCallers(spent({ match: { caller: ['ci-bot'], vendor: ['fake-a'] } }))).toEqual([]);
+    expect(blockedCallers(spent({ exclude: { tenant: ['t-9'] } }))).toEqual([]);
+    expect(blockedCallers(spent({ split_by: ['tenant'] }))).toEqual([]);
+    expect(blockedCallers(spent({ mode: 'observe' }))).toEqual([]);
+  });
+});
 
 describe('budgets: words', () => {
   it('says the scope in plain words', () => {

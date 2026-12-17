@@ -36,9 +36,10 @@ describe("a judge's recent verdicts", () => {
     const card = await section();
     within(card).getByRole('table', { name: 'Recent verdicts' });
     const all = rows(card);
-    expect(all).toHaveLength(20);
+    expect(all).toHaveLength(10);
     const v = verdicts.helpful.verdicts[0];
     for (const text of ['4 h ago', v.answer!, 'yes', v.reason!]) expect(all[0].textContent).toContain(text);
+    expect(within(all[0]).getByText('yes').className).toBe('pill ol');
     expect(within(all[0]).getByRole('link', { name: 'c12' }).getAttribute('href')).toBe('#/evals/runs/run-q2?case=c12');
     expect(within(all[0]).getByRole('link', { name: 'run-q2' }).getAttribute('href')).toBe('#/evals/runs/run-q2');
     // The UTC time is the relative time's title.
@@ -49,7 +50,7 @@ describe("a judge's recent verdicts", () => {
     expect(within(all[0]).queryByText('helpful')).toBeNull();
     const read = calls.find((c) => c.path === PATH('helpful'));
     expect(read?.query.get('version')).toBe('2');
-    expect(read?.query.get('limit')).toBe('20');
+    expect(read?.query.get('limit')).toBe('10');
     expect(read?.query.get('cursor')).toBeNull();
   });
 
@@ -63,6 +64,7 @@ describe("a judge's recent verdicts", () => {
     expect(first.querySelector('.dtbl-title')!.textContent).toContain('c12');
     expect(within(first).getByText('4 h ago').closest('td')!.classList.contains('dtbl-aside')).toBe(true);
     expect(within(first).getByText('variant:concise').className).toContain('mono');
+    expect(first.querySelector('.jgv-run')!.textContent).toBe('variant:concise · run-q2');
     expect(within(rows(card)[1]).getByText('variant:default')).toBeTruthy();
   });
 
@@ -100,7 +102,9 @@ describe("a judge's recent verdicts", () => {
   it('shows older verdicts by the next cursor until there are none', async () => {
     const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const card = await section();
-    expect(rows(card)).toHaveLength(20);
+    expect(rows(card)).toHaveLength(10);
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows(card)).toHaveLength(20));
     await user.click(within(card).getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(26));
     expect(within(card).queryByRole('button', { name: 'Show more' })).toBeNull();
@@ -108,11 +112,30 @@ describe("a judge's recent verdicts", () => {
     const last = reads[reads.length - 1];
     expect(last.query.get('cursor')).toBe('v20');
     expect(last.query.get('version')).toBe('2');
-    expect(last.query.get('limit')).toBe('20');
+    expect(last.query.get('limit')).toBe('10');
     // The judge erred on c05 of run-q1.
     const c05 = rows(card).find((r) => within(r).queryByRole('link', { name: 'c05' }));
     expect(c05?.textContent).toContain('Could not score');
     expect(c05?.textContent).toContain('the judge answered text that is not JSON');
+  });
+
+  it('shows one choice, or the verdicts it could not score, among those read so far', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const card = await section();
+    const filter = within(card).getByRole('group', { name: 'Show verdicts' });
+    expect(within(filter).getAllByRole('button').map((b) => b.textContent))
+      .toEqual(['All', ...overviews.helpful.what.criteria[0].choices.map((c) => c.key), 'Could not score']);
+    await user.click(within(filter).getByRole('button', { name: 'no' }));
+    expect(rows(card).length).toBeGreaterThan(0);
+    for (const r of rows(card)) expect(r.querySelector('td .pill')!.textContent).toBe('no');
+    await user.click(within(filter).getByRole('button', { name: 'Could not score' }));
+    expect(rows(card)).toHaveLength(0);
+    expect(card.textContent).toContain('None of the 10 verdicts read so far.');
+    // c05 of run-q1 is the 19th verdict (fixtures.verdicts.ts: run-q2's 14, then run-q1's 12), on the second page.
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows(card)).toHaveLength(1));
+    expect(rows(card)[0].textContent).toContain('Could not score');
+    expect(within(rows(card)[0]).getByRole('link', { name: 'c05' })).toBeTruthy();
   });
 
   it('keeps the rows and says why when an older page fails', async () => {
@@ -137,7 +160,7 @@ describe("a judge's recent verdicts", () => {
     const trusted = { ...overviews.helpful, trust: { ...overviews.helpful.trust, counts: true, status: 'gate' } };
     renderWithApp({ routes: [overviewRoute('helpful', trusted), ...fixtures], hash: '#/judges/helpful' });
     const card = await section();
-    expect(rows(card)).toHaveLength(20);
+    expect(rows(card)).toHaveLength(10);
     expect(card.textContent).not.toContain('not counted');
   });
 
@@ -223,10 +246,12 @@ describe("a judge's recent verdicts", () => {
     const { rerender } = render(draw(o));
     const card = await section();
     await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(rows(card)).toHaveLength(20));
+    await user.click(within(card).getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(26));
     // The same version calibrated again: the first page again, without the older ones.
     rerender(draw({ ...o, trust: { ...o.trust, calibrated_at: at(25) } }));
-    await waitFor(() => expect(rows(document.body)).toHaveLength(20));
+    await waitFor(() => expect(rows(document.body)).toHaveLength(10));
     expect(within(await section()).getByRole('button', { name: 'Show more' })).toBeTruthy();
     // A new version reads that version.
     rerender(draw({ ...o, version: 3 }));
