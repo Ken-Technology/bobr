@@ -32,6 +32,8 @@
 .ib .ib-title{color:var(--text);line-height:1.5;overflow-wrap:anywhere}
 /* Sentences use proportional figures: the body's tabular ones give a hyphen and each digit one wide cell. */
 .ib .ib-title,.ib .ib-meta,.ib .ib-cost,.ib .ib-unrouted{font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+/* a price change's cost, right under its sentence: the line a person reads first */
+.ib .ib-cost{margin-top:3px;font-size:13px;font-weight:500;line-height:1.5;color:var(--text)}
 .ib .ib-marks{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .ib .ib-meta{margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--muted)}
 /* A name in a line is mono; a name that is not a link keeps the darker grey. A link takes its color from the

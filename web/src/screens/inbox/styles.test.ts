@@ -22,4 +22,8 @@ describe('inbox stylesheet', () => {
     expect(css).toMatch(/\.ib \.ib-names\{color:var\(--text-2\)\}/);
     expect(css).not.toMatch(/\.ent\s*[,{]/); // no rule styles a link itself
   });
+
+  it('sets the cost of a price change in the text color, under the sentence', () => {
+    expect(css).toMatch(/\.ib \.ib-cost\{margin-top:3px;font-size:13px;font-weight:500;line-height:1\.5;color:var\(--text\)\}/);
+  });
 });
