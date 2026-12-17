@@ -284,7 +284,7 @@ describe('turning a source on or off', () => {
     const head = screen.getByRole('switch', { name: "Your vendors' lists on" }).closest('.up-h') as HTMLElement;
     expect(head.textContent!.indexOf('On')).toBeLessThan(head.textContent!.indexOf('Check now'));
     const seed = within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement;
-    expect(within(seed).getByText('Runs once').className).toBe('muted');
+    expect(within(seed).getByText('Runs once').className).toBe('muted up-nw');
     expect(within(seed).queryByRole('switch')).toBeNull();
   });
 

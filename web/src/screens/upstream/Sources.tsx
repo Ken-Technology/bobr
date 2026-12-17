@@ -109,7 +109,7 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
   // The switch comes before Check now, under its own head, so neither reads as the other's label.
   // The snapshot has no switch: it loads once, and its cell says so.
   if (catalogs.some((s) => s.editable)) {
-    sourceCols.push({ key: 'on', header: 'Checks', cell: (s) => (s.kind === 'seed' ? <span className="muted">Runs once</span> : onOff(s)) });
+    sourceCols.push({ key: 'on', header: 'Checks', cell: (s) => (s.kind === 'seed' ? <span className="muted up-nw">Runs once</span> : onOff(s)) });
   }
   if (canCheck) {
     sourceCols.push({

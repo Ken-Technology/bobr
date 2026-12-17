@@ -12,8 +12,9 @@ beforeAll(async () => {
 });
 
 describe('review stylesheet', () => {
-  it('sizes the buttons column to its buttons', () => {
-    expect(css).toMatch(/\.rv \.rv-row\{display:grid;grid-template-columns:128px minmax\(0,1fr\) 72px auto;/);
+  it('sizes the buttons column to the longest accept button beside Reject, the same on every row', () => {
+    expect(css).toMatch(/\.rv \.rv-row\{display:grid;grid-template-columns:128px minmax\(0,1fr\) 72px 200px;/);
+    expect(css).toMatch(/\.rv \.rv-btns\{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end\}/);
   });
 
   it('draws failing test calls red, on the kit\'s neutral pill', () => {
