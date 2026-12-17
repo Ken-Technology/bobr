@@ -17,6 +17,13 @@
 .rg .mb-price{display:flex;flex-direction:column;align-items:flex-end;gap:2px;line-height:1.3}
 .rg .mb-price small{font-size:11.5px;color:var(--muted);text-align:right}
 .rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* On a phone a row is a card whose values sit at the left of their column: the In cell follows them, and a price
+   in words ("$0.0223 cache read per 1M tokens") wraps in the card's narrow value column. */
+@media (max-width:767px){
+  .rg .mb-price{align-items:flex-start}
+  .rg .mb-price small{text-align:left}
+  .rg .mb-rate{white-space:normal}
+}
 
 /* One pick among a few, each a card; the picked one has a violet ring, as it is a selection. */
 .mb-choice{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;border:0}

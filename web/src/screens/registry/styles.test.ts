@@ -62,6 +62,13 @@ describe('registry stylesheets', () => {
     expect(await sheet('models-bulk.css')).toContain('.rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}');
   });
 
+  it("sets a phone's In cell at the left of its card, as Out and every other value are", async () => {
+    const p = phone(await sheet('models-bulk.css'));
+    expect(p).toContain('.rg .mb-price{align-items:flex-start}');
+    expect(p).toContain('.rg .mb-price small{text-align:left}');
+    expect(p).toContain('.rg .mb-rate{white-space:normal}');
+  });
+
   it('puts the Vendors list in the shared page, says Needs you in amber, and lets a row menu open past the table', async () => {
     const css = await sheet('vendors-bulk.css');
     expect(css).not.toContain('.vb-page');
