@@ -324,7 +324,7 @@ export function OperationEditor(p: {
               <div className="of-g2">
                 <div className="of-cell">
                   <Field label="Group" hint={HINT.group} data-field="group" error={ctx.errorFor('group')}>
-                    <ObjectPicker kind="group" allowCustom value={draft.group || null} hint={groupHint} placeholder="Pick or type a group"
+                    <ObjectPicker kind="group" allowCustom className="sf-name" value={draft.group || null} hint={groupHint} placeholder="Pick or type a group"
                       onChange={(g) => set(patch(draft, { group: g ?? '' }))} />
                   </Field>
                   {missing && (
@@ -349,7 +349,7 @@ export function OperationEditor(p: {
               </div>
               <Field label="Model when a budget runs out" hint={HINT.budget_model} data-field="budget_model" className="of-bm"
                 error={ctx.errorFor('budget_model')}>
-                <ModelPicker value={draft.budget_model || null} clearable disabled={!admin} placeholder="Not set"
+                <ModelPicker className="sf-name" value={draft.budget_model || null} clearable disabled={!admin} placeholder="Not set"
                   onChange={(m) => set(patch(draft, { budget_model: m ?? undefined }))} />
               </Field>
             </Section>

@@ -154,11 +154,11 @@ describe('registry', () => {
     renderWithApp({ routes: routes([]), hash: '#/operations' });
     const table = await screen.findByRole('table', { name: 'Operations in support' });
     const heads = within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads.slice(-5)).toEqual(['Operation', 'Type', 'Model', 'Thinking', '']);
+    expect(heads.slice(-6)).toEqual(['Operation', 'Type', 'Model', 'Vendors', 'Thinking', '']);
     expect(within(table).getAllByRole('row')[1].textContent).toContain('support.classify');
-    // Operation takes the room the others leave; Thinking keeps "Max sent as High" on one line.
+    // Operation and Vendors take the room the others leave; Thinking keeps "Max sent as High" on one line.
     expect([...table.querySelectorAll('col:not(.dtbl-ckcol)')].map((c) => (c as HTMLElement).style.width))
-      .toEqual(['', '120px', '240px', '220px', '72px']);
+      .toEqual(['', '100px', '170px', '', '160px', '110px']);
   });
 
   it('gives each operation its type, its model with where it comes from, and its thinking level', async () => {
@@ -527,6 +527,7 @@ describe('registry: screens', () => {
       ['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c'],
     ]);
     expect(row.querySelector('.rg-route')?.textContent).toBe('fake-a, fake-b → fake-c');
+    expect(row.querySelector('td .rg-types')).not.toBeNull();
   });
 
   it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {

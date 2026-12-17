@@ -76,7 +76,7 @@ describe('seenWords', () => {
   });
 });
 
-describe('vendor list: Your models and Last change seen', () => {
+describe('vendor list: Your models and Last change', () => {
   it('shows each vendor\'s model count and last change', async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     expect(cell('fake-a', 'Your models')).toBe('5');
@@ -84,9 +84,9 @@ describe('vendor list: Your models and Last change seen', () => {
     expect(cell('fake-c', 'Your models')).toBe('3');
     expect(cell('fake-j', 'Your models')).toBe('0');
     // Each is the newest vendor item the demo's inbox holds: fake-a's new model, fake-b's new version of small-1.
-    expect(cell('fake-a', 'Last change seen')).toBe('New model, 2 h agoNeeds you');
-    expect(cell('fake-b', 'Last change seen')).toBe('New version, 42 min agoNeeds you');
-    expect(cell('fake-c', 'Last change seen')).toBe('Nothing seen yet');
+    expect(cell('fake-a', 'Last change')).toBe('New model, 2 h agoNeeds you');
+    expect(cell('fake-b', 'Last change')).toBe('New version, 42 min agoNeeds you');
+    expect(cell('fake-c', 'Last change')).toBe('Nothing seen yet');
     const a = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!);
     expect(a.getByTitle('fake-a lists fake-a/nimbus-2, a model this project does not use yet.').textContent)
       .toBe('New model, 2 h agoNeeds you');
@@ -105,7 +105,9 @@ describe('vendor list: Your models and Last change seen', () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     const table = screen.getByRole('table', { name: 'Vendors' });
     expect(table.querySelectorAll('tr.dtbl-hd > th.hide-phone')).toHaveLength(0);
-    expect(within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Needs you').className).toBe('vb-sub vb-needs');
+    const needs = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Needs you');
+    expect(needs.className).toBe('pill am vb-needs');
+    expect(needs.tagName).toBe('A');
   });
 
   it('links Needs you to the inbox on its kind, and Your models to the Models list of that vendor', async () => {
@@ -128,7 +130,7 @@ describe('vendor list: Your models and Last change seen', () => {
 
   it('shows the dash when the route fails, and the rest of the list as before', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
-    expect(cell('fake-a', 'Last change seen')).toBe(NONE);
+    expect(cell('fake-a', 'Last change')).toBe(NONE);
     expect(cell('fake-a', 'Your models')).toBe('5');
     expect(cell('fake-a', 'Price changes')).toBeTruthy();
   });

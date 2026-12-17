@@ -207,6 +207,14 @@ describe('operation form', () => {
     await waitFor(() => expect(levels(own)).toEqual(['Not set', 'Low', 'Medium', 'High']));
   });
 
+  it('marks the pickers whose values are names, so they draw them in mono', async () => {
+    const { user } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
+    const drawer = await openEdit(user, 'support.reply');
+    for (const f of ['group', 'budget_model', 'settings.model']) {
+      expect(drawer.querySelector(`[data-field="${f}"] .combo`)?.classList.contains('sf-name')).toBe(true);
+    }
+  });
+
   it('picks a thinking level and a max tokens, and says both in the review', async () => {
     const { user, calls } = renderWithApp({ routes: serve(objects()), hash: '#/operations/support.reply' });
     const drawer = await openEdit(user, 'support.reply');

@@ -3,7 +3,7 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -18,8 +18,8 @@ import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from 
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { RouteLanes } from '../../ui/RouteView';
-import type { BulkResult } from '../../lib/changeSets';
+import { RouteLanes, RouteNames } from '../../ui/RouteView';
+import { type BulkResult, howMany } from '../../lib/changeSets';
 import {
   backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
 } from '../../lib/renames';
@@ -83,25 +83,9 @@ function PriceCell({ m }: { m: ModelSpec }) {
   );
 }
 
-// RouteNames is a model's route on the list as routeText words it ("fake-a, fake-b → fake-c"), each vendor a link.
-function RouteNames({ route }: { route: ModelSpec['route'] }) {
-  const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
-  if (!tiers.length) return <span className="faint">No route</span>;
-  return (
-    <span className="rg-route">
-      {tiers.map((t, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' → '}
-          {t.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<a className="ent mono" href={href('vendors', v)}>{v}</a></Fragment>)}
-        </Fragment>
-      ))}
-    </span>
-  );
-}
-
 const COLUMNS: Column<ApiObject>[] = [
   { key: 'name', header: 'Model', cell: (o) => <a className="ent mono rg-name" href={href('models', o.name)}>{o.name}</a>, sort: (a, b) => byText(a.name, b.name) },
-  { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
+  { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
   { key: 'in', header: 'In, per 1M', width: '140px', align: 'right', cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
   {
     key: 'out', header: 'Out, per 1M', width: '120px', align: 'right',
@@ -352,10 +336,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
             {known?.release_date ? <div><dt>Released</dt><dd>{known.release_date}</dd></div> : null}
             {use.error ? <UnreadUseProp /> : (
-              <>
-                <div><dt>Calls, 7 days</dt><dd>{week ? count(week.calls) : '-'}</dd></div>
-                <div><dt>Spend, 7 days</dt><dd>{week ? money(week.cost) : '-'}</dd></div>
-              </>
+              <div><dt>Last 7 days</dt><dd>{week ? `${howMany(week.calls, 'call')}, ${money(week.cost)}` : '-'}</dd></div>
             )}
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>

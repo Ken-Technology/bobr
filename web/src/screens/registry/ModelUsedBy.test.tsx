@@ -70,7 +70,7 @@ describe('the model page', () => {
     const groups = within(card).getByRole('list', { name: 'Group defaults' });
     expect(within(groups).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     expect(within(groups).getByText(/take their model from here/).textContent).toBe('lead.fit, support.classify and support.draft take their model from here.');
-    expect(within(within(card).getByRole('list', { name: 'Budgets' })).getByText('Switch to')).toBeTruthy();
+    expect(within(within(card).getByRole('list', { name: 'Budgets' })).getByText('switches to it when spent')).toBeTruthy();
   });
 
   it('puts the operations first, then the budgets and the families', async () => {
