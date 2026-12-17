@@ -50,8 +50,15 @@
 .btn.pri:hover{background:var(--fill-hover)}
 .btn.gh{background:transparent;color:var(--muted)}
 .btn.gh:hover{background:var(--hover);color:var(--text)}
-/* aria-disabled: a button that waits for the server, or one held while another does; it keeps the focus, which a disabled one drops */
-.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:default}
+/* A disabled button keeps its shape. An outline or ghost button keeps its fill and ring and fades its label and icon,
+   grey whatever their color, so it neither melts into a tinted bar nor reads as a pink red; a primary fades as a whole.
+   aria-disabled: a button that waits for the server, or one held while another does; it keeps the focus, which a
+   disabled one drops. */
+.btn:disabled,.btn[aria-disabled="true"]{cursor:default}
+.btn.pri:disabled,.btn.pri[aria-disabled="true"]{opacity:.5}
+.btn.out:disabled,.btn.out[aria-disabled="true"],.btn.gh:disabled,.btn.gh[aria-disabled="true"]{color:color-mix(in srgb,var(--text) 40%,transparent)}
+.btn.out:disabled:hover,.btn.out[aria-disabled="true"]:hover{background:var(--surface)}
+.btn.gh:disabled:hover,.btn.gh[aria-disabled="true"]:hover{background:transparent}
 .ibtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--muted);flex:none}
 .ibtn:hover{background:var(--hover);color:var(--text)}
 .link{color:var(--violet);font-weight:500;font-size:13px}

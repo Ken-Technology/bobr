@@ -43,6 +43,16 @@ describe('BulkBar', () => {
     expect(within(bar).getByText('1,204 selected')).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Delete' }).className).toContain('bulk-danger');
   });
+
+  it('draws a danger action with the fill and ring of the others, so a disabled one keeps its shape', () => {
+    render(<BulkBar count={3} noun="keys" onClear={() => undefined} actions={[
+      { key: 'role', label: 'Change role', disabled: 'Pick only API keys and agents to change a role', run: () => undefined },
+      { key: 'revoke', label: 'Revoke', danger: true, disabled: 'Pick only keys to revoke', run: () => undefined },
+    ]} />);
+    const bar = screen.getByRole('group', { name: 'Selected keys' });
+    expect(within(bar).getByRole('button', { name: 'Change role' }).className).toBe('btn out sm');
+    expect(within(bar).getByRole('button', { name: 'Revoke' }).className).toBe('btn out sm bulk-danger');
+  });
 });
 
 const APPLIED: BulkResult = { change_set: { id: 12, project: 'demo', title: 'Edit 2 operations', note: '', actor: 'ana@example.com', actor_kind: 'user', size: 2, created_at: '2026-12-15T10:00:00Z' }, changes: [] };

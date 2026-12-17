@@ -39,4 +39,18 @@ describe('kit.css: one look on every screen', () => {
     // One place for the look: entity.css draws only the preview card.
     expect(await sheet('entity.css')).not.toMatch(/\.ent\b/);
   });
+
+  it("keeps a disabled button's fill and ring and fades its label, grey for a red one too", async () => {
+    const css = await sheet('kit.css');
+    expect(css).toContain('.btn:disabled,.btn[aria-disabled="true"]{cursor:default}');
+    expect(css).toContain('.btn.pri:disabled,.btn.pri[aria-disabled="true"]{opacity:.5}');
+    expect(css).toContain(
+      '.btn.out:disabled,.btn.out[aria-disabled="true"],.btn.gh:disabled,.btn.gh[aria-disabled="true"]{color:color-mix(in srgb,var(--text) 40%,transparent)}',
+    );
+    expect(css).toContain('.btn.out:disabled:hover,.btn.out[aria-disabled="true"]:hover{background:var(--surface)}');
+    // An outline button at half opacity let the selection bar's violet through its fill and lost its ring.
+    expect(css).not.toContain('.btn:disabled,.btn[aria-disabled="true"]{opacity');
+    // A disabled danger action is grey, not a faded red that reads as pink.
+    expect(await sheet('bulk.css')).toContain('.bulk-bar .btn.bulk-danger:not(:disabled){color:var(--red)}');
+  });
 });
