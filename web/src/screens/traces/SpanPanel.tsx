@@ -47,7 +47,7 @@ function Facts({ s }: { s: SpanDetail['span'] }) {
   for (const [label, v] of [['Service', s.service], ['Operation', s.operation], ['Tool', s.tool], ['Agent', s.agent], ['Model', s.model]]) {
     if (v) rows.push([label as string, v]);
   }
-  if (s.call_id) rows.push(['Call', <a className="mono" href={href('calls', s.call_id)}>{s.call_id}</a>]);
+  if (s.call_id) rows.push(['Call', <a className="ent mono" href={href('calls', s.call_id)}>{s.call_id}</a>]);
   return <Pairs className="tv-facts" rows={rows} />;
 }
 
@@ -117,7 +117,7 @@ function Media({ ids }: { ids: string[] }) {
     if (IMAGES.includes(it.type)) return <img src={it.url} alt={`Media ${id}`} />;
     if (it.type.startsWith('audio/')) return <audio controls src={it.url} />;
     if (it.type.startsWith('video/')) return <video controls src={it.url} />;
-    return <a href={it.url} download={`media-${id}`}>Download ({it.type || 'unknown type'})</a>;
+    return <a className="link" href={it.url} download={`media-${id}`}>Download ({it.type || 'unknown type'})</a>;
   };
   return (
     <section>

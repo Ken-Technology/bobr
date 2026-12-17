@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { dateShort, duration, money } from '../../lib/format';
+import { dateShort, duration } from '../../lib/format';
+import { priceUsd } from '../../lib/objects';
 import type { RunCheck, RunSide } from './evals';
 import { casesWords, checkWords, passWords, sideNote, sideRows, splitWords } from './tested';
 
@@ -140,9 +141,13 @@ describe('passWords', () => {
       "A candidate's score may not drop below the baseline's.",
       'It must also score at least 0.8.',
       needs,
-      `A candidate fails when it costs more than ${money(0.01)} a case or its p95 latency is over ${duration(1400)}.`,
+      `A candidate fails when it costs more than ${priceUsd(0.01)} a case or its p95 latency is over ${duration(1400)}.`,
       'A case passes at a score of 0.5 or more.',
     ]);
+  });
+
+  it('says a cost limit per case as it was set, not rounded to the cent', () => {
+    expect(passWords({ gate: { ...gate, max_cost_usd: 0.015 }, item_pass: 0.5, sides: two })).toContain('A candidate fails when it costs more than $0.015 a case.');
   });
 
   it('holds a lone candidate to the minimum, or says there is nothing to pass', () => {

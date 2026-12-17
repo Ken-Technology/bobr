@@ -3,12 +3,17 @@
 
 import { describe, expect, it } from 'vitest';
 
-// jsdom lays nothing out, so these read the stylesheet: the rules inside the phone block.
-async function phoneRules(): Promise<string> {
+// jsdom lays nothing out, so these read the stylesheets, without their comments.
+async function sheet(name: string): Promise<string> {
   const fsName: string = 'node:fs';
   const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
   const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-  const css = fs.readFileSync(`${dir}/kit.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  return fs.readFileSync(`${dir}/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+// phoneRules are kit.css's rules inside the phone block.
+async function phoneRules(): Promise<string> {
+  const css = await sheet('kit.css');
   return css.slice(css.indexOf('@media (max-width:767px)'));
 }
 
@@ -19,5 +24,47 @@ describe('kit.css on a phone', () => {
     expect(await phoneRules()).toContain(
       '.hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}',
     );
+  });
+
+  it('scrolls a row of tabs or chips sideways, with no scrollbar', async () => {
+    // At 390 px the inbox's chips cut "Quality" to "Q", and a budget list's chips wrapped one chip onto a line of its own.
+    const rules = await phoneRules();
+    expect(rules).toContain('.tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}');
+    expect(rules).toContain('.tabs::-webkit-scrollbar,.seg::-webkit-scrollbar{display:none}');
+  });
+});
+
+describe('kit.css: one look on every screen', () => {
+  it('draws a linked name in the color of its text with a dotted grey underline, violet with a solid one on hover and focus', async () => {
+    const css = await sheet('kit.css');
+    expect(css).toContain(
+      '.ent{color:inherit;text-decoration:underline dotted var(--faint);text-decoration-thickness:1px;text-underline-offset:3px;transition:color 150ms var(--ease),text-decoration-color 150ms var(--ease)}',
+    );
+    expect(css).toContain(
+      'a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text-decoration-style:solid;text-decoration-color:currentColor}',
+    );
+    // One place for the look: entity.css draws only the preview card.
+    expect(await sheet('entity.css')).not.toMatch(/\.ent\b/);
+  });
+
+  it("keeps a disabled button's fill and ring and fades its label, grey for a red one too", async () => {
+    const css = await sheet('kit.css');
+    expect(css).toContain('.btn:disabled,.btn[aria-disabled="true"]{cursor:default}');
+    expect(css).toContain('.btn.pri:disabled,.btn.pri[aria-disabled="true"]{opacity:.5}');
+    expect(css).toContain(
+      '.btn.out:disabled,.btn.out[aria-disabled="true"],.btn.gh:disabled,.btn.gh[aria-disabled="true"]{color:color-mix(in srgb,var(--text) 40%,transparent)}',
+    );
+    expect(css).toContain('.btn.out:disabled:hover,.btn.out[aria-disabled="true"]:hover{background:var(--surface)}');
+    // An outline button at half opacity let the selection bar's violet through its fill and lost its ring.
+    expect(css).not.toContain('.btn:disabled,.btn[aria-disabled="true"]{opacity');
+    // A disabled danger action is grey, not a faded red that reads as pink.
+    expect(await sheet('bulk.css')).toContain('.bulk-bar .btn.bulk-danger:not(:disabled){color:var(--red)}');
+  });
+
+  it('fades a row that scrolls sideways at the edge with more of it past it', async () => {
+    const css = await sheet('kit.css');
+    expect(css).toContain('[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}');
+    expect(css).toContain('[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent)}');
+    expect(css).toContain('[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent)}');
   });
 });

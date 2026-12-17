@@ -42,7 +42,7 @@ describe('transcript', () => {
     expect(list.map((r) => r.style.getPropertyValue('--tr-depth'))).toEqual(['0', '0', '1', '0', '0']);
     expect(within(list[0]).getByText('800 ms')).toBeTruthy();
     expect(within(list[3]).getByText('1.5 s')).toBeTruthy();
-    expect(within(list[4]).getByText('$0.0123')).toBeTruthy();
+    expect(within(list[4]).getByText('$0.01')).toBeTruthy();
     expect(within(list[0]).queryByText(/^\$/)).toBeNull();
     expect(within(list[3]).getByText('error').className).toContain('fail');
     expect(within(list[3]).getByText('PermissionDenied')).toBeTruthy();

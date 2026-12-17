@@ -143,7 +143,7 @@ describe('project settings blocks', () => {
     const run = num(tests, 'Per run');
     await type(user, run, '2000000');
     await user.click(button(drawer, 'Review changes'));
-    expect(footerAlert(drawer)).toBe('Per run: enter $0 to $1,000,000, or leave it empty for the default.');
+    expect(footerAlert(drawer)).toBe('Per run: enter $0.00 to $1,000,000.00, or leave it empty for the default.');
     expect(document.activeElement).toBe(run);
     expect(writes).toHaveLength(0);
     await type(user, run, '20');
@@ -358,7 +358,7 @@ describe('project settings blocks', () => {
     await user.type(within(prompts).getByRole('combobox', { name: 'Locked prompts' }), 'Bad Name{Enter}');
     await type(user, num(section(drawer, 'Cache limits'), 'Warm from'), '90');
     await user.click(button(drawer, 'Review changes'));
-    expect(footerAlert(drawer)).toBe('Per run: enter $0 to $1,000,000, or leave it empty for the default. 4 more problems to fix.');
+    expect(footerAlert(drawer)).toBe('Per run: enter $0.00 to $1,000,000.00, or leave it empty for the default. 4 more problems to fix.');
     expect(document.activeElement).toBe(run);
     for (const field of ['tests.run_cap_usd', 'batch.results_days', 'prompts.protected_labels', 'prompts.locked', 'cache_warm_share']) {
       expect(drawer.querySelector(`[data-field="${field}"] [aria-invalid="true"]`), field).not.toBeNull();

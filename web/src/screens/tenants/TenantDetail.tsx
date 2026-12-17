@@ -192,7 +192,7 @@ function KeysCard({ tenant }: { tenant: string }) {
 
 function Scope({ p }: { p: Pick }) {
   const entity = p.entity ? `, entity ${p.entity}` : '';
-  if (p.operation) return <span>operation <a className="mono tn-link" href={href('operations', p.operation)}>{p.operation}</a>{entity}</span>;
+  if (p.operation) return <span>operation <a className="ent mono" href={href('operations', p.operation)}>{p.operation}</a>{entity}</span>;
   return <span>{scopeText(p)}</span>;
 }
 
@@ -285,7 +285,7 @@ function OverridesCard({ tenant }: { tenant: string }) {
               <div key={o.name} className="tn-tr tn-ovrow">
                 <span className="mono tn-name">{o.name}</span>
                 <span className="tn-target">
-                  {s.operation ? <>operation <a className="mono tn-link" href={href('operations', s.operation)}>{s.operation}</a></>
+                  {s.operation ? <>operation <a className="ent mono" href={href('operations', s.operation)}>{s.operation}</a></>
                     : s.group ? <>group <span className="mono">{s.group}</span></> : 'every operation'}
                   {s.entity && <>, entity <span className="mono">{s.entity}</span></>}
                 </span>

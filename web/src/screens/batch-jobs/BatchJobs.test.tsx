@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money, moneyShort, timeOfDay } from '../../lib/format';
+import { money, timeOfDay } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
 import { shortId } from './batch';
 import { batchData, batchRoutes, T0 } from './fixtures';
@@ -44,13 +44,13 @@ describe('batch jobs', () => {
     const running = (await screen.findByText('38 of 100')).closest('tr')!;
     const [run, esc] = d.jobs;
     expect(within(running).getByRole('link', { name: '8c0f5a17' }).getAttribute('href')).toBe(`#/batch/${run.id}`);
-    for (const text of ['catalog.tag', 'running', 'sync 30', 'batch 70', moneyShort(run.cost_usd), moneyShort(run.savings_usd),
+    for (const text of ['catalog.tag', 'running', 'sync 30', 'batch 70', money(run.cost_usd), money(run.savings_usd),
       timeOfDay(run.deadline_at!).slice(0, 5), 'about 16 min']) {
       expect(running.textContent).toContain(text);
     }
     expect(running.textContent!.indexOf('sync 30')).toBeLessThan(running.textContent!.indexOf('batch 70'));
     const escalated = screen.getByText('support.reply').closest('tr')!;
-    for (const text of ['completed', '50 of 50', moneyShort(esc.cost_usd), moneyShort(esc.savings_usd), moneyShort(esc.superseded_usd)]) {
+    for (const text of ['completed', '50 of 50', money(esc.cost_usd), money(esc.savings_usd), money(esc.superseded_usd)]) {
       expect(escalated.textContent).toContain(text);
     }
     for (const head of ['Job', 'Operation', 'State', 'Done', 'Lanes', 'Cost', 'Savings', 'Hedge tax', 'Deadline', 'ETA']) {
@@ -139,8 +139,8 @@ describe('batch jobs', () => {
     expect(item.getAttribute('href')).toBe(`#/batch/${run.id}`);
     expect(item.textContent).toContain('running');
     expect(item.textContent).toContain('catalog.tag');
-    expect(item.textContent).toContain(`38 of 100 done · ${moneyShort(run.cost_usd)} · due ${timeOfDay(run.deadline_at!).slice(0, 5)}`);
-    expect(list.getByRole('link', { name: /7d2e6b05/ }).textContent).toContain(`50 of 50 done · ${moneyShort(esc.cost_usd)} · due`);
+    expect(item.textContent).toContain(`38 of 100 done · ${money(run.cost_usd)} · due ${timeOfDay(run.deadline_at!).slice(0, 5)}`);
+    expect(list.getByRole('link', { name: /7d2e6b05/ }).textContent).toContain(`50 of 50 done · ${money(esc.cost_usd)} · due`);
   });
 
   it('a phone stacks each event: time and kind, then its detail', async () => {

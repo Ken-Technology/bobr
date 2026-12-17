@@ -17,7 +17,6 @@
 .ct .ct-link{color:var(--violet)}
 .ct .ct-link:hover{text-decoration:underline;text-underline-offset:3px}
 .ct .ct-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ct a.ct-name:hover{color:var(--violet)}
 
 /* the week's changes and the filter */
 .ct .ct-week{margin-bottom:16px}

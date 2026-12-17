@@ -29,7 +29,10 @@ describe('changeText', () => {
   it('writes a field in words and a price in dollars', () => {
     expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'price.input', before: 3, after: 2.4 })).toBe('demo-a/swift-3 input price: $3.00 to $2.40');
     expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'price.cache_read', before: null, after: 0.24 }))
-      .toBe('demo-a/swift-3 cache read price: none to $0.2400');
+      .toBe('demo-a/swift-3 cache read price: none to $0.24');
+    // A price keeps the decimals it was set with.
+    expect(changeText({ subject: 'offer:demo/small-1', field: 'price.input', before: 0.1113, after: 0.2 }))
+      .toBe('demo/small-1 input price: $0.1113 to $0.20');
     expect(changeText({ subject: 'offer:demo-a/swift-3', field: 'price.source_url', before: 'a', after: 'b' })).toBe('demo-a/swift-3 price source url: a to b');
     expect(changeText({ subject: 'model:acme/swift-3', field: 'context_window', before: 128000, after: 200000 }))
       .toBe('acme/swift-3 context window: 128,000 to 200,000');
@@ -48,7 +51,9 @@ describe('changeText', () => {
 describe('priceCell', () => {
   it('is the price, or "-" with none', () => {
     expect(priceCell(2.4)).toBe('$2.40');
-    expect(priceCell(0.24)).toBe('$0.2400');
+    expect(priceCell(0.24)).toBe('$0.24');
+    // A price keeps the decimals it was set with, as the models list writes it; money would round it to the cent.
+    expect(priceCell(0.1113)).toBe('$0.1113');
     expect(priceCell(0)).toBe('-');
     expect(priceCell(undefined)).toBe('-');
   });

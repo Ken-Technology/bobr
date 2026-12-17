@@ -8,7 +8,6 @@
 .tn .tn-note{margin:0 0 12px;font-size:13.5px;color:var(--muted)}
 .tn .tn-note.tn-in{margin:0;padding:4px 16px 16px}
 .tn .tn-r{text-align:right;justify-self:end}
-.tn .tn-link:hover{color:var(--violet)}
 /* the quota card: its buttons wrap under the title on a narrow screen */
 .tn .tn-qh{flex-wrap:wrap}
 .tn .tn-qt{padding:8px 16px 16px}
@@ -20,7 +19,6 @@
 .tn .tn-list > .tn-tr:last-child,.tn .tn-list > .tn-item:last-child > .tn-tr{border-radius:0 0 10px 10px}
 .tn .tn-tr > *{min-width:0}
 .tn .tn-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tn a.tn-name:hover{color:var(--violet)}
 .tn .tn-flags{display:flex;align-items:center;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 /* the list: the bar sits flush in the card's top, and a tenant's privacy pill follows its name. The name
    stops at a width, so a long one ends in an ellipsis and the other columns stay in the card; the pill

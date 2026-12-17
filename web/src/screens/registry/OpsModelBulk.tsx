@@ -141,7 +141,7 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
           <ChangeLine text={`${namesText(follow.map((v) => v.name))} ${one ? 'takes its' : 'take their'} model from ${one ? 'its' : 'their'} group or the project today. After this ${one ? 'it keeps its' : 'they keep their'} own, so a later change there skips ${one ? 'it' : 'them'}.`} />
           {groups.length > 0 && (
             <> To move a whole group, change the group instead: {groups.map((g, i) => (
-              <span key={g}>{i > 0 && ', '}<a className="link mono" href={entityHref('group', g)} onClick={onClose}>{g}</a></span>
+              <span key={g}>{i > 0 && ', '}<a className="ent mono" href={entityHref('group', g)} onClick={onClose}>{g}</a></span>
             ))}.</>
           )}
         </p>

@@ -161,7 +161,7 @@ export function Ingest({ o }: { o: Obs }) {
                   <ul className="obs-ops">
                     {ops.map((op) => (
                       <li key={op.name}>
-                        <a className="mono" href={`#/calls?q=${encodeURIComponent(`operation:${op.name} source:otel`)}`}>{op.name}</a>
+                        <a className="ent mono" href={`#/calls?q=${encodeURIComponent(`operation:${op.name} source:otel`)}`}>{op.name}</a>
                         <span className="muted">{ago(op.last)}</span>
                         {known.has(op.name) ? (
                           <a className="link obs-reg" href={href('operations', op.name)}>Registered</a>

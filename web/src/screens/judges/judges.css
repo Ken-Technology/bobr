@@ -19,7 +19,6 @@
 /* the list's cells, in the shared table */
 .jg .jg-who{display:flex;align-items:baseline;gap:8px}
 .jg .jg-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jg a.jg-name:hover{color:var(--violet)}
 .jg .jg-v{font-size:12.5px;flex:none}
 .jg .jg-runs,.jg .jg-status{display:flex;align-items:center;gap:6px 8px}
 .jg .jg-status{flex-wrap:wrap}

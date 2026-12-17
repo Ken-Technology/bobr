@@ -141,7 +141,7 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
       // The space reads "helpful v2" to a screen reader and in the row's checkbox name; the flex row draws the gap.
       key: 'judge', header: 'Judge', cell: (j) => (
         <span className="jg-who">
-          <a className="mono jg-name" href={href('judges', j.name)}>{j.name}</a>{' '}
+          <a className="ent mono jg-name" href={href('judges', j.name)}>{j.name}</a>{' '}
           <span className="muted jg-v">v{j.version}</span>
         </span>
       ),
