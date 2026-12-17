@@ -209,6 +209,8 @@ The project's `batch` settings, written with `bobr set settings` (role `admin`):
 bobr set settings --patch '{"batch": {"notify": ["ops"], "results_days": 3}}' --note "tell ops when a job ends"
 ```
 
+A row that names a tenant (`tenant` in the row) also goes, with its request and result, when that tenant's data is deleted, once the row has ended ([Deleting a tenant's data](tenancy.md#deleting-a-tenants-data)).
+
 ## Limits
 
 | Limit | Value |

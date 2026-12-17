@@ -9,27 +9,42 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/store"
 	"github.com/Ken-Technology/bobr/internal/testdb"
 )
 
+// tdCallIDShape is the shape of a call id: the one cache_hit_of a kept row may keep.
+const tdCallIDShape = `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
+
 // tdContentLeft is the condition that a ledger row still holds content a keep usage delete clears, written out here
 // on its own so the tests do not trust the delete's own list.
 const tdContentLeft = `(session_id <> '' OR trace_id <> '' OR parent_span_id <> '' OR entity <> '' OR unit_key <> ''
-	OR external_id IS NOT NULL OR error_message <> '' OR has_capture OR usage_raw IS NOT NULL
+	OR external_id IS NOT NULL OR error_message <> '' OR has_capture OR usage_raw IS NOT NULL OR tenant_key_id <> ''
+	OR (cache_hit_of <> '' AND cache_hit_of !~ '` + tdCallIDShape + `')
 	OR facts - 'bridge' - 'declined' <> '{}'::jsonb OR coalesce(facts->>'bridge', '') <> '' OR coalesce(facts->>'declined', '') <> '')`
 
 // tdUsage gives every ledger row of tenant in project a value in each column that can hold content, and usage of its
 // own: tokens, units, costs, a failed first attempt, both payers, a run tag on the call outside the trace, and adapter
-// facts. The rows of the call in the trace share one time, so a batch of rows ends between rows of the same time.
+// facts. The call outside the trace is a cache hit of a call in the trace, which cache_hit_of names by its call id; a
+// second attempt holds an app's text there instead. The rows of the call in the trace share one time, so a batch of rows
+// ends between rows of the same time.
 func tdUsage(t *testing.T, st *store.PG, project, tenant string) {
 	t.Helper()
 	tdExec(t, st, `UPDATE calls SET entity = 'user-' || tenant, unit_key = 'unit-' || id::text, external_id = 'ext-' || id::text,
-		error_message = 'the vendor said: hello from ' || tenant, has_capture = true,
+		error_message = 'the vendor said: hello from ' || tenant, has_capture = true, tenant_key_id = 'tk_live_' || tenant,
+		cache_status = CASE WHEN session_id = '' THEN 'hit' ELSE cache_status END,
+		cache_hit_of = CASE WHEN session_id = '' THEN (SELECT s.call_id::text FROM calls s WHERE s.project = calls.project
+				AND s.tenant = calls.tenant AND s.session_id <> '' ORDER BY s.id LIMIT 1)
+			WHEN attempt = 2 THEN 'the app said: hello from ' || tenant ELSE '' END,
 		usage_raw = '{"prompt_tokens": 101, "echo": "hello"}', caller = 'backend', experiment = 'exp-1',
 		payer = CASE WHEN attempt = 2 THEN 'tenant' ELSE 'operator' END,
 		input_tokens = 100 + attempt, output_tokens = 20 * attempt, cache_read_tokens = 5, cache_write_tokens = 2,
@@ -110,6 +125,8 @@ func tdTotals(t *testing.T, st *store.PG, now time.Time) map[string]string {
 	put("quota spend by caller", quota, err)
 	capacity, err := st.CapacityUsage(ctx, "demo", since)
 	put("capacity usage", capacity, err)
+	cacheCalls, err := st.CacheCallStats(ctx, "demo", "", since, until)
+	put("cache call stats", cacheCalls, err)
 	usage, err := st.UsageSums(ctx, core.UsageQuery{Project: "demo", Model: "small", Since: since, Until: until, ByLane: true})
 	put("usage sums", usage, err)
 	drift, err := st.DriftSums(ctx, "demo", since)
@@ -151,8 +168,8 @@ func tdRollupRows(t *testing.T, st *store.PG) string {
 }
 
 // tdLedger answers tenant's ledger rows as the ledger list reads them, by id, as JSON. With cleared, it answers them as
-// a keep usage delete must leave them: the columns it clears empty, and of the facts only whether bridge and
-// declined are there.
+// a keep usage delete must leave them: the columns it clears empty, cache_hit_of only when it is a call id, and of the
+// facts only whether bridge and declined are there.
 func tdLedger(t *testing.T, st *store.PG, tenant string, cleared bool) map[string]string {
 	t.Helper()
 	rows, _, err := st.ListCalls(context.Background(), "demo", core.CallFilter{Tenant: tenant, Limit: 500})
@@ -164,6 +181,10 @@ func tdLedger(t *testing.T, st *store.PG, tenant string, cleared bool) map[strin
 		if cleared {
 			r.SessionID, r.TraceID, r.ParentSpanID, r.Entity, r.UnitKey, r.ExternalID, r.ErrorMessage, r.HasCapture = "", "", "", "", "", "",
 				"", false
+			r.TenantKeyID = ""
+			if !regexp.MustCompile(tdCallIDShape).MatchString(r.CacheHitOf) {
+				r.CacheHitOf = ""
+			}
 			r.Usage.Raw = nil
 			var facts map[string]string
 			for _, k := range []string{core.FactBridge, core.FactDeclined} {
@@ -216,9 +237,9 @@ func TestDeleteTenantDataKeepUsage(t *testing.T) {
 		want.Add(tdWorldAs(t, st, "demo", "acme", fmt.Sprintf("acme-%d", i)))
 	}
 	tdUsage(t, st, "demo", "acme")
-	want.UsageKept, want.Calls = want.Calls, 0
-	if want.UsageKept != 6 {
-		t.Fatalf("acme's worlds hold %d ledger rows, want 6", want.UsageKept)
+	want.KeptCalls, want.Calls = want.Calls, 0
+	if want.KeptCalls != 6 {
+		t.Fatalf("acme's worlds hold %d ledger rows, want 6", want.KeptCalls)
 	}
 	if n := delCount(t, st, `calls WHERE tenant = 'acme' AND `+tdContentLeft); n != 6 {
 		t.Fatalf("%d of acme's 6 rows hold content before the delete", n)
@@ -268,6 +289,9 @@ func TestDeleteTenantDataKeepUsage(t *testing.T) {
 	}
 	if n := delCount(t, st, `calls WHERE tenant = 'acme' AND facts ? 'bridge'`); n != 2 {
 		t.Errorf("%d of acme's rows keep the bridge fact, want 2", n)
+	}
+	if n := delCount(t, st, `calls WHERE tenant = 'acme' AND cache_hit_of ~ '`+tdCallIDShape+`'`); n != 2 {
+		t.Errorf("%d of acme's rows keep the call id their cache hit served, want 2", n)
 	}
 	if got := tdLedger(t, st, "acme", false); !maps.Equal(got, acmeLedger) {
 		for id, row := range acmeLedger {
@@ -329,21 +353,21 @@ func TestDeleteTenantDataKeepUsage(t *testing.T) {
 			t.Errorf("change %d: %v", i, c)
 		}
 	}
-	if counts, _ := ch[1]["counts"].(map[string]any); counts["calls"] != 0.0 || counts["usage_kept"] != 6.0 {
+	if counts, _ := ch[1]["counts"].(map[string]any); counts["calls"] != 0.0 || counts["kept_calls"] != 6.0 {
 		t.Errorf("the done change's counts %v", ch[1]["counts"])
 	}
 
 	// A rerun deletes nothing, rewrites no row, keeps the same 6 rows, and its dry run counts the same.
 	tdExec(t, st, `TRUNCATE td_updated`)
 	dry, err = st.DeleteTenantData(ctx, "demo", "acme", core.TenantKeepUsage, true, tdAudit)
-	if err != nil || dry.Counts != (core.TenantDeletion{UsageKept: 6}) {
+	if err != nil || dry.Counts != (core.TenantDeletion{KeptCalls: 6}) {
 		t.Errorf("the rerun's dry run %+v %v, want 6 rows kept and nothing else", dry.Counts, err)
 	}
 	again, err := st.DeleteTenantData(ctx, "demo", "acme", core.TenantKeepUsage, false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.Counts != (core.TenantDeletion{UsageKept: 6}) || again.Complete == nil || !*again.Complete {
+	if again.Counts != (core.TenantDeletion{KeptCalls: 6}) || again.Complete == nil || !*again.Complete {
 		t.Errorf("the rerun %+v, complete %v; want 6 rows kept, nothing deleted, complete", again.Counts, again.Complete)
 	}
 	if n := delCount(t, st, `td_updated`); n != 0 {
@@ -354,6 +378,30 @@ func TestDeleteTenantDataKeepUsage(t *testing.T) {
 	}
 	if got := tdTotals(t, st, now); !maps.Equal(got, before) {
 		t.Error("the rerun changed an aggregate read")
+	}
+
+	// A delete that keeps nothing then removes the kept rows, and marks their hours dirty, so the rollups drop them.
+	rows, err := st.Pool().Query(ctx, `SELECT DISTINCT date_trunc('hour', started_at, 'UTC') FROM calls WHERE tenant = 'acme'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hours, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil || len(hours) != 2 {
+		t.Fatalf("acme's kept rows are in hours %v %v, want 2", hours, err)
+	}
+	if n := delCount(t, st, `calls_hourly_dirty`); n != 0 {
+		t.Fatalf("%d hours dirty before the delete without keep, want the rollups computed", n)
+	}
+	full, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
+	if err != nil || full.Keep != "" || full.Counts != (core.TenantDeletion{Calls: 6}) || full.Complete == nil || !*full.Complete {
+		t.Errorf("a delete without keep after keep usage: %+v complete %v %v, want the 6 kept rows deleted", full.Counts,
+			full.Complete, err)
+	}
+	if n := delCount(t, st, `calls_hourly_dirty WHERE project = 'demo' AND hour = ANY($1)`, hours); n != 2 {
+		t.Errorf("%d of the kept rows' 2 hours marked dirty, want both", n)
+	}
+	if got := tdCounts(t, st); !maps.Equal(got, beta) {
+		t.Errorf("rows after the delete without keep %v, want beta's alone %v", got, beta)
 	}
 }
 
@@ -383,9 +431,9 @@ func TestDeleteTenantDataKeepUsageLate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Counts.UsageKept != 1 || res.Complete == nil || *res.Complete || res.Remaining == nil ||
+	if res.Counts.KeptCalls != 1 || res.Complete == nil || *res.Complete || res.Remaining == nil ||
 		*res.Remaining != (core.TenantRemaining{Calls: 1}) {
-		t.Errorf("kept %d, complete %v, remaining %+v; want 1 kept, not complete, the late call remaining", res.Counts.UsageKept,
+		t.Errorf("kept %d, complete %v, remaining %+v; want 1 kept, not complete, the late call remaining", res.Counts.KeptCalls,
 			res.Complete, res.Remaining)
 	}
 	tdExec(t, st, `DROP TRIGGER td_late ON ab_archive_experiments`)
@@ -395,7 +443,7 @@ func TestDeleteTenantDataKeepUsageLate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (core.TenantDeletion{UsageKept: 2, Captures: 1}); again.Counts != want || again.Complete == nil || !*again.Complete {
+	if want := (core.TenantDeletion{KeptCalls: 2, Captures: 1}); again.Counts != want || again.Complete == nil || !*again.Complete {
 		t.Errorf("the rerun %+v, complete %v; want %+v and complete", again.Counts, again.Complete, want)
 	}
 	if n, m := delCount(t, st, `calls WHERE tenant = 'acme' AND `+tdContentLeft), delCount(t, st, `captures`); n != 0 || m != 0 {
@@ -421,5 +469,250 @@ func TestDeleteTenantDataKeepRefuses(t *testing.T) {
 	}
 	if n, m := delCount(t, st, `calls WHERE tenant = 'acme' AND session_id <> ''`), len(tdChanges(t, st, "demo")); n != 2 || m != 0 {
 		t.Errorf("a refused keep left %d of acme's 2 rows in their session and wrote %d changes", n, m)
+	}
+}
+
+// A kept row of acme in beta's trace no longer ties acme to it: the keep step marks the trace dirty, so it is summed up
+// again, and its summary no longer carries acme's session, which it took from acme's row; beta's span stays.
+func TestDeleteTenantDataKeepUsageOtherTenantsTrace(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	newProject(t, st, "demo")
+	trace := tdHex("beta-trace", 32)
+	tdSpan(t, st, "demo", "beta", trace, tdHex("beta-span", 16), "")
+	call := core.NewID()
+	tdCall(t, st, "demo", "acme", call, call, 1, "acme-chat", trace)
+	if _, err := st.RefreshTraces(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	if n := delCount(t, st, `traces WHERE trace_id = $1 AND session_id = 'acme-chat'`, trace); n != 1 {
+		t.Fatalf("beta's trace summary does not carry acme's session (%d): the test needs it to", n)
+	}
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", core.TenantKeepUsage, false, tdAudit)
+	if err != nil || res.Counts != (core.TenantDeletion{KeptCalls: 1}) {
+		t.Fatalf("delete %+v %v, want acme's row kept", res.Counts, err)
+	}
+	if n := delCount(t, st, `traces_dirty WHERE trace_id = $1`, trace); n != 1 {
+		t.Errorf("beta's trace is not marked to be summed up again")
+	}
+	if _, err := st.RefreshTraces(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]int{
+		`traces WHERE trace_id = '` + trace + `'`:                               1,
+		`traces WHERE session_id = 'acme-chat'`:                                 0,
+		`spans WHERE trace_id = '` + trace + `' AND tenant = 'beta'`:            1,
+		`calls WHERE id = '` + call + `' AND trace_id = '' AND tenant = 'acme'`: 1,
+	} {
+		if n := delCount(t, st, q); n != want {
+			t.Errorf("%s: %d, want %d", q, n, want)
+		}
+	}
+}
+
+// The last transaction of a keep usage delete holds the project's change lock, and its count of what is left reads no
+// ledger row: all of the tenant's rows are still there, and the run reads which still hold content before it. Without
+// keep it counts the tenant's rows, which are few by then.
+func TestDeleteTenantDataKeepUsageLockedCountReadsNoLedger(t *testing.T) {
+	st := testdb.Store(t)
+	onCalls := regexp.MustCompile(`(?m) on calls( |$)`)
+	for keep, wantCalls := range map[string]bool{"": true, core.TenantKeepUsage: false} {
+		rows, err := st.Pool().Query(context.Background(), `EXPLAIN (COSTS OFF) `+store.TenantRemainingSQL(keep), "demo", "acme")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := strings.Join(lines, "\n")
+		if got := onCalls.MatchString(plan); got != wantCalls {
+			t.Errorf("keep %q: the count reads calls %v, want %v:\n%s", keep, got, wantCalls, plan)
+		}
+	}
+}
+
+// tdKeptColumns are the ledger columns a keep usage delete keeps on each row as they are, with why: every column of
+// calls is here or in store.TenantClearedColumns (TestKeepUsageColumnsClassified). docs/tenancy.md has the same table.
+var tdKeptColumns = map[string]string{
+	"id": "the row's own id", "call_id": "groups the attempts of a call", "attempt": "last-attempt and fallback counts",
+	"project": "scope", "tenant": "whose usage it is", "started_at": "every window",
+	"operation": "spend, budgets, rollups", "grp": "spend, budgets, rollups", "variant": "spend by variant, rollups",
+	"type": "the operation type", "model": "spend, budgets, rollups", "model_version": "the price table it was priced on",
+	"family": "catalog reads", "catalog_model": "catalog reads", "vendor": "spend, budgets, rollups",
+	"vendor_model": "rollups, capacity", "tier": "route tier", "fell_back": "rollup fallbacks", "lane": "spend by lane",
+	"job_id": "bobr's batch job id", "status": "outcome", "error_kind": "outcome, budget call counts, capacity",
+	"http_status": "outcome", "finish_reason": "rollup length stops", "stream": "outcome",
+	"input_tokens": "tokens", "cache_read_tokens": "tokens", "cache_write_tokens": "tokens", "cache_write_long_tokens": "tokens",
+	"reasoning_tokens": "tokens", "output_tokens": "tokens", "audio_input_tokens": "tokens", "image_input_tokens": "tokens",
+	"audio_output_tokens": "tokens", "image_output_tokens": "tokens", "units": "units", "unit_kind": "what units count",
+	"units_counted": "units", "dimensions": "embedding size", "cost_usd": "cost", "vendor_cost_usd": "cost drift",
+	"cost_source": "unpriced counts", "saved_usd": "cache savings", "latency_ms": "latency", "ttft_ms": "latency",
+	"cache_status": "cache savings, rollups", "cache_reason": "cache stats", "cache_plan_id": "the prompt-cache plan",
+	"thinking_asked": "the level billed", "thinking_sent": "the level billed", "thinking_caller": "the level asked",
+	"schema_mode": "how JSON was asked", "prompt_name": "prompt stats", "prompt_version": "prompt stats",
+	"experiment": "spend by experiment", "variant_forced": "A/B counting", "config_hash": "a hash of the resolved config",
+	"picked": "a model name", "budget_action": "budget reports", "budget_name": "budget reports", "left_out": "bobr's own text",
+	"caller": "budgets, quotas, spend by caller", "payer": "budgets, spend by payer", "trusted": "trusted and untrusted budgets",
+	"source": "spend by source, rollups", "run": "spend by run, the usage sums' production split",
+	"privacy": "the requirement", "privacy_met": "the requirement met", "sensitive": "a flag",
+}
+
+// Every column of the ledger is either kept or cleared by a keep usage delete, and none is both: a column added later
+// fails here until it is put on one side.
+func TestKeepUsageColumnsClassified(t *testing.T) {
+	st := testdb.Store(t)
+	rows, err := st.Pool().Query(context.Background(), `SELECT column_name::text FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'calls' ORDER BY ordinal_position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cols, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := store.TenantClearedColumns()
+	for _, c := range cleared {
+		if _, ok := tdKeptColumns[c]; ok {
+			t.Errorf("%s is both kept and cleared", c)
+		}
+	}
+	for _, c := range cols {
+		if _, ok := tdKeptColumns[c]; !ok && !slices.Contains(cleared, c) {
+			t.Errorf("calls.%s is neither kept nor cleared by a keep usage delete: classify it", c)
+		}
+	}
+	for _, c := range append(slices.Sorted(maps.Keys(tdKeptColumns)), cleared...) {
+		if !slices.Contains(cols, c) {
+			t.Errorf("%s is not a column of calls", c)
+		}
+	}
+}
+
+// tdBatchJob writes a running batch job of project with one row a state, each named by tenant and holding a sealed
+// request of its bytes (none when taken: a sensitive read deleted it) and a result when it has ended. The job's bytes
+// are those of the requests it still holds. It answers the job's id.
+func tdBatchJob(t *testing.T, st *store.PG, project string, rows []tdBatchRow) string {
+	t.Helper()
+	job := core.NewID()
+	var bytes int64
+	for _, r := range rows {
+		if !r.taken {
+			bytes += r.bytes
+		}
+	}
+	tdExec(t, st, `INSERT INTO batch_jobs (id, project, operation, state, spec, created_by, created_by_kind, counts, bytes)
+		VALUES ($1, $2, 'support.reply', 'running', '{}', 'admin', 'key', $3, $4)`, job, project,
+		fmt.Sprintf(`{"total": %d}`, len(rows)), bytes)
+	for seq, r := range rows {
+		request, result := []byte("sealed request"), []byte("sealed result")
+		if r.taken {
+			request, result = nil, nil
+		}
+		if r.state == "queued" || r.state == "running" {
+			result = nil
+		}
+		tdExec(t, st, `INSERT INTO batch_rows (job_id, seq, id, custom_id, state, tenant, entity, bytes, request, result, error_message)
+			VALUES ($1, $2, $3, $4, $5, $6, 'user-' || $6, $7, $8, $9, 'the vendor said: hello')`,
+			job, seq, core.NewID(), fmt.Sprintf("row-%d", seq), r.state, r.tenant, r.bytes, request, result)
+	}
+	return job
+}
+
+type tdBatchRow struct {
+	tenant, state string
+	bytes         int64
+	taken         bool
+}
+
+// tdBatchState answers a job's bytes and counts, and each of its rows as stored, as JSON.
+func tdBatchState(t *testing.T, st *store.PG, job string) (bytes int64, counts string, rows map[int64]string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := st.Pool().QueryRow(ctx, `SELECT bytes, counts::text FROM batch_jobs WHERE id = $1`, job).Scan(&bytes, &counts); err != nil {
+		t.Fatal(err)
+	}
+	q, err := st.Pool().Query(ctx, `SELECT seq, to_jsonb(r)::text FROM batch_rows r WHERE job_id = $1 ORDER BY seq`, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows = map[int64]string{}
+	var seq int64
+	var row string
+	if _, err := pgx.ForEachRow(q, []any{&seq, &row}, func() error { rows[seq] = row; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return bytes, counts, rows
+}
+
+// A tenant delete, with keep usage and without, deletes the tenant's batch rows that have ended, with their request and
+// result, and takes their requests' bytes off the job's; it counts them on a dry run the same. A row of the tenant
+// still queued stays, and keeps the run from being complete, with remaining.batch_rows 1, until a rerun after it
+// ended. Another tenant's row in the same job, the tenant's row in another project's job, and the job's counts stay
+// as they were.
+func TestDeleteTenantDataBatchRows(t *testing.T) {
+	for _, keep := range []string{"", core.TenantKeepUsage} {
+		t.Run("keep="+keep, func(t *testing.T) {
+			ctx := context.Background()
+			st := testdb.Store(t)
+			newProject(t, st, "demo")
+			newProject(t, st, "other")
+			job := tdBatchJob(t, st, "demo", []tdBatchRow{
+				{tenant: "acme", state: "succeeded", bytes: 100},
+				{tenant: "acme", state: "queued", bytes: 200},
+				{tenant: "beta", state: "succeeded", bytes: 400},
+				{tenant: "acme", state: "failed", bytes: 800, taken: true},
+				{tenant: "", state: "canceled", bytes: 1600},
+			})
+			other := tdBatchJob(t, st, "other", []tdBatchRow{{tenant: "acme", state: "succeeded", bytes: 100}})
+			bytes, counts, before := tdBatchState(t, st, job)
+			if bytes != 2300 {
+				t.Fatalf("the job holds %d bytes, want 2300", bytes)
+			}
+			_, _, otherBefore := tdBatchState(t, st, other)
+
+			dry, err := st.DeleteTenantData(ctx, "demo", "acme", keep, true, tdAudit)
+			if err != nil || dry.Keep != keep || dry.Counts != (core.TenantDeletion{BatchRows: 2}) {
+				t.Fatalf("dry run %+v %v, want the 2 ended rows", dry, err)
+			}
+			res, err := st.DeleteTenantData(ctx, "demo", "acme", keep, false, tdAudit)
+			if err != nil || res.Counts != dry.Counts {
+				t.Fatalf("delete %+v %v, want the dry run's %+v", res.Counts, err, dry.Counts)
+			}
+			if res.Complete == nil || *res.Complete || res.Remaining == nil || *res.Remaining != (core.TenantRemaining{BatchRows: 1}) {
+				t.Errorf("complete %v, remaining %v: want not complete, the queued row left", res.Complete, res.Remaining)
+			}
+			if ch := tdChanges(t, st, "demo"); len(ch) != 2 || ch[1]["complete"] != false {
+				t.Errorf("changes %v, want a done change that is not complete", ch)
+			} else if left, _ := ch[1]["remaining"].(map[string]any); left["batch_rows"] != 1.0 {
+				t.Errorf("the done change's remaining %v, want the queued row", ch[1]["remaining"])
+			}
+			gotBytes, gotCounts, after := tdBatchState(t, st, job)
+			if gotBytes != 2300-100 || gotCounts != counts {
+				t.Errorf("the job holds %d bytes and counts %s, want %d and %s", gotBytes, gotCounts, 2300-100, counts)
+			}
+			if !maps.Equal(after, map[int64]string{1: before[1], 2: before[2], 4: before[4]}) {
+				t.Errorf("the job's rows after the delete:\n%v\nwant rows 1, 2 and 4 as they were:\n%v", after, before)
+			}
+			if _, _, got := tdBatchState(t, st, other); !maps.Equal(got, otherBefore) {
+				t.Error("the delete changed a row of another project's job")
+			}
+
+			// The queued row ends; a rerun deletes it and answers complete.
+			tdExec(t, st, `UPDATE batch_rows SET state = 'succeeded', result = 'sealed result' WHERE job_id = $1 AND seq = 1`, job)
+			dry, err = st.DeleteTenantData(ctx, "demo", "acme", keep, true, tdAudit)
+			if err != nil || dry.Counts != (core.TenantDeletion{BatchRows: 1}) {
+				t.Errorf("the rerun's dry run %+v %v, want the row that ended", dry.Counts, err)
+			}
+			again, err := st.DeleteTenantData(ctx, "demo", "acme", keep, false, tdAudit)
+			if err != nil || again.Counts != (core.TenantDeletion{BatchRows: 1}) || again.Complete == nil || !*again.Complete {
+				t.Errorf("the rerun %+v complete %v %v, want the row that ended, and complete", again.Counts, again.Complete, err)
+			}
+			gotBytes, _, after = tdBatchState(t, st, job)
+			if gotBytes != 2300-100-200 || !maps.Equal(after, map[int64]string{2: before[2], 4: before[4]}) {
+				t.Errorf("after the rerun the job holds %d bytes and rows %v, want %d and rows 2 and 4", gotBytes, after,
+					2300-100-200)
+			}
+		})
 	}
 }

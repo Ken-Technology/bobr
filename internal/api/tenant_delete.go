@@ -121,7 +121,7 @@ func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 			ans.Warnings = a.refresh(r, project)
 		}
 		a.p.Log.Info("tenant data deleted", "project", project, "tenant", tenant, "keep", keep, "change", res.ChangeID,
-			"calls", res.Counts.Calls, "usage_kept", res.Counts.UsageKept, "traces", res.Counts.Traces, "scores", res.Counts.Scores,
+			"calls", res.Counts.Calls, "kept_calls", res.Counts.KeptCalls, "traces", res.Counts.Traces, "scores", res.Counts.Scores,
 			"complete", *res.Complete)
 	}
 	writeJSON(w, http.StatusOK, ans)

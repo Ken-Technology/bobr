@@ -35,21 +35,26 @@ import (
 //   - rows that name the tenant: A/B outcomes, prompt archive versions, archived A/B experiments with their readouts
 //     and assignments, stored picks, tenant keys (live and revoked), and response cache entries, as purgeWhere's
 //     tenant filter selects them.
+//   - its batch rows: batch_rows.tenant, with their sealed request and result. Only rows that have ended go
+//     (terminalRowStates), each batch under its jobs' row locks, as the scheduler takes them before it moves a row, and
+//     the bytes of their requests come off their jobs' bytes, as retention and a sensitive read take them. A row still
+//     queued or running stays, and is counted in remaining, so the run is not complete until a rerun after its job
+//     ends. The jobs' counts and totals stay: they count rows, not anyone's content.
 //
 // keep=usage (core.TenantKeepUsage) keeps the ledger rows as usage records: every step above runs as it does without
 // it, the eval results, captures, call prefixes, verdicts, scores and label items on the rows included, but the rows
 // themselves stay, with every column that can hold or point at the tenant's content cleared (usageCleared). No hour
 // is marked dirty for them, and the hourly rollups' columns are all kept, so a rollup computed again sums them as
 // before. Spend, budget, quota, capacity, usage sum and ledger reads of the tenant answer the same totals as before
-// the delete. Only another tenant's trace loses them: the trace step marks it dirty when the tenant's spans in it go,
-// and its summary, computed again, no longer finds the rows, whose trace link is cleared.
+// the delete. Only another tenant's trace loses them: the keep step clears the rows' trace link and marks the traces
+// they were in dirty, so a summary computed again no longer takes their session or cost.
 //
 // A large tenant cannot time it out: each batch is its own short transaction, and reads and deletes its rows by an
 // index or by id. The data batches write no change, so they take no project lock: capture and cache writes of the
 // project, which take that lock shared, never wait for them. A trace batch takes the capture locks of its own traces.
 // The first transaction takes the project's change lock, writes the run's started change and deletes the tenant's
 // keys and picks, before any data goes; the last takes it, purges the cache, counts what of the tenant is left
-// (remaining, with the spans read just before it) and writes the done change, complete when nothing is. A run that stops part way writes a stopped change
+// (remaining, with the spans and batch rows read just before it) and writes the done change, complete when nothing is. A run that stops part way writes a stopped change
 // with the counts so far and leaves the rest for the next run, which deletes it. A dry run only reads (count), each
 // read in a read-only transaction of its own: it takes no lock a delete takes.
 //
@@ -92,6 +97,9 @@ type tenantPlan struct {
 	traces   []string   // candidateTraces; splitTraces decides
 	results  []string   // the eval results on its ledger rows (callResultsSQL), read by planIDs
 	labels   labelIndex // the label items on what the run may delete (labelItemsSQL), read by planIDs
+	// its batch rows (batchRowsSQL), each a job id and a sequence number, read by planIDs
+	batchJobs []string
+	batchSeqs []int64
 }
 
 // labelIndex holds the ids of label items by what each hangs on: a call id, a trace, a result, or a session (an item
@@ -271,16 +279,19 @@ func (r *tenantRun) deleteAll(ctx context.Context, res *core.TenantDeleteResult,
 		calls = r.keepCalls
 	}
 	for _, step := range []func(context.Context, *core.TenantDeletion) error{
-		r.deleteEvalRuns, r.deleteSessions, r.deleteTraces, r.deleteCallResults, calls, r.deleteNamedRows,
+		r.deleteEvalRuns, r.deleteSessions, r.deleteTraces, r.deleteCallResults, calls, r.deleteNamedRows, r.deleteBatchRows,
 	} {
 		if err := step(ctx, &res.Counts); err != nil {
 			return err
 		}
 	}
-	// The tenant's spans left, read before the last transaction so it holds the change lock no longer for them. With
-	// keep usage, so are its kept rows that still hold content: the read goes through every kept row.
-	var spans, keptCalls int64
+	// The tenant's spans and batch rows left, read before the last transaction so it holds the change lock no longer
+	// for them. With keep usage, so are its kept rows that still hold content: the read goes through every kept row.
+	var spans, batchRows, keptCalls int64
 	if err := r.s.pool.QueryRow(ctx, lateSpansSQL, r.project, r.tenant).Scan(&spans); err != nil {
+		return err
+	}
+	if err := r.s.pool.QueryRow(ctx, batchRowsLeftSQL, r.project, r.tenant).Scan(&batchRows); err != nil {
 		return err
 	}
 	if r.keep == core.TenantKeepUsage {
@@ -299,7 +310,7 @@ func (r *tenantRun) deleteAll(ctx context.Context, res *core.TenantDeleteResult,
 		if left, err = r.remaining(ctx, tx); err != nil {
 			return err
 		}
-		left.Spans = spans
+		left.Spans, left.BatchRows = spans, batchRows
 		if r.keep == core.TenantKeepUsage {
 			left.Calls = keptCalls
 		}
@@ -326,15 +337,11 @@ const lateSpansSQL = `SELECT count(*) FROM traces_dirty d JOIN spans s ON s.proj
 // remaining counts, in the run's last transaction, what of the tenant is left: rows written while the run went, such
 // as calls of traffic that did not stop, or keys set again. Each count is one lookup by an index on the tenant. The
 // cache's runs after the purge in the same transaction, under the change lock every cache fill takes shared. The
-// spans (lateSpansSQL), and with keep usage the kept rows that still hold content (usageContentLeftSQL), are read
-// before that transaction, by deleteAll, which puts them in place of this count's.
+// spans (lateSpansSQL), the batch rows (batchRowsLeftSQL), and with keep usage the kept rows that still hold content
+// (usageContentLeftSQL), are read before that transaction, by deleteAll, which puts them in place of this count's.
 func (r *tenantRun) remaining(ctx context.Context, tx pgx.Tx) (core.TenantRemaining, error) {
 	var left core.TenantRemaining
-	if err := tx.QueryRow(ctx, `SELECT
-			(SELECT count(*) FROM calls WHERE project = $1 AND tenant = $2 AND tenant <> ''),
-			(SELECT count(*) FROM eval_runs WHERE project = $1 AND tenant = $2 AND tenant <> ''),
-			(SELECT count(*) FROM tenant_keys WHERE project = $1 AND tenant = $2),
-			(SELECT count(*) FROM picks WHERE project = $1 AND tenant = $2)`, r.project, r.tenant).
+	if err := tx.QueryRow(ctx, remainingSQL(r.keep), r.project, r.tenant).
 		Scan(&left.Calls, &left.EvalRuns, &left.TenantKeys, &left.Picks); err != nil {
 		return left, err
 	}
@@ -344,6 +351,21 @@ func (r *tenantRun) remaining(ctx context.Context, tx pgx.Tx) (core.TenantRemain
 	}
 	err = tx.QueryRow(ctx, `SELECT count(*) FROM response_cache WHERE `+where, args...).Scan(&left.CacheEntries)
 	return left, err
+}
+
+// remainingSQL counts, for remaining, the tenant's ledger rows, eval runs, tenant keys and picks in project $1. With
+// keep usage it reads no ledger row and answers 0 for them: the tenant's rows are all still there, and deleteAll reads
+// which of them still hold content before the last transaction, so the project's change lock is never held for a read
+// of every kept row.
+func remainingSQL(keep string) string {
+	calls := `(SELECT count(*) FROM calls WHERE project = $1 AND tenant = $2 AND tenant <> '')`
+	if keep == core.TenantKeepUsage {
+		calls = `0::bigint`
+	}
+	return `SELECT ` + calls + `,
+		(SELECT count(*) FROM eval_runs WHERE project = $1 AND tenant = $2 AND tenant <> ''),
+		(SELECT count(*) FROM tenant_keys WHERE project = $1 AND tenant = $2),
+		(SELECT count(*) FROM picks WHERE project = $1 AND tenant = $2)`
 }
 
 // writeChange writes a tenant_deletion change of a whole-tenant delete, with its stage and counts, and the run's
@@ -397,11 +419,24 @@ func (r *tenantRun) plan(ctx context.Context, read tdRead) (tenantPlan, error) {
 	return p, nil
 }
 
-// planIDs reads, after plan, the ids of the eval results on the tenant's ledger rows and of the label items on what
-// the run may delete, each read through read, into r.p.
+// planIDs reads, after plan, the ids of the eval results on the tenant's ledger rows, the keys of its batch rows, and
+// the ids of the label items on what the run may delete, each read through read, into r.p.
 func (r *tenantRun) planIDs(ctx context.Context, read tdRead) error {
 	if err := read(func(q tdQuerier) (err error) {
 		r.p.results, err = r.collect(ctx, q, callResultsSQL)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := read(func(q tdQuerier) error {
+		r.p.batchJobs, r.p.batchSeqs = nil, nil
+		rows, _ := q.Query(ctx, batchRowsSQL, r.project, r.tenant)
+		var job string
+		var seq int64
+		_, err := pgx.ForEachRow(rows, []any{&job, &seq}, func() error {
+			r.p.batchJobs, r.p.batchSeqs = append(r.p.batchJobs, job), append(r.p.batchSeqs, seq)
+			return nil
+		})
 		return err
 	}); err != nil {
 		return err
@@ -762,10 +797,17 @@ func (r *tenantRun) deleteCallDependents(ctx context.Context, tx pgx.Tx, ids []s
 	if err := markHoursDirty(ctx, tx, projects, hours); err != nil {
 		return err
 	}
+	return r.markTracesDirty(ctx, tx, traceIDs)
+}
+
+// markTracesDirty marks, in tx, the traces of traceIDs that are still there dirty, so their summaries are computed
+// again without the tenant's ledger rows, which a summary takes its session and cost from: rows the delete removed,
+// or kept rows whose trace link it cleared. deleteTraces has already removed the tenant's own traces, so these are
+// another tenant's, or traces summed up since that step.
+func (r *tenantRun) markTracesDirty(ctx context.Context, tx pgx.Tx, traceIDs []string) error {
 	if len(traceIDs) == 0 {
 		return nil
 	}
-	// Only the traces that are still there: deleteTraces has already removed the tenant's own.
 	_, err := tx.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id)
 		SELECT DISTINCT $1::text COLLATE "C", u.t COLLATE "C" FROM unnest($2::text[]) AS u(t)
 		WHERE EXISTS (SELECT 1 FROM traces x WHERE x.project = $1 AND x.trace_id = u.t)
@@ -814,6 +856,10 @@ var usageCleared = []struct{ col, empty string }{
 	{"error_message", "''"},  // the vendor's message, which can echo the request
 	{"has_capture", "false"}, // the call's text, which goes
 	{"usage_raw", "NULL"},    // the vendor's usage object as sent, or any object an app posted; no read sums it
+	{"tenant_key_id", "''"},  // the tenant key the attempt went out with, which the delete removes, or an app's text
+	// cache_hit_of: on a hit, the call id whose answer was served, which the cache stats read for the time saved; any
+	// other text (an app's, on a row it posted) goes.
+	{"cache_hit_of", `CASE WHEN cache_hit_of ~ '` + uuidPattern + `' THEN cache_hit_of ELSE '' END`},
 	// facts: adapters' facts, or any an app posted. The usage sums read only whether bridge and declined are there, so
 	// those keys stay, with no value.
 	{"facts", factMarkers(core.FactBridge, core.FactDeclined)},
@@ -842,7 +888,7 @@ var usageSet, usageContent = func() (string, string) {
 // usageBatchSQL selects the next $5 of the tenant's ledger rows after the one at time $3 with id $4, in that order, by
 // the tenant's time index: a keep usage run goes through every one of the tenant's rows once, so a rerun reaches the
 // rows it cleared before, and what landed on them since, such as a queued capture.
-const usageBatchSQL = `SELECT id::text, call_id::text, started_at FROM calls
+const usageBatchSQL = `SELECT id::text, call_id::text, trace_id, started_at FROM calls
 	WHERE project = $1 AND tenant = $2 AND tenant <> '' AND (started_at, id) > ($3, $4::uuid)
 	ORDER BY started_at, id LIMIT $5`
 
@@ -859,7 +905,9 @@ var usageContentLeftSQL = `SELECT count(*) FROM calls WHERE project = $1 AND ten
 
 // keepCalls keeps the tenant's ledger rows as usage records, tenantRowBatch a transaction, the oldest first: with
 // each batch it deletes what hangs on the rows, as deleteCalls does, and clears their content columns (usageCleared).
-// It marks no hour and no trace dirty: the rows still count, so the rollups and summaries keep their totals.
+// It marks no hour dirty: the rows still count, so the rollups keep their totals. It marks the traces the rows were in
+// dirty (markTracesDirty), as deleteCalls does: a trace another tenant holds took its session from them, and its
+// summary, computed again, no longer finds them, since their trace link is cleared.
 func (r *tenantRun) keepCalls(ctx context.Context, d *core.TenantDeletion) error {
 	at, id := time.Time{}, "00000000-0000-0000-0000-000000000000"
 	for {
@@ -869,16 +917,19 @@ func (r *tenantRun) keepCalls(ctx context.Context, d *core.TenantDeletion) error
 		err := r.batch(ctx, d, func(tx pgx.Tx, d *core.TenantDeletion) error {
 			n = 0
 			rows, _ := tx.Query(ctx, usageBatchSQL, r.project, r.tenant, at, id, tenantRowBatch)
-			var rowIDs, ids []string
+			var rowIDs, ids, traceIDs []string
 			seen := map[string]bool{}
-			var rowID, callID string
+			var rowID, callID, trace string
 			var started time.Time
-			if _, err := pgx.ForEachRow(rows, []any{&rowID, &callID, &started}, func() error {
+			if _, err := pgx.ForEachRow(rows, []any{&rowID, &callID, &trace, &started}, func() error {
 				n++
 				rowIDs, ids = append(rowIDs, rowID), append(ids, rowID)
 				if !seen[callID] {
 					seen[callID] = true
 					ids = append(ids, callID)
+				}
+				if trace != "" {
+					traceIDs = append(traceIDs, trace)
 				}
 				lastAt, lastID = started, rowID
 				return nil
@@ -894,8 +945,8 @@ func (r *tenantRun) keepCalls(ctx context.Context, d *core.TenantDeletion) error
 			if _, err := tx.Exec(ctx, usageClearSQL, r.project, rowIDs); err != nil {
 				return err
 			}
-			d.UsageKept += int64(n)
-			return nil
+			d.KeptCalls += int64(n)
+			return r.markTracesDirty(ctx, tx, traceIDs)
 		})
 		if err != nil {
 			return err
@@ -1046,6 +1097,53 @@ func (r *tenantRun) deleteNamedRows(ctx context.Context, d *core.TenantDeletion)
 	}
 }
 
+// batchRowsOf joins the batch rows r of tenant $2 in the jobs j of project $1. batch_rows has no index on the
+// tenant: it reads the rows of the project's jobs by the jobs' project index and the rows' primary key.
+const batchRowsOf = `batch_jobs j JOIN batch_rows r ON r.job_id = j.id WHERE j.project = $1 AND r.tenant = $2 AND r.tenant <> ''`
+
+// batchRowsSQL selects the keys of the tenant's batch rows, in every state, for the plan; batchRowsLeftSQL counts
+// them at the end of a run, before its last transaction.
+const (
+	batchRowsSQL     = `SELECT r.job_id::text, r.seq FROM ` + batchRowsOf + ` ORDER BY 1, 2`
+	batchRowsLeftSQL = `SELECT count(*) FROM ` + batchRowsOf
+)
+
+// batchRowsLockSQL takes the row locks of jobs $1, in id order, before a batch deletes their rows: the order the
+// scheduler takes them in, a job before its rows.
+const batchRowsLockSQL = `SELECT 1 FROM batch_jobs WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`
+
+// batchRowsDeleteSQL deletes the batch rows (job $1[i], seq $2[i]) of tenant $3 that are in a state of $4, the ended
+// ones, takes the bytes of each request it deletes off its job's bytes, as retention and takeSensitiveText do, and
+// counts them. A row whose request a sensitive read already took counts no bytes.
+const batchRowsDeleteSQL = `WITH gone AS (
+		DELETE FROM batch_rows r USING unnest($1::uuid[], $2::bigint[]) AS u(job_id, seq)
+		WHERE r.job_id = u.job_id AND r.seq = u.seq AND r.tenant = $3 AND r.state = ANY($4)
+		RETURNING r.job_id, CASE WHEN r.request IS NOT NULL THEN r.bytes ELSE 0 END AS b),
+	freed AS (
+		UPDATE batch_jobs j SET bytes = greatest(j.bytes - g.b, 0)
+		FROM (SELECT job_id, sum(b)::bigint AS b FROM gone GROUP BY job_id) g WHERE j.id = g.job_id AND g.b > 0)
+	SELECT count(*) FROM gone`
+
+// deleteBatchRows deletes the tenant's batch rows that have ended, of those the plan read, tenantRowBatch a
+// transaction, each under its jobs' row locks. A row still queued or running stays: its job may yet send it, and it is
+// counted in remaining, so a rerun after the job ends deletes it.
+func (r *tenantRun) deleteBatchRows(ctx context.Context, d *core.TenantDeletion) error {
+	for i := 0; i < len(r.p.batchJobs); i += tenantRowBatch {
+		end := min(i+tenantRowBatch, len(r.p.batchJobs))
+		jobs, seqs := r.p.batchJobs[i:end], r.p.batchSeqs[i:end]
+		err := r.batch(ctx, d, func(tx pgx.Tx, d *core.TenantDeletion) error {
+			if _, err := tx.Exec(ctx, batchRowsLockSQL, jobs); err != nil {
+				return err
+			}
+			return tx.QueryRow(ctx, batchRowsDeleteSQL, jobs, seqs, r.tenant, terminalRowStates).Scan(&d.BatchRows)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // The dry run's counts, one statement a kind over the plan, each the union of what the delete's steps remove of that
 // kind, row by row, so it counts exactly what the delete then removes. Each part of a union is a join or an indexed
 // lookup of its own. Arguments: @project, @tenant, @runs (the plan's runs), @foreign (its foreign runs), @sessions
@@ -1066,8 +1164,8 @@ const (
 	tdOwnSpans = `s.project = @project AND s.trace_id = ANY(@mixed::text[]) AND s.tenant = @tenant`
 )
 
-// tdCounts are the dry run's count statements, by kind. Picks and tenant keys count what start deletes; the cache's is
-// counted apart, by purgeWhere.
+// tdCounts are the dry run's count statements, by kind. Picks and tenant keys count what start deletes; batch rows the
+// ended ones deleteBatchRows deletes (@ended); the cache's is counted apart, by purgeWhere.
 var tdCounts = []struct {
 	n   func(*core.TenantDeletion) *int64
 	sql string
@@ -1129,6 +1227,8 @@ var tdCounts = []struct {
 	{func(d *core.TenantDeletion) *int64 { return &d.ABArchive }, `SELECT count(*) FROM ab_archive_experiments WHERE project = @project AND tenant = @tenant`},
 	{func(d *core.TenantDeletion) *int64 { return &d.TenantKeys }, `SELECT count(*) FROM tenant_keys WHERE project = @project AND tenant = @tenant`},
 	{func(d *core.TenantDeletion) *int64 { return &d.Picks }, `SELECT count(*) FROM picks WHERE project = @project AND tenant = @tenant`},
+	{func(d *core.TenantDeletion) *int64 { return &d.BatchRows }, `SELECT count(*) FROM batch_jobs j JOIN batch_rows r ON r.job_id = j.id
+		WHERE j.project = @project AND r.tenant = @tenant AND r.tenant <> '' AND r.state = ANY(@ended::text[])`},
 }
 
 // count answers what a delete of the tenant would remove, taking no lock a delete takes, each read in a read-only
@@ -1162,7 +1262,7 @@ func (r *tenantRun) count(ctx context.Context) (core.TenantDeletion, error) {
 		}
 	}
 	args := pgx.NamedArgs{"project": r.project, "tenant": r.tenant, "runs": nonNil(r.p.runs), "foreign": r.p.foreign,
-		"sessions": nonNil(owned), "whole": nonNil(whole), "mixed": nonNil(mixed)}
+		"sessions": nonNil(owned), "whole": nonNil(whole), "mixed": nonNil(mixed), "ended": terminalRowStates}
 	for _, c := range tdCounts {
 		if err := read(func(q tdQuerier) error { return q.QueryRow(ctx, c.sql, args).Scan(c.n(&d)) }); err != nil {
 			return d, err
@@ -1170,7 +1270,7 @@ func (r *tenantRun) count(ctx context.Context) (core.TenantDeletion, error) {
 	}
 	if r.keep == core.TenantKeepUsage {
 		// The same rows, kept: everything that hangs on them is counted as it is without keep.
-		d.UsageKept, d.Calls = d.Calls, 0
+		d.KeptCalls, d.Calls = d.Calls, 0
 	}
 	_, where, wargs, err := purgeWhere(r.project, core.CachePurgeFilter{Tenant: r.tenant})
 	if err != nil {

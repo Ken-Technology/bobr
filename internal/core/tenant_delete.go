@@ -28,7 +28,7 @@ func ValidTenantKeep(keep string) bool { return keep == "" || keep == TenantKeep
 // does not know.
 type TenantDeletion struct {
 	Calls          int64 `json:"calls"`           // ledger rows, every attempt; 0 when the delete keeps usage
-	UsageKept      int64 `json:"usage_kept"`      // ledger rows kept as usage records, their content cleared (keep=usage)
+	KeptCalls      int64 `json:"kept_calls"`      // ledger rows kept as usage records, their content cleared (keep=usage)
 	Captures       int64 `json:"captures"`        // the stored text of its calls and of its traces' spans
 	CallPrefixes   int64 `json:"call_prefixes"`   // the prompt-prefix records of its calls (cache planning)
 	CallVerdicts   int64 `json:"call_verdicts"`   // the per-item answers of its evaluation calls
@@ -46,12 +46,13 @@ type TenantDeletion struct {
 	TenantKeys     int64 `json:"tenant_keys"`     // its own vendor keys, live and revoked
 	Picks          int64 `json:"picks"`           // its stored picks
 	CacheEntries   int64 `json:"cache_entries"`   // response cache entries, as bobr cache purge --tenant selects them
+	BatchRows      int64 `json:"batch_rows"`      // its rows of batch jobs that have ended, with their request and result
 }
 
 // Add adds d's counts to t.
 func (t *TenantDeletion) Add(d TenantDeletion) {
 	t.Calls += d.Calls
-	t.UsageKept += d.UsageKept
+	t.KeptCalls += d.KeptCalls
 	t.Captures += d.Captures
 	t.CallPrefixes += d.CallPrefixes
 	t.CallVerdicts += d.CallVerdicts
@@ -69,6 +70,7 @@ func (t *TenantDeletion) Add(d TenantDeletion) {
 	t.TenantKeys += d.TenantKeys
 	t.Picks += d.Picks
 	t.CacheEntries += d.CacheEntries
+	t.BatchRows += d.BatchRows
 }
 
 // SessionScoreDeletion counts what a session scores delete removed, or on a dry run would remove. Every count is
@@ -80,8 +82,9 @@ type SessionScoreDeletion struct {
 }
 
 // TenantRemaining counts what of the tenant a delete found left at its end: rows written while it ran, such as calls
-// of traffic that did not stop. Each kind is one indexed lookup by the tenant, in its last transaction, but Spans,
-// read just before it. It does not look at captures, trace summaries, or spans of traces summed up since they came.
+// of traffic that did not stop. Each kind is one indexed lookup by the tenant, in its last transaction, but Spans and
+// BatchRows, read just before it. It does not look at captures, trace summaries, or spans of traces summed up since
+// they came.
 type TenantRemaining struct {
 	Calls        int64 `json:"calls"`         // ledger rows; with keep=usage, those that still hold content
 	Spans        int64 `json:"spans"`         // spans of traces not summed up yet, such as an agent span that came last
@@ -89,6 +92,7 @@ type TenantRemaining struct {
 	TenantKeys   int64 `json:"tenant_keys"`   // its own vendor keys
 	Picks        int64 `json:"picks"`         // its stored picks
 	CacheEntries int64 `json:"cache_entries"` // response cache entries
+	BatchRows    int64 `json:"batch_rows"`    // its batch rows, such as rows still queued or running, which go once they end
 }
 
 // TenantDeleteResult is what a tenant data delete answers. ForgottenKeys are the ids of the live tenant keys it

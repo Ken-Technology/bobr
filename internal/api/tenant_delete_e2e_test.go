@@ -171,7 +171,7 @@ func TestTenantDeleteOverHTTP(t *testing.T) {
 	}
 	// Nothing of acme was left at the end: the answer says complete, with every remaining kind at 0.
 	if res.Complete == nil || !*res.Complete || res.Remaining == nil || *res.Remaining != (core.TenantRemaining{}) ||
-		!strings.Contains(string(body), `"remaining":{"calls":0,"spans":0,"eval_runs":0,"tenant_keys":0,"picks":0,"cache_entries":0}`) {
+		!strings.Contains(string(body), `"remaining":{"calls":0,"spans":0,"eval_runs":0,"tenant_keys":0,"picks":0,"cache_entries":0,"batch_rows":0}`) {
 		t.Errorf("delete %s, want complete with nothing remaining", body)
 	}
 	ch, err := srv.Store.GetChange(context.Background(), srv.Project, res.ChangeID)
@@ -460,7 +460,7 @@ func TestTenantDeleteKeepUsageOverHTTP(t *testing.T) {
 	resp, body := srv.Do(t, "DELETE", tdPath("acme", "")+"?keep=usage&dry_run=true", "")
 	dry := tkDecode[core.TenantDeleteResult](t, body)
 	if resp.StatusCode != http.StatusOK || !dry.DryRun || dry.Keep != core.TenantKeepUsage || dry.Counts.Calls != 0 ||
-		dry.Counts.UsageKept != 2 || dry.Counts.TenantKeys != 1 || dry.Counts.Scores != 1 ||
+		dry.Counts.KeptCalls != 2 || dry.Counts.TenantKeys != 1 || dry.Counts.Scores != 1 ||
 		!strings.Contains(string(body), `"keep":"usage"`) || strings.Contains(string(body), `"complete"`) {
 		t.Fatalf("keep=usage dry run: %d %s", resp.StatusCode, body)
 	}
@@ -472,7 +472,7 @@ func TestTenantDeleteKeepUsageOverHTTP(t *testing.T) {
 	res := tkDecode[core.TenantDeleteResult](t, body)
 	if resp.StatusCode != http.StatusOK || res.DryRun || res.Keep != core.TenantKeepUsage || res.Counts != dry.Counts ||
 		res.ChangeID == 0 || res.Complete == nil || !*res.Complete || res.Remaining == nil || *res.Remaining != (core.TenantRemaining{}) ||
-		!strings.Contains(string(body), `"keep":"usage"`) || !strings.Contains(string(body), `"usage_kept":2`) {
+		!strings.Contains(string(body), `"keep":"usage"`) || !strings.Contains(string(body), `"kept_calls":2`) {
 		t.Fatalf("keep=usage delete: %d %s; the dry run counted %+v", resp.StatusCode, body, dry.Counts)
 	}
 	srv.Settle(t)
@@ -512,16 +512,16 @@ func TestTenantDeleteKeepUsageOverHTTP(t *testing.T) {
 	// Again: nothing left to delete, the same 2 rows kept; the CLI's flag sends keep=usage.
 	resp, body = srv.Do(t, "DELETE", tdPath("acme", "")+"?keep=usage", "", core.HeaderReason, "again")
 	if again := tkDecode[core.TenantDeleteResult](t, body); resp.StatusCode != http.StatusOK || again.Keep != core.TenantKeepUsage ||
-		again.Counts != (core.TenantDeletion{UsageKept: 2}) || again.Complete == nil || !*again.Complete {
+		again.Counts != (core.TenantDeletion{KeptCalls: 2}) || again.Complete == nil || !*again.Complete {
 		t.Errorf("second run: %d %s, want nothing deleted and 2 rows kept", resp.StatusCode, body)
 	}
 	if out := srv.MustCLI(t, "tenant", "delete", "acme", "--keep-usage", "--note", "and again"); !strings.HasPrefix(out,
-		"Tenant acme held no data to delete, keeping its usage rows (change ") || !strings.HasSuffix(out, "):\n  usage_kept       2\n") {
+		"Tenant acme held no data to delete, keeping its usage rows (change ") || !strings.HasSuffix(out, "):\n  kept_calls       2\n") {
 		t.Errorf("CLI rerun:\n%s", out)
 	}
 	out := srv.MustCLI(t, "tenant", "delete", "beta", "--keep-usage", "--dry-run")
 	if !strings.HasPrefix(out, "Would delete the data of tenant beta, keeping its usage rows:\n") ||
-		!strings.Contains(out, "  usage_kept       2\n") || strings.Contains(out, "  calls ") || !strings.Contains(out, "  tenant_keys      1\n") {
+		!strings.Contains(out, "  kept_calls       2\n") || strings.Contains(out, "  calls ") || !strings.Contains(out, "  tenant_keys      1\n") {
 		t.Errorf("CLI dry run:\n%s", out)
 	}
 	if after := spend(); after["tenant"] != before["tenant"] {

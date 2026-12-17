@@ -353,7 +353,7 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 		t.Errorf("the change's counts %v", ch[1]["counts"])
 	}
 	// The done change names the started one, and holds what it found left: nothing.
-	if left, _ := ch[1]["remaining"].(map[string]any); ch[1]["started_change"] != ch[0]["id"] || len(left) != 6 || left["calls"] != 0.0 {
+	if left, _ := ch[1]["remaining"].(map[string]any); ch[1]["started_change"] != ch[0]["id"] || len(left) != 7 || left["calls"] != 0.0 {
 		t.Errorf("the done change's started_change %v (started %v), remaining %v", ch[1]["started_change"], ch[0]["id"], left)
 	}
 	if _, ok := ch[0]["started_change"]; ok {

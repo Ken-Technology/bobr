@@ -3283,10 +3283,13 @@ export interface paths {
          *     scores, comments, label items and eval results on its sessions,
          *     when no other tenant's call, trace or span carries the session;
          *     the imported eval runs that name it, the runs made from them, and
-         *     their results; and the A/B outcomes, prompt archive versions,
+         *     their results; the A/B outcomes, prompt archive versions,
          *     archived A/B experiments, stored picks, tenant keys and response
-         *     cache entries that name it. The tenant's keys and picks go first,
-         *     so its keys stop on every process before any data goes.
+         *     cache entries that name it; and its rows of batch jobs that have
+         *     ended, with their request and result (a row still queued or
+         *     running stays until its job ends, and `remaining.batch_rows`
+         *     counts it). The tenant's keys and picks go first, so its keys
+         *     stop on every process before any data goes.
          *
          *     It runs in batches of their own transactions, so a large tenant
          *     cannot time it out, and runs to its end once started. Running it
@@ -3306,15 +3309,16 @@ export interface paths {
          *     tokens, cost and price fields stay, with the caller, payer and run
          *     tag, and every column that can hold or point at the tenant's
          *     content is cleared: the session, the trace and span link, the
-         *     entity and A/B unit, the external id, the error message, the
-         *     capture flag, the vendor's raw usage object, and the adapter facts
+         *     entity and A/B unit, the external id, the tenant key id, the
+         *     error message, the capture flag, the vendor's raw usage object,
+         *     `cache_hit_of` unless it holds a call id, and the adapter facts
          *     but for whether `bridge` and `declined` are there. Everything that
          *     hangs on the rows still goes, as does everything else above. No
          *     hour is marked dirty for the kept rows, so spend, budgets, quotas,
          *     the hourly rollups and the ledger's list and sums read the same
          *     totals for the tenant after the delete as before it. The answer
          *     then says `"keep": "usage"`, on a dry run too, and
-         *     `counts.usage_kept` counts the kept rows (`counts.calls` is 0).
+         *     `counts.kept_calls` counts the kept rows (`counts.calls` is 0).
          *     Running it again keeps the same rows and deletes nothing else. An
          *     older bobr ignores `keep`: check that a dry run echoes it first.
          *
@@ -12016,7 +12020,7 @@ export interface components {
              * Format: int64
              * @description Ledger rows kept as usage records with their content cleared, with `keep=usage`; 0 without it.
              */
-            usage_kept: number;
+            kept_calls: number;
             /**
              * Format: int64
              * @description Stored text of its calls and of its traces' spans.
@@ -12102,6 +12106,11 @@ export interface components {
              * @description Response cache entries, as a cache purge of the tenant selects them.
              */
             cache_entries: number;
+            /**
+             * Format: int64
+             * @description Its rows of batch jobs that have ended (succeeded, failed or canceled), with their request and result. The jobs' counts stay.
+             */
+            batch_rows: number;
         };
         TenantDeleteResult: {
             tenant: string;
@@ -12154,6 +12163,11 @@ export interface components {
              * @description Response cache entries.
              */
             cache_entries: number;
+            /**
+             * Format: int64
+             * @description Its batch rows, such as rows still queued or running, which a delete takes only once they have ended. Run the delete again after their jobs end.
+             */
+            batch_rows: number;
         };
         SessionScoreDeleteResult: {
             tenant: string;

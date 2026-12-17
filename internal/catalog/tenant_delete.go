@@ -81,16 +81,16 @@ func tenantDeleteRows(d core.TenantDeletion) []struct {
 		name string
 		n    int64
 	}{
-		{"calls", d.Calls}, {"usage_kept", d.UsageKept}, {"captures", d.Captures}, {"call_prefixes", d.CallPrefixes}, {"call_verdicts", d.CallVerdicts},
-		{"scores", d.Scores}, {"label_items", d.LabelItems}, {"outcomes", d.Outcomes}, {"eval_runs", d.EvalRuns},
-		{"eval_results", d.EvalResults}, {"traces", d.Traces}, {"spans", d.Spans}, {"comments", d.Comments}, {"media", d.Media},
-		{"prompt_versions", d.PromptVersions}, {"ab_archive", d.ABArchive}, {"tenant_keys", d.TenantKeys}, {"picks", d.Picks},
-		{"cache_entries", d.CacheEntries},
+		{"calls", d.Calls}, {"kept_calls", d.KeptCalls}, {"captures", d.Captures}, {"call_prefixes", d.CallPrefixes},
+		{"call_verdicts", d.CallVerdicts}, {"scores", d.Scores}, {"label_items", d.LabelItems}, {"outcomes", d.Outcomes},
+		{"eval_runs", d.EvalRuns}, {"eval_results", d.EvalResults}, {"traces", d.Traces}, {"spans", d.Spans},
+		{"comments", d.Comments}, {"media", d.Media}, {"prompt_versions", d.PromptVersions}, {"ab_archive", d.ABArchive},
+		{"tenant_keys", d.TenantKeys}, {"picks", d.Picks}, {"cache_entries", d.CacheEntries}, {"batch_rows", d.BatchRows},
 	}
 }
 
 // printTenantDelete prints a line that says what happened, then each kind with a count above 0, one per line. A
-// delete that keeps usage says so, and counts the usage rows it kept as usage_kept.
+// delete that keeps usage says so, and counts the usage rows it kept as kept_calls.
 func printTenantDelete(w io.Writer, body []byte) error {
 	var res core.TenantDeleteResult
 	if err := json.Unmarshal(body, &res); err != nil {
@@ -101,7 +101,7 @@ func printTenantDelete(w io.Writer, body []byte) error {
 		keeping = ", keeping its usage rows"
 	}
 	deleted := res.Counts
-	deleted.UsageKept = 0
+	deleted.KeptCalls = 0
 	var head string
 	switch {
 	case deleted == (core.TenantDeletion{}) && res.DryRun:
@@ -141,7 +141,7 @@ func printTenantDelete(w io.Writer, body []byte) error {
 		name string
 		n    int64
 	}{{"calls", left.Calls}, {"spans", left.Spans}, {"eval_runs", left.EvalRuns}, {"tenant_keys", left.TenantKeys},
-		{"picks", left.Picks}, {"cache_entries", left.CacheEntries}} {
+		{"picks", left.Picks}, {"cache_entries", left.CacheEntries}, {"batch_rows", left.BatchRows}} {
 		if r.n == 0 {
 			continue
 		}
@@ -149,7 +149,11 @@ func printTenantDelete(w io.Writer, body []byte) error {
 			return err
 		}
 	}
-	_, err := fmt.Fprintln(w, "Stop its traffic and revoke the keys bound to it, wait a minute so queued captures and span "+
+	wait := "wait a minute"
+	if left.BatchRows > 0 {
+		wait = "wait until its batch jobs end and a minute more" // a batch row goes once it has ended
+	}
+	_, err := fmt.Fprintln(w, "Stop its traffic and revoke the keys bound to it, "+wait+" so queued captures and span "+
 		"exports land, then run the delete again.")
 	return err
 }
