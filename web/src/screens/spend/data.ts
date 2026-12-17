@@ -113,6 +113,15 @@ export function callsLink(since: Date, until: Date, filters: Filters): string {
   return filterHref('calls', { ...filters, since: isoDate(since), until: isoDate(until) });
 }
 
+// callerLink is a caller's calls this month on the Calls page: "#/calls?q=caller%3Aci-bot&since=2026-12-01&until=2027-01-01".
+// The Calls page has no caller chip, but its search sends q to the server, whose grammar filters on caller. A value
+// with a space, a comma, a quote, *, <, > or a backslash is quoted, as the Calls page quotes one (calls/calls.ts).
+export function callerLink(caller: string, now: Date): string {
+  const m = monthOf(null, now);
+  const v = caller === '' || /[\s,"*<>\\]/.test(caller) ? `"${caller.replace(/["\\]/g, '\\$&')}"` : caller;
+  return callsLink(m.start, m.end, { q: `caller:${v}` });
+}
+
 // sameDays is m's days 1 to day, the days the headline compares with: "Oct 1-23", or "Oct 1" alone.
 // The month may be shorter than the one it is compared with, so day stops at its last day.
 export function sameDays(m: Month, day: number): string {

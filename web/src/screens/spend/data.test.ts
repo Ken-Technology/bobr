@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import {
-  axisFormat, callsLink, dailyCost, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, sameDays, totalsByKey,
+  axisFormat, callerLink, callsLink, dailyCost, isoMidnight, monthOf, nextMonth, niceMax, previousMonth, type Row, sameDays, totalsByKey,
 } from './data';
 
 const now = new Date('2026-11-23T12:00:00Z');
@@ -175,5 +175,14 @@ describe('sameDays', () => {
     expect(sameDays(oct, 23)).toBe('Oct 1-23');
     expect(sameDays(oct, 1)).toBe('Oct 1');
     expect(sameDays(nov, 31)).toBe('Nov 1-30'); // on Dec 31, November's same days end on Nov 30
+  });
+});
+
+describe('callerLink', () => {
+  it("opens a caller's calls this month on the Calls page, quoted as the Calls page quotes a value", () => {
+    const now = new Date('2026-12-15T12:00:00Z');
+    expect(callerLink('checkout-web', now)).toBe('#/calls?q=caller%3Acheckout-web&since=2026-12-01&until=2027-01-01');
+    expect(callerLink('ana@example.com', now)).toBe('#/calls?q=caller%3Aana%40example.com&since=2026-12-01&until=2027-01-01');
+    expect(callerLink('my bot', now)).toBe('#/calls?q=caller%3A%22my+bot%22&since=2026-12-01&until=2027-01-01');
   });
 });
