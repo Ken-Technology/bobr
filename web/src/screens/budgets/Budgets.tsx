@@ -17,7 +17,7 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
 import {
-  badge, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, LEVEL_LABEL, scopeParts, sortBudgets,
+  badge, blockedCallers, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, LEVEL_LABEL, scopeParts, sortBudgets,
   stateTone, ticks, usedText, windowLine,
 } from './budgets';
 import { BudgetEditor } from './BudgetForm';
@@ -55,7 +55,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const columns: Column<BudgetStatus>[] = [
     { key: 'name', header: 'Name', cell: (b) => <a className="mono bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a> },
     { key: 'scope', header: 'Scope', cell: (b) => <Scope spec={b.spec} /> },
-    { key: 'used', header: 'Used', cell: (b) => <span className="bud-used"><Meter b={b} /><span className="bud-amt">{usedText(b)}</span></span> },
+    { key: 'used', header: 'Used', cell: (b) => <Used b={b} /> },
     { key: 'state', header: 'State', phoneAside: true, cell: (b) => <Status tone={stateTone(b.state)}>{b.state}</Status> },
     { key: 'type', header: 'Type', cell: (b) => <Pill tone="neutral">{badge(b.spec)}</Pill> },
     { key: 'out', header: 'Runs out', align: 'right', cell: (b) => (b.forecast?.runs_out_at ? dateShort(b.forecast.runs_out_at) : '') },
@@ -90,11 +90,14 @@ export function Budgets({ query }: { query: URLSearchParams }) {
           />
           {bulk.banner}
           {shown.length ? (
-            <Card className="bud-list">
-              {admin && bulk.bar}
-              <DataTable rows={shown} columns={columns} rowKey={(b) => b.name} label="Budgets"
-                {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
-            </Card>
+            <>
+              <Card className="bud-list">
+                {admin && bulk.bar}
+                <DataTable rows={shown} columns={columns} rowKey={(b) => b.name} label="Budgets"
+                  {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
+              </Card>
+              <p className="bud-foot">A tick on a bar marks where the budget alerts.</p>
+            </>
           ) : (
             <EmptyState className="bud-none" title="No budgets in this state." />
           )}
@@ -121,7 +124,25 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   );
 }
 
-// Meter is the used share as a bar, with a tick at each alert_at.
+// Used is a budget's bar and amount, and for a spent hard budget on callers, whose calls it blocks.
+function Used({ b }: { b: BudgetStatus }) {
+  const who = blockedCallers(b);
+  return (
+    <span className="bud-used">
+      <Meter b={b} />
+      <span className="bud-amt">{usedText(b)}</span>
+      {who.length > 0 && (
+        <span className="bud-blocks">
+          {'Blocks calls from '}
+          {who.map((c, i) => <Fragment key={c}>{i > 0 && ' and '}<span className="mono">{c}</span></Fragment>)}
+          {'.'}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// Meter is the used share as a bar, with a tick at each alert_at, whose title says what it is.
 function Meter({ b }: { b: BudgetStatus }) {
   const at = ticks(b.spec);
   const pct = Math.round(b.used * 100);
@@ -136,7 +157,7 @@ function Meter({ b }: { b: BudgetStatus }) {
       aria-valuetext={`${percent(b.used)} used`}
     >
       <i className={`bud-fill ${fillTone(b.used, at)}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
-      {at.map((f) => <b key={f} className="bud-tick" style={{ left: `${f * 100}%` }} />)}
+      {at.map((f) => <b key={f} className="bud-tick" title={`Alerts at ${percent(f)} of the limit`} style={{ left: `${f * 100}%` }} />)}
     </span>
   );
 }

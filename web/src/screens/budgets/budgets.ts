@@ -97,6 +97,15 @@ export function badge(spec: BudgetSpec): Badge {
   return spec.hard ? 'hard' : 'soft';
 }
 
+// blockedCallers are the callers a spent hard budget that counts only their calls blocks now: a quota on a key,
+// an agent or a person. None for any other budget, and the line under its bar is then left out.
+export function blockedCallers(b: BudgetStatus): string[] {
+  const s = b.spec;
+  if (badge(s) !== 'hard' || s.switch_to || (b.state !== 'exhausted' && b.state !== 'over')) return [];
+  const others = SCOPE_FIELDS.some((f) => (f !== 'caller' && s.match?.[f]?.length) || s.exclude?.[f]?.length);
+  return others || s.split_by?.length ? [] : (s.match?.caller ?? []);
+}
+
 // ticks are the shares of the limit that alert; an empty list means [0.8].
 export function ticks(spec: BudgetSpec): number[] {
   return spec.alert_at?.length ? spec.alert_at : [0.8];

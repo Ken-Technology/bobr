@@ -6,6 +6,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { dateShort, NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import type { BudgetList } from './budgets';
 import { budgetFixtures } from './fixtures';
 
 const DAY = 86_400_000;
@@ -77,6 +78,34 @@ describe('budgets screen', () => {
     for (const name of ['metered-op', 'tenant-cap', 'watch']) {
       expect(rowOf(name).querySelector('.pill')!.className).toBe('pill nt');
     }
+  });
+
+  it('says what the ticks on a bar mean', async () => {
+    renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    const meter = await screen.findByRole('meter', { name: 'fc used' });
+    expect([...meter.querySelectorAll('.bud-tick')].map((t) => t.getAttribute('title'))).toEqual(['Alerts at 70% of the limit', 'Alerts at 90% of the limit']);
+    expect(screen.getByText('A tick on a bar marks where the budget alerts.').className).toBe('bud-foot');
+  });
+
+  it('says whose calls a spent hard budget on callers blocks', async () => {
+    const routes = budgetFixtures();
+    const base = routes.find((r) => r.method === 'GET' && r.path === '/admin/v1/budgets')!;
+    const blocking: FixtureRoute = {
+      method: 'GET', path: base.path,
+      reply: (req, m) => {
+        const { budgets } = (base.reply(req, m) as { body: BudgetList }).body;
+        return { body: { budgets: budgets.map((b) => (b.name === 'fake-a-monthly'
+          ? { ...b, spec: { ...b.spec, match: { caller: ['ana@example.com'] }, hard: true }, state: 'exhausted' as const, spent: 6, used: 1.2 }
+          : b)) } };
+      },
+    };
+    renderWithApp({ hash: '#/budgets', routes: [blocking, ...routes] });
+    await screen.findByRole('link', { name: 'fake-a-monthly' });
+    const line = rowOf('fake-a-monthly').querySelector('.bud-blocks')!;
+    expect(line.textContent).toBe('Blocks calls from ana@example.com.');
+    expect(line.querySelector('.mono')!.textContent).toBe('ana@example.com');
+    // tenant-cap is hard and spent, but splits by tenant and switches model: no line.
+    expect(rowOf('tenant-cap').querySelector('.bud-blocks')).toBeNull();
   });
 
   it('labels the run-out date for the phone card', async () => {
