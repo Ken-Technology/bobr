@@ -22,6 +22,9 @@
 /* a name, a place and a meter stay on one line; the limits, rates and times wrap */
 .ld .dtbl tbody th,.ld .ld-nw{white-space:nowrap}
 .ld .ld-meter{flex:none;width:80px}
+/* a Limit a minute cell: the numbers, breaking only between their parts, then where they came from in small grey */
+.ld-rate{display:flex;flex-direction:column;gap:2px}
+.ld-rate small{font-size:12px;color:var(--muted)}
 .ld-note{margin:0;padding:10px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
 .ld-note .btn{margin-left:8px}
 /* over the table, the table's card edge is its line */

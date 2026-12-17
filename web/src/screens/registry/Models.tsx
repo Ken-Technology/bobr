@@ -19,7 +19,7 @@ import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Seg
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes, RouteNames } from '../../ui/RouteView';
-import type { BulkResult } from '../../lib/changeSets';
+import { type BulkResult, howMany } from '../../lib/changeSets';
 import {
   backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
 } from '../../lib/renames';
@@ -336,10 +336,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
             {known?.release_date ? <div><dt>Released</dt><dd>{known.release_date}</dd></div> : null}
             {use.error ? <UnreadUseProp /> : (
-              <>
-                <div><dt>Calls, 7 days</dt><dd>{week ? count(week.calls) : '-'}</dd></div>
-                <div><dt>Spend, 7 days</dt><dd>{week ? money(week.cost) : '-'}</dd></div>
-              </>
+              <div><dt>Last 7 days</dt><dd>{week ? `${howMany(week.calls, 'call')}, ${money(week.cost)}` : '-'}</dd></div>
             )}
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>

@@ -51,15 +51,15 @@ describe('model page', () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
     expect(prop('Context')).toBe('200,000');
     expect(prop('Released')).toBe('2026-11-20');
-    expect(prop('Calls, 7 days')).toMatch(/^\d[\d,]*$/);
-    expect(prop('Spend, 7 days')).toMatch(/^\$/);
+    expect(prop('Last 7 days')).toMatch(/^\d[\d,]* calls?, \$[\d,]+\.\d\d$/);
+    expect(props().queryByText('Calls, 7 days', { selector: 'dt' })).toBeNull();
   });
 
   it('says once that the week of use cannot be read when the spend report fails', async () => {
     const broken = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
     await renderSettled({ routes: [broken, ...all], hash: '#/models/large-1' });
     expect(prop('Calls and spend, 7 days')).toBe('Could not be read');
-    expect(props().queryByText('Calls, 7 days', { selector: 'dt' })).toBeNull();
+    expect(props().queryByText('Last 7 days', { selector: 'dt' })).toBeNull();
   });
 
   it('lists each thinking level with the operations that use it', async () => {
