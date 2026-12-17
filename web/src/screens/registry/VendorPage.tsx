@@ -22,7 +22,7 @@ import { SetApplied } from '../../ui/SetApplied';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
-import { CircuitText, HoldList, last429Text, LOAD_NOTE, LoadMeter, rateLimitText, tierName, useCapacity, Whole } from './Load';
+import { CircuitText, HoldList, last429Text, loadNote, LoadMeter, RateLimit, tierName, useCapacity, Whole } from './Load';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from '../../ui/RouteView';
 import { UnreadUseProp, useUsage } from './usage';
@@ -186,7 +186,8 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
     { key: 'model', header: 'Model', cell: (e) => modelLink(e.model) },
     // A vendor id is a name: it keeps to one line (ld-nw) while the limits, rates and times wrap.
     { key: 'id', header: 'Vendor id', mono: true, cell: (e) => <span className="ld-nw">{e.v.vendor_model}</span> },
-    { key: 'place', header: 'Place', cell: (e) => <span className="ld-nw">{tierName(e.tier)}</span> },
+    // The place in words, each part whole: "Tier 0," and "first choice" may take a line each, so the table fits its card.
+    { key: 'place', header: 'Place', cell: (e) => <Whole text={tierName(e.tier)} /> },
     { key: 'limits', header: 'Route limits', cell: (e) => limitsText(e.v.limits) },
     {
       key: 'load', header: 'Load now',
@@ -195,7 +196,7 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
         return e.c ? <span className="ld-load">{load}<CircuitText c={e.c} now={now} /></span> : load;
       },
     },
-    { key: 'rates', header: 'Limit a minute', cell: (e) => (e.m ? rateLimitText(e.m) : '') },
+    { key: 'rates', header: 'Limit a minute', cell: (e) => (e.m ? <RateLimit m={e.m} /> : '') },
     { key: '429', header: 'Last rate limit', cell: (e) => (e.m ? <Whole text={last429Text(e.m, now)} /> : '') },
   ];
   const holds = cap.data?.holds ?? [];
@@ -213,7 +214,11 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
           <HoldList holds={holds} now={now} action={admin ? (h) => <Button size="xs" onClick={() => setReleasing(h)}>Release hold</Button> : undefined} />
         </div>
       )}
-      <p className="ld-note">{LOAD_NOTE}</p>
+      {/* No Held: the vendor page says its holds in sentences above the note. */}
+      <p className="ld-note">{loadNote({
+        stopped: rows.some((e) => e.c && !e.c.trial), trying: rows.some((e) => e.c?.trial),
+        unmeasured: (cap.data !== undefined || cap.error !== undefined) && rows.some((e) => !e.m),
+      })}</p>
       {releasing && <ReleaseDialog hold={releasing} onClose={() => setReleasing(null)} onDone={cap.reload} />}
     </Card>
   );

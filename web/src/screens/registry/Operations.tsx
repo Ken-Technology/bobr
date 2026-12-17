@@ -19,15 +19,18 @@ import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, EmptyState, ErrorState, Icon, Pill } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
+import { RouteNames } from '../../ui/RouteView';
 import { SetApplied } from '../../ui/SetApplied';
 import { GroupEditor } from './GroupForm';
 import { OperationEditor } from './OperationForm';
 import { opsActions } from './OpsBulk';
 import { runModel } from './opsThinking';
-import { byName, editRole, levelSource, modelsRun, type OpView, opView, type Registry, SETTING_KEYS, specOf } from './registry';
+import {
+  byName, editRole, effectiveRoute, levelSource, modelsRun, type OpView, opView, type Registry, served, SETTING_KEYS, specOf,
+} from './registry';
 import { FROM_LABEL, SETTING_LABEL, settingWords } from './Settings';
 
 export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'];
@@ -40,14 +43,6 @@ function matches(v: OpView, f: Filters, q: string): boolean {
   if (f.type && v.spec.type !== f.type) return false;
   if (f.model && !modelsRun(v).has(f.model)) return false;
   return !q || v.name.toLowerCase().includes(q.toLowerCase());
-}
-
-export function Sensitive() {
-  return (
-    <span className="rg-lock" role="img" aria-label="Sensitive: never stored" title="Sensitive: never stored">
-      <Icon name="lock" size={14} />
-    </span>
-  );
 }
 
 // GroupBox is the box in a group card's header: it ticks every row the card shows, or clears them when all are
@@ -84,14 +79,14 @@ function ModelName({ r, name }: { r: Pick<Registry, 'models' | 'families'>; name
 }
 
 // The columns of every group's table. The first cell is the name link alone: the table names a row's checkbox
-// after it ("Select support.reply"). The flags sit beside the name on a phone. levels reads the levels of the
-// model an operation runs, for the thinking cell.
+// after it ("Select support.reply"). The flags, an A/B pill and a Sensitive pill, sit beside the name on a phone.
+// levels reads the levels of the model an operation runs, for the thinking cell.
 function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['levels']): Column<OpView>[] {
   return [
     { key: 'name', header: 'Operation', cell: (v) => <a className="ent mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
-    { key: 'type', header: 'Type', width: '120px', cell: (v) => <span className="muted">{v.spec.type}</span> },
+    { key: 'type', header: 'Type', width: '100px', cell: (v) => <span className="muted">{v.spec.type}</span> },
     {
-      key: 'model', header: 'Model', width: '240px',
+      key: 'model', header: 'Model', width: '170px',
       cell: (v) => {
         const model = v.settings.model;
         if (!model) return <span className="faint">No model</span>;
@@ -104,9 +99,22 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       },
     },
     {
+      // The vendors its calls go to, in route order: the live route of the model it runs (a family's current model),
+      // narrowed to its own vendor order when it sets one, as the operation's Model card says it.
+      key: 'vendors', header: 'Vendors',
+      cell: (v) => {
+        const model = v.settings.model;
+        const spec = model ? served(r, String(model.value)).spec : undefined;
+        if (!spec) return '';
+        const { tiers, missing } = effectiveRoute(spec, v.settings.vendors?.value as string[] | undefined);
+        if (missing) return <span className="rg-warn"><span className="mono">{missing}</span> is not on the route</span>;
+        return <RouteNames route={tiers} />;
+      },
+    },
+    {
       // The level in words, and when the model in force does not take it as it is, what calls send: the operation
       // page's sentence in the title. An only variant's own model is the one its calls run.
-      key: 'thinking', header: 'Thinking', width: '220px',
+      key: 'thinking', header: 'Thinking', width: '160px',
       cell: (v) => {
         const t = v.settings.thinking;
         if (!t) return '';
@@ -122,11 +130,11 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       },
     },
     {
-      key: 'flags', header: '', width: '72px', align: 'right', phoneAside: true,
+      key: 'flags', header: '', width: '110px', align: 'right', phoneAside: true,
       cell: (v) => (
         <span className="rg-flags">
           {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="neutral" title="Runs an A/B test">A/B</Pill>}
-          {v.spec.sensitive && <Sensitive />}
+          {v.spec.sensitive && <Pill tone="neutral" title="bobr stores no text of this operation's calls">Sensitive</Pill>}
         </span>
       ),
     },
@@ -203,12 +211,14 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
           ) : (
             cards.map((c) => {
               const set = groupSet(specOf<GroupSpec>(c.object));
+              // ticked: every row of the card is ticked, so its header rows take the rows' tint (registry.css).
+              const ticked = canEdit && c.ops.length > 0 && c.ops.every((v) => sel.selected.has(v.name));
               const items: MoreItem[] = canGroup ? [
                 { key: 'edit', label: 'Edit group', run: () => setGroup(c.object ? { object: c.object } : { name: c.name }) },
                 ...(c.object ? [{ key: 'rename', label: 'Rename group', run: () => setRenaming(c.name) }] : []),
               ] : [];
               return (
-                <Card key={c.name} className="rg-list rg-ops">
+                <Card key={c.name} className={ticked ? 'rg-list rg-ops rg-ticked' : 'rg-list rg-ops'}>
                   <div className="card-h rg-gh">
                     {canEdit && c.ops.length > 0 && <GroupBox group={c.name} keys={c.ops.map(nameOf)} sel={sel} />}
                     <h2><span className="mono">{c.name}</span></h2>

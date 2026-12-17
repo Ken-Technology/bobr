@@ -53,17 +53,15 @@ export function stateTitle(s: ModelState, now = new Date()): string {
   }
 }
 
-// Amber for what bills or breaks (a price moved, a model retiring), neutral for a newer version, which needs a look and
-// changes nothing by itself. Violet is only for selection, focus and the active tab.
-const TONE: Record<string, 'neutral' | 'amber'> = { newer_version: 'neutral', price_changed: 'amber', retiring: 'amber' };
-
 // needsLook: a state other than up to date, which the list draws as a pill and the page links to the inbox.
 export const needsLook = (s: ModelState | undefined): s is ModelState => !!s && s.state !== 'up_to_date';
 
+// UpstreamState is a model's upstream state on the Models list. Every state that needs a look is amber: it waits on a
+// person, and the model's page says it in an amber line. Violet is only for selection, focus and the active tab.
 export function UpstreamState({ s }: { s?: ModelState }): ReactElement | null {
   if (!s) return null;
   if (!needsLook(s)) return <span className="faint">{stateText(s)}</span>;
-  return <Pill tone={TONE[s.state] ?? 'neutral'} title={stateTitle(s)}>{stateText(s)}</Pill>;
+  return <Pill tone="amber" title={stateTitle(s)}>{stateText(s)}</Pill>;
 }
 
 // INBOX_KIND is the inbox kind behind each state that needs a look.

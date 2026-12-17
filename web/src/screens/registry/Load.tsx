@@ -44,10 +44,10 @@ export function tierName(i: number): string {
   return i === 0 ? 'Tier 0, first choice' : `Tier ${i}, fallback`;
 }
 
-// loadText is the calls in flight against the learned limit, in whole numbers: "9 of 24 learned". The meter's title
-// and value text keep the learned limit's decimal.
+// loadText is the calls in flight against the learned limit, in whole numbers: "9 in flight of 24 learned". The
+// meter's title and value text keep the learned limit's decimal.
 export function loadText(m: Pick<CapacityMember, 'concurrency' | 'in_flight'>): string {
-  return `${count(m.in_flight)} of ${count(m.concurrency)} learned`;
+  return `${count(m.in_flight)} in flight of ${count(m.concurrency)} learned`;
 }
 
 // LoadMeter is the learned limit as a bar scaled to barScale, with a line at the calls in flight and a tick at
@@ -80,11 +80,12 @@ export function LoadMeter({ m, text = loadText(m) }: { m: CapacityMember; text?:
 }
 
 // HoldText is a vendor's hold as a row shows it, in amber: it ends on its own. "held, 8 min left", or "tenant key
-// held, 4 min left" when the hold is on a tenant's key, which the title names.
+// held, 4 min left" when the hold is on a tenant's key, which the title names. Where the table is tight, the time goes
+// under the hold, each part whole, so the model page's table fits its card.
 function HoldText({ hold, now }: { hold: VendorHold; now: Date }) {
   return (
-    <Status tone="warn" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
-      {hold.key_id ? 'tenant key ' : ''}held, {holdLeft(hold, now)}
+    <Status tone="warn" className="ld-hold" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
+      <span><span className="ld-nw">{hold.key_id ? 'tenant key held,' : 'held,'}</span> <span className="ld-nw">{holdLeft(hold, now)}</span></span>
     </Status>
   );
 }
@@ -96,19 +97,27 @@ export function CircuitText({ c, now }: { c?: OpenCircuit; now: Date }) {
   return <Status tone={c.trial ? 'warn' : 'fail'}>{circuitWords(c, now.getTime())}</Status>;
 }
 
-// ratesOf is a member's requests and tokens a minute in words, "600 calls and 90,000 tokens a minute", the ones it knows.
-function ratesOf(m: Pick<CapacityMember, 'rpm' | 'tpm'>): string {
-  const parts = [m.rpm > 0 && `${count(m.rpm)} calls`, m.tpm > 0 && `${count(m.tpm)} tokens`].filter(Boolean);
-  return parts.length ? `${parts.join(' and ')} a minute` : '';
+// rateLimit is the calls and tokens a minute bobr holds a member to, each part whole ("500 calls", "200,000 tokens"),
+// and where that number came from: "from the vendor's headers" when the vendor's headers stated it in the last 10
+// minutes, else "set on the route". Undefined when bobr holds the member to neither.
+export function rateLimit(m: Pick<CapacityMember, 'rpm' | 'tpm' | 'limits_source'>): { parts: string[]; source: string } | undefined {
+  const parts = [m.rpm > 0 && `${count(m.rpm)} calls`, m.tpm > 0 && `${count(m.tpm)} tokens`].filter((p): p is string => !!p);
+  if (!parts.length) return undefined;
+  return { parts, source: m.limits_source === 'vendor_header' ? "from the vendor's headers" : 'set on the route' };
 }
 
-// rateLimitText is the requests and tokens a minute bobr holds a member to, and where that number came from:
-// "500 calls and 200,000 tokens a minute, from the vendor's headers" when the vendor's headers stated it in the last
-// 10 minutes, else ", set on the route". Empty when bobr holds the member to neither.
-export function rateLimitText(m: Pick<CapacityMember, 'rpm' | 'tpm' | 'limits_source'>): string {
-  const rates = ratesOf(m);
-  if (!rates) return '';
-  return `${rates}, ${m.limits_source === 'vendor_header' ? "from the vendor's headers" : 'set on the route'}`;
+// RateLimit is a Limit a minute cell: "500 calls · 200,000 tokens a minute", breaking only between its parts, then where
+// it came from on a small grey line.
+export function RateLimit({ m }: { m: Pick<CapacityMember, 'rpm' | 'tpm' | 'limits_source'> }) {
+  const r = rateLimit(m);
+  if (!r) return null;
+  const last = r.parts.length - 1;
+  return (
+    <span className="ld-rate">
+      <span>{r.parts.map((p, i) => <Fragment key={p}>{i > 0 && ' · '}<span className="ld-nw">{i === last ? `${p} a minute` : p}</span></Fragment>)}</span>
+      <small>{r.source}</small>
+    </span>
+  );
 }
 
 // last429Text is when the vendor last answered 429 as a rate limit, then how many times in the last hour:
@@ -126,14 +135,18 @@ export function Whole({ text }: { text: string }) {
   return <>{text.split(', ').map((p, i) => <Fragment key={i}>{i > 0 && ', '}<span className="ld-nw">{p}</span></Fragment>)}</>;
 }
 
-// LOAD_NOTE is the paragraph under the model page's Load now table and the vendor page's Limits and load table:
-// what Load now is, and what the words a Load now or Hold cell can show mean: a circuit (lib/breaker.ts), a billing
-// hold (VendorHold) and an entry with no reading. The other columns say what they are in their cells.
-export const LOAD_NOTE =
-  'Load now is the calls in flight against how many at once bobr has learned the vendor takes. Stopped means bobr ' +
-  "sends the vendor none of this model's calls, or none of any model's, until the time shown, after it kept failing or " +
-  'asked bobr to wait; Trying again means the next call tests it. Held means the key bobr uses for the vendor ran out of ' +
-  'money, so calls skip it until the time shown. Not measured means bobr has no live reading yet.';
+// loadNote is the note under the model page's Load now table and the vendor page's Limits and load table: what Load
+// now counts, then what each word the rows show means, and only those: a stopped or trying circuit (lib/breaker.ts),
+// a billing hold (VendorHold), an entry with no reading. The other columns say what they are in their cells.
+export function loadNote(shown: { stopped?: boolean; trying?: boolean; held?: boolean; unmeasured?: boolean }): string {
+  return [
+    'Load now is the calls in flight against how many at once bobr has learned the vendor takes.',
+    shown.stopped && "Stopped means bobr sends the vendor none of this model's calls, or none of any model's, until the time shown, after it kept failing or asked bobr to wait.",
+    shown.trying && 'Trying again means the next call tests the vendor.',
+    shown.held && 'Held means the key bobr uses for the vendor ran out of money, so calls skip it until the time shown.',
+    shown.unmeasured && 'Not measured means bobr has no live reading yet.',
+  ].filter(Boolean).join(' ');
+}
 
 interface Row { tier: number; v: RouteVendor; m?: CapacityMember; hold?: VendorHold; c?: OpenCircuit }
 
@@ -166,7 +179,8 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
   const now = new Date();
   const columns: Column<Row>[] = [
     { key: 'vendor', header: 'Vendor', mono: true, cell: (r) => <a className="ent" href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
-    { key: 'place', header: 'Place', cell: (r) => <span className="ld-nw">{tierName(r.tier)}</span> },
+    // The Route card above names each tier's place; here its number is enough, and the table fits its card.
+    { key: 'place', header: 'Place', cell: (r) => <span className="ld-nw">{`Tier ${r.tier}`}</span> },
     { key: 'limits', header: 'Route limits', cell: (r) => limitsText(r.v.limits) },
     {
       key: 'load', header: 'Load now',
@@ -175,7 +189,7 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
         return r.c ? <span className="ld-load">{load}<CircuitText c={r.c} now={now} /></span> : load;
       },
     },
-    { key: 'rates', header: 'Limit a minute', cell: (r) => (r.m ? rateLimitText(r.m) : '') },
+    { key: 'rates', header: 'Limit a minute', cell: (r) => (r.m ? <RateLimit m={r.m} /> : '') },
     { key: '429', header: 'Last rate limit', cell: (r) => (r.m ? <Whole text={last429Text(r.m, now)} /> : '') },
     { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : '') },
   ];
@@ -185,7 +199,10 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
         {failed}
         <DataTable label="Load now" rows={rows} columns={columns} rowKey={(r) => `${r.tier}/${r.v.vendor}/${r.v.vendor_model}`} />
       </div>
-      <p className="ld-note">{LOAD_NOTE}</p>
+      <p className="ld-note">{loadNote({
+        stopped: rows.some((r) => r.c && !r.c.trial), trying: rows.some((r) => r.c?.trial),
+        held: rows.some((r) => r.hold), unmeasured: rows.some((r) => !r.m),
+      })}</p>
     </>
   );
 }

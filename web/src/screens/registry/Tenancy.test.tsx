@@ -219,7 +219,7 @@ describe('tenancy: vendor privacy form', () => {
 
     window.location.hash = '#/operations/support.private';
     const c = await card();
-    expect(within(c).getByText('zdr, region=eu')).toBeTruthy();
+    expect(within(c).getByText('Zero data retention')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.private' })).toBeNull();
     expect(screen.queryByRole('button', { name: /edit/i })).toBeNull();
   });
@@ -230,8 +230,8 @@ describe('tenancy: the operation card', () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.private' });
     const c = await card();
     const requires = rowIn(c, 'Requires');
-    expect(within(requires).getByText('zdr, region=eu')).toBeTruthy();
-    expect([...requires.querySelectorAll('.rg-zero')].map((l) => l.textContent)).toEqual(['zdr from group support', 'region=eu from the operation']);
+    expect([...requires.querySelectorAll('.rg-need')].map((l) => l.textContent)).toEqual(['Zero data retention from group support', 'Region eu from the operation']);
+    expect(requires.querySelector('.mono:not(.ent)')).toBeNull(); // in words; only the group, a link, is in mono
     expect(within(requires).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     const picks = rowIn(c, 'Callers may pick');
     expect(picks.querySelector('.rg-picks')?.textContent).toBe("private-1 (the operation's model), alt-1, own-1 (own key only)");
@@ -245,6 +245,8 @@ describe('tenancy: the operation card', () => {
     expect(within(keys).getByText("Each key's mode is set on the Tenants screen.")).toBeTruthy();
     expect(within(c).getByText('Tenant overrides can require more for their tenant.')).toBeTruthy();
     expect(await within(c).findByText('No requirement to check.')).toBeTruthy();
+    expect(within(c).getByText('Vendors that qualify', { selector: 'dt' })).toBeTruthy();
+    expect(within(c).queryByText('Check', { selector: 'dt' })).toBeNull();
     expect(within(c).getByRole('button', { name: 'Edit privacy and picks of support.private' })).toBeTruthy();
   });
 
@@ -305,6 +307,7 @@ describe('tenancy: the operation card', () => {
     const c = await card();
     const met = await within(c).findByText(/met by/);
     expect(met.textContent).toBe('operation support.private: zdr, met by no vendor');
+    expect(met.querySelector('span.mono:not(.ent)')?.textContent).toBe('zdr'); // the stored requirement, quoted
     expect(met.classList.contains('rg-warn')).toBe(true);
     const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
     expect(unmet.querySelector('.rg-unmet-h')?.textContent)
@@ -377,7 +380,7 @@ describe('tenancy: the operation card', () => {
     const c = await card();
     expect(await within(c).findByText('The privacy check is not built yet.')).toBeTruthy();
     expect(within(c).queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(within(rowIn(c, 'Requires')).getByText('zdr, region=eu')).toBeTruthy();
+    expect(within(rowIn(c, 'Requires')).getByText('Zero data retention')).toBeTruthy();
     expect(rowIn(c, 'Callers may pick').querySelector('.rg-picks')?.textContent).toMatch(/^private-1 \(the operation's model\)/);
   });
 
@@ -393,7 +396,7 @@ describe('tenancy: the operation card', () => {
     const { user } = renderWithApp({ routes: [flaky, ...routes([])], hash: '#/operations/support.private' });
     const c = await card();
     expect(await within(c).findByText('The check failed.')).toBeTruthy();
-    expect(within(c).getByText('zdr, region=eu')).toBeTruthy();
+    expect(within(c).getByText('Zero data retention')).toBeTruthy();
     expect(screen.getByText('Settings', { selector: '.card-h h2' })).toBeTruthy(); // the rest of the page still shows
     fail = false;
     await user.click(within(c).getByRole('button', { name: 'Try again' }));

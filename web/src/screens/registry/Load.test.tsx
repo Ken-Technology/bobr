@@ -10,7 +10,7 @@ import { renderSettled } from '../../test/render';
 import { capacityAt, filterCapacity, fixtures as capacity, TENANT_B_KEY } from '../capacity/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
 import { fixtures as registry } from './fixtures';
-import { HoldList, holdFor, last429Text, LOAD_NOTE, loadText, rateLimitText, RouteLoad, tierName } from './Load';
+import { HoldList, holdFor, last429Text, loadNote, loadText, rateLimit, RouteLoad, tierName } from './Load';
 import { useUsage } from './usage';
 
 const notBuilt: FixtureRoute = { method: 'GET', path: '/admin/v1/capacity', reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'capacity is not built yet' } } }) };
@@ -27,13 +27,24 @@ describe('route load', () => {
     expect(rows).toHaveLength(3);
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
       ['Vendor', 'Place', 'Route limits', 'Load now', 'Limit a minute', 'Last rate limit', 'Hold']);
-    expect(rows[0]).toMatch(/fake-a.*Tier 0, first choice.*No limits.*9 of 24 learned.*500 calls and 200,000 tokens a minute, from the vendor's headers.*None recorded/);
-    expect(rows[1]).toMatch(/fake-b.*Tier 0, first choice.*10 at once, 600 a minute, 90,000 tokens a minute.*2 of 7 learned/);
-    expect(rows[1]).toMatch(/600 calls and 90,000 tokens a minute, set on the route.*38 min ago, 1 in the last hour/);
+    expect(rows[0]).toMatch(/fake-a.*Tier 0.*No limits.*9 in flight of 24 learned.*500 calls · 200,000 tokens a minute.*from the vendor's headers.*None recorded/);
+    expect(rows[1]).toMatch(/fake-b.*Tier 0.*10 at once, 600 a minute, 90,000 tokens a minute.*2 in flight of 7 learned/);
+    expect(rows[1]).toMatch(/600 calls · 90,000 tokens a minute.*set on the route.*38 min ago, 1 in the last hour/);
     // A Last rate limit cell keeps each part whole: "None recorded" never breaks.
     expect(within(table).getAllByText('None recorded').every((s) => s.classList.contains('ld-nw'))).toBe(true);
-    expect(rows[2]).toMatch(/fake-c.*Tier 1, fallback.*None recorded.*held, 8 min left/);
-    expect(screen.getByText(LOAD_NOTE)).toBeTruthy();
+    expect(rows[2]).toMatch(/fake-c.*Tier 1.*None recorded.*held, 8 min left/);
+    // The model page's Place is the tier's number: the Route card above names its place in words.
+    expect([...table.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td .dtbl-v')?.textContent)).toEqual(['Tier 0', 'Tier 0', 'Tier 1']);
+    // The limit is two lines: the numbers, each part whole, then where they came from, in small grey.
+    const rate = within(table).getAllByText("from the vendor's headers")[0].closest('.ld-rate') as HTMLElement;
+    expect(rate.firstElementChild?.textContent).toBe('500 calls · 200,000 tokens a minute');
+    expect([...rate.querySelectorAll('.ld-nw')].map((s) => s.textContent)).toEqual(['500 calls', '200,000 tokens a minute']);
+    expect(rate.lastElementChild?.tagName).toBe('SMALL');
+    // The note explains only the words the rows show: fake-b and fake-c are stopped, fake-c's key is held.
+    expect(screen.getByText(/^Load now is the calls/).textContent).toBe(
+      'Load now is the calls in flight against how many at once bobr has learned the vendor takes. ' +
+      "Stopped means bobr sends the vendor none of this model's calls, or none of any model's, until the time shown, after it kept failing or asked bobr to wait. " +
+      'Held means the key bobr uses for the vendor ran out of money, so calls skip it until the time shown.');
     expect(within(table).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
     // The meter is named for its vendor.
     expect(within(table).getByRole('meter', { name: 'fake-a learned limit' }).getAttribute('aria-valuenow')).toBe('24');
@@ -44,8 +55,10 @@ describe('route load', () => {
     const table = screen.getByRole('table', { name: 'Load now' });
     expect(within(table).getAllByRole('columnheader').filter((h) => h.classList.contains('hide-phone'))).toHaveLength(0);
     // The model page's Hold cell is not the vendor page's sentence: a tenant key's hold still reads as before.
-    const hold = within(table).getByText(/tenant key held/);
+    const hold = within(table).getByText(/tenant key held/).closest('.st') as HTMLElement;
     expect(hold.textContent).toBe('tenant key held, 4 min left');
+    // Where the table is tight the time goes under the hold, each part whole, so the table fits its card.
+    expect([...hold.querySelectorAll('.ld-nw')].map((s) => s.textContent)).toEqual(['tenant key held,', '4 min left']);
     expect(hold.closest('[title]')?.getAttribute('title')).toBe(`Key ${TENANT_B_KEY}`);
     // A hold is a wait that ends on its own: an amber dot, not a red one.
     expect(hold.classList.contains('warn')).toBe(true);
@@ -89,7 +102,7 @@ describe('route load', () => {
     };
     await renderSettled({ routes: [some, ...registry, ...spend], hash: '#/models/large-1' });
     const rows = rowsOf(screen.getByRole('table', { name: 'Load now' }));
-    expect(rows[2]).toMatch(/fake-c.*Tier 1, fallback.*No limits.*Not measured/);
+    expect(rows[2]).toMatch(/fake-c.*Tier 1.*No limits.*Not measured/);
     expect(rows[2]).not.toMatch(/held/);
     // An answer with no circuits, as an older server sends, shows none.
     expect(screen.queryByText(/^Stopped|^Trying again/)).toBeNull();
@@ -111,11 +124,11 @@ describe('route load', () => {
     await renderSettled({ routes: [stopped, ...registry, ...spend], hash: '#/models/large-1' });
     const table = screen.getByRole('table', { name: 'Load now' });
     const rows = rowsOf(table);
-    expect(rows[0]).toMatch(/fake-a.*9 of 24 learned.*Trying again with the next call/);
-    expect(rows[1]).toMatch(/fake-b.*2 of 7 learned.*Stopped, (19|20) s left/);
+    expect(rows[0]).toMatch(/fake-a.*9 in flight of 24 learned.*Trying again with the next call/);
+    expect(rows[1]).toMatch(/fake-b.*2 in flight of 7 learned.*Stopped, (19|20) s left/);
     expect(rows[2]).toMatch(/fake-c.*Stopped for every model, 3 min left/);
     // The words sit in the Load now cell, as a status: amber while it tries again, red while it sends nothing.
-    expect(within(table).getByText('Trying again with the next call').closest('td')?.textContent).toMatch(/9 of 24 learnedTrying again with the next call$/);
+    expect(within(table).getByText('Trying again with the next call').closest('td')?.textContent).toMatch(/9 in flight of 24 learnedTrying again with the next call$/);
     expect(within(table).getByText('Trying again with the next call').classList.contains('warn')).toBe(true);
     expect(within(table).getByText(/^Stopped, (19|20) s left$/).classList.contains('fail')).toBe(true);
   });
@@ -150,8 +163,8 @@ describe('route load', () => {
 
   it('names tiers and load in words', () => {
     expect([tierName(0), tierName(1), tierName(2)]).toEqual(['Tier 0, first choice', 'Tier 1, fallback', 'Tier 2, fallback']);
-    expect(loadText({ concurrency: 7.2, in_flight: 2 } as never)).toBe('2 of 7 learned');
-    expect(loadText({ concurrency: 24, in_flight: 9 } as never)).toBe('9 of 24 learned');
+    expect(loadText({ concurrency: 7.2, in_flight: 2 } as never)).toBe('2 in flight of 7 learned');
+    expect(loadText({ concurrency: 24, in_flight: 9 } as never)).toBe('9 in flight of 24 learned');
   });
 
   it('names a tier one way: Tier 0, first choice; Tier 2, fallback', () => {
@@ -159,11 +172,15 @@ describe('route load', () => {
     expect(tierName(2)).toBe('Tier 2, fallback');
   });
 
-  it('says what stopped, held and Not measured mean under the load table, in a short paragraph', () => {
-    expect(LOAD_NOTE).toContain('Stopped means');
-    expect(LOAD_NOTE).toContain('Held means');
-    expect(LOAD_NOTE).toContain('Not measured means');
-    expect(LOAD_NOTE.length).toBeLessThan(450);
+  it('explains only the words the rows show, after what Load now counts', () => {
+    const base = 'Load now is the calls in flight against how many at once bobr has learned the vendor takes.';
+    const stopped = "Stopped means bobr sends the vendor none of this model's calls, or none of any model's, until the time shown, after it kept failing or asked bobr to wait.";
+    const trying = 'Trying again means the next call tests the vendor.';
+    const held = 'Held means the key bobr uses for the vendor ran out of money, so calls skip it until the time shown.';
+    const unmeasured = 'Not measured means bobr has no live reading yet.';
+    expect(loadNote({})).toBe(base);
+    expect(loadNote({ held: true })).toBe(`${base} ${held}`);
+    expect(loadNote({ stopped: true, trying: true, held: true, unmeasured: true })).toBe([base, stopped, trying, held, unmeasured].join(' '));
   });
 
   it('says each hold in a sentence: which key is skipped, for how long and why, then the caller\'s action', () => {
@@ -197,10 +214,10 @@ describe('route load', () => {
   });
 
   it('says where a rate limit came from, and the 429s bobr knows of', () => {
-    expect(rateLimitText({ rpm: 500, tpm: 200_000, limits_source: 'vendor_header' })).toBe("500 calls and 200,000 tokens a minute, from the vendor's headers");
-    expect(rateLimitText({ rpm: 600, tpm: 0, limits_source: 'config' })).toBe('600 calls a minute, set on the route');
-    expect(rateLimitText({ rpm: 0, tpm: 90_000, limits_source: 'learned' })).toBe('90,000 tokens a minute, set on the route');
-    expect(rateLimitText({ rpm: 0, tpm: 0, limits_source: 'vendor_header' })).toBe('');
+    expect(rateLimit({ rpm: 500, tpm: 200_000, limits_source: 'vendor_header' })).toEqual({ parts: ['500 calls', '200,000 tokens'], source: "from the vendor's headers" });
+    expect(rateLimit({ rpm: 600, tpm: 0, limits_source: 'config' })).toEqual({ parts: ['600 calls'], source: 'set on the route' });
+    expect(rateLimit({ rpm: 0, tpm: 90_000, limits_source: 'learned' })).toEqual({ parts: ['90,000 tokens'], source: 'set on the route' });
+    expect(rateLimit({ rpm: 0, tpm: 0, limits_source: 'vendor_header' })).toBeUndefined();
     const now = new Date('2026-12-15T12:00:00Z');
     expect(last429Text({ last_rate_limit_at: '2026-12-15T11:22:00Z', rate_limits_last_hour: 1 }, now)).toBe('38 min ago, 1 in the last hour');
     expect(last429Text({ last_rate_limit_at: '2026-12-15T09:00:00Z', rate_limits_last_hour: 0 }, now)).toBe('3 h ago');
@@ -233,8 +250,9 @@ describe('route load', () => {
     const table = await screen.findByRole('table', { name: 'Load now' });
     const rows = rowsOf(table);
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toMatch(/^fake-b.*Tier 0, first choice/);
-    expect(rows[1]).toMatch(/^fake-c.*Tier 1, fallback/);
+    expect(rows[0]).toMatch(/^fake-b/);
+    expect(rows[1]).toMatch(/^fake-c/);
+    expect([...table.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td .dtbl-v')?.textContent)).toEqual(['Tier 0', 'Tier 1']);
   });
 
   it('keeps the last load on screen when a refresh fails', async () => {

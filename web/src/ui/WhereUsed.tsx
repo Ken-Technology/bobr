@@ -4,13 +4,15 @@
 // WhereUsed is the "Used by" card of an object's page: every field of a live object that names it, as the
 // server lists them (GET /admin/v1/objects/{kind}/{name}/references), grouped by what holds the field. Each
 // holder links to its page where it has one, and a project or group default model says which operations
-// take their model from it. A group shows its first 14 rows, then "Show N more". Styled by styles/whereused.css.
+// take their model from it. Each row ends in how that place uses the object. A group shows its first 14 rows,
+// then "Show N more". Styled by styles/whereused.css.
 import { Fragment, type ReactElement, type ReactNode, useState } from 'react';
 import type { ObjectKind, Reference, ReferenceList } from '../api/types';
 import { count } from '../lib/format';
 import { useApi } from '../lib/useApi';
 import { href } from '../shell/route';
 import { type EntityKind, EntityLink } from './EntityLink';
+import { filterHref } from './filter';
 import { Button, Card, CardHeader } from './kit';
 import '../styles/whereused.css';
 
@@ -61,7 +63,7 @@ export function referenceGroups(refs: Reference[]): { key: string; label: string
 }
 
 // PAGE is the EntityLink kind of each holder with a page of its own; a rubric's page is a label's. An
-// override, a family, a suite, a rate limit, a catalog source and a prompt's labels have none.
+// override, a family, a rate limit, a catalog source and a prompt's labels have none; a suite links to its runs.
 const PAGE: Partial<Record<string, EntityKind>> = {
   operation: 'operation', group: 'group', model: 'model', vendor: 'vendor', prompt: 'prompt', budget: 'budget',
   experiment: 'experiment', judge: 'judge', alert: 'alert', rubric: 'label',
@@ -72,7 +74,40 @@ function Holder({ r }: { r: Reference }) {
   const kind = PAGE[r.kind];
   if (kind) return <EntityLink kind={kind} name={r.name} />;
   if (r.kind === 'settings') return <a className="ent mono" href={href('settings')}>{r.name}</a>;
+  if (r.kind === 'suite') return <a className="ent mono" href={filterHref('evals', { suite: r.name })}>{r.name}</a>;
   return <span className="mono">{r.name}</span>;
+}
+
+// USE is how a holder uses the object, by the reference's role, as a short phrase after the holder's name.
+const USE: Partial<Record<string, string>> = {
+  pick: 'lets callers pick it', vendor_order: 'puts it in its vendor order', group: 'belongs to it',
+  budget_model: 'switches to it when spent', budget_switch_to: 'switches to it when spent',
+  budget_match: 'counts it in a budget', budget_exclude: 'leaves it out of a budget', budget_exempt: 'exempts it from a budget',
+  rate_limit_match: 'counts it in a rate limit', rate_limit_exclude: 'leaves it out of a rate limit',
+  family_current: 'has it as its current model', judge_rubric: 'judges by it', route_rate_limit: 'limits its route by it',
+  override_operation: 'overrides its settings', override_group: 'overrides its settings',
+  experiment_operation: 'tests it in an experiment', suite_operation: 'runs it in a suite',
+  suite_dataset: 'runs its cases in a suite', suite_judge: 'scores with it in a suite', admin_only: 'keeps it for admins',
+};
+
+// howUsed is a Used by row's phrase: how the holder uses the object ("overrides its settings", "switches to it when
+// spent"). A variant's field names its variant, a route its tier, an alert its channel. A role this does not know
+// keeps the server's field, capitalised.
+export function howUsed(r: Reference): ReactNode {
+  const variant = /^variant (\S+) /.exec(r.field)?.[1];
+  const of = (words: string) => (variant ? <>{words} in variant <span className="mono">{variant}</span></> : words);
+  switch (r.role) {
+    case 'model':
+      if (r.kind === 'group') return 'default for its operations';
+      if (r.kind === 'settings') return 'default for every operation';
+      return of('runs it');
+    case 'prompt_binding': return of(r.path.endsWith('/prompt/label') ? 'picks its prompt by it' : 'starts its calls from it');
+    case 'judge_model': return r.field === 'panel' ? 'has it on its panel' : 'judges with it';
+    case 'route': return `routes to it in tier ${r.field.replace(/^route tier /, '')}`;
+    case 'alert_channel': return <>notifies channel <span className="mono">{r.field.replace(/^notify channel /, '')}</span></>;
+  }
+  const words = USE[r.role];
+  return words ? of(words) : cap(r.field);
 }
 
 // Follows names the operations that take their model from a default: three by name, then how many more.
@@ -105,7 +140,7 @@ function Group({ label, refs }: { label: string; refs: Reference[] }) {
         {rows.map((r) => (
           <li key={r.id} className="wu-row">
             <span className="wu-nm"><Holder r={r} /></span>
-            <span className="wu-wh">{cap(r.field)}</span>
+            <span className="wu-wh">{howUsed(r)}</span>
             {r.follows?.length ? <Follows ops={r.follows} /> : null}
           </li>
         ))}

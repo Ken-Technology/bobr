@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../api/client';
 import type { Reference } from '../api/types';
 import { fixtureTransport } from '../fixtures/transport';
-import { referenceGroups, WhereUsed } from './WhereUsed';
+import { howUsed, referenceGroups, WhereUsed } from './WhereUsed';
 
 const ref = (kind: string, name: string, path: string, field: string, role: string, follows?: string[]): Reference => ({
   id: `${kind}/${name}#${path}`, kind: kind as Reference['kind'], name, path, field, role, ...(follows ? { follows } : {}),
@@ -55,6 +55,50 @@ describe('referenceGroups', () => {
 });
 
 describe('WhereUsed', () => {
+  it('says how each place uses the object, in a short phrase', async () => {
+    serve(() => ({ body: { references: SMALL } }));
+    render(<WhereUsed kind="model" name="small-1" />);
+    await screen.findByRole('list', { name: 'Operations' });
+    const card = screen.getByRole('heading', { name: 'Used by' }).closest('.card') as HTMLElement;
+    expect([...card.querySelectorAll('.wu-row')].map((row) => `${row.querySelector('.wu-nm')?.textContent}: ${row.querySelector('.wu-wh')?.textContent}`)).toEqual([
+      'support.reply: switches to it when spent',
+      'support.reply: runs it in variant low-thinking',
+      'support: default for its operations',
+      'project: default for every operation',
+      'tenant-7.support.reply: runs it',
+      'tenant-cap: switches to it when spent',
+      'small: has it as its current model',
+      'helpful: judges with it',
+    ]);
+  });
+
+  it('names the tier, the variant and the channel a phrase is about, and keeps a field it does not know', () => {
+    const words = (r: Reference) => {
+      const { container, unmount } = render(<>{howUsed(r)}</>);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect(words(ref('model', 'large-1', '/route/1/vendors/0/vendor', 'route tier 1', 'route'))).toBe('routes to it in tier 1');
+    expect(words(ref('override', 'tenant-7.support.reply', '/operation', 'operation', 'override_operation'))).toBe('overrides its settings');
+    expect(words(ref('suite', 'support-quality', '/operation', 'operation', 'suite_operation'))).toBe('runs it in a suite');
+    expect(words(ref('experiment', 'reply-thinking', '/operation', 'operation', 'experiment_operation'))).toBe('tests it in an experiment');
+    expect(words(ref('budget', 'tenant-cap', '/match/operation/0', 'match operations', 'budget_match'))).toBe('counts it in a budget');
+    expect(words(ref('alert', 'errors', '/notify/0', 'notify channel ops-hook', 'alert_channel'))).toBe('notifies channel ops-hook');
+    expect(words(ref('operation', 'support.reply', '/variants/1/settings/vendors/0', 'variant low-thinking vendor order', 'vendor_order')))
+      .toBe('puts it in its vendor order in variant low-thinking');
+    expect(words(ref('operation', 'x', '/y', 'some new field', 'new_role'))).toBe('Some new field');
+  });
+
+  it('links a suite to its runs', async () => {
+    serve(() => ({ body: { references: [ref('suite', 'support-quality', '/operation', 'operation', 'suite_operation')] } }));
+    render(<WhereUsed kind="operation" name="support.reply" />);
+    const suites = await screen.findByRole('list', { name: 'Suites' });
+    const a = within(suites).getByRole('link', { name: 'support-quality' });
+    expect(a.getAttribute('href')).toBe('#/evals?suite=support-quality');
+    expect(a.className).toBe('ent mono');
+  });
+
   it("reads the object's references and lists each group with its rows", async () => {
     serve(() => ({ body: { references: SMALL } }));
     render(<WhereUsed kind="model" name="small-1" />);
@@ -63,8 +107,8 @@ describe('WhereUsed', () => {
     expect(screen.getByRole('heading', { name: 'Used by' })).toBeTruthy();
     expect(screen.getByText('8 places name this model')).toBeTruthy();
     expect(within(ops).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
-    expect(within(ops).getByText('Budget model')).toBeTruthy();
-    expect(within(screen.getByRole('list', { name: 'Variants' })).getByText('Variant low-thinking model')).toBeTruthy();
+    expect(within(ops).getByText('switches to it when spent')).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Variants' })).getByRole('listitem').querySelector('.wu-wh')?.textContent).toBe('runs it in variant low-thinking');
     const groups = screen.getByRole('list', { name: 'Group defaults' });
     expect(within(groups).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     expect(within(screen.getByRole('list', { name: 'Budgets' })).getByRole('link', { name: 'tenant-cap' }).getAttribute('href')).toBe('#/budget/tenant-cap');

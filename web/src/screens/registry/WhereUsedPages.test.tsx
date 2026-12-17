@@ -67,8 +67,8 @@ describe('the Used by card on each page', () => {
     expect(groups(card)).toEqual(['Operations', 'Budgets', 'Models']);
     const models = within(card).getByRole('list', { name: 'Models' });
     expect(within(models).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
-    expect(within(models).getAllByText('Route tier 0')).toHaveLength(4);
-    expect(within(within(card).getByRole('list', { name: 'Operations' })).getByText('Vendor order')).toBeTruthy();
+    expect(within(models).getAllByText('routes to it in tier 0')).toHaveLength(4);
+    expect(within(within(card).getByRole('list', { name: 'Operations' })).getByText('puts it in its vendor order')).toBeTruthy();
     // After the vendor's models card, before its history.
     const titles = [...document.querySelectorAll('.card-h h2')].map((h) => h.textContent);
     expect(titles.indexOf('Used by')).toBe(titles.indexOf('History') - 1);
@@ -80,6 +80,7 @@ describe('the Used by card on each page', () => {
     expect(groups(card)).toEqual(['Overrides', 'Budgets', 'Suites', 'Experiments']);
     expect(within(card).getByRole('link', { name: 'reply-thinking' }).getAttribute('href')).toBe('#/experiments/reply-thinking');
     expect(within(within(card).getByRole('list', { name: 'Suites' })).getByText('support-quality')).toBeTruthy();
+    expect(within(within(card).getByRole('list', { name: 'Suites' })).getByRole('link', { name: 'support-quality' }).getAttribute('href')).toBe('#/evals?suite=support-quality');
     const titles = [...document.querySelectorAll('.card-h h2')].map((h) => h.textContent);
     expect(titles.at(-1)).toBe('Used by');
   });
@@ -92,7 +93,7 @@ describe('the Used by card on each page', () => {
     expect(await within(card).findByText('1 place names this prompt')).toBeTruthy();
     const ops = within(card).getByRole('list', { name: 'Operations' });
     expect(within(ops).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
-    expect(within(ops).getByText('Prompt')).toBeTruthy();
+    expect(within(ops).getByText('starts its calls from it')).toBeTruthy();
   });
 
   it("shows last on a judge's page", async () => {
@@ -100,7 +101,7 @@ describe('the Used by card on each page', () => {
     const card = await findUsedBy();
     const suites = await within(card).findByRole('list', { name: 'Suites' });
     expect(within(suites).getByText('support-quality')).toBeTruthy();
-    expect(within(suites).getByText('Scorer helpful judge')).toBeTruthy();
+    expect(within(suites).getByText('scores with it in a suite')).toBeTruthy();
     window.location.hash = '#/judges/tone';
     expect(await screen.findByText('Nothing uses this judge.')).toBeTruthy();
   });

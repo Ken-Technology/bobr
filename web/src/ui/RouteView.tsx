@@ -40,6 +40,23 @@ function laneRoute(route: Tier[], lane: Lane, vendors?: string[]): { tiers: Tier
   return { tiers };
 }
 
+// RouteNames is a route as routeText words it ("fake-a, fake-b → fake-c"), each vendor a link to its page: the Models
+// list's Route column and the Operations list's Vendors column.
+export function RouteNames({ route }: { route: Tier[] | undefined }) {
+  const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
+  if (!tiers.length) return <span className="faint">No route</span>;
+  return (
+    <span className="rg-route">
+      {tiers.map((t, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' → '}
+          {t.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<a className="ent mono" href={href('vendors', v)}>{v}</a></Fragment>)}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 // takenOrder is the vendors a call went to, by tier, when its tries do not fit route on lane as it is now: a try at
 // tier i whose vendor is not in the route's tier i was sent there by a vendor order, which makes the route one vendor
 // per tier (EffectiveRoute in internal/core/registry.go), or the route has changed since. It leaves out a vendor the

@@ -9,8 +9,10 @@
 .sf .sf-block{padding-top:4px}
 .sf .sf-block + .sf-block{padding-top:20px;border-top:1px solid var(--line)}
 .sf .sf-block h4{margin:0;font-size:13px;font-weight:600;color:var(--text)}
-.sf .sf-bd{max-width:64ch;margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.sf .sf-bd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .sf .sf-fields{display:flex;flex-direction:column;gap:16px;margin-top:12px}
+/* a row list's add button: its icon starts at the fields' left edge, the ghost button's padding hanging outside */
+.sf .rowlist-add{margin-left:-10px}
 
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
 .sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
@@ -36,6 +38,9 @@
 .sf .sf-pr{display:flex;gap:8px;min-width:0;flex-wrap:wrap}
 .sf .sf-by{flex:0 0 160px;width:160px}
 .sf .sf-pv{flex:1 1 160px;min-width:0;max-width:none}
+/* A picked value that names a stored object (a group, a model, a prompt, a label, a vendor) is in mono, as names are
+   everywhere else; a placeholder stays sans. OperationForm's own pickers sit in .of, outside .sf. */
+:is(.sf,.of) .sf-name .combo-in:not(:placeholder-shown),:is(.sf,.of) select.sf-name:not(.sel-ph){font-family:var(--mono);font-size:12.5px}
 
 /* the cache block set here: its fields, set off from the Inherit / Set here choice */
 .sf .sf-sub{display:flex;flex-direction:column;gap:18px;min-width:0;padding-left:14px;border-left:2px solid var(--line)}
