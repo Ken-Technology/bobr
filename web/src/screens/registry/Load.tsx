@@ -80,11 +80,12 @@ export function LoadMeter({ m, text = loadText(m) }: { m: CapacityMember; text?:
 }
 
 // HoldText is a vendor's hold as a row shows it, in amber: it ends on its own. "held, 8 min left", or "tenant key
-// held, 4 min left" when the hold is on a tenant's key, which the title names.
+// held, 4 min left" when the hold is on a tenant's key, which the title names. Where the table is tight, the time goes
+// under the hold, each part whole, so the model page's table fits its card.
 function HoldText({ hold, now }: { hold: VendorHold; now: Date }) {
   return (
-    <Status tone="warn" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
-      {hold.key_id ? 'tenant key ' : ''}held, {holdLeft(hold, now)}
+    <Status tone="warn" className="ld-hold" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
+      <span><span className="ld-nw">{hold.key_id ? 'tenant key held,' : 'held,'}</span> <span className="ld-nw">{holdLeft(hold, now)}</span></span>
     </Status>
   );
 }

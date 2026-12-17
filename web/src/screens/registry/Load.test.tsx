@@ -55,8 +55,10 @@ describe('route load', () => {
     const table = screen.getByRole('table', { name: 'Load now' });
     expect(within(table).getAllByRole('columnheader').filter((h) => h.classList.contains('hide-phone'))).toHaveLength(0);
     // The model page's Hold cell is not the vendor page's sentence: a tenant key's hold still reads as before.
-    const hold = within(table).getByText(/tenant key held/);
+    const hold = within(table).getByText(/tenant key held/).closest('.st') as HTMLElement;
     expect(hold.textContent).toBe('tenant key held, 4 min left');
+    // Where the table is tight the time goes under the hold, each part whole, so the table fits its card.
+    expect([...hold.querySelectorAll('.ld-nw')].map((s) => s.textContent)).toEqual(['tenant key held,', '4 min left']);
     expect(hold.closest('[title]')?.getAttribute('title')).toBe(`Key ${TENANT_B_KEY}`);
     // A hold is a wait that ends on its own: an amber dot, not a red one.
     expect(hold.classList.contains('warn')).toBe(true);

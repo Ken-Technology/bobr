@@ -27,6 +27,13 @@ describe('registry stylesheets', () => {
     expect(css.slice(at)).toContain('.rp-page .rp-where{margin-left:0;font-size:12.5px}');
   });
 
+  it('fits the Load now table in its card at 1280: a shorter meter, and a hold that wraps between its parts', async () => {
+    const css = await sheet('load.css');
+    expect(css).toContain('.ld .ld-meter{flex:none;width:56px}');
+    expect(css).toContain('.ld .ld-hold{align-items:flex-start;line-height:1.45;white-space:normal}');
+    expect(css).toContain('.ld-rate{display:flex;flex-direction:column;gap:2px}');
+  });
+
   it("keeps a model's types on one line on the Models list", async () => expect(await sheet('models-bulk.css')).toContain('.rg .rg-types{white-space:nowrap}'));
 
   it("keeps a ticked row's tint inside its card's round corners, and tints a fully ticked group's header", async () => {

@@ -16,12 +16,15 @@
 .ld-load>.st{flex:1 1 100%;contain:inline-size;align-items:flex-start;line-height:1.45;white-space:normal;text-wrap:balance}
 /* the dot stays on the first line: half the line height, less half the dot */
 .ld-load>.st::before{margin-top:calc(.725em - 3px)}
+/* a hold's words wrap between their parts, the dot on the first line: "tenant key held," over "4 min left" */
+.ld .ld-hold{align-items:flex-start;line-height:1.45;white-space:normal}
+.ld .ld-hold::before{margin-top:calc(.725em - 3px)}
 
 /* the Load now table under a model's route, and the line that stands in for it */
 .ld{border-top:1px solid var(--line)}
 /* a name, a place and a meter stay on one line; the limits, rates and times wrap */
 .ld .dtbl tbody th,.ld .ld-nw{white-space:nowrap}
-.ld .ld-meter{flex:none;width:80px}
+.ld .ld-meter{flex:none;width:56px}
 /* a Limit a minute cell: the numbers, breaking only between their parts, then where they came from in small grey */
 .ld-rate{display:flex;flex-direction:column;gap:2px}
 .ld-rate small{font-size:12px;color:var(--muted)}
