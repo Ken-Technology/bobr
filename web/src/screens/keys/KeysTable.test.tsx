@@ -349,6 +349,15 @@ describe('keys and agents', () => {
     expect(screen.getByText(/^More than 1 caller spent \$42\.00 this month\./)).toBeTruthy();
   });
 
+  it('counts only the callers it lists: a revoked key that spent this month is under Revoked, not one of them', async () => {
+    // triage-agent is revoked but spent $5 this month: it is not one of the callers under All, so the line under
+    // the table does not count it among them. The amount stays the month's whole spend, as Spend shows it.
+    await renderSettled({ routes: [answer([['checkout-web', 40, 300], ['triage-agent', 5, 20]]), NO_QUOTAS, ...keyFixtures()], hash: '#/keys' });
+    const listed = names().length;
+    expect(names()).not.toContain('triage-agent');
+    expect(screen.getByText(/callers? spent/).textContent).toBe(`1 of ${listed} callers spent $45.00 this month. 2 revoked keys are under Revoked.`);
+  });
+
   it('knows the month but not the calls of a key when only the week folded callers', async () => {
     // The two reads differ by since: the month is whole, the week summed callers past the top 1,000.
     const byWindow: FixtureRoute = {

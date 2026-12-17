@@ -187,17 +187,19 @@ const TOP = 1000; // the callers one spend answer names; the rest sum into its o
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
 
 // spendLine says how many of the callers listed under All spent how much this month: "3 of 7 callers spent $9.00
-// this month.", or "More than 3 callers" when callers past the top 1,000 spent too.
-function spendLine(r: SpendReport, listed: number): string {
+// this month.", or "More than 3 callers" when callers past the top 1,000 spent too. It counts only the callers
+// listed, so a revoked key that spent this month, which shows under Revoked, is not one of them; the amount is the
+// month's whole spend, as Spend shows it.
+function spendLine(r: SpendReport, listed: Set<string>): string {
   let named = 0;
   let total = 0;
   let rest = 0;
   for (const row of r.rows) {
     total += row.cost_usd;
     if (row.others) rest += row.cost_usd;
-    else if (row.key && row.cost_usd > 0) named++;
+    else if (row.key && listed.has(row.key) && row.cost_usd > 0) named++;
   }
-  const who = rest > 0 ? `More than ${plural(named, 'caller', 'callers')}` : `${count(named)} of ${plural(listed, 'caller', 'callers')}`;
+  const who = rest > 0 ? `More than ${plural(named, 'caller', 'callers')}` : `${count(named)} of ${plural(listed.size, 'caller', 'callers')}`;
   return `${who} spent ${money(total)} this month.`;
 }
 
@@ -231,7 +233,7 @@ function Table({ admin, keys, who, month, week, quotas, mine, reload }: {
   // One line of figures (who spent how much, the revoked keys), then what a quota counts.
   const lines: ReactNode[] = [];
   const figures = [
-    month.data ? spendLine(month.data, live.length) : '',
+    month.data ? spendLine(month.data, new Set(live.map((r) => r.name))) : '',
     revoked.length > 0 && show !== 'revoked' ? `${plural(revoked.length, 'revoked key is', 'revoked keys are')} under Revoked.` : '',
   ].filter(Boolean).join(' ');
   if (figures) lines.push(figures);
