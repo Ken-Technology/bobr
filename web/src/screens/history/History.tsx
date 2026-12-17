@@ -3,13 +3,14 @@
 
 // Settings > History: every change to the project's objects, newest first, each change set once under
 // its title (collapse=sets). A set opens to every object's change in sentences and undoes in one step;
-// a change made alone reads as its sentences and is reverted on its object's page. The rows reuse the
-// registry's change rows (.rg .chg).
+// a change made alone reads as its sentences and reverts in one step, after the server's dry run says
+// what the revert writes. The rows reuse the registry's change rows (.rg .chg).
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ChangeSetDetail } from '../../api/types';
 import { type BulkResult, getChangeSet, historyHref, howMany, NO_UNDO_KINDS, setUndoable, undoable } from '../../lib/changeSets';
 import { ago, count } from '../../lib/format';
+import { editRole } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { navigate } from '../../shell/route';
@@ -20,6 +21,7 @@ import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Pill, Segmented } from '../../ui/kit';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { Avatar, changeWords, entryWords } from '../registry/Changes';
+import { RevertChangeDialog } from './RevertChange';
 
 const PAGE = 50;
 
@@ -46,19 +48,35 @@ function Who({ c }: { c: Pick<Change, 'actor' | 'on_behalf_of' | 'created_at'> }
   );
 }
 
-// OneChange is a change made alone: its object, its sentences, who and when, and its note.
-function OneChange({ c }: { c: Change }) {
+// OneChange is a change made alone: its object, its sentences, who and when, and its note. Revert opens the
+// revert's review. A reader gets none, and neither does a change of a kind bobr never reverts (a key's, a secret's).
+function OneChange({ c, onReverted }: { c: Change; onReverted(): void }) {
+  const session = useSession();
+  const [reverting, setReverting] = useState(false);
   const lines = entryWords(c);
+  const canRevert = can(session, editRole(c.kind)) && !NO_UNDO_KINDS.has(c.kind);
   return (
-    <div className="chg">
-      <Avatar c={c} />
-      <div>
-        <ObjectName kind={c.kind} name={c.name} />
-        {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
-        <div className="meta"><Who c={c} /><span>v{c.version}</span></div>
-        {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
+    <>
+      <div className="chg">
+        <Avatar c={c} />
+        <div>
+          <ObjectName kind={c.kind} name={c.name} />
+          {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
+          <div className="meta"><Who c={c} /><span>version {c.version}</span></div>
+          {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
+        </div>
+        <span className="rg-chg-acts">
+          {canRevert && <Button size="xs" icon="undo" onClick={() => setReverting(true)}>Revert</Button>}
+        </span>
       </div>
-    </div>
+      {reverting && (
+        <RevertChangeDialog c={c} onClose={() => setReverting(false)}
+          onReverted={() => {
+            setReverting(false);
+            onReverted();
+          }} />
+      )}
+    </>
   );
 }
 
@@ -176,7 +194,7 @@ function AllChanges({ upstream }: { upstream: boolean }) {
           const set = setOf(c);
           return set
             ? <SetEntry key={`set-${set.id}`} set={set} kind={c.kind} onUndone={() => setTick((t) => t + 1)} />
-            : <OneChange key={c.id} c={c} />;
+            : <OneChange key={c.id} c={c} onReverted={() => setTick((t) => t + 1)} />;
         })}
         {pages.next && (
           <div className="rg-more">
