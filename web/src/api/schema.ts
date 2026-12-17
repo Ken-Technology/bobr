@@ -3288,12 +3288,14 @@ export interface paths {
          *     cache entries that name it; and its rows of batch jobs, with their
          *     request and result: those that have ended, and those still queued,
          *     which it cancels first so the job never sends them. A row still
-         *     running stays until it ends, and so does every row of the tenant
-         *     in a job with a vendor batch that bobr still polls for late
-         *     answers, since a billed answer that comes late is recorded against
-         *     its row; `remaining.batch_rows` counts them. The tenant's keys and
-         *     picks go first, so its keys stop on every process before any data
-         *     goes.
+         *     running stays until it ends. So does every row of the tenant in a
+         *     job with a vendor batch that has not ended, since a billed answer
+         *     that comes late is recorded against its row: until that batch
+         *     ends, and at most 7 days and 6 hours after it was sent. Of those,
+         *     the rows that have ended lose their request and result at once.
+         *     `remaining.batch_rows` counts the rows that stay. The tenant's keys
+         *     and picks go first, so its keys stop on every process before any
+         *     data goes.
          *
          *     It runs in batches of their own transactions, so a large tenant
          *     cannot time it out, and runs to its end once started. Running it
@@ -10149,7 +10151,7 @@ export interface components {
             job_id?: string;
             /** @description The `X-Bobr-Run` the call came with - the eval run or climb it belongs to. */
             run?: string;
-            /** @description The caller named the variant instead of drawing one. */
+            /** @description The caller named the variant instead of drawing one. True on rows a tenant delete kept as usage (`keep=usage`), so A/B reads leave them out. */
             variant_forced?: boolean;
             /** @description The A/B experiment the variant was drawn for. */
             experiment?: string;
@@ -12173,7 +12175,7 @@ export interface components {
             cache_entries: number;
             /**
              * Format: int64
-             * @description Its batch rows left, such as rows still running, and every row of a job whose vendor batch bobr still polls for late answers (for up to the batch's window plus 6 hours). A delete takes them only once those have ended; run it again then.
+             * @description Its batch rows left, such as rows still running, and every row of a job with a vendor batch that has not ended, until that batch ends, and at most 7 days and 6 hours after it was sent; the request and result of those rows that have ended are already gone. A delete takes them only once those have ended; run it again then.
              */
             batch_rows: number;
         };

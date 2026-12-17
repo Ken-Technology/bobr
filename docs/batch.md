@@ -209,7 +209,7 @@ The project's `batch` settings, written with `bobr set settings` (role `admin`):
 bobr set settings --patch '{"batch": {"notify": ["ops"], "results_days": 3}}' --note "tell ops when a job ends"
 ```
 
-A row that names a tenant (`tenant` in the row) also goes, with its request and result, when that tenant's data is deleted ([Deleting a tenant's data](tenancy.md#deleting-a-tenants-data)). A row still queued is canceled first, so its job never sends it. A row still running, and every row of a job whose vendor batch bobr still polls for late answers, stays until a later run of the delete after they have ended.
+A row that names a tenant (`tenant` in the row) also goes, with its request and result, when that tenant's data is deleted ([Deleting a tenant's data](tenancy.md#deleting-a-tenants-data)). A row still queued is canceled first, so its job never sends it. A row still running, and every row of a job with a vendor batch that has not ended, stays until a later run of the delete after they have ended; of those, the rows that have ended lose their request and result at once.
 
 ## Limits
 
