@@ -13,10 +13,10 @@
 .bud .seg button.on .bud-n{color:var(--muted)}
 .bud .bud-none{min-height:160px}
 
-/* the list: the shared table in a card, the bulk bar above it. A name stays on one line; one too long for
-   its column ends in an ellipsis, the whole name in its title */
+/* the list: the shared table in a card, the bulk bar above it. A name too long for its column wraps after its
+   dots (the screen puts a break point after each), never cut */
 .bud .bud-list{overflow:hidden}
-.bud .bud-link{display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+.bud .bud-link{display:inline-block;max-width:200px;overflow-wrap:break-word;vertical-align:top}
 .bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px}
 .bud .bud-amt{font-size:12px;color:var(--muted)}
 
@@ -25,9 +25,11 @@
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
 .bud .bud-win{font-size:12px;color:var(--muted)}
 
-/* whose calls a spent hard budget on callers blocks, under its amount; the line under the table says what a tick is */
+/* whose calls a spent hard budget on callers blocks, under its amount; the lines under the table say what each
+   state shown means and what a tick is. Only a budget that blocks has red words */
 .bud .bud-blocks{font-size:12px;color:var(--muted)}
-.bud .bud-foot{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.bud .bud-foot{display:flex;flex-direction:column;gap:2px;margin:8px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
+.bud .st.bud-block{color:var(--red)}
 
 /* the bar: a track, its fill, and a tick at each alert_at */
 .bud .bud-bar{position:relative;display:block;height:6px;border-radius:4px;background:var(--track)}
@@ -60,4 +62,8 @@
   .bud .dtbl.can-sel .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
   .bud .dtbl-aside .dtbl-lbl{display:none}
   .bud .dtbl-row > td:has(.bud-noout){display:none}
+  /* Edit sits on the card's first line, right of the state, not under Type */
+  .bud .dtbl .dtbl-row:has(> .dtbl-aside):has(.bud-edit){grid-template-columns:minmax(0,1fr) auto auto}
+  .bud .dtbl-row > td:has(.bud-edit){grid-column:3;grid-row:1;align-self:center}
+  .bud .dtbl-row > td:has(.bud-edit) .dtbl-lbl{display:none}
 }

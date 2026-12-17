@@ -47,7 +47,7 @@ const MAX_SPLIT = 2;
 const MAX_ALERTS = 5;
 const MAX_OWN = 1000;
 const RECOUNT_HELP = 'Saving a change here makes bobr count the current window again from the calls it logged. '
-  + 'The budget reads Counting for a few seconds, and calls keep going meanwhile.';
+  + 'The budget reads Catching up for a few seconds, and calls keep going meanwhile.';
 const RECOUNTS = <Term className="bud-rc" help={RECOUNT_HELP}>Recounts when changed</Term>;
 const OPTIONAL = <span className="bud-opt">optional</span>;
 const DEFAULT_ALERTS = [0.8];
@@ -814,7 +814,7 @@ function notice(before: BudgetSpec | undefined, after: BudgetSpec) {
   if (!before) {
     return (
       <p>
-        <b>It starts with a count.</b> A new budget first counts {soFar(after)} from the calls bobr logged, so it reads Counting for a few seconds.
+        <b>It starts with a count.</b> A new budget first counts {soFar(after)} from the calls bobr logged, so it reads Catching up for a few seconds.
       </p>
     );
   }
@@ -822,7 +822,7 @@ function notice(before: BudgetSpec | undefined, after: BudgetSpec) {
   if (!why) return undefined;
   return (
     <p>
-      <b>Saving starts a recount.</b> {why}, so bobr counts {soFar(after)} again from the calls it logged. The budget reads Counting for a few
+      <b>Saving starts a recount.</b> {why}, so bobr counts {soFar(after)} again from the calls it logged. The budget reads Catching up for a few
       seconds. Calls keep going meanwhile.
     </p>
   );

@@ -173,6 +173,13 @@ export function bucketText(bucket: string): string {
   return bucketParts(bucket).map(([d, v]) => (!d ? v : v ? `${d} ${v}` : `no ${d}`)).join(', ');
 }
 
+// bucketMatches says whether a bucket matches the list's search: each comma-separated part of the text is in its name
+// as the API writes it (tenant=t1) or as the table shows it (tenant t1), case aside, in any order.
+export function bucketMatches(bucket: string, text: string): boolean {
+  const forms = [bucket, bucketText(bucket)].map((s) => s.toLowerCase());
+  return text.toLowerCase().split(',').map((p) => p.trim()).filter(Boolean).every((p) => forms.some((f) => f.includes(p)));
+}
+
 // amountOf is n with its unit: "$4.10", "2M tokens", "9 calls".
 export function amountOf(metric: BudgetMetric | undefined, n: number): string {
   return amount(metric, n) + unit(metric);

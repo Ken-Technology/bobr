@@ -11,12 +11,13 @@ import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { can, useSession } from '../../session/session';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
-import { amount, badge, type BudgetSpec, type BudgetStatus, dateTime, fillTone, stateTone, ticks, usedText } from '../budgets/budgets';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { amount, badge, blocks, type BudgetSpec, type BudgetStatus, dateTime, fillTone, ticks, usedText } from '../budgets/budgets';
 import { BudgetEditor } from '../budgets/BudgetForm';
+import { BudgetState } from '../budgets/Budgets';
 import { isNotBuilt } from '../registry/registry';
 import {
-  alertWords, amountOf, bucketParts, bucketText, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
+  alertWords, amountOf, bucketMatches, bucketParts, bucketText, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
   focusOn, forecastLine, isZero, limitText, lookupBucket, resetsText, sentence, sortBuckets, windowEnd, windowText,
 } from './budget';
 import { BurnChart } from './BurnChart';
@@ -98,7 +99,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
       tabs={st && kind && (
         <span className="bdt-badges">
           <Pill tone="neutral">{kind}</Pill>
-          <Status tone={stateTone((all ?? st).state)}>{(all ?? st).state}</Status>
+          <BudgetState spec={st.spec} state={(all ?? st).state} />
         </span>
       )}
       actions={admin && st && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
@@ -178,12 +179,13 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
   );
 }
 
-// Meter is a used share as a bar, with a tick at each alert_at, as on the list.
-function Meter({ used, at, label }: { used: number; at: number[]; label: string }) {
+// Meter is a used share as a bar, with a tick at each alert_at, as on the list: red once spent only when the
+// budget blocks.
+function Meter({ used, at, label, blocking }: { used: number; at: number[]; label: string; blocking: boolean }) {
   return (
     <span className="bud-bar" role="meter" aria-label={label} aria-valuenow={Math.round(used * 100)} aria-valuemin={0} aria-valuemax={100}
       aria-valuetext={`${percent(used)} used`}>
-      <i className={`bud-fill ${fillTone(used, at)}`.trim()} style={{ width: `${Math.min(used, 1) * 100}%` }} />
+      <i className={`bud-fill ${fillTone(used, at, blocking)}`.trim()} style={{ width: `${Math.min(used, 1) * 100}%` }} />
       {at.map((f) => <b key={f} className="bud-tick" style={{ left: `${f * 100}%` }} />)}
     </span>
   );
@@ -213,7 +215,7 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
       <div className="bdt-sum-used">
         <div className="lb">Spent</div>
         <div className="big">{amountOf(m, st.spent)}</div>
-        <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} />
+        <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} blocking={blocks(st.spec)} />
         <div className="dl">{many ? `${usedText(st)}; the most used at ${percent(st.used)}` : `${percent(st.used)} of ${amountOf(m, st.limit)} used`}</div>
       </div>
     </Card>
@@ -303,8 +305,9 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   const seen = new Set<string>();
   const rows = sortBuckets([...(status.buckets ?? []), ...more].filter((b) => !seen.has(b.bucket) && seen.add(b.bucket)));
   const q = text.trim().toLowerCase();
-  // A search matches the name as the API writes it, tenant=t-new, or as the table shows it, tenant t-new.
-  const shown = q ? rows.filter((r) => [r.bucket, bucketText(r.bucket)].some((b) => b.toLowerCase().includes(q))) : rows;
+  // A search matches each of its parts in the name as the API writes it, tenant=t-new, or as the table shows it,
+  // tenant t-new, in any order.
+  const shown = q ? rows.filter((r) => bucketMatches(r.bucket, q)) : rows;
 
   const loadMore = async () => {
     const at = round.current;
@@ -356,10 +359,10 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
           <span className="bdt-n" role="cell">{amount(spec.metric, b.spent)}</span>
           <span className="bdt-n bdt-lim" role="cell">{amount(spec.metric, b.limit)}</span>
           <span className="bdt-u" role="cell">
-            <Meter used={b.used} at={ticks(spec)} label={`${b.bucket} used`} />
+            <Meter used={b.used} at={ticks(spec)} label={`${b.bucket} used`} blocking={blocks(spec)} />
             <span className="bdt-pct">{percent(b.used)}</span>
           </span>
-          <span className="bdt-s" role="cell"><Status tone={stateTone(b.state)}>{b.state}</Status></span>
+          <span className="bdt-s" role="cell"><BudgetState spec={spec} state={b.state} /></span>
         </div>
       ))}
     </div>

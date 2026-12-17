@@ -17,14 +17,14 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
 import {
-  badge, blockedCallers, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, LEVEL_LABEL, scopeParts, sortBudgets,
-  stateTone, ticks, usedText, windowLine,
+  badge, blockedCallers, blocks, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, scopeParts, SHOWN, type ShownState,
+  shownState, shownTone, sortBudgets, STATE_LABEL, STATE_SENTENCE, STATE_WORDS, ticks, usedText, windowLine,
 } from './budgets';
 import { BudgetEditor } from './BudgetForm';
 import { budgetActions } from './BudgetsBulk';
 
-type Filter = 'all' | BudgetLevel;
-const FILTERS: Filter[] = ['all', 'ok', 'alert', 'exhausted', 'over', 'counting'];
+type Filter = 'all' | ShownState;
+const FILTERS: Filter[] = ['all', ...SHOWN];
 
 // Editing is the drawer that is open: a budget's name, or none for a new one.
 interface Editing { name?: string }
@@ -46,22 +46,22 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   };
 
   const all = sortBudgets(list.data?.budgets ?? []);
-  const shown = filter === 'all' ? all : all.filter((b) => b.state === filter);
-  const n = (f: Filter) => (f === 'all' ? all.length : all.filter((b) => b.state === f).length);
-  const newButton = admin && <Button size="sm" onClick={() => setEditing({})}>New budget</Button>;
+  const shown = filter === 'all' ? all : all.filter((b) => shownState(b.spec, b.state) === filter);
+  const n = (f: Filter) => (f === 'all' ? all.length : all.filter((b) => shownState(b.spec, b.state) === f).length);
+  const newButton = admin && <Button size="sm" variant="primary" onClick={() => setEditing({})}>New budget</Button>;
   const sel = useSelection(filter, shown.map((b) => b.name));
   const picked = shown.filter((b) => sel.selected.has(b.name));
   const bulk = useBulk({ noun: 'budgets', actions: budgetActions(), picked, onClear: sel.clear, reload: list.reload });
   const columns: Column<BudgetStatus>[] = [
-    { key: 'name', header: 'Name', cell: (b) => <a className="ent mono bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a> },
+    { key: 'name', header: 'Name', cell: (b) => <a className="ent mono bud-link" href={href('budget', b.name)} title={b.name}>{atDots(b.name)}</a> },
     { key: 'scope', header: 'Scope', cell: (b) => <Scope spec={b.spec} /> },
     { key: 'used', header: 'Used', cell: (b) => <Used b={b} /> },
-    { key: 'state', header: 'State', phoneAside: true, cell: (b) => <Status tone={stateTone(b.state)}>{b.state}</Status> },
+    { key: 'state', header: 'State', phoneAside: true, cell: (b) => <BudgetState spec={b.spec} state={b.state} /> },
     { key: 'type', header: 'Type', cell: (b) => <Pill tone="neutral">{badge(b.spec)}</Pill> },
     { key: 'out', header: 'Runs out', align: 'right', cell: (b) => (b.forecast?.runs_out_at ? dateShort(b.forecast.runs_out_at) : <span className="none bud-noout">{NONE}</span>) },
     ...(admin ? [{
       key: 'edit', header: '', align: 'right' as const,
-      cell: (b: BudgetStatus) => <Button size="xs" aria-label={`Edit ${b.name}`} onClick={() => setEditing({ name: b.name })}>Edit</Button>,
+      cell: (b: BudgetStatus) => <Button size="xs" className="bud-edit" aria-label={`Edit ${b.name}`} onClick={() => setEditing({ name: b.name })}>Edit</Button>,
     }] : []),
   ];
 
@@ -85,7 +85,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
             onChange={setFilter}
             options={FILTERS.map((f) => ({
               value: f,
-              label: <>{f === 'all' ? 'All' : LEVEL_LABEL[f]} <span className="bud-n">{count(n(f))}</span></>,
+              label: <>{f === 'all' ? 'All' : STATE_LABEL[f]} <span className="bud-n">{count(n(f))}</span></>,
             }))}
           />
           {bulk.banner}
@@ -96,7 +96,10 @@ export function Budgets({ query }: { query: URLSearchParams }) {
                 <DataTable rows={shown} columns={columns} rowKey={(b) => b.name} label="Budgets"
                   {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
               </Card>
-              <p className="bud-foot">A tick on a bar marks where the budget alerts.</p>
+              <ul className="bud-foot">
+                {SHOWN.filter((s) => shown.some((b) => shownState(b.spec, b.state) === s)).map((s) => <li key={s}>{STATE_SENTENCE[s]}</li>)}
+                <li>A tick on a bar marks where the budget alerts.</li>
+              </ul>
             </>
           ) : (
             <EmptyState className="bud-none" title="No budgets in this state." />
@@ -123,6 +126,15 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     </div>
   );
 }
+
+// BudgetState is a budget's or a bucket's state as the app shows it: red dot and words only when it blocks.
+export function BudgetState({ spec, state }: { spec: BudgetSpec; state: BudgetLevel }) {
+  const s = shownState(spec, state);
+  return <Status tone={shownTone(s)} className={s === 'blocking' ? 'bud-block' : undefined}>{STATE_WORDS[s]}</Status>;
+}
+
+// atDots lets a name wrap after each dot: quota.caller.ana-example-com breaks as "quota." "caller." "ana-example-com".
+const atDots = (name: string) => name.split('.').flatMap((p, i, all) => (i < all.length - 1 ? [p, '.', <wbr key={i} />] : [p]));
 
 // Used is a budget's bar and amount, and for a spent hard budget on callers, whose calls it blocks.
 function Used({ b }: { b: BudgetStatus }) {
@@ -156,7 +168,7 @@ function Meter({ b }: { b: BudgetStatus }) {
       aria-valuemax={100}
       aria-valuetext={`${percent(b.used)} used`}
     >
-      <i className={`bud-fill ${fillTone(b.used, at)}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
+      <i className={`bud-fill ${fillTone(b.used, at, blocks(b.spec))}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
       {at.map((f) => <b key={f} className="bud-tick" title={`Alerts at ${percent(f)} of the limit`} style={{ left: `${f * 100}%` }} />)}
     </span>
   );
