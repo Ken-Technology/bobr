@@ -3,6 +3,12 @@
 
 /* Settings > History (screens/history). The rows are the registry's change rows (.rg .chg). */
 .hs .hs-bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+/* the line under the filter that says what the page is and what Revert does */
+.hs .hs-lede{margin:0 0 12px;font-size:13px;color:var(--muted)}
+/* An entry reads who and when, then its note, then its change: the meta line leads, and the change keeps 8px from
+   the lines above it. A block's changes keep their own rule (.hs-sub). */
+.rg.hs .chg > div > .meta:first-child{margin-top:0}
+.rg.hs .chg > div > .hs-obj:not(:first-child),.rg.hs .hs-set > div > .what{margin-top:8px}
 .hs .hs-empty{padding-top:16px}
 /* the kind line: the kind in grey, the name in the text color. A link takes the line's color, so the app's
    link look reaches it. */

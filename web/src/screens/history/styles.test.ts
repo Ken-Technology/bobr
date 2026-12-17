@@ -32,6 +32,12 @@ describe('history stylesheet', () => {
     expect(css).not.toMatch(/\.hs-obj a\{|\.hs-obj \.mono,/);
   });
 
+  it('sets the lede under the filter, and keeps 8px between the note and the change under it', () => {
+    expect(css).toMatch(/\.hs \.hs-lede\{margin:0 0 12px;font-size:13px;color:var\(--muted\)\}/);
+    expect(css).toMatch(/\.rg\.hs \.chg > div > \.meta:first-child\{margin-top:0\}/);
+    expect(css).toMatch(/\.rg\.hs \.chg > div > \.hs-obj:not\(:first-child\),\.rg\.hs \.hs-set > div > \.what\{margin-top:8px\}/);
+  });
+
   it('parts the meta line\'s words with a middle dot that ends a part, so a wrapped line never starts with one', () => {
     expect(css).toMatch(/\.hs \.chg \.meta > span:not\(:last-child\)::after\{content:"·";margin-left:8px;color:var\(--faint\)\}/);
     // The line wraps on a phone: a dot before a part would lead the next line there (". version 4").

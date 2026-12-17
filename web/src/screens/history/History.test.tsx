@@ -246,6 +246,16 @@ describe('Settings > History', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Show changes' })).toHaveLength(2);
   });
+
+  it('reads every entry as who and when, then the note, then the change, under one line that says what the page is', async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const lede = screen.getByText('Every change to this project, newest first. Revert writes the old value back as a new change.');
+    expect([lede.tagName, lede.className]).toEqual(['P', 'hs-lede']);
+    expect(document.querySelector('.hs-bar')!.nextElementSibling).toBe(lede);
+    const order = (el: HTMLElement) => [...(el.querySelector(':scope > div') as HTMLElement).children].map((c) => c.className);
+    expect(order(entry(REVERT_LINE))).toEqual(['meta', 'why', 'hs-obj', 'what']);
+    expect(order(entry('Move 2 operations to search'))).toEqual(['meta', 'why', 'what']);
+  });
 });
 
 // pageOf answers GET /admin/v1/changes with page, and the next page from the cursor when one is given.
