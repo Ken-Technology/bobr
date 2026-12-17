@@ -43,8 +43,9 @@ func (s *Service) JudgeOverview(ctx context.Context, p core.Principal, judge str
 		labelsNow = d.Cases
 	}
 	ran := ans.Calibration
-	if ran != nil && ran.RunID == "" {
-		// A demotion's advisory copy: the judge was last measured by the run of the calibration it copied.
+	if ran != nil {
+		// The judge was last measured by the run of the version's newest calibration that has one, when that run
+		// wrote it: a demotion's advisory copy has no run, and a copy carried forward keeps the run but is newer.
 		if ran, err = runCalibration(ctx, s, p.Project, judge, ans.Version); err != nil {
 			return nil, err
 		}
@@ -77,8 +78,9 @@ func (s *Service) JudgeOverview(ctx context.Context, p core.Principal, judge str
 // (heldNow). The numbers are the version's newest calibration's, read as calibrationStatus reads them: the criterion
 // with the fewest held-out labels (the first on a tie) and the lowest kappa lower bound. With no calibration of the
 // version, Labels is heldNow, so ToGo counts the labels people already gave and reaches 0 when calibrating is the
-// next step. CalibratedAt and Run are those of ran, the version's newest calibration that has a run: a demotion's
-// advisory copy has none, and the judge was last measured when the calibration it copied was. KappaEstimate is the
+// next step. CalibratedAt and Run are those of ran, the version's newest calibration that has a run, at the time its
+// run measured the judge (runCalibration): a demotion's advisory copy has none, and the judge was last measured when
+// the calibration it copied was. KappaEstimate is the
 // kappa of the criterion Kappa came from. ToGo is core.LabelsToGo.
 func judgeTrust(ans *api.CalibrationAnswer, labelsNow, heldNow int, ran *core.Calibration) api.JudgeTrust {
 	t := api.JudgeTrust{Counts: ans.Status == core.JudgeGate, Status: ans.Status, Reason: ans.Reason,

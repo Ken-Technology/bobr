@@ -427,8 +427,9 @@ Nobody has to label. Until a rubric has labels, its judges stay `uncalibrated`, 
 
 A judge at `gate` loses it by itself when the evidence behind it no longer holds:
 
-- its model (or a panel model) gets a new version, or the rubric's choices change: within a minute it drops to `advisory`, with the reason, such as `model judge-1 changed`;
-- every week a drift check scores the held-out labels again, and sets the status from the new numbers.
+- its model (or a panel model) changes what it answers, or the rubric's choices change: within a minute it drops to `advisory`, with the reason, such as `model judge-1 changed: the vendor model at fake-a is now judge-1-v2`. A model changes what it answers when its types or capabilities change (but its context window), a vendor is added to its route or taken out, the order of its entries changes, or what an entry is sent changes: its vendor model id, thinking level, max tokens, temperature rule, capabilities, speed, service tier, lane, dialect, body fields, privacy claim or prompt cache rules;
+- any other write of its model keeps the judge where it is: its limits, prices and where they come from, weights, timeouts, retries and error rules, rate limits, input caps, pools, reserve, family, catalog link, aliases and context window, a rename of one of its vendors, and the undo of any of these. Its calibration moves to the model's new version, so a run started after the write counts the judge's scores as before;
+- a week after the judge was last measured, by a calibration or a drift check, a drift check scores the held-out labels again, and sets the status from the new numbers.
 
 Run `bobr judge calibrate` to win `gate` back. Every status change is a change row of kind `judge_status`, so `bobr audit list --kind judge_status` lists them and the project's change webhook receives them like any change.
 

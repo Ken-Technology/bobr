@@ -322,18 +322,18 @@ func TestCurrentStatusRules(t *testing.T) {
 	for _, c := range []struct {
 		name         string
 		cal          *core.Calibration
-		mv           int64
+		changed      bool
 		keys         map[string][]string
 		status, want string
 	}{
-		{"as measured", gate, 4, keys, core.JudgeGate, ""},
-		{"advisory keeps its reason", advisory, 4, keys, core.JudgeAdvisory, advisory.Reason},
-		{"the model changed", gate, 5, keys, core.JudgeUncalibrated, ""},
-		{"a choice was added", gate, 4, map[string][]string{"helpful": {"yes", "no", "partly"}}, core.JudgeUncalibrated, ""},
-		{"a criterion was added", gate, 4, map[string][]string{"helpful": {"yes", "no"}, "tone": {"ok"}}, core.JudgeUncalibrated, ""},
-		{"no calibration", nil, 4, keys, core.JudgeUncalibrated, ""},
+		{"as measured", gate, false, keys, core.JudgeGate, ""},
+		{"advisory keeps its reason", advisory, false, keys, core.JudgeAdvisory, advisory.Reason},
+		{"the model answers differently", gate, true, keys, core.JudgeUncalibrated, ""},
+		{"a choice was added", gate, false, map[string][]string{"helpful": {"yes", "no", "partly"}}, core.JudgeUncalibrated, ""},
+		{"a criterion was added", gate, false, map[string][]string{"helpful": {"yes", "no"}, "tone": {"ok"}}, core.JudgeUncalibrated, ""},
+		{"no calibration", nil, false, keys, core.JudgeUncalibrated, ""},
 	} {
-		status, reason := statusNow(c.cal, c.mv, c.keys)
+		status, reason := statusNow(c.cal, c.changed, c.keys)
 		if status != c.status || reason != c.want {
 			t.Errorf("%s: %s %q, want %s %q", c.name, status, reason, c.status, c.want)
 		}

@@ -4,6 +4,7 @@
 package eval
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -126,24 +127,34 @@ const runCalibrations = 200
 
 // runCalibration answers the judge's newest calibration that has a run, of version when it has one, else of an
 // older version; nil when there is none among its runCalibrations newest. A demotion's advisory copy has no run:
-// it is passed over for the calibration it copied, whose run holds the examples and whose time is when the judge
-// was last measured.
+// it is passed over for the calibration it copied, whose run holds the examples. Its CreatedAt is when that run
+// measured the judge: the time of the oldest calibration with the same run, since a copy carried forward to a new
+// rubric or model version keeps the run and is written later.
 func runCalibration(ctx context.Context, s *Service, project, judge string, version int64) (*core.Calibration, error) {
 	list, err := s.store.ListCalibrations(ctx, project, judge, runCalibrations)
 	if err != nil {
 		return nil, err
 	}
-	var older *core.Calibration
+	var found, older *core.Calibration
 	for i := range list {
 		switch c := &list[i]; {
 		case c.RunID == "":
-		case c.JudgeVersion == version:
-			return c, nil
+		case found == nil && c.JudgeVersion == version:
+			found = c
 		case older == nil && c.JudgeVersion < version:
 			older = c
 		}
 	}
-	return older, nil
+	if found = cmp.Or(found, older); found == nil {
+		return nil, nil
+	}
+	measured := *found
+	for _, c := range list {
+		if c.RunID == measured.RunID && c.CreatedAt.Before(measured.CreatedAt) {
+			measured.CreatedAt = c.CreatedAt
+		}
+	}
+	return &measured, nil
 }
 
 // judgeReason answers the reason of the score judgeChoice reads for criterion: the judge's scored score of it;

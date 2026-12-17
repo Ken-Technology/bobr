@@ -103,8 +103,8 @@ func startEvalsAcceptance(t *testing.T) *evalsAcc {
 		}
 		err = json.NewDecoder(resp.Body).Decode(&out)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || err != nil || out.Rules != 14 {
-			t.Fatalf("PUT /_fake/rules with fake-rules.json: %d %+v %v; want 200 and 14 rules", resp.StatusCode, out, err)
+		if resp.StatusCode != http.StatusOK || err != nil || out.Rules != 17 {
+			t.Fatalf("PUT /_fake/rules with fake-rules.json: %d %+v %v; want 200 and 17 rules", resp.StatusCode, out, err)
 		}
 	}
 
@@ -979,11 +979,11 @@ func (acc *evalsAcc) step12(t *testing.T) {
 	srv.MustCLI(t, "apply", acc.file("examples", "evals", "judge-model-v2.yaml"))
 	evalsWaitFor(t, 60*time.Second, "judge helpful demoted to advisory", func() (bool, string) {
 		st, reason := evalsJudgeStatus(t, srv, "helpful")
-		return st == "advisory" && reason == "model judge-1 changed", st + " " + reason
+		return st == "advisory" && reason == "model judge-1 changed: the vendor model at fake-a is now judge-1-v2", st + " " + reason
 	})
 	g, out := evalsGate(t, srv, 0, "--suite", "support-quality", "--candidate", "model:small-2", "--baseline", "variant:default")
 	if g.Answer != "pass" || !slices.Contains(g.Reasons, "decided on the code checks") ||
-		!strings.Contains(out, "judge helpful v2 is advisory (model judge-1 changed): its scores are shown, not counted") {
+		!strings.Contains(out, "judge helpful v2 is advisory (model judge-1 changed: the vendor model at fake-a is now judge-1-v2): its scores are shown, not counted") {
 		t.Errorf("gate model:small-2 with the judge advisory: %s; want pass on the code checks with the advisory reason", out)
 	}
 	var cal evalsCalibration

@@ -240,15 +240,15 @@ func TestJudgeDisagreementsLeaveOutAnExpiredReason(t *testing.T) {
 	}
 }
 
-// TestJudgeDisagreementsAfterADemotion: a judge at gate whose model gets a new version is demoted by the demote
+// TestJudgeDisagreementsAfterADemotion: a judge at gate whose model is sent something new is demoted by the demote
 // loop to an advisory copy of its calibration with no run. The copy is the version's newest calibration, but the
 // list stays that of the calibration run it copied: the route answers it, bobr judge disagreements prints it, and
 // the overview's calibrated_at and run are that calibration's, not the copy's.
 func TestJudgeDisagreementsAfterADemotion(t *testing.T) {
 	de := newDriftEnv(t)
-	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true}) // a price change: version 2
+	putJudgeModel(t, de.Env, "judge-1", thinkHigh) // what a call is sent: version 2
 	de.demote(t)
-	copied := de.wantDemotion(t, "model judge-1 changed")
+	copied := de.wantDemotion(t, thinkHighReason)
 	if !copied.CreatedAt.After(de.first.CreatedAt) {
 		t.Fatalf("the demotion's copy at %s, want it after the gate calibration at %s", copied.CreatedAt, de.first.CreatedAt)
 	}
@@ -274,7 +274,7 @@ func TestJudgeDisagreementsAfterADemotion(t *testing.T) {
 	}
 
 	tr := de.overview(t, "helpful").Trust
-	if tr.Counts || tr.Status != core.JudgeAdvisory || tr.Reason != "model judge-1 changed" || tr.Run != de.first.RunID ||
+	if tr.Counts || tr.Status != core.JudgeAdvisory || tr.Reason != thinkHighReason || tr.Run != de.first.RunID ||
 		tr.CalibratedAt == nil || !tr.CalibratedAt.Equal(de.first.CreatedAt) || tr.Labels != 19 || tr.ToGo != 0 {
 		t.Errorf("the overview after the demotion: %+v, want advisory with the calibration run %s and its time %s, not the copy's %s",
 			tr, de.first.RunID, de.first.CreatedAt, copied.CreatedAt)
@@ -287,9 +287,9 @@ func TestJudgeDisagreementsAfterADemotion(t *testing.T) {
 // overview counts the held-out labels people gave toward to_go, with calibrating as the next step.
 func TestJudgeDisagreementsAfterADemotionAndANewJudgeVersion(t *testing.T) {
 	de := newDriftEnv(t)
-	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true})
+	putJudgeModel(t, de.Env, "judge-1", thinkHigh)
 	de.demote(t)
-	de.wantDemotion(t, "model judge-1 changed")
+	de.wantDemotion(t, thinkHighReason)
 	j := helpfulJudge()
 	j.MaxTokens = 500
 	de.Put(t, core.KindJudge, "helpful", j)
