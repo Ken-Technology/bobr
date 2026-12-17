@@ -54,6 +54,23 @@ describe('operations: selecting rows', () => {
     expect(within(row).getByText('A/B').className).toBe('pill nt');
   });
 
+  it('lists the vendors each operation calls, in route order, narrowed by its own vendor order', async () => {
+    renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const row = async (name: string) => (await screen.findByRole('link', { name })).closest('tr') as HTMLElement;
+    const vendors = async (name: string) => (await row(name)).querySelector('.rg-route')?.textContent;
+    await screen.findByRole('link', { name: 'support.reply' });
+    // The checkbox column's header is the hidden word Select; the flags column has none.
+    expect(within(cardOf('support')).getAllByRole('columnheader').filter((h) => !h.classList.contains('dtbl-ck')).map((h) => h.textContent).filter(Boolean))
+      .toEqual(['Operation', 'Type', 'Model', 'Vendors', 'Thinking']);
+    expect(await vendors('support.reply')).toBe('fake-a, fake-b → fake-c');
+    expect(await vendors('agents.plan')).toBe('fake-c → fake-a'); // its own vendor order
+    expect(await vendors('lead.fit')).toBe('fake-b'); // its own order, within small-1's route
+    expect(await vendors('support.draft')).toBe('fake-b → fake-a'); // small-1, from group support
+    const link = within(await row('agents.plan')).getByRole('link', { name: 'fake-c' });
+    expect(link.getAttribute('href')).toBe('#/vendors/fake-c');
+    expect(link.className).toBe('ent mono');
+  });
+
   it("heads each group's card with its box, its name, how many operations it shows, what it sets, and one menu", async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });

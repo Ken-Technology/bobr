@@ -3,7 +3,7 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -18,7 +18,7 @@ import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from 
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { RouteLanes } from '../../ui/RouteView';
+import { RouteLanes, RouteNames } from '../../ui/RouteView';
 import type { BulkResult } from '../../lib/changeSets';
 import {
   backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
@@ -79,22 +79,6 @@ function PriceCell({ m }: { m: ModelSpec }) {
       {keep === 'unconfirmed'
         ? <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>
         : keep !== 'none' && <small>{KEEPING_WORDS[keep]}</small>}
-    </span>
-  );
-}
-
-// RouteNames is a model's route on the list as routeText words it ("fake-a, fake-b → fake-c"), each vendor a link.
-function RouteNames({ route }: { route: ModelSpec['route'] }) {
-  const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
-  if (!tiers.length) return <span className="faint">No route</span>;
-  return (
-    <span className="rg-route">
-      {tiers.map((t, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' → '}
-          {t.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<a className="ent mono" href={href('vendors', v)}>{v}</a></Fragment>)}
-        </Fragment>
-      ))}
     </span>
   );
 }

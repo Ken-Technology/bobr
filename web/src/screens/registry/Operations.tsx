@@ -22,12 +22,15 @@ import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filt
 import { Button, Card, EmptyState, ErrorState, Icon, Pill } from '../../ui/kit';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
+import { RouteNames } from '../../ui/RouteView';
 import { SetApplied } from '../../ui/SetApplied';
 import { GroupEditor } from './GroupForm';
 import { OperationEditor } from './OperationForm';
 import { opsActions } from './OpsBulk';
 import { runModel } from './opsThinking';
-import { byName, editRole, levelSource, modelsRun, type OpView, opView, type Registry, SETTING_KEYS, specOf } from './registry';
+import {
+  byName, editRole, effectiveRoute, levelSource, modelsRun, type OpView, opView, type Registry, served, SETTING_KEYS, specOf,
+} from './registry';
 import { FROM_LABEL, SETTING_LABEL, settingWords } from './Settings';
 
 export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'];
@@ -89,9 +92,9 @@ function ModelName({ r, name }: { r: Pick<Registry, 'models' | 'families'>; name
 function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['levels']): Column<OpView>[] {
   return [
     { key: 'name', header: 'Operation', cell: (v) => <a className="ent mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
-    { key: 'type', header: 'Type', width: '120px', cell: (v) => <span className="muted">{v.spec.type}</span> },
+    { key: 'type', header: 'Type', width: '100px', cell: (v) => <span className="muted">{v.spec.type}</span> },
     {
-      key: 'model', header: 'Model', width: '240px',
+      key: 'model', header: 'Model', width: '170px',
       cell: (v) => {
         const model = v.settings.model;
         if (!model) return <span className="faint">No model</span>;
@@ -104,9 +107,22 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       },
     },
     {
+      // The vendors its calls go to, in route order: the live route of the model it runs (a family's current model),
+      // narrowed to its own vendor order when it sets one, as the operation's Model card says it.
+      key: 'vendors', header: 'Vendors',
+      cell: (v) => {
+        const model = v.settings.model;
+        const spec = model ? served(r, String(model.value)).spec : undefined;
+        if (!spec) return '';
+        const { tiers, missing } = effectiveRoute(spec, v.settings.vendors?.value as string[] | undefined);
+        if (missing) return <span className="rg-warn"><span className="mono">{missing}</span> is not on the route</span>;
+        return <RouteNames route={tiers} />;
+      },
+    },
+    {
       // The level in words, and when the model in force does not take it as it is, what calls send: the operation
       // page's sentence in the title. An only variant's own model is the one its calls run.
-      key: 'thinking', header: 'Thinking', width: '220px',
+      key: 'thinking', header: 'Thinking', width: '160px',
       cell: (v) => {
         const t = v.settings.thinking;
         if (!t) return '';
@@ -122,7 +138,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       },
     },
     {
-      key: 'flags', header: '', width: '72px', align: 'right', phoneAside: true,
+      key: 'flags', header: '', width: '110px', align: 'right', phoneAside: true,
       cell: (v) => (
         <span className="rg-flags">
           {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="neutral" title="Runs an A/B test">A/B</Pill>}
