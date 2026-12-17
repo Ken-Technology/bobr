@@ -26,4 +26,12 @@ describe('inbox stylesheet', () => {
   it('sets the cost of a price change in the text color, under the sentence', () => {
     expect(css).toMatch(/\.ib \.ib-cost\{margin-top:3px;font-size:13px;font-weight:500;line-height:1\.5;color:var\(--text\)\}/);
   });
+
+  it("puts a row's buttons on one line under its sentence on a phone, with no Action label, and names the tick-all box", () => {
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.ib \.ib-card \.dtbl-row > td:last-child\{display:block;margin-top:6px\}/);
+    expect(phone).toMatch(/\.ib \.ib-card \.dtbl-row > td:last-child > \.dtbl-lbl\{display:none\}/);
+    expect(phone).toMatch(/\.ib \.ib-acts\{flex-wrap:wrap;justify-content:flex-start;gap:8px\}/);
+    expect(phone).toMatch(/\.ib \.ib-card \.dtbl-hd::after\{content:"Select all";font-size:12\.5px;color:var\(--muted\)\}/);
+  });
 });

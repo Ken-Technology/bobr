@@ -62,6 +62,11 @@
 @media (max-width:767px){
   .ib .ib-top{flex-wrap:wrap}
   .ib .ib-top .seg{overflow-x:auto;max-width:100%}
-  .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start}
+  /* a row's buttons: one line under its sentence, from its left edge, with no column label */
+  .ib .ib-card .dtbl-row > td:last-child{display:block;margin-top:6px}
+  .ib .ib-card .dtbl-row > td:last-child > .dtbl-lbl{display:none}
+  .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start;gap:8px}
+  /* the header's checkbox ticks every row shown: say so beside it */
+  .ib .ib-card .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
   .ib .ib-bulk .ib-bh{display:none}
 }
