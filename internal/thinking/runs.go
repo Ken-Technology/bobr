@@ -237,6 +237,46 @@ func (m Mismatch) Refusal() string {
 	return m.asks() + " has only " + levelWords(m.Levels)
 }
 
+// Refusals is the message a write is refused with for ms, mismatches of reg in Mismatches order: their sentences
+// (Refusal) joined by "; ", once for the variants of one operation whose sentences differ only in the variant. When
+// those are all of its variants the sentence names the operation alone ("operation support.reply asks for thinking
+// max, but model small-1 has only low and high"), else the variants after it ("operation support.reply (variants b
+// and default) asks for thinking max, ...").
+func Refusals(reg Registry, ms []Mismatch) string {
+	type sentence struct {
+		kind     core.Kind
+		name     string
+		rest     string // the sentence after the run's subject
+		variants []string
+	}
+	var out []*sentence
+	for _, m := range ms {
+		rest := strings.TrimPrefix(m.Refusal(), m.Subject())
+		i := slices.IndexFunc(out, func(s *sentence) bool {
+			return m.Variant != "" && len(s.variants) > 0 && s.kind == m.Kind && s.name == m.Name && s.rest == rest
+		})
+		if i < 0 {
+			out = append(out, &sentence{kind: m.Kind, name: m.Name, rest: rest})
+			i = len(out) - 1
+		}
+		if m.Variant != "" {
+			out[i].variants = append(out[i].variants, m.Variant)
+		}
+	}
+	ws := make([]string, len(out))
+	for i, s := range out {
+		subject := string(s.kind) + " " + s.name
+		switch n := len(s.variants); {
+		case n == 1:
+			subject += " variant " + s.variants[0]
+		case n > 1 && n < len(reg.Operations[s.name].Variants):
+			subject += " (variants " + joinWords(s.variants) + ")"
+		}
+		ws[i] = subject + s.rest
+	}
+	return strings.Join(ws, "; ")
+}
+
 // Warning is the sentence that tells a stored mismatch, with what a call sends in its place.
 func (m Mismatch) Warning() string {
 	if len(m.Levels) == 0 {

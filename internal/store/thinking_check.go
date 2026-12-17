@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -26,7 +25,8 @@ var levelKinds = []core.Kind{core.KindSettings, core.KindGroup, core.KindOperati
 // never blocks a write and is never warned about again. A new one is refused when the write puts its object (not
 // a revert, not bobr's own write) and the object sets the level where it names the model (refusable); every other
 // new one is a thinking_level warning on the write's answer. The refusal names every refused setting, in
-// Mismatches order, and one refused put refuses the whole write. puts holds only the puts that change something,
+// Mismatches order, once for the variants of an operation that ask the same (thinking.Refusals), and one refused
+// put refuses the whole write. puts holds only the puts that change something,
 // with the end of each rename's old name (withRenameDeletes): a rename moves its object's stored mismatches, and
 // those of every object that follows it to its new name, to the new name (movedBefore), so they stay known.
 func (s *PG) checkThinking(ctx context.Context, tx pgx.Tx, puts []core.PutObject) error {
@@ -68,20 +68,20 @@ func (s *PG) checkThinking(ctx context.Context, tx pgx.Tx, puts []core.PutObject
 			}
 		}
 		reg := thinking.FromObjects(levelObjects(after))
-		var refused []string
+		var refused []thinking.Mismatch
 		for _, m := range thinking.Mismatches(reg) {
 			if known[m.Key()] {
 				continue
 			}
 			p, ok := written[objKey{m.Kind, m.Name}]
 			if ok && p.RevertOf == nil && p.ActorKind != "system" && refusable(reg, m.Run) {
-				refused = append(refused, m.Refusal())
+				refused = append(refused, m)
 				continue
 			}
 			warned = append(warned, core.CheckResult{Name: "thinking_level", OK: false, Message: m.Warning(), Advisory: true})
 		}
 		if len(refused) > 0 {
-			return core.Errorf(core.ErrInvalid, "%s", strings.Join(refused, "; "))
+			return core.Errorf(core.ErrInvalid, "%s", thinking.Refusals(reg, refused))
 		}
 	}
 	core.AddWarnings(ctx, warned...)

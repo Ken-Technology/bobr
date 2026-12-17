@@ -60,6 +60,8 @@ Where a setting names its model, a level that model does not have is refused whe
 error: invalid: operation support.triage asks for thinking max, but model small-1 has only low and high
 ```
 
+When the variants of an operation take the level from the operation, the message names the operation once, and names the variants only when some of them do not take it: `operation support.reply (variants b and default) asks for thinking max, but model small-1 has only low and high`.
+
 A model with no thinking control takes no level, and a model whose only level is `none` takes only `none`: switching an operation to one clears its level in the same write (`bobr op set <operation> --model <model> --thinking ''`). Change model on the Operations list and `bobr model replace` do this for you, with one difference: an operation that would then take a level other than `none` from its group or the project gets `none`, so it is not left asking for a level the model lacks. On a model with no thinking control that is what its calls get anyway; on one whose only level is `none`, its calls are then sent `none` where they were sent no level. A variant with a model of its own, other than the new one, keeps the level it ran. Set thinking does the same for an operation whose model has no thinking control or only `none`. Replace leaves a group's and the project defaults' level out, as those reach other models.
 
 In the web app, the operation and override forms apply the same rule before they send anything: **Review changes** waits, with a line under the field that names the levels the model has, until the level is one of them or cleared. A level the setting already had on that model is not held.

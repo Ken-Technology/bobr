@@ -69,6 +69,16 @@ func TestThinkingRefused(t *testing.T) {
 			`"variants":[{"name":"default","weight":100},{"name":"c","weight":0,"settings":{"thinking":"max"}},{"name":"b","weight":0,"settings":{"thinking":"medium"}}]}`),
 			"operation support.reply variant b asks for thinking medium, but model small-1 has only low and high; " +
 				"operation support.reply variant c asks for thinking max, but model small-1 has only low and high"},
+		{"variants that take the operation's level", putSpec(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"},`+
+			`"variants":[{"name":"default","weight":100},{"name":"concise","weight":0}]}`),
+			"operation support.reply asks for thinking max, but model small-1 has only low and high"},
+		{"some variants take it", putSpec(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"},`+
+			`"variants":[{"name":"default","weight":100},{"name":"b","weight":0},{"name":"c","weight":0,"settings":{"model":"small-2"}}]}`),
+			"operation support.reply (variants b and default) asks for thinking max, but model small-1 has only low and high"},
+		{"variants that ask apart", putSpec(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"},`+
+			`"variants":[{"name":"default","weight":100},{"name":"b","weight":0},{"name":"c","weight":0,"settings":{"thinking":"medium"}}]}`),
+			"operation support.reply (variants b and default) asks for thinking max, but model small-1 has only low and high; " +
+				"operation support.reply variant c asks for thinking medium, but model small-1 has only low and high"},
 	} {
 		for _, dry := range []bool{true, false} {
 			st := thinkingStore(t)
@@ -355,5 +365,29 @@ func TestThinkingOtherWritesUnchanged(t *testing.T) {
 	}
 	if len(warnings) != 0 {
 		t.Fatalf("warnings %+v, want none", warnings)
+	}
+}
+
+// TestThinkingWarnedPerVariant: a write that leaves the variants of an operation taking a level their model lacks
+// warns once per variant, as before: only a refusal says once what several variants ask (thinking.Refusals).
+func TestThinkingWarnedPerVariant(t *testing.T) {
+	ctx := context.Background()
+	st := thinkingStore(t)
+	if _, _, err := st.Put(ctx, putSpec(core.KindOperation, "support.multi", `{"group":"support","type":"chat","settings":{"model":"small-1"},`+
+		`"variants":[{"name":"default","weight":100},{"name":"concise","weight":0}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []core.CheckResult
+	if _, _, err := st.Put(core.CollectWarnings(ctx, &warnings), putSpec(core.KindGroup, "support", `{"settings":{"thinking":"max"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	const has = " takes thinking max from group support, but model small-1 has only low and high: it is sent high"
+	want := []string{"operation support.multi variant concise" + has, "operation support.multi variant default" + has, "operation support.plain" + has}
+	var got []string
+	for _, w := range warnings {
+		got = append(got, w.Message)
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Errorf("warnings %q, want %q", got, want)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval"
+	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
@@ -261,11 +262,147 @@ func (de *driftEnv) wantDemotion(t *testing.T, reason string) *core.Calibration 
 	return cal
 }
 
+// putJudgeModel writes model name as the drift and calibration envs write it (evaltest.Env.Model with price 3 and 6
+// and json_schema: chat, one entry at fake-a sending its name) after edit.
+func putJudgeModel(t *testing.T, e *evaltest.Env, name string, edit func(*core.ModelSpec)) {
+	t.Helper()
+	spec := core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Capabilities: core.Capabilities{JSONSchema: true},
+		Price: core.Price{Input: 3, Output: 6}, Route: []core.Tier{{Vendors: []core.RouteVendor{{Vendor: "fake-a", VendorModel: name}}}}}
+	edit(&spec)
+	e.Put(t, core.KindModel, name, spec)
+}
+
+// thinkHigh asks for thinking level high at the model's entry at fake-a: what a call there is sent changes, so a judge
+// on the model answers differently. Its calls still name the same vendor model, so the fake vendor's rules match.
+func thinkHigh(s *core.ModelSpec) { s.Route[0].Vendors[0].Reasoning = core.ThinkingHigh }
+
+// thinkHighReason is the demotion's reason after thinkHigh on judge-1.
+const thinkHighReason = "model judge-1 changed: the thinking level at fake-a is now high"
+
+// TestJudgeTrustSurvivesLimitsPriceAndUndo: writes of the judge's model that change neither what a call sends nor
+// which models may answer (new limits, a new price) keep the judge at gate, and so does the undo of either. The
+// status reads gate before the demote loop runs; the round then carries the calibration to the model's new version,
+// with its run, status and metrics and no change row, so a run that copies the new version counts the judge, and the
+// judge's page keeps the time its calibration run measured it.
+func TestJudgeTrustSurvivesLimitsPriceAndUndo(t *testing.T) {
+	ctx := context.Background()
+	de := newDriftEnv(t)
+	limits := func(s *core.ModelSpec) {
+		s.Route[0].Vendors[0].Limits = core.Limits{Concurrency: 2, RPM: 60, TPM: 10000}
+	}
+	price := func(s *core.ModelSpec) {
+		s.Price = core.Price{Input: 3, Output: 7, SourceURL: "https://example.com/judge-1", AsOf: "2026-12-01"}
+	}
+	undo := func(t *testing.T) {
+		t.Helper()
+		last, err := de.Srv.Store.ListChanges(ctx, de.Srv.Project, core.KindModel, "judge-1", 0, 1)
+		if err != nil || len(last) != 1 {
+			t.Fatalf("the model's last change: %v %v", last, err)
+		}
+		resp, out := de.Srv.Do(t, "POST", fmt.Sprintf("/admin/v1/changes/%d/revert", last[0].ID), "", core.HeaderReason, "undo")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("undo change %d: %d %s", last[0].ID, resp.StatusCode, out)
+		}
+	}
+	for _, step := range []struct {
+		name  string
+		write func(t *testing.T)
+	}{
+		{"new limits", func(t *testing.T) { putJudgeModel(t, de.Env, "judge-1", limits) }},
+		{"undo of the limits", undo},
+		{"new price", func(t *testing.T) { putJudgeModel(t, de.Env, "judge-1", price) }},
+		{"undo of the price", undo},
+	} {
+		step.write(t)
+		obj, err := de.Srv.Store.GetObject(ctx, de.Srv.Project, core.KindModel, "judge-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ans := de.answer(t); ans.Status != core.JudgeGate || ans.Reason != "" {
+			t.Fatalf("after the %s, before a round: %s %q, want gate", step.name, ans.Status, ans.Reason)
+		}
+		de.demote(t)
+		cal := de.answer(t).Calibration
+		if cal.Status != core.JudgeGate || cal.JudgeModelVersion != obj.Version || cal.RunID != de.first.RunID ||
+			!reflect.DeepEqual(cal.Metrics, de.first.Metrics) {
+			t.Fatalf("after the %s: calibration %+v, want gate carried to model version %d with run %s", step.name, cal, obj.Version, de.first.RunID)
+		}
+		run := &core.EvalRun{Project: de.Srv.Project, Specs: core.RunSpecs{Judges: map[string]core.RunJudge{"helpful": {
+			Version: cal.JudgeVersion, Spec: helpfulJudge(), RubricVersion: cal.RubricVersion,
+			ModelVersions: map[string]int64{"judge-1": obj.Version}}}}}
+		if status, why, err := evalgate.JudgeStatus(ctx, de.Srv.Store, run, "helpful"); err != nil || status != core.JudgeGate || why != "" {
+			t.Fatalf("after the %s: a run on model version %d reads the judge %s %q %v, want gate", step.name, obj.Version, status, why, err)
+		}
+		de.demoteNothing(t)
+	}
+	if rows := de.statusRows(t); len(rows) != 1 {
+		t.Fatalf("%d judge_status rows, want only the calibration's", len(rows))
+	}
+	tr := de.overview(t, "helpful").Trust
+	if !tr.Counts || tr.CalibratedAt == nil || !tr.CalibratedAt.Equal(de.first.CreatedAt) || tr.Run != de.first.RunID {
+		t.Fatalf("the overview: %+v, want it to count, measured at %s by run %s", tr, de.first.CreatedAt, de.first.RunID)
+	}
+}
+
+// TestJudgeTrustSurvivesAVendorRename: renaming the vendor of the judge's model writes the model again under the
+// vendor's new name. The same vendor answers, so the judge stays at gate.
+func TestJudgeTrustSurvivesAVendorRename(t *testing.T) {
+	de := newDriftEnv(t)
+	resp, out := de.Srv.Do(t, "POST", "/admin/v1/objects/vendor/fake-a/rename", `{"to":"fake-c"}`, core.HeaderReason, "a clearer name")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("rename fake-a: %d %s", resp.StatusCode, out)
+	}
+	obj, err := de.Srv.Store.GetObject(context.Background(), de.Srv.Project, core.KindModel, "judge-1")
+	if err != nil || obj.Version != de.first.JudgeModelVersion+1 {
+		t.Fatalf("judge-1 after the rename: %+v %v, want it written once more", obj, err)
+	}
+	if ans := de.answer(t); ans.Status != core.JudgeGate {
+		t.Fatalf("after the vendor rename, before a round: %s %q, want gate", ans.Status, ans.Reason)
+	}
+	de.demote(t)
+	if ans := de.answer(t); ans.Status != core.JudgeGate || ans.Calibration.JudgeModelVersion != obj.Version {
+		t.Fatalf("after the vendor rename: %s %q on model version %d, want gate on %d", ans.Status, ans.Reason,
+			ans.Calibration.JudgeModelVersion, obj.Version)
+	}
+}
+
+// TestDemoteOnVendorModel: a new vendor model id at a route entry changes which model answers. The judge reads
+// uncalibrated at once, and the demote round demotes it, naming the change.
+func TestDemoteOnVendorModel(t *testing.T) {
+	de := newDriftEnv(t)
+	putJudgeModel(t, de.Env, "judge-1", func(s *core.ModelSpec) { s.Route[0].Vendors[0].VendorModel = "judge-1-v2" })
+	if ans := de.answer(t); ans.Status != core.JudgeUncalibrated || ans.Reason != "" {
+		t.Fatalf("before a round: %s %q, want uncalibrated", ans.Status, ans.Reason)
+	}
+	de.demote(t)
+	de.wantDemotion(t, "model judge-1 changed: the vendor model at fake-a is now judge-1-v2")
+}
+
+// TestDriftAgesFromTheMeasurement: a calibration carried to a new model version keeps the time its run measured the
+// judge, so a write of the model's limits does not put the weekly drift check off.
+func TestDriftAgesFromTheMeasurement(t *testing.T) {
+	de := newDriftEnv(t)
+	de.slowJudge()
+	// The gate calibration and its run move 8 days back, as in TestDriftRetriesAStoppedCheckWeekly.
+	de.exec(t, `UPDATE eval_calibrations SET created_at = created_at - interval '8 days' WHERE project = $1 AND judge = 'helpful'`)
+	de.exec(t, `UPDATE eval_runs SET created_at = created_at - interval '8 days' WHERE project = $1 AND kind = 'calibration'`)
+	putJudgeModel(t, de.Env, "judge-1", func(s *core.ModelSpec) { s.Route[0].Vendors[0].Limits = core.Limits{Concurrency: 2} })
+	de.demote(t)
+	if cals := de.calibrations(t); len(cals) != 2 || cals[0].RunID != de.first.RunID || time.Since(cals[0].CreatedAt) > time.Hour {
+		t.Fatalf("calibrations %+v, want a copy carried now", cals)
+	}
+	run := de.drift(t, time.Now())
+	if run == nil {
+		t.Fatal("a round 8 days after the measurement started no run")
+	}
+	de.stop(t, run.ID)
+}
+
 func TestDemoteOnModelVersion(t *testing.T) {
 	de := newDriftEnv(t)
-	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true}) // a price change: version 2
+	putJudgeModel(t, de.Env, "judge-1", thinkHigh) // what a call is sent: version 2
 	de.demote(t)
-	cal := de.wantDemotion(t, "model judge-1 changed")
+	cal := de.wantDemotion(t, thinkHighReason)
 	if cal.JudgeModelVersion != de.first.JudgeModelVersion+1 || cal.RubricVersion != de.first.RubricVersion ||
 		!reflect.DeepEqual(cal.Metrics.ChoiceKeys, de.first.Metrics.ChoiceKeys) {
 		t.Fatalf("demotion on model version %d, rubric version %d, keys %v; want the new model version",
@@ -289,12 +426,12 @@ func TestDemoteOnChoiceKeys(t *testing.T) {
 
 func TestDemoteModelChangeWinsOverChoices(t *testing.T) {
 	de := newDriftEnv(t)
-	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true})
+	putJudgeModel(t, de.Env, "judge-1", thinkHigh)
 	r := calRubric(10)
 	r.Criteria[0].Choices = append(r.Criteria[0].Choices, core.Choice{Key: "partly", Score: 0.5})
 	de.Put(t, core.KindRubric, "helpful", r)
 	de.demote(t)
-	cal := de.wantDemotion(t, "model judge-1 changed")
+	cal := de.wantDemotion(t, thinkHighReason)
 	if len(cal.Metrics.ChoiceKeys["helpful"]) != 3 {
 		t.Fatalf("demotion keys %v, want the rubric's keys now", cal.Metrics.ChoiceKeys)
 	}
@@ -328,9 +465,9 @@ func TestRubricTextEditKeepsGate(t *testing.T) {
 
 func TestRecalibrateAfterDemotion(t *testing.T) {
 	de := newDriftEnv(t)
-	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true})
+	putJudgeModel(t, de.Env, "judge-1", thinkHigh)
 	de.demote(t)
-	de.wantDemotion(t, "model judge-1 changed")
+	de.wantDemotion(t, thinkHighReason)
 	ans := de.calibrated(t)
 	if ans.Status != core.JudgeGate || ans.Calibration.JudgeModelVersion != de.first.JudgeModelVersion+1 {
 		t.Fatalf("recalibrate: %s %q on model version %d, want gate on the new version", ans.Status, ans.Reason, ans.Calibration.JudgeModelVersion)
@@ -349,17 +486,25 @@ func TestRecalibrateAfterDemotion(t *testing.T) {
 
 func TestDemotePanelNamesItsChangedModels(t *testing.T) {
 	de := newDriftEnv(t, "judge-1", "judge-2")
-	de.Model(t, "judge-2", 3, 7, core.Capabilities{JSONSchema: true})
+	// New limits on judge-2 keep the panel at gate: the calibration moves to the new versions, with its run.
+	putJudgeModel(t, de.Env, "judge-2", func(s *core.ModelSpec) { s.Route[0].Vendors[0].Limits = core.Limits{Concurrency: 2} })
 	de.demote(t)
-	de.wantDemotion(t, "models judge-2 changed")
+	if ans := de.answer(t); ans.Status != core.JudgeGate || ans.Calibration.RunID != de.first.RunID ||
+		ans.Calibration.JudgeModelVersion != de.first.JudgeModelVersion+1 {
+		t.Fatalf("after new limits on judge-2: %s %q, calibration %+v; want gate carried to the new versions", ans.Status, ans.Reason, ans.Calibration)
+	}
+	// Then what judge-2 is sent changes: it is compared with the version the calibration run copied.
+	putJudgeModel(t, de.Env, "judge-2", thinkHigh)
+	de.demote(t)
+	de.wantDemotion(t, "model judge-2 changed: the thinking level at fake-a is now high")
 
-	// Calibrated again, then its run cannot be read: the reason falls back, and the judge is still demoted.
+	// Calibrated again, then its run cannot be read: the panel cannot be compared, and the judge is demoted.
 	ans := de.calibrated(t)
 	if ans.Status != core.JudgeGate {
 		t.Fatalf("recalibrate: %s %q, want gate", ans.Status, ans.Reason)
 	}
 	de.exec(t, `UPDATE eval_runs SET specs = '"unreadable"' WHERE project = $1 AND id = $2`, ans.Calibration.RunID)
-	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true})
+	putJudgeModel(t, de.Env, "judge-1", thinkHigh)
 	de.demote(t)
 	if ans := de.answer(t); ans.Status != core.JudgeAdvisory || ans.Reason != "panel models changed" {
 		t.Fatalf("with its run unreadable: %s %q, want advisory %q", ans.Status, ans.Reason, "panel models changed")
@@ -389,7 +534,7 @@ func TestDemoteRoundGoesOn(t *testing.T) {
 		held[name] = c.ID
 	}
 	de.exec(t, `UPDATE eval_calibrations SET metrics = '"unreadable"' WHERE project = $1 AND judge = 'broken'`)
-	de.Model(t, "judge-1", 3, 7, core.Capabilities{JSONSchema: true})
+	putJudgeModel(t, de.Env, "judge-1", thinkHigh)
 
 	var logs bytes.Buffer
 	if err := eval.DemoteRoundLogged(ctx, de.svc, slog.New(slog.NewJSONHandler(&logs, nil))); err != nil {
@@ -406,7 +551,7 @@ func TestDemoteRoundGoesOn(t *testing.T) {
 	if !warned {
 		t.Fatalf("no Warn names the project, judge broken and its error:\n%s", logs.String())
 	}
-	de.wantDemotion(t, "model judge-1 changed")
+	de.wantDemotion(t, thinkHighReason)
 	obj, err := de.Srv.Store.GetObject(ctx, de.Srv.Project, core.KindJudge, "versus")
 	if err != nil {
 		t.Fatal(err)
@@ -414,26 +559,6 @@ func TestDemoteRoundGoesOn(t *testing.T) {
 	if cal, err := de.Srv.Store.LatestCalibration(ctx, de.Srv.Project, "versus", obj.Version); err != nil ||
 		cal.ID != held["versus"] || cal.Status != core.JudgeGate {
 		t.Fatalf("pairwise judge versus: %+v %v, want its calibration untouched", cal, err)
-	}
-}
-
-func TestDemotionReasons(t *testing.T) {
-	panel := core.JudgeSpec{Kind: core.JudgeClassify, Panel: []string{"judge-3", "judge-1", "judge-2"}}
-	now := map[string]int64{"judge-1": 2, "judge-2": 1, "judge-3": 5}
-	for _, c := range []struct {
-		name   string
-		spec   core.JudgeSpec
-		copied map[string]int64
-		want   string
-	}{
-		{"a model judge", core.JudgeSpec{Kind: core.JudgeClassify, Model: "judge-1"}, nil, "model judge-1 changed"},
-		{"a panel, in panel order", panel, map[string]int64{"judge-1": 1, "judge-2": 1, "judge-3": 4}, "models judge-3, judge-1 changed"},
-		{"a panel with one change", panel, map[string]int64{"judge-1": 2, "judge-2": 1, "judge-3": 4}, "models judge-3 changed"},
-		{"a panel whose run is gone", panel, nil, "panel models changed"},
-	} {
-		if got := eval.ModelReason(c.spec, c.copied, now); got != c.want {
-			t.Errorf("%s: %q, want %q", c.name, got, c.want)
-		}
 	}
 }
 

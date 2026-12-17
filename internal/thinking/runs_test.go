@@ -389,3 +389,38 @@ func TestMismatchSaysWhereTheLevelComesFrom(t *testing.T) {
 		t.Errorf("its own: %q, want %q", got, want)
 	}
 }
+
+// TestRefusals: the variants of one operation whose sentences differ only in the variant share one sentence, which
+// names the operation alone when they are all of its variants; a single variant, another operation and an override
+// keep their own sentences, in the order given.
+func TestRefusals(t *testing.T) {
+	small := core.ModelSpec{Types: []core.OperationType{core.TypeChat}, Capabilities: caps(low, high), Route: tiers(entry("fake-a"))}
+	reg := thinking.Registry{
+		Groups: map[string]core.GroupSpec{"support": {}},
+		Operations: map[string]core.OperationSpec{
+			"support.reply": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "small-1", Thinking: maximum},
+				Variants: []core.Variant{{Name: "default", Weight: 100}, {Name: "concise"}}},
+			"support.classify": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "small-1", Thinking: maximum},
+				Variants: []core.Variant{{Name: "a", Weight: 100}, {Name: "b"}, {Name: "c", Settings: core.Settings{Thinking: medium}},
+					{Name: "d", Settings: core.Settings{Thinking: medium}}, {Name: "e", Settings: core.Settings{Thinking: low}}}},
+			"support.plain": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "small-1", Thinking: medium}},
+			"support.one": {Group: "support", Type: core.TypeChat, Settings: core.Settings{Model: "small-1"},
+				Variants: []core.Variant{{Name: "a", Weight: 100}, {Name: "b", Settings: core.Settings{Thinking: maximum}}}},
+		},
+		Overrides: map[string]core.OverrideSpec{"t0": {Tenant: "t0", Operation: "support.plain", Settings: core.Settings{Model: "small-1", Thinking: maximum}}},
+		Models:    map[string]core.ModelSpec{"small-1": small},
+	}
+	const has = ", but model small-1 has only low and high"
+	want := "operation support.classify (variants a and b) asks for thinking max" + has +
+		"; operation support.classify (variants c and d) asks for thinking medium" + has +
+		"; operation support.one variant b asks for thinking max" + has +
+		"; operation support.plain asks for thinking medium" + has +
+		"; operation support.reply asks for thinking max" + has +
+		"; override t0 asks for thinking max" + has
+	if got := thinking.Refusals(reg, thinking.Mismatches(reg)); got != want {
+		t.Errorf("Refusals:\n%s\nwant\n%s", got, want)
+	}
+	if got := thinking.Refusals(reg, nil); got != "" {
+		t.Errorf("no mismatches: %q, want nothing", got)
+	}
+}

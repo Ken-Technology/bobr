@@ -505,8 +505,8 @@ func TestGetCalibration(t *testing.T) {
 		t.Fatalf("after: %d %s", status, out)
 	}
 
-	// A new version of the judge's model makes the calibration stale: the judge reads uncalibrated.
-	ce.Model(t, "judge-1", 4, 8, core.Capabilities{JSONSchema: true})
+	// A change of what the judge's model is sent makes the calibration stale: the judge reads uncalibrated.
+	putJudgeModel(t, ce.Env, "judge-1", thinkHigh)
 	status, out, ans = get("helpful")
 	if status != http.StatusOK || ans.Status != core.JudgeUncalibrated || ans.Calibration == nil || ans.Calibration.ID != made.Calibration.ID {
 		t.Fatalf("after a model change: %d %s", status, out)

@@ -99,7 +99,7 @@ func TestJudgeOverviewAfterAModelChange(t *testing.T) {
 		t.Fatalf("at gate: %+v", tr)
 	}
 
-	ce.Model(t, "judge-1", 4, 8, core.Capabilities{JSONSchema: true})
+	putJudgeModel(t, ce.Env, "judge-1", thinkHigh)
 	tr := ce.overview(t, "helpful").Trust
 	if tr.Counts || tr.Status != core.JudgeUncalibrated || tr.Reason != "" || tr.Labels != 19 || tr.Agreed != 19 ||
 		tr.ToGo != 0 || tr.LabelsNow != 34 || tr.Kappa == nil || *tr.Kappa != 1 || tr.Run != cal.RunID {

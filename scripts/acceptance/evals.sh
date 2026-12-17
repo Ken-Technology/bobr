@@ -670,13 +670,13 @@ demoted() {
 	local got
 	got=$(bobr judge status helpful --json | jq -r '"\(.status) (\(.reason // ""))"')
 	echo "$got"
-	[ "$got" = "advisory (model judge-1 changed)" ]
+	[ "$got" = "advisory (model judge-1 changed: the vendor model at fake-a is now judge-1-v2)" ]
 }
-wait_for 60 "judge helpful advisory (model judge-1 changed)" demoted
+wait_for 60 "judge helpful advisory (model judge-1 changed: the vendor model at fake-a is now judge-1-v2)" demoted
 gate 0 --suite support-quality --candidate model:small-2 --baseline variant:default
 want_eq "gate model:small-2, the judge advisory" pass "$(j .answer)"
 has_reason "decided on the code checks"
-has_reason "judge helpful v2 is advisory (model judge-1 changed): its scores are shown, not counted"
+has_reason "judge helpful v2 is advisory (model judge-1 changed: the vendor model at fake-a is now judge-1-v2): its scores are shown, not counted"
 want_exit "bobr judge calibrate helpful" 0 bobr judge calibrate helpful --json
 want_eq "status after calibrate" gate "$(j .status)"
 gate 7 --suite support-quality --candidate model:small-2 --baseline variant:default

@@ -245,7 +245,7 @@ bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --json
 bobr judge calibrate triage-label --json
 ```
 
-A judge at `gate` also drops back to `advisory` by itself: when its model gets a new version (a new `judge-1`), when the rubric's choice keys change, or when the weekly drift check fails. Each drop is a `judge_status` change row of actor kind `system`, in `bobr audit list --kind judge_status`.
+A judge at `gate` also drops back to `advisory` by itself: when its model changes what it answers (such as a new vendor model id or thinking level for `judge-1`, but not new limits or a new price), when the rubric's choice keys change, or when the weekly drift check fails. Each drop is a `judge_status` change row of actor kind `system`, in `bobr audit list --kind judge_status`.
 
 ## Undo
 
