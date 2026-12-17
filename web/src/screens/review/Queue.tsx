@@ -241,9 +241,11 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
           <div className="rv-subj">
             {/* A sentence holds up to two values from outside bobr, so it may run to twice a line. */}
             <span className="rv-sentence">{cut(item.sentence || item.subject, 2 * LINE)}</span>
-            {item.project === '' && <Pill tone="neutral" title="An item about the shared catalog">server</Pill>}
           </div>
-          <span className="mono muted rv-subject">{cut(item.subject)}</span>
+          <div className="rv-idline">
+            <span className="mono muted rv-subject">{cut(item.subject)}</span>
+            {item.project === '' && <span className="muted rv-shared" title="An item about the shared catalog">· shared catalog</span>}
+          </div>
           {reasonLines(item).map((l, i) => <div key={i} className="muted rv-line">{l}</div>)}
           {routed && <div className="muted rv-line rv-routed">{routed}</div>}
           {!isOpen && (

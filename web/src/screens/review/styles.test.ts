@@ -19,4 +19,8 @@ describe('review stylesheet', () => {
   it('draws failing test calls red, on the kit\'s neutral pill', () => {
     expect(css).toMatch(/\.rv \.rv-kind\.rv-red\{background:var\(--red-bg\);color:var\(--red\)\}/);
   });
+
+  it('puts the shared-catalog mark on the id line', () => {
+    expect(css).toMatch(/\.rv \.rv-idline\{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;min-width:0\}/);
+  });
 });

@@ -80,8 +80,11 @@ describe('review screen', () => {
     expect(within(itemOf('family:cirrus:nimbus/cirrus-1')).getByText('three probes in a row failed on fake-b: unavailable, HTTP 500')).toBeTruthy();
     expect(within(itemOf('fake-a/swift-latest')).queryByText('Vendor: fake-a')).toBeNull();
     expect(within(itemOf('demo:size')).queryByText('Run 7')).toBeNull();
-    expect(within(itemOf('offer:fake-a/swift-3')).getByText('server').getAttribute('title')).toBe('An item about the shared catalog');
-    expect(screen.getAllByText('server')).toHaveLength(1);
+    const shared = within(itemOf('offer:fake-a/swift-3')).getByText('· shared catalog');
+    expect(shared.getAttribute('title')).toBe('An item about the shared catalog');
+    expect(shared.parentElement!.className).toBe('rv-idline');
+    expect(screen.queryByText('server')).toBeNull();
+    expect(screen.getAllByText('· shared catalog')).toHaveLength(1);
     expect(screen.queryByText('fake-b/swift-x')).toBeNull();
     expect(screen.getByRole('group', { name: 'Status' })).toBeTruthy();
 

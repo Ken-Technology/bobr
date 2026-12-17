@@ -23,6 +23,8 @@
 .rv .rv-subj{display:flex;align-items:center;gap:8px;min-width:0}
 .rv .rv-sentence{font-weight:500;min-width:0;overflow-wrap:anywhere}
 .rv .rv-subject{font-size:12px;min-width:0;overflow-wrap:anywhere}
+.rv .rv-idline{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;min-width:0}
+.rv .rv-shared{font-size:12px}
 .rv .rv-line{font-size:12.5px;overflow-wrap:anywhere}
 .rv .rv-when{font-size:12.5px;text-align:right;white-space:nowrap;padding-top:1px}
 .rv .rv-btns{display:flex;gap:6px;justify-content:flex-end}
