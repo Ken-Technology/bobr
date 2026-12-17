@@ -15,13 +15,10 @@
 .qt.over .qt-fill{background:var(--red-dot)}
 .qt.over .qt-t{color:var(--red)}
 .qt .qt-over{font-size:12px;font-weight:500;color:var(--red);white-space:nowrap}
-/* the budget that blocks: the line wraps after "Blocked by" where the column is narrow, and the name is cut with an
-   ellipsis at the bar's width (or the cell's, on a phone), so the column stays as narrow as the bar; its title has it whole */
-.qt .qt-by{white-space:normal}
-.qt .qt-bud{display:inline-block;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-@media (max-width:767px){
-  .qt .qt-bud{max-width:100%}
-}
+/* the budget that blocks, on a line under "Blocked by": it takes the column's width and is cut there with an
+   ellipsis, adding nothing to how wide the column must be (width 0, then at least the cell's width), so the Keys
+   table keeps to its card at 1280 px; its title has it whole */
+.qt .qt-bud{display:block;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qt-none{font-size:12px;color:var(--faint);white-space:nowrap}
 .qt-intro{margin:0;font-size:13px;color:var(--muted)}
 /* Set quota's warning that a quota that blocks is below one call's hold: amber, as a quota past its alert. */
