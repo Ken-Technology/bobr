@@ -90,7 +90,7 @@ describe('trace view: header and tree', () => {
 
     const s6 = rows[5];
     expect(within(s6).getByText('chat')).toBeTruthy();
-    expect(within(s6).getByText('through bobr').className).toContain('vi');
+    expect(within(s6).getByText('through bobr').className.split(' ')).toContain('ol');
     expect(within(s6).getByText('fell back').className).toContain('am');
     expect(within(s6).queryByText(/cache/)).toBeNull(); // support.reply skips the response cache
     expect(within(s6).getByText('large-1')).toBeTruthy();

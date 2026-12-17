@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Invented rubrics and label items for `pnpm demo` and the tests. labelRoutes holds its own queue,
+// Invented rubrics and label items for `pnpm demo` and the tests. labelRoutes holds its own queue, plus what enqueue added,
 // so each call starts fresh: next answers a rubric's items in order, then no item, and 404 for a
 // rubric that does not exist, as the server does; a submit moves one item from pending to done and
 // answers the judge's choice; a skip moves one to skipped.
@@ -90,6 +90,20 @@ const queueJudges = (rubric: string): Queue['judges'] =>
     .filter((o) => o.what.rubric === rubric && o.what.kind === 'classify' && !o.what.runner && o.trust.to_go > 0)
     .map((o) => ({ judge: o.judge, to_go: o.trust.to_go }));
 
+// queued is what POST /admin/v1/eval/labels/enqueue added to each rubric's queue since the demo started, and inQueue each
+// rubric's trace or answer already queued. Every labelRoutes counts them in its queues' pending.
+const queued = new Map<string, number>();
+const inQueue = new Set<string>();
+
+// enqueue queues keys (trace ids, or run answer ids) on rubric's queue, as the server does: a key the queue holds
+// already is a duplicate.
+export function enqueue(rubric: string, keys: string[]): { added: number; duplicates: number } {
+  const fresh = [...new Set(keys)].filter((k) => !inQueue.has(`${rubric}:${k}`));
+  for (const k of fresh) inQueue.add(`${rubric}:${k}`);
+  queued.set(rubric, (queued.get(rubric) ?? 0) + fresh.length);
+  return { added: fresh.length, duplicates: keys.length - fresh.length };
+}
+
 export function labelRoutes(): FixtureRoute[] {
   const queues: Queue[] = [
     { rubric: 'helpful', pending: 34, done: 0, skipped: 0, locked: 0, judges: queueJudges('helpful') },
@@ -113,7 +127,10 @@ export function labelRoutes(): FixtureRoute[] {
   };
 
   return [
-    { method: 'GET', path: '/admin/v1/eval/labels', reply: () => ({ body: { queues: queues.map((q) => ({ ...q })) } satisfies Queues }) },
+    {
+      method: 'GET', path: '/admin/v1/eval/labels',
+      reply: () => ({ body: { queues: queues.map((q) => ({ ...q, pending: q.pending + (queued.get(q.rubric) ?? 0) })) } satisfies Queues }),
+    },
     {
       method: 'POST',
       path: '/admin/v1/eval/labels/next',

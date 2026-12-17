@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { api, ApiError, setTransport } from '../../api/client';
-import type { ChangeSetResult } from '../../api/types';
+import type { ApiObject, ChangeSetResult } from '../../api/types';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -60,6 +60,15 @@ describe('the demo thinking warning', () => {
       { kind: 'operation', name: 'lead.fit', patch: { settings: { model: 'mid-1' } } },
     ] }, { dryRun: true }).catch((e: ApiError) => e);
     expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'operation lead.fit: model mid-1 does not serve evaluation calls']);
+  });
+
+  it('refuses a plain write that moves an operation to a model that does not serve its type, as the server', async () => {
+    setTransport(fixtureTransport(ROUTES));
+    const o = await api.get<ApiObject>('/admin/v1/objects/operation/support.draft');
+    const spec = o.spec as { settings?: Record<string, unknown> };
+    const err = await api.send('PUT', '/admin/v1/objects/operation/support.draft',
+      { spec: { ...spec, settings: { ...spec.settings, model: 'embed-1' } }, expected_version: o.version }).catch((e: ApiError) => e);
+    expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'operation support.draft: model embed-1 does not serve chat calls']);
   });
 });
 

@@ -22,7 +22,7 @@ import './list.css';
 type S = components['schemas'];
 type Summary = S['ExperimentSummary'];
 type Comparison = S['Comparison'];
-type Tone = 'violet' | 'amber' | 'green' | 'neutral' | 'red';
+type Tone = 'outline' | 'amber' | 'green' | 'neutral' | 'red';
 
 const PATH = '/admin/v1/experiments';
 const STATES: S['ExperimentState'][] = ['draft', 'running', 'stopped', 'concluded'];
@@ -30,7 +30,9 @@ const DAY = 86400e3;
 // FILTER_KEYS are the hash query keys the list reads; the bar's facets add their values.
 const FILTER_KEYS: Facet[] = [{ key: 'state', label: 'state' }, { key: 'operation', label: 'operation' }];
 
-const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'violet' };
+// A state's tone: green while it runs, amber once stopped, neutral for a draft, outline once concluded, as a finished
+// experiment asks nothing of anyone. Violet is only for selection, focus and the active tab.
+const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'outline' };
 const SPLIT: Record<string, { tone: Tone; word: string; title: string }> = {
   ok: { tone: 'green', word: 'ok', title: 'Units per arm match the weights' },
   too_few: { tone: 'neutral', word: 'too few', title: 'Too few units to check the split yet' },
@@ -38,7 +40,7 @@ const SPLIT: Record<string, { tone: Tone; word: string; title: string }> = {
   leak: { tone: 'red', word: 'split leak', title: 'Some units reached more than one arm' },
 };
 const VERDICT_TONE: Record<string, Tone> = {
-  better: 'green', worse: 'red', equivalent: 'violet', undecided: 'neutral', untrustworthy: 'red', guardrail: 'red',
+  better: 'green', worse: 'red', equivalent: 'neutral', undecided: 'neutral', untrustworthy: 'red', guardrail: 'red',
 };
 const VERDICT_TITLE: Record<string, string> = {
   untrustworthy: 'The split check failed, so no result is trusted',

@@ -136,10 +136,14 @@ describe('the demo reads the same on every page', () => {
     expect(mismatches.find((m) => m.name === 'agents.plan')!.level).toBe(plan.settings.thinking);
   });
 
-  it('names the same operations in the inbox and the Fix levels list', async () => {
-    const { mismatches } = await api.get<{ mismatches: { name: string }[] }>('/admin/v1/thinking/mismatches');
+  it('raises a thinking item for each mismatch the server raises one for, and none for a level only inherited on a model with no thinking control', async () => {
+    type Row = { name: string; own_level: boolean; level_from: string; levels: string[] };
+    const { mismatches } = await api.get<{ mismatches: Row[] }>('/admin/v1/thinking/mismatches');
+    // internal/inbox/thinking_kinds.go: a level the setting only takes from above, on a model with no levels, raises no item.
+    const raised = mismatches.filter((m) => m.own_level || m.level_from === '' || m.levels.length > 0).map((m) => m.name);
     const levels = (await items('open')).filter((i) => i.kind === 'thinking_level').map((i) => i.id.split(':')[1]);
-    expect(levels.sort()).toEqual(mismatches.map((m) => m.name).sort());
+    expect(levels.sort()).toEqual(raised.sort());
+    expect(levels).toEqual(['agents.plan']);
   });
 
   it('says support.reply ran what it is set to run', async () => {
@@ -192,9 +196,30 @@ describe('the demo reads the same on every page', () => {
     expect((await spec<{ price: { output: number } }>('model', 'small-2')).price.output).toBe(1.6);
   });
 
-  it('sends traces to a label queue', async () => {
-    const r = await api.send('POST', '/admin/v1/eval/labels/enqueue', { rubric: 'helpful', traces: { trace_ids: ['t-1', 't-2'] } });
-    expect(r).toEqual({ added: 2, duplicates: 0, skipped: 0 });
+  it("counts the upstream changes of the last 30 days from the inbox's items, as the server does", async () => {
+    type Kind = { kind: string; seen: number; waiting: number; applied: number; auto_applied: number; dismissed: number; closed_by_bobr: number; undone: number };
+    const { kinds } = await api.get<{ kinds: Kind[] }>('/admin/v1/upstream/stats');
+    const all = (await Promise.all(['open', 'applied', 'auto_applied', 'dismissed'].map(items))).flat();
+    for (const k of kinds) {
+      const of = all.filter((i) => i.kind === k.kind);
+      const n = (state: string) => of.filter((i) => i.state === state).length;
+      expect(k, k.kind).toMatchObject({
+        seen: of.length, waiting: n('open'), applied: n('applied'), auto_applied: n('auto_applied'),
+        dismissed: of.filter((i) => i.state === 'dismissed' && i.resolved_by).length,
+        closed_by_bobr: of.filter((i) => i.state === 'dismissed' && !i.resolved_by).length,
+      });
+    }
+    expect(kinds.find((k) => k.kind === 'price_change')).toMatchObject({ seen: 3, waiting: 1, auto_applied: 1, closed_by_bobr: 1 });
+  });
+
+  it('sends traces to a label queue, which counts them, and a second send finds them queued', async () => {
+    const pending = async () => (await api.get<{ queues: { rubric: string; pending: number }[] }>('/admin/v1/eval/labels')).queues.find((q) => q.rubric === 'helpful')!.pending;
+    const before = await pending();
+    const send = () => api.send('POST', '/admin/v1/eval/labels/enqueue', { rubric: 'helpful', traces: { trace_ids: ['t-1', 't-2'] } });
+    expect(await send()).toEqual({ added: 2, duplicates: 0, skipped: 0 });
+    expect(await pending()).toBe(before + 2);
+    expect(await send()).toEqual({ added: 0, duplicates: 2, skipped: 0 });
+    expect(await pending()).toBe(before + 2);
   });
 });
 
@@ -281,5 +306,10 @@ describe('what the demo writes can be undone', () => {
     const { quotas } = await api.get<{ quotas: { tenant?: string }[] }>('/admin/v1/quotas');
     expect(quotas.some((q) => q.tenant === 'tenant-9')).toBe(false);
     expect(await names()).not.toContain('quota.tenant.tenant-9');
+  });
+
+  it('starts a replay run that the evals pages show', async () => {
+    const r = await api.send<{ run_id: string }>('POST', '/admin/v1/experiments/reply-thinking/replay', { suite: 'support-quality', phase: 1, sample: 20 });
+    expect(await api.get(`/admin/v1/eval/runs/${r.run_id}`)).toMatchObject({ id: r.run_id, suite: 'support-quality', baseline: 'variant:default', status: 'running' });
   });
 });

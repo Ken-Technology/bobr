@@ -129,6 +129,24 @@ function preview(body: StartBody): { status?: number; body?: unknown } {
 // started counts the runs the demo started, for their ids.
 let started = 0;
 
+// startRun starts body as the server does without dry_run: the run its preview shows, under a new id (run-new-1,
+// run-new-2, ...), kept so the runs list and its page show it. An experiment's replay starts its run here too.
+export function startRun(body: StartBody): { status?: number; body?: unknown } {
+  const spec = specOf(body.suite);
+  if (!spec) return fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
+  const res = preview(body);
+  if (res.status) return res;
+  const { run, tested } = res.body as EvalRunPreview;
+  const id = `run-new-${++started}`;
+  runs[id] = { ...run, id, specs: { ...run.specs, suite: spec }, created_at: new Date().toISOString() };
+  // The server counts the cases with a result (internal/api/eval_tested.go): none yet on a run just started.
+  runTested[id] = { ...tested, cases: 0 };
+  // Its verdicts are a running run's, as the run page reads them.
+  runVerdicts[id] = runningVerdicts(runs[id], spec, calibrations);
+  RUN_ORDER.unshift(id);
+  return { status: 201, body: runs[id] };
+}
+
 // The start's path is a pattern, not the string: these routes come before the runs list's GET on the same
 // path, and a test that looks a route up by its path string finds that one.
 export const actionFixtures: FixtureRoute[] = [
@@ -137,21 +155,7 @@ export const actionFixtures: FixtureRoute[] = [
     path: /^\/admin\/v1\/eval\/runs$/,
     reply: (req) => {
       const body = JSON.parse(req.body ?? '{}') as StartBody;
-      if (req.query.get('dry_run') === 'true') return preview(body);
-      const spec = specOf(body.suite);
-      if (!spec) return fail(400, 'invalid', `suite ${body.suite ?? ''} does not exist`);
-      // The run the preview showed, under a new id, kept so the list and its page show it, as the server starts it.
-      const res = preview(body);
-      if (res.status) return res;
-      const { run, tested } = res.body as EvalRunPreview;
-      const id = `run-new-${++started}`;
-      runs[id] = { ...run, id, specs: { ...run.specs, suite: spec }, created_at: new Date().toISOString() };
-      // The server counts the cases with a result (internal/api/eval_tested.go): none yet on a run just started.
-      runTested[id] = { ...tested, cases: 0 };
-      // Its verdicts are a running run's, as the run page reads them.
-      runVerdicts[id] = runningVerdicts(runs[id], spec, calibrations);
-      RUN_ORDER.unshift(id);
-      return { status: 201, body: runs[id] };
+      return req.query.get('dry_run') === 'true' ? preview(body) : startRun(body);
     },
   },
   {

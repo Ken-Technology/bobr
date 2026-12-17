@@ -334,6 +334,12 @@ describe('route editor', () => {
     expect(last()[0].pool).toEqual({ min: 2 });
     expect(last()[0].vendors).toHaveLength(2);
   });
+
+  it('says an entry names a vendor that does not exist, once the vendor list is read', async () => {
+    const { user } = draw([{ vendors: [{ vendor: 'fake-z', vendor_model: 'z-large' }] }]);
+    await user.click(within(entry(0, 1)).getByRole('button', { name: 'More' }));
+    expect(await within(entry(0, 1)).findByText('There is no vendor fake-z: pick a vendor that exists, and the claim starts as a copy of its own.')).toBeTruthy();
+  });
 });
 
 // ---- The drawer, through the app.

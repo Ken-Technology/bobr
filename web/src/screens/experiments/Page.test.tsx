@@ -71,7 +71,7 @@ describe('experiment page', () => {
     expect(await screen.findByText('support.draft')).toBeTruthy();
     expect(screen.getByText('Control default')).toBeTruthy();
     expect(screen.getByText('Split by unit')).toBeTruthy();
-    expect(screen.getByText('concluded').className).toContain('vi');
+    expect(screen.getByText('concluded').className.split(' ')).toContain('ol');
     expect(screen.getByText('shipped default')).toBeTruthy();
     // bobr's guardrail stop ended it; the conclude after it keeps that end and its reason.
     expect(screen.getByText(/^Ended .*, guardrail error_rate$/)).toBeTruthy();
@@ -392,25 +392,25 @@ describe('experiment page', () => {
     expect(within(read).queryByRole('button', { name: 'Replay' })).toBeNull();
   });
 
-  it('replays a phase on a suite of its operation: a dry run, then the run', async () => {
-    const suites = suitesOf(suiteObject('reply-quality', 'support.reply'), suiteObject('draft-smoke', 'support.draft'), suiteObject('draft-quality', 'support.draft'));
-    const { user, calls } = open('#/experiments/draft-concise?phase=1', [suites]);
+  it('replays a phase on a suite of its operation: a dry run, then a run the evals pages show', async () => {
+    const suites = suitesOf(suiteObject('support-quality', 'support.reply'), suiteObject('draft-smoke', 'support.draft'));
+    const { user, calls } = open('#/experiments/reply-thinking', [signedInAs('change'), suites]);
     await user.click(within(await card('Replay')).getByRole('button', { name: 'Replay' }));
-    const form = panel('Replay phase 1 of draft-concise');
+    const form = panel('Replay phase 1 of reply-thinking');
     const suite = within(form).getByLabelText('Suite') as HTMLSelectElement;
-    await waitFor(() => expect([...suite.options].map((o) => o.value)).toEqual(['draft-quality', 'draft-smoke']));
+    await waitFor(() => expect([...suite.options].map((o) => o.value)).toEqual(['support-quality']));
     await user.clear(within(form).getByLabelText('Calls to replay'));
     await user.type(within(form).getByLabelText('Calls to replay'), '20');
     await user.click(within(form).getByRole('button', { name: 'Review' }));
-    expect(await within(form).findByText('Takes calls captured in phase 1: up to 10 for default and 10 for concise.')).toBeTruthy();
-    expect(within(form).getByText('Runs draft-quality on them, with default as the baseline. The run may spend up to $2.00.')).toBeTruthy();
-    expect(replays(calls).map((c) => [c.query.get('dry_run'), JSON.parse(c.body!)])).toEqual([['true', { suite: 'draft-quality', phase: 1, sample: 20 }]]);
+    expect(await within(form).findByText('Takes calls captured in phase 1: up to 10 for default and 10 for low-thinking.')).toBeTruthy();
+    expect(within(form).getByText('Runs support-quality on them, with default as the baseline. The run may spend up to $2.00.')).toBeTruthy();
+    expect(replays(calls).map((c) => [c.query.get('dry_run'), JSON.parse(c.body!)])).toEqual([['true', { suite: 'support-quality', phase: 1, sample: 20 }]]);
     expect(replays(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();
     const before = reports(calls).length;
     await user.type(within(form).getByLabelText('Note (optional)'), 'quality check');
     await user.click(within(form).getByRole('button', { name: 'Start replay' }));
-    const run = await within(form).findByRole('link', { name: 'run_demo_replay' });
-    expect(run.getAttribute('href')).toBe(runHref('run_demo_replay'));
+    const run = await within(form).findByRole('link', { name: /^run-new-\d+$/ });
+    expect(run.getAttribute('href')).toBe(runHref(run.textContent!));
     expect(replays(calls)[1].query.get('dry_run')).toBeNull();
     expect(replays(calls)[1].headers['X-Bobr-Reason']).toBe('quality check');
     await waitFor(() => expect(reports(calls).length).toBeGreaterThan(before));
@@ -474,7 +474,7 @@ describe('experiment page', () => {
     await user.click(within(form).getByRole('button', { name: 'Review' }));
     await user.click(await within(form).findByRole('button', { name: 'Start replay' }));
     expect((await within(form).findByRole('alert')).textContent).toBe('phase 1 of experiment reply-thinking has no captured calls to replay');
-    expect(within(form).queryByRole('link', { name: 'run_demo_replay' })).toBeNull();
+    expect(within(form).queryByRole('link', { name: /^run-new-/ })).toBeNull();
   });
 
   it('says a leaked split, too few units and a passed replay gate in words', async () => {

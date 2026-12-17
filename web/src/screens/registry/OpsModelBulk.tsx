@@ -19,7 +19,7 @@ import { Field, Icon, Segmented } from '../../ui/kit';
 import { ModelPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import { namesText } from './OpsBulk';
-import { asked, blankLevel, type Lack, lacking, lackText, levelWrite, modelWrite, runModel, runsText } from './opsThinking';
+import { asked, blankLevel, type Lack, lacking, lackText, levelWrite, modelWrite, noLevelToSend, runModel, runsText } from './opsThinking';
 import { listPrices, priceText } from './price';
 import { byName, effectiveRoute, type OpView, type Registry, routeText, served, specOf } from './registry';
 import './ops-model.css';
@@ -67,9 +67,9 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
   const follow = picked.filter((v) => !v.spec.settings?.model && runModel(v) !== undefined);
   const groups = [...new Set(follow.map((v) => v.spec.group))].filter((g) => byName(r.groups, g)).sort();
   const own = picked.flatMap((v) => (v.spec.variants ?? []).filter((x) => x.settings?.model).map((x) => ({ v, x, model: x.settings!.model! })));
-  // On a model with no thinking control, the operations that set no level and would take one other than none from
-  // their group or the project: each gets none.
-  const toNone = levels?.length === 0 ? picked.filter((v) => !v.spec.settings?.thinking && blankLevel(v) === 'none') : [];
+  // On a model that is sent no level but none (no thinking control, or only none), the operations that set no level
+  // and would take one other than none from their group or the project: each gets none.
+  const toNone = levels !== undefined && noLevelToSend(levels) ? picked.filter((v) => !v.spec.settings?.thinking && blankLevel(v) === 'none') : [];
   const problem = !model ? 'Pick a model.' : think.loading ? "Reading the model's thinking levels." : undefined;
   const writes = model ? picked.map((v) => modelWrite(v, { model, spec, level: level || undefined, levels, picks })) : [];
   // keptLevel is the level the write gives a variant with a model of its own that set none: the one it ran.
@@ -114,7 +114,7 @@ export function ChangeModelDrawer({ picked, onClose, onApplied, r }: ActionProps
       ))}
       {model && toNone.length > 0 && (
         <p className="om-say">
-          <ChangeLine text={`${namesText(toNone.map((v) => v.name))} ${toNone.length === 1 ? 'takes a thinking level from its' : 'take a thinking level from their'} group or the project, which ${code(model)} cannot take: ${toNone.length === 1 ? 'its level is' : 'their levels are'} set to None, which is what ${toNone.length === 1 ? 'its' : 'their'} calls get.`} />
+          <ChangeLine text={`${namesText(toNone.map((v) => v.name))} ${toNone.length === 1 ? 'takes a thinking level from its' : 'take a thinking level from their'} group or the project, which ${code(model)} cannot take: ${toNone.length === 1 ? 'its level is' : 'their levels are'} set to None${levels?.length ? '.' : `, which is what ${toNone.length === 1 ? 'its' : 'their'} calls get.`}`} />
         </p>
       )}
       {model && levels && lacks.map((l) => (

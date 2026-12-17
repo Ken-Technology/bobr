@@ -86,6 +86,18 @@ describe('POST /admin/v1/models/replace (demo fixture)', () => {
     expect(after.variants).toEqual([{ name: 'default', weight: 100 }, { name: 'small', weight: 0, settings: { model: 'small-2', max_tokens: 64, thinking: 'low' } }]);
   });
 
+  // Before the tests that apply: agents.plan still runs large-1 at its own max here. It adds off-1 to the shared store,
+  // which no place names.
+  it('says a model whose only level is none has only none, as the server does', async () => {
+    await api.send('PUT', '/admin/v1/objects/model/off-1', { spec: {
+      types: ['chat'], capabilities: { thinking_levels: ['none'] }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'fake-a/off-1' }] }],
+    } });
+    const plan = 'operation/agents.plan#/settings/model';
+    const res = await replace({ from: ['large-1'], to: 'off-1', refs: [plan] }, { dryRun: true });
+    const row = res.refs.find((r) => r.id === plan)!;
+    expect([row.thinking, row.new_thinking, row.thinking_note]).toEqual(['max', 'none', 'off-1 has only none: thinking is set to none here, where it would take low from above']);
+  });
+
   it('refuses for an operation left out that a moved group would break, and says why on the dry run', async () => {
     const group = 'group/support#/settings/model';
     const want = 'operation/lead.fit#/settings/model: it takes its model from group support, which moves to included-1, and included-1 is ' +

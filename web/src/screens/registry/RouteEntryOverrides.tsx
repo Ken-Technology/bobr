@@ -134,6 +134,7 @@ export interface RouteEntryOverridesProps {
   at: string; // the entry's data-field prefix: route.0.vendors.1
   label: string; // the entry in words: Tier 0, vendor 2
   vendor?: VendorSpec; // the entry's vendor, once the vendor list is loaded
+  vendorsRead?: boolean; // the vendor list is read: a vendor not in it does not exist
   adapter?: AdapterInfo; // that vendor's adapter, once the adapter list is loaded
   modelPrice?: Price;
   modelCapabilities?: Capabilities;
@@ -147,7 +148,7 @@ export interface RouteEntryOverridesProps {
 // That problem holds the review where the route editor draws the entry (entryDialectProblem), so it holds even
 // with More folded.
 export function RouteEntryOverrides({
-  entry, onChange, at, label, vendor, adapter, modelPrice, modelCapabilities, errorFor, disabled,
+  entry, onChange, at, label, vendor, vendorsRead, adapter, modelPrice, modelCapabilities, errorFor, disabled,
 }: RouteEntryOverridesProps): ReactElement {
   const id = useId();
   const put = (changes: Partial<RouteVendor>) => onChange(patch(entry, changes));
@@ -214,9 +215,11 @@ export function RouteEntryOverrides({
             ? `Privacy checks at this entry read this claim, in place of ${named} whole claim. Declaring nothing here claims nothing.`
             : vendor
               ? `Privacy checks at this entry read ${named} claim. Turned on, it starts as a copy of it.`
-              : entry.vendor
-                ? `The claim starts as a copy of ${named}, so this waits until its settings are read.`
-                : 'Pick the vendor first: the claim starts as a copy of its own.'}
+              : entry.vendor && vendorsRead
+                ? `There is no vendor ${entry.vendor}: pick a vendor that exists, and the claim starts as a copy of its own.`
+                : entry.vendor
+                  ? `The claim starts as a copy of ${named}, so this waits until its settings are read.`
+                  : 'Pick the vendor first: the claim starts as a copy of its own.'}
           onChange={(on) => put({ privacy: on ? { ...vendor?.privacy } : undefined })} />
         {ownClaim && (
           <PrivacyClaimFields value={entry.privacy} at={`${at}.privacy`} errorFor={errorFor} disabled={disabled} onChange={(p) => put({ privacy: p })} />
@@ -230,9 +233,11 @@ export function RouteEntryOverrides({
             ? `Cache prediction at this entry reads these rules, in place of the ${adapterName ? `${adapterName} adapter's` : "adapter's"} defaults.`
             : adapterName
               ? `Cache prediction at this entry reads the ${adapterName} adapter's default rules. Turned on, they start as a copy of them.`
-              : entry.vendor
-                ? `The rules start as the defaults of ${named} adapter, so this waits until its settings are read.`
-                : "Pick the vendor first: the rules start as its adapter's defaults."}
+              : entry.vendor && vendorsRead && !vendor
+                ? `There is no vendor ${entry.vendor}: pick a vendor that exists, and the rules start as its adapter's defaults.`
+                : entry.vendor
+                  ? `The rules start as the defaults of ${named} adapter, so this waits until its settings are read.`
+                  : "Pick the vendor first: the rules start as its adapter's defaults."}
           onChange={(on) => put({ prompt_cache_rules: on ? defaultCacheRules(adapterName) : undefined })} />
         {ownRules && (
           <CacheRulesFields value={entry.prompt_cache_rules!} at={`${at}.prompt_cache_rules`} errorFor={errorFor} disabled={disabled}

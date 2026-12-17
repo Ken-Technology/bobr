@@ -9,6 +9,7 @@
 // with neither.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { startRun } from '../evals/fixtures.actions';
 import type { Replay } from './Page';
 
 type S = components['schemas'];
@@ -364,8 +365,9 @@ export const pageFixtures: FixtureRoute[] = [
   {
     method: 'POST',
     path: /^\/admin\/v1\/experiments\/([^/]+)\/replay$/,
-    // The demo starts no run and stores nothing: a dry run answers each arm's share of the sample, a replay a run id the
-    // demo has no page for, and the report keeps its newest replay.
+    // A dry run answers each arm's share of the sample. A replay starts its run as the server's replay.Start does: the
+    // suite on the replayed calls, the control as the baseline and each other arm a candidate, on split all, under the
+    // replay's cap. The run is the evals demo's, so the link the page shows opens it. The report keeps its newest replay.
     reply: (req, m) => {
       const e = experiments[name(m)];
       if (!e) return notFound(name(m));
@@ -374,12 +376,19 @@ export const pageFixtures: FixtureRoute[] = [
       const phase = e.detail.phases.find((p) => p.number === n);
       if (!phase) return { status: 400, body: { error: { code: 'invalid', message: `experiment ${name(m)} has no phase ${n}` } } };
       const share = Math.ceil((body.sample ?? 50) / phase.arms.length); // as the server rounds it
-      const dry = req.query.get('dry_run') === 'true';
+      const dataset = `ab.${name(m)}.p${n}-1764000000`;
+      const baseline = `variant:${e.detail.spec.control ?? 'default'}`;
+      const candidates = phase.arms.map((a) => `variant:${a}`);
+      let runId = '';
+      if (req.query.get('dry_run') !== 'true') {
+        const run = startRun({ suite: body.suite, dataset, baseline, candidates: candidates.filter((c) => c !== baseline), split: 'all', cap_usd: 2 });
+        if (run.status !== 201) return run;
+        runId = (run.body as { id: string }).id;
+      }
       return {
         body: {
-          run_id: dry ? '' : 'run_demo_replay', dataset: `ab.${name(m)}.p${n}-1764000000`, phase: n,
-          cases: Object.fromEntries(phase.arms.map((a) => [a, share])), baseline: `variant:${e.detail.spec.control ?? 'default'}`,
-          candidates: phase.arms.map((a) => `variant:${a}`), changed: [], cap_usd: 2,
+          run_id: runId, dataset, phase: n, cases: Object.fromEntries(phase.arms.map((a) => [a, share])), baseline, candidates,
+          changed: [], cap_usd: 2,
         } satisfies S['ReplayResponse'],
       };
     },

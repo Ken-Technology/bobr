@@ -180,6 +180,11 @@ describe('budget detail rules', () => {
     expect(lookupBucket('tenant t-1, vendor fake-a', two)).toBe('tenant=t-1,vendor=fake-a');
     expect(lookupBucket('tenant t-1, no vendor', two)).toBe('tenant=t-1,vendor=');
     expect(lookupBucket('tenant t-1', two)).toBeNull(); // a value for each dimension, or nothing to look up
+    // The pairs in any order, in the table's words or the API's: the bucket names them in split_by order.
+    expect(lookupBucket('vendor fake-a, tenant t-1', two)).toBe('tenant=t-1,vendor=fake-a');
+    expect(lookupBucket('vendor=fake-a,tenant=t-1', two)).toBe('tenant=t-1,vendor=fake-a');
+    expect(lookupBucket('no vendor, tenant t-1', two)).toBe('tenant=t-1,vendor=');
+    expect(lookupBucket('tenant t-1, tenant t-2', two)).toBeNull(); // one dimension twice names no bucket
   });
 
   it('says each alert kind and where it went', () => {
