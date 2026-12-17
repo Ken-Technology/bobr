@@ -226,7 +226,11 @@ func heldLines(h heldSource, project, admin string) []string {
 	if n := len(h.open); n != 1 {
 		accepts = fmt.Sprintf("all %d open guard items of this source", n)
 	}
-	how := "runs it once without its guards, writes what it reads then, and accepts " + accepts + "."
+	how := "runs it once without its guards, writes what it reads then, and accepts " + accepts
+	if slices.ContainsFunc(h.open, func(it core.ReviewItem) bool { return guardOf(it).Scope == "price" }) {
+		how += "; a held price that can no longer be written is closed instead"
+	}
+	how += "."
 	if project == admin {
 		return append(lines, "Release "+how)
 	}
@@ -266,11 +270,11 @@ func heldPair(models, offers int) string {
 	return strings.Join(parts, " and ")
 }
 
-// releaseSource runs a held source once without its guards and accepts every open guard item of it, through the
-// review queue's accept of a guard item (modelcat.AcceptGuard). Only an admin of the catalog admin project may: the
-// item lists the action only there, and this checks the caller's role. It writes no registry change, so the applied
-// item has nothing to undo. It runs under the inbox's lock: the catalog's inbox steps after this run skip this
-// project and do their work after the next run.
+// releaseSource runs a held source once without its guards and accepts every open guard item of it (a held price once
+// its offer has it, else bobr closes its item), through the review queue's accept of a guard item
+// (modelcat.AcceptGuard). Only an admin of the catalog admin project may: the item lists the action only there, and
+// this checks the caller's role. It writes no registry change, so the applied item has nothing to undo. It runs under
+// the inbox's lock: the catalog's inbox steps after this run skip this project and do their work after the next run.
 func releaseSource(ctx context.Context, d Deps, it core.InboxItem, in ActInput) (ActDone, error) {
 	if d.Catalog == nil {
 		return ActDone{}, core.Errorf(core.ErrConflict, "the model catalog does not run on this server")

@@ -89,8 +89,9 @@ func guardSource(item core.ReviewItem) string {
 }
 
 // AcceptGuard runs the guard's source again with its guards skipped, then accepts every open guard item of that source.
-// A held price's item (scope price) runs nothing: it writes that price (acceptHeldPrice), and the run it answers is
-// the zero run.
+// The run settles the source's held prices first, while it still holds the source (settleHeld): each is accepted once
+// its offer has that price, or closed by catalog with the reason when it can no longer be written. A held price's own
+// item (scope price) runs nothing: it writes that price (acceptHeldPrice), and the run it answers is the zero run.
 func (s *Service) AcceptGuard(ctx context.Context, act ReviewAction, item core.ReviewItem) (core.CatalogRun, core.ReviewItem, error) {
 	if heldScope(item) {
 		it, err := s.acceptHeldPrice(ctx, act, item)
@@ -100,7 +101,13 @@ func (s *Service) AcceptGuard(ctx context.Context, act ReviewAction, item core.R
 	if source == "" {
 		return core.CatalogRun{}, core.ReviewItem{}, core.Errorf(core.ErrConflict, "review item %d names no source; reject it instead", item.ID)
 	}
-	rr, err := s.Run(ctx, source, item.Project, RunOptions{DryRun: act.DryRun, SkipGuards: true, Prober: act.Prober})
+	opts := RunOptions{DryRun: act.DryRun, SkipGuards: true, Prober: act.Prober}
+	if !act.DryRun {
+		opts.settle = func(ctx context.Context, rr *RunResult, batch core.SourceBatch) error {
+			return s.settleHeld(ctx, act, item, rr.Run, batch)
+		}
+	}
+	rr, err := s.Run(ctx, source, item.Project, opts)
 	if errors.Is(err, ErrRunning) {
 		return core.CatalogRun{}, core.ReviewItem{}, core.Errorf(core.ErrConflict, "source %s is running; try again when its run ends", source)
 	}
@@ -120,7 +127,8 @@ func (s *Service) AcceptGuard(ctx context.Context, act ReviewAction, item core.R
 		return run, core.ReviewItem{}, err
 	}
 	for _, other := range open {
-		if other.ID == item.ID || other.Project != item.Project || guardSource(other) != source {
+		// The run settled the held prices (settleHeld); a dry run settles none and writes nothing.
+		if other.ID == item.ID || other.Project != item.Project || guardSource(other) != source || heldScope(other) {
 			continue
 		}
 		if _, err := s.Resolve(ctx, act, other, "accepted"); err != nil && !errors.Is(err, core.ErrConflict) {
