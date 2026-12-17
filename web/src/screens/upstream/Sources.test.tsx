@@ -144,6 +144,7 @@ describe('where bobr looks', () => {
     const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
     await user.click(await screen.findByRole('button', { name: 'Check models.dev now' }));
     expect(await screen.findByText('models.dev: checked.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check every vendor now' }).textContent).toBe('Check now');
     await user.click(screen.getByRole('button', { name: 'Check every vendor now' }));
     expect(await screen.findByText("Your vendors' lists: checked.")).toBeTruthy(); // a button is held while a sync runs
     await user.click(screen.getByRole('button', { name: 'Check everything now' }));
@@ -279,9 +280,12 @@ describe('turning a source on or off', () => {
     const sw = within(md).getByRole('switch', { name: 'models.dev on' });
     expect(within(sw.closest('.up-swt') as HTMLElement).getByText('On')).toBeTruthy();
     expect(md.textContent!.indexOf('On')).toBeLessThan(md.textContent!.indexOf('Check now'));
-    // The heading's switch, with its words, comes before Check every vendor now.
+    // The heading's switch, with its words, comes before the vendors' Check now.
     const head = screen.getByRole('switch', { name: "Your vendors' lists on" }).closest('.up-h') as HTMLElement;
-    expect(head.textContent!.indexOf('On')).toBeLessThan(head.textContent!.indexOf('Check every vendor now'));
+    expect(head.textContent!.indexOf('On')).toBeLessThan(head.textContent!.indexOf('Check now'));
+    const seed = within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement;
+    expect(within(seed).getByText('Runs once').className).toBe('muted');
+    expect(within(seed).queryByRole('switch')).toBeNull();
   });
 
   it("puts the vendors' switch in its heading, and cancel writes nothing", async () => {

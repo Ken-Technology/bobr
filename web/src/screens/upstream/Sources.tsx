@@ -107,7 +107,10 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
     { key: 'last', header: 'Last check', cell: (s) => lastCheck(sourceState(s)) },
   ];
   // The switch comes before Check now, under its own head, so neither reads as the other's label.
-  if (catalogs.some((s) => s.editable)) sourceCols.push({ key: 'on', header: 'Checks', cell: onOff });
+  // The snapshot has no switch: it loads once, and its cell says so.
+  if (catalogs.some((s) => s.editable)) {
+    sourceCols.push({ key: 'on', header: 'Checks', cell: (s) => (s.kind === 'seed' ? <span className="muted">Runs once</span> : onOff(s)) });
+  }
   if (canCheck) {
     sourceCols.push({
       key: 'check', header: '', align: 'right',
@@ -138,7 +141,7 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
             {vendors && sourceState(vendors).tone !== 'ok' && lastCheck(sourceState(vendors))}
             {vendors && onOff(vendors)}
             {canCheck && vendors && checkable(vendors) && (
-              <Button size="sm" variant="ghost" held={held} onClick={() => check('vendors')}>{label('vendors', 'Check every vendor now')}</Button>
+              <Button size="sm" variant="ghost" held={held} aria-label="Check every vendor now" onClick={() => check('vendors')}>{label('vendors', 'Check now')}</Button>
             )}
           </div>
           <DataTable label="Vendor lists" rows={vendors?.vendors ?? []} rowKey={(v) => v.vendor} columns={vendorCols}
