@@ -188,6 +188,12 @@ describe('inbox', () => {
     expect(calls.filter((c) => c.path === '/admin/v1/inbox').every((c) => !c.query.has('kind'))).toBe(true);
   });
 
+  it('draws no Kind menu on a chip that holds one kind', async () => {
+    renderWithApp({ hash: '#/inbox?group=config', routes: inboxRoutes() });
+    await screen.findByRole('group', { name: 'Show' });
+    expect(screen.queryByRole('combobox', { name: 'Kind' })).toBeNull();
+  });
+
   it('says when a kind has nothing', async () => {
     renderWithApp({ hash: '#/inbox?kind=gone', routes: inboxRoutes() });
     expect(await screen.findByText('Nothing of this kind')).toBeTruthy();
