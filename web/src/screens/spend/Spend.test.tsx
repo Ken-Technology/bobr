@@ -6,6 +6,14 @@ import { screen } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 
+// cssOf is a stylesheet of this screen, with its comments removed.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 function row(key: string, day: string, cost_usd: number, calls = 10) {
   return { key, day, calls, cost_usd, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
     cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0, errors: 0 };
@@ -218,6 +226,29 @@ describe('spend', () => {
     expect(screen.getByText('$30.00')).toBeTruthy();                        // spent on failed attempts
     expect(screen.getByText('7.5% of spend')).toBeTruthy();                 // 30 of 400
     expect(screen.getByText('4 calls had no price and count as $0.')).toBeTruthy();
+    // What failed attempts cost opens those calls; unpriced calls have no filter of their own, so they stay words.
+    expect(screen.getByRole('link', { name: '$30.00' }).getAttribute('href')).toBe('#/calls?status=error&since=2026-11-01&until=2026-12-01');
+    expect(screen.getByText('4 calls had no price and count as $0.').closest('a')).toBeNull();
+  });
+
+  it('links the key chosen for the chart to its page, when it has one', async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await user.click(await screen.findByRole('button', { name: 'support' }));
+    expect(screen.getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
+  });
+
+  it('keeps a caller in the chart heading as words: a caller has no page', async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=caller' });
+    await user.click(await screen.findByRole('button', { name: 'checkout-web' }));
+    expect(screen.queryByRole('link', { name: 'checkout-web' })).toBeNull();
+  });
+
+  it('tops the figures on one line and fills the share bars grey', async () => {
+    const css = await cssOf('spend.css');
+    expect(css).toMatch(/\.spend \.spend-stats\{[^}]*align-items:flex-start/);
+    const bar = css.match(/\.spend \.share \.bar i\{([^}]*)\}/)![1];
+    expect(bar).toContain('background:var(--text-2)');
+    expect(bar).not.toContain('--violet');
   });
 
   it('opens the calls behind a number, and filters by group or operation', async () => {

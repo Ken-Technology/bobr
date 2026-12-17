@@ -11,7 +11,7 @@
 .spend .spend-hint{margin:6px 0 0;font-size:12.5px;color:var(--muted)}
 
 /* stats */
-.spend .spend-stats{display:flex;align-items:flex-end;gap:40px;margin-bottom:20px;flex-wrap:wrap}
+.spend .spend-stats{display:flex;align-items:flex-start;gap:40px;margin-bottom:20px;flex-wrap:wrap}
 .spend .stat .lb{font-size:13px;color:var(--muted)}
 .spend .stat .big{font-size:32px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin-top:2px}
 .spend .stat .mid{font-size:20px;font-weight:500;letter-spacing:-.01em;line-height:1.2;margin-top:2px;color:var(--text-2)}
@@ -59,7 +59,7 @@
 .spend .spend-key{display:block;width:100%;border:0;padding:0;background:transparent;text-align:left;cursor:pointer;color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .spend .share{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 .spend .share .bar{width:44px;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
-.spend .share .bar i{display:block;height:100%;background:var(--violet);border-radius:4px}
+.spend .share .bar i{display:block;height:100%;background:var(--text-2);border-radius:4px}
 .spend .spend-empty{min-height:120px}
 
 @media (max-width:767px){
