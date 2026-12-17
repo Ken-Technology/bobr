@@ -144,7 +144,11 @@ export function entryWords(c: Change): string[] {
   return renamed ? [renamed, ...lines] : lines;
 }
 
-// Entry is one change. set is the change set it was made in, once read: the change names it, and Undo all
+// FOLD is the length from which an entry shows only its first sentence, with a toggle for the rest.
+const FOLD = 4;
+
+// Entry is one change. An entry of FOLD sentences or more shows its first, then "and N more changes", which opens
+// the rest. set is the change set it was made in, once read: the change names it, and Undo all
 // undoes the whole set beside Revert, which reverts this change alone. A rename made in a set has no Revert:
 // the server undoes it only with its set, which also puts back every object it rewrote. A set the server never
 // undoes, or one already undone, has no Undo all. onReverted gets the name a reverted rename gave the object back.
@@ -153,11 +157,19 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
 }) {
   const lines = entryWords(c);
   const [open, setOpen] = useState(false);
+  const said = lines.length ? lines : ['Saved again with no change to its settings.'];
+  const [all, setAll] = useState(false);
+  const folds = said.length >= FOLD;
   return (
     <div className="chg">
       <Avatar c={c} />
       <div>
-        {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
+        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
+        {folds && (
+          <button type="button" className="rg-fold" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? 'Show fewer' : `and ${count(said.length - 1)} more changes`}
+          </button>
+        )}
         <div className="meta">
           <span>{c.actor}</span>
           {c.on_behalf_of && <Pill title={`On behalf of ${c.on_behalf_of}`}>{c.on_behalf_of}</Pill>}
