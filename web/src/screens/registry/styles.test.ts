@@ -1,0 +1,87 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The registry screens' layout rules jsdom cannot draw. Each test reads a stylesheet of this folder as text, its
+// comments left out, and looks for the rule.
+import { describe, expect, it } from 'vitest';
+
+async function sheet(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+// phone is the text of a sheet's phone blocks, @media (max-width:767px), joined.
+const phone = (css: string) => [...css.matchAll(/@media \(max-width:767px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+
+describe('registry stylesheets', () => {
+  it('keeps an operation\'s thinking level on one line', async () => {
+    expect(await sheet('registry.css')).toContain('.rg .rg-think{white-space:nowrap}');
+  });
+
+  it("draws no table header box on an Operations card, whose box is in the card's header", async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .rg-ops .dtbl-hd .dtbl-ck input{display:none}');
+    expect(phone(css)).toContain('.rg .rg-ops .dtbl thead{display:none}');
+    expect(css).toContain('.rg .rg-gh h2 .mono{font-size:14px;font-weight:600}');
+  });
+
+  it("keeps a group card's menu on its header's first line on a phone, with what the group sets under it", async () => {
+    expect(phone(await sheet('registry.css'))).toContain('.rg .rg-gh .rg-gset{order:1;flex-basis:100%}');
+  });
+
+  it('lays a settings row out as label, then value with its source; on a phone, one column', async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .rg-set{grid-template-columns:minmax(96px,auto) minmax(0,1fr)}');
+    expect(css).toContain('.rg .kv dd > .rg-from{margin-left:8px}');
+    expect(phone(css)).toContain('.rg .kv.rg-set{grid-template-columns:minmax(0,1fr);row-gap:2px}');
+    expect(phone(css)).toContain('.rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}');
+  });
+
+  it("shows an override's settings on a phone, on a line under its tenant", async () => {
+    const p = phone(await sheet('registry.css'));
+    expect(p).not.toContain('.rg .rg-ov > :nth-child(2){display:none}');
+    expect(p).toContain('.rg .rg-ov > :nth-child(2){grid-column:1;grid-row:2;font-size:13px;color:var(--muted);white-space:normal}');
+  });
+
+  it('lets a route bar wrap rather than cut a vendor name', async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .rv .rbar{flex-wrap:wrap;height:auto;row-gap:3px}');
+    expect(css).toContain('.rg .rv .rseg{min-width:fit-content;height:34px}');
+  });
+
+  it("lays a page's props out as two columns on a phone, with the upstream state on a row of its own", async () => {
+    const p = phone(await sheet('registry.css'));
+    expect(p).toContain('.rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}');
+    expect(p).toContain('.rg .props .rg-upr{grid-column:1 / -1}');
+    expect(p).toContain('.rg .rg-up .link{white-space:nowrap}');
+  });
+
+  it("draws a history entry's fold toggle as a grey line", async () => {
+    expect(await sheet('registry.css')).toContain('.rg .chg .rg-fold{margin-top:2px;padding:0;border:0;background:none;font-size:12.5px;color:var(--muted)}');
+  });
+
+  it('sets the list prices in tabular figures on one line', async () => {
+    expect(await sheet('models-bulk.css')).toContain('.rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}');
+  });
+
+  it("sets a phone's In cell at the left of its card, as Out and every other value are", async () => {
+    const p = phone(await sheet('models-bulk.css'));
+    expect(p).toContain('.rg .mb-price{align-items:flex-start}');
+    expect(p).toContain('.rg .mb-price small{text-align:left}');
+    expect(p).toContain('.rg .mb-rate{white-space:normal}');
+  });
+
+  it('puts the Vendors list in the shared page, says Needs you in amber, and lets a row menu open past the table', async () => {
+    const css = await sheet('vendors-bulk.css');
+    expect(css).not.toContain('.vb-page');
+    expect(css).toContain('.rg .vb-needs{color:var(--amber)}');
+    expect(css).toContain('.rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}');
+  });
+
+  it('draws an unmet privacy check as an amber box', async () => {
+    expect(await sheet('registry.css')).toContain(
+      '.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}');
+  });
+});

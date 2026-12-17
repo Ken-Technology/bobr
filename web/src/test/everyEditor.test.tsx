@@ -41,15 +41,28 @@ async function pressThen(user: UserEvent, name: string | RegExp, opens: string |
   return dialog(opens);
 }
 
-// editor presses a button and returns the object editor it opens, once its form is drawn: a stored
-// object can show a loading panel of the same name first.
-async function editor(user: UserEvent, name: string | RegExp, opens: string | RegExp, scope?: HTMLElement): Promise<HTMLElement> {
-  await press(user, name, scope);
+// drawn returns the object editor named opens once its form is drawn: a stored object can show a loading panel
+// of the same name first.
+function drawn(opens: string | RegExp): Promise<HTMLElement> {
   return waitFor(() => {
     const drawer = screen.getByRole('dialog', { name: opens });
     if (!drawer.querySelector('fieldset.oe-fields')) throw new Error(`The editor ${String(opens)} has not drawn its form yet.`);
     return drawer;
   });
+}
+
+// editor presses a button and returns the object editor it opens, once its form is drawn.
+async function editor(user: UserEvent, name: string | RegExp, opens: string | RegExp, scope?: HTMLElement): Promise<HTMLElement> {
+  await press(user, name, scope);
+  return drawn(opens);
+}
+
+// fromMenu opens a More menu (a list row's or a card's), chooses one of its rows, and returns the object editor it
+// opens, once its form is drawn.
+async function fromMenu(user: UserEvent, menu: string | RegExp, item: string, opens: string | RegExp): Promise<HTMLElement> {
+  await press(user, menu);
+  await user.click(await screen.findByRole('menuitem', { name: item }));
+  return drawn(opens);
 }
 
 const OP = /^operation support\.reply/;
@@ -58,7 +71,8 @@ const PATHS: Path[] = [
   // Operations, groups, overrides, models, routes, vendors and the project settings: web/src/screens/registry.
   { screen: 'registry', name: 'new operation', route: '#/operations', open: (u) => editor(u, 'New operation', /^New operation/) },
   { screen: 'registry', name: 'new group', route: '#/operations', open: (u) => editor(u, 'New group', /^New group/) },
-  { screen: 'registry', name: 'edit a group', route: '#/operations', open: (u) => editor(u, /^Edit group/, /group /) },
+  { screen: 'registry', name: 'edit a group, from its card menu', route: '#/operations',
+    open: (u) => fromMenu(u, /^More for group/, 'Edit group', /group /) },
   { screen: 'registry', name: 'edit an operation', route: '#/operations/support.reply', open: (u) => editor(u, 'Edit', OP) },
   { screen: 'registry', name: "change an operation's model", route: '#/operations/support.reply', open: (u) => editor(u, 'Change model', OP) },
   { screen: 'registry', name: "change an operation's thinking", route: '#/operations/support.reply', open: (u) => editor(u, 'Change thinking', OP) },
@@ -88,11 +102,14 @@ const PATHS: Path[] = [
   { screen: 'registry', name: "a model's route", route: '#/models/large-1', open: (u) => editor(u, 'Edit route', /large-1/) },
   { screen: 'registry', name: 'duplicate a model', route: '#/models/large-1', open: (u) => pressThen(u, 'Duplicate', /^Duplicate large-1/) },
   { screen: 'registry', name: 'new vendor', route: '#/vendors', open: (u) => editor(u, 'New vendor', /^New vendor/) },
-  { screen: 'registry', name: 'edit a vendor', route: '#/vendors', open: (u) => editor(u, 'Edit vendor fake-a', /^vendor fake-a/) },
-  { screen: 'registry', name: "a vendor's privacy", route: '#/vendors', open: (u) => editor(u, 'Edit privacy of vendor fake-a', /^vendor fake-a/) },
+  { screen: 'registry', name: 'edit a vendor, from its row menu', route: '#/vendors',
+    open: (u) => fromMenu(u, 'More for vendor fake-a', 'Edit', /^vendor fake-a/) },
+  { screen: 'registry', name: "a vendor's privacy, from its row menu", route: '#/vendors',
+    open: (u) => fromMenu(u, 'More for vendor fake-a', 'Privacy', /^vendor fake-a/) },
   { screen: 'registry', name: "store a vendor's key from its form", route: '#/vendors',
-    open: async (u) => pressThen(u, 'Store a new one', 'Store a new secret', await editor(u, 'Edit vendor fake-a', /^vendor fake-a/)) },
-  { screen: 'registry', name: "a mapped vendor's mapping", route: '#/vendors', open: (u) => editor(u, 'Mapping of vendor fake-j', /fake-j/) },
+    open: async (u) => pressThen(u, 'Store a new one', 'Store a new secret', await fromMenu(u, 'More for vendor fake-a', 'Edit', /^vendor fake-a/)) },
+  { screen: 'registry', name: "a mapped vendor's mapping, from its row menu", route: '#/vendors',
+    open: (u) => fromMenu(u, 'More for vendor fake-j', 'Mapping', /fake-j/) },
   { screen: 'registry', name: 'add a vendor from a preset', route: '#/vendors',
     open: async (u) => {
       await press(u, 'Add from preset');

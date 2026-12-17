@@ -13,10 +13,17 @@
 .rg .mb-chip[aria-current="true"]{background:var(--sel);box-shadow:none;color:var(--text)}
 .rg .mb-chip .n{color:var(--faint);font-weight:400;font-variant-numeric:tabular-nums}
 
-/* The price cell: the price, and how it is kept on a small line under it. */
-.rg .mb-price{display:flex;flex-direction:column;gap:2px;line-height:1.3}
-.rg .mb-price small{font-size:11.5px;color:var(--muted)}
-.rg .mb-price .pill{align-self:flex-start}
+/* The price cells: In with how the price is kept on a small line under it, and Out; right-aligned figures. */
+.rg .mb-price{display:flex;flex-direction:column;align-items:flex-end;gap:2px;line-height:1.3}
+.rg .mb-price small{font-size:11.5px;color:var(--muted);text-align:right}
+.rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* On a phone a row is a card whose values sit at the left of their column: the In cell follows them, and a price
+   in words ("$0.0223 cache read per 1M tokens") wraps in the card's narrow value column. */
+@media (max-width:767px){
+  .rg .mb-price{align-items:flex-start}
+  .rg .mb-price small{text-align:left}
+  .rg .mb-rate{white-space:normal}
+}
 
 /* One pick among a few, each a card; the picked one has a violet ring, as it is a selection. */
 .mb-choice{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;border:0}

@@ -5,13 +5,14 @@
 // (Changes).
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
-import type { ModelSpec, ThinkingLevel } from '../../api/types';
+import type { ApiObject, ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Tabs } from '../../ui/kit';
+import { ChangeLine } from '../../ui/ChangeLine';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
@@ -26,10 +27,11 @@ import {
   type SettingKey, THINKING_LADDER,
 } from './registry';
 import {
-  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, type Source,
+  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, reasonWords, type Source,
+  unmetHeadline,
 } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
-import { FROM_LABEL, SETTING_LABEL, settingWords } from './Settings';
+import { FromNote, SETTING_LABEL, settingWords } from './Settings';
 import type { BulkResult } from '../../lib/changeSets';
 import {
   backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
@@ -108,7 +110,7 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
             ) : (
               <a className="ent mono" href={href('models', name)}>{name}</a>
             )}
-            {m && m.source !== 'operation' && <span className="muted">{FROM_LABEL[m.source]}</span>}
+            {m && <FromNote source={m.source} group={v.spec.group} />}
           </div>
         ) : (
           <p className="muted rg-plain">No model is set for this operation.</p>
@@ -141,7 +143,7 @@ function ThinkingCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; on
   return (
     <Card>
       <CardHeader title="Thinking">
-        {t && t.source !== 'operation' && <span className="muted rg-hint">{FROM_LABEL[t.source]}</span>}
+        {t && <FromNote source={t.source} group={v.spec.group} />}
         <span className="rg-level">{sent ? labels[sent] : level ? (LEVEL_WORDS[level] ?? level) : 'Not set'}</span>
         {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
       </CardHeader>
@@ -185,7 +187,7 @@ function LadderCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onCh
   return (
     <Card>
       <CardHeader title="Thinking">
-        {t && t.source !== 'operation' && <span className="muted rg-hint">{FROM_LABEL[t.source]}</span>}
+        {t && <FromNote source={t.source} group={v.spec.group} />}
         <span className="rg-level">{level ? cap(level) : 'Not set'}</span>
         {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
       </CardHeader>
@@ -208,9 +210,6 @@ const TENANT_KEYS_TEXT: Record<string, string> = {
   off: 'Tenant keys are ignored.',
 };
 
-// fromText names the level a value comes from: "from group", "from the operation".
-const fromText = (s: Source) => (s === 'operation' ? 'from the operation' : FROM_LABEL[s]);
-
 // pickText is who may pick what: the operation's model, then each listed model.
 function pickText(model: string | undefined, policy: PickPolicy | undefined): string {
   if (!policy?.models?.length) return "No picks: calls run the operation's model";
@@ -218,8 +217,10 @@ function pickText(model: string | undefined, policy: PickPolicy | undefined): st
   return [...(model ? [`${model} (the operation's model)`] : []), ...names].join(', ');
 }
 
-// CheckLines is the server's privacy check for one operation, or why there is none.
-function CheckLines({ name }: { name: string }) {
+// CheckLines is the server's privacy check for one operation, or why there is none. A requirement no vendor meets is
+// an amber box: who asks and what, one line per vendor that falls short, and Edit override for an override when
+// onEditOverride is given.
+function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (override: string) => void }) {
   const check = useApi<PrivacyCheck>('/admin/v1/privacy/check', { operation: name });
   if (check.error) {
     if (isNotBuilt(check.error)) return <span className="muted rg-zero">The privacy check is not built yet.</span>;
@@ -237,8 +238,17 @@ function CheckLines({ name }: { name: string }) {
         </div>
       ))}
       {unmet.map((u, i) => (
-        <div key={`u${i}`} className="rg-warn">
-          {`${u.override ? `Override ${u.override}` : `Operation ${u.operation}`}: ${u.need} - no vendor meets it (${(u.reasons ?? []).join('; ')})`}
+        <div key={`u${i}`} className="rg-unmet">
+          <Icon name="info" size={16} />
+          <div>
+            <p className="rg-unmet-h"><ChangeLine text={unmetHeadline(u)} /></p>
+            {(u.reasons ?? []).length > 0 && (
+              <ul>{(u.reasons ?? []).map((x, j) => <li key={j}><ChangeLine text={reasonWords(x)} /></li>)}</ul>
+            )}
+            {u.override && onEditOverride && (
+              <button type="button" className="link rg-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</button>
+            )}
+          </div>
         </div>
       ))}
     </>
@@ -246,8 +256,9 @@ function CheckLines({ name }: { name: string }) {
 }
 
 // TenancyCard shows what the operation requires of a vendor, the models callers may pick, the
-// tenant_keys setting, and the server's privacy check for this operation.
-function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
+// tenant_keys setting, and the server's privacy check for this operation. onEditOverride opens an override's drawer
+// from the check.
+function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => void; onEditOverride?: (override: string) => void }) {
   const only = v.spec.variants?.length === 1 ? v.spec.variants[0] : undefined;
   const privacy = effectivePrivacy(v, only);
   const picks = effectivePicks(v, only);
@@ -256,6 +267,7 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   const need = privacyText(privacy.need);
   const model = typeof v.settings.model?.value === 'string' ? v.settings.model.value : undefined;
   const line = (text: ReactNode, key?: string) => <div key={key} className="muted rg-hint rg-zero">{text}</div>;
+  const from = (s: Source) => <FromNote source={s} group={v.spec.group} operation />;
   return (
     <Card className="rg-gap">
       <CardHeader title="Privacy and picks">
@@ -267,28 +279,25 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
             <dt>Requires</dt>
             <dd>
               {need ? <span className="mono">{need}</span> : <span className="faint rg-zero">Nothing</span>}
-              {privacy.levels.map((l) => line(`${privacyText(l.need)} ${fromText(l.source)}`, l.source))}
+              {privacy.levels.map((l) => line(<>{privacyText(l.need)} {from(l.source)}</>, l.source))}
             </dd>
-            <dd className="d muted" />
           </div>
           <div className="rg-kvr">
             <dt>Callers may pick</dt>
-            <dd>{pickText(model, picks?.policy)}</dd>
-            <dd className="d muted">{picks ? fromText(picks.source) : ''}</dd>
+            <dd>{pickText(model, picks?.policy)}{picks && from(picks.source)}</dd>
           </div>
           <div className="rg-kvr">
             <dt>Tenant keys</dt>
             <dd>
               <span>{use.source ? keys : `${keys} (the default)`}</span>
+              {use.source && from(use.source)}
               {TENANT_KEYS_TEXT[use.use] && line(TENANT_KEYS_TEXT[use.use])}
               {line("Each key's mode is set on the Tenants screen.")}
             </dd>
-            <dd className="d muted">{use.source ? fromText(use.source) : ''}</dd>
           </div>
           <div className="rg-kvr">
             <dt>Check</dt>
-            <dd><CheckLines name={v.name} /></dd>
-            <dd className="d muted" />
+            <dd><CheckLines name={v.name} onEditOverride={onEditOverride} /></dd>
           </div>
         </dl>
         <div className="foot">Tenant overrides can require more for their tenant.</div>
@@ -302,7 +311,7 @@ const UNSET: Partial<Record<SettingKey, string>> = { vendors: "Not set: the mode
 
 // OperationSettings lists the settings the operation's calls run with, but the model and the thinking level,
 // which the cards above show: each value in words, or what no value means, and the level it comes from.
-function OperationSettings({ effective }: { effective: Partial<Record<SettingKey, Effective>> }) {
+function OperationSettings({ effective, group }: { effective: Partial<Record<SettingKey, Effective>>; group?: string }) {
   return (
     <dl className="kv rg-set">
       {SETTING_KEYS.filter((k) => k !== 'model' && k !== 'thinking').map((k) => {
@@ -310,8 +319,10 @@ function OperationSettings({ effective }: { effective: Partial<Record<SettingKey
         return (
           <div key={k} className="rg-kvr">
             <dt>{SETTING_LABEL[k]}</dt>
-            <dd className={e ? undefined : 'faint'}>{e ? settingWords(k, e.value) : UNSET[k] ?? 'Not set'}</dd>
-            <dd className="d muted">{e ? (FROM_LABEL[e.source] ?? '') : ''}</dd>
+            <dd className={e ? undefined : 'faint'}>
+              {e ? settingWords(k, e.value) : UNSET[k] ?? 'Not set'}
+              {e && <FromNote source={e.source} group={group} />}
+            </dd>
           </div>
         );
       })}
@@ -329,6 +340,13 @@ function Overview({ r, v, onTenancy, onOperation }: {
   onOperation?: (focus: 'model' | 'thinking' | 'variants') => void; // the operation's drawer, at that field
 }) {
   const run = runOf(r, v);
+  const mayOverride = can(useSession(), editRole('override'));
+  // override is the open override drawer, for the Overrides card's rows and the privacy check's Edit override.
+  const [override, setOverride] = useState<{ object?: ApiObject } | null>(null);
+  const editOverride = (name: string) => {
+    const o = byName(r.overrides, name);
+    if (o) setOverride({ object: o });
+  };
   return (
     <>
       {(v.spec.variants?.length ?? 0) > 1
@@ -343,12 +361,12 @@ function Overview({ r, v, onTenancy, onOperation }: {
           {onOperation && <Button size="xs" aria-label={`Edit settings of ${v.name}`} onClick={() => onOperation('model')}>Edit</Button>}
         </CardHeader>
         <div className="cb">
-          <OperationSettings effective={v.settings} />
+          <OperationSettings effective={v.settings} group={v.spec.group} />
           <div className="foot">Without tenant and entity overrides.</div>
         </div>
       </Card>
-      <TenancyCard v={v} onEdit={onTenancy} />
-      <OverridesCard r={r} v={v} />
+      <TenancyCard v={v} onEdit={onTenancy} onEditOverride={mayOverride ? editOverride : undefined} />
+      <OverridesCard r={r} v={v} editing={override} onEditing={setOverride} />
       <div className="rg-gap">
         <WhereUsed kind="operation" name={v.name} />
       </div>

@@ -25,8 +25,9 @@ async function open(user: UserEvent, dialogName: string, to: string): Promise<HT
   return d;
 }
 
-// The labels of the page header's buttons, in order.
-const headerButtons = () => [...screen.getByRole('button', { name: 'Rename' }).parentElement!.querySelectorAll('button')].map((b) => b.textContent);
+// The labels of the page header's buttons, in order, the phone's More menu left out.
+const headerButtons = () => [...screen.getByRole('button', { name: 'Rename' }).parentElement!.querySelectorAll('button')]
+  .filter((b) => !b.closest('.only-phone')).map((b) => b.textContent);
 
 // The name each reviewed object is listed under, in order.
 const reviewed = (list: HTMLElement) => [...list.children].map((li) => li.querySelector('.bulk-obj .mono')?.textContent);

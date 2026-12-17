@@ -5,9 +5,9 @@
 // the catalog's facts, and every place that names the model.
 import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
-import type { ThinkingLevel } from '../../api/types';
+import type { ModelThinking, ThinkingLevel } from '../../api/types';
 import { count } from '../../lib/format';
-import { levelLabels, sentLine, useModelThinking } from '../../lib/thinking';
+import { levelLabels, sentLine } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { filterHref } from '../../ui/filter';
 import { Button, Card, CardHeader } from '../../ui/kit';
@@ -62,9 +62,10 @@ const UNSET = 'unset';
 // operations that run the model use it: the level each call on the model is sent at, from the operation, its
 // group or the project, in every A/B arm that runs the model, mapped onto the levels the card lists as the server
 // rounds a level the model lacks. An operation counts under each level one of its arms uses, and as unset when one
-// sets no level at all.
-export function ThinkingCard({ r, name, levels }: { r: Registry; name: string; levels: ThinkingLevel[] | undefined }) {
-  const words = useModelThinking(name).data;
+// sets no level at all. words is what GET /admin/v1/thinking/levels says of the model, which the page reads.
+export function ThinkingCard({ r, name, levels, words }: {
+  r: Registry; name: string; levels: ThinkingLevel[] | undefined; words: ModelThinking | undefined;
+}) {
   const shown = words?.levels ?? levels ?? [];
   const uses = users(r, name).map((v) => {
     const out = new Set<string>();

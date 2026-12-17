@@ -97,9 +97,9 @@ describe('vendor page', () => {
     const rows = rowsOf('Limits and load');
     expect(within(screen.getByRole('table', { name: 'Limits and load' })).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
       ['Model', 'Vendor id', 'Place', 'Route limits', 'Load now', 'Limit a minute', 'Last 429']);
-    // A phone leaves Limit a minute out, as the model page does.
+    // A phone keeps Limit a minute, as the model page does.
     expect(within(screen.getByRole('table', { name: 'Limits and load' })).getAllByRole('columnheader')
-      .filter((h) => h.classList.contains('hide-phone')).map((h) => h.textContent)).toEqual(['Limit a minute']);
+      .filter((h) => h.classList.contains('hide-phone'))).toHaveLength(0);
     // With Limit a minute beside it, a vendor id such as fake-a/embed-1 broke at its hyphen: it keeps to one line.
     const ids = within(screen.getByRole('table', { name: 'Limits and load' })).getAllByText(/^fake-a\//);
     expect(ids.map((s) => s.textContent)).toEqual(['fake-a/embed-1', 'fake-a/large-1', 'fake-a/mid-1', 'fake-a/small-1', 'fake-a/small-2']);
