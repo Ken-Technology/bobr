@@ -15,16 +15,16 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, filtersFrom } from '../../ui/filter';
 import { Card, EmptyState, ErrorState, Icon } from '../../ui/kit';
 import { bindingText, LabelPills } from './Detail';
+import { PromptParts } from './PromptParts';
 import { promptActions } from './PromptsBulk';
 import type { PromptStats, PromptSummary, Summaries } from './shared/types';
-import { PROMPT_TABS } from './tabs';
 
 // folderOf is the path before a prompt's last segment: "support/billing" for support/billing/refund.
 const folderOf = (name: string) => name.split('/').slice(0, -1).join('/');
@@ -202,7 +202,7 @@ export function List({ query }: { query: URLSearchParams }) {
   return (
     <>
       <SectionHeader tab="prompts" actions={newPrompt} />
-      <SubTabs label="Prompts" value="prompts" tabs={PROMPT_TABS} />
+      <PromptParts value="prompts" />
       {body}
       {bulk.drawer}
     </>

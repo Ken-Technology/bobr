@@ -211,4 +211,11 @@ describe('prompts list', () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts?tag=nothing-has-this' });
     expect(await screen.findByText('No prompts match this search.')).toBeTruthy();
   });
+
+  it('lights Prompts in the grey switch under the header', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
+    const sub = await screen.findByRole('navigation', { name: 'Prompts' });
+    expect(within(sub).getByRole('link', { name: 'Prompts' }).className).toBe('on');
+    expect(within(sub).getByRole('link', { name: 'Variables' }).getAttribute('aria-current')).toBeNull();
+  });
 });

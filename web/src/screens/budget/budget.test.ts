@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type BudgetStatus, dateTime } from '../budgets/budgets';
 import {
   alertWords, type BudgetAlert, type BudgetPreview, burnPoints, chartLabel, dayEnd, dayStart, DAY, delivery, focusOn, forecastLine, lookupBucket,
-  windowEnd, windowText, bucketParts, bucketText,
+  windowEnd, windowText, bucketMatches, bucketParts, bucketText,
 } from './budget';
 
 const T = (iso: string) => Date.parse(iso);
@@ -213,5 +213,15 @@ describe('bucket names', () => {
     expect(bucketText('tenant=t1,vendor=fake-a')).toBe('tenant t1, vendor fake-a');
     expect(bucketText('tenant=')).toBe('no tenant');
     expect(bucketText('')).toBe('');
+  });
+});
+
+describe('bucketMatches', () => {
+  it('matches each comma-separated part of a search, in any order, as the API or the table writes it', () => {
+    expect(bucketMatches('tenant=t1,vendor=fake-a', 'vendor fake-a, tenant t1')).toBe(true);
+    expect(bucketMatches('tenant=t1,vendor=fake-a', 'vendor=fake-a,tenant=t1')).toBe(true);
+    expect(bucketMatches('tenant=t1,vendor=fake-a', 'T1')).toBe(true);
+    expect(bucketMatches('tenant=t1,vendor=fake-a', 'vendor fake-b, tenant t1')).toBe(false);
+    expect(bucketMatches('tenant=,vendor=fake-a', 'no tenant')).toBe(true);
   });
 });

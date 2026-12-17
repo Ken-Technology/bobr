@@ -7,7 +7,7 @@
 // is on two vendors' rows, so the count comes from the total.
 import { type ReactNode, useRef, useState } from 'react';
 import type { SpendReport } from '../../api/types';
-import { count, dateShort, delta, money, percent } from '../../lib/format';
+import { count, dateShort, delta, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
@@ -196,6 +196,10 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const page = key === undefined ? undefined : PAGE[by];
   const curDays = dailyCost(cur, month, key);
   const prevDays = dailyCost(prev, prevMonth, key);
+  // The projection reads only the days that ended: today's running total moves with every load, a day that ended
+  // does not. On the 1st none has ended, so it shows a dash.
+  const closed = today === undefined ? [] : dailyCost(cur, month).slice(0, today - 1);
+  const projected = closed.length ? money((sum(closed, (v) => v) / closed.length) * month.days) : NONE;
 
   return (
     <>
@@ -208,7 +212,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         {isCurrent ? (
           <div className="stat">
             <div className="lb">Projected for {month.name}</div>
-            <div className="mid">{money(total / ((now.getTime() - month.start.getTime()) / (month.end.getTime() - month.start.getTime())))}</div>
+            <div className="mid">{projected}</div>
             <div className="dl">{prevMonth.name} closed at {money(prevTotal)}</div>
           </div>
         ) : (
@@ -333,9 +337,10 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
               <span className="nm muted">{t.others ? 'Others' : `No ${by}`}</span>
             ) : (
               <span className="nm">
-                <button type="button" className="spend-key mono" aria-pressed={on} title={t.key} onClick={() => onKey(t.key)}>
-                  {t.key}
-                </button>
+                {link
+                  ? <a className="ent mono spend-key" href={link(t.key)} title={t.key}>{t.key}</a>
+                  : <span className="mono spend-key" title={t.key}>{t.key}</span>}
+                <IconButton icon="chart" label={`Show ${t.key} on the chart`} className="spend-pick" aria-pressed={on} onClick={() => onKey(t.key)} />
               </span>
             )}
             <span className="muted">

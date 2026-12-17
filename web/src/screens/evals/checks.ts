@@ -47,3 +47,12 @@ export function saysOf(row: RunCheckRow, checks: RunCheck[] | undefined): string
   if (row.kind !== 'code' && row.kind !== 'judge') return undefined;
   return checks?.find((c) => c.name === row.name)?.says || undefined;
 }
+
+// notCounted is the judge whose scores a judge row's result does not count, from what the run tested: a judge not
+// trusted yet, a trusted one held back by another, or a pairwise one. undefined for a row that counts, and for
+// any row that is not a judge's.
+export function notCounted(row: RunCheckRow, checks: RunCheck[] | undefined): string | undefined {
+  if (row.kind !== 'judge') return undefined;
+  const c = checks?.find((x) => x.name === row.name);
+  return c && c.kind === 'judge' && !c.counts ? (c.judge ?? c.name) : undefined;
+}

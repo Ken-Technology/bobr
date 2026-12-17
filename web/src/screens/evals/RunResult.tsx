@@ -57,17 +57,30 @@ function Sentence({ text, names, judge }: { text: string; names: string[]; judge
   );
 }
 
+// Progress is a running run's cases with a result as a bar: near-black on the grey track, at most 320px wide.
+function Progress({ done, total }: { done: number; total: number }) {
+  return (
+    <span className="rr-prog" role="progressbar" aria-label="Cases with a result" aria-valuemin={0} aria-valuemax={total}
+      aria-valuenow={Math.min(done, total)} aria-valuetext={`${count(done)} of ${count(total)} cases`}>
+      <i style={{ width: `${Math.min(1, done / total) * 100}%` }} />
+    </span>
+  );
+}
+
 // Line draws one reason in words. While the run is running or paused, "no numbers yet" says how many cases have a
-// result so far. A judge whose scores do not count is named as a link to its page, then, once it has been
-// calibrated, a link to where it disagreed with people on its page.
-function Line({ r, names, going, cases }: { r: VerdictReason; names: string[]; going: boolean; cases?: number }) {
-  if (r.code === 'no_summary' && going && cases !== undefined) return <>{soFarWords(cases)}</>;
+// result so far, with a bar of them under it when total, the cases the run reads, is known. A judge whose scores
+// do not count is named as a link to its page, then, once it has been calibrated, a link on its own line to where
+// it disagreed with people on its page.
+function Line({ r, names, going, cases, total }: { r: VerdictReason; names: string[]; going: boolean; cases?: number; total?: number }) {
+  if (r.code === 'no_summary' && going && cases !== undefined) {
+    return <>{soFarWords(cases)}{total !== undefined && <Progress done={cases} total={total} />}</>;
+  }
   if (r.code !== 'judge_not_counted' || !r.judge) return <Sentence text={reasonWords(r)} names={names} />;
   return (
     <>
       <Sentence text={reasonWords(r)} names={names} judge={r.judge} />
       {r.judge_status !== 'uncalibrated' && (
-        <>{' '}<a className="link" href={`${href('judges', r.judge)}?show=disagreements`}>See where it disagreed with people</a></>
+        <>{' '}<a className="link rr-see" href={`${href('judges', r.judge)}?show=disagreements`}>See where it disagreed with people</a></>
       )}
     </>
   );
@@ -119,7 +132,7 @@ function tiles(v: RunVerdict): Tile[] {
   return out;
 }
 
-export function RunResult({ run }: { run: EvalRunDetail }): ReactElement | null {
+export function RunResult({ run, total }: { run: EvalRunDetail; total?: number }): ReactElement | null {
   if (run.kind === 'calibration') {
     return (
       <p className="rr-cal muted">
@@ -147,8 +160,8 @@ export function RunResult({ run }: { run: EvalRunDetail }): ReactElement | null 
         <span className="rr-ic" aria-hidden="true"><Icon name={ICON[head.result]} size={18} /></span>
         <div className="rr-tx">
           <h2 className="rr-title"><Sentence text={said(head)} names={names} /></h2>
-          {why.length > 0 && <ul className="rr-why">{why.map((r, i) => <li key={i}><Line r={r} names={names} going={going} cases={run.tested?.cases} /></li>)}</ul>}
-          {info.length > 0 && <ul className="rr-info">{info.map((r, i) => <li key={i}><Line r={r} names={names} going={going} cases={run.tested?.cases} /></li>)}</ul>}
+          {why.length > 0 && <ul className="rr-why">{why.map((r, i) => <li key={i}><Line r={r} names={names} going={going} cases={run.tested?.cases} total={total} /></li>)}</ul>}
+          {info.length > 0 && <ul className="rr-info">{info.map((r, i) => <li key={i}><Line r={r} names={names} going={going} cases={run.tested?.cases} total={total} /></li>)}</ul>}
           {canMakeDefault(run, head) && <MakeDefaultButton run={run} candidate={head.candidate} lead />}
         </div>
       </div>

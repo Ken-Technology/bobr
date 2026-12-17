@@ -101,7 +101,7 @@ export function badge(spec: BudgetSpec): Badge {
 // an agent or a person. None for any other budget, and the line under its bar is then left out.
 export function blockedCallers(b: BudgetStatus): string[] {
   const s = b.spec;
-  if (badge(s) !== 'hard' || s.switch_to || (b.state !== 'exhausted' && b.state !== 'over')) return [];
+  if (!blocks(s) || (b.state !== 'exhausted' && b.state !== 'over')) return [];
   const others = SCOPE_FIELDS.some((f) => (f !== 'caller' && s.match?.[f]?.length) || s.exclude?.[f]?.length);
   return others || s.split_by?.length ? [] : (s.match?.caller ?? []);
 }
@@ -111,31 +111,54 @@ export function ticks(spec: BudgetSpec): number[] {
   return spec.alert_at?.length ? spec.alert_at : [0.8];
 }
 
-// fillTone is the bar's color: plain below the first tick, amber from it, red when spent.
-export function fillTone(used: number, at: number[]): '' | 'warn' | 'fail' {
-  if (used >= 1) return 'fail';
+// blocks says whether a spent budget refuses the calls it counts: a hard budget with no cheaper model of its own to
+// switch to. A soft budget moves a call to another vendor or lets it go over, an observe one never changes a call,
+// and a hard one with switch_to runs the call on that model (docs/budgets.md, "What happens as a bucket fills").
+export const blocks = (s: BudgetSpec): boolean => badge(s) === 'hard' && !s.switch_to;
+
+// fillTone is the bar's color: plain below the first tick, amber from it, and once spent red for a budget that
+// blocks and amber for one that does not.
+export function fillTone(used: number, at: number[], blocking = true): '' | 'warn' | 'fail' {
+  if (used >= 1) return blocking ? 'fail' : 'warn';
   return used >= Math.min(...at) ? 'warn' : '';
 }
 
-export const LEVELS: BudgetLevel[] = ['over', 'exhausted', 'alert', 'counting', 'ok'];
+// ShownState is a budget's or a bucket's state as the app shows it. The server's exhausted and over read blocking
+// for a budget that blocks and over for any other; counting (its window being counted again) reads catching up.
+export type ShownState = 'blocking' | 'over' | 'alert' | 'counting' | 'ok';
 
-// LEVEL_LABEL is each state as the filter names it.
-export const LEVEL_LABEL: Record<BudgetLevel, string> = { ok: 'OK', alert: 'Alert', exhausted: 'Exhausted', over: 'Over', counting: 'Counting' };
+// SHOWN is every shown state, worst first: the order of the filter and of the list.
+export const SHOWN: ShownState[] = ['blocking', 'over', 'alert', 'counting', 'ok'];
 
-// stateTone is the dot of a state.
-export function stateTone(state: BudgetLevel): 'ok' | 'warn' | 'fail' {
-  if (state === 'exhausted' || state === 'over') return 'fail';
-  return state === 'alert' || state === 'counting' ? 'warn' : 'ok';
+export function shownState(spec: BudgetSpec, state: BudgetLevel): ShownState {
+  if (state === 'exhausted' || state === 'over') return blocks(spec) ? 'blocking' : 'over';
+  return state;
 }
 
-// sortBudgets orders by state, worst first (over, exhausted, alert, counting, ok), then by the used
+// STATE_WORDS is a state in the State column, STATE_LABEL the same in the filter, and STATE_SENTENCE what it means,
+// one sentence under the list for each state the list shows.
+export const STATE_WORDS: Record<ShownState, string> = {
+  blocking: 'blocking', over: 'over, not blocking', alert: 'alert', counting: 'catching up', ok: 'ok',
+};
+export const STATE_LABEL: Record<ShownState, string> = { blocking: 'Blocking', over: 'Over', alert: 'Alert', counting: 'Catching up', ok: 'OK' };
+export const STATE_SENTENCE: Record<ShownState, string> = {
+  blocking: 'Blocking: spent, and a call it counts is refused when no vendor it leaves open and no cheaper model can take it.',
+  over: 'Over, not blocking: spent, but its calls still go through, on another vendor, on a cheaper model or past the limit.',
+  alert: 'Alert: past an alert mark, still under the limit.',
+  counting: 'Catching up: bobr is adding up the calls already made in its window, after the budget was made or what it counts changed; calls go through meanwhile.',
+  ok: 'OK: under its first alert mark.',
+};
+
+// shownTone is the dot of a shown state: red only for blocking.
+export function shownTone(s: ShownState): 'ok' | 'warn' | 'fail' {
+  return s === 'blocking' ? 'fail' : s === 'ok' ? 'ok' : 'warn';
+}
+
+// sortBudgets orders by the state shown, worst first (blocking, over, alert, catching up, ok), then by the used
 // share, highest first, then by name.
 export function sortBudgets(list: BudgetStatus[]): BudgetStatus[] {
-  const rank = (s: BudgetLevel) => {
-    const i = LEVELS.indexOf(s);
-    return i < 0 ? LEVELS.length : i;
-  };
-  return [...list].sort((a, b) => rank(a.state) - rank(b.state) || b.used - a.used || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const rank = (b: BudgetStatus) => SHOWN.indexOf(shownState(b.spec, b.state));
+  return [...list].sort((a, b) => rank(a) - rank(b) || b.used - a.used || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 // bucketTotal is how many buckets a budget has, the sum of its bucket_counts.

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
+import { fixtures as datasetFixtures } from '../datasets/fixtures';
 import type { EvalRunDetail } from './evals';
 import { calibrationRoute, fixtures } from './fixtures';
 import { casePage } from './fixtures.cases';
@@ -32,6 +33,30 @@ function ending(after: number): { route: FixtureRoute; reads: () => number } {
 afterEach(() => vi.useRealTimers());
 
 describe('a running run', () => {
+  it('says how far it is in its pill, in What was tested and in a bar under the result', async () => {
+    renderWithApp({ hash: '#/evals/runs/run-q3', routes: [...fixtures, ...datasetFixtures, calibrationRoute] });
+    // run-q3 reads the dev split of support-gold: 34 of its 40 cases.
+    expect(await screen.findByText('running · 9 of 34')).toBeTruthy();
+    expect(screen.getByText(/9 of 34 cases so far, the dev split/)).toBeTruthy();
+    const bar = screen.getByRole('progressbar', { name: 'Cases with a result' });
+    expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['9', '34']);
+    expect((bar.firstElementChild as HTMLElement).style.width).toMatch(/^26\.47/);
+  });
+
+  it('shows no progress once it has more cases with a result than its split has now', async () => {
+    // The dataset was edited during the run: its dev split now has 5 cases, under the 9 run-q3 has a result for.
+    const shrunk: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/eval/datasets/support-gold',
+      reply: () => ({ body: { name: 'support-gold', cases: 40, dev: 5, holdout: 35 } }),
+    };
+    const { calls } = renderWithApp({ hash: '#/evals/runs/run-q3', routes: [shrunk, ...fixtures, ...datasetFixtures, calibrationRoute] });
+    expect(await screen.findByText(/9 of 40 cases so far, the dev split/)).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/eval/datasets/support-gold')).toBe(true));
+    expect(screen.getByText('running')).toBeTruthy();
+    expect(screen.queryByText(/running ·/)).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
   it('is read again with its checks and cases every few seconds, once more when it ends, then no more', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const run = ending(2);

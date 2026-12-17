@@ -5,6 +5,8 @@
    screen; the layout comes from .pr, the prompt screens' root. */
 .pv .pv-card{overflow:hidden}
 .pv .pv-differs{text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
+/* a prompt's version: its name in mono, then the version in the text font and grey, as on an eval run */
+.pv .pv-ver{color:var(--muted)}
 
 /* the prompts bobr refuses calls to, above the table */
 .pv .pv-errs{padding:10px 14px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.5}

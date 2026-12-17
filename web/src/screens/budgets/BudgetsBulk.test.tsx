@@ -160,21 +160,21 @@ describe('budgets bulk', () => {
     const { user } = open();
     await tick(user, 'fake-a-monthly');
     expect(within(bar()).getByText('1 selected')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Over 1' }));
+    await user.click(screen.getByRole('button', { name: 'Over 3' }));
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Selected budgets' })).toBeNull());
   });
 
   it('ticks only the shown rows from the header, under a filter', async () => {
     const { user, seen } = open();
     await screen.findByRole('link', { name: 'fc' });
-    await user.click(screen.getByRole('button', { name: 'Exhausted 2' }));
+    await user.click(screen.getByRole('button', { name: 'Over 3' }));
     await user.click(await screen.findByRole('checkbox', { name: 'Select all shown rows' }));
-    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+    expect(within(bar()).getByText('3 selected')).toBeTruthy();
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
-    const drawer = screen.getByRole('dialog', { name: 'Delete · 2 budgets' });
+    const drawer = screen.getByRole('dialog', { name: 'Delete · 3 budgets' });
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
-    await within(drawer).findByRole('button', { name: 'Delete 2 budgets' });
-    expect(JSON.parse(seen[0].body!).writes.map((w: { name: string }) => w.name)).toEqual(['tenant-cap', 'watch']);
+    await within(drawer).findByRole('button', { name: 'Delete 3 budgets' });
+    expect(JSON.parse(seen[0].body!).writes.map((w: { name: string }) => w.name)).toEqual(['metered-op', 'tenant-cap', 'watch']);
   });
 
   it('sends only what changes: the rest stays as stored, and a budget already so is left as is', async () => {

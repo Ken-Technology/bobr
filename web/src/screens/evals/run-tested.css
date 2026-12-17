@@ -51,3 +51,11 @@
   .rt-cmp .rt-val{min-width:0}
   .rt-cmp .rt-val .mono{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 }
+
+/* one line of facts from a tablet up: the dataset's words wrap, the other facts keep their width, so Cost never
+   drops alone to a second line at 1280 */
+@media (min-width:768px){
+  .rt-props{flex-wrap:nowrap}
+  .rt-props > div{flex:none}
+  .rt-props > .rt-grow{flex:0 1 auto}
+}

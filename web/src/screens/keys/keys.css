@@ -11,34 +11,44 @@
 .ky .ky-foot{color:var(--muted);font-size:12.5px;margin:8px 0 0}
 .ky .ky-failed{display:flex;align-items:center;gap:8px;color:var(--text-2)}
 .ky .ky-hint{margin:16px 0 0;font-size:12.5px;color:var(--muted)}
-.ky .ky-hint .link{font-size:inherit}
 
 /* a row's cells: the name and the you pill, the role and what the key is bound to, a date. The created date
-   and its "by" each keep to one line (ky-ell), the "by" under the date and cut at 108 px (its hover has it
-   all), and each grant wraps inside its pill (ky-grant), so the table and its Last used column fit the card at
-   1280 px; the revoked one wraps, or the Revoked filter's two dates a row widen the table past its card */
-.ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0;font-weight:500}
+   and its "by" each keep to one line (ky-ell), the "by" under the date with only the part of an email before
+   its @ (its hover has it all) and cut at 108 px, so the table and its Last used column fit the card at
+   1280 px; the revoked one wraps, or the Revoked filter's two dates a row widen the table past its card. A name
+   is mono at the text's weight: it opens nothing */
+.ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0}
 .ky .ky-nw{white-space:nowrap}
 .ky .ky-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ky .ky-when{display:block;max-width:260px}
 .ky .ky-when > .ky-ell{display:block}
 .ky .ky-by{font-size:12px;color:var(--muted)}
+.ky .ky-at{display:none}
 @media (min-width:768px){.ky .ky-when > .ky-by{max-width:108px}}
 .ky .ky-bound{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+/* from a tablet up a header wraps onto two lines ("Spend this month", "Calls, 7 days") and gives its width to the
+   Role column, whose grants keep one line each, so the table keeps Last used in its card at 1280 px. Its sort
+   button keeps its words on one line and its height fixed (datatable.css), so it wraps too */
+@media (min-width:768px){
+  .ky .dtbl thead th{white-space:normal;vertical-align:bottom}
+  .ky .dtbl thead .dtbl-sort{height:auto;min-height:24px;white-space:normal;text-align:inherit}
+}
 
 /* the revoke drawer's words; the drawer draws in place, under .ky */
 .ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .ky .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
 
-/* a grant in words wraps inside its pill at every width, at most 180 px wide, so the Role column stays narrow and
-   the table keeps Last used in its card at 1280 px. Its words and name flow as one line of text (a pill is a flex
-   box, whose parts would wrap apart); a name breaks only when it alone is wider than the pill. One line is still
-   20px high. */
-.ky .pill.ky-grant{display:inline-block;height:auto;max-width:180px;padding:3px 8px;border-radius:10px;line-height:14px;white-space:normal;overflow-wrap:anywhere;flex:0 1 auto}
+/* a grant is one line in its pill, so the Role column is as wide as its longest grant; on a phone, where the card
+   is narrower, it wraps inside its pill */
+.ky .pill.ky-grant{flex:none}
 
 @media (max-width:767px){
-  /* on a phone a grant takes the card's width, rather than run past its edge */
-  .ky .pill.ky-grant{max-width:100%}
+  /* on a phone a grant takes the card's width, rather than run past its edge: its words and name flow as one line
+     of text (a pill is a flex box, whose parts would wrap apart), and a name breaks only when it alone is wider
+     than the pill. One line is still 20px high */
+  .ky .pill.ky-grant{display:inline-block;height:auto;max-width:100%;padding:3px 8px;border-radius:10px;line-height:14px;white-space:normal;overflow-wrap:anywhere;flex:0 1 auto}
+  /* who made a key shows whole, the domain of an email too, as a phone has no hover */
+  .ky .ky-at{display:inline}
   /* a phone card's lines wrap: a date line is not cut, nor who made the key under it, as a phone has no hover */
   .ky .ky-when{max-width:none;white-space:normal}
   .ky .ky-when > .ky-ell{white-space:normal;overflow-wrap:anywhere}

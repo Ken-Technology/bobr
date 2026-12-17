@@ -17,6 +17,7 @@ import { RunNumbers } from './RunNumbers';
 import { RunResult } from './RunResult';
 import { RunState } from './RunState';
 import { RunTested } from './RunTested';
+import { runTotal } from './tested';
 import { RUN_POLL, useLastData, useWhileRunning } from './useWhileRunning';
 
 const CRUMBS = [{ label: 'Evals', href: '#/evals' }];
@@ -89,6 +90,14 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   // While the run is running or paused, The numbers has nothing to show until a summary or a diff comes: its
   // candidates would only say "No summary yet", which the result already says in words.
   const going = run?.status === 'running' || run?.status === 'paused';
+  // A running or paused run's progress: its cases with a result of the cases it reads. One split's count comes from
+  // its dataset; a run past that count shows none.
+  const tested = run?.tested;
+  const countsPath = going && tested?.dataset && (tested.split === 'dev' || tested.split === 'holdout')
+    ? `/admin/v1/eval/datasets/${encodeURIComponent(tested.dataset)}` : null;
+  const counts = useApi<{ dev: number; holdout: number }>(countsPath);
+  const total = going && tested ? runTotal(tested, counts.data) : undefined;
+  const progress = tested && total !== undefined && total > 0 && tested.cases <= total ? { done: tested.cases, total } : undefined;
   const diffError = diffData ? undefined : diff.error;
   const numbers = !going || Boolean(run?.summary?.candidates?.length) || Boolean(diffData?.diffs?.length || diffData?.pairwise?.length) || Boolean(diffError);
 
@@ -101,8 +110,8 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
     body = (
       <div className="content ev-content">
         {failed.current && <RefreshFailed error={failed.current.error} running={running} />}
-        <RunResult run={run} />
-        <RunTested run={run} />
+        <RunResult run={run} total={progress?.total} />
+        <RunTested run={run} total={progress?.total} />
         <RunChecks run={run} />
         <RunCases run={run} diffs={diffData?.diffs ?? run.summary?.diffs ?? []} gate={gateData} openCase={openCase} />
         {numbers && (
@@ -121,7 +130,7 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
         icon="eval"
         crumbs={CRUMBS}
         title={<Title run={run} id={id} />}
-        actions={run && <><RunState run={run} /><RunActions run={run} onChanged={runAnswer.reload} /></>}
+        actions={run && <><RunState run={run} progress={progress} /><RunActions run={run} onChanged={runAnswer.reload} /></>}
       />
       <div className="scroll">{body}</div>
     </div>

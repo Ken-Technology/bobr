@@ -6,6 +6,7 @@
 import { count, dateShort, decimal, duration, percent } from '../../lib/format';
 import { priceUsd } from '../../lib/objects';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
+import { fmtKappa } from '../judges/judges';
 import { plural, type RunCheck, type RunSide, type RunTested } from './evals';
 
 type Ran = NonNullable<RunSide['ran']>;
@@ -24,14 +25,27 @@ export function splitWords(split: RunTested['split']): string {
 // casesWords is the data the run read: "33 of 120 cases, the dev split, as of Dec 10". The dataset's own count
 // is left out when there is none (no dataset, or one deleted since); a sample and repeats are said when set:
 // "20 of 1,200 cases, a sample of 20, the held-out split, each run 3 times". While the run is running or paused
-// (running), the count is the cases with a result so far: "9 of 40 cases so far, the dev split".
-export function casesWords(t: Pick<RunTested, 'cases' | 'dataset_cases' | 'sample_n' | 'split' | 'dataset_as_of' | 'repeats'>, running = false): string {
-  const parts = [(t.dataset_cases !== undefined ? `${count(t.cases)} of ${plural(t.dataset_cases, 'case')}` : plural(t.cases, 'case')) + (running ? ' so far' : '')];
+// (running), the count is the cases with a result so far, of total, the cases the run reads, when it is known:
+// "9 of 34 cases so far, the dev split"; else of the dataset's own count over every split.
+export function casesWords(
+  t: Pick<RunTested, 'cases' | 'dataset_cases' | 'sample_n' | 'split' | 'dataset_as_of' | 'repeats'>, running = false, total?: number,
+): string {
+  const of = running && total !== undefined ? total : t.dataset_cases;
+  const parts = [(of !== undefined ? `${count(t.cases)} of ${plural(of, 'case')}` : plural(t.cases, 'case')) + (running ? ' so far' : '')];
   if (t.sample_n) parts.push(`a sample of ${count(t.sample_n)}`);
   parts.push(splitWords(t.split));
   if (t.dataset_as_of) parts.push(`as of ${dateShort(t.dataset_as_of)}`);
   if (t.repeats > 1) parts.push(`each run ${count(t.repeats)} times`);
   return parts.join(', ');
+}
+
+// runTotal is how many cases a run reads: the cases of its split, at most its sample. Every split's count is the
+// run's own (dataset_cases); one split's comes from the dataset's counts now (GET /admin/v1/eval/datasets/{name}),
+// so a dataset edited during the run can make it differ. undefined when it is not known.
+export function runTotal(t: Pick<RunTested, 'dataset_cases' | 'split' | 'sample_n'>, counts?: { dev: number; holdout: number }): number | undefined {
+  const all = t.split === 'all' ? t.dataset_cases : t.split === 'dev' ? counts?.dev : t.split === 'holdout' ? counts?.holdout : undefined;
+  if (all === undefined || all === null) return undefined;
+  return t.sample_n ? Math.min(t.sample_n, all) : all;
 }
 
 export type RowKey = 'model' | 'thinking' | 'prompt' | 'max_tokens' | 'temperature' | 'vendors' | 'variant';
@@ -147,6 +161,16 @@ export function checkWords(c: RunCheck): CheckLine {
     if (criteria.length > 1) line.questions = criteria.map((q) => q.question);
   }
   return line;
+}
+
+// calibrationPassWords is what a calibration run must reach for its judge's scores to count: its rubric's bar, every
+// criterion with min_labels held-out labels and a kappa lower bound of at least min_kappa (docs/evals.md, "The
+// three statuses"). A calibration reads no gate.
+export function calibrationPassWords(bar: { min_labels: number; min_kappa: number }): string[] {
+  return [
+    `The judge's scores count once every criterion has at least ${count(bar.min_labels)} held-out labels and a lowest likely agreement with people of ${fmtKappa(bar.min_kappa)} or more.`,
+    'Only held-out labels count toward the bar.',
+  ];
 }
 
 // passWords is the bar to pass, one sentence each, the comparison first: what a candidate's score is held to

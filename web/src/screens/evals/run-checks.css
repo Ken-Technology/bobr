@@ -28,6 +28,11 @@
 .ev-page .rc-score{font-variant-numeric:tabular-nums}
 .ev-page .rc-note{margin:0;padding:10px 16px 12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 
+/* a judge row whose scores do not count: grey words and bars, and "not counted" in place of the difference */
+.rc-off .rc-name,.rc-off .rc-says,.rc-off .rc-kind,.rc-off .rc-n,.rc-off .rc-mean{color:var(--muted)}
+.rc-off .rc-trk i{background:var(--faint)}
+.rc-nc{display:inline-flex;text-decoration:none}
+
 /* a phone: the app's cards (datatable.css), one per check, each side and the difference on a labelled line */
 @media (max-width:767px){
   .ev-page .rc-wrap{overflow-x:visible}

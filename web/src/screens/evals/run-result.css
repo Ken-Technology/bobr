@@ -12,7 +12,9 @@
 .ev-page .rr-tx{min-width:0}
 .ev-page .rr-title{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em;line-height:1.4;text-wrap:balance;overflow-wrap:anywhere}
 .ev-page .rr-title .mono{font-weight:500}
-.ev-page .rr-why,.ev-page .rr-info{margin:6px 0 0;padding:0;list-style:none;line-height:1.5;max-width:80ch}
+.ev-page .rr-why,.ev-page .rr-info{margin:6px 0 0;padding:0;list-style:none;line-height:1.5;max-width:68ch}
+/* the link to where a judge disagreed with people sits on its own line, under its sentence */
+.ev-page .rr-see{display:block;width:fit-content;margin-top:4px}
 .ev-page .rr-why{font-size:13.5px;color:var(--text-2)}
 .ev-page .rr-info{font-size:13px;color:var(--muted)}
 /* the score's tile, first, says its bar and its interval, so it gets more room than the rest. A tile
@@ -52,3 +54,7 @@
   .ev-page .rr-num,.ev-page .rr-num:first-child{flex-basis:100%}
   .ev-page .rr-go.sm{flex-basis:100%}
 }
+
+/* a running run's cases with a result: a 4px bar, near-black on the grey track */
+.ev-page .rr-prog{display:block;max-width:320px;height:4px;margin-top:8px;border-radius:2px;background:var(--track);overflow:hidden}
+.ev-page .rr-prog > i{display:block;height:100%;border-radius:2px;background:var(--text)}
