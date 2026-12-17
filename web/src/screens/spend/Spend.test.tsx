@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 
@@ -62,7 +63,7 @@ describe('spend', () => {
     expect(await screen.findByText('$500.00')).toBeTruthy();                // spent this month
     expect(screen.getByText('+117.4%')).toBeTruthy();                      // 500 against 230
     expect(screen.getByText(/against \$230\.00 on Oct 1-23/)).toBeTruthy(); // October's days 1 to 23
-    expect(screen.getByText('$666.67')).toBeTruthy();                       // projected: 500 / (22.5 / 30)
+    expect(screen.getByText('$477.27')).toBeTruthy(); // projected from the days that ended: 350 over Nov 1-22, times 30 / 22
     expect(screen.getByText(/October closed at \$530\.00/)).toBeTruthy();
 
     const nov = calls.find((c) => c.path === '/admin/v1/spend' && c.query.get('since') === '2026-11-01T00:00:00Z');
@@ -71,8 +72,8 @@ describe('spend', () => {
     expect(nov?.query.get('by')).toBe('group');
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('since') === '2026-10-01T00:00:00Z')).toBe(true);
 
-    const support = screen.getByRole('button', { name: 'support' }).closest('.tr')!;
-    const search = screen.getByRole('button', { name: 'search' }).closest('.tr')!;
+    const support = screen.getByRole('button', { name: 'Show support on the chart' }).closest('.tr')!;
+    const search = screen.getByRole('button', { name: 'Show search on the chart' }).closest('.tr')!;
     expect(support.textContent).toContain('$300.00');
     expect(support.textContent).toContain('60%');
     expect(support.textContent).toContain('+100.0%');                       // 300 against 150
@@ -85,12 +86,12 @@ describe('spend', () => {
     await screen.findByText('$500.00');
 
     await user.click(screen.getByRole('button', { name: 'Operation' }));
-    const reply = await screen.findByRole('button', { name: 'support.reply' });
+    const reply = await screen.findByRole('button', { name: 'Show support.reply on the chart' });
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'operation')).toBe(true);
     expect(window.location.hash).toContain('by=operation');
 
     await user.click(reply);
-    expect(screen.getByRole('button', { name: 'support.reply' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Show support.reply on the chart' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('img', { name: /Daily spend of support\.reply/ })).toBeTruthy();
   });
 
@@ -103,15 +104,15 @@ describe('spend', () => {
 
     await user.click(screen.getByRole('button', { name: 'Variant' }));
     expect(window.location.hash).toBe('#/spend?by=variant');
-    const b = (await screen.findByRole('button', { name: 'b' })).closest('.tr')!;
+    const b = (await screen.findByRole('button', { name: 'Show b on the chart' })).closest('.tr')!;
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'variant')).toBe(true);
     expect(b.textContent).toContain('$100.00');
-    expect(screen.getByRole('button', { name: 'default' }).closest('.tr')!.textContent).toContain('$400.00');
+    expect(screen.getByRole('button', { name: 'Show default on the chart' }).closest('.tr')!.textContent).toContain('$400.00');
     expect(screen.getByText('Variant', { selector: '.th span' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Tenant' }));
     expect(window.location.hash).toBe('#/spend?by=tenant');
-    expect((await screen.findByRole('button', { name: 't-acme' })).closest('.tr')!.textContent).toContain('$300.00');
+    expect((await screen.findByRole('button', { name: 'Show t-acme on the chart' })).closest('.tr')!.textContent).toContain('$300.00');
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'tenant')).toBe(true);
     expect(screen.getByText('No tenant')).toBeTruthy();                     // calls with no tenant
   });
@@ -129,7 +130,7 @@ describe('spend', () => {
 
       await user.selectOptions(select, 'Variant');
       expect(window.location.hash).toBe('#/spend?by=variant');
-      await screen.findByRole('button', { name: 'default' });
+      await screen.findByRole('button', { name: 'Show default on the chart' });
       expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'variant')).toBe(true);
       expect((screen.getByRole('combobox', { name: 'Break down by' }) as HTMLSelectElement).value).toBe('variant');
     } finally {
@@ -145,13 +146,13 @@ describe('spend', () => {
 
     // The calls screen has no variant filter: a variant row keeps its key button, and its count is plain text.
     await user.click(screen.getByRole('button', { name: 'Variant' }));
-    const b = (await screen.findByRole('button', { name: 'b' })).closest('.tr')!;
+    const b = (await screen.findByRole('button', { name: 'Show b on the chart' })).closest('.tr')!;
     expect(b.querySelector('a')).toBeNull();
     expect(b.children[1].textContent).toBe('3');
     expect(screen.queryAllByRole('link', { name: /^Calls of/ })).toEqual([]);
 
     // Selecting a variant follows it in the chart, and a day of it opens nothing.
-    await user.click(screen.getByRole('button', { name: 'b' }));
+    await user.click(screen.getByRole('button', { name: 'Show b on the chart' }));
     expect(window.location.hash).toBe('#/spend?by=variant&key=b');
     const plot = screen.getByRole('img', { name: 'Daily spend of b, November 2026 against October 2026' }).querySelector('rect')!;
     expect(plot.classList.contains('spend-hit')).toBe(false); // no pointer cursor on a day that opens nothing
@@ -165,9 +166,9 @@ describe('spend', () => {
     await screen.findByText('$500.00');
     await user.click(screen.getByRole('button', { name: 'Caller' }));
     expect(window.location.hash).toBe('#/spend?by=caller');
-    const web = (await screen.findByRole('button', { name: 'checkout-web' })).closest('.tr')!;
+    const web = (await screen.findByRole('button', { name: 'Show checkout-web on the chart' })).closest('.tr')!;
     expect(web.textContent).toContain('$300.00');
-    expect(screen.getByRole('button', { name: 'ana@example.com' }).closest('.tr')!.textContent).toContain('$180.00');
+    expect(screen.getByRole('button', { name: 'Show ana@example.com on the chart' }).closest('.tr')!.textContent).toContain('$180.00');
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'caller')).toBe(true);
     expect(screen.getByText('Caller', { selector: '.th span' })).toBeTruthy();
     expect(screen.getByText('No caller')).toBeTruthy();                     // calls with no caller
@@ -177,12 +178,12 @@ describe('spend', () => {
 
   it('opens the caller breakdown from its address, and a selected caller opens no calls', async () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=caller' });
-    await screen.findByRole('button', { name: 'checkout-web' });
+    await screen.findByRole('button', { name: 'Show checkout-web on the chart' });
     expect(screen.getByRole('button', { name: 'Caller' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryAllByRole('link', { name: /^Calls of/ })).toEqual([]);
 
     // Selecting a caller follows it in the chart, and a day of it opens nothing, as for a variant.
-    await user.click(screen.getByRole('button', { name: 'checkout-web' }));
+    await user.click(screen.getByRole('button', { name: 'Show checkout-web on the chart' }));
     expect(window.location.hash).toBe('#/spend?by=caller&key=checkout-web');
     const plot = screen.getByRole('img', { name: 'Daily spend of checkout-web, November 2026 against October 2026' }).querySelector('rect')!;
     expect(plot.classList.contains('spend-hit')).toBe(false);
@@ -195,7 +196,7 @@ describe('spend', () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener() {}, removeEventListener() {} })));
     try {
       renderWithApp({ routes: [spend], hash: '#/spend?by=caller' });
-      await screen.findByRole('button', { name: 'checkout-web' });
+      await screen.findByRole('button', { name: 'Show checkout-web on the chart' });
       expect((screen.getByRole('combobox', { name: 'Break down by' }) as HTMLSelectElement).value).toBe('caller');
     } finally {
       vi.unstubAllGlobals();
@@ -233,13 +234,45 @@ describe('spend', () => {
 
   it('links the key chosen for the chart to its page, when it has one', async () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
-    await user.click(await screen.findByRole('button', { name: 'support' }));
-    expect(screen.getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
+    await user.click(await screen.findByRole('button', { name: 'Show support on the chart' }));
+    const head = document.querySelector('.card-h') as HTMLElement;
+    expect(within(head).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
+  });
+
+  it('links a breakdown name to its calls that month, and picks it for the chart with the button beside it', async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    const name = await screen.findByRole('link', { name: 'support' });
+    expect(name.className).toBe('ent mono spend-key');
+    expect(name.getAttribute('href')).toBe(screen.getByRole('link', { name: 'Calls of support' }).getAttribute('href'));
+    const pick = screen.getByRole('button', { name: 'Show support on the chart' });
+    expect(pick.getAttribute('aria-pressed')).toBe('false');
+    await user.click(pick);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show support on the chart' }).getAttribute('aria-pressed')).toBe('true'));
+  });
+
+  it('draws today apart from the closed days, so a partial day does not look like a fall', async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+    const svg = document.querySelector('.spend-chart svg')!;
+    // Nov 1 to Nov 22 have ended: 22 points, 21 segments, and the area adds two to the baseline.
+    expect(svg.querySelector('.g-cur')!.getAttribute('d')!.match(/L/g)).toHaveLength(21);
+    expect(svg.querySelector('.g-area')!.getAttribute('d')!.match(/L/g)).toHaveLength(23);
+    expect(svg.querySelector('.g-today')!.getAttribute('d')!.match(/L/g)).toHaveLength(1);
+    expect(svg.querySelector('circle.g-now')).toBeTruthy();
+    expect(svg.querySelector('.g-nowlbl')!.textContent).toBe('Today so far');
+    expect(svg.querySelectorAll('circle.g-dot')).toHaveLength(1); // on Nov 22, the last day that ended
+  });
+
+  it('projects nothing on the 1st, when no day of the month has ended', async () => {
+    vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));
+    renderWithApp({ routes: [spend], hash: '#/spend' });
+    const stat = (await screen.findByText('Projected for November')).closest('.stat')!;
+    expect(stat.querySelector('.mid')!.textContent).toBe(NONE);
   });
 
   it('keeps a caller in the chart heading as words: a caller has no page', async () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=caller' });
-    await user.click(await screen.findByRole('button', { name: 'checkout-web' }));
+    await user.click(await screen.findByRole('button', { name: 'Show checkout-web on the chart' }));
     expect(screen.queryByRole('link', { name: 'checkout-web' })).toBeNull();
   });
 
@@ -298,7 +331,7 @@ describe('spend', () => {
     const tile = screen.getAllByText('Calls').map((e) => e.closest('.stat')).find((e) => e !== null)!;
     expect(tile.querySelector('.mid')!.textContent).toBe('1');               // not 2, the sum of the rows
     expect(screen.getByText('1 call had no price and counts as $0.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'fake-a' }).closest('.tr')!.textContent).toContain('$0.0000040');
+    expect(screen.getByRole('button', { name: 'Show fake-a on the chart' }).closest('.tr')!.textContent).toContain('$0.0000040');
   });
 
   it('opens the failed attempts of a past month', async () => {
@@ -354,17 +387,17 @@ describe('spend', () => {
 
   it('clears the key when it is clicked again or the dimension changes, and asks for no limit', async () => {
     const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
-    await user.click(await screen.findByRole('button', { name: 'support' }));
+    await user.click(await screen.findByRole('button', { name: 'Show support on the chart' }));
     expect(window.location.hash).toBe('#/spend?key=support');
-    await user.click(screen.getByRole('button', { name: 'support' }));
+    await user.click(screen.getByRole('button', { name: 'Show support on the chart' }));
     expect(window.location.hash).toBe('#/spend');
-    expect(screen.getByRole('button', { name: 'support' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Show support on the chart' }).getAttribute('aria-pressed')).toBe('false');
 
-    await user.click(screen.getByRole('button', { name: 'search' }));
+    await user.click(screen.getByRole('button', { name: 'Show search on the chart' }));
     expect(window.location.hash).toBe('#/spend?key=search');
     await user.click(screen.getByRole('button', { name: 'Operation' }));
     expect(window.location.hash).toBe('#/spend?by=operation');
-    await screen.findByRole('button', { name: 'support.reply' });
+    await screen.findByRole('button', { name: 'Show support.reply on the chart' });
     const asked = calls.filter((c) => c.path === '/admin/v1/spend');
     expect(asked.length).toBeGreaterThanOrEqual(4);
     expect(asked.some((c) => c.query.has('limit'))).toBe(false);
@@ -479,7 +512,8 @@ describe('spend', () => {
 
   it("links a tenant chosen for the chart to the tenant's page, and keeps a variant as words", async () => {
     renderWithApp({ routes: [spend], hash: '#/spend?by=tenant&key=t-acme' });
-    expect((await screen.findByRole('link', { name: 't-acme' })).getAttribute('href')).toBe('#/tenants/t-acme');
+    const head = await screen.findByRole('heading', { name: 'Daily spend: t-acme' });
+    expect(within(head).getByRole('link', { name: 't-acme' }).getAttribute('href')).toBe('#/tenants/t-acme');
     cleanup();
     renderWithApp({ routes: [spend], hash: '#/spend?by=variant&key=default' });
     expect((await screen.findByRole('heading', { name: 'Daily spend: default' })).querySelector('a')).toBeNull();
