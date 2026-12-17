@@ -58,6 +58,10 @@ describe('registry stylesheets', () => {
     expect(await sheet('registry.css')).toContain('.rg .chg .rg-fold{margin-top:2px;padding:0;border:0;background:none;font-size:12.5px;color:var(--muted)}');
   });
 
+  it('sets the list prices in tabular figures on one line', async () => {
+    expect(await sheet('models-bulk.css')).toContain('.rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}');
+  });
+
   it('draws an unmet privacy check as an amber box', async () => {
     expect(await sheet('registry.css')).toContain(
       '.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}');

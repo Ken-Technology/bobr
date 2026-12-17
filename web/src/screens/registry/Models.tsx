@@ -8,7 +8,7 @@ import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { ago, count, money } from '../../lib/format';
+import { ago, count, money, NONE } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useModelThinking } from '../../lib/thinking';
 import { useBulk } from '../../ui/BulkBar';
@@ -31,7 +31,7 @@ import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
 import { KEEPING_WORDS, modelActions, priceKeeping, UNCONFIRMED_TEXT } from './ModelsBulk';
 import { ModelEditor } from './ModelForm';
-import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
+import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
@@ -55,14 +55,27 @@ function matches(o: ApiObject, f: Filters, q: string): boolean {
   return !text || [o.name, m.catalog ?? '', ...(m.aliases ?? [])].some((s) => s.toLowerCase().includes(text));
 }
 
-// PriceCell is the price the list shows (the model's own, else what its route vendors bill), with how it is kept
-// under it: a pill when it was copied and no catalog has confirmed it.
+const IN = (p: Price) => [p.input];
+const OUT = (p: Price) => [p.output];
+// rated are the prices the list shows that bill a rate (listPrices), the included ones left out.
+const rated = (m: ModelSpec) => listPrices(m).prices.filter((p) => !included(p));
+
+// PriceCell is the In column: the input price per 1M tokens rounded to the cent, or the price in words when it bills
+// neither input nor output tokens ("Included", "$0.006 per second", "No price"), then how it is kept on a small line.
+// Its title has the exact prices when the cents hide digits or the columns leave a unit price out, and the note when
+// the prices are not the model's own.
 function PriceCell({ m }: { m: ModelSpec }) {
   const { prices, note } = listPrices(m);
   const keep = priceKeeping(m);
+  const billed = prices.filter((p) => !included(p));
+  const input = rateSpan(billed, IN);
+  const output = rateSpan(billed, OUT);
+  const hidden = input !== span(billed, IN) || output !== span(billed, OUT) || (!!(input || output) && !!span(billed, unitRates));
+  const title = [hidden ? priceText(prices) : '', note ?? ''].filter(Boolean).join('. ');
   return (
     <span className="mb-price">
-      <span title={note}>{priceText(prices)}</span>
+      <span className="mb-rate" title={title || undefined}>{input ?? (output ? NONE : priceText(prices))}</span>
+      {billed.length > 0 && billed.length < prices.length && <small>Included at some vendors</small>}
       {keep === 'unconfirmed'
         ? <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>
         : keep !== 'none' && <small>{KEEPING_WORDS[keep]}</small>}
@@ -73,7 +86,14 @@ function PriceCell({ m }: { m: ModelSpec }) {
 const COLUMNS: Column<ApiObject>[] = [
   { key: 'name', header: 'Model', cell: (o) => <a className="mono rg-name" href={href('models', o.name)}>{o.name}</a>, sort: (a, b) => byText(a.name, b.name) },
   { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
-  { key: 'price', header: 'Price', width: '32%', cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
+  { key: 'in', header: 'In, per 1M', width: '140px', align: 'right', cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
+  {
+    key: 'out', header: 'Out, per 1M', width: '120px', align: 'right',
+    cell: (o) => {
+      const out = rateSpan(rated(specOf<ModelSpec>(o)), OUT);
+      return out ? <span className="mb-out">{out}</span> : undefined;
+    },
+  },
   { key: 'route', header: 'Route', cell: (o) => routeText(specOf<ModelSpec>(o).route) || <span className="faint">No route</span> },
 ];
 

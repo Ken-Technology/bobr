@@ -489,10 +489,14 @@ describe('registry: screens', () => {
   it('lists the models with every tier of their route and prices in cents', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     await screen.findByRole('link', { name: 'large-1' });
-    expect([cellsOf('large-1')[0], cellsOf('large-1')[1], cellsOf('large-1')[3]]).toEqual(['large-1', 'chat', 'fake-a, fake-b → fake-c']);
-    expect(listPrice('large-1').textContent).toBe('$3.00 in, $15.00 out per 1M tokens');
-    expect([cellsOf('small-1')[0], cellsOf('small-1')[1], cellsOf('small-1')[3]]).toEqual(['small-1', 'chat', 'fake-b']);
-    expect(listPrice('small-1').textContent).toBe('$0.20 in, $0.80 out per 1M tokens');
+    expect([cellsOf('large-1')[0], cellsOf('large-1')[1], cellsOf('large-1')[4]]).toEqual(['large-1', 'chat', 'fake-a, fake-b → fake-c']);
+    expect(listPrice('large-1').textContent).toBe('$3.00');
+    expect(cellsOf('large-1')[3]).toBe('$15.00');
+    expect([cellsOf('small-1')[0], cellsOf('small-1')[1], cellsOf('small-1')[4]]).toEqual(['small-1', 'chat', 'fake-b']);
+    expect(listPrice('small-1').textContent).toBe('$0.20');
+    expect(cellsOf('small-1')[3]).toBe('$0.80');
+    expect(screen.getByRole('columnheader', { name: 'In, per 1M' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Out, per 1M' })).toBeTruthy();
   });
 
   it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {
@@ -608,13 +612,17 @@ describe('registry: screens', () => {
   it("lists a model with no price of its own at its route's prices, and No price only when nothing bills", async () => {
     renderWithApp({ routes: routes([], routePriced), hash: '#/models' });
     await screen.findByRole('link', { name: 'mid-1' });
-    expect(listPrice('mid-1').textContent).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
+    expect(listPrice('mid-1').textContent).toBe('$0.11 to $0.20');
+    expect(cellsOf('mid-1')[3]).toBe('$0.45 to $0.80');
     expect(listPrice('bare-1').textContent).toBe('No price');
-    expect(listPrice('large-1').textContent).toBe('$3.00 in, $15.00 out per 1M tokens');
+    expect(listPrice('large-1').textContent).toBe('$3.00');
     // over-1's own price bills no call: every route vendor bills its own.
-    expect(listPrice('over-1').textContent).toBe('$1.00 to $1.50 in, $2.00 to $3.00 out per 1M tokens');
+    expect(listPrice('over-1').textContent).toBe('$1.00 to $1.50');
+    expect(cellsOf('over-1')[3]).toBe('$2.00 to $3.00');
     expect(listPrice('over-1').getAttribute('title')).toBe("Every route vendor bills its own price, not the model's");
-    expect(listPrice('mid-1').getAttribute('title')).toBe("The model has no price of its own: its route vendors' prices");
+    // The cents hide mid-1's digits, so its title has the exact prices too.
+    expect(listPrice('mid-1').getAttribute('title'))
+      .toBe("$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens. The model has no price of its own: its route vendors' prices");
     expect(listPrice('large-1').getAttribute('title')).toBeNull();
     expect(listPrice('bare-1').getAttribute('title')).toBeNull();
   });
@@ -722,8 +730,24 @@ describe('registry: screens', () => {
     };
     renderWithApp({ routes: routes([], mixed), hash: '#/models' });
     await screen.findByRole('link', { name: 'mix-1' });
-    expect(listPrice('mix-1').textContent).toBe('$1.00 in, $2.00 out per 1M tokens; included at some vendors');
-    expect(cellsOf('mix-1')[3]).toBe('fake-a → fake-b');
+    expect(listPrice('mix-1').textContent).toBe('$1.00');
+    expect(cellsOf('mix-1')[3]).toBe('$2.00');
+    expect(listPrice('mix-1').parentElement!.querySelector('small')?.textContent).toBe('Included at some vendors');
+    expect(cellsOf('mix-1')[4]).toBe('fake-a → fake-b');
+  });
+
+  it('keeps a unit price the In and Out columns leave out in the title of In', async () => {
+    const both: Objects = {
+      ...OBJECTS,
+      model: [...OBJECTS.model, obj('model', 'pic-1', {
+        types: ['chat'], price: { input: 1, output: 2, per_unit: 0.002, unit_kind: 'image' }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-pic' }] }],
+      })],
+    };
+    renderWithApp({ routes: routes([], both), hash: '#/models' });
+    await screen.findByRole('link', { name: 'pic-1' });
+    expect(listPrice('pic-1').textContent).toBe('$1.00');
+    expect(cellsOf('pic-1')[3]).toBe('$2.00');
+    expect(listPrice('pic-1').getAttribute('title')).toBe('$1.00 in, $2.00 out per 1M tokens; $0.002 per image');
   });
 
   // A price that names its units but is not included bills nothing: it still reads No price, with no plan note.
