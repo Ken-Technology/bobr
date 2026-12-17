@@ -39,4 +39,6 @@
 
 @media (max-width:767px){
   .ld-note,.ld-holds{padding:10px 14px}
+  /* a phone row's value is narrower than the meter and "9 in flight of 24 learned" together: the words go under the bar */
+  .ld .ld-lim{flex-wrap:wrap;row-gap:4px}
 }

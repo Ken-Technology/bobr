@@ -34,6 +34,12 @@ describe('registry stylesheets', () => {
     expect(css).toContain('.ld-rate{display:flex;flex-direction:column;gap:2px}');
   });
 
+  it('puts the Load now label under its meter on a phone, where "9 in flight of 24 learned" and the bar do not fit one line', async () => {
+    const css = await sheet('load.css');
+    expect(phone(css)).toContain('.ld .ld-lim{flex-wrap:wrap;row-gap:4px}');
+    expect(css.replace(/@media[\s\S]*?\n\}/g, '')).not.toContain('flex-wrap:wrap;row-gap:4px}'); // a desktop row keeps one line
+  });
+
   it("keeps a model's types on one line on the Models list", async () => expect(await sheet('models-bulk.css')).toContain('.rg .rg-types{white-space:nowrap}'));
 
   it("keeps a ticked row's tint inside its card's round corners, and tints a fully ticked group's header", async () => {
