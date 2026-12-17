@@ -13,15 +13,15 @@ import { downloadText } from '../../lib/download';
 import { NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
-import { PROMPT_TABS } from '../prompts/tabs';
+import { PromptParts } from '../prompts/PromptParts';
 import '../../styles/entity.css';
 import {
-  defaultOf, descriptionOf, many, type PromptVariableList, type PromptVariableUse, promptHref, promptText, requiredIn,
+  defaultOf, descriptionOf, many, type PromptVariableList, type PromptVariableUse, promptHref, requiredIn,
   requiredWords, variablesCsv,
 } from './variables';
 
@@ -33,6 +33,12 @@ const FACETS: Facet[] = [
 ];
 
 const byName = (a: PromptVariableUse, b: PromptVariableUse) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+
+// PromptRef is one version of a prompt as a link to it: the name in mono, then the version in the text font and grey,
+// as a run's page writes a prompt's version.
+function PromptRef({ p }: { p: { prompt: string; version: number } }) {
+  return <a className="ent" href={promptHref(p)}><span className="mono">{p.prompt}</span> <span className="pv-ver">v{p.version}</span></a>;
+}
 
 const COLUMNS: Column<PromptVariableUse>[] = [
   { key: 'name', header: 'Variable', mono: true, sort: byName, cell: (v) => v.name },
@@ -54,7 +60,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
       v.prompts.map((p, i) => (
         <span key={p.prompt}>
           {i > 0 && ', '}
-          <a className="ent mono" href={promptHref(p)}>{promptText(p)}</a>
+          <PromptRef p={p} />
         </span>
       )),
   },
@@ -84,7 +90,7 @@ function Refused({ errors }: { errors: PromptVariableList['errors'] }) {
       <ul>
         {errors.map((e) => (
           <li key={`${e.prompt}@${e.version}`}>
-            <a className="ent mono" href={promptHref(e)}>{promptText(e)}</a>: {e.message}
+            <PromptRef p={e} />: {e.message}
           </li>
         ))}
       </ul>
@@ -168,7 +174,7 @@ export function PromptVariables({ query }: { query: URLSearchParams }) {
   return (
     <>
       <SectionHeader tab="prompts" actions={action} />
-      <SubTabs label="Prompts" value="variables" tabs={PROMPT_TABS} />
+      <PromptParts value="variables" />
       {body}
     </>
   );

@@ -161,7 +161,7 @@ describe('budget form', () => {
     expect(linesOf(drawer)).toEqual(wordsFor(storedSpec('fake-a-monthly'), specOf(calls)));
     expect(within(drawer).getByText(/Saving starts a recount/).closest('p')!.textContent)
       .toBe('Saving starts a recount. The window changed, so bobr counts this week so far again from the calls it logged. '
-        + 'The budget reads Counting for a few seconds. Calls keep going meanwhile.');
+        + 'The budget reads Catching up for a few seconds. Calls keep going meanwhile.');
   });
 
   it('shows the version it edits', async () => {

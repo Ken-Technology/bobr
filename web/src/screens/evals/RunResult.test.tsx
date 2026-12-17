@@ -12,6 +12,15 @@ import { runTested } from './fixtures.tested';
 import { runVerdicts } from './fixtures.verdicts';
 import { ResultPill } from './RunResult';
 
+// cssOf is a stylesheet beside this test, without its comments: jsdom lays nothing out, so a layout rule is read
+// from the file.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
 const runAnswer = (run: EvalRunDetail): FixtureRoute => ({ method: 'GET', path: `/admin/v1/eval/runs/${run.id}`, reply: () => ({ body: run }) });
 const banner = () => screen.findByRole('region', { name: 'Result' });
@@ -77,6 +86,10 @@ describe('a run: the result', () => {
     expect(b.querySelector('.rr-hl')!.className).toContain('fail');
     expect(texts(b, '.rr-why li')).toEqual(['variant:concise costs $0.0031 per answer, above the $0.0025 limit.']);
     expect(texts(b, '.rr-info li')).toEqual(['helpful v2 is not trusted yet, so its scores do not count: too few held-out labels. See where it disagreed with people']);
+    expect(within(b).getByRole('link', { name: 'See where it disagreed with people' }).classList.contains('rr-see')).toBe(true);
+    const css = await cssOf('run-result.css');
+    expect(css).toMatch(/\.ev-page \.rr-why,\.ev-page \.rr-info\{[^}]*max-width:68ch/);
+    expect(css).toMatch(/\.ev-page \.rr-see\{display:block;width:fit-content;margin-top:4px\}/);
     expect(texts(b, '.rr-why .mono')).toEqual(['variant:concise']);
     expect(tiles(b)).toEqual([
       ['Score, against the baseline', '0.879 vs 0.939', '-0.060 [-0.110, -0.030], a drop of at most 0.020 allowed'],

@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { dateShort, duration } from '../../lib/format';
 import { priceUsd } from '../../lib/objects';
 import type { RunCheck, RunSide } from './evals';
-import { casesWords, checkWords, passWords, sideNote, sideRows, splitWords } from './tested';
+import type { RunTested } from './evals';
+import { calibrationPassWords, casesWords, checkWords, passWords, runTotal, sideNote, sideRows, splitWords } from './tested';
 
 type Ran = NonNullable<RunSide['ran']>;
 const side = (candidate: string, role: RunSide['role'], ran?: Ran): RunSide => ({ candidate, role, kind: 'variant', ran });
@@ -159,5 +160,23 @@ describe('passWords', () => {
 
   it('says no gate reads a run with no suite', () => {
     expect(passWords({ item_pass: 0.5, sides: two })).toEqual(['A case passes at a score of 0.5 or more.', 'No gate reads this run: it has no suite.']);
+  });
+});
+
+describe('runTotal', () => {
+  it('counts the cases of the split a run reads, at most its sample', () => {
+    const t = { dataset_cases: 40, split: 'dev', sample_n: 0 } as RunTested;
+    expect(runTotal(t, { dev: 34, holdout: 6 })).toBe(34);
+    expect(runTotal({ ...t, split: 'holdout' }, { dev: 34, holdout: 6 })).toBe(6);
+    expect(runTotal({ ...t, split: 'all' })).toBe(40);
+    expect(runTotal({ ...t, sample_n: 10 }, { dev: 34, holdout: 6 })).toBe(10);
+    expect(runTotal(t)).toBeUndefined();
+  });
+
+  it('says a calibration bar the rubric sets', () => {
+    expect(calibrationPassWords({ min_labels: 50, min_kappa: 0.7 })).toEqual([
+      "The judge's scores count once every criterion has at least 50 held-out labels and a lowest likely agreement with people of 0.70 or more.",
+      'Only held-out labels count toward the bar.',
+    ]);
   });
 });

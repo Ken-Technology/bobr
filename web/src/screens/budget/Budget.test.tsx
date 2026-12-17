@@ -108,6 +108,14 @@ describe('budget detail screen', () => {
     expect(screen.queryByText(/^Resets/)).toBeNull();
   });
 
+  it('says the state the list says: a spent budget that switches to a cheaper model is over, not blocking', async () => {
+    renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
+    const st = await screen.findByText('over, not blocking', { selector: '.bdt-badges .st' });
+    expect(st.className).toBe('st warn');
+    expect(screen.getAllByText('over, not blocking', { selector: '.bdt-s .st' }).length).toBeGreaterThan(0);
+    expect(document.querySelector('.bud-fill.fail')).toBeNull();
+  });
+
   it('draws the burn chart with the forecast', async () => {
     const now = new Date();
     const { calls } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });

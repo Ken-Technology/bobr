@@ -3,8 +3,9 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  afterLimitText, amount, badge, blockedCallers, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
-  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, soFar, sortBudgets, switchAllowed, ticks, usedText, windowLine, windowTitle, windowWords, zoneMidnight,
+  afterLimitText, amount, badge, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
+  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, switchAllowed, ticks, usedText, windowLine,
+  windowTitle, windowWords, zoneMidnight,
 } from './budgets';
 import * as days from '../../lib/days';
 import { budgetList } from './fixtures';
@@ -105,6 +106,7 @@ describe('budgets: words', () => {
     expect(fillTone(0.5, [0.5, 0.9])).toBe('warn');
     expect(fillTone(1, [0.5])).toBe('fail');
     expect(fillTone(1.3, [0.5])).toBe('fail');
+    expect(fillTone(1, [0.5], false)).toBe('warn');
   });
 
   it('says what a budget spent, per bucket when it splits', () => {
@@ -116,17 +118,21 @@ describe('budgets: words', () => {
   });
 
   it('gives each demo budget the state its bar shows', () => {
-    const tone = { ok: '', alert: 'warn', exhausted: 'fail', over: 'fail' } as const;
+    const tone = { ok: '', alert: 'warn', blocking: 'fail', over: 'warn' } as const;
     for (const b of budgetList()) {
-      if (b.state !== 'counting') expect([b.name, fillTone(b.used, ticks(b.spec))]).toEqual([b.name, tone[b.state]]);
+      const s = shownState(b.spec, b.state);
+      if (s !== 'counting') expect([b.name, fillTone(b.used, ticks(b.spec), blocks(b.spec))]).toEqual([b.name, tone[s]]);
     }
-    expect(budgetList().map((b) => b.state).sort()).toEqual(['alert', 'counting', 'exhausted', 'exhausted', 'ok', 'over']);
+    // tenant-cap is hard but switches to small-1, watch only observes, metered-op is soft: none of them blocks.
+    expect(budgetList().map((b) => shownState(b.spec, b.state)).sort()).toEqual(['alert', 'counting', 'ok', 'over', 'over', 'over']);
   });
 
-  it('sorts by state, worst first, then by the used share', () => {
-    const b = (name: string, state: BudgetStatus['state'], used: number) => ({ ...budgetList()[0], name, state, used });
+  it('sorts by the state shown, worst first, then by the used share', () => {
+    const b = (name: string, state: BudgetStatus['state'], used: number, hard = false) =>
+      ({ ...budgetList()[0], spec: { ...budgetList()[0].spec, hard }, name, state, used });
     expect(sortBudgets([b('a', 'ok', 0.7), b('b', 'alert', 0.81), b('c', 'over', 1.1), b('d', 'alert', 0.95), b('e', 'counting', 0)]).map((x) => x.name))
       .toEqual(['c', 'd', 'b', 'e', 'a']);
+    expect(sortBudgets([b('c', 'over', 1.1), b('h', 'exhausted', 1, true)]).map((x) => x.name)).toEqual(['h', 'c']);
   });
 
   it('writes the year of a date only when it is not this one', () => {
@@ -393,5 +399,21 @@ describe('budgets: the checks of when it is spent and the exemptions', () => {
       .toBeUndefined();
     expect(budgetProblem({ limit: 6, exempt: [{ ...ended, models: ['promo-1', 'large-1'] }] }, stored, now)).toEqual(past('exempt.0.until'));
     expect(budgetProblem({ limit: 0, exempt: [{ models: [], until: '' }] }, stored, now)).toEqual({ field: 'limit', message: 'Enter a limit above 0.' });
+  });
+});
+
+describe('shownState', () => {
+  const spec = (s: Partial<BudgetSpec>) => ({ ...budgetList()[0].spec, ...s });
+  it('reads blocking only for a spent hard budget with no cheaper model to switch to', () => {
+    expect(shownState(spec({ hard: true }), 'exhausted')).toBe('blocking');
+    expect(shownState(spec({ hard: true }), 'over')).toBe('blocking');
+    expect(shownState(spec({ hard: true, switch_to: 'small-1' }), 'exhausted')).toBe('over');
+    expect(shownState(spec({ hard: false }), 'over')).toBe('over');
+    expect(shownState(spec({ hard: true, mode: 'observe' }), 'exhausted')).toBe('over');
+    expect(shownState(spec({ hard: true }), 'alert')).toBe('alert');
+    expect(shownState(spec({}), 'counting')).toBe('counting');
+    expect(SHOWN.map((s) => [STATE_WORDS[s], shownTone(s)])).toEqual([
+      ['blocking', 'fail'], ['over, not blocking', 'warn'], ['alert', 'warn'], ['catching up', 'warn'], ['ok', 'ok'],
+    ]);
   });
 });

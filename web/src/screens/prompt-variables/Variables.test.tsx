@@ -54,9 +54,16 @@ describe('Prompts > Variables', () => {
     const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
     const link = within(product).getByRole('link', { name: 'onboarding/welcome v3' });
     expect(link.getAttribute('href')).toBe('#/prompts/onboarding%2Fwelcome?version=3');
+    expect(link.querySelector('.mono')!.textContent).toBe('onboarding/welcome');
+    expect([link.className, link.querySelector('.pv-ver')!.textContent]).toEqual(['ent', 'v3']);
     expect(screen.getByText('7 variables across 4 prompts.')).toBeTruthy();
     const sub = screen.getByRole('navigation', { name: 'Prompts' });
-    expect(within(sub).getByRole('link', { name: 'Variables' }).getAttribute('aria-current')).toBe('page');
+    expect(sub.classList.contains('pr-parts')).toBe(true);
+    expect([sub.querySelector('.seg') !== null, sub.querySelector('.tabs') === null]).toEqual([true, true]);
+    const on = within(sub).getByRole('link', { name: 'Variables' });
+    expect([on.getAttribute('aria-current'), on.className]).toEqual(['page', 'on']);
+    expect(within(sub).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
+    expect(document.querySelector('.tabs.subnav')).toBeNull();
     // The page lights Operations > Prompts.
     const tabs = screen.getByRole('navigation', { name: 'Operations' });
     expect(within(tabs).getByRole('link', { name: 'Prompts' }).getAttribute('aria-current')).toBe('page');

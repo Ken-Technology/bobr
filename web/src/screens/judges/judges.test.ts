@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { calibrations } from './fixtures';
 import {
   barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, driftPoints, fewestLabels, fmtKappa,
-  heldOutWords, type JudgeTrust, type JudgeWhat, kappaWords, lowestBound, statusTone, trustWords, versionStatuses, weakestCriterion,
+  heldOutWords, type JudgeTrust, type JudgeWhat, kappaWords, lowestBound, rangeWords, statusTone, trustWords, VERSION_WORDS, versionStatuses,
+  weakestCriterion,
 } from './judges';
 
 const BAR = barOf(undefined);
@@ -52,6 +53,16 @@ describe('versionStatuses', () => {
     expect(versionStatuses(answer({ version: 1, status: 'uncalibrated', reason: '' }))).toEqual([{ version: 1, status: 'uncalibrated', reason: undefined, calibrated: undefined }]);
   });
 
+  it('dates a version by when its calibration run measured it, not when a copy was carried forward', () => {
+    const measured = cal('m', 3, 20, [0.7], { run_id: 'run-c1', status: 'gate', reason: '' });
+    const carried = cal('c', 3, 24, [0.7], { run_id: 'run-c1', rubric_version: 2, status: 'gate', reason: '' });
+    const demoted = cal('d', 2, 23, [0.7]); // a demotion's copy has no run: its own time
+    const a = answer({ version: 3, status: 'gate', reason: '', calibration: carried, history: [carried, demoted, measured] });
+    const [v3, v2] = versionStatuses(a);
+    expect(v3.calibrated).toBe('2026-11-20T09:00:00Z');
+    expect(v2.calibrated).toBe('2026-11-23T09:00:00Z');
+  });
+
   it('reads the fixtures: helpful v2 advisory, v1 never calibrated', () => {
     const lines = versionStatuses(calibrations.helpful);
     expect(lines.map((l) => [l.version, l.status, l.calibrated ?? null])).toEqual([[2, 'advisory', '2026-11-24T09:00:00Z'], [1, 'uncalibrated', null]]);
@@ -67,21 +78,21 @@ describe('belowBar', () => {
     expect(belowBar(criterion({ held_out: 29, kappa_lower: 0.9 }), BAR)).toEqual(['too few labels']);
   });
 
-  it('names a kappa lower bound under the bar', () => {
-    expect(belowBar(criterion({ held_out: 40, kappa_lower: 0.59 }), BAR)).toEqual(['kappa lower bound under 0.6']);
+  it('names a lowest likely agreement under the bar', () => {
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: 0.59 }), BAR)).toEqual(['lowest likely agreement under 0.60']);
   });
 
-  it('names a missing kappa lower bound as under the bar', () => {
-    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), BAR)).toEqual(['kappa lower bound under 0.6']);
+  it('names a missing lowest likely agreement as under the bar', () => {
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), BAR)).toEqual(['lowest likely agreement under 0.60']);
     // Even with a bar of 0, which a null lower bound would pass if it counted as 0.
     const zero = barOf({ criteria: [], calibration: { min_kappa: 0 } });
-    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), zero)).toEqual(['kappa lower bound under 0']);
+    expect(belowBar(criterion({ held_out: 40, kappa_lower: null }), zero)).toEqual(['lowest likely agreement under 0.00']);
     expect(belowBar(criterion({ held_out: 40, kappa_lower: 0 }), zero)).toEqual([]);
   });
 
   it('names both, and uses the rubric\'s own bar', () => {
     const bar = barOf({ criteria: [], calibration: { min_labels: 20, min_kappa: 0.7 } });
-    expect(belowBar(criterion({ held_out: 19, kappa_lower: 0.65 }), bar)).toEqual(['too few labels', 'kappa lower bound under 0.7']);
+    expect(belowBar(criterion({ held_out: 19, kappa_lower: 0.65 }), bar)).toEqual(['too few labels', 'lowest likely agreement under 0.70']);
     expect(belowBar(criterion({ held_out: 20, kappa_lower: 0.7 }), bar)).toEqual([]);
   });
 });
@@ -171,7 +182,7 @@ describe('trustWords', () => {
   it('says a judge at gate counts, with its numbers', () => {
     expect(trustWords(trust({ counts: true, status: 'gate', labels: 34, agreed: 32, kappa: 0.81, kappa_estimate: 0.9, to_go: 0 }), what())).toEqual({
       title: 'Trusted: its scores count',
-      detail: 'It agrees with people on 32 of 34 held-out answers. Agreement (kappa) 0.90, low end 0.81, needs 0.60.',
+      detail: 'It agrees with people on 32 of 34 held-out answers. Agreement 0.90, lowest likely 0.81, needs 0.60.',
       tone: 'ok',
     });
   });
@@ -194,11 +205,11 @@ describe('trustWords', () => {
   it('says a judge that agrees too seldom, or whose kappa could not be measured', () => {
     expect(trustWords(trust({ labels: 34, agreed: 25, kappa: 0.42, to_go: 0 }), what())).toEqual({
       title: 'Not trusted: it agrees with people too seldom',
-      detail: 'It agrees with people on 25 of 34 held-out answers. Agreement (kappa) 1.00, low end 0.42, needs 0.60.',
+      detail: 'It agrees with people on 25 of 34 held-out answers. Agreement 1.00, lowest likely 0.42, needs 0.60.',
       tone: 'warn',
     });
     expect(trustWords(trust({ labels: 34, agreed: 30, kappa: null, to_go: 0 }), what()).detail)
-      .toBe('Its agreement (kappa) could not be measured on these answers. It needs 0.60.');
+      .toBe('Its agreement could not be measured on these answers. It needs 0.60.');
   });
 
   it('says a judge never calibrated', () => {
@@ -263,10 +274,19 @@ describe('heldOutWords', () => {
 });
 
 describe('kappaWords', () => {
-  it('gives the kappa, the low end the bar checks, and the bar', () => {
-    expect(kappaWords(0.93, 0.76, 0.6)).toBe('Agreement (kappa) 0.93, low end 0.76, needs 0.60');
-    expect(kappaWords(null, 0.76, 0.6)).toBe('Agreement (kappa) low end 0.76, needs 0.60');
-    expect(kappaWords(0.93, null, 0.6)).toBe('No agreement (kappa) yet, needs 0.60');
+  it('gives the agreement, its lowest likely value the bar checks, and the bar, each with 2 decimals', () => {
+    expect(kappaWords(0.93, 0.76, 0.6)).toBe('Agreement 0.93, lowest likely 0.76, needs 0.60');
+    expect(kappaWords(null, 0.76, 0.6)).toBe('Agreement: lowest likely 0.76, needs 0.60');
+    expect(kappaWords(0.93, null, 0.6)).toBe('No agreement measured yet, needs 0.60');
+  });
+
+  it('says a range in words', () => {
+    expect(rangeWords(0.42, 0.88)).toBe('likely between 0.42 and 0.88');
+    expect(rangeWords(1, 1)).toBe('likely 1.00');
+  });
+
+  it('names a version as the trust card does', () => {
+    expect([VERSION_WORDS.gate, VERSION_WORDS.advisory, VERSION_WORDS.uncalibrated]).toEqual(['trusted', 'not trusted yet', 'not calibrated']);
   });
 });
 

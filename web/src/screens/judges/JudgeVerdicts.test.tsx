@@ -13,6 +13,15 @@ import { verdicts } from './fixtures.verdicts';
 import type { JudgeOverview } from './judges';
 import { JudgeRecentVerdicts, NOT_COUNTED, caseHref, choiceWords, leftOutLine } from './JudgeVerdicts';
 
+// cssOf is a stylesheet beside this test, without its comments: jsdom lays nothing out, so a layout rule is read
+// from the file.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const PATH = (name: string) => `/admin/v1/eval/judges/${name}/verdicts`;
 
 const overviewRoute = (name: string, body: unknown): FixtureRoute => ({
@@ -125,17 +134,27 @@ describe("a judge's recent verdicts", () => {
     const filter = within(card).getByRole('group', { name: 'Show verdicts' });
     expect(within(filter).getAllByRole('button').map((b) => b.textContent))
       .toEqual(['All', ...overviews.helpful.what.criteria[0].choices.map((c) => c.key), 'Could not score']);
+    expect(card.textContent).not.toContain('read so far');
     await user.click(within(filter).getByRole('button', { name: 'no' }));
     expect(rows(card).length).toBeGreaterThan(0);
+    expect(card.textContent).toContain(`${rows(card).length} of the 10 verdicts read so far. Show more reads older ones.`);
     for (const r of rows(card)) expect(r.querySelector('td .pill')!.textContent).toBe('no');
     await user.click(within(filter).getByRole('button', { name: 'Could not score' }));
     expect(rows(card)).toHaveLength(0);
-    expect(card.textContent).toContain('None of the 10 verdicts read so far.');
+    expect(card.textContent).toContain('None of the 10 verdicts read so far. Show more reads older ones.');
     // c05 of run-q1 is the 19th verdict (fixtures.verdicts.ts: run-q2's 14, then run-q1's 12), on the second page.
     await user.click(within(card).getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(1));
     expect(rows(card)[0].textContent).toContain('Could not score');
     expect(within(rows(card)[0]).getByRole('link', { name: 'c05' })).toBeTruthy();
+  });
+
+  it('on a phone, sets the verdict card rows 8px apart and shows up to 4 lines of the answer', async () => {
+    const css = await cssOf('judge-verdicts.css');
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.jg \.jgv \.dtbl tbody th,\.jg \.jgv \.dtbl tbody td\{padding-top:0;padding-bottom:0\}/);
+    expect(phone).toMatch(/\.jg \.jgv \.dtbl \.dtbl-row\{row-gap:8px\}/);
+    expect(phone).toMatch(/\.jg \.jgv-ex\{-webkit-line-clamp:4\}/);
   });
 
   it('keeps the rows and says why when an older page fails', async () => {

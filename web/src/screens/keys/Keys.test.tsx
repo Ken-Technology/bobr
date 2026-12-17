@@ -77,7 +77,8 @@ describe('keys', () => {
     await shown();
     // The live keys, and the callers with a quota and no key.
     expect([...names()].sort()).toEqual(['admin', 'ana@example.com', 'checkout-web', 'ci-deploy', 'dashboard-reader', 'evals', 'support-bot']);
-    expect(await within(row('ci-deploy')).findByText('by ana@example.com', { selector: '.ky-by' })).toBeTruthy();
+    expect(await within(row('ci-deploy')).findByText('by ana', { selector: '.ky-by' })).toBeTruthy();
+    expect(within(row('ci-deploy')).getByText('@example.com', { selector: '.ky-at' })).toBeTruthy();
 
     const ci = row('ci-deploy');
     // The key's first 12 characters are on the name's hover.
@@ -91,10 +92,10 @@ describe('keys', () => {
     const bot = row('support-bot');
     expect(within(bot).getByText('sets tenant keys')).toBeTruthy();
     expect(within(bot).getByTitle("A grant beyond the key's role: budget-limits:support").textContent).toBe('sets bucket limits of budget support');
-    expect(screen.getByText('2 revoked keys are under Revoked.')).toBeTruthy();
+    expect(screen.getByText(/(^| )2 revoked keys are under Revoked\.$/)).toBeTruthy();
 
     // A key from another year shows the year; the hover has the full date and time.
-    expect(within(ci).getByText('by ana@example.com', { selector: '.ky-by' }).closest('.ky-when')!.getAttribute('title')).toMatch(/, \d{4}, \d{2}:\d{2} by ana@example\.com$/);
+    expect(within(ci).getByText('by ana', { selector: '.ky-by' }).closest('.ky-when')!.getAttribute('title')).toMatch(/, \d{4}, \d{2}:\d{2} by ana@example\.com$/);
 
     await filter(user, 'Revoked');
     expect(names()).toEqual(expect.arrayContaining(['triage-agent', 'old-ingest']));
