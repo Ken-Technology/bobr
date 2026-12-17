@@ -197,4 +197,26 @@ describe('budgets screen', () => {
       cleanup();
     }
   });
+
+  it('keeps a caller in a scope as mono words: a caller has no page', async () => {
+    const routes = budgetFixtures();
+    const base = routes.find((r) => r.method === 'GET' && r.path === '/admin/v1/budgets')!;
+    const onCaller: FixtureRoute = {
+      method: 'GET', path: base.path,
+      reply: (req, m) => {
+        const { budgets } = (base.reply(req, m) as { body: BudgetList }).body;
+        return { body: { budgets: budgets.map((b) => (b.name === 'fake-a-monthly'
+          ? { ...b, spec: { ...b.spec, match: { caller: ['checkout-web'] }, hard: true } }
+          : b)) } };
+      },
+    };
+    renderWithApp({ hash: '#/budgets', routes: [onCaller, ...routes] });
+    await screen.findByRole('link', { name: 'fake-a-monthly' });
+    const scope = rowOf('fake-a-monthly').querySelector('.bud-scope') as HTMLElement;
+    expect(scope.querySelector('.bud-scope-l')!.textContent).toBe('caller checkout-web');
+    expect(within(scope).queryByRole('link')).toBeNull();
+    expect(within(scope).getByText('checkout-web').className).toBe('mono');
+    // A hard budget on a caller that is not spent yet blocks nobody: no line under its bar.
+    expect(rowOf('fake-a-monthly').querySelector('.bud-blocks')).toBeNull();
+  });
 });

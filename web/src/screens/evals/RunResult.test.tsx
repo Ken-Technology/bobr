@@ -8,6 +8,7 @@ import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { EvalRunDetail, RunVerdict, VerdictReason } from './evals';
 import { fixtures, runs } from './fixtures';
+import { runTested } from './fixtures.tested';
 import { runVerdicts } from './fixtures.verdicts';
 import { ResultPill } from './RunResult';
 
@@ -268,6 +269,20 @@ describe('a run: the result', () => {
     await screen.findByRole('heading', { name: 'Candidates' });
     expect(screen.queryByRole('heading', { name: 'Gate' })).toBeNull();
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/eval/runs/run-q2/gate')).toHaveLength(1));
+  });
+
+  it('says how many cases have a result while a run is paused too, and leaves The numbers out', async () => {
+    at('#/evals/runs/run-q3', [runAnswer({ ...runs['run-q3'], status: 'paused', verdicts: runVerdicts['run-q3'], tested: runTested['run-q3'] })]);
+    const b = await banner();
+    expect(texts(b, '.rr-why li')).toContain('So far 9 cases have a result.');
+    expect(screen.queryByRole('heading', { name: 'The numbers' })).toBeNull();
+  });
+
+  it('keeps "The run has no numbers yet." for a run that is not running or paused', async () => {
+    at('#/evals/runs/run-q3', [runAnswer({ ...runs['run-q3'], status: 'failed', verdicts: runVerdicts['run-q3'], tested: runTested['run-q3'] })]);
+    const b = await banner();
+    expect(texts(b, '.rr-why li')).toContain('The run has no numbers yet.');
+    expect(await screen.findByRole('heading', { name: 'The numbers' })).toBeTruthy();
   });
 });
 

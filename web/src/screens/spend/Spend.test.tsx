@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { cleanup, screen } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 
@@ -464,5 +464,25 @@ describe('spend', () => {
     renderWithApp({ routes: [spend], hash: '#/spend' });
     const svg = await screen.findByRole('img', { name: /^Daily spend,/ });
     expect(svg.querySelector('line.g-line')!.getAttribute('x1')).toBe('44');
+  });
+
+  it('opens the failed attempts behind what they cost with the filter the page has', async () => {
+    const failing: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/spend',
+      reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11') ? [{ ...row('support', '2026-11-02', 300), wasted_cost_usd: 30, unpriced_calls: 0 }] : [] } }),
+    };
+    renderWithApp({ routes: [failing], hash: '#/spend?group=support' });
+    const link = await screen.findByRole('link', { name: '$30.00' });
+    expect(link.getAttribute('href')).toBe('#/calls?group=support&status=error&since=2026-11-01&until=2026-12-01');
+  });
+
+  it("links a tenant chosen for the chart to the tenant's page, and keeps a variant as words", async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend?by=tenant&key=t-acme' });
+    expect((await screen.findByRole('link', { name: 't-acme' })).getAttribute('href')).toBe('#/tenants/t-acme');
+    cleanup();
+    renderWithApp({ routes: [spend], hash: '#/spend?by=variant&key=default' });
+    expect((await screen.findByRole('heading', { name: 'Daily spend: default' })).querySelector('a')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'default' })).toBeNull();
   });
 });

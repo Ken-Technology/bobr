@@ -382,4 +382,18 @@ describe('keys and agents', () => {
     expect(value('checkout-web', 'Kind')).toBe('Person');
     expect(value('evals', 'Kind')).toBe('bobr itself');
   });
+
+  it('names no budget for a quota past its limit that switches model: only a quota that blocks names it', async () => {
+    const switching: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => ({ body: { quotas: [{
+        budget: 'quota.caller.support-bot', caller: 'support-bot', limit_usd: 5, window: 'month', alert_at: 0.8,
+        at_limit: 'switch', switch_to: 'small-1', spent_usd: 9, share: 1.8,
+      }] } }),
+    };
+    await renderSettled({ routes: [switching, ...routes()], hash: '#/keys' });
+    const over = cell('support-bot', 'Quota').querySelector('.qt-over') as HTMLElement;
+    expect(over.textContent).toBe('Switched to small-1');
+    expect(within(over).queryByRole('link')).toBeNull();
+  });
 });
