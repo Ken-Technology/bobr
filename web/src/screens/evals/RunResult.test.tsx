@@ -196,6 +196,12 @@ describe('a run: the result', () => {
     expect(b.querySelector('.rr-nums')).toBeNull();
   });
 
+  it("draws a running run's status as a grey pill", async () => {
+    at('#/evals/runs/run-q3');
+    const pill = (await screen.findAllByText('running')).map((e) => e.closest('.pill')).find(Boolean)!;
+    expect(pill.classList.contains('nt')).toBe(true);
+  });
+
   it('words the result itself, and lists every line, for a verdict from a server that writes no sentence', async () => {
     const quiet: RunVerdict = {
       candidate: 'variant:concise', role: 'candidate', result: 'undecided', against: 'baseline', baseline: 'variant:default',

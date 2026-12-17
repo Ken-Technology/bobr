@@ -82,9 +82,9 @@ export function codeDiffOf(summary: RunSummary | RunDiff | null | undefined, dif
   return summary?.code_diffs?.find((d) => d.candidate === diff.candidate && d.baseline === diff.baseline);
 }
 
-export type RunTone = 'green' | 'violet' | 'amber' | 'fail';
+export type RunTone = 'green' | 'neutral' | 'amber' | 'fail';
 
-// runStatus is how a run's status shows: done green, running violet, paused and stopped amber,
+// runStatus is how a run's status shows: done green, running grey, paused and stopped amber,
 // failed a fail status; the stop reason follows the status when set.
 export function runStatus(run: Pick<EvalRun, 'status' | 'stop_reason'>): { tone: RunTone; text: string } {
   const text = run.stop_reason ? `${run.status}: ${run.stop_reason}` : run.status;
@@ -92,7 +92,7 @@ export function runStatus(run: Pick<EvalRun, 'status' | 'stop_reason'>): { tone:
     case 'done':
       return { tone: 'green', text };
     case 'running':
-      return { tone: 'violet', text };
+      return { tone: 'neutral', text };
     case 'failed':
       return { tone: 'fail', text };
     default:
