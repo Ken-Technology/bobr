@@ -92,7 +92,7 @@ describe('review screen', () => {
     expect(screen.queryByText('server')).toBeNull();
     expect(screen.getAllByText('· shared catalog')).toHaveLength(1);
     expect(screen.queryByText('fake-b/swift-x')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Status' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Show' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'All' }));
     const resolved = await findItem('fake-b/swift-x');
@@ -106,6 +106,31 @@ describe('review screen', () => {
     expect(resolved.querySelector('.rv-routed')?.textContent).toBe('No route of this project sends this id, so it prices no call.');
     expect(within(resolved).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reopen']);
     expect(location.hash).toContain('status=all');
+  });
+
+  it('picks Open, All or Retiring with one switch at the left of the row', async () => {
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    const show = screen.getByRole('group', { name: 'Show' });
+    expect(within(show).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open', 'All', 'Retiring']);
+    expect(document.querySelector('.rv-bar')!.firstElementChild!.contains(show)).toBe(true);
+    expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Status' })).toBeNull();
+    await user.click(within(show).getByRole('button', { name: 'Retiring' }));
+    await waitFor(() => expect(location.hash).toBe('#/review?view=retiring'));
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(location.hash).toBe('#/review?status=all'));
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(location.hash).toBe('#/review'));
+  });
+
+  it.each([
+    ['#/review', 'Open'], ['#/review?status=all', 'All'], ['#/review?view=retiring', 'Retiring'],
+    ['#/review?view=retiring&status=all', 'Retiring'], ['#/review?view=queue', 'Open'],
+  ])('reads the old address %s as %s', async (hash, on) => {
+    renderWithApp({ hash, routes: reviewRoutes() });
+    const show = await screen.findByRole('group', { name: 'Show' });
+    expect(within(show).getByRole('button', { name: on }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('says whether a route of the project sends an unmatched id', async () => {
