@@ -176,12 +176,24 @@ describe('model page', () => {
     expect(rows).toEqual(['NoneNone', 'LowNone', '2 operations leave it unset']);
   });
 
-  it('says so for a model with no thinking control and no catalog link', async () => {
+  it('says in its props that the model has no thinking control and no catalog link, with no card for either', async () => {
     await renderSettled({ routes: all, hash: '#/models/small-1' });
-    expect(within(card('Thinking')).getByText('No thinking control')).toBeTruthy();
-    expect(within(card('Catalog facts')).getByText('Not linked to the catalog.')).toBeTruthy();
+    expect(prop('Thinking')).toBe('No control');
+    expect(prop('Catalog')).toBe('Not linked');
+    expect(screen.queryByRole('heading', { name: 'Thinking' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Catalog facts' })).toBeNull();
+    // Capabilities takes the Thinking card's place beside Price.
+    expect(card('Capabilities').parentElement?.classList.contains('rg-top')).toBe(true);
     expect(props().queryByText('Context', { selector: 'dt' })).toBeNull();
     expect(props().queryByText('Released', { selector: 'dt' })).toBeNull();
+  });
+
+  it('keeps the Thinking and Catalog facts cards for a model that has them, and no prop for either', async () => {
+    await renderSettled({ routes: all, hash: '#/models/large-1' });
+    expect(card('Thinking')).toBeTruthy();
+    expect(card('Catalog facts')).toBeTruthy();
+    expect(props().queryByText('Thinking', { selector: 'dt' })).toBeNull();
+    expect(props().queryByText('Catalog', { selector: 'dt' })).toBeNull();
   });
 
   it('counts the operations that inherit their level under the level they run at', async () => {

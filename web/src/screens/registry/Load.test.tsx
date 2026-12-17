@@ -154,10 +154,11 @@ describe('route load', () => {
     expect(tierName(2)).toBe('Tier 2, fallback');
   });
 
-  it('says what stopped, held and Not measured mean under the load table', () => {
+  it('says what stopped, held and Not measured mean under the load table, in a short paragraph', () => {
     expect(LOAD_NOTE).toContain('Stopped means');
     expect(LOAD_NOTE).toContain('Held means');
     expect(LOAD_NOTE).toContain('Not measured means');
+    expect(LOAD_NOTE.length).toBeLessThan(450);
   });
 
   it('says each hold in a sentence: which key is skipped, for how long and why, then the caller\'s action', () => {

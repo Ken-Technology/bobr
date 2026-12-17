@@ -10,6 +10,7 @@ import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ago, count, money } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
+import { useModelThinking } from '../../lib/thinking';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
@@ -233,6 +234,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   }, [nowNamed, name]);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');
+  const thinking = useModelThinking(o ? name : undefined);
   const crumbs = [{ label: 'Models', href: href('models') }];
   // The duplicate dialog rides with the header, so it stays open whatever the page under it draws: a reload
   // that fails after the copy is made must not close it before it opens the copy's page.
@@ -276,6 +278,24 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const price = source.from === 'none' ? undefined : source.price;
   const unconfirmed = priceKeeping(m) === 'unconfirmed';
   const caps = m.capabilities ?? {};
+  // A model with no thinking control, or no catalog link, says so in its props: a card for one line is too much.
+  const noThinking = (thinking.data?.levels ?? caps.thinking_levels ?? []).length === 0;
+  const thinkingCard = noThinking ? null : <ThinkingCard r={r} name={name} levels={caps.thinking_levels} words={thinking.data} />;
+  const catalogCard = m.catalog ? <CatalogFactsCard id={m.catalog} detail={facts} /> : null;
+  const capabilities = (
+    <Card>
+      <CardHeader title="Capabilities" />
+      <div className="cb">
+        <dl className="kv rg-price">
+          <div className="rg-kvr"><dt>Tools</dt><dd>{yes(caps.tools)}</dd></div>
+          <div className="rg-kvr"><dt>JSON schema</dt><dd>{yes(caps.json_schema)}</dd></div>
+          <div className="rg-kvr"><dt>Streaming</dt><dd>{yes(caps.streaming)}</dd></div>
+          <div className="rg-kvr"><dt>Prompt cache</dt><dd>{yes(caps.prompt_cache)}</dd></div>
+          <div className="rg-kvr"><dt>Max output tokens</dt><dd>{caps.max_output_tokens ? count(caps.max_output_tokens) : 'Not set'}</dd></div>
+        </dl>
+      </div>
+    </Card>
+  );
   const known = facts.data?.model;
   const week = use.of(name);
   return (
@@ -286,6 +306,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <dl className="props">
             {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
             <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
+            {noThinking && <div><dt>Thinking</dt><dd>No control</dd></div>}
+            {!m.catalog && <div><dt>Catalog</dt><dd>Not linked</dd></div>}
             {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
             <UpstreamRow name={name} />
             {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
@@ -321,7 +343,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
                 {unconfirmed && <p className="foot rg-warn">{UNCONFIRMED_TEXT}</p>}
               </div>
             </Card>
-            <ThinkingCard r={r} name={name} levels={caps.thinking_levels} />
+            {thinkingCard ?? capabilities}
           </div>
           <Card className="rg-gap">
             <CardHeader title="Route">
@@ -330,21 +352,12 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             <RouteLanes route={m.route ?? []} model={name} modelPrice={m.price} />
             <RouteLoad model={name} spec={m} />
           </Card>
-          <div className="two rg-gap">
-            <Card>
-              <CardHeader title="Capabilities" />
-              <div className="cb">
-                <dl className="kv rg-price">
-                  <div className="rg-kvr"><dt>Tools</dt><dd>{yes(caps.tools)}</dd></div>
-                  <div className="rg-kvr"><dt>JSON schema</dt><dd>{yes(caps.json_schema)}</dd></div>
-                  <div className="rg-kvr"><dt>Streaming</dt><dd>{yes(caps.streaming)}</dd></div>
-                  <div className="rg-kvr"><dt>Prompt cache</dt><dd>{yes(caps.prompt_cache)}</dd></div>
-                  <div className="rg-kvr"><dt>Max output tokens</dt><dd>{caps.max_output_tokens ? count(caps.max_output_tokens) : 'Not set'}</dd></div>
-                </dl>
-              </div>
-            </Card>
-            <CatalogFactsCard id={m.catalog} detail={facts} />
-          </div>
+          {(thinkingCard || catalogCard) && (
+            <div className="two rg-gap">
+              {thinkingCard && capabilities}
+              {catalogCard}
+            </div>
+          )}
           <ModelUsedBy name={name} action={can(session, editRole('model')) ? <ReplaceButton from={[name]} /> : undefined} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version}
