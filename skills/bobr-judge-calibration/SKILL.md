@@ -44,15 +44,15 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 
 When a criterion is short of held-out labels, bobr queues the outputs of the newest run that used the judge, by itself.
 
-**The status** belongs to one judge version, on one judge model version and the rubric's current choice keys (`bobr judge status <judge>`):
+**The status** belongs to one judge version, on what its model answers and the rubric's current choice keys (`bobr judge status <judge>`):
 
 | Status | Meaning |
 | -- | -- |
-| `uncalibrated` | no calibration of this judge version, these choice keys and this judge model version |
+| `uncalibrated` | no calibration of this judge version and these choice keys, or its model answers differently since |
 | `advisory` | calibrated, but some criterion has fewer held-out labels than the rubric's `min_labels`, or a kappa lower bound under its `min_kappa`; or demoted |
 | `gate` | every criterion has at least `min_labels` held-out labels and a kappa lower bound of at least `min_kappa` |
 
-A judge at `gate` drops to `advisory` by itself when its model gets a new version, when the rubric's choice keys change, or when the weekly drift check fails. Every status change is a change row of kind `judge_status` with actor kind `system`: `bobr audit list --kind judge_status --json`.
+A judge at `gate` drops to `advisory` by itself when its model changes what it answers (a vendor added to its route or taken out, their order, or what an entry is sent, such as its vendor model id or thinking level; new limits, a new price or a vendor's rename keep it at `gate`), when the rubric's choice keys change, or when the weekly drift check fails. Every status change is a change row of kind `judge_status` with actor kind `system`: `bobr audit list --kind judge_status --json`.
 
 **Only a judge at `gate` counts in a gate.** While a judge scorer of a suite is below `gate`, `bobr eval gate` shows the judge's scores and decides on the code checks (assertions, schemas, cost and latency limits). Its JSON then lists, in `reasons`, first `decided on the code checks`, then one line per judge below `gate`, such as `judge <judge> v<n> is uncalibrated: its scores are shown, not counted` or `judge <judge> v<n> is advisory (<why>): its scores are shown, not counted`. Its exit is 0, 7 or 8 on the code score as usual. A suite whose only scorers are judges below `gate` has nothing to decide on: the gate exits 8 with `no score counts: the judges are not at status gate and the suite has no code scorer`. Once the judge is at `gate`, those lines are gone and the judge's scores decide.
 
