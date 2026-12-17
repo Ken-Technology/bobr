@@ -15,8 +15,10 @@
 .qt.over .qt-fill{background:var(--red-dot)}
 .qt.over .qt-t{color:var(--red)}
 .qt .qt-over{font-size:12px;font-weight:500;color:var(--red);white-space:nowrap}
-/* the budget that blocks, cut with an ellipsis so the column stays narrow; its title has it whole */
-.qt .qt-bud{display:inline-block;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+/* the budget that blocks: the line wraps after "Blocked by" where the column is narrow, and the name is cut with an
+   ellipsis at the bar's width (or the cell's, on a phone), so the column stays as narrow as the bar; its title has it whole */
+.qt .qt-by{white-space:normal}
+.qt .qt-bud{display:inline-block;max-width:min(160px,100%);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .qt-none{font-size:12px;color:var(--faint);white-space:nowrap}
 .qt-intro{margin:0;font-size:13px;color:var(--muted)}
 /* Set quota's warning that a quota that blocks is below one call's hold: amber, as a quota past its alert. */

@@ -63,13 +63,9 @@ export function QuotaCell({ q, linkBudget = false }: { q?: Quota; linkBudget?: b
         <span className="qt-fill" style={{ width: `${Math.min(100, Math.max(0, q.share * 100))}%` }} />
       </span>
       <span className="qt-t"><span className="qt-nw">{spent}</span> <span className="qt-nw">{limit}</span></span>
-      {over && (
-        <span className="qt-over">
-          {linkBudget && q.at_limit === 'block'
-            ? <>{'Blocked by '}<EntityLink kind="budget" name={q.budget} preview={false} className="qt-bud" title={q.budget} /></>
-            : overWords(q)}
-        </span>
-      )}
+      {over && (linkBudget && q.at_limit === 'block'
+        ? <span className="qt-over qt-by">{'Blocked by '}<EntityLink kind="budget" name={q.budget} preview={false} className="qt-bud" title={q.budget} /></span>
+        : <span className="qt-over">{overWords(q)}</span>)}
     </span>
   );
 }
