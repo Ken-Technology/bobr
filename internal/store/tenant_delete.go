@@ -54,9 +54,10 @@ import (
 // project, which take that lock shared, never wait for them. A trace batch takes the capture locks of its own traces.
 // The first transaction takes the project's change lock, writes the run's started change and deletes the tenant's
 // keys and picks, before any data goes; the last takes it, purges the cache, counts what of the tenant is left
-// (remaining, with the spans and batch rows read just before it) and writes the done change, complete when nothing is. A run that stops part way writes a stopped change
-// with the counts so far and leaves the rest for the next run, which deletes it. A dry run only reads (count), each
-// read in a read-only transaction of its own: it takes no lock a delete takes.
+// (remaining, with the spans and batch rows read just before it) and writes the done change, complete when nothing
+// is. A run that stops part way writes a stopped change with the counts so far and leaves the rest for the next run,
+// which deletes it. A dry run only reads (count), each read in a read-only transaction of its own: it takes no lock a
+// delete takes.
 //
 // eval_results has no index on call_id, and eval_label_items none on the columns that tie an item to a call, trace,
 // session or result. So the plan reads the ids of the results on the tenant's ledger rows and of the label items on
