@@ -9,6 +9,14 @@ import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { promptFixtures } from '../prompts/fixtures';
 
+// cssOf is a stylesheet of this screen, with its comments removed.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 // A DataTable row's first cell is its title (a th); every other cell holds its phone label and then its value.
 const cellsOf = (name: string) => {
   const row = screen.getByText(name, { selector: 'th' }).closest('tr') as HTMLElement;
@@ -41,8 +49,8 @@ describe('Prompts > Variables', () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'name', 'plan', 'product', 'tone']);
-    expect(cellsOf('tone')).toEqual(['tone', 'Optional', 'plain', 'billing/invoice-note v1', NONE]);
-    expect(cellsOf('product')).toEqual(['product', 'Required', NONE, 'onboarding/welcome v3, support/reply-system v3', 'The product the customer uses']);
+    expect(cellsOf('tone')).toEqual(['tone', 'optional', 'plain', 'billing/invoice-note v1', NONE]);
+    expect(cellsOf('product')).toEqual(['product', 'required', NONE, 'onboarding/welcome v3, support/reply-system v3', 'The product the customer uses']);
     const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
     const link = within(product).getByRole('link', { name: 'onboarding/welcome v3' });
     expect(link.getAttribute('href')).toBe('#/prompts/onboarding%2Fwelcome?version=3');
@@ -95,7 +103,7 @@ describe('Prompts > Variables', () => {
     });
     renderWithApp({ routes, hash: '#/prompt-variables' });
     await screen.findByText('tone', { selector: 'th' });
-    expect(cellsOf('tone').slice(1, 3)).toEqual(['Required in 1 of 3', 'Differs']);
+    expect(cellsOf('tone').slice(1, 3)).toEqual(['required in 1 of 3', 'Differs']);
     expect(screen.getByText('Differs').getAttribute('title')).toBe('plain in billing/invoice-note v1; formal in billing/letter v2');
     expect(screen.getByText('bobr cannot read the variables of 1 prompt, so calls to it are refused:')).toBeTruthy();
     const broken = screen.getByRole('link', { name: 'support/broken v2' });
@@ -165,9 +173,9 @@ describe('Prompts > Variables', () => {
   it('sorts by whether the prompts require a variable', async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
-    await user.click(screen.getByRole('button', { name: 'Required' }));
+    await user.click(screen.getByRole('button', { name: 'Needed' }));
     expect(namesShown().at(0)).toBe('tone');
-    await user.click(screen.getByRole('button', { name: 'Required' }));
+    await user.click(screen.getByRole('button', { name: 'Needed' }));
     expect(namesShown().at(-1)).toBe('tone');
     await user.click(screen.getByRole('button', { name: 'Variable' }));
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'name', 'plan', 'product', 'tone']);
@@ -239,13 +247,22 @@ describe('Prompts > Variables', () => {
     expect(cellsOf('customer_name')[3]).toBe('support/reply-system v3, support/survey v1');
   });
 
-  it('keeps Used by on a phone, and leaves Description out there', async () => {
+  it('keeps Used by and Description on a phone, and puts the Needed pill beside the name there', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
     const header = (name: RegExp) => screen.getByRole('columnheader', { name });
     expect(header(/Used by/).classList.contains('hide-phone')).toBe(false);
-    expect(header(/Description/).classList.contains('hide-phone')).toBe(true);
+    expect(header(/Description/).classList.contains('hide-phone')).toBe(false);
     const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
     expect(within(product).getByRole('link', { name: 'onboarding/welcome v3' }).closest('td')!.classList.contains('hide-phone')).toBe(false);
+    const pill = within(product).getByText('required');
+    expect(pill.className).toBe('pill nt');
+    expect(pill.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
+    const tone = screen.getByText('tone', { selector: 'th' }).closest('tr') as HTMLElement;
+    expect(within(tone).getByText(NONE).classList.contains('pv-nodesc')).toBe(true);
+    const css = await cssOf('variables.css');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.pv \.dtbl-aside \.dtbl-lbl\{display:none\}/);
+    expect(phone).toMatch(/\.pv \.dtbl-row > td:has\(\.pv-nodesc\)\{display:none\}/);
   });
 });

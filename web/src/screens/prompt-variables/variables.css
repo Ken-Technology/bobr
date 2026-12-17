@@ -10,3 +10,9 @@
 .pv .pv-errs{padding:10px 14px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.5}
 .pv .pv-errs p{margin:0}
 .pv .pv-errs ul{margin:4px 0 0;padding-left:18px}
+
+/* a phone: the Needed pill sits beside the name with no label, and a variable with no description has no line for it */
+@media (max-width:767px){
+  .pv .dtbl-aside .dtbl-lbl{display:none}
+  .pv .dtbl-row > td:has(.pv-nodesc){display:none}
+}

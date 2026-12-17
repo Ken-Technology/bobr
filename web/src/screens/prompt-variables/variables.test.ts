@@ -7,12 +7,12 @@ import { defaultOf, type PromptVariableUse, requiredWords, variablesCsv } from '
 const use = (prompts: PromptVariableUse['prompts']): PromptVariableUse => ({ name: 'tone', prompts });
 
 describe('requiredWords', () => {
-  it('is Required when every prompt requires the variable', () => {
-    expect(requiredWords(use([{ prompt: 'a', version: 1, required: true }, { prompt: 'b', version: 2, required: true }]))).toBe('Required');
+  it('is required when every prompt requires the variable', () => {
+    expect(requiredWords(use([{ prompt: 'a', version: 1, required: true }, { prompt: 'b', version: 2, required: true }]))).toBe('required');
   });
 
-  it('is Optional when none does', () => {
-    expect(requiredWords(use([{ prompt: 'a', version: 1, required: false }]))).toBe('Optional');
+  it('is optional when none does', () => {
+    expect(requiredWords(use([{ prompt: 'a', version: 1, required: false }]))).toBe('optional');
   });
 
   it('counts the prompts that do when only some do', () => {
@@ -21,7 +21,7 @@ describe('requiredWords', () => {
       { prompt: 'b', version: 1, required: false },
       { prompt: 'c', version: 1, required: true },
     ]);
-    expect(requiredWords(v)).toBe('Required in 2 of 3');
+    expect(requiredWords(v)).toBe('required in 2 of 3');
   });
 });
 

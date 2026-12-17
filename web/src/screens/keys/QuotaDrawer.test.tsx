@@ -12,6 +12,7 @@ import { renderSettled } from '../../test/render';
 import { fixtures as registryFixtures } from '../registry/fixtures';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
+import { quotaBudgetName } from './quotaFixtures';
 import type { Quota } from './quota';
 import { priceText } from '../registry/price';
 import { describeQuota, holdWarning, removedResult, removeQuotaAction, switchOptions } from './QuotaDrawer';
@@ -42,8 +43,8 @@ describe('quotas on keys and agents', () => {
     expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000\.00 a month$/);
     expect(value('support-bot', 'Quota')).toMatch(/^\$[\d,.]+ of \$3,000\.00 a month$/);
     // A person far past a small quota: red, and what that does to the calls.
-    expect(value('ana@example.com', 'Quota')).toMatch(/^\$[\d,.]+ of \$5\.00 a monthBlocked$/);
-    expect(row('ana@example.com').querySelector('.qt.over .qt-over')?.textContent).toBe('Blocked');
+    expect(value('ana@example.com', 'Quota')).toMatch(/^\$[\d,.]+ of \$5\.00 a monthBlocked by quota\.caller\.ana-example-com\.[0-9a-f]{8}$/);
+    expect(row('ana@example.com').querySelector('.qt.over .qt-over')?.textContent).toBe(`Blocked by ${quotaBudgetName('caller', 'ana@example.com')}`);
     expect(value('ci-deploy', 'Quota')).toBe('No quota');
   });
 
@@ -77,8 +78,8 @@ describe('quotas on keys and agents', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Apply 3 changes' }));
 
     expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $500.00 a month on 3 callers. One entry in history.');
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked$/));
-    expect(value('checkout-web', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked$/);
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked by quota\.caller\.ana-example-com\.[0-9a-f]{8}$/));
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked by quota\.caller\.checkout-web$/);
     const put = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas');
     expect(put.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(JSON.parse(put[1].body!)).toEqual({
@@ -148,12 +149,12 @@ describe('quotas on keys and agents', () => {
     await user.type(within(dialog).getByLabelText('Quota'), '500');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 3 changes' }));
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked$/));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked by quota\.caller\.ana-example-com\.[0-9a-f]{8}$/));
 
     await user.click(screen.getByRole('button', { name: 'Undo all 3' }));
     const undo = await screen.findByRole('dialog', { name: 'Undo · Set quota for 3 callers' });
     await user.click(await within(undo).findByRole('button', { name: 'Undo 3 changes' }));
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5\.00 a monthBlocked$/));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5\.00 a monthBlocked by quota\.caller\.ana-example-com\.[0-9a-f]{8}$/));
     expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000\.00 a month$/);
     expect(value('support-bot', 'Quota')).toMatch(/ of \$3,000\.00 a month$/);
   });
@@ -185,7 +186,7 @@ describe('quotas on keys and agents', () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     const { calls } = await renderSettled({ routes: [reader, ...routes()], hash: '#/keys' });
     expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000\.00 a month$/);
-    expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5\.00 a monthBlocked$/);
+    expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5\.00 a monthBlocked by quota\.caller\.ana-example-com\.[0-9a-f]{8}$/);
     expect(within(table()).queryAllByRole('checkbox')).toHaveLength(0);
     expect(calls.some((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas')).toBe(false);
   });

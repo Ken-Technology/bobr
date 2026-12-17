@@ -43,6 +43,8 @@
   .ky .ky-when{max-width:none;white-space:normal}
   .ky .ky-when > .ky-ell{white-space:normal;overflow-wrap:anywhere}
   .ky .ky-filter .seg{overflow-x:auto;max-width:100%}
+  /* the quota's amount over its bar, so the Quota label lines up with the amount */
+  .ky .qt .qt-t{order:-1}
 }
 
 /* the New key dialog: the roles are choices with their line, the chosen one outlined in violet */
