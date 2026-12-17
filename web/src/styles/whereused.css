@@ -16,4 +16,5 @@
 .wu-more{padding:8px 10px 4px;border-top:1px solid var(--line)}
 .wu-note{margin:0;padding:12px 16px 16px;font-size:13.5px;color:var(--muted)}
 .wu-retry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-@media (max-width:640px){.wu-groups.wu-two{columns:1;column-rule:none}}
+/* On a phone the groups are one column, and a row is the name, then how the place uses the object under it. */
+@media (max-width:640px){.wu-groups.wu-two{columns:1;column-rule:none}.wu-row{grid-template-columns:minmax(0,1fr);row-gap:2px}.wu-wh{white-space:normal}}

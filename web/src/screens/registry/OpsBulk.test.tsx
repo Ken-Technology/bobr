@@ -71,6 +71,15 @@ describe('operations: selecting rows', () => {
     expect(link.className).toBe('ent mono');
   });
 
+  it('marks a sensitive operation with a grey Sensitive pill, where the A/B pill sits', async () => {
+    renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const row = (await screen.findByRole('link', { name: 'agents.plan' })).closest('tr') as HTMLElement;
+    const pill = within(row).getByText('Sensitive');
+    expect(pill.className).toBe('pill nt');
+    expect(pill.getAttribute('title')).toBe("bobr stores no text of this operation's calls");
+    expect(row.querySelector('.rg-lock')).toBeNull();
+  });
+
   it("heads each group's card with its box, its name, how many operations it shows, what it sets, and one menu", async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });

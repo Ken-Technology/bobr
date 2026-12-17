@@ -19,7 +19,7 @@ import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, EmptyState, ErrorState, Icon, Pill } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteNames } from '../../ui/RouteView';
@@ -43,14 +43,6 @@ function matches(v: OpView, f: Filters, q: string): boolean {
   if (f.type && v.spec.type !== f.type) return false;
   if (f.model && !modelsRun(v).has(f.model)) return false;
   return !q || v.name.toLowerCase().includes(q.toLowerCase());
-}
-
-export function Sensitive() {
-  return (
-    <span className="rg-lock" role="img" aria-label="Sensitive: never stored" title="Sensitive: never stored">
-      <Icon name="lock" size={14} />
-    </span>
-  );
 }
 
 // GroupBox is the box in a group card's header: it ticks every row the card shows, or clears them when all are
@@ -87,8 +79,8 @@ function ModelName({ r, name }: { r: Pick<Registry, 'models' | 'families'>; name
 }
 
 // The columns of every group's table. The first cell is the name link alone: the table names a row's checkbox
-// after it ("Select support.reply"). The flags sit beside the name on a phone. levels reads the levels of the
-// model an operation runs, for the thinking cell.
+// after it ("Select support.reply"). The flags, an A/B pill and a Sensitive pill, sit beside the name on a phone.
+// levels reads the levels of the model an operation runs, for the thinking cell.
 function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['levels']): Column<OpView>[] {
   return [
     { key: 'name', header: 'Operation', cell: (v) => <a className="ent mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
@@ -142,7 +134,7 @@ function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['
       cell: (v) => (
         <span className="rg-flags">
           {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="neutral" title="Runs an A/B test">A/B</Pill>}
-          {v.spec.sensitive && <Sensitive />}
+          {v.spec.sensitive && <Pill tone="neutral" title="bobr stores no text of this operation's calls">Sensitive</Pill>}
         </span>
       ),
     },

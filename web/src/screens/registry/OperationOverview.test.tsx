@@ -63,6 +63,14 @@ describe("an operation's overview", () => {
     expect(screen.getByRole('link', { name: 'tenant-9' }).closest('span')?.textContent).toBe('Tenant tenant-9 for group support');
   });
 
+  it('says Sensitive in words in the facts strip', async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply' });
+    expect(prop('Sensitive').textContent).toBe('No');
+    window.location.hash = '#/operations/agents.plan';
+    expect(await screen.findByText('Yes, never stored')).toBeTruthy();
+    expect(document.querySelector('.props svg')).toBeNull();
+  });
+
   it('says under the thinking scale whose levels it draws', async () => {
     await renderSettled({ routes: all, hash: '#/operations/support.reply' });
     const takes = within(card('Thinking')).getByText(/^The levels/);

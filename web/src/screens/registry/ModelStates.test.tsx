@@ -122,10 +122,10 @@ describe('model upstream states', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('marks a newer version grey, a price change and a retirement amber, and leaves up to date plain', async () => {
+  it('marks a newer version, a price change and a retirement amber, and leaves up to date plain', async () => {
     renderWithApp({ hash: '#/models', routes: [...upstreamModelRoutes(), ...registry] });
     await screen.findByText('Newer version');
-    expect(within(rowOf('small-1')).getByText('Newer version').className).toBe('pill nt');
+    expect(within(rowOf('small-1')).getByText('Newer version').className).toBe('pill am');
     expect(within(rowOf('large-1')).getByText('Price changed').className).toBe('pill am');
     expect(within(rowOf('mid-1')).getByText(/^Retiring /).className).toBe('pill am');
     expect(within(rowOf('small-2')).getByText('Up to date').className).toBe('faint');

@@ -19,7 +19,6 @@ import { RouteView } from '../../ui/RouteView';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { Changes } from './Changes';
-import { Sensitive } from './Operations';
 import { OperationEditor, ownText, PrivacyEditor, TYPE_LABEL } from './OperationForm';
 import { OverridesCard } from './OverridesCard';
 import { USE_WORDS } from './PrivacyFields';
@@ -571,7 +570,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             <div><dt>Group</dt><dd><EntityLink kind="group" name={v.spec.group} preview={false} /></dd></div>
             <div><dt>Type</dt><dd>{TYPE_LABEL[v.spec.type] ?? v.spec.type}</dd></div>
             {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
-            <div><dt>Sensitive</dt><dd className="rg-flags">{v.spec.sensitive ? <><Sensitive />Yes, never stored</> : 'No'}</dd></div>
+            <div><dt>Sensitive</dt><dd>{v.spec.sensitive ? 'Yes, never stored' : 'No'}</dd></div>
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>

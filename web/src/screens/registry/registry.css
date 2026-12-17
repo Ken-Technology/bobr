@@ -28,8 +28,6 @@
 .rg .rg-src{margin-left:8px;font-size:12px}
 .rg .rg-think{white-space:nowrap}
 .rg .rg-flags{display:flex;align-items:center;gap:6px;justify-content:flex-end}
-.rg .props .rg-flags{justify-content:flex-start}
-.rg .rg-lock{display:inline-flex;color:var(--muted)}
 /* The operations list: the bulk bar above the group cards stays in view while they scroll; a group's own model in
    its card header; a sentence in a bulk drawer. */
 .rg .rg-stack > .bulk-bar{position:sticky;top:0;z-index:3;border:1px solid var(--line);border-radius:10px}
