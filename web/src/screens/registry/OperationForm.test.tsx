@@ -902,4 +902,16 @@ describe('operation form: a thinking level the server would refuse', () => {
     expect((err as ApiError).status).toBe(400);
     expect((err as ApiError).message).toBe('operation support.reply variant default asks for thinking medium, but model small-2 has only none and low');
   });
+
+  it('names the operation once when its variants are refused the same way, as the server does', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/operations/support.reply' });
+    const o = await api.get<{ version: number; spec: Record<string, unknown> }>('/admin/v1/objects/operation/support.reply');
+    const put = (variants: unknown[]) => api.send('PUT', '/admin/v1/objects/operation/support.reply',
+      { spec: { ...o.spec, settings: { ...(o.spec.settings as object), model: 'small-2' }, variants }, expected_version: o.version }, { dryRun: true })
+      .then(() => { throw new Error('the write was not refused'); }, (e: unknown) => e as ApiError);
+    const all = await put([{ name: 'default', weight: 80 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'medium' } }]);
+    expect(all.message).toBe('operation support.reply asks for thinking medium, but model small-2 has only none and low');
+    const some = await put([{ name: 'default', weight: 60 }, { name: 'low-thinking', weight: 20, settings: { thinking: 'low' } }, { name: 'b', weight: 20 }]);
+    expect(some.message).toBe('operation support.reply (variants default and b) asks for thinking medium, but model small-2 has only none and low');
+  });
 });
