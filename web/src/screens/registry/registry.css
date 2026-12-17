@@ -61,8 +61,11 @@
 .rg .kv dd{margin:0;text-align:right;font-weight:500}
 .rg .kv .d{font-size:12px;min-width:64px;text-align:right}
 .rg .rg-kvr{display:contents}
-.rg .rg-set{grid-template-columns:minmax(96px,auto) minmax(0,1fr) auto}
-.rg .rg-set dd{text-align:left;word-break:break-word}
+.rg .rg-set{grid-template-columns:minmax(96px,auto) minmax(0,1fr)}
+.rg .rg-set dd{min-width:0;text-align:left;overflow-wrap:break-word}
+/* where a value comes from, right after it: "from group support" */
+.rg .rg-from{font-size:12px;font-weight:400;color:var(--muted)}
+.rg .kv dd > .rg-from{margin-left:8px}
 .rg .rg-set dd.faint{font-weight:400}
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}
@@ -181,6 +184,12 @@
   .rg .rg-ov{grid-template-columns:minmax(0,1fr) auto}
   .rg .rg-ov > :nth-child(2){display:none}
   .rg .rg-ops .dtbl thead{display:none}
+  /* a settings row: the label on its own line, the value full width under it, its source under that */
+  .rg .kv.rg-set{grid-template-columns:minmax(0,1fr);row-gap:2px}
+  .rg .kv.rg-set dt{margin-top:8px;font-size:12.5px}
+  .rg .kv.rg-set .rg-kvr:first-child dt{margin-top:0}
+  .rg .kv.rg-set .mono{overflow-wrap:anywhere}
+  .rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}
 }
 /* a vendor's Models <vendor> lists card: the header wraps its filter and Add on a narrow screen */
 .rg .rg-lh{flex-wrap:wrap;row-gap:8px}

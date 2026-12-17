@@ -230,11 +230,12 @@ describe('tenancy: the operation card', () => {
     const c = await card();
     const requires = rowIn(c, 'Requires');
     expect(within(requires).getByText('zdr, region=eu')).toBeTruthy();
-    expect(within(requires).getByText('zdr from group')).toBeTruthy();
-    expect(within(requires).getByText('region=eu from the operation')).toBeTruthy();
+    expect([...requires.querySelectorAll('.rg-zero')].map((l) => l.textContent)).toEqual(['zdr from group support', 'region=eu from the operation']);
+    expect(within(requires).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     const picks = rowIn(c, 'Callers may pick');
     expect(within(picks).getByText("private-1 (the operation's model), alt-1, own-1 (own key only)")).toBeTruthy();
     expect(within(picks).getByText('from the operation')).toBeTruthy();
+    expect(picks.querySelectorAll('dd')).toHaveLength(1);
     const keys = rowIn(c, 'Tenant keys');
     expect(keys.querySelector('.mono')).toBeNull();
     expect(within(keys).getByText('Use (the default)')).toBeTruthy();
@@ -256,7 +257,8 @@ describe('tenancy: the operation card', () => {
     expect(within(rowIn(c, 'Requires')).getByText('Nothing')).toBeTruthy();
     expect(within(rowIn(c, 'Callers may pick')).getByText("No picks: calls run the operation's model")).toBeTruthy();
     const keys = rowIn(c, 'Tenant keys');
-    expect(keys.querySelector('.mono')).toBeNull();
+    // The value is a word; only the group it comes from, a link, is in mono.
+    expect(keys.querySelector('.mono:not(.ent)')).toBeNull();
     expect(within(keys).getByText('Off')).toBeTruthy();
     expect(within(keys).getByText('Tenant keys are ignored.')).toBeTruthy();
     expect(within(keys).getByText('from group')).toBeTruthy();

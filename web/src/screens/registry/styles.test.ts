@@ -26,4 +26,12 @@ describe('registry stylesheets', () => {
     expect(phone(css)).toContain('.rg .rg-ops .dtbl thead{display:none}');
     expect(css).toContain('.rg .rg-gh h2 .mono{font-size:14px;font-weight:600}');
   });
+
+  it('lays a settings row out as label, then value with its source; on a phone, one column', async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .rg-set{grid-template-columns:minmax(96px,auto) minmax(0,1fr)}');
+    expect(css).toContain('.rg .kv dd > .rg-from{margin-left:8px}');
+    expect(phone(css)).toContain('.rg .kv.rg-set{grid-template-columns:minmax(0,1fr);row-gap:2px}');
+    expect(phone(css)).toContain('.rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}');
+  });
 });

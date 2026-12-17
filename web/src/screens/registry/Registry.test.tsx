@@ -105,13 +105,28 @@ describe('registry', () => {
     };
     const gateRow = async () => (await screen.findByText('Eval gate', { selector: 'dt' })).parentElement?.textContent;
     renderWithApp({ routes: routes([], gated), hash: '#/operations/support.classify' });
-    expect(await gateRow()).toBe('Eval gateRequiredfrom group');
+    expect(await gateRow()).toBe('Eval gateRequiredfrom group support');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/support.loose' });
     expect(await gateRow()).toBe('Eval gateOff');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/search.embed' });
     expect(await gateRow()).toBe('Eval gateNot set (off)');
+  });
+
+  it("names and links the group a setting comes from, after the value, and breaks a prompt's name only at / and @", async () => {
+    const prompted: Objects = {
+      ...OBJECTS,
+      group: [obj('group', 'support', { settings: { model: 'small-1', prompt: { name: 'support/reply-system', label: 'production' } } })],
+    };
+    renderWithApp({ routes: routes([], prompted), hash: '#/operations/support.classify' });
+    const row = (await screen.findByText('Prompt', { selector: 'dt' })).parentElement as HTMLElement;
+    // One value cell: the source follows the value in it, no third column.
+    expect(row.querySelectorAll('dd')).toHaveLength(1);
+    expect(row.textContent).toBe('Promptsupport/reply-system@productionfrom group support');
+    expect(row.querySelectorAll('wbr')).toHaveLength(2);
+    const from = row.querySelector('dd > .rg-from') as HTMLElement;
+    expect(within(from).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
   });
 
   it('draws the route in the vendor order the operation sets, with timeouts and own capabilities', async () => {
