@@ -40,4 +40,9 @@ describe('review stylesheet', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.rv \.rv-btns > \.btn\.gh:not\(:first-child\)\{margin-left:auto\}/);
   });
+
+  it('draws a quiet button with no side padding on a phone, as the inbox draws Dismiss', () => {
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.rv \.rv-btns \.btn\.gh\{padding-left:0;padding-right:0\}/);
+  });
 });
