@@ -27,6 +27,10 @@ describe('registry stylesheets', () => {
     expect(css).toContain('.rg .rg-gh h2 .mono{font-size:14px;font-weight:600}');
   });
 
+  it("keeps a group card's menu on its header's first line on a phone, with what the group sets under it", async () => {
+    expect(phone(await sheet('registry.css'))).toContain('.rg .rg-gh .rg-gset{order:1;flex-basis:100%}');
+  });
+
   it('lays a settings row out as label, then value with its source; on a phone, one column', async () => {
     const css = await sheet('registry.css');
     expect(css).toContain('.rg .rg-set{grid-template-columns:minmax(96px,auto) minmax(0,1fr)}');

@@ -206,6 +206,9 @@
   .rg .rg-ov > :nth-child(2){grid-column:1;grid-row:2;font-size:13px;color:var(--muted);white-space:normal}
   .rg .rg-ov > :nth-child(3){grid-column:2;grid-row:1 / span 2}
   .rg .rg-ops .dtbl thead{display:none}
+  /* a group card's header: what the group sets takes a line under the box, name, count and menu, so the menu
+     stays at the top right of every card */
+  .rg .rg-gh .rg-gset{order:1;flex-basis:100%}
   /* a settings row: the label on its own line, the value full width under it, its source under that */
   .rg .kv.rg-set{grid-template-columns:minmax(0,1fr);row-gap:2px}
   .rg .kv.rg-set dt{margin-top:8px;font-size:12.5px}
