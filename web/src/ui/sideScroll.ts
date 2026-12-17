@@ -10,7 +10,7 @@ import { type RefObject, useLayoutEffect, useState } from 'react';
 export type More = 'start' | 'end' | 'both';
 
 // FADE is how far in from an end kit.css fades a row with more past that end ([data-more]).
-const FADE = 24;
+const FADE = 32;
 
 // moreOf reads a row's ends. A pixel of slack keeps a width that rounds from fading an end that shows everything.
 export function moreOf(row: HTMLElement): More | undefined {
