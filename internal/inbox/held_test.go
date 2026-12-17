@@ -343,3 +343,45 @@ func TestActManyRefusesRelease(t *testing.T) {
 		t.Fatalf("act-many with release_source: %v", err)
 	}
 }
+
+// A release closes a held price it cannot write, never accepting it: the item's line says so beforehand, and each
+// closed item says why.
+func TestReleaseSourceClosesHeldPricesItCannotWrite(t *testing.T) {
+	e, run := heldEnv(t)
+	ctx := context.Background()
+	size := heldGuard(t, e, "size", "shrink", heldShrink, "run", run.ID)
+	other := addHeldPrice(t, e.st, "demo-a/swift-1") // demo.yaml prices swift-1 at 1 / 4, not 10 / 4
+	gone := addHeldPrice(t, e.st, "demo-a/swift-h3") // demo.yaml has no swift-h3
+	const how = "runs it once without its guards, writes what it reads then, and accepts all 3 open guard items of this source; " +
+		"a held price that can no longer be written is closed instead."
+	if items := heldCollect(t, e, "demo"); len(items) != 1 || len(items[0].Lines) != 2 || items[0].Lines[1] != "Release "+how {
+		t.Fatalf("held item %+v, want its last line %q", items, "Release "+how)
+	}
+	if items := heldCollect(t, e, "other"); len(items) != 1 || len(items[0].Lines) != 2 ||
+		items[0].Lines[1] != "An admin of project demo can release it: that "+how {
+		t.Fatalf("held item in project other %+v", items)
+	}
+
+	s := New(e.d)
+	res, err := s.Act(ctx, ActInput{Project: "demo", ID: fmt.Sprintf("catalog_review:source:demo:%d", heldOK.Unix()),
+		Action: core.InboxActReleaseSource, Actor: "ana@example.com", ActorKind: "user", ActorRole: core.RoleAdmin})
+	if err != nil || res.Item.State != core.InboxApplied {
+		t.Fatalf("release: %+v %v", res, err)
+	}
+	runs, err := e.st.ListRuns(ctx, "demo", "", 0, 1)
+	if err != nil || len(runs) != 1 || runs[0].Status != "ok" {
+		t.Fatalf("the release's run: %+v %v", runs, err)
+	}
+	for id, reason := range map[int64]string{
+		other.ID: fmt.Sprintf("run %d of source demo read another price for offer demo-a/swift-1, so its held price was not written", runs[0].ID),
+		gone.ID:  fmt.Sprintf("run %d of source demo does not read offer demo-a/swift-h3, so its held price was not written", runs[0].ID),
+	} {
+		got, err := e.d.Catalog.Item(ctx, "demo", id)
+		if err != nil || got.Status != "closed" || got.ResolvedBy != "catalog" || got.Reason != reason {
+			t.Errorf("held price item %d: %+v %v, want closed by catalog: %s", id, got, err, reason)
+		}
+	}
+	if got, err := e.d.Catalog.Item(ctx, "demo", size.ID); err != nil || got.Status != "accepted" || got.ResolvedBy != "ana@example.com" {
+		t.Errorf("the size item: %+v %v, want accepted by ana@example.com", got, err)
+	}
+}

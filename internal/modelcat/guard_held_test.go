@@ -627,3 +627,299 @@ func TestHeldPriceAcceptWhileTheSourceRuns(t *testing.T) {
 		t.Errorf("the item is %s (%v), want open", got.Status, err)
 	}
 }
+
+// heldHistory is the history of offer demo-a/<model> under run runID, one "field before after" each.
+func heldHistory(t *testing.T, e *dbEnv, runID int64, model string) []string {
+	t.Helper()
+	hist, err := e.st.History(context.Background(), core.HistoryQuery{RunID: runID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, c := range hist {
+		if c.Subject == "offer:demo-a/"+model {
+			out = append(out, c.Field+" "+string(c.Before)+" "+string(c.After))
+		}
+	}
+	return out
+}
+
+// heldWhole prices a 20-offer file so that the guards refuse 3 prices, swift-h3's 10 among them: more than a tenth,
+// so they hold the whole run.
+var heldWhole = map[int][2]float64{1: {10, 4}, 2: {10, 4}, 3: {10, 4}}
+
+// heldRelease runs demo three times: its first good run on 20 offers at input 1, output 4; a run that holds the price
+// of swift-h3 (input 1 to 10) and writes the rest; and a run of a file with n offers priced as guard (heldFile) that
+// holds the whole run. It answers the run that held the price, the held price's item, and the oldest open item that
+// holds the run: the one the inbox's release accepts.
+func heldRelease(t *testing.T, n int, guard map[int][2]float64) (*dbEnv, RunResult, core.ReviewItem, core.ReviewItem) {
+	t.Helper()
+	e := heldDemo(t)
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}})
+	held := heldRun(t, e, "demo", RunOptions{})
+	heldFile(t, e, "", heldURL, n, guard)
+	if rr := heldRun(t, e, "demo", RunOptions{}); rr.Run.Status != "guarded" {
+		t.Fatalf("the run that holds demo: %+v, want guarded", rr.Run)
+	}
+	var price, hold core.ReviewItem
+	for _, it := range heldItems(t, e, "open") {
+		switch {
+		case heldScope(it):
+			price = it
+		case hold.ID == 0 || it.ID < hold.ID:
+			hold = it
+		}
+	}
+	if price.Subject != "demo:offer:demo-a/swift-h3 price" || hold.ID == 0 {
+		t.Fatalf("open guard items: held price %+v, hold %+v", price, hold)
+	}
+	return e, held, price, hold
+}
+
+// heldAccept accepts hold as ana a minute later, as the inbox's release does; dry makes it a dry run.
+func heldAccept(t *testing.T, e *dbEnv, hold core.ReviewItem, dry bool) core.CatalogRun {
+	t.Helper()
+	e.clock.Add(time.Minute)
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: hold.ID, Actor: "ana@example.com", ActorKind: "user",
+		Reason: "released from the inbox", DryRun: dry}
+	run, got, err := e.s.AcceptGuard(context.Background(), act, hold)
+	if err != nil || got.Status != "accepted" {
+		t.Fatalf("release: run %+v, item %+v, %v", run, got, err)
+	}
+	return run
+}
+
+// A release whose run reads the held price again writes it with the rest of its batch: the held price's item is
+// accepted and nothing more is written, so the offer has one history line for it, under the release's run. An item
+// that names no held price has nothing to write: it is closed, never accepted.
+func TestReleaseAcceptsAHeldPriceItsRunWrote(t *testing.T) {
+	e, held, price, hold := heldRelease(t, 20, heldWhole)
+	ctx := context.Background()
+	odd := heldGuardItem(t, e, "demo:offer:demo-a/swift-h9 price", `{"source":"demo","guard":"price","scope":"price"}`)
+	run := heldAccept(t, e, hold, false)
+	if run.Status != "ok" {
+		t.Fatalf("the release's run %+v, want ok", run)
+	}
+	if got, err := e.s.Item(ctx, "", price.ID); err != nil || got.Status != "accepted" || got.ResolvedBy != "ana@example.com" {
+		t.Fatalf("held price item %+v %v, want accepted by ana@example.com", got, err)
+	}
+	if p := heldPriceOf(t, e, "swift-h3"); p.Input != 10 || p.Output != 4 {
+		t.Errorf("swift-h3 price %+v, want 10 / 4", p)
+	}
+	if h := heldHistory(t, e, run.ID, "swift-h3"); !slices.Equal(h, []string{"price.input 1 10"}) {
+		t.Errorf("history of swift-h3 under the release's run: %v, want price.input 1 10", h)
+	}
+	if h := heldHistory(t, e, held.Run.ID, "swift-h3"); len(h) != 0 {
+		t.Errorf("history of swift-h3 under the run that held it: %v, want none: the price is written once", h)
+	}
+	if got, err := e.s.Item(ctx, "", odd.ID); err != nil || got.Status != "closed" || got.ResolvedBy != "catalog" ||
+		got.Reason != "it names no held price, so nothing was written" {
+		t.Errorf("an item that names no held price: %+v %v, want closed by catalog", got, err)
+	}
+}
+
+// A release whose run ends not_modified read what held the price (the file is again the one that held it): the
+// price is written as accepting its item alone writes it, one history line under the run that held it, and the item
+// is accepted. A dry run writes nothing and leaves the item open.
+func TestReleaseWritesAHeldPriceAsAcceptingItDoes(t *testing.T) {
+	e, held, price, hold := heldRelease(t, 20, heldWhole)
+	ctx := context.Background()
+	heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}}) // the file that held the price, byte for byte
+
+	heldAccept(t, e, hold, true)
+	if got, err := e.s.Item(ctx, "", price.ID); err != nil || got.Status != "open" || heldPriceOf(t, e, "swift-h3").Input != 1 {
+		t.Fatalf("after a dry run: item %+v %v, swift-h3 %+v; want it open and the price kept", got, err, heldPriceOf(t, e, "swift-h3"))
+	}
+
+	run := heldAccept(t, e, hold, false)
+	if run.Status != "not_modified" {
+		t.Fatalf("the release's run %+v, want not_modified", run)
+	}
+	got, err := e.s.Item(ctx, "", price.ID)
+	if err != nil || got.Status != "accepted" || got.ResolvedBy != "ana@example.com" || got.Reason != "released from the inbox" {
+		t.Fatalf("held price item %+v %v, want accepted by ana@example.com", got, err)
+	}
+	if p := heldPriceOf(t, e, "swift-h3"); p.Input != 10 || p.Output != 4 {
+		t.Errorf("swift-h3 price %+v, want 10 / 4", p)
+	}
+	if p := heldPriceOf(t, e, "swift-h1"); p.Input != 1 {
+		t.Errorf("swift-h1 price %+v, want 1: a not_modified run writes nothing", p)
+	}
+	if h := heldHistory(t, e, held.Run.ID, "swift-h3"); !slices.Equal(h, []string{"price.input 1 10"}) {
+		t.Errorf("history of swift-h3 under the run that held it: %v, want price.input 1 10, as an accept writes it", h)
+	}
+}
+
+// A release never accepts a held price it cannot write: the item is closed by catalog with the reason, and the offer
+// keeps what it has. Its run does not read the offer, or reads another price for it; or, when its run ends
+// not_modified, the offer's stored price moved since, or the offer is gone.
+func TestReleaseClosesAHeldPriceItCannotWrite(t *testing.T) {
+	moveH3 := func(t *testing.T, e *dbEnv) {
+		was := heldPriceOf(t, e, "swift-h3")
+		moved := was
+		moved.Input = 2
+		if _, err := e.st.SetOfferPrice(context.Background(), 1, "demo-a", "swift-h3", was, moved); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dropH3 := func(t *testing.T, e *dbEnv) {
+		if _, err := e.st.Pool().Exec(context.Background(),
+			`DELETE FROM catalog_offers WHERE provider = 'demo-a' AND provider_model = 'swift-h3'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		n      int                // offers in the file that holds the whole run, which the release reads
+		guard  map[int][2]float64 // their prices, as heldFile takes them
+		again  bool               // the release reads the file that held the price again: its run ends not_modified
+		before func(t *testing.T, e *dbEnv)
+		reason string  // %[1]d is the release's run, %[2]d the run that held the price
+		input  float64 // swift-h3's input price after the release; 0: the offer is gone
+	}{
+		{name: "its run does not read the offer", n: 3, input: 1,
+			reason: "run %[1]d of source demo does not read offer demo-a/swift-h3, so its held price was not written"},
+		{name: "its run reads another price", n: 20, guard: map[int][2]float64{1: {10, 4}, 2: {10, 4}, 3: {20, 4}}, input: 20,
+			reason: "run %[1]d of source demo read another price for offer demo-a/swift-h3, so its held price was not written"},
+		{name: "the stored price moved", n: 20, guard: heldWhole, again: true, before: moveH3, input: 2,
+			reason: "the price of offer demo-a/swift-h3 changed since run %[2]d held it, so its held price was not written"},
+		{name: "the offer is gone", n: 20, guard: heldWhole, again: true, before: dropH3,
+			reason: "offer demo-a/swift-h3 no longer exists, so its held price was not written"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, held, price, hold := heldRelease(t, c.n, c.guard)
+			if c.again {
+				heldFile(t, e, "", heldURL, 20, map[int][2]float64{3: {10, 4}})
+			}
+			if c.before != nil {
+				c.before(t, e)
+			}
+			run := heldAccept(t, e, hold, false)
+			want := c.reason
+			if strings.Contains(want, "%") { // a reason without a run number takes no argument
+				want = fmt.Sprintf(c.reason, run.ID, held.Run.ID)
+			}
+			got, err := e.s.Item(context.Background(), "", price.ID)
+			if err != nil || got.Status != "closed" || got.ResolvedBy != "catalog" || got.Reason != want {
+				t.Fatalf("held price item %+v %v, want closed by catalog: %s", got, err, want)
+			}
+			switch n := e.count(t, "catalog_offers", "provider_model = 'swift-h3'"); {
+			case c.input == 0 && n != 0:
+				t.Errorf("swift-h3 has %d offers, want none", n)
+			case c.input != 0 && heldPriceOf(t, e, "swift-h3").Input != c.input:
+				t.Errorf("swift-h3 price %+v, want input %v", heldPriceOf(t, e, "swift-h3"), c.input)
+			}
+		})
+	}
+}
+
+// A release of an attach-only source compares the price it reads as its write stores it, marked source listing: the
+// held price it reads again is the one its write gave the offer, so the item is accepted and nothing more is written.
+func TestReleaseOfAnAttachOnlySourceAcceptsTheListingPriceItWrote(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	run, err := e.st.StartRun(ctx, "modelsdev", "", e.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch core.SourceBatch
+	for i := range 12 {
+		id := fmt.Sprintf("acme/swift-h%d", i)
+		batch.Models = append(batch.Models, core.CatalogModel{ID: id, Lab: "acme", Name: fmt.Sprintf("swift-h%d", i), Status: "ga", Source: "modelsdev"})
+		batch.Offers = append(batch.Offers, core.Offer{Provider: "openrouter", ProviderModel: id, ModelID: id, LinkedBy: "modelsdev",
+			Price: core.Price{Input: 1, Output: 4, SourceURL: "https://example.com/models.json"}})
+	}
+	if _, err := e.st.ApplyBatch(ctx, run, batch, nil); err != nil {
+		t.Fatal(err)
+	}
+	var list strings.Builder
+	list.WriteString(`{"data": [`)
+	for i := range 12 {
+		in, out := "0.0000012", "0.0000048" // 20% over models.dev's: within 25%
+		if i == 3 {
+			in, out = "0.000005", "0.00002" // 5x models.dev's
+		}
+		if i > 0 {
+			list.WriteString(", ")
+		}
+		fmt.Fprintf(&list, `{"id": "acme/swift-h%d", "pricing": {"prompt": "%s", "completion": "%s"}}`, i, in, out)
+	}
+	list.WriteString("]}")
+	body := list.String()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+	t.Cleanup(srv.Close)
+	e.put(t, "demo", "openrouter", `{"kind": "openrouter", "enabled": true, "location": "`+srv.URL+`/models"}`)
+	held := heldRun(t, e, "openrouter", RunOptions{})
+	if held.Run.Status != "ok" || held.Run.Counts["prices_held"] != 1 {
+		t.Fatalf("run %+v, want ok with 1 price held", held.Run)
+	}
+	price, ok := heldItems(t, e, "open")["openrouter:offer:openrouter/acme/swift-h3 price"]
+	if !ok {
+		t.Fatalf("no held price: %v", heldItems(t, e, "open"))
+	}
+	hold := heldGuardItem(t, e, "openrouter:size",
+		`{"run_id":1,"source":"openrouter","guard":"shrink","scope":"run","text":"the batch is empty: it has no models and no offers"}`)
+	release := heldAccept(t, e, hold, false)
+	if release.Status != "ok" {
+		t.Fatalf("the release's run %+v, want ok", release)
+	}
+	if got, err := e.s.Item(ctx, "", price.ID); err != nil || got.Status != "accepted" || got.ResolvedBy != "ana@example.com" {
+		t.Fatalf("held price item %+v %v, want accepted by ana@example.com", got, err)
+	}
+	offers, err := e.st.OffersFor(ctx, "openrouter", "acme/swift-h3")
+	if err != nil || len(offers) != 1 || offers[0].Price.Input != 5 || offers[0].Price.Output != 20 || offers[0].Price.Source != "listing" {
+		t.Fatalf("swift-h3 %+v %v, want the list's 5 / 20, source listing", offers, err)
+	}
+	// The price is written once, by the release's run: nothing under the run that held it.
+	for runID, want := range map[int64]bool{release.ID: true, held.Run.ID: false} {
+		hist, err := e.st.History(ctx, core.HistoryQuery{RunID: runID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(hist, func(c core.CatalogChange) bool {
+			return c.Subject == "offer:openrouter/acme/swift-h3" && c.Field == "price.input"
+		}); got != want {
+			t.Errorf("run %d has swift-h3's price.input change: %v, want %v", runID, got, want)
+		}
+	}
+}
+
+// A release whose run fails settles nothing: the held price's item stays open and the offer keeps its price. A good
+// release later writes it, and never touches another source's held price.
+func TestReleaseSettlesNothingWhenItsRunFails(t *testing.T) {
+	e, _, price, hold := heldRelease(t, 20, heldWhole)
+	ctx := context.Background()
+	other := heldGuardItem(t, e, "mirror:offer:demo-a/swift-h5 price",
+		`{"run_id":1,"source":"mirror","guard":"price","scope":"price","offer":"demo-a/swift-h5","stored":{"input":1,"output":4},"price":{"input":10,"output":4}}`)
+	if err := os.WriteFile(filepath.Join(e.dir, "demo.yaml"), []byte("models: [not yaml"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Add(time.Minute)
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: hold.ID, Actor: "ana@example.com", ActorKind: "user", Reason: "released from the inbox"}
+	run, _, err := e.s.AcceptGuard(ctx, act, hold)
+	if !errors.Is(err, core.ErrConflict) || run.Status != "failed" || !strings.HasSuffix(err.Error(), "; the item stays open") {
+		t.Fatalf("a release whose run fails: run %+v, %v; want a conflict", run, err)
+	}
+	for _, id := range []int64{price.ID, hold.ID, other.ID} {
+		if got, err := e.s.Item(ctx, "", id); err != nil || got.Status != "open" {
+			t.Errorf("after the failed release item %d is %+v %v, want open", id, got, err)
+		}
+	}
+	if p := heldPriceOf(t, e, "swift-h3"); p.Input != 1 {
+		t.Errorf("swift-h3 price %+v after a failed release, want 1 kept", p)
+	}
+
+	heldFile(t, e, "", heldURL, 20, heldWhole)
+	if run := heldAccept(t, e, hold, false); run.Status != "ok" {
+		t.Fatalf("the good release %+v, want ok", run)
+	}
+	if got, err := e.s.Item(ctx, "", price.ID); err != nil || got.Status != "accepted" || heldPriceOf(t, e, "swift-h3").Input != 10 {
+		t.Errorf("after the good release: item %+v %v, swift-h3 %+v; want accepted and 10", got, err, heldPriceOf(t, e, "swift-h3"))
+	}
+	if got, err := e.s.Item(ctx, "", other.ID); err != nil || got.Status != "open" {
+		t.Errorf("another source's held price %+v %v, want open", got, err)
+	}
+	if p := heldPriceOf(t, e, "swift-h5"); p.Input != 1 {
+		t.Errorf("swift-h5 price %+v, want 1: another source's held price is not written", p)
+	}
+}
