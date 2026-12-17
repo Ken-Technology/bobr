@@ -24,10 +24,16 @@ const HOW = "Each item's first button says what accepting it does. Close item an
 const ACCEPT = /^(Map this id|Write this price|Run without guards|Close item)$/;
 const UNDO = 'A later catalog run does not open this id again, so it stays rejected until someone reopens it.';
 
-// itemOf is the queue row whose subject is subject.
-const itemOf = (subject: string) => screen.getByText(subject, { selector: '.rv-subject' }).closest('.rv-item') as HTMLElement;
-const findItem = async (subject: string) => (await screen.findByText(subject, { selector: '.rv-subject' })).closest('.rv-item') as HTMLElement;
-const subjects = () => [...document.querySelectorAll('.rv-subject')].map((e) => e.textContent);
+// itemOf is the queue row whose subject is subject: the stored key, which is its label's tooltip.
+const subjectEl = (subject: string) =>
+  [...document.querySelectorAll('.rv-subject')].find((e) => e.getAttribute('title') === subject) as HTMLElement | undefined;
+const itemOf = (subject: string) => {
+  const el = subjectEl(subject);
+  if (!el) throw new Error(`no review item ${subject}`);
+  return el.closest('.rv-item') as HTMLElement;
+};
+const findItem = (subject: string) => waitFor(() => itemOf(subject));
+const subjects = () => [...document.querySelectorAll('.rv-subject')].map((e) => e.getAttribute('title'));
 const sentenceOf = (subject: string) => itemOf(subject).querySelector('.rv-sentence')?.textContent;
 const listAsks = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/catalog/review');
 const lists = (calls: ApiRequest[]) => listAsks(calls).length;
@@ -112,6 +118,38 @@ describe('review screen', () => {
       'No route of this project sends this id, so it prices no call. The inbox leaves it out and counts it in one line.',
     );
     expect(itemOf('demo:size').querySelector('.rv-routed')).toBeNull();
+  });
+
+  it("sets each name an item's details hold in mono, and links the ones with a page", async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    const hold = (await findItem('family:swift:acme/swift-4')).querySelector('.rv-sentence') as HTMLElement;
+    expect(hold.textContent).toBe('Family swift will not move to acme/swift-4 on its own: acme/swift-4 lacks tools, which large-1 has.');
+    expect([...hold.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['swift', '#/families/swift', 'mono ent'],
+      ['acme/swift-4', '#/catalog/acme/swift-4', 'mono ent'],
+      ['acme/swift-4', '#/catalog/acme/swift-4', 'mono ent'],
+      ['large-1', '#/models/large-1', 'mono ent'],
+    ]);
+    const unmatched = itemOf('fake-a/Swift-2').querySelector('.rv-sentence') as HTMLElement;
+    expect(within(unmatched).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(within(unmatched).getByText('Swift-2').className).toBe('mono'); // a vendor's id has no page
+    const guard = itemOf('demo:offer:fake-a/swift-3 price.input').querySelector('.rv-sentence') as HTMLElement;
+    expect([...guard.querySelectorAll('.mono')].map((e) => [e.tagName, e.textContent])).toEqual([['SPAN', 'demo'], ['SPAN', 'fake-a/swift-3']]);
+    const conflict = itemOf('offer:fake-a/swift-3').querySelector('.rv-sentence') as HTMLElement;
+    expect(within(conflict).getByRole('link', { name: 'acme/swift-3-mini' }).getAttribute('href')).toBe('#/catalog/acme/swift-3-mini');
+  });
+
+  it("labels each item's key in words, with the stored key as its tooltip", async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    const label = (s: string) => subjectEl(s)!.textContent;
+    expect(label('family:cirrus:nimbus/cirrus-1')).toBe('Family cirrus');
+    expect(label('family:swift:acme/swift-4b')).toBe('Family swift');
+    expect(label('demo:size')).toBe('Source demo, size check');
+    expect(label('demo:offer:fake-a/swift-3 price.input')).toBe('Source demo, price check');
+    expect(label('offer:fake-a/swift-3')).toBe('Offer fake-a/swift-3');
+    expect(label('fake-a/Swift-2')).toBe('fake-a/Swift-2');
+    expect(subjectEl('family:cirrus:nimbus/cirrus-1')!.querySelector('.mono')!.textContent).toBe('cirrus');
   });
 
   it('shows the subject when an item has no sentence', async () => {

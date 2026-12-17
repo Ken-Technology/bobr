@@ -3,8 +3,9 @@
 
 // The review queue: what bobr would not decide alone, open items first, each in the sentence the inbox
 // uses for it. An admin accepts an item, an editor rejects one or reopens a rejected unmatched id; each
-// asks for a reason. Every value of an item comes from outside bobr, so it is shown as text and cut.
-import { type ReactNode, useState } from 'react';
+// asks for a reason. Every value of an item comes from outside bobr, so it is shown as text and cut; a name its details
+// hold is set in mono, and links to its page when it has one.
+import { Fragment, type ReactNode, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { ago } from '../../lib/format';
 import { can, useSession } from '../../session/session';
@@ -12,10 +13,11 @@ import { Button, Card, EmptyState, ErrorState, Field, Pill, Segmented, Status } 
 import { NoteField } from '../../ui/NoteField';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { sentenceParts } from '../inbox/Sentence';
 import { headerProblem } from '../registry/registry';
 import {
-  acceptable, acceptLabel, cut, detailsOf, HOW, kindTone, kindWords, LINE, reasonLines, REOPEN_NOTE, reviewHref, routedLine, sortItems,
-  sourceOf, STATUS_WORDS, type StatusChoice, statusOf, suggestionsOf, UNDO,
+  acceptable, acceptLabel, cut, detailsOf, HOW, kindTone, kindWords, LINE, namesOfItem, reasonLines, REOPEN_NOTE, reviewHref, routedLine,
+  sortItems, sourceOf, STATUS_WORDS, type StatusChoice, statusOf, subjectLabel, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
 
@@ -39,6 +41,19 @@ function refusal(e: unknown): string {
 }
 
 const Mono = ({ text }: { text: string }) => <span className="mono">{text}</span>;
+
+// Named draws an item's sentence with each name its details hold in mono, a link where it has a page.
+function Named({ text, names }: { text: string; names: Map<string, string | undefined> }) {
+  return (
+    <>
+      {sentenceParts(text).map((p, i) => {
+        if (!p.token || !names.has(p.text)) return <Fragment key={i}>{p.text}</Fragment>;
+        const to = names.get(p.text);
+        return to ? <a key={i} className="mono ent" href={to}>{p.text}</a> : <span key={i} className="mono">{p.text}</span>;
+      })}
+    </>
+  );
+}
 
 // AcceptNote says what accepting an item does, from its details. A clause whose detail is missing is left out.
 function AcceptNote({ item }: { item: ReviewItem }) {
@@ -231,6 +246,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
   const reopenable = item.status === 'rejected' && item.kind === 'unmatched';
   const buttons = (isOpen && ((admin && acceptable(item)) || editor)) || (reopenable && editor);
   const routed = routedLine(item);
+  const label = subjectLabel(item);
   // The kit has no red pill: failing test calls are the screen's own red on a neutral one.
   const tone = kindTone(item.kind);
   return (
@@ -240,10 +256,14 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
         <div className="rv-main">
           <div className="rv-subj">
             {/* A sentence holds up to two values from outside bobr, so it may run to twice a line. */}
-            <span className="rv-sentence">{cut(item.sentence || item.subject, 2 * LINE)}</span>
+            <span className="rv-sentence">
+              {item.sentence ? <Named text={cut(item.sentence, 2 * LINE)} names={namesOfItem(item)} /> : cut(item.subject, 2 * LINE)}
+            </span>
           </div>
           <div className="rv-idline">
-            <span className="mono muted rv-subject">{cut(item.subject)}</span>
+            <span className="muted rv-subject" title={item.subject}>
+              {label.lead && `${label.lead} `}<span className="mono">{cut(label.name)}</span>{label.tail && `, ${label.tail}`}
+            </span>
             {item.project === '' && <span className="muted rv-shared" title="An item about the shared catalog">· shared catalog</span>}
           </div>
           {reasonLines(item).map((l, i) => <div key={i} className="muted rv-line">{l}</div>)}

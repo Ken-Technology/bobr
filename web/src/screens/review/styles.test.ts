@@ -21,6 +21,10 @@ describe('review stylesheet', () => {
     expect(css).toMatch(/\.rv \.rv-kind\.rv-red\{background:var\(--red-bg\);color:var\(--red\)\}/);
   });
 
+  it('sets sentences and labels in proportional figures, so a hyphen takes its own width', () => {
+    expect(css).toMatch(/\.rv \.rv-sentence,\.rv \.rv-subject\{font-variant-numeric:normal;font-feature-settings:"cv11" 1\}/);
+  });
+
   it('puts the shared-catalog mark on the id line', () => {
     expect(css).toMatch(/\.rv \.rv-idline\{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;min-width:0\}/);
   });
