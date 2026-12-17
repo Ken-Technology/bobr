@@ -38,11 +38,12 @@ export function barOf(rubric?: RubricSpec | null): Bar {
   };
 }
 
-// statusTone is the pill tone of a status: gate green, advisory amber, uncalibrated outline.
-export function statusTone(status: JudgeStatus): 'green' | 'amber' | 'outline' {
+// statusTone is the pill tone of a status: gate green, advisory amber, uncalibrated the filled grey pill. An outline
+// pill reads as a button.
+export function statusTone(status: JudgeStatus): 'green' | 'amber' | 'neutral' {
   if (status === 'gate') return 'green';
   if (status === 'advisory') return 'amber';
-  return 'outline';
+  return 'neutral';
 }
 
 // fmtKappa writes a kappa, an alpha or a difference with 2 decimals; null is "-".
@@ -58,6 +59,12 @@ export function heldOutWords(n: number, min?: number): string {
   return n < min ? `${count(n)} of ${count(min)} held-out labels` : `${labels} (${count(min)} needed)`;
 }
 
+// labelsLine is a criterion's held-out labels against the bar, as its line on a judge's page: "Held-out labels 19 of 30,
+// 11 to go" while short, and "Held-out labels 34 (30 needed)" at or past it.
+export function labelsLine(n: number, min: number): string {
+  return n < min ? `Held-out labels ${count(n)} of ${count(min)}, ${count(min - n)} to go` : `Held-out labels ${count(n)} (${count(min)} needed)`;
+}
+
 // kappaWords says a judge's agreement with people against the bar, each number with 2 decimals: the agreement
 // (Cohen's kappa), its lowest likely value (the low end of its interval, which the bar checks), then the bar:
 // "Agreement 0.93, lowest likely 0.76, needs 0.60". With no point estimate, "Agreement: lowest likely 0.76, needs
@@ -66,13 +73,6 @@ export function kappaWords(estimate: number | null | undefined, lower: number | 
   if (lower === null || lower === undefined) return `No agreement measured yet, needs ${fmtKappa(bar)}`;
   const low = `lowest likely ${fmtKappa(lower)}, needs ${fmtKappa(bar)}`;
   return estimate === null || estimate === undefined ? `Agreement: ${low}` : `Agreement ${fmtKappa(estimate)}, ${low}`;
-}
-
-// rangeWords is an agreement's interval in words: "likely between 0.42 and 0.88", or "likely 1.00" when both ends
-// read the same.
-export function rangeWords(lo: number, hi: number): string {
-  const [a, b] = [fmtKappa(lo), fmtKappa(hi)];
-  return a === b ? `likely ${a}` : `likely between ${a} and ${b}`;
 }
 
 // VERSION_WORDS is a version's status as the trust card above it says it. The judges list keeps the status names,
@@ -208,17 +208,6 @@ export function versionStatuses(answer: CalibrationAnswer): VersionStatus[] {
     } else {
       out.push({ version: v, status: 'uncalibrated' });
     }
-  }
-  return out;
-}
-
-// belowBar names why a criterion is under the bar: too few held-out labels, a lowest likely agreement (the kappa's
-// lower bound) under min_kappa or missing, or both. Empty when it meets the bar.
-export function belowBar(c: CriterionMetrics, bar: Bar): string[] {
-  const out: string[] = [];
-  if (c.held_out < bar.min_labels) out.push('too few labels');
-  if (c.kappa_lower === null || c.kappa_lower === undefined || c.kappa_lower < bar.min_kappa) {
-    out.push(`lowest likely agreement under ${fmtKappa(bar.min_kappa)}`);
   }
   return out;
 }

@@ -30,41 +30,41 @@
 .jg .jg-ver:last-child{border-radius:0 0 10px 10px}
 .jg .jg-vn{font-weight:500}
 
-/* agreement by criterion */
-.jg .jg-crit{display:grid;grid-template-columns:minmax(0,1.5fr) 96px minmax(0,1.2fr) minmax(0,1.2fr);gap:10px 20px;align-items:start;padding:14px 16px;border-top:1px solid var(--line);font-size:13.5px}
-.jg .jg-ch{grid-column:1 / -1;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+/* agreement by criterion: its name and question, then two labelled lines, each with its bar under it: the agreement
+   against the bar over the range it likely lies in, and the held-out labels against the bar */
+.jg .jg-crit{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.jg .jg-ch{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
 .jg .jg-cname{font-weight:500}
 .jg .jg-q{font-size:13px}
-.jg .jg-kappa{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
-.jg .jg-k{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
-.jg .jg-lab{font-size:12px}
-.jg .jg-acc,.jg .jg-labels,.jg .jg-verdict{display:flex;flex-direction:column;gap:4px}
-.jg .jg-verdict{font-size:12.5px}
+.jg .jg-line{display:flex;flex-direction:column;gap:6px}
+.jg .jg-line > .jg-track{width:100%;max-width:360px}
 
 /* the interval bar from -1 to 1 and the label bar: a 4px track, a filled part and a 1px tick at the bar. Neither is
-   violet, which marks selection: the labels near-black, as the trust card's bar, the agreement range and its dot
-   dark grey, and the part a criterion still lacks of its labels amber */
+   violet, which marks selection: the labels near-black on the track, as the trust card's bar, the agreement range and
+   its dot dark grey */
 .jg .jg-track{position:relative;display:block;height:4px;border-radius:4px;background:var(--track)}
 .jg .jg-track .jg-fill{position:absolute;top:0;bottom:0;left:0;min-width:2px;border-radius:4px;background:var(--text)}
 .jg .jg-track .jg-tick{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--muted)}
 .jg .jg-track .jg-dot{position:absolute;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:6px;background:var(--text-2)}
-.jg .jg-iv{flex:1 0 100%;margin-top:6px}
 .jg .jg-iv .jg-fill,.jg .jg-iv .jg-dot{background:var(--text-2)}
-.jg .jg-pb.short{background:color-mix(in srgb,var(--amber-dot) 40%,var(--track))}
 
-/* the confusion matrix: its counts in the text font with even figures, and Precision and Recall under it as wide
-   as it (one grid column, as wide as the matrix), with 80px number columns */
-.jg .jg-cmbox{display:grid;width:max-content;max-width:100%}
+/* the confusion matrix and each choice's precision and recall side by side, two even columns, stacked on a phone:
+   hairlines between rows, no cell borders and no filled cells, counts 14px with even figures, and a count where the
+   judge and people agree in green with a 6px green dot */
+.jg .jg-cmbox{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
 .jg .jg-wide{overflow-x:auto}
-.jg .jg-cm{border-collapse:collapse;font-size:13px}
-.jg .jg-cm th,.jg .jg-cm td{padding:6px 12px;border:1px solid var(--line)}
-.jg .jg-cm thead td{border:0}
-.jg .jg-cm thead th{font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap}
-.jg .jg-cm tbody th{font-weight:500;text-align:left;white-space:nowrap}
+.jg .jg-cm{width:100%;border-collapse:collapse;font-size:14px}
+.jg .jg-cm th,.jg .jg-cm td{padding:8px 12px;border-bottom:1px solid var(--line)}
+.jg .jg-cm tbody tr:last-child > *{border-bottom:0}
+.jg .jg-cm thead th{font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap;text-align:right}
+.jg .jg-cm tbody th{font-size:13px;font-weight:500;text-align:left;white-space:nowrap}
 .jg .jg-cm td{min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
-.jg .jg-cm td.jg-agree{background:var(--green-bg);color:var(--green);font-weight:600}
-.jg .jg-kv{display:grid;grid-template-columns:minmax(0,1fr) 80px 80px;gap:4px 12px;margin-top:14px;font-size:13px}
+.jg .jg-cm td.jg-agree{color:var(--green);font-weight:600}
+.jg .jg-adot{display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:9px;background:var(--green-dot);vertical-align:middle}
+.jg .jg-kv{display:grid;grid-template-columns:minmax(0,1fr) 80px 80px;column-gap:12px;font-size:14px;font-variant-numeric:tabular-nums}
 .jg .jg-kvr{display:contents}
+.jg .jg-kvh,.jg .jg-kvr > span{padding:8px 0;border-bottom:1px solid var(--line)}
+.jg .jg-kvr:last-child > span{border-bottom:0}
 .jg .jg-kvh{font-size:12px;color:var(--muted)}
 .jg .jg-codes{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-top:14px;font-size:13px}
 .jg .jg-code{display:inline-flex;gap:6px}
@@ -90,11 +90,10 @@
   .jg .jg-cm th,.jg .jg-cm td{padding:6px 8px}
   .jg .jg-cm thead th{white-space:normal}
   .jg .jg-cm td{min-width:40px}
+  .jg .jg-cmbox{grid-template-columns:minmax(0,1fr);gap:16px}
   .jg .jg-ver{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 14px}
   .jg .jg-ver > .jg-r{margin-left:auto}
-  .jg .jg-crit{grid-template-columns:minmax(0,1fr) auto;padding:14px}
-  .jg .jg-kappa,.jg .jg-labels,.jg .jg-verdict{grid-column:1 / -1}
-  .jg .jg-acc{grid-column:1 / -1;flex-direction:row;gap:8px}
+  .jg .jg-crit{padding:14px}
   .jg .jg-check{grid-template-columns:minmax(0,1fr) auto auto;padding:10px 14px}
 }
 

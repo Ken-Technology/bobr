@@ -30,8 +30,8 @@ import { JudgeTrustCard } from './JudgeTrust';
 import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
 import {
-  type Bar, barOf, belowBar, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
-  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, kappaWords, rangeWords, type RubricObject,
+  type Bar, barOf, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
+  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, kappaWords, labelsLine, type RubricObject,
   type RubricSpec, statusTone, VERSION_WORDS, versionStatuses, weakestCriterion,
 } from './judges';
 
@@ -279,9 +279,9 @@ function Interval({ m, bar }: { m: CriterionMetrics; bar: Bar }) {
   );
 }
 
+// CriterionRow is one criterion in two labelled lines, each with its bar under it: its agreement against the bar over
+// the range it likely lies in, and its held-out labels against the bar.
 function CriterionRow({ m, question, bar }: { m: CriterionMetrics; question?: string; bar: Bar }) {
-  const reasons = belowBar(m, bar);
-  const known = m.kappa_lower !== null && m.kappa_lower !== undefined && m.kappa_upper !== null && m.kappa_upper !== undefined;
   return (
     <div className="jg-crit">
       <div className="jg-ch">
@@ -289,35 +289,15 @@ function CriterionRow({ m, question, bar }: { m: CriterionMetrics; question?: st
         {m.weighted && <Pill tone="neutral" title="Linear-weighted kappa: the criterion is ordinal">weighted</Pill>}
         {question && <span className="muted jg-q">{question}</span>}
       </div>
-      <div className="jg-kappa">
-        <span className="muted jg-lab">agreement</span>
-        <span className="jg-k">{fmtKappa(m.kappa)}</span>
-        {known && <span className="muted">{rangeWords(m.kappa_lower!, m.kappa_upper!)}</span>}
+      <div className="jg-line">
+        <span>{kappaWords(m.kappa, m.kappa_lower, bar.min_kappa)}</span>
         <Interval m={m} bar={bar} />
       </div>
-      <div className="jg-acc">
-        <span className="muted jg-lab">accuracy</span>
-        <span>{pct(m.accuracy)}</span>
-      </div>
-      <div className="jg-labels">
-        <span>{heldOutWords(m.held_out, bar.min_labels)}</span>
-        <span className={`jg-track jg-pb${m.held_out < bar.min_labels ? ' short' : ''}`} aria-hidden="true">
+      <div className="jg-line">
+        <span>{labelsLine(m.held_out, bar.min_labels)}</span>
+        <span className="jg-track jg-pb" aria-hidden="true">
           <i className="jg-fill" style={{ width: `${Math.min(1, m.held_out / bar.min_labels) * 100}%` }} />
         </span>
-      </div>
-      <div className="jg-verdict">
-        {reasons.length ? (
-          <>
-            <Status tone="warn">below the bar</Status>
-            <span className="muted">
-              {reasons.map((r, i) => (
-                <span key={r}>{i > 0 && ' and '}<span>{r}</span></span>
-              ))}
-            </span>
-          </>
-        ) : (
-          <Status tone="ok">meets the bar</Status>
-        )}
       </div>
     </div>
   );
@@ -359,11 +339,15 @@ function Confusion({ m, rubric }: { m: CriterionMetrics; rubric?: RubricSpec }) 
                 {order.map((row) => (
                   <tr key={row.key}>
                     <th scope="row">People: {row.key}</th>
-                    {order.map((col) => (
-                      <td key={col.key} className={row.key === col.key ? 'jg-agree' : undefined}>
-                        {m.confusion[row.at]?.[col.at] ?? '-'}
-                      </td>
-                    ))}
+                    {order.map((col) => {
+                      const agree = row.key === col.key;
+                      return (
+                        <td key={col.key} className={agree ? 'jg-agree' : undefined}>
+                          {agree && <i className="jg-adot" aria-hidden="true" />}
+                          {m.confusion[row.at]?.[col.at] ?? '-'}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
