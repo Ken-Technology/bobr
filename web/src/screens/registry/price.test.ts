@@ -3,7 +3,10 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ModelSpec } from '../../api/types';
-import { billedPrice, billsTokens, included, listPrices, type Price, priced, priceSource, priceText, ratesText, routePrices, sourceText, span, unitRates } from './price';
+import {
+  billedPrice, billsTokens, included, listPrices, type Price, priced, priceSource, priceText, rateSpan, ratesText, routePrices, sourceText, span,
+  unitRates,
+} from './price';
 
 // A model priced only on its route vendors: tier 0's two vendors bill one price, the fallback another.
 const routeOnly: ModelSpec = {
@@ -285,5 +288,17 @@ describe('included', () => {
     const over = model({ price: { input: 3, output: 15 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-1', price: inc }] }] });
     expect(listPrices(over)).toEqual({ prices: [inc], note: "Every route vendor bills its own price, not the model's" });
     expect(priceText(listPrices(over).prices)).toBe('Included');
+  });
+});
+
+describe('rateSpan', () => {
+  it('rounds each end to the cent from a cent up, and keeps a rate under a cent as it is', () => {
+    const p = (input: number) => ({ input }) as Price;
+    const input = (x: Price) => [x.input];
+    expect(rateSpan([p(0.1113), p(0.2)], input)).toBe('$0.11 to $0.20');
+    expect(rateSpan([p(3)], input)).toBe('$3.00');
+    expect(rateSpan([p(0.0042)], input)).toBe('$0.0042');
+    expect(rateSpan([p(0.111), p(0.114)], input)).toBe('$0.11');
+    expect(rateSpan([{} as Price], input)).toBeUndefined();
   });
 });

@@ -115,6 +115,18 @@ export function span(prices: Price[], rate: (p: Price) => (number | undefined)[]
   return lo === hi ? priceUsd(lo) : `${priceUsd(lo)} to ${priceUsd(hi)}`;
 }
 
+// cents is a rate rounded to the cent from a cent up, as a list column shows it; under a cent priceUsd keeps it.
+const cents = (v: number) => priceUsd(v >= 0.01 ? Math.round(v * 100) / 100 : v);
+
+// rateSpan is span rounded for a list column: "$0.11", "$0.11 to $0.20".
+export function rateSpan(prices: Price[], rate: (p: Price) => (number | undefined)[]): string | undefined {
+  const vs = prices.flatMap(rate).filter((v): v is number => (v ?? 0) > 0);
+  if (!vs.length) return undefined;
+  const lo = cents(Math.min(...vs));
+  const hi = cents(Math.max(...vs));
+  return lo === hi ? lo : `${lo} to ${hi}`;
+}
+
 // unitRates are the unit prices a price can bill a call at: its per_unit, and each unit rule's, which
 // a call whose facts match the rule bills instead.
 export const unitRates = (p: Price) => [p.per_unit, ...(p.unit_rules ?? []).map((r) => r.per_unit)];

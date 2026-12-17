@@ -119,16 +119,14 @@ export function last429Text(m: Pick<CapacityMember, 'last_rate_limit_at' | 'rate
   return [ago(m.last_rate_limit_at, now), hour].filter(Boolean).join(', ');
 }
 
-// LOAD_NOTE says what the columns of the model page's Load now table and the vendor page's Limits and load
-// table are, and what the words a Load now or Hold cell can show mean: a circuit (lib/breaker.ts), a billing hold
-// (VendorHold) and an entry with no reading.
+// LOAD_NOTE is the paragraph under the model page's Load now table and the vendor page's Limits and load table:
+// what Load now is, and what the words a Load now or Hold cell can show mean: a circuit (lib/breaker.ts), a billing
+// hold (VendorHold) and an entry with no reading. The other columns say what they are in their cells.
 export const LOAD_NOTE =
-  "Route limits are set on each model's route. Load now is the calls in flight against how many at once bobr has learned " +
-  'the vendor takes. Limit a minute is the requests and tokens a minute bobr holds the vendor to, and where that number came from. ' +
-  "Stopped means bobr sends the vendor none of this model's calls, or none of any model's, until the time shown, after it " +
-  'kept failing or asked bobr to wait; Trying again means the next call tests it. Held means the key bobr uses for the vendor ' +
-  'ran out of money, so bobr skips it and calls go to the next vendor until the time shown. Not measured means bobr has no ' +
-  'live reading for the vendor yet, such as before its first call.';
+  'Load now is the calls in flight against how many at once bobr has learned the vendor takes. Stopped means bobr ' +
+  "sends the vendor none of this model's calls, or none of any model's, until the time shown, after it kept failing or " +
+  'asked bobr to wait; Trying again means the next call tests it. Held means the key bobr uses for the vendor ran out of ' +
+  'money, so calls skip it until the time shown. Not measured means bobr has no live reading yet.';
 
 interface Row { tier: number; v: RouteVendor; m?: CapacityMember; hold?: VendorHold; c?: OpenCircuit }
 
@@ -170,7 +168,7 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
         return r.c ? <span className="ld-load">{load}<CircuitText c={r.c} now={now} /></span> : load;
       },
     },
-    { key: 'rates', header: 'Limit a minute', hidePhone: true, cell: (r) => (r.m ? rateLimitText(r.m) : '') },
+    { key: 'rates', header: 'Limit a minute', cell: (r) => (r.m ? rateLimitText(r.m) : '') },
     { key: '429', header: 'Last 429', cell: (r) => (r.m ? last429Text(r.m, now) : '') },
     { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : '') },
   ];

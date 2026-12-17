@@ -4,10 +4,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { api, setTransport } from '../../api/client';
-import type { ApiObject, ChangeSetResult } from '../../api/types';
+import type { ApiObject, Change, ChangeSetResult } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
-import { fixtureTransport } from '../../fixtures/transport';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
+import { entryWords } from './Changes';
 import { fixtures } from './fixtures';
 
 const demo = [...changeSetFixtures, ...fixtures];
@@ -58,5 +59,53 @@ describe("an object's Changes card and its change set", () => {
   it("links a titled Changes card to all changes", async () => {
     await renderSettled({ routes: demo, hash: '#/models/small-1' });
     expect((await screen.findByRole('link', { name: 'All changes' })).getAttribute('href')).toBe('#/history');
+  });
+
+  it('folds an entry of four or more sentences to its first, with a toggle for the rest', async () => {
+    const created = {
+      id: 7, project: 'demo', kind: 'model', name: 'small-1', version: 1, before: null,
+      after: { types: ['chat'], price: { input: 1 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x', weight: 2 }] }] },
+      reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-12-01T10:00:00Z',
+    };
+    const history: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [created], next: '' } }) };
+    const { user } = await renderSettled({ routes: [history, ...demo], hash: '#/models/small-1' });
+    const entry = (await screen.findByText('Created the model.')).closest('.chg') as HTMLElement;
+    expect([...entry.querySelectorAll('.what')].map((w) => w.textContent)).toEqual(['Created the model.']);
+    const more = within(entry).getByRole('button', { name: 'and 4 more changes' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    await user.click(more);
+    expect(entry.querySelectorAll('.what')).toHaveLength(5);
+    await user.click(within(entry).getByRole('button', { name: 'Show fewer' }));
+    expect(entry.querySelectorAll('.what')).toHaveLength(1);
+  });
+
+  it('draws an entry of three sentences whole, with no toggle', async () => {
+    const created = {
+      id: 8, project: 'demo', kind: 'model', name: 'small-1', version: 1, before: null,
+      after: { types: ['chat'], price: { input: 1 } },
+      reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-12-01T10:00:00Z',
+    } as unknown as Change;
+    expect(entryWords(created)).toHaveLength(3);
+    const history: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [created], next: '' } }) };
+    await renderSettled({ routes: [history, ...demo], hash: '#/models/small-1' });
+    const entry = (await screen.findByText('Created the model.')).closest('.chg') as HTMLElement;
+    expect(entry.querySelectorAll('.what')).toHaveLength(3);
+    expect(entry.querySelector('.rg-fold')).toBeNull();
+  });
+
+  it('leaves Settings > History drawing every sentence of a long entry: only the Changes card folds', async () => {
+    const created = {
+      id: 9, project: 'demo', kind: 'model', name: 'small-1', version: 1, before: null,
+      after: { types: ['chat'], price: { input: 1 }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'x', weight: 2 }] }] },
+      reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: '2026-12-01T10:00:00Z',
+    } as unknown as Change;
+    const page: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [created], next_cursor: '', change_sets: [] } }),
+    };
+    await renderSettled({ routes: [page, ...demo], hash: '#/history' });
+    const entry = (await screen.findByText('Created the model.')).closest('.chg') as HTMLElement;
+    expect(entry.querySelectorAll('.what')).toHaveLength(entryWords(created).length);
+    expect(entry.querySelectorAll('.what').length).toBeGreaterThanOrEqual(4);
+    expect(within(entry).queryByRole('button', { name: /more changes$/ })).toBeNull();
   });
 });

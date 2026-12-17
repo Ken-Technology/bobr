@@ -25,14 +25,21 @@
 .rg .rg-unread{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px 8px;padding:8px 16px;border-top:1px solid var(--line);font-size:12.5px}
 .rg .rg-list > .rg-tr:last-child,.rg .card > .rg-tr:last-child,.rg .rg-rows > .rg-tr:last-child{border-radius:0 0 10px 10px}
 .rg .rg-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rg .rg-src{margin-left:8px;font-size:12.5px}
+.rg .rg-src{margin-left:8px;font-size:12px}
+.rg .rg-think{white-space:nowrap}
 .rg .rg-flags{display:flex;align-items:center;gap:6px;justify-content:flex-end}
 .rg .props .rg-flags{justify-content:flex-start}
 .rg .rg-lock{display:inline-flex;color:var(--muted)}
 /* The operations list: the bulk bar above the group cards stays in view while they scroll; a group's own model in
    its card header; a sentence in a bulk drawer. */
 .rg .rg-stack > .bulk-bar{position:sticky;top:0;z-index:3;border:1px solid var(--line);border-radius:10px}
-.rg .rg-gm{font-size:12.5px}
+/* A group card's header on Operations: its box, its name as a section title, how many operations it shows, what
+   it sets, and its More menu. Its table draws no header box: the header's box ticks the card's rows. */
+.rg .rg-gh h2 .mono{font-size:14px;font-weight:600}
+.rg .rg-gbox{flex:none;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
+.rg .rg-gcount{font-size:12.5px}
+.rg .rg-gset{min-width:0;font-size:12px}
+.rg .rg-ops .dtbl-hd .dtbl-ck input{display:none}
 .rg .rg-say{margin:0;font-size:13.5px;line-height:1.5}
 /* The model page's Upstream property: the state, and Open in inbox beside it. */
 .rg .rg-up{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -53,8 +60,17 @@
 .rg .kv dd{margin:0;text-align:right;font-weight:500}
 .rg .kv .d{font-size:12px;min-width:64px;text-align:right}
 .rg .rg-kvr{display:contents}
-.rg .rg-set{grid-template-columns:minmax(96px,auto) minmax(0,1fr) auto}
-.rg .rg-set dd{text-align:left;word-break:break-word}
+.rg .rg-set{grid-template-columns:minmax(96px,auto) minmax(0,1fr)}
+.rg .rg-set dd{min-width:0;text-align:left;overflow-wrap:break-word}
+/* where a value comes from, right after it: "from group support" */
+.rg .rg-from{font-size:12px;font-weight:400;color:var(--muted)}
+.rg .kv dd > .rg-from{margin-left:8px}
+/* A requirement no vendor meets, on Privacy and picks: an amber box with who asks and why each vendor falls short. */
+.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}
+.rg .rg-unmet > .i{flex:none;margin-top:1px;color:var(--amber)}
+.rg .rg-unmet-h{margin:0;font-weight:500}
+.rg .rg-unmet ul{margin:4px 0 0;padding-left:18px}
+.rg .rg-unmet-a{margin-top:6px;padding:0;border:0;background:none}
 .rg .rg-set dd.faint{font-weight:400}
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}
@@ -122,6 +138,10 @@
 .rg .subtabs{display:none}
 
 /* route */
+/* A route bar's segment keeps its vendor and share whole: one too narrow for its words takes their width, at most the
+   bar's, and the tier's segments wrap to a second line of the bar. Scoped to these screens: route.css is shared. */
+.rg .rv .rbar{flex-wrap:wrap;height:auto;row-gap:3px}
+.rg .rv .rseg{min-width:fit-content;height:34px}
 .rg .rg-order{margin:0;padding:2px 16px 4px;font-size:13px;color:var(--muted)}
 .rg .rg-source{margin-bottom:0}
 .rg .rg-route-after{margin-top:8px}
@@ -134,6 +154,10 @@
 .rg .chg .avatar.ag{background:var(--violet-tint);color:var(--violet)}
 .rg .chg .avatar.sys{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text)}
 .rg .chg .what{font-weight:500;overflow-wrap:anywhere}
+/* a long entry's sentences, 4px apart, and the grey toggle that opens and folds them */
+.rg .chg .what + .what{margin-top:4px}
+.rg .chg .rg-fold{margin-top:2px;padding:0;border:0;background:none;font-size:12.5px;color:var(--muted)}
+.rg .chg .rg-fold:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 .rg .chg .meta{font-size:12.5px;color:var(--muted);margin-top:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .rg .chg .why{margin-top:8px;padding:8px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2)}
 .rg .chg .why span{color:var(--muted)}
@@ -158,7 +182,13 @@
   .rg .vars{grid-template-columns:1fr}
   .rg .var + .var{border-left:0;border-top:1px solid var(--line)}
   .rg .two{grid-template-columns:1fr}
-  .rg .props{gap:8px 20px}
+  /* a page's props: two columns of label over value; the upstream state and its links take a row of their own */
+  .rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}
+  .rg .props div{flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+  .rg .props dd{max-width:100%;overflow-wrap:anywhere}
+  .rg .props .rg-upr{grid-column:1 / -1}
+  .rg .rg-up{column-gap:12px}
+  .rg .rg-up .link{white-space:nowrap}
   .rg .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .rg .cb{padding:4px 14px 14px}
   .rg .rg-note{padding:4px 14px 14px}
@@ -169,8 +199,20 @@
   .rg .chg{padding:14px;grid-template-columns:28px minmax(0,1fr)}
   .rg .chg .btn,.rg .chg .rg-chg-acts{grid-column:2;justify-self:start}
   .rg .rg-tr{padding:0 14px}
-  .rg .rg-ov{grid-template-columns:minmax(0,1fr) auto}
-  .rg .rg-ov > :nth-child(2){display:none}
+  /* an override: who it is for, what it sets on a line under that, and Edit beside both */
+  .rg .rg-ov{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding-top:8px;padding-bottom:8px}
+  .rg .rg-ov > :nth-child(2){grid-column:1;grid-row:2;font-size:13px;color:var(--muted);white-space:normal}
+  .rg .rg-ov > :nth-child(3){grid-column:2;grid-row:1 / span 2}
+  .rg .rg-ops .dtbl thead{display:none}
+  /* a group card's header: what the group sets takes a line under the box, name, count and menu, so the menu
+     stays at the top right of every card */
+  .rg .rg-gh .rg-gset{order:1;flex-basis:100%}
+  /* a settings row: the label on its own line, the value full width under it, its source under that */
+  .rg .kv.rg-set{grid-template-columns:minmax(0,1fr);row-gap:2px}
+  .rg .kv.rg-set dt{margin-top:8px;font-size:12.5px}
+  .rg .kv.rg-set .rg-kvr:first-child dt{margin-top:0}
+  .rg .kv.rg-set .mono{overflow-wrap:anywhere}
+  .rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}
 }
 /* a vendor's Models <vendor> lists card: the header wraps its filter and Add on a narrow screen */
 .rg .rg-lh{flex-wrap:wrap;row-gap:8px}

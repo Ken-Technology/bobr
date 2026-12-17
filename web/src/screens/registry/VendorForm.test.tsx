@@ -126,7 +126,8 @@ async function openNew(user: UserEvent): Promise<HTMLElement> {
 }
 
 async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
-  await user.click(await screen.findByRole('button', { name: `Edit vendor ${name}` }));
+  await user.click(await screen.findByRole('button', { name: `More for vendor ${name}` }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
   const drawer = await screen.findByRole('dialog', { name: `vendor ${name}` });
   await within(drawer).findByLabelText('Adapter');
   return drawer;
@@ -725,9 +726,10 @@ describe('vendor form', () => {
     expect(writes.filter((w) => w.method === 'DELETE').at(-1)!.headers['X-Bobr-Reason']).toBe('Tidy up');
   });
 
-  it("opens on the Privacy section from the list's Privacy button", async () => {
+  it("opens on the Privacy section from the list's row menu", async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/vendors' });
-    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-b' }));
+    await user.click(await screen.findByRole('button', { name: 'More for vendor fake-b' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Privacy' }));
     const drawer = await screen.findByRole('dialog', { name: 'vendor fake-b' });
     const zdr = await within(drawer).findByLabelText('Zero data retention');
     await waitFor(() => expect(document.activeElement).toBe(zdr));
@@ -742,7 +744,8 @@ describe('vendor form', () => {
     setTransport(fixtureTransport([...routes([]), ...baseFixtures()]));
     const user = userEvent.setup();
     render(<StrictMode><App /></StrictMode>);
-    await user.click(await screen.findByRole('button', { name: 'Edit privacy of vendor fake-b' }));
+    await user.click(await screen.findByRole('button', { name: 'More for vendor fake-b' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Privacy' }));
     const drawer = await screen.findByRole('dialog', { name: 'vendor fake-b' });
     const zdr = await within(drawer).findByLabelText('Zero data retention');
     await waitFor(() => expect(document.activeElement).toBe(zdr));

@@ -105,13 +105,28 @@ describe('registry', () => {
     };
     const gateRow = async () => (await screen.findByText('Eval gate', { selector: 'dt' })).parentElement?.textContent;
     renderWithApp({ routes: routes([], gated), hash: '#/operations/support.classify' });
-    expect(await gateRow()).toBe('Eval gateRequiredfrom group');
+    expect(await gateRow()).toBe('Eval gateRequiredfrom group support');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/support.loose' });
     expect(await gateRow()).toBe('Eval gateOff');
     cleanup();
     renderWithApp({ routes: routes([], gated), hash: '#/operations/search.embed' });
     expect(await gateRow()).toBe('Eval gateNot set (off)');
+  });
+
+  it("names and links the group a setting comes from, after the value, and breaks a prompt's name only at / and @", async () => {
+    const prompted: Objects = {
+      ...OBJECTS,
+      group: [obj('group', 'support', { settings: { model: 'small-1', prompt: { name: 'support/reply-system', label: 'production' } } })],
+    };
+    renderWithApp({ routes: routes([], prompted), hash: '#/operations/support.classify' });
+    const row = (await screen.findByText('Prompt', { selector: 'dt' })).parentElement as HTMLElement;
+    // One value cell: the source follows the value in it, no third column.
+    expect(row.querySelectorAll('dd')).toHaveLength(1);
+    expect(row.textContent).toBe('Promptsupport/reply-system@productionfrom group support');
+    expect(row.querySelectorAll('wbr')).toHaveLength(2);
+    const from = row.querySelector('dd > .rg-from') as HTMLElement;
+    expect(within(from).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
   });
 
   it('draws the route in the vendor order the operation sets, with timeouts and own capabilities', async () => {
@@ -141,6 +156,9 @@ describe('registry', () => {
     const heads = within(table).getAllByRole('columnheader').map((c) => c.textContent);
     expect(heads.slice(-5)).toEqual(['Operation', 'Type', 'Model', 'Thinking', '']);
     expect(within(table).getAllByRole('row')[1].textContent).toContain('support.classify');
+    // Operation takes the room the others leave; Thinking keeps "Max sent as High" on one line.
+    expect([...table.querySelectorAll('col:not(.dtbl-ckcol)')].map((c) => (c as HTMLElement).style.width))
+      .toEqual(['', '120px', '240px', '220px', '72px']);
   });
 
   it('gives each operation its type, its model with where it comes from, and its thinking level', async () => {
@@ -151,6 +169,7 @@ describe('registry', () => {
     expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
     expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
+    expect(within(row('support.reply')).getByText('Medium').classList.contains('rg-think')).toBe(true);
   });
 
   it('words each thinking level, and says when the model in force does not take it', async () => {
@@ -241,35 +260,45 @@ describe('registry: screens', () => {
     ],
   };
 
-  it('lists the vendors with the secret that holds each key and the count of extra headers', async () => {
-    renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
+  it('lists the vendors with the secret that holds each key, the count of extra headers and the host, and opens a row', async () => {
+    const { user } = renderWithApp({ routes: routes([], vendors), hash: '#/vendors' });
     expect(await screen.findByText('fake-a')).toBeTruthy();
     expect(vendorRow('fake-a').textContent).toContain('secret fake-a-key');
     expect(vendorRow('fake-a').textContent).not.toContain('Key from secret');
     // The cells cut long text, so each keeps its full value in its title.
     expect(within(vendorRow('fake-a')).getByText('fake-a-key').parentElement?.getAttribute('title')).toBe('Key from secret fake-a-key');
-    expect(within(vendorRow('fake-a')).getByText('https://fake-a.example.com/v1').getAttribute('title')).toBe('https://fake-a.example.com/v1');
+    expect(within(vendorRow('fake-a')).getByText('fake-a.example.com').getAttribute('title')).toBe('https://fake-a.example.com/v1');
+    expect(screen.queryByRole('columnheader', { name: 'Base URL' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Adapter and host' })).toBeTruthy();
     expect(vendorRow('fake-a').textContent).toContain('1 extra header');
     expect(vendorRow('fake-b').textContent).toContain('No key');
     expect(vendorRow('fake-b').textContent).toContain('No extra headers');
     expect(vendorRow('fake-c').textContent).toContain('2 extra headers');
-    expect(screen.getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'New vendor' })).toBeTruthy();
+    await user.click(within(vendorRow('fake-b')).getByText('No key'));
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-b'));
   });
 
-  it("keeps each vendor's Privacy, Edit and Mapping buttons in its row", async () => {
-    const mapped: Objects = { ...vendors, vendor: [...vendors.vendor, obj('vendor', 'fake-j', { adapter: 'mapped', base_url: 'http://127.0.0.1:9923' })] };
-    renderWithApp({ routes: routes([], mapped), hash: '#/vendors' });
+  it("keeps each vendor's Edit, Privacy and Mapping in one row menu", async () => {
+    const mapped: Objects = { ...vendors, vendor: [...vendors.vendor, obj('vendor', 'fake-j', { adapter: 'mapped', base_url: 'https://fake-j.example.com' })] };
+    const { user } = renderWithApp({ routes: routes([], mapped), hash: '#/vendors' });
     await screen.findByText('fake-j');
-    expect(within(vendorRow('fake-j')).getByRole('button', { name: 'Mapping of vendor fake-j' })).toBeTruthy();
-    expect(within(vendorRow('fake-a')).queryByRole('button', { name: 'Mapping of vendor fake-a' })).toBeNull();
-    expect(within(vendorRow('fake-a')).getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
+    const items = async (name: string) => {
+      await user.click(within(vendorRow(name)).getByRole('button', { name: `More for vendor ${name}` }));
+      const list = within(vendorRow(name)).getAllByRole('menuitem').map((m) => m.textContent);
+      await user.keyboard('{Escape}');
+      return list;
+    };
+    expect(await items('fake-j')).toEqual(['Edit', 'Privacy', 'Mapping']);
+    expect(await items('fake-a')).toEqual(['Edit', 'Privacy']);
+    expect(within(vendorRow('fake-a')).queryByRole('button', { name: /^(Edit|Privacy|Mapping)/ })).toBeNull();
   });
 
   it('shows no vendor edits below admin', async () => {
     renderWithApp({ routes: [signedInAs('change'), ...routes([], vendors)], hash: '#/vendors' });
     expect(await screen.findByText('fake-a')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Edit vendor/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for vendor/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New vendor' })).toBeNull();
   });
 
@@ -470,10 +499,14 @@ describe('registry: screens', () => {
   it('lists the models with every tier of their route and prices in cents', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     await screen.findByRole('link', { name: 'large-1' });
-    expect([cellsOf('large-1')[0], cellsOf('large-1')[1], cellsOf('large-1')[3]]).toEqual(['large-1', 'chat', 'fake-a, fake-b → fake-c']);
-    expect(listPrice('large-1').textContent).toBe('$3.00 in, $15.00 out per 1M tokens');
-    expect([cellsOf('small-1')[0], cellsOf('small-1')[1], cellsOf('small-1')[3]]).toEqual(['small-1', 'chat', 'fake-b']);
-    expect(listPrice('small-1').textContent).toBe('$0.20 in, $0.80 out per 1M tokens');
+    expect([cellsOf('large-1')[0], cellsOf('large-1')[1], cellsOf('large-1')[4]]).toEqual(['large-1', 'chat', 'fake-a, fake-b → fake-c']);
+    expect(listPrice('large-1').textContent).toBe('$3.00');
+    expect(cellsOf('large-1')[3]).toBe('$15.00');
+    expect([cellsOf('small-1')[0], cellsOf('small-1')[1], cellsOf('small-1')[4]]).toEqual(['small-1', 'chat', 'fake-b']);
+    expect(listPrice('small-1').textContent).toBe('$0.20');
+    expect(cellsOf('small-1')[3]).toBe('$0.80');
+    expect(screen.getByRole('columnheader', { name: 'In, per 1M' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Out, per 1M' })).toBeTruthy();
   });
 
   it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {
@@ -589,13 +622,17 @@ describe('registry: screens', () => {
   it("lists a model with no price of its own at its route's prices, and No price only when nothing bills", async () => {
     renderWithApp({ routes: routes([], routePriced), hash: '#/models' });
     await screen.findByRole('link', { name: 'mid-1' });
-    expect(listPrice('mid-1').textContent).toBe('$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens');
+    expect(listPrice('mid-1').textContent).toBe('$0.11 to $0.20');
+    expect(cellsOf('mid-1')[3]).toBe('$0.45 to $0.80');
     expect(listPrice('bare-1').textContent).toBe('No price');
-    expect(listPrice('large-1').textContent).toBe('$3.00 in, $15.00 out per 1M tokens');
+    expect(listPrice('large-1').textContent).toBe('$3.00');
     // over-1's own price bills no call: every route vendor bills its own.
-    expect(listPrice('over-1').textContent).toBe('$1.00 to $1.50 in, $2.00 to $3.00 out per 1M tokens');
+    expect(listPrice('over-1').textContent).toBe('$1.00 to $1.50');
+    expect(cellsOf('over-1')[3]).toBe('$2.00 to $3.00');
     expect(listPrice('over-1').getAttribute('title')).toBe("Every route vendor bills its own price, not the model's");
-    expect(listPrice('mid-1').getAttribute('title')).toBe("The model has no price of its own: its route vendors' prices");
+    // The cents hide mid-1's digits, so its title has the exact prices too.
+    expect(listPrice('mid-1').getAttribute('title'))
+      .toBe("$0.1113 to $0.20 in, $0.4451 to $0.80 out per 1M tokens. The model has no price of its own: its route vendors' prices");
     expect(listPrice('large-1').getAttribute('title')).toBeNull();
     expect(listPrice('bare-1').getAttribute('title')).toBeNull();
   });
@@ -703,8 +740,24 @@ describe('registry: screens', () => {
     };
     renderWithApp({ routes: routes([], mixed), hash: '#/models' });
     await screen.findByRole('link', { name: 'mix-1' });
-    expect(listPrice('mix-1').textContent).toBe('$1.00 in, $2.00 out per 1M tokens; included at some vendors');
-    expect(cellsOf('mix-1')[3]).toBe('fake-a → fake-b');
+    expect(listPrice('mix-1').textContent).toBe('$1.00');
+    expect(cellsOf('mix-1')[3]).toBe('$2.00');
+    expect(listPrice('mix-1').parentElement!.querySelector('small')?.textContent).toBe('Included at some vendors');
+    expect(cellsOf('mix-1')[4]).toBe('fake-a → fake-b');
+  });
+
+  it('keeps a unit price the In and Out columns leave out in the title of In', async () => {
+    const both: Objects = {
+      ...OBJECTS,
+      model: [...OBJECTS.model, obj('model', 'pic-1', {
+        types: ['chat'], price: { input: 1, output: 2, per_unit: 0.002, unit_kind: 'image' }, route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-pic' }] }],
+      })],
+    };
+    renderWithApp({ routes: routes([], both), hash: '#/models' });
+    await screen.findByRole('link', { name: 'pic-1' });
+    expect(listPrice('pic-1').textContent).toBe('$1.00');
+    expect(cellsOf('pic-1')[3]).toBe('$2.00');
+    expect(listPrice('pic-1').getAttribute('title')).toBe('$1.00 in, $2.00 out per 1M tokens; $0.002 per image');
   });
 
   // A price that names its units but is not included bills nothing: it still reads No price, with no plan note.
@@ -790,7 +843,8 @@ describe('registry: screens', () => {
     expect(within(card).getByText('No group object')).toBeTruthy();
     const support = screen.getByRole('link', { name: 'support.reply' }).closest('.card') as HTMLElement;
     expect(within(support).queryByText('No group object')).toBeNull();
-    await user.click(within(card).getByRole('button', { name: 'Edit group' }));
+    await user.click(within(card).getByRole('button', { name: 'More for group search' }));
+    await user.click(within(card).getByRole('menuitem', { name: 'Edit group' }));
     expect(await screen.findByRole('dialog', { name: 'New group search' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New group search' })).toBeNull());

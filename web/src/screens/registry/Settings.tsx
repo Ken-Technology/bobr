@@ -4,21 +4,42 @@
 // The project's settings: defaults, capture and the change webhook (the members are on Access), with Edit,
 // which opens the project settings form (ProjectForm.tsx). Also the rows that show a Settings object, which
 // the operation page uses too.
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useState } from 'react';
 import type { Settings as SettingsT, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { valueLine } from '../../lib/valueWords';
 import { can, useSession } from '../../session/session';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { EntityLink } from '../../ui/EntityLink';
 import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { type CachePolicy, cacheText } from './CacheFields';
 import { ProjectEditor } from './ProjectForm';
-import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, specOf } from './registry';
+import { editRole, type Effective, type Registry, type SettingKey, SETTING_KEYS, type Source, specOf } from './registry';
 
 type PromptRef = NonNullable<SettingsT['prompt']>;
 
 export const FROM_LABEL: Record<string, string> = { variant: 'from variant', group: 'from group', project: 'from project' };
+
+// FromNote says where a value comes from, right after it: "from group support" with the group linked to its
+// operations, "from project", "from variant". With operation it says "from the operation" too; without, a value the
+// operation sets itself needs no note.
+export function FromNote({ source, group, operation }: { source: Source; group?: string; operation?: boolean }) {
+  if (source === 'operation' && !operation) return null;
+  return (
+    <span className="rg-from">
+      {source === 'group' && group
+        ? <>from group <EntityLink kind="group" name={group} preview={false} /></>
+        : source === 'operation' ? 'from the operation' : FROM_LABEL[source]}
+    </span>
+  );
+}
+
+// breakable lets a prompt's name break after each / and before its @ on a narrow screen, and nowhere else:
+// "support/<wbr>reply-system<wbr>@production".
+export function breakable(text: string): ReactNode {
+  return text.split(/(?<=\/)|(?=@)/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>);
+}
 
 // SETTING_LABEL names each setting in words.
 export const SETTING_LABEL: Record<SettingKey, string> = {
@@ -49,7 +70,7 @@ const GATE_WORDS: Record<string, string> = { required: 'Required', advisory: 'Ad
 // thinking level and the eval gate as the form's lists name them, the cache block as a sentence, capture On or Off.
 // A value of a shape the server does not store falls back to settingText.
 export function settingWords(k: SettingKey, v: unknown): ReactNode {
-  if (k === 'model' || k === 'prompt') return <span className="mono">{settingText(k, v)}</span>;
+  if (k === 'model' || k === 'prompt') return <span className="mono">{breakable(settingText(k, v))}</span>;
   if (k === 'vendors' && Array.isArray(v)) return <span className="mono">{v.join(', ')}</span>;
   if (k === 'thinking' && typeof v === 'string') return LEVEL_WORDS[v] ?? v;
   if (k === 'cache' && v && typeof v === 'object') return cap(cacheText(v as CachePolicy));
@@ -60,8 +81,10 @@ export function settingWords(k: SettingKey, v: unknown): ReactNode {
 }
 
 // SettingsRows lists every Settings field in words (settingWords): its value, or "Not set", and, when given
-// effective values, the level each one comes from. An eval_gate no level sets is off.
-export function SettingsRows({ settings, effective }: { settings?: SettingsT; effective?: Partial<Record<SettingKey, Effective>> }) {
+// effective values, the level each one comes from, after it. An eval_gate no level sets is off.
+export function SettingsRows({ settings, effective, group }: {
+  settings?: SettingsT; effective?: Partial<Record<SettingKey, Effective>>; group?: string;
+}) {
   return (
     <dl className="kv rg-set">
       {SETTING_KEYS.map((k) => {
@@ -69,8 +92,10 @@ export function SettingsRows({ settings, effective }: { settings?: SettingsT; ef
         return (
           <div key={k} className="rg-kvr">
             <dt>{SETTING_LABEL[k]}</dt>
-            <dd className={e ? undefined : 'faint'}>{e ? settingWords(k, e.value) : k === 'eval_gate' ? 'Not set (off)' : 'Not set'}</dd>
-            <dd className="d muted">{e && effective ? (FROM_LABEL[e.source] ?? '') : ''}</dd>
+            <dd className={e ? undefined : 'faint'}>
+              {e ? settingWords(k, e.value) : k === 'eval_gate' ? 'Not set (off)' : 'Not set'}
+              {e && effective && <FromNote source={e.source} group={group} />}
+            </dd>
           </div>
         );
       })}

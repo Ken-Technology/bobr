@@ -3,18 +3,21 @@
 
 // The operation page's Overrides card: each tenant or entity override that reaches the operation (its own, its
 // group's, and those on every operation), with what it sets in words. New override and each row's Edit open the
-// override drawer (OverrideForm.tsx), which saves and deletes on its own; the page's registry is read again after.
-import { type ReactElement, useState } from 'react';
+// override drawer (OverrideForm.tsx), whose state the page holds; the drawer saves and deletes on its own, and the
+// page's registry is read again after.
+import type { ReactElement } from 'react';
 import type { ApiObject, OverrideSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { Button, Card, CardHeader } from '../../ui/kit';
 import { OverrideEditor, settingsWords } from './OverrideForm';
 import { editRole, type OpView, type Registry, specOf } from './registry';
 
-export function OverridesCard({ r, v }: { r: Registry; v: OpView }): ReactElement {
+// editing is the open drawer, which the page holds so its privacy check can open it too: { object } edits that
+// override, {} creates one on this operation.
+export function OverridesCard({ r, v, editing, onEditing }: {
+  r: Registry; v: OpView; editing: { object?: ApiObject } | null; onEditing(e: { object?: ApiObject } | null): void;
+}): ReactElement {
   const may = can(useSession(), editRole('override'));
-  // editing is the open drawer: { object } edits that override, {} creates one on this operation.
-  const [editing, setEditing] = useState<{ object?: ApiObject } | null>(null);
   const list = r.overrides.filter((o) => {
     const s = specOf<OverrideSpec>(o);
     return s.operation === v.name || (!!s.group && s.group === v.spec.group) || (!s.operation && !s.group);
@@ -22,14 +25,14 @@ export function OverridesCard({ r, v }: { r: Registry; v: OpView }): ReactElemen
   return (
     <Card className="rg-gap">
       <CardHeader title="Overrides">
-        {may && <Button size="xs" icon="plus" onClick={() => setEditing({})}>New override</Button>}
+        {may && <Button size="xs" icon="plus" onClick={() => onEditing({})}>New override</Button>}
       </CardHeader>
       {list.length
-        ? list.map((o) => <Row key={o.name} o={o} onEdit={may ? () => setEditing({ object: o }) : undefined} />)
+        ? list.map((o) => <Row key={o.name} o={o} onEdit={may ? () => onEditing({ object: o }) : undefined} />)
         : <p className="rg-note">No overrides.</p>}
       {editing && (
         <OverrideEditor r={r} object={editing.object} preset={editing.object ? undefined : { operation: v.name }}
-          onClose={() => setEditing(null)} onSaved={() => r.reload()} onDeleted={() => r.reload()} />
+          onClose={() => onEditing(null)} onSaved={() => r.reload()} onDeleted={() => r.reload()} />
       )}
     </Card>
   );

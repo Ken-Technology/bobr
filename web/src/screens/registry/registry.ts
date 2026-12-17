@@ -303,6 +303,38 @@ export function needWords(need: string): string {
   }).join(', ');
 }
 
+// unmetHeadline is the first line of a privacy check's unmet pair: who asks, what happens to the calls, what is asked.
+export function unmetHeadline(u: { override?: string; operation: string; need: string }): string {
+  const asks = needWords(u.need);
+  return u.override
+    ? `No vendor on the route meets override \`${u.override}\`, so the calls it covers are refused. It asks for ${asks}.`
+    : `No vendor on the route meets what \`${u.operation}\` asks for, so its calls are refused. It asks for ${asks}.`;
+}
+
+const CLAIM: Record<string, string> = { zdr: 'zero data retention', 'no-training': 'no training' };
+
+// reasonWords is one reason of an unmet pair as a sentence. The server writes "<vendor> (<why>)"
+// (internal/core/privacy.go): "fake-z (region: eu-west-1 is not in ap)" is "`fake-z` is in eu-west-1, outside ap.".
+// A why of another form keeps its words; a reason with no vendor in front stays as it is.
+export function reasonWords(reason: string): string {
+  const m = /^(\S+) \((.+)\)$/.exec(reason);
+  if (!m) return reason;
+  const v = `\`${m[1]}\``;
+  const why = m[2];
+  const item = /^(zdr|no-training): (.+)$/.exec(why);
+  if (item) {
+    const claim = CLAIM[item[1]];
+    if (item[2] === 'not declared') return `${v} has not declared ${claim}.`;
+    const adapter = /^on request, but adapter (\S+) does not send request fields$/.exec(item[2]);
+    if (adapter) return `${v} declares ${claim} only on request, and its adapter \`${adapter[1]}\` does not send request fields.`;
+    if (item[2] === 'on request, but no request fields are declared') return `${v} declares ${claim} only on request, and names no request fields to ask for it.`;
+  }
+  if (why === 'region: none declared') return `${v} declares no region.`;
+  const region = /^region: (\S+) is not in (.+)$/.exec(why);
+  if (region) return `${v} is in ${region[1]}, outside ${region[2]}.`;
+  return `${v}: ${why}.`;
+}
+
 // levelsOf are the settings of each level an operation (or one variant) reads, widest first.
 function levelsOf(v: OpView, variant?: Variant): [Source, Settings | undefined][] {
   return [['project', v.project?.defaults], ['group', v.group?.settings], ['operation', v.spec.settings], ['variant', variant?.settings]];

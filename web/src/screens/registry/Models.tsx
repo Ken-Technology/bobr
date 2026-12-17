@@ -8,13 +8,15 @@ import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { ago, count, money } from '../../lib/format';
+import { ago, count, money, NONE } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
+import { useModelThinking } from '../../lib/thinking';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
 import type { BulkResult } from '../../lib/changeSets';
@@ -29,7 +31,7 @@ import { RouteLoad } from './Load';
 import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from './ModelCards';
 import { KEEPING_WORDS, modelActions, priceKeeping, UNCONFIRMED_TEXT } from './ModelsBulk';
 import { ModelEditor } from './ModelForm';
-import { billsTokens, included, listPrices, type Price, priceSource, priceText, sourceText, span, unitRates } from './price';
+import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
 import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
 import { UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
@@ -53,14 +55,27 @@ function matches(o: ApiObject, f: Filters, q: string): boolean {
   return !text || [o.name, m.catalog ?? '', ...(m.aliases ?? [])].some((s) => s.toLowerCase().includes(text));
 }
 
-// PriceCell is the price the list shows (the model's own, else what its route vendors bill), with how it is kept
-// under it: a pill when it was copied and no catalog has confirmed it.
+const IN = (p: Price) => [p.input];
+const OUT = (p: Price) => [p.output];
+// rated are the prices the list shows that bill a rate (listPrices), the included ones left out.
+const rated = (m: ModelSpec) => listPrices(m).prices.filter((p) => !included(p));
+
+// PriceCell is the In column: the input price per 1M tokens rounded to the cent, or the price in words when it bills
+// neither input nor output tokens ("Included", "$0.006 per second", "No price"), then how it is kept on a small line.
+// Its title has the exact prices when the cents hide digits or the columns leave a unit price out, and the note when
+// the prices are not the model's own.
 function PriceCell({ m }: { m: ModelSpec }) {
   const { prices, note } = listPrices(m);
   const keep = priceKeeping(m);
+  const billed = prices.filter((p) => !included(p));
+  const input = rateSpan(billed, IN);
+  const output = rateSpan(billed, OUT);
+  const hidden = input !== span(billed, IN) || output !== span(billed, OUT) || (!!(input || output) && !!span(billed, unitRates));
+  const title = [hidden ? priceText(prices) : '', note ?? ''].filter(Boolean).join('. ');
   return (
     <span className="mb-price">
-      <span title={note}>{priceText(prices)}</span>
+      <span className="mb-rate" title={title || undefined}>{input ?? (output ? NONE : priceText(prices))}</span>
+      {billed.length > 0 && billed.length < prices.length && <small>Included at some vendors</small>}
       {keep === 'unconfirmed'
         ? <Pill tone="amber" title={UNCONFIRMED_TEXT}>Price not confirmed</Pill>
         : keep !== 'none' && <small>{KEEPING_WORDS[keep]}</small>}
@@ -71,7 +86,14 @@ function PriceCell({ m }: { m: ModelSpec }) {
 const COLUMNS: Column<ApiObject>[] = [
   { key: 'name', header: 'Model', cell: (o) => <a className="ent mono rg-name" href={href('models', o.name)}>{o.name}</a>, sort: (a, b) => byText(a.name, b.name) },
   { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
-  { key: 'price', header: 'Price', width: '32%', cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
+  { key: 'in', header: 'In, per 1M', width: '140px', align: 'right', cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
+  {
+    key: 'out', header: 'Out, per 1M', width: '120px', align: 'right',
+    cell: (o) => {
+      const out = rateSpan(rated(specOf<ModelSpec>(o)), OUT);
+      return out ? <span className="mb-out">{out}</span> : undefined;
+    },
+  },
   { key: 'route', header: 'Route', cell: (o) => routeText(specOf<ModelSpec>(o).route) || <span className="faint">No route</span> },
 ];
 
@@ -233,6 +255,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   }, [nowNamed, name]);
   const facts = useCatalogIdentity(specOf<ModelSpec>(o).catalog);
   const use = useUsage('model');
+  const thinking = useModelThinking(o ? name : undefined);
   const crumbs = [{ label: 'Models', href: href('models') }];
   // The duplicate dialog rides with the header, so it stays open whatever the page under it draws: a reload
   // that fails after the copy is made must not close it before it opens the copy's page.
@@ -244,10 +267,18 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         title={<span className="mono">{name}</span>}
         actions={o && can(session, editRole('model')) && (
           <>
-            <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
-            <Button size="sm" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
-            <Button size="sm" onClick={() => setEditing('form')}>Edit</Button>
+            <Button size="sm" className="hide-phone" onClick={() => setRenaming(true)}>Rename</Button>
+            <Button size="sm" className="hide-phone" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
+            <Button size="sm" className="hide-phone" onClick={() => setEditing('form')}>Edit</Button>
             <ReplaceButton from={[name]} primary />
+            {/* On a phone the header keeps Replace everywhere, and the rest is one menu. */}
+            <span className="only-phone">
+              <MoreMenu label={`More for model ${name}`} items={[
+                { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
+                { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
+                { key: 'edit', label: 'Edit', run: () => setEditing('form') },
+              ]} />
+            </span>
           </>
         )}
       />
@@ -276,6 +307,24 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const price = source.from === 'none' ? undefined : source.price;
   const unconfirmed = priceKeeping(m) === 'unconfirmed';
   const caps = m.capabilities ?? {};
+  // A model with no thinking control, or no catalog link, says so in its props: a card for one line is too much.
+  const noThinking = (thinking.data?.levels ?? caps.thinking_levels ?? []).length === 0;
+  const thinkingCard = noThinking ? null : <ThinkingCard r={r} name={name} levels={caps.thinking_levels} words={thinking.data} />;
+  const catalogCard = m.catalog ? <CatalogFactsCard id={m.catalog} detail={facts} /> : null;
+  const capabilities = (
+    <Card>
+      <CardHeader title="Capabilities" />
+      <div className="cb">
+        <dl className="kv rg-price">
+          <div className="rg-kvr"><dt>Tools</dt><dd>{yes(caps.tools)}</dd></div>
+          <div className="rg-kvr"><dt>JSON schema</dt><dd>{yes(caps.json_schema)}</dd></div>
+          <div className="rg-kvr"><dt>Streaming</dt><dd>{yes(caps.streaming)}</dd></div>
+          <div className="rg-kvr"><dt>Prompt cache</dt><dd>{yes(caps.prompt_cache)}</dd></div>
+          <div className="rg-kvr"><dt>Max output tokens</dt><dd>{caps.max_output_tokens ? count(caps.max_output_tokens) : 'Not set'}</dd></div>
+        </dl>
+      </div>
+    </Card>
+  );
   const known = facts.data?.model;
   const week = use.of(name);
   return (
@@ -286,6 +335,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <dl className="props">
             {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
             <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
+            {noThinking && <div><dt>Thinking</dt><dd>No control</dd></div>}
+            {!m.catalog && <div><dt>Catalog</dt><dd>Not linked</dd></div>}
             {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
             <UpstreamRow name={name} />
             {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
@@ -321,7 +372,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
                 {unconfirmed && <p className="foot rg-warn">{UNCONFIRMED_TEXT}</p>}
               </div>
             </Card>
-            <ThinkingCard r={r} name={name} levels={caps.thinking_levels} />
+            {thinkingCard ?? capabilities}
           </div>
           <Card className="rg-gap">
             <CardHeader title="Route">
@@ -330,21 +381,12 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             <RouteLanes route={m.route ?? []} model={name} modelPrice={m.price} />
             <RouteLoad model={name} spec={m} />
           </Card>
-          <div className="two rg-gap">
-            <Card>
-              <CardHeader title="Capabilities" />
-              <div className="cb">
-                <dl className="kv rg-price">
-                  <div className="rg-kvr"><dt>Tools</dt><dd>{yes(caps.tools)}</dd></div>
-                  <div className="rg-kvr"><dt>JSON schema</dt><dd>{yes(caps.json_schema)}</dd></div>
-                  <div className="rg-kvr"><dt>Streaming</dt><dd>{yes(caps.streaming)}</dd></div>
-                  <div className="rg-kvr"><dt>Prompt cache</dt><dd>{yes(caps.prompt_cache)}</dd></div>
-                  <div className="rg-kvr"><dt>Max output tokens</dt><dd>{caps.max_output_tokens ? count(caps.max_output_tokens) : 'Not set'}</dd></div>
-                </dl>
-              </div>
-            </Card>
-            <CatalogFactsCard id={m.catalog} detail={facts} />
-          </div>
+          {(thinkingCard || catalogCard) && (
+            <div className="two rg-gap">
+              {thinkingCard && capabilities}
+              {catalogCard}
+            </div>
+          )}
           <ModelUsedBy name={name} action={can(session, editRole('model')) ? <ReplaceButton from={[name]} /> : undefined} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version}
