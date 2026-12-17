@@ -75,7 +75,7 @@ describe('a run: the result', () => {
     expect(title(b).textContent).toBe(failed.sentence);
     expect(b.querySelector('.rr-hl')!.className).toContain('fail');
     expect(texts(b, '.rr-why li')).toEqual(['variant:concise costs $0.0031 per answer, above the $0.0025 limit.']);
-    expect(texts(b, '.rr-info li')).toEqual(['helpful v2 is not trusted yet, so its scores do not count: too few held-out labels.']);
+    expect(texts(b, '.rr-info li')).toEqual(['helpful v2 is not trusted yet, so its scores do not count: too few held-out labels. See where it disagreed with people']);
     expect(texts(b, '.rr-why .mono')).toEqual(['variant:concise']);
     expect(tiles(b)).toEqual([
       ['Score, against the baseline', '0.879 vs 0.939', '-0.060 [-0.110, -0.030], a drop of at most 0.020 allowed'],
@@ -194,6 +194,19 @@ describe('a run: the result', () => {
     expect(b.querySelector('.rr-hl')!.className).toContain('warn');
     expect(texts(b, '.rr-why li')).toEqual(['So far 9 cases have a result.']);
     expect(b.querySelector('.rr-nums')).toBeNull();
+    const judge = [...b.querySelectorAll('.rr-info li')].find((li) => li.textContent!.startsWith('helpful v2')) as HTMLElement;
+    expect(within(judge).getByRole('link', { name: 'helpful' }).getAttribute('href')).toBe('#/judges/helpful');
+    expect(within(judge).getByRole('link', { name: 'See where it disagreed with people' }).getAttribute('href')).toBe('#/judges/helpful?show=disagreements');
+  });
+
+  it('links an uncalibrated judge but not its disagreements, which it has none of', async () => {
+    const r: VerdictReason = { code: 'judge_not_counted', effect: 'info', text: '', judge: 'tone', judge_version: 1, judge_status: 'uncalibrated' };
+    const v = runVerdicts['run-q3'][1];
+    at('#/evals/runs/run-q3', [runAnswer({ ...runs['run-q3'], verdicts: [runVerdicts['run-q3'][0], { ...v, reasons: [...v.reasons, r] }] })]);
+    const b = await banner();
+    const li = [...b.querySelectorAll('.rr-info li')].find((x) => x.textContent!.startsWith('tone v1')) as HTMLElement;
+    expect(within(li).getByRole('link', { name: 'tone' }).getAttribute('href')).toBe('#/judges/tone');
+    expect(within(li).queryByRole('link', { name: 'See where it disagreed with people' })).toBeNull();
   });
 
   it("draws a running run's status as a grey pill", async () => {

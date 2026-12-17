@@ -17,14 +17,20 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
+// Cell is one side's value in a row: each vendor a link, a model or prompt a link (with its hover card), any other
+// name in mono with its whole value on hover, for the phone, where it is cut with an ellipsis.
 function Cell({ c }: { c?: SideCell }) {
   if (!c) return <span className="faint">{NONE}</span>;
+  let name: ReactNode;
+  if (c.vendors) name = c.vendors.map((v, i) => <Fragment key={v}>{i > 0 && ', then '}<EntityLink kind="vendor" name={v} preview={false} /></Fragment>);
+  else if (c.link) name = <EntityLink kind={c.link} name={c.value} title={c.value} />;
+  else name = <span className={c.mono ? 'mono' : undefined} title={c.mono ? c.value : undefined}>{c.value}</span>;
   return (
-    <>
-      {c.link ? <EntityLink kind={c.link} name={c.value} /> : <span className={c.mono ? 'mono' : undefined}>{c.value}</span>}
+    <span className="rt-val">
+      {name}
       {c.version && <span className="rt-ver">{` ${c.version}`}</span>}
       {c.note && <small>{c.note}</small>}
-    </>
+    </span>
   );
 }
 
@@ -109,7 +115,7 @@ function Checks({ checks }: { checks: RunCheck[] }) {
               <small className="rt-judge">
                 {'Judge '}<EntityLink kind="judge" name={w.judge.name} />
                 {w.judge.version ? ` v${w.judge.version}` : ''}
-                {w.judge.models.length > 0 && <>{' on '}{w.judge.models.map((m, i) => <Fragment key={m}>{i > 0 && ' and '}<span className="mono">{m}</span></Fragment>)}</>}
+                {w.judge.models.length > 0 && <>{' on '}{w.judge.models.map((m, i) => <Fragment key={m}>{i > 0 && ' and '}<EntityLink kind="model" name={m} preview={false} /></Fragment>)}</>}
                 {`, ${w.judge.status}`}
               </small>
             )}

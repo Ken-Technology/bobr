@@ -10,6 +10,7 @@
 import { Fragment, type ReactElement } from 'react';
 import { count, duration, money, NONE } from '../../lib/format';
 import { href } from '../../shell/route';
+import { EntityLink } from '../../ui/EntityLink';
 import { Icon, type IconName, Status } from '../../ui/kit';
 import { type EvalRunDetail, fmtDiff, fmtInterval, fmtScore, type RunVerdict, type VerdictReason } from './evals';
 import { canMakeDefault, MakeDefaultButton } from './MakeDefault';
@@ -43,20 +44,33 @@ function sentenceParts(text: string, names: string[]): { text: string; mono: boo
     .filter((p) => p.text !== '');
 }
 
-// Sentence draws a line with each name in mono.
-function Sentence({ text, names }: { text: string; names: string[] }) {
+// Sentence draws a line with each name in mono, and the judge named, when given, as a link to its page.
+function Sentence({ text, names, judge }: { text: string; names: string[]; judge?: string }) {
   return (
     <>
-      {sentenceParts(text, names).map((p, i) => (p.mono ? <span key={i} className="mono">{p.text}</span> : <Fragment key={i}>{p.text}</Fragment>))}
+      {sentenceParts(text, names).map((p, i) => {
+        if (!p.mono) return <Fragment key={i}>{p.text}</Fragment>;
+        if (judge && p.text === judge) return <EntityLink key={i} kind="judge" name={judge} preview={false} />;
+        return <span key={i} className="mono">{p.text}</span>;
+      })}
     </>
   );
 }
 
 // Line draws one reason in words. While the run is running or paused, "no numbers yet" says how many cases have a
-// result so far.
+// result so far. A judge whose scores do not count is named as a link to its page, then, once it has been
+// calibrated, a link to where it disagreed with people on its page.
 function Line({ r, names, going, cases }: { r: VerdictReason; names: string[]; going: boolean; cases?: number }) {
   if (r.code === 'no_summary' && going && cases !== undefined) return <>{soFarWords(cases)}</>;
-  return <Sentence text={reasonWords(r)} names={names} />;
+  if (r.code !== 'judge_not_counted' || !r.judge) return <Sentence text={reasonWords(r)} names={names} />;
+  return (
+    <>
+      <Sentence text={reasonWords(r)} names={names} judge={r.judge} />
+      {r.judge_status !== 'uncalibrated' && (
+        <>{' '}<a className="link" href={`${href('judges', r.judge)}?show=disagreements`}>See where it disagreed with people</a></>
+      )}
+    </>
+  );
 }
 
 // said is a verdict's sentence, or its result in words from a server that writes none.

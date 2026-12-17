@@ -35,9 +35,9 @@ export function casesWords(t: Pick<RunTested, 'cases' | 'dataset_cases' | 'sampl
 
 export type RowKey = 'model' | 'thinking' | 'prompt' | 'max_tokens' | 'temperature' | 'vendors' | 'variant';
 
-// SideCell is one fact of one side: its value, in mono when it is a name and linked when that name has a page,
-// a version after it, and a muted note under it.
-export interface SideCell { value: string; mono?: boolean; link?: 'model' | 'prompt'; version?: string; note?: string }
+// SideCell is one fact of one side: its value, in mono when it is a name and linked when that name has a page
+// (vendors, each a link, for the vendors a side ran on), a version after it, and a muted note under it.
+export interface SideCell { value: string; mono?: boolean; link?: 'model' | 'prompt'; vendors?: string[]; version?: string; note?: string }
 
 export interface SideRow { key: RowKey; label: string; cells: (SideCell | undefined)[]; differs: boolean }
 
@@ -72,7 +72,7 @@ const ROWS: { key: RowKey; label: string; cell(r: Ran): SideCell | undefined }[]
   },
   { key: 'max_tokens', label: 'Max output tokens', cell: (r) => (r.max_tokens ? { value: count(r.max_tokens) } : undefined) },
   { key: 'temperature', label: 'Temperature', cell: (r) => (typeof r.temperature === 'number' ? { value: decimal(r.temperature) } : undefined) },
-  { key: 'vendors', label: 'Vendors', cell: (r) => (r.vendors?.length ? { value: r.vendors.join(', then '), mono: true } : undefined) },
+  { key: 'vendors', label: 'Vendors', cell: (r) => (r.vendors?.length ? { value: r.vendors.join(', then '), mono: true, vendors: r.vendors } : undefined) },
   { key: 'variant', label: 'Variant', cell: (r) => (r.variant ? { value: r.variant, mono: true } : undefined) },
 ];
 

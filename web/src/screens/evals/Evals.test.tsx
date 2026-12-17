@@ -284,6 +284,11 @@ describe('a run', () => {
     expect(screen.queryByText(/^No summary yet/)).toBeNull();
   });
 
+  it('links a pairwise judge in the diff to its page', async () => {
+    at('#/evals/runs/run-pair-1');
+    await waitFor(() => expect(document.querySelector('.ev-pw a.ent')?.getAttribute('href')).toBe('#/judges/helpful-pair'));
+  });
+
   it('shows the paired diff and its flips', async () => {
     at('#/evals/runs/run-q2');
     const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;

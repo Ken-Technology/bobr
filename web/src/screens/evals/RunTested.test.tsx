@@ -139,4 +139,15 @@ describe('a run: what was tested', () => {
     expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
     expect(screen.queryByText('From the answers recorded on each case')).toBeNull();
   });
+
+  it('links each vendor a side ran on and each model a judge runs on', async () => {
+    at('#/evals/runs/run-q3');
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    const vendors = within(table).getByRole('rowheader', { name: /^Vendors/ }).closest('tr') as HTMLElement;
+    const first = vendors.querySelector('td') as HTMLElement;
+    expect(first.textContent).toBe('fake-a, then fake-b');
+    expect(within(first).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
+    const checks = screen.getByRole('list', { name: 'Checks on every case' });
+    expect(within(checks).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
+  });
 });
