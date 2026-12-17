@@ -812,3 +812,114 @@ func TestReleaseClosesAHeldPriceItCannotWrite(t *testing.T) {
 		})
 	}
 }
+
+// A release of an attach-only source compares the price it reads as its write stores it, marked source listing: the
+// held price it reads again is the one its write gave the offer, so the item is accepted and nothing more is written.
+func TestReleaseOfAnAttachOnlySourceAcceptsTheListingPriceItWrote(t *testing.T) {
+	e := newDBEnv(t, config.Config{})
+	ctx := context.Background()
+	run, err := e.st.StartRun(ctx, "modelsdev", "", e.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batch core.SourceBatch
+	for i := range 12 {
+		id := fmt.Sprintf("acme/swift-h%d", i)
+		batch.Models = append(batch.Models, core.CatalogModel{ID: id, Lab: "acme", Name: fmt.Sprintf("swift-h%d", i), Status: "ga", Source: "modelsdev"})
+		batch.Offers = append(batch.Offers, core.Offer{Provider: "openrouter", ProviderModel: id, ModelID: id, LinkedBy: "modelsdev",
+			Price: core.Price{Input: 1, Output: 4, SourceURL: "https://example.com/models.json"}})
+	}
+	if _, err := e.st.ApplyBatch(ctx, run, batch, nil); err != nil {
+		t.Fatal(err)
+	}
+	var list strings.Builder
+	list.WriteString(`{"data": [`)
+	for i := range 12 {
+		in, out := "0.0000012", "0.0000048" // 20% over models.dev's: within 25%
+		if i == 3 {
+			in, out = "0.000005", "0.00002" // 5x models.dev's
+		}
+		if i > 0 {
+			list.WriteString(", ")
+		}
+		fmt.Fprintf(&list, `{"id": "acme/swift-h%d", "pricing": {"prompt": "%s", "completion": "%s"}}`, i, in, out)
+	}
+	list.WriteString("]}")
+	body := list.String()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+	t.Cleanup(srv.Close)
+	e.put(t, "demo", "openrouter", `{"kind": "openrouter", "enabled": true, "location": "`+srv.URL+`/models"}`)
+	held := heldRun(t, e, "openrouter", RunOptions{})
+	if held.Run.Status != "ok" || held.Run.Counts["prices_held"] != 1 {
+		t.Fatalf("run %+v, want ok with 1 price held", held.Run)
+	}
+	price, ok := heldItems(t, e, "open")["openrouter:offer:openrouter/acme/swift-h3 price"]
+	if !ok {
+		t.Fatalf("no held price: %v", heldItems(t, e, "open"))
+	}
+	hold := heldGuardItem(t, e, "openrouter:size",
+		`{"run_id":1,"source":"openrouter","guard":"shrink","scope":"run","text":"the batch is empty: it has no models and no offers"}`)
+	release := heldAccept(t, e, hold, false)
+	if release.Status != "ok" {
+		t.Fatalf("the release's run %+v, want ok", release)
+	}
+	if got, err := e.s.Item(ctx, "", price.ID); err != nil || got.Status != "accepted" || got.ResolvedBy != "ana@example.com" {
+		t.Fatalf("held price item %+v %v, want accepted by ana@example.com", got, err)
+	}
+	offers, err := e.st.OffersFor(ctx, "openrouter", "acme/swift-h3")
+	if err != nil || len(offers) != 1 || offers[0].Price.Input != 5 || offers[0].Price.Output != 20 || offers[0].Price.Source != "listing" {
+		t.Fatalf("swift-h3 %+v %v, want the list's 5 / 20, source listing", offers, err)
+	}
+	// The price is written once, by the release's run: nothing under the run that held it.
+	for runID, want := range map[int64]bool{release.ID: true, held.Run.ID: false} {
+		hist, err := e.st.History(ctx, core.HistoryQuery{RunID: runID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(hist, func(c core.CatalogChange) bool {
+			return c.Subject == "offer:openrouter/acme/swift-h3" && c.Field == "price.input"
+		}); got != want {
+			t.Errorf("run %d has swift-h3's price.input change: %v, want %v", runID, got, want)
+		}
+	}
+}
+
+// A release whose run fails settles nothing: the held price's item stays open and the offer keeps its price. A good
+// release later writes it, and never touches another source's held price.
+func TestReleaseSettlesNothingWhenItsRunFails(t *testing.T) {
+	e, _, price, hold := heldRelease(t, 20, heldWhole)
+	ctx := context.Background()
+	other := heldGuardItem(t, e, "mirror:offer:demo-a/swift-h5 price",
+		`{"run_id":1,"source":"mirror","guard":"price","scope":"price","offer":"demo-a/swift-h5","stored":{"input":1,"output":4},"price":{"input":10,"output":4}}`)
+	if err := os.WriteFile(filepath.Join(e.dir, "demo.yaml"), []byte("models: [not yaml"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Add(time.Minute)
+	act := ReviewAction{Project: "demo", Role: core.RoleAdmin, ID: hold.ID, Actor: "ana@example.com", ActorKind: "user", Reason: "released from the inbox"}
+	run, _, err := e.s.AcceptGuard(ctx, act, hold)
+	if !errors.Is(err, core.ErrConflict) || run.Status != "failed" || !strings.HasSuffix(err.Error(), "; the item stays open") {
+		t.Fatalf("a release whose run fails: run %+v, %v; want a conflict", run, err)
+	}
+	for _, id := range []int64{price.ID, hold.ID, other.ID} {
+		if got, err := e.s.Item(ctx, "", id); err != nil || got.Status != "open" {
+			t.Errorf("after the failed release item %d is %+v %v, want open", id, got, err)
+		}
+	}
+	if p := heldPriceOf(t, e, "swift-h3"); p.Input != 1 {
+		t.Errorf("swift-h3 price %+v after a failed release, want 1 kept", p)
+	}
+
+	heldFile(t, e, "", heldURL, 20, heldWhole)
+	if run := heldAccept(t, e, hold, false); run.Status != "ok" {
+		t.Fatalf("the good release %+v, want ok", run)
+	}
+	if got, err := e.s.Item(ctx, "", price.ID); err != nil || got.Status != "accepted" || heldPriceOf(t, e, "swift-h3").Input != 10 {
+		t.Errorf("after the good release: item %+v %v, swift-h3 %+v; want accepted and 10", got, err, heldPriceOf(t, e, "swift-h3"))
+	}
+	if got, err := e.s.Item(ctx, "", other.ID); err != nil || got.Status != "open" {
+		t.Errorf("another source's held price %+v %v, want open", got, err)
+	}
+	if p := heldPriceOf(t, e, "swift-h5"); p.Input != 1 {
+		t.Errorf("swift-h5 price %+v, want 1: another source's held price is not written", p)
+	}
+}
