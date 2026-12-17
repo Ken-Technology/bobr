@@ -3,6 +3,8 @@
 
 /* Where a judge disagreed with people (JudgeDisagreements.tsx), under .jg, the judges screen's root. */
 .jg .jdg{overflow:hidden}
+/* the run page's link opens the page here: the heading stops a little under the top */
+.jg #disagreements{scroll-margin-top:16px}
 .jg .jdg-p{margin:0;padding:12px 16px 0;font-size:13.5px}
 .jg .jdg-p:last-child{padding-bottom:14px}
 .jg .jdg .dtbl-wrap{margin-top:12px;border-top:1px solid var(--line)}

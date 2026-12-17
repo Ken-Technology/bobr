@@ -635,6 +635,12 @@ describe('judge page', () => {
     await screen.findAllByText('How warm is the reply?');
     await waitFor(() => expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page'));
   });
+
+  it('links the rubric a judge reads to its page', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    const what = (await screen.findByRole('heading', { name: 'What it judges' })).closest('.jw') as HTMLElement;
+    expect(within(what).getByRole('link', { name: 'helpful' }).getAttribute('href')).toBe('#/labels/helpful');
+  });
 });
 
 describe('the demo', () => {

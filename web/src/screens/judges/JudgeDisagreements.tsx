@@ -6,7 +6,7 @@
 // chose, what it chose and its reason, and a link to the case on the calibration run. Lines above and under
 // the table say how many answers were compared and agreed, and what is left out. It draws nothing while it
 // reads and for a judge never calibrated.
-import type { ReactElement } from 'react';
+import { type ReactElement, useEffect, useRef } from 'react';
 import type { components } from '../../api/schema';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -113,10 +113,16 @@ function columns(run: string, manyQuestions: boolean): Column<Disagreement>[] {
   return cols;
 }
 
-export function JudgeDisagreements({ overview }: { overview: JudgeOverview }): ReactElement | null {
+export function JudgeDisagreements({ overview, focus = false }: { overview: JudgeOverview; focus?: boolean }): ReactElement | null {
   const path = `/admin/v1/eval/judges/${encodeURIComponent(overview.judge)}/disagreements`;
   const { data, error, reload } = useApi<DisagreementsAnswer>(path, { limit: LIMIT });
-  const heading = <h2 className="jg-h2">{TITLE}</h2>;
+  // focus scrolls the section into view once it has drawn: the run page's "See where it disagreed with people" opens here.
+  const head = useRef<HTMLHeadingElement>(null);
+  const drawn = Boolean(data?.run) || Boolean(error);
+  useEffect(() => {
+    if (focus && drawn) head.current?.scrollIntoView?.({ block: 'start' });
+  }, [focus, drawn]);
+  const heading = <h2 className="jg-h2" id="disagreements" ref={head}>{TITLE}</h2>;
   if (error) {
     return (
       <>

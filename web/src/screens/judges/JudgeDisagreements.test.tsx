@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures, overviews, rubricObjects } from './fixtures';
@@ -155,6 +155,32 @@ describe('where a judge disagreed with people', () => {
     await user.click(within(card).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('On the 22 answers people labelled (12 held out, 10 dev), it agreed on 16. Of the 6 it missed, 3 are held out and count against trust, and 3 are dev answers.')).toBeTruthy();
     expect(screen.queryByText('the store is down')).toBeNull();
+  });
+});
+
+describe('opening at the section', () => {
+  const was = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+  const seen: Element[] = [];
+  beforeEach(() => {
+    seen.length = 0;
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value(this: Element) { seen.push(this); } });
+  });
+  afterEach(() => {
+    if (was) Object.defineProperty(Element.prototype, 'scrollIntoView', was);
+    else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
+  it('scrolls to where it disagreed with people when the address asks for it', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone?show=disagreements' });
+    const h = await screen.findByRole('heading', { name: 'Where it disagreed with people' });
+    expect(h.id).toBe('disagreements');
+    await waitFor(() => expect(seen).toContain(h));
+  });
+
+  it('stays at the top otherwise', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    await screen.findByRole('heading', { name: 'Where it disagreed with people' });
+    expect(seen).toEqual([]);
   });
 });
 
