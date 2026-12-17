@@ -93,8 +93,8 @@ describe('daysTone', () => {
 });
 
 describe('kindTone', () => {
-  it('draws what stopped a change amber and what needs a look neutral, never violet', () => {
-    expect(['guard', 'hold', 'conflict', 'probe', 'unmatched', 'tie'].map(kindTone)).toEqual(['amber', 'amber', 'neutral', 'neutral', 'outline', 'outline']);
+  it('draws what stopped a change amber, failing test calls red and what only informs grey, never violet', () => {
+    expect(['guard', 'hold', 'conflict', 'probe', 'unmatched', 'tie'].map(kindTone)).toEqual(['amber', 'amber', 'neutral', 'red', 'neutral', 'neutral']);
   });
 });
 

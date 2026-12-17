@@ -3,11 +3,12 @@
 
 // The lines under an inbox item's sentence: marks (when it lands, a guess, a copied price, a price set by
 // hand), what acting on it touches, by kind ("operations support.reply and agents.plan; group support"),
-// and what last week's calls would have cost at the new price.
+// and what last week's calls cost: for a price change, first and in the text color, what the new price changes in a week.
 import { Fragment, type ReactNode } from 'react';
 import { count, money } from '../../lib/format';
-import { type EntityKind, EntityLink } from '../../ui/EntityLink';
+import { EntityLink } from '../../ui/EntityLink';
 import { Pill } from '../../ui/kit';
+import { LINKS, Sentence } from './Sentence';
 import type { InboxItem } from './types';
 
 const SHOWN = 3;
@@ -20,31 +21,31 @@ const NOUNS: Record<string, [string, string]> = {
   override: ['override', 'overrides'], variant: ['variant', 'variants'], settings: ['settings', 'settings'],
   rate_limit: ['rate limit', 'rate limits'], eval_run: ['run', 'runs'], source: ['source', 'sources'],
 };
-// LINKS are the touched kinds with a page of their own.
-const LINKS: Partial<Record<string, EntityKind>> = {
-  operation: 'operation', group: 'group', model: 'model', vendor: 'vendor', budget: 'budget', alert: 'alert', judge: 'judge', eval_run: 'run',
-};
 const GUESS_TIP = 'bobr matched the id by its name and a later stamp; no catalog names it the successor';
 const PRICE_TIP = 'Copied from the model it replaces until a catalog lists a price';
 const NO_PRICE_TIP = 'No catalog lists a price for it yet, so its calls would be recorded at no cost';
 
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// impactText is the week's use as a sentence. For a price change (newPrice) it says what those calls would have
-// cost at the new price: "2 operations use it: last week's 2,904 calls would have cost $48.96 in place of $61.20,
-// $12.24 less." No other kind has a new price, so it says what they cost: "2 operations use it: last week's 1,840
-// calls cost $3.12."
+// impactText is the week's use as a sentence. For a price change (newPrice) it leads with what the new price changes
+// in a week: "$12.24 less a week: last week's 2,904 calls would have cost $48.96 in place of $61.20." The Touches line
+// names the operations, so it leaves their count out. No other kind has a new price, so it says what the calls cost:
+// "2 operations use it: last week's 1,840 calls cost $3.12."
 export function impactText(i: NonNullable<InboxItem['impact']>, newPrice = true): string {
-  const parts: string[] = [];
-  if (i.operations > 0) parts.push(i.operations === 1 ? '1 operation uses it' : `${count(i.operations)} operations use it`);
-  const calls = `last week's ${count(i.calls_7d)} calls`;
   const old = i.cost_usd_7d;
   const now = i.new_cost_usd_7d;
+  if (newPrice) {
+    const calls = i.calls_7d === 1 ? "last week's 1 call" : `last week's ${count(i.calls_7d)} calls`;
+    if (i.calls_7d === 0) return 'No calls in the last 7 days, so the new price changes no cost yet.';
+    if (old === null) return `${upper(calls)}; what the new price changes is unknown.`;
+    if (now === null) return `${upper(calls)} cost ${money(old)}; what ${i.calls_7d === 1 ? 'it' : 'they'} would cost at the new price is unknown.`;
+    if (Math.abs(now - old) < 0.005) return `The same cost: ${calls} would have cost ${money(old)} either way.`;
+    return `${money(Math.abs(now - old))} ${now < old ? 'less' : 'more'} a week: ${calls} would have cost ${money(now)} in place of ${money(old)}.`;
+  }
+  const parts: string[] = [];
+  if (i.operations > 0) parts.push(i.operations === 1 ? '1 operation uses it' : `${count(i.operations)} operations use it`);
   if (i.calls_7d === 0) parts.push('no calls in the last 7 days');
-  else if (!newPrice) parts.push(old === null ? `${count(i.calls_7d)} calls last week` : `${calls} cost ${money(old)}`);
-  else if (old === null || now === null) parts.push(`${calls}; what they would cost at the new price is unknown`);
-  else if (Math.abs(now - old) < 0.005) parts.push(`${calls} would have cost the same, ${money(old)}`);
-  else parts.push(`${calls} would have cost ${money(now)} in place of ${money(old)}, ${money(Math.abs(now - old))} ${now < old ? 'less' : 'more'}`);
+  else parts.push(old === null ? `${count(i.calls_7d)} calls last week` : `last week's ${count(i.calls_7d)} calls cost ${money(old)}`);
   return `${upper(parts.join(': '))}.`;
 }
 
@@ -102,24 +103,26 @@ export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
     item.set_by_hand && <Pill key="hand">Price set by hand</Pill>,
   ].filter(Boolean);
   const groups = touchGroups(item.touches);
+  const price = item.kind === 'price_change';
   return (
     <>
-      {item.lines?.map((line) => <div key={line} className="ib-meta">{line}</div>)}
+      {price && item.impact && <div className="ib-cost">{impactText(item.impact)}</div>}
+      {item.lines?.map((line) => <div key={line} className="ib-meta"><Sentence text={line} item={item} /></div>)}
       {marks.length > 0 && <div className="ib-marks">{marks}</div>}
       {groups.length > 0 && (
-        <div className="ib-meta">
+        <div className="ib-meta ib-touch">
           <span className="ib-k">Touches</span>
           {groups.map((g, gi) => (
             <Fragment key={g.kind}>
               {gi > 0 && '; '}
               {g.kind === 'settings' && g.names.length === 1 && g.names[0] === 'project'
                 ? 'project settings'
-                : <>{g.noun} <Names kind={g.kind} names={g.names} more={g.more} /></>}
+                : <>{g.noun} <span className="ib-names"><Names kind={g.kind} names={g.names} more={g.more} /></span></>}
             </Fragment>
           ))}
         </div>
       )}
-      {item.impact && <div className="ib-meta">{impactText(item.impact, item.kind === 'price_change')}</div>}
+      {!price && item.impact && <div className="ib-meta">{impactText(item.impact, false)}</div>}
     </>
   );
 }

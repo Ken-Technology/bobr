@@ -14,12 +14,13 @@ import { actSentence } from './ActAction';
 import { inboxItems, inboxRoutes } from './fixtures';
 import { inboxHref, openHref, replaceHref } from './links';
 import type { InboxItem } from './types';
+import { byTitle, findTitle, queryTitle } from './testTitle';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 const table = () => screen.getByRole('table', { name: 'Inbox' });
-const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
+const rowOf = (title: string) => byTitle(title).closest('tr') as HTMLElement;
 const BOBR = 'fake-a lowered the price of small-1: input $0.20 -> $0.18 per 1M tokens.';
 // titleOf is the title of the demo's first item of kind: an alert's names the time it started firing.
 const titleOf = (kind: string) => inboxItems(new Date()).find((i) => i.kind === kind)!.title;
@@ -229,9 +230,9 @@ describe('inbox', () => {
     await user.click(screen.getByRole('button', { name: 'Dismiss 2' }));
     expect(await screen.findByText('2 dismissed. They are under Dismissed.')).toBeTruthy();
     expect(JSON.parse(dismissCalls(calls)[0].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:1'] });
-    expect(screen.queryByText('The judge tone needs 18 more labels before it can gate.')).toBeNull();
+    expect(queryTitle('The judge tone needs 18 more labels before it can gate.')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('The judge tone needs 18 more labels before it can gate.')).toBeTruthy();
+    expect(await findTitle('The judge tone needs 18 more labels before it can gate.')).toBeTruthy();
     expect(JSON.parse(dismissCalls(calls)[1].body!)).toEqual({ ids: ['vendor_key:fake-c:1765800000', 'judge_labels:tone:1'], undo: true });
   });
 
@@ -243,12 +244,12 @@ describe('inbox', () => {
     const title = 'The budget fake-a-monthly has used 82% of $5.00 this month.';
     await user.click(within(rowOf(title)).getByRole('button', { name: 'Dismiss' }));
     expect(await screen.findByText('1 dismissed. It is under Dismissed.')).toBeTruthy();
-    expect(screen.queryByText(title)).toBeNull();
+    expect(queryTitle(title)).toBeNull();
     await waitFor(() => expect(badge()).toBe('12'));
     const tabs = screen.getByRole('navigation', { name: 'Inbox states' });
     await waitFor(() => expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Needs you12', 'Applied automatically2', 'Dismissed3']));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText(title)).toBeTruthy();
+    expect(await findTitle(title)).toBeTruthy();
     await waitFor(() => expect(badge()).toBe('13'));
     expect(screen.queryByText('1 dismissed. It is under Dismissed.')).toBeNull();
   });
@@ -284,7 +285,7 @@ describe('inbox', () => {
     await user.click(within(rowOf(title)).getByRole('checkbox'));
     await user.click(screen.getByRole('button', { name: 'Dismiss 1' }));
     expect((await screen.findByRole('status')).textContent).toBe('inbox item "judge_labels:tone:1" is dismissed, not open');
-    expect(screen.getByText(title)).toBeTruthy();
+    expect(byTitle(title)).toBeTruthy();
     expect(screen.getByText('1 selected')).toBeTruthy();
   });
 
@@ -331,16 +332,16 @@ describe('inbox', () => {
     expect(await screen.findByText('2 items applied, as one change in history.')).toBeTruthy();
     expect(manyCalls(calls)[1].query.get('dry_run')).toBeNull();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByText(PRICE)).toBeNull();
-    expect(screen.queryByText(NEW_MODEL)).toBeNull();
-    expect(screen.getByText(BUDGET)).toBeTruthy();
+    expect(queryTitle(PRICE)).toBeNull();
+    expect(queryTitle(NEW_MODEL)).toBeNull();
+    expect(byTitle(BUDGET)).toBeTruthy();
     // The set act-many wrote is kept with the demo's change sets, so its undo finds it.
     const applied = [...sets.values()].at(-1)!.set;
     expect(applied.title).toBe('Apply 2 inbox items');
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(reverted).toEqual([String(applied.id)]));
     expect(await screen.findByText('Undone. bobr put back what the changes replaced. The items do not come back to Needs you.')).toBeTruthy();
-    expect(screen.queryByText(PRICE)).toBeNull();
+    expect(queryTitle(PRICE)).toBeNull();
   });
 
   it('offers Apply only on Needs you, and only when a ticked item has an action it carries out', async () => {
@@ -450,8 +451,8 @@ describe('inbox', () => {
       'inbox items "price_change:large-1:fake-a:3f9a0c1b2d4e" and "limits_change:large-1:9b1c2d3e4f5a" both change model large-1; tick one of them',
     )).toBeTruthy();
     await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByText(PRICE)).toBeTruthy();
-    expect(screen.getByText(LIMITS)).toBeTruthy();
+    expect(byTitle(PRICE)).toBeTruthy();
+    expect(byTitle(LIMITS)).toBeTruthy();
     expect(manyCalls(calls).map((c) => c.query.get('dry_run'))).toEqual(['true']);
   });
 
@@ -471,7 +472,7 @@ describe('inbox', () => {
 
   it('shows what bobr dismissed itself with no Restore, and leaves it out of a bulk Restore', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
-    await screen.findByText(BOBR);
+    await findTitle(BOBR);
     expect(within(rowOf(BOBR)).queryByRole('button', { name: 'Restore' })).toBeNull();
     expect(within(rowOf(BOBR)).getByText('Closed by bobr')).toBeTruthy();
     expect(within(rowOf(BOBR)).queryByText(/dismissed by bobr/i)).toBeNull();
@@ -490,7 +491,7 @@ describe('inbox', () => {
     await user.click(screen.getByRole('button', { name: 'Restore 1' }));
     expect(await screen.findByText('1 restored.')).toBeTruthy();
     expect(JSON.parse(dismissCalls(calls)[0].body!).ids).toEqual(['price_drift:fake-a/mid-1:3']);
-    expect(await screen.findByText(BOBR)).toBeTruthy();
+    expect(await findTitle(BOBR)).toBeTruthy();
   });
 
   it('refuses, in the demo as on the server, to restore what bobr dismissed', async () => {
@@ -516,6 +517,7 @@ describe('inbox', () => {
       '3 model ids at your vendors match no catalog model, and nothing routes to them; ' +
         '2 prices catalog sources held back are for offers no model of yours uses. They wait in the review queue.');
     expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).getAttribute('href')).toBe('#/review');
+    expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).className).toBe('link');
     expect(table().compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The heading's count and the chips leave them out.
     expect(screen.getByText('13 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();
@@ -556,7 +558,7 @@ describe('inbox', () => {
     ['dismissed', "fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days."],
   ])('says nothing of the review queue on %s', async (state, row) => {
     renderWithApp({ hash: `#/inbox?state=${state}`, routes: inboxRoutes() });
-    expect(await screen.findByText(row)).toBeTruthy();
+    expect(await findTitle(row)).toBeTruthy();
     expect(document.querySelector('.ib-unrouted')).toBeNull();
   });
 
@@ -570,7 +572,7 @@ describe('inbox', () => {
 
   it('counts the listed rows on the chips off Needs you, and says when a group there holds nothing', async () => {
     const { user } = renderWithApp({ hash: '#/inbox?state=auto_applied', routes: inboxRoutes() });
-    expect(await screen.findByText('fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.')).toBeTruthy();
+    expect(await findTitle('fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.')).toBeTruthy();
     const chips = screen.getByRole('group', { name: 'Show' });
     expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(
       ['All2', 'Models1', 'Vendors1', 'Spend0', 'Quality0', 'Config0']);
@@ -581,11 +583,11 @@ describe('inbox', () => {
 
   it('restores from Dismissed and lists what bobr applied by itself', async () => {
     const { user } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
-    const row = (await screen.findByText("fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.")).closest('tr')!;
+    const row = (await findTitle("fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.")).closest('tr')!;
     await user.click(within(row as HTMLElement).getByRole('button', { name: 'Restore' }));
     expect(await screen.findByText('1 restored.')).toBeTruthy();
     location.hash = '#/inbox?state=auto_applied';
-    expect(await screen.findByText('fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.')).toBeTruthy();
+    expect(await findTitle('fake-b lowered the price of small-2: output $1.60 -> $1.20 per 1M tokens.')).toBeTruthy();
     expect(screen.getByText('What bobr applied by itself under your rules, newest first. Each one can be undone. The number on the tab counts the last 7 days.')).toBeTruthy();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
@@ -593,7 +595,7 @@ describe('inbox', () => {
   it('lists a restored item under Needs you with its Dismiss back', async () => {
     const title = "fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.";
     const { user } = renderWithApp({ hash: '#/inbox?state=dismissed', routes: inboxRoutes() });
-    await screen.findByText(title);
+    await findTitle(title);
     await user.click(within(rowOf(title)).getByRole('button', { name: 'Restore' }));
     expect(await screen.findByText('1 restored.')).toBeTruthy();
     location.hash = '#/inbox';
@@ -611,7 +613,7 @@ describe('inbox', () => {
 
   it('shows a read person a dismissed item with its Open link and no Restore', async () => {
     renderWithApp({ hash: '#/inbox?state=dismissed', routes: [signedInAs('read'), ...inboxRoutes()] });
-    const row = (await screen.findByText("fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.")).closest('tr') as HTMLElement;
+    const row = (await findTitle("fake-a reports charging 14% more than bobr's price for mid-1 over the last 7 days.")).closest('tr') as HTMLElement;
     expect(within(row).getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/mid-1');
     expect(within(row).queryByRole('button', { name: 'Restore' })).toBeNull();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);

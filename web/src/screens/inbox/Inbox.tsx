@@ -21,6 +21,7 @@ import { ApplyDrawer } from './BulkApply';
 import { INBOX, useReloadInbox } from './count';
 import { ItemDetails } from './ItemDetails';
 import { inboxHref, openHref, openLabel, reviewQueueHref } from './links';
+import { Sentence } from './Sentence';
 import {
   andList, GROUP_LABEL, GROUPS, type InboxActManyResult, type InboxGroup, type InboxItem, type InboxList, type InboxState, KIND_GROUP,
   KIND_WORDS, KINDS, STATES,
@@ -65,7 +66,7 @@ function Unrouted({ ids, prices }: { ids: number; prices: number }) {
   if (prices === 1) parts.push('1 price a catalog source held back is for an offer no model of yours uses');
   else if (prices > 1) parts.push(`${count(prices)} prices catalog sources held back are for offers no model of yours uses`);
   const wait = ids + prices === 1 ? 'It waits in the' : 'They wait in the';
-  return <p className="ib-unrouted">{parts.join('; ')}. {wait} <a href={reviewQueueHref()}>review queue</a>.</p>;
+  return <p className="ib-unrouted">{parts.join('; ')}. {wait} <a className="link" href={reviewQueueHref()}>review queue</a>.</p>;
 }
 
 function Empty({ state }: { state: InboxState }) {
@@ -194,7 +195,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const columns: Column<InboxItem>[] = [
     {
       key: 'what', header: 'What happened',
-      cell: (it) => <div className="ib-what"><div className="ib-title">{it.title}</div><ItemDetails item={it} /></div>,
+      cell: (it) => <div className="ib-what"><div className="ib-title"><Sentence text={it.title} item={it} /></div><ItemDetails item={it} /></div>,
     },
     { key: 'when', header: 'When', width: '96px', hidePhone: true, cell: (it) => <span className="ib-when">{ago(it.created_at)}</span> },
     {

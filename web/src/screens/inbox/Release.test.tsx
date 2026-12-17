@@ -9,6 +9,7 @@ import { renderWithApp } from '../../test/render';
 import { reviewRoutes } from '../review/fixtures';
 import { heldItem, inboxItems, inboxRoutes } from './fixtures';
 import { openHref, openLabel } from './links';
+import { byTitle, drawn, findTitle, queryTitle } from './testTitle';
 
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -17,7 +18,7 @@ const HELD = 'The demo source has written nothing since 2026-11-24 because 2 pro
   '1 about prices out of range or moved more than 3x.';
 const RUN = 'Its run 7 would have changed 1 offer, and it left out 2 of the models and offers its last good run had.';
 const RELEASE = 'Release runs it once without its guards, writes what it reads then, and accepts all 2 open guard items of this source.';
-const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
+const rowOf = (title: string) => byTitle(title).closest('tr') as HTMLElement;
 const acts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/inbox/act');
 const routes = () => inboxRoutes([...inboxItems(new Date()), heldItem(new Date())]);
 
@@ -30,14 +31,14 @@ describe('a held catalog source', () => {
 
   it('says its lines under its title', async () => {
     renderWithApp({ hash: '#/inbox?kind=catalog_review', routes: [signedInAs('admin'), ...routes()] });
-    await screen.findByText(HELD);
-    expect(within(rowOf(HELD)).getByText(RUN)).toBeTruthy();
-    expect(within(rowOf(HELD)).getByText(RELEASE)).toBeTruthy();
+    await findTitle(HELD);
+    expect(within(rowOf(HELD)).getByText(drawn(RUN, 'ib-meta'))).toBeTruthy();
+    expect(within(rowOf(HELD)).getByText(drawn(RELEASE, 'ib-meta'))).toBeTruthy();
   });
 
   it('releases it after a dialog that says what the run writes', async () => {
     const { user, calls } = renderWithApp({ hash: '#/inbox?kind=catalog_review', routes: [signedInAs('admin'), ...routes()] });
-    await screen.findByText(HELD);
+    await findTitle(HELD);
     const release = within(rowOf(HELD)).getByRole('button', { name: 'Release' });
     expect(release.classList.contains('pri')).toBe(true);
     await user.click(release);
@@ -49,7 +50,7 @@ describe('a held catalog source', () => {
     expect(await screen.findByText('Released the demo source. Its guard items are accepted, and any held price that could not be written is closed.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: heldItem(new Date()).id, action: 'release_source' });
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBe('the new file is right');
-    expect(screen.queryByText(HELD)).toBeNull();
+    expect(queryTitle(HELD)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 
@@ -59,17 +60,17 @@ describe('a held catalog source', () => {
       reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'releasing catalog source demo needs the admin role in project acme' } } }),
     };
     const { user } = renderWithApp({ hash: '#/inbox?kind=catalog_review', routes: [signedInAs('admin'), refuse, ...routes()] });
-    await screen.findByText(HELD);
+    await findTitle(HELD);
     await user.click(within(rowOf(HELD)).getByRole('button', { name: 'Release' }));
     const dialog = screen.getByRole('dialog', { name: 'Release the demo source' });
     await user.click(within(dialog).getByRole('button', { name: 'Release' }));
     expect((await within(dialog).findByRole('alert')).textContent).toBe('releasing catalog source demo needs the admin role in project acme');
-    expect(screen.getByText(HELD)).toBeTruthy();
+    expect(byTitle(HELD)).toBeTruthy();
   });
 
   it.each(['change', 'read'] as const)('is not drawn for %s, who still gets Open', async (role) => {
     renderWithApp({ hash: '#/inbox?kind=catalog_review', routes: [signedInAs(role), ...routes()] });
-    await screen.findByText(HELD);
+    await findTitle(HELD);
     expect(within(rowOf(HELD)).queryByRole('button', { name: 'Release' })).toBeNull();
     expect(within(rowOf(HELD)).getByRole('link', { name: 'Open its guard items' }).getAttribute('href')).toBe('#/review?source=demo');
   });

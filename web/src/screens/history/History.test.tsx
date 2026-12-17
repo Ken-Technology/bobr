@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
 import type { Change, ChangeSet } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
@@ -57,6 +58,23 @@ function routes(): FixtureRoute[] {
     },
   ];
 }
+
+// REVERT answers change 150's revert: the dry run and the write each say the revert writes the input price back.
+// before is the object as it is now; later passes an object changed after change 150.
+const REVERT_LINE = 'Raised the input price to $0.25 (was $0.20).';
+function revertRoute(o: { now?: unknown; same?: boolean } = {}): FixtureRoute {
+  return {
+    method: 'POST',
+    path: '/admin/v1/changes/150/revert',
+    reply: (req) => {
+      const object = { kind: 'model', name: 'small-1', version: 6, spec: { price: { input: 0.2 } } };
+      if (o.same) return { body: { changed: false, error: { code: 'no_change', message: 'the spec is the same' }, object } };
+      const dry = req.query.get('dry_run') === 'true';
+      return { body: { object, change: change(dry ? 0 : 151, 'model', 'small-1', o.now ?? { price: { input: 0.25 } }, { price: { input: 0.2 } }, { version: 6, revert_of: 150 }) } };
+    },
+  };
+}
+const reverts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/changes/150/revert');
 
 // entry is the row of the set or change whose title is title.
 const entry = (title: string) => screen.getByText(title).closest('.chg') as HTMLElement;
@@ -123,6 +141,103 @@ describe('Settings > History', () => {
     expect(screen.getByRole('button', { name: 'Made by bobr' }).getAttribute('aria-pressed')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'All changes' }));
     expect(location.hash).toBe('#/history');
+  });
+
+  it('reverts a change made alone after reading what the revert writes, then reads the list again', async () => {
+    const { calls, user } = await renderSettled({ routes: [revertRoute(), ...routes()], hash: '#/history' });
+    await user.click(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revert · model small-1' });
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(list).getByText('Lowered the input price to $0.20 (was $0.25).')).toBeTruthy();
+    expect(within(dialog).getByText(/goes back to how it was before this change\.$/).textContent)
+      .toBe('The model small-1 goes back to how it was before this change.');
+    expect(within(dialog).queryByText(/changed again after this change/)).toBeNull();
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'too early');
+    await user.click(within(dialog).getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(reverts(calls).map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    expect(reverts(calls)[1].headers['X-Bobr-Reason']).toBe('too early');
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/changes')).toHaveLength(2));
+  });
+
+  it('says when the object changed again after the change, and when there is nothing to revert', async () => {
+    const { user } = await renderSettled({ routes: [revertRoute({ now: { price: { input: 0.3 } } }), ...routes()], hash: '#/history' });
+    await user.click(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revert · model small-1' });
+    expect(await within(dialog).findByText(/changed again after this change/)).toBeTruthy();
+    expect(within(dialog).getByText(/changed again after this change/).textContent)
+      .toBe('The model small-1 changed again after this change: reverting also undoes those later changes.');
+    cleanup();
+    const again = await renderSettled({ routes: [revertRoute({ same: true }), ...routes()], hash: '#/history' });
+    await again.user.click(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' }));
+    const none = await screen.findByRole('dialog', { name: 'Revert · model small-1' });
+    expect((await within(none).findByText(/^Nothing to revert/)).textContent)
+      .toBe('Nothing to revert: the model small-1 is already as it was before this change.');
+    expect(within(none).queryByRole('button', { name: 'Revert' })).toBeNull();
+  });
+
+  it('offers no Revert to a reader, nor for a change bobr never reverts', async () => {
+    const key = change(160, 'key', 'ci-key', null, { role: 'read' });
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { ...PAGE, changes: [...PAGE.changes, key] } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    expect(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' })).toBeTruthy();
+    expect(within(screen.getByText('ci-key').closest('.chg') as HTMLElement).queryByRole('button', { name: 'Revert' })).toBeNull();
+    cleanup();
+    await renderSettled({ routes: [signedInAs('read'), ...routes()], hash: '#/history' });
+    expect(within(entry(REVERT_LINE)).queryByRole('button', { name: 'Revert' })).toBeNull();
+    // No empty button slot either: on a phone it is a row of its own under the entry, and adds a gap.
+    expect(entry(REVERT_LINE).querySelector('.rg-chg-acts')).toBeNull();
+  });
+
+  it('says on whose behalf and which version in words, with no pill', async () => {
+    const page: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/changes',
+      reply: () => ({ body: { ...PAGE, changes: PAGE.changes.map((c) => (c.id === 150 ? { ...c, on_behalf_of: 'TASK-7' } : c)) } }),
+    };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    const meta = entry(REVERT_LINE).querySelector('.meta') as HTMLElement;
+    expect(within(meta).getByText('bo@example.com on behalf of TASK-7')).toBeTruthy();
+    expect(within(meta).getByText('version 5')).toBeTruthy();
+    expect(meta.querySelector('.pill')).toBeNull();
+  });
+
+  it('says reverting a change that created its object deletes it, and shows a refusal as the server words it', async () => {
+    const made = change(170, 'model', 'tiny-1', null, { price: { input: 0.1 } });
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { ...PAGE, changes: [made, ...PAGE.changes] } }) };
+    const undo: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/changes/170/revert',
+      reply: () => ({ body: { object: { kind: 'model', name: 'tiny-1', version: 2, deleted: true }, change: change(0, 'model', 'tiny-1', { price: { input: 0.1 } }, null) } }),
+    };
+    const { user } = await renderSettled({ routes: [undo, page, ...routes()], hash: '#/history' });
+    await user.click(within(screen.getByText('tiny-1').closest('.chg') as HTMLElement).getByRole('button', { name: 'Revert' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revert · model tiny-1' });
+    expect((await within(dialog).findByText(/^This change created/)).textContent)
+      .toBe('This change created the model tiny-1, so reverting it deletes the model.');
+    expect(within(dialog).queryByText(/changed again after this change/)).toBeNull();
+    cleanup();
+    const refuse: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/changes/150/revert',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'model small-1 is at version 7, not 6' } } }),
+    };
+    const again = await renderSettled({ routes: [refuse, ...routes()], hash: '#/history' });
+    await again.user.click(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' }));
+    const refused = await screen.findByRole('dialog', { name: 'Revert · model small-1' });
+    expect((await within(refused).findByRole('alert')).textContent).toBe('model small-1 is at version 7, not 6');
+    expect(within(refused).queryByRole('button', { name: 'Revert' })).toBeNull();
+  });
+
+  it('offers a change key Revert on the kinds it may write, and none on a kind that needs admin', async () => {
+    const vendor = change(161, 'vendor', 'fake-a', { region: 'eu' }, { region: 'us' });
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { ...PAGE, changes: [...PAGE.changes, vendor] } }) };
+    await renderSettled({ routes: [signedInAs('change'), page, ...routes()], hash: '#/history' });
+    expect(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' })).toBeTruthy();
+    expect(within(screen.getByText('fake-a').closest('.chg') as HTMLElement).queryByRole('button', { name: 'Revert' })).toBeNull();
+  });
+
+  it('keeps a change set on Show changes and Undo, with no Revert', async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const set = entry('Move 2 operations to search');
+    expect(within(set).getAllByRole('button').map((b) => b.textContent)).toEqual(['Show changes', 'Undo']);
   });
 
   it('shows a reader the sets with no Undo', async () => {

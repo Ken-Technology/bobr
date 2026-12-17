@@ -4,9 +4,19 @@
 /* Settings > History (screens/history). The rows are the registry's change rows (.rg .chg). */
 .hs .hs-bar{display:flex;align-items:center;gap:12px;margin-bottom:12px}
 .hs .hs-empty{padding-top:16px}
-.hs .hs-obj{margin-bottom:2px;font-size:12.5px;color:var(--muted)}
-/* the name in the text color; one rank under a.ent:hover, so a linked name still turns violet */
-.hs-obj .mono,.hs-obj a{color:var(--text);font-size:12.5px}
+/* the kind line: the kind in grey, the name in the text color. A link takes the line's color, so the app's
+   link look reaches it. */
+.hs .hs-obj{margin-bottom:2px;font-size:12.5px;color:var(--text)}
+.hs .hs-obj .hs-kind{color:var(--muted)}
+.hs .hs-obj .mono{font-size:12.5px}
 .hs .hs-set .bulk-rv{margin-top:10px}
 .hs .hs-set .hs-err{margin-top:10px}
 .hs .chg .meta .hs-of{font-size:12.5px}
+/* A note is one quiet line under its entry, not a box. .rg.hs wins over the registry's .rg .chg rules. */
+.rg.hs .chg .why{margin-top:2px;padding:0;border-radius:0;background:none;box-shadow:none;font-size:12.5px;color:var(--muted)}
+.rg.hs .chg .why span{color:var(--faint)}
+/* Every actor's badge is the same grey: actors differ by icon and name, never by color. */
+.rg.hs .chg .avatar.ag,.rg.hs .chg .avatar.sys{background:var(--sel);box-shadow:none;color:var(--muted)}
+/* The meta line reads as one line of words: "ops-agent on behalf of TASK-7 · 5 h ago · version 4". The dot ends a
+   part, so when the line wraps on a phone the next line starts with a word, not a dot. */
+.hs .chg .meta > span:not(:last-child)::after{content:"·";margin-left:8px;color:var(--faint)}

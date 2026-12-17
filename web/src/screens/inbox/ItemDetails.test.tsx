@@ -3,9 +3,12 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { money } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { inboxItems, inboxRoutes } from './fixtures';
 import { dueText, impactText, ItemDetails, touchGroups } from './ItemDetails';
+import { sentenceText } from './Sentence';
+import { findTitle } from './testTitle';
 
 const byId = (id: string) => inboxItems(new Date()).find((i) => i.id === id)!;
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -15,14 +18,15 @@ afterEach(() => vi.useRealTimers());
 describe('item details', () => {
   it('says what last week cost and would have cost', () => {
     expect(impactText({ operations: 2, calls_7d: 2904, cost_usd_7d: 61.2, new_cost_usd_7d: 48.96 }))
-      .toBe("2 operations use it: last week's 2,904 calls would have cost $48.96 in place of $61.20, $12.24 less.");
+      .toBe("$12.24 less a week: last week's 2,904 calls would have cost $48.96 in place of $61.20.");
     expect(impactText({ operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: 3.12 }))
-      .toBe("2 operations use it: last week's 1,840 calls would have cost the same, $3.12.");
-    expect(impactText({ operations: 0, calls_7d: 0, cost_usd_7d: 0, new_cost_usd_7d: 0 })).toBe('No calls in the last 7 days.');
+      .toBe("The same cost: last week's 1,840 calls would have cost $3.12 either way.");
+    expect(impactText({ operations: 0, calls_7d: 0, cost_usd_7d: 0, new_cost_usd_7d: 0 })).toBe('No calls in the last 7 days, so the new price changes no cost yet.');
     expect(impactText({ operations: 1, calls_7d: 10, cost_usd_7d: null, new_cost_usd_7d: 1 }))
-      .toBe("1 operation uses it: last week's 10 calls; what they would cost at the new price is unknown.");
+      .toBe("Last week's 10 calls; what the new price changes is unknown.");
+    // money's words under a dollar belong to the money format, which a separate change sets.
     expect(impactText({ operations: 0, calls_7d: 5, cost_usd_7d: 1, new_cost_usd_7d: 1.5 }))
-      .toBe("Last week's 5 calls would have cost $1.50 in place of $1.00, $0.50 more.");
+      .toBe(`${money(0.5)} more a week: last week's 5 calls would have cost $1.50 in place of $1.00.`);
     expect(impactText({ operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: null }, false))
       .toBe("2 operations use it: last week's 1,840 calls cost $3.12.");
     expect(impactText({ operations: 1, calls_7d: 10, cost_usd_7d: null, new_cost_usd_7d: null }, false)).toBe('1 operation uses it: 10 calls last week.');
@@ -87,17 +91,21 @@ describe('item details', () => {
   it('draws the details in the list, names as links', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const title = 'fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.';
-    const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
+    const row = (await findTitle(title)).closest('tr') as HTMLElement;
     expect(within(row).getByText('Price set by hand')).toBeTruthy();
     expect(row.querySelector('.ib-meta')?.textContent).toBe('Touchesoperations support.reply and agents.plan');
     expect(within(row).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     // The impact is large-1's calls and cost as its model page reads them, the fake-a calls at the new price.
     const impact = byId('price_change:large-1:fake-a:3f9a0c1b2d4e').impact!;
-    expect(impactText(impact)).toMatch(/^2 operations use it: last week's [\d,]+ calls would have cost \$[\d,.]+ in place of \$[\d,.]+, \$[\d,.]+ less\.$/);
-    expect(within(row).getByText(impactText(impact))).toBeTruthy();
-    const guess = (await screen.findByText(/^fake-b lists small-1-1214/)).closest('tr') as HTMLElement;
+    expect(impactText(impact)).toMatch(/^\$[\d,.]+ less a week: last week's [\d,]+ calls would have cost \$[\d,.]+ in place of \$[\d,.]+\.$/);
+    const cost = row.querySelector('.ib-title')!.nextElementSibling as HTMLElement;
+    expect([cost.className, cost.textContent]).toEqual(['ib-cost', impactText(impact)]);
+    const guess = (await findTitle(/^fake-b lists small-1-1214/)).closest('tr') as HTMLElement;
+    const version = byId('new_version:fake-b/small-1-1214:small-1');
+    expect(guess.querySelector('.ib-cost')).toBeNull();
+    expect([...guess.querySelectorAll('.ib-meta')].at(-1)!.textContent).toBe(impactText(version.impact!, false));
     expect(within(guess).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
-    const retiring = (await screen.findByText(/^mid-1 retires on/)).closest('tr') as HTMLElement;
+    const retiring = (await findTitle(/^mid-1 retires on/)).closest('tr') as HTMLElement;
     expect(within(retiring).getByText('In 31 days').className).toContain('am');
   });
 });
@@ -105,14 +113,16 @@ describe('item details', () => {
 describe('item details, edges', () => {
   it('writes the impact sentence for one operation, no calls, a rounding-sized change and big numbers', () => {
     expect(impactText({ operations: 1, calls_7d: 3, cost_usd_7d: 2, new_cost_usd_7d: 1 }))
-      .toBe("1 operation uses it: last week's 3 calls would have cost $1.00 in place of $2.00, $1.00 less.");
-    expect(impactText({ operations: 2, calls_7d: 0, cost_usd_7d: 0, new_cost_usd_7d: 0 })).toBe('2 operations use it: no calls in the last 7 days.');
+      .toBe("$1.00 less a week: last week's 3 calls would have cost $1.00 in place of $2.00.");
+    expect(impactText({ operations: 1, calls_7d: 1, cost_usd_7d: 2, new_cost_usd_7d: 1 }))
+      .toBe("$1.00 less a week: last week's 1 call would have cost $1.00 in place of $2.00.");
+    expect(impactText({ operations: 2, calls_7d: 0, cost_usd_7d: 0, new_cost_usd_7d: 0 })).toBe('No calls in the last 7 days, so the new price changes no cost yet.');
     expect(impactText({ operations: 1, calls_7d: 4, cost_usd_7d: 3.12, new_cost_usd_7d: 3.124 }))
-      .toBe("1 operation uses it: last week's 4 calls would have cost the same, $3.12.");
+      .toBe("The same cost: last week's 4 calls would have cost $3.12 either way.");
     expect(impactText({ operations: 0, calls_7d: 9, cost_usd_7d: 1, new_cost_usd_7d: null }))
-      .toBe("Last week's 9 calls; what they would cost at the new price is unknown.");
+      .toBe("Last week's 9 calls cost $1.00; what they would cost at the new price is unknown.");
     expect(impactText({ operations: 1200, calls_7d: 1234567, cost_usd_7d: 2469, new_cost_usd_7d: 1234.5 }))
-      .toBe("1,200 operations use it: last week's 1,234,567 calls would have cost $1,234.50 in place of $2,469.00, $1,234.50 less.");
+      .toBe("$1,234.50 less a week: last week's 1,234,567 calls would have cost $1,234.50 in place of $2,469.00.");
   });
 
   it('draws a date that has passed in neutral, and one ahead in amber', () => {
@@ -154,11 +164,11 @@ describe('item details, edges', () => {
   it('leaves the title, the time and the actions of a row as they were, and marks nothing on a confirmed price', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const title = 'fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.';
-    const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
-    expect(row.querySelector('.ib-title')?.textContent).toBe(title);
+    const row = (await findTitle(title)).closest('tr') as HTMLElement;
+    expect(row.querySelector('.ib-title')?.textContent).toBe(sentenceText(title));
     expect(within(row).getByText('5 h ago')).toBeTruthy();
     expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Follow price', 'Dismiss']);
-    const confirmed = (await screen.findByText(/^fake-a lists fake-a\/nimbus-2/)).closest('tr') as HTMLElement;
+    const confirmed = (await findTitle(/^fake-a lists fake-a\/nimbus-2/)).closest('tr') as HTMLElement;
     expect(confirmed.querySelector('.ib-marks')).toBeNull();
     expect(confirmed.querySelector('.ib-meta')).toBeNull();
   });

@@ -30,9 +30,17 @@
 /* a row: the sentence and what it touches, when, and the actions */
 .ib .ib-what{min-width:0;font-weight:400}
 .ib .ib-title{color:var(--text);line-height:1.5;overflow-wrap:anywhere}
+/* Sentences use proportional figures: the body's tabular ones give a hyphen and each digit one wide cell. */
+.ib .ib-title,.ib .ib-meta,.ib .ib-cost,.ib .ib-unrouted{font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+/* a price change's cost, right under its sentence: the line a person reads first */
+.ib .ib-cost{margin-top:3px;font-size:13px;font-weight:500;line-height:1.5;color:var(--text)}
 .ib .ib-marks{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
 .ib .ib-meta{margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--muted)}
-.ib .ib-meta .mono{color:var(--text-2);font-size:11.8px}
+/* A name in a line is mono; a name that is not a link keeps the darker grey. A link takes its color from the
+   line, or from .ib-names on Touches, so the app's link look reaches it. */
+.ib .ib-meta .mono{font-size:11.8px}
+.ib .ib-meta .mono:not(.ent){color:var(--text-2)}
+.ib .ib-names{color:var(--text-2)}
 .ib .ib-k{margin-right:6px;color:var(--faint)}
 .ib .ib-when{font-size:12.5px;color:var(--muted);white-space:nowrap}
 .ib .ib-acts{display:flex;gap:6px;justify-content:flex-end;white-space:nowrap}
@@ -40,7 +48,7 @@
 .ib .ib-more{display:flex;justify-content:center;margin-top:12px}
 /* the line under Needs you's list about the unmatched ids that wait in the review queue */
 .ib .ib-unrouted{margin:12px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
-.ib .ib-unrouted a{color:var(--text-2);text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:2px}
+.ib .ib-unrouted .link{font-size:inherit}
 
 /* the Fix levels dialog's rows. The dialog is drawn outside .ib, so its rule sits under its own class. */
 .dlg.ib-fix .ib-fix-rows{display:flex;flex-direction:column;gap:6px;margin:0;padding-left:18px}
@@ -54,6 +62,11 @@
 @media (max-width:767px){
   .ib .ib-top{flex-wrap:wrap}
   .ib .ib-top .seg{overflow-x:auto;max-width:100%}
-  .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start}
+  /* a row's buttons: one line under its sentence, from its left edge, with no column label */
+  .ib .ib-card .dtbl-row > td:last-child{display:block;margin-top:6px}
+  .ib .ib-card .dtbl-row > td:last-child > .dtbl-lbl{display:none}
+  .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start;gap:8px}
+  /* the header's checkbox ticks every row shown: say so beside it */
+  .ib .ib-card .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
   .ib .ib-bulk .ib-bh{display:none}
 }

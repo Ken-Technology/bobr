@@ -26,10 +26,21 @@ export function detailsOf(item: ReviewItem): Details {
   return typeof d === 'object' && d !== null && !Array.isArray(d) ? (d as Details) : {};
 }
 
-// HOW is the line over the queue: what each button changes.
-export const HOW =
-  'Accept does what an item asks: it maps an unmatched id to the identity you pick, writes a price a guard held, or runs a guarded source ' +
-  'again without its guards; for any other kind it only closes the item. Reject closes an item and changes nothing else.';
+// HOW is the line over the queue. Each accept button names what accepting does (acceptLabel); the line says what
+// the two buttons that change nothing else do.
+export const HOW = "Each item's first button says what accepting it does. Close item and Reject change nothing else: they close the item as accepted or as rejected.";
+
+// acceptLabel is an item's accept button: what accepting does to it (docs/catalog.md, The app). An unmatched id is
+// mapped to the identity picked; a held price (scope price) is written; any other guard item runs its source again
+// without its guards; every other kind is only closed.
+export function acceptLabel(item: ReviewItem): string {
+  if (item.kind === 'unmatched') return 'Map this id';
+  if (item.kind === 'guard') return detailsOf(item).scope === 'price' ? 'Write this price' : 'Run without guards';
+  return 'Close item';
+}
+
+// acceptable is false for a moving alias: the server refuses to map one, so its row offers only Reject.
+export const acceptable = (item: ReviewItem): boolean => !(item.kind === 'unmatched' && detailsOf(item).reason === 'moving alias');
 
 // ROUTED and NOT_ROUTED say an unmatched item's routed: whether a route of the project sends the id. A decided
 // item says only NOT_SENT: the inbox reads open items only, so it neither lists nor counts a decided one.
@@ -102,12 +113,12 @@ export function daysTone(days: number): 'fail' | 'warn' | 'none' {
   return 'none';
 }
 
-// kindTone is a kind's pill: amber for what stopped a change, neutral for what needs a look. Violet is kept for
-// selection, focus and the active tab.
-export function kindTone(kind: ReviewKind | string): 'amber' | 'neutral' | 'outline' {
+// kindTone is a kind's pill: amber for what stopped a change, red for test calls that fail, grey for what only
+// informs. Violet is kept for selection, focus and the active tab.
+export function kindTone(kind: ReviewKind | string): 'amber' | 'neutral' | 'red' {
   if (kind === 'guard' || kind === 'hold') return 'amber';
-  if (kind === 'conflict' || kind === 'probe') return 'neutral';
-  return 'outline';
+  if (kind === 'probe') return 'red';
+  return 'neutral';
 }
 
 // objectHref links an object that names a model: an operation, a variant's operation, a family or the

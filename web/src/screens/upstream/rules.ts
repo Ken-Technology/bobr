@@ -20,9 +20,9 @@ export const RULE_KINDS: { kind: RuleKind; label: string; when: string; note: st
   { kind: 'price_change', label: 'Price changes', when: 'A vendor changes a price',
     note: 'A price you set by hand is never changed without asking.' },
   { kind: 'new_version', label: 'New versions', when: 'A vendor lists a newer version of a model you use',
-    note: 'Applied automatically, the new version joins your models. Moving what uses the old one is always your click, through Replace.' },
+    note: 'When applied, the new version joins your models. Moving what uses the old one is always your click, through Replace.' },
   { kind: 'new_model', label: 'New models', when: 'A vendor lists a model it did not list before',
-    note: 'Applied automatically, it joins your models and nothing uses it yet.' },
+    note: 'When applied, it joins your models and nothing uses it yet.' },
   { kind: 'limits_change', label: 'Limit changes', when: "A model's context window or max output changes",
     note: 'A change of a feature, such as tool use, always asks.' },
 ];
