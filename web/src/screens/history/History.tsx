@@ -31,7 +31,7 @@ const LINKED = new Set<string>(['operation', 'group', 'model', 'vendor', 'prompt
 function ObjectName({ kind, name }: { kind: string; name: string }) {
   return (
     <div className="hs-obj">
-      <span>{kind.replace(/_/g, ' ')}</span>{' '}
+      <span className="hs-kind">{kind.replace(/_/g, ' ')}</span>{' '}
       {LINKED.has(kind) ? <EntityLink kind={kind as EntityKind} name={name} /> : <code className="mono">{name}</code>}
     </div>
   );
