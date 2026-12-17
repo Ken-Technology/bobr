@@ -163,7 +163,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
     <div className="chg">
       <Avatar c={c} />
       <div>
-        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} /></div>)}
+        {(folds && !all ? said.slice(0, 1) : said).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} breaks /></div>)}
         {folds && (
           <button type="button" className="rg-fold" aria-expanded={all} onClick={() => setAll(!all)}>
             {all ? 'Show fewer' : `and ${count(said.length - 1)} more changes`}

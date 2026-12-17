@@ -38,6 +38,14 @@ describe('history stylesheet', () => {
     expect(css).toMatch(/\.rg\.hs \.chg > div > \.hs-obj:not\(:first-child\),\.rg\.hs \.hs-set > div > \.what\{margin-top:8px\}/);
   });
 
+  it("keeps an object's name whole unless it is longer than the line, and puts a block change's Revert under it on a phone", () => {
+    expect(css).toMatch(/\.hs \.hs-obj > \.mono\{display:inline-block;max-width:100%\}/);
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.rg\.hs \.hs-sub\{grid-template-columns:minmax\(0,1fr\);gap:6px\}/);
+    expect(phone).toMatch(/\.rg\.hs \.hs-sub > \.rg-chg-acts\{grid-column:1;justify-self:start\}/);
+    expect(phone).toMatch(/\.rg\.hs \.rg-chg-acts > \.btn\.gh:first-child\{margin-left:-9px\}/);
+  });
+
   it('parts the meta line\'s words with a middle dot that ends a part, so a wrapped line never starts with one', () => {
     expect(css).toMatch(/\.hs \.chg \.meta > span:not\(:last-child\)::after\{content:"·";margin-left:8px;color:var\(--faint\)\}/);
     // The line wraps on a phone: a dot before a part would lead the next line there (". version 4").

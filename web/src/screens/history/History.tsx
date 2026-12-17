@@ -19,7 +19,7 @@ import { can, useSession } from '../../session/session';
 import { navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ReviewList } from '../../ui/BulkDrawer';
-import { ChangeLine } from '../../ui/ChangeLine';
+import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Segmented } from '../../ui/kit';
 import { UndoSetDialog } from '../../ui/UndoSet';
@@ -35,7 +35,9 @@ function ObjectName({ kind, name }: { kind: string; name: string }) {
   return (
     <div className="hs-obj">
       <span className="hs-kind">{kind.replace(/_/g, ' ')}</span>{' '}
-      {LINKED.has(kind) ? <EntityLink kind={kind as EntityKind} name={name} /> : <code className="mono">{name}</code>}
+      {LINKED.has(kind)
+        ? <EntityLink kind={kind as EntityKind} name={name}>{nameBreaks(name)}</EntityLink>
+        : <code className="mono">{nameBreaks(name)}</code>}
     </div>
   );
 }
@@ -68,7 +70,7 @@ function OneChange({ c, bare, onReverted }: { c: Change; bare?: boolean; onRever
           {!bare && <div className="meta"><Who c={c} /><span>version {c.version}</span></div>}
           {!bare && c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
           <ObjectName kind={c.kind} name={c.name} />
-          {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} /></div>)}
+          {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} breaks /></div>)}
         </div>
         {canRevert && (
           <span className="rg-chg-acts">

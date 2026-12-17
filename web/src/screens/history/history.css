@@ -15,6 +15,7 @@
 .hs .hs-obj{margin-bottom:2px;font-size:12.5px;color:var(--text)}
 .hs .hs-obj .hs-kind{color:var(--muted)}
 .hs .hs-obj .mono{font-size:12.5px}
+.hs .hs-obj > .mono{display:inline-block;max-width:100%}
 .hs .hs-set .bulk-rv{margin-top:10px}
 .hs .hs-set .hs-err{margin-top:10px}
 .hs .chg .meta .hs-of{font-size:12.5px}
@@ -28,3 +29,12 @@
    no buttons of its own, so its body takes the buttons' column too: each Revert lines up with a lone change's. */
 .hs .hs-block > div{grid-column:2 / -1}
 .hs .hs-sub{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:start;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+
+@media (max-width:767px){
+  /* A block's change stacks over its Revert, at the left, as a lone change does (registry.css). The registry's rule
+     gives the buttons column 2, which this one-column grid does not have. */
+  .rg.hs .hs-sub{grid-template-columns:minmax(0,1fr);gap:6px}
+  .rg.hs .hs-sub > .rg-chg-acts{grid-column:1;justify-self:start}
+  /* a quiet first button starts at the text's left edge, not 9px in */
+  .rg.hs .rg-chg-acts > .btn.gh:first-child{margin-left:-9px}
+}

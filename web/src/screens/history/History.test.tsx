@@ -291,6 +291,15 @@ describe('Settings > History: badges, names and blocks', () => {
     }
   });
 
+  it("lets an object's name break only at its parts", async () => {
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(171, 'operation', 'tenant-a.support.classify', { model: 'small-1' }, { model: 'large-1' }),
+    ], next_cursor: '' } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    const name = screen.getByRole('link', { name: 'tenant-a.support.classify' });
+    expect(name.innerHTML).toBe('tenant-<wbr>a.<wbr>support.<wbr>classify');
+  });
+
   it('links a vendor or a model a change sentence names, as its header does', async () => {
     const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
       change(170, 'operation', 'support.reply', { model: 'small-1' }, { model: 'large-1' }),

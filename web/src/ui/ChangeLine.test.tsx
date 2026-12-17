@@ -24,4 +24,16 @@ describe('ChangeLine', () => {
     expect(container.querySelector('.mono')).toBeNull();
     expect(container.textContent).toBe('Turned on the response cache.');
   });
+
+  it('lets a name break only after a dot or a slash, or at a hyphen before a letter, when asked', () => {
+    const { container } = render(<p><ChangeLine breaks text="Moved `tenant-a.support.classify` and `embed-2` to `acme/swift-4`." /></p>);
+    const names = [...container.querySelectorAll('.mono')];
+    expect(names.map((n) => n.innerHTML)).toEqual(['tenant-<wbr>a.<wbr>support.<wbr>classify', 'embed-2', 'acme/<wbr>swift-4']);
+    expect(names.map((n) => n.textContent)).toEqual(['tenant-a.support.classify', 'embed-2', 'acme/swift-4']);
+  });
+
+  it('adds no break to a name without breaks', () => {
+    const { container } = render(<p><ChangeLine text="Moved `tenant-a.support.classify`." /></p>);
+    expect(container.querySelector('wbr')).toBeNull();
+  });
 });

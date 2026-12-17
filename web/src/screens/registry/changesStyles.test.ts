@@ -21,6 +21,10 @@ describe('change rows stylesheet', () => {
     expect(css).not.toMatch(/violet/);
   });
 
+  it('keeps a name in a change sentence whole unless it is longer than the line', () => {
+    expect(css).toMatch(/\.rg \.chg \.what \.mono\{display:inline-block;max-width:100%\}/);
+  });
+
   it("turns a quiet button's word to the text color on focus, as on hover", () => {
     expect(css).toMatch(/\.rg \.chg \.btn\.gh:focus-visible\{color:var\(--text\)\}/);
   });
