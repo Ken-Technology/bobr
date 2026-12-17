@@ -92,8 +92,8 @@ export function ActText({ item, action }: { item: InboxItem; action: ActName }) 
 // label is the button's words, and its dialog's confirm: Add model only beside Review switch.
 function label(it: InboxItem, action: ActName): string {
   switch (action) {
-    case 'apply_price': return 'Apply price';
-    case 'follow_price': return 'Follow price';
+    case 'apply_price': return 'Use this price';
+    case 'follow_price': return 'Always follow';
     case 'add_model': return it.actions.includes('review_switch') ? 'Add model only' : 'Add model';
     case 'apply_limits': return 'Apply limits';
     case 'undo': return 'Undo';
@@ -102,8 +102,8 @@ function label(it: InboxItem, action: ActName): string {
 
 function title(it: InboxItem, action: ActName): string {
   switch (action) {
-    case 'apply_price': return `Apply price to ${modelOf(it)}`;
-    case 'follow_price': return `Follow price for ${modelOf(it)}`;
+    case 'apply_price': return `Use this price for ${modelOf(it)}`;
+    case 'follow_price': return `Always follow the price of ${modelOf(it)}`;
     case 'add_model': return `Add ${addedOf(it)}`;
     case 'apply_limits': return `Apply limits to ${modelOf(it)}`;
     case 'undo': return `Undo: ${it.title.replace(/\.$/, '')}`;

@@ -212,9 +212,9 @@ describe('inbox', () => {
     expect(within(version).getByRole('link', { name: 'Review switch' }).getAttribute('href'))
       .toBe(replacePage({ from: ['small-1'], vendor: 'fake-b', vendorModel: 'small-1-1214' }));
     expect(within(version).getByRole('button', { name: 'Add model only' })).toBeTruthy();
-    // An item whose own actions lead somewhere gets no Open: Apply price leads, then Follow price; Dismiss comes last.
+    // An item whose own actions lead somewhere gets no Open: Use this price leads, then Always follow; Dismiss comes last.
     const price = rowOf('fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.');
-    expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Follow price', 'Dismiss']);
+    expect(within(price).getAllByRole('button').map((b) => b.textContent)).toEqual(['Use this price', 'Always follow', 'Dismiss']);
     expect(within(price).queryByRole('link', { name: 'Open model' })).toBeNull();
     expect(within(rowOf('fake-b lists mid-1-b, and no catalog model matches it.')).getByRole('link', { name: 'Open the review queue' })
       .getAttribute('href')).toBe('#/review');
