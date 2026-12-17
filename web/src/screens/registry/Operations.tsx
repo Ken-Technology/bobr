@@ -211,12 +211,14 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
           ) : (
             cards.map((c) => {
               const set = groupSet(specOf<GroupSpec>(c.object));
+              // ticked: every row of the card is ticked, so its header rows take the rows' tint (registry.css).
+              const ticked = canEdit && c.ops.length > 0 && c.ops.every((v) => sel.selected.has(v.name));
               const items: MoreItem[] = canGroup ? [
                 { key: 'edit', label: 'Edit group', run: () => setGroup(c.object ? { object: c.object } : { name: c.name }) },
                 ...(c.object ? [{ key: 'rename', label: 'Rename group', run: () => setRenaming(c.name) }] : []),
               ] : [];
               return (
-                <Card key={c.name} className="rg-list rg-ops">
+                <Card key={c.name} className={ticked ? 'rg-list rg-ops rg-ticked' : 'rg-list rg-ops'}>
                   <div className="card-h rg-gh">
                     {canEdit && c.ops.length > 0 && <GroupBox group={c.name} keys={c.ops.map(nameOf)} sel={sel} />}
                     <h2><span className="mono">{c.name}</span></h2>

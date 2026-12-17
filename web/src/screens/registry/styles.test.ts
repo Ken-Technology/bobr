@@ -27,6 +27,33 @@ describe('registry stylesheets', () => {
     expect(css.slice(at)).toContain('.rp-page .rp-where{margin-left:0;font-size:12.5px}');
   });
 
+  it("keeps a model's types on one line on the Models list", async () => expect(await sheet('models-bulk.css')).toContain('.rg .rg-types{white-space:nowrap}'));
+
+  it("keeps a ticked row's tint inside its card's round corners, and tints a fully ticked group's header", async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .card > .dtbl-wrap:last-child .dtbl tbody tr.sel:last-child > *{background:var(--violet-row)}');
+    expect(css).toContain('.rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :first-child{border-bottom-left-radius:10px}');
+    expect(phone(css)).toContain('.rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child{border-radius:0 0 10px 10px}');
+    expect(css).toContain('.rg .rg-ops.rg-ticked .rg-gh{border-radius:10px 10px 0 0;background:var(--violet-row)}');
+  });
+
+  it('draws a picked name in mono in the editor drawers, and a placeholder in sans', async () => {
+    expect(await sheet('settings-form.css')).toContain(
+      ':is(.sf,.of) .sf-name .combo-in:not(:placeholder-shown),:is(.sf,.of) select.sf-name:not(.sel-ph){font-family:var(--mono);font-size:12.5px}');
+  });
+
+  it("lets a drawer block's description take the block's width, and lines Add a vendor up with the fields", async () => {
+    const css = await sheet('settings-form.css');
+    expect(css).toContain('.sf .sf-bd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}');
+    expect(css).toContain('.sf .rowlist-add{margin-left:-10px}');
+  });
+
+  it('holds no avatar rule the History card does not use', async () => {
+    const css = await sheet('registry.css');
+    expect(css).not.toContain('.avatar.ag');
+    expect(css).not.toContain('.avatar.sys');
+  });
+
   it("draws Replace's group headers white between hairlines, as the Used by card's", async () => {
     const css = await sheet('../replace/replace.css');
     expect(css).toContain('.rp-page .rp-g h3{margin:0;padding:8px 16px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--text-2)}');

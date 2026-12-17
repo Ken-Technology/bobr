@@ -527,6 +527,7 @@ describe('registry: screens', () => {
       ['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c'],
     ]);
     expect(row.querySelector('.rg-route')?.textContent).toBe('fake-a, fake-b → fake-c');
+    expect(row.querySelector('td .rg-types')).not.toBeNull();
   });
 
   it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {

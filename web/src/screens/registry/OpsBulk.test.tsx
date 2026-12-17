@@ -80,6 +80,21 @@ describe('operations: selecting rows', () => {
     expect(row.querySelector('.rg-lock')).toBeNull();
   });
 
+  it("tints a group card's header rows when every row in it is ticked", async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    await screen.findByRole('link', { name: 'search.embed' });
+    const card = cardOf('search');
+    // The stylesheet's corner rules reach the table as the card's last child.
+    expect(card.querySelector(':scope > .dtbl-wrap:last-child')).not.toBeNull();
+    await user.click(box('search.embed'));
+    expect(card.classList.contains('rg-ticked')).toBe(false);
+    await user.click(box('search.rerank'));
+    expect(card.classList.contains('rg-ticked')).toBe(true);
+    await user.click(box('search.rerank'));
+    expect(card.classList.contains('rg-ticked')).toBe(false);
+    await user.click(box('search.embed'));
+  });
+
   it("heads each group's card with its box, its name, how many operations it shows, what it sets, and one menu", async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });

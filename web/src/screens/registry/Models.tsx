@@ -85,7 +85,7 @@ function PriceCell({ m }: { m: ModelSpec }) {
 
 const COLUMNS: Column<ApiObject>[] = [
   { key: 'name', header: 'Model', cell: (o) => <a className="ent mono rg-name" href={href('models', o.name)}>{o.name}</a>, sort: (a, b) => byText(a.name, b.name) },
-  { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
+  { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted rg-types">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
   { key: 'in', header: 'In, per 1M', width: '140px', align: 'right', cell: (o) => <PriceCell m={specOf<ModelSpec>(o)} /> },
   {
     key: 'out', header: 'Out, per 1M', width: '120px', align: 'right',

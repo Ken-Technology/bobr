@@ -249,7 +249,7 @@ function VendorRows({ value, options, onChange, disabled, field, ...rest }: {
         if (!same(picked, value)) onChange(picked);
       }}
       render={(row, set, i) => (
-        <Select value={row} placeholder="Pick a vendor" aria-label={`Vendor ${i + 1}`} disabled={disabled} onChange={set}
+        <Select className="sf-name" value={row} placeholder="Pick a vendor" aria-label={`Vendor ${i + 1}`} disabled={disabled} onChange={set}
           options={options.filter((v) => v === row || !rows.includes(v)).map((v) => ({ value: v, label: v }))} />
       )} />
   );
@@ -282,7 +282,7 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
   useFormProblem(problem);
   return (
     <>
-      <PromptPicker id={id} aria-describedby={describedBy} value={name ?? null} clearable disabled={disabled}
+      <PromptPicker id={id} className="sf-name" aria-describedby={describedBy} value={name ?? null} clearable disabled={disabled}
         onChange={(n) => onChange(n === null ? undefined : { name: n, ...(by === 'label' && value?.label ? { label: value.label } : {}) })} />
       {name && (
         <div className="sf-pr">
@@ -293,7 +293,7 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
               onChange({ name });
             }} />
           {by === 'label' ? (
-            <Combobox className="sf-pv" aria-label="Prompt label" value={value?.label || null} options={options} allowCustom clearable placeholder="production"
+            <Combobox className="sf-pv sf-name" aria-label="Prompt label" value={value?.label || null} options={options} allowCustom clearable placeholder="production"
               loading={labels.loading && !labels.data} disabled={disabled}
               onChange={(l) => onChange(l ? { name, label: l } : { name })} />
           ) : (
@@ -489,7 +489,7 @@ export function SettingsForm({
       {block('model', (
         <>
           {line('model', (
-            <Combobox id={ids('model').id} aria-describedby={ids('model').describedBy} value={typeof own.model === 'string' && own.model ? own.model : null}
+            <Combobox id={ids('model').id} className="sf-name" aria-describedby={ids('model').describedBy} value={typeof own.model === 'string' && own.model ? own.model : null}
               options={modelOptions} clearable placeholder="Pick a model or a family" disabled={disabled}
               loading={models.loading && !models.data} allowCustom={models.error !== undefined}
               emptyText={models.error !== undefined ? 'The models could not be read. Type a name instead.' : 'No model matches.'}

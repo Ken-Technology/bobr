@@ -141,7 +141,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
       },
     },
     {
-      key: 'seen', header: 'Last change seen',
+      key: 'seen', header: 'Last change',
       cell: (o) => {
         if (!upstream.data) return '';
         const w = seenWords(seen.get(o.name), now);
