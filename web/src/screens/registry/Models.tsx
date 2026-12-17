@@ -16,6 +16,7 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
 import type { BulkResult } from '../../lib/changeSets';
@@ -246,10 +247,18 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         title={<span className="mono">{name}</span>}
         actions={o && can(session, editRole('model')) && (
           <>
-            <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
-            <Button size="sm" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
-            <Button size="sm" onClick={() => setEditing('form')}>Edit</Button>
+            <Button size="sm" className="hide-phone" onClick={() => setRenaming(true)}>Rename</Button>
+            <Button size="sm" className="hide-phone" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
+            <Button size="sm" className="hide-phone" onClick={() => setEditing('form')}>Edit</Button>
             <ReplaceButton from={[name]} primary />
+            {/* On a phone the header keeps Replace everywhere, and the rest is one menu. */}
+            <span className="only-phone">
+              <MoreMenu label={`More for model ${name}`} items={[
+                { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
+                { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
+                { key: 'edit', label: 'Edit', run: () => setEditing('form') },
+              ]} />
+            </span>
           </>
         )}
       />

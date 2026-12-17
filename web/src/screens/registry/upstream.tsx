@@ -80,7 +80,7 @@ export function UpstreamRow({ name }: { name: string }): ReactElement | null {
   const s = useUpstreamStates()?.get(name);
   if (!s) return null;
   return (
-    <div>
+    <div className="rg-upr">
       <dt>Upstream</dt>
       <dd className="rg-up">
         <UpstreamState s={s} />

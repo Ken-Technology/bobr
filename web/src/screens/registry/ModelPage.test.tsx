@@ -188,6 +188,21 @@ describe('model page', () => {
     expect(props().queryByText('Released', { selector: 'dt' })).toBeNull();
   });
 
+  it('keeps only Replace everywhere and a More menu in the header on a phone', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    for (const name of ['Rename', 'Duplicate', 'Edit']) {
+      expect(within(header).getByRole('button', { name }).classList.contains('hide-phone')).toBe(true);
+    }
+    expect(within(header).getByRole('link', { name: 'Replace everywhere' }).classList.contains('hide-phone')).toBe(false);
+    const more = within(header).getByRole('button', { name: 'More for model large-1' });
+    expect(more.closest('.only-phone')).toBeTruthy();
+    await user.click(more);
+    expect(within(header).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Edit']);
+    await user.click(within(header).getByRole('menuitem', { name: 'Duplicate' }));
+    expect(await screen.findByRole('dialog', { name: /^Duplicate/ })).toBeTruthy();
+  });
+
   it('keeps the Thinking and Catalog facts cards for a model that has them, and no prop for either', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
     expect(card('Thinking')).toBeTruthy();

@@ -180,7 +180,13 @@
   .rg .vars{grid-template-columns:1fr}
   .rg .var + .var{border-left:0;border-top:1px solid var(--line)}
   .rg .two{grid-template-columns:1fr}
-  .rg .props{gap:8px 20px}
+  /* a page's props: two columns of label over value; the upstream state and its links take a row of their own */
+  .rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}
+  .rg .props div{flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+  .rg .props dd{max-width:100%;overflow-wrap:anywhere}
+  .rg .props .rg-upr{grid-column:1 / -1}
+  .rg .rg-up{column-gap:12px}
+  .rg .rg-up .link{white-space:nowrap}
   .rg .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .rg .cb{padding:4px 14px 14px}
   .rg .rg-note{padding:4px 14px 14px}

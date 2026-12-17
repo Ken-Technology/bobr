@@ -47,6 +47,13 @@ describe('registry stylesheets', () => {
     expect(css).toContain('.rg .rv .rseg{min-width:fit-content;height:34px}');
   });
 
+  it("lays a page's props out as two columns on a phone, with the upstream state on a row of its own", async () => {
+    const p = phone(await sheet('registry.css'));
+    expect(p).toContain('.rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}');
+    expect(p).toContain('.rg .props .rg-upr{grid-column:1 / -1}');
+    expect(p).toContain('.rg .rg-up .link{white-space:nowrap}');
+  });
+
   it('draws an unmet privacy check as an amber box', async () => {
     expect(await sheet('registry.css')).toContain(
       '.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}');
