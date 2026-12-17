@@ -214,7 +214,8 @@ func printInboxAct(w io.Writer, v Values, body []byte) error {
 		fmt.Fprintln(w, line)
 	}
 	if !dry && ans.Item.State == core.InboxApplied && ans.Item.Kind == core.InboxCatalogReview && ans.Item.Subject.Kind == "source" {
-		fmt.Fprintf(w, "released catalog source %s; its open guard items are accepted\n", ans.Item.Subject.Name)
+		fmt.Fprintf(w, "released catalog source %s; its open guard items are accepted, and any held price that could not be written is closed\n",
+			ans.Item.Subject.Name)
 	}
 	for _, c := range ans.Warnings {
 		if !c.OK {
