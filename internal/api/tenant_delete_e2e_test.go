@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -28,7 +29,9 @@ func tdPath(tenant, session string) string {
 }
 
 // tdStart boots bobr with fake-a, which takes the operator's key and the tenant keys acme-1 and beta-1, and gives
-// acme and beta each a key on fake-a, two calls in session chat-<tenant>, and a score on that session.
+// acme and beta each a key on fake-a, two calls in session chat-<tenant>, and a score on that session. It returns
+// once every row, capture and prompt-prefix record of those calls is stored, so a dry run counts what the delete then
+// removes.
 func tdStart(t *testing.T) (*servertest.Server, *fakevendor.Vendor) {
 	t.Helper()
 	a := fakevendor.Start(t)
@@ -51,7 +54,23 @@ func tdStart(t *testing.T) (*servertest.Server, *fakevendor.Vendor) {
 		}
 	}
 	srv.Settle(t)
+	tdPrefixesLanded(t, srv)
 	return srv, a
+}
+
+// tdPrefixesLanded waits until every call on srv has its prompt-prefix record: the recorder writes them off the call
+// path, a batch a second, and Settle does not wait for it.
+func tdPrefixesLanded(t *testing.T, srv *servertest.Server) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		calls, prefixes := tdCount(t, srv, `calls`), tdCount(t, srv, `call_prefixes WHERE call_id IN (SELECT id FROM calls)`)
+		if prefixes == calls {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d calls have their prompt-prefix record after 10 seconds", prefixes, calls)
+		}
+	}
 }
 
 // tdCount counts the rows of a table and its WHERE on srv's database.
@@ -392,5 +411,120 @@ func TestTenantDeleteCLI(t *testing.T) {
 	}
 	if found != 2 {
 		t.Errorf("bobr schema lists %d of the 2 commands", found)
+	}
+}
+
+// msgTenantKeep is the 400 of a keep the tenant data delete does not take.
+const msgTenantKeep = "keep must be usage, given once: keep=usage keeps the tenant's ledger rows as usage records"
+
+// The tenant delete with keep=usage over HTTP: any other keep is refused with 400, dry run or not, and deletes
+// nothing; the dry run answers "keep": "usage" and counts acme's 2 ledger rows as kept, not deleted; the delete keeps
+// them with their session, trace and capture cleared, and deletes the rest as it does without keep; acme's spend
+// report answers the same before and after, by every key that is not content; beta keeps everything; the change says
+// what was kept; a rerun deletes nothing and keeps the same 2 rows; and the CLI's --keep-usage sends it.
+func TestTenantDeleteKeepUsageOverHTTP(t *testing.T) {
+	srv, _ := tdStart(t)
+	for _, q := range []string{"keep=all", "keep=", "keep=USAGE", "keep=usage&keep=usage", "keep=usage,calls", "keep=usage%20"} {
+		for _, dry := range []string{"", "&dry_run=true"} {
+			resp, body := srv.Do(t, "DELETE", tdPath("acme", "")+"?"+q+dry, "", core.HeaderReason, "x")
+			wantError(t, resp, body, http.StatusBadRequest, "invalid", msgTenantKeep)
+		}
+	}
+	if n := tdCount(t, srv, `calls WHERE tenant = 'acme' AND session_id = 'chat-acme'`); n != 2 {
+		t.Fatalf("a refused delete changed rows: %d of acme's 2 left as they were", n)
+	}
+	if n := tdCount(t, srv, `registry_changes WHERE kind = 'tenant_deletion'`); n != 0 {
+		t.Fatalf("a refused delete wrote %d changes", n)
+	}
+
+	// acme's spend, by every key a kept row keeps, over a fixed window.
+	since, until := time.Now().Add(-24*time.Hour).UTC().Format(time.RFC3339), time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	spend := func() map[string]string {
+		out := map[string]string{}
+		for _, by := range []string{"tenant", "group", "operation", "model", "vendor", "tier", "status", "day", "lane", "source", "payer",
+			"variant", "caller"} {
+			resp, body := srv.Do(t, "GET", "/admin/v1/spend?tenant=acme&by="+by+"&since="+since+"&until="+until, "")
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("spend by %s: %d %s", by, resp.StatusCode, body)
+			}
+			out[by] = string(body)
+		}
+		return out
+	}
+	before := spend()
+	if !strings.Contains(before["tenant"], `"calls":2`) {
+		t.Fatalf("acme's spend before the delete: %s", before["tenant"])
+	}
+	betaCaptures := tdCount(t, srv, `captures WHERE call_id IN (SELECT id FROM calls WHERE tenant = 'beta')`)
+
+	resp, body := srv.Do(t, "DELETE", tdPath("acme", "")+"?keep=usage&dry_run=true", "")
+	dry := tkDecode[core.TenantDeleteResult](t, body)
+	if resp.StatusCode != http.StatusOK || !dry.DryRun || dry.Keep != core.TenantKeepUsage || dry.Counts.Calls != 0 ||
+		dry.Counts.UsageKept != 2 || dry.Counts.TenantKeys != 1 || dry.Counts.Scores != 1 ||
+		!strings.Contains(string(body), `"keep":"usage"`) || strings.Contains(string(body), `"complete"`) {
+		t.Fatalf("keep=usage dry run: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "DELETE", tdPath("acme", "")+"?keep=usage", "")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a delete needs a reason: say why in the note")
+
+	resp, body = srv.Do(t, "DELETE", tdPath("acme", "")+"?keep=usage", "", core.HeaderReason, "acme asked to be erased",
+		core.HeaderOnBehalf, "OPS-1")
+	res := tkDecode[core.TenantDeleteResult](t, body)
+	if resp.StatusCode != http.StatusOK || res.DryRun || res.Keep != core.TenantKeepUsage || res.Counts != dry.Counts ||
+		res.ChangeID == 0 || res.Complete == nil || !*res.Complete || res.Remaining == nil || *res.Remaining != (core.TenantRemaining{}) ||
+		!strings.Contains(string(body), `"keep":"usage"`) || !strings.Contains(string(body), `"usage_kept":2`) {
+		t.Fatalf("keep=usage delete: %d %s; the dry run counted %+v", resp.StatusCode, body, dry.Counts)
+	}
+	srv.Settle(t)
+	for q, want := range map[string]int{
+		`calls WHERE tenant = 'acme'`: 2,
+		`calls WHERE tenant = 'acme' AND session_id = '' AND trace_id = '' AND NOT has_capture AND cost_usd > 0 AND input_tokens > 0`: 2,
+		`captures WHERE call_id IN (SELECT id FROM calls WHERE tenant = 'acme')`:                                                      0,
+		`eval_scores WHERE session_id = 'chat-acme'`:                                                                                  0,
+		`tenant_keys WHERE tenant = 'acme'`:                                                                                           0,
+		`calls WHERE tenant = 'beta' AND session_id = 'chat-beta' AND trace_id <> ''`:                                                 2,
+		`captures WHERE call_id IN (SELECT id FROM calls WHERE tenant = 'beta')`:                                                      betaCaptures,
+		`eval_scores WHERE session_id = 'chat-beta'`:                                                                                  1,
+		`tenant_keys WHERE tenant = 'beta'`:                                                                                           1,
+	} {
+		if n := tdCount(t, srv, q); n != want {
+			t.Errorf("%s: %d, want %d", q, n, want)
+		}
+	}
+	after := spend()
+	for by, b := range before {
+		if after[by] != b {
+			t.Errorf("acme's spend by %s changed:\nbefore %s\nafter  %s", by, b, after[by])
+		}
+	}
+	ch, err := srv.Store.GetChange(context.Background(), srv.Project, res.ChangeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var change struct {
+		Keep   string              `json:"keep"`
+		Counts core.TenantDeletion `json:"counts"`
+	}
+	if err := json.Unmarshal(ch.After, &change); err != nil || change.Keep != core.TenantKeepUsage || change.Counts != res.Counts {
+		t.Errorf("the done change %s (%v), want keep usage and the answer's counts", ch.After, err)
+	}
+
+	// Again: nothing left to delete, the same 2 rows kept; the CLI's flag sends keep=usage.
+	resp, body = srv.Do(t, "DELETE", tdPath("acme", "")+"?keep=usage", "", core.HeaderReason, "again")
+	if again := tkDecode[core.TenantDeleteResult](t, body); resp.StatusCode != http.StatusOK || again.Keep != core.TenantKeepUsage ||
+		again.Counts != (core.TenantDeletion{UsageKept: 2}) || again.Complete == nil || !*again.Complete {
+		t.Errorf("second run: %d %s, want nothing deleted and 2 rows kept", resp.StatusCode, body)
+	}
+	if out := srv.MustCLI(t, "tenant", "delete", "acme", "--keep-usage", "--note", "and again"); !strings.HasPrefix(out,
+		"Tenant acme held no data to delete, keeping its usage rows (change ") || !strings.HasSuffix(out, "):\n  usage_kept       2\n") {
+		t.Errorf("CLI rerun:\n%s", out)
+	}
+	out := srv.MustCLI(t, "tenant", "delete", "beta", "--keep-usage", "--dry-run")
+	if !strings.HasPrefix(out, "Would delete the data of tenant beta, keeping its usage rows:\n") ||
+		!strings.Contains(out, "  usage_kept       2\n") || strings.Contains(out, "  calls ") || !strings.Contains(out, "  tenant_keys      1\n") {
+		t.Errorf("CLI dry run:\n%s", out)
+	}
+	if after := spend(); after["tenant"] != before["tenant"] {
+		t.Errorf("acme's spend after the reruns %s, want %s", after["tenant"], before["tenant"])
 	}
 }

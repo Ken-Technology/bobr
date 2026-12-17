@@ -3301,6 +3301,23 @@ export interface paths {
          *     none of its locks and writes nothing. Keys bound to the tenant are
          *     not revoked: revoke them with `DELETE /admin/v1/keys/{id}`.
          *
+         *     With `keep=usage` the tenant's ledger rows stay as usage records:
+         *     the time, operation, model, vendor, route and tier, outcome,
+         *     tokens, cost and price fields stay, with the caller, payer and run
+         *     tag, and every column that can hold or point at the tenant's
+         *     content is cleared: the session, the trace and span link, the
+         *     entity and A/B unit, the external id, the error message, the
+         *     capture flag, the vendor's raw usage object, and the adapter facts
+         *     but for whether `bridge` and `declined` are there. Everything that
+         *     hangs on the rows still goes, as does everything else above. No
+         *     hour is marked dirty for the kept rows, so spend, budgets, quotas,
+         *     the hourly rollups and the ledger's list and sums read the same
+         *     totals for the tenant after the delete as before it. The answer
+         *     then says `"keep": "usage"`, on a dry run too, and
+         *     `counts.usage_kept` counts the kept rows (`counts.calls` is 0).
+         *     Running it again keeps the same rows and deletes nothing else. An
+         *     older bobr ignores `keep`: check that a dry run echoes it first.
+         *
          *     Needs admin, or a key with the `tenant_data` grant; never a key
          *     bound to a tenant. The delete removes the tenant's own vendor keys
          *     too, so the grant also lets a key below admin remove them.
@@ -11988,13 +12005,18 @@ export interface components {
             credential?: string;
             reason: string;
         };
-        /** @description What a tenant data delete removed, or on a dry run would remove, by kind. Every count is present. */
+        /** @description What a tenant data delete removed, or on a dry run would remove, by kind, and the usage rows a `keep=usage` delete kept. Every count is present. */
         TenantDeletion: {
             /**
              * Format: int64
-             * @description Ledger rows, every attempt.
+             * @description Ledger rows, every attempt. 0 with `keep=usage`, which keeps them.
              */
             calls: number;
+            /**
+             * Format: int64
+             * @description Ledger rows kept as usage records with their content cleared, with `keep=usage`; 0 without it.
+             */
+            usage_kept: number;
             /**
              * Format: int64
              * @description Stored text of its calls and of its traces' spans.
@@ -12083,6 +12105,11 @@ export interface components {
         };
         TenantDeleteResult: {
             tenant: string;
+            /**
+             * @description What the delete kept, as `keep` asked, on a dry run too; absent when it kept nothing.
+             * @enum {string}
+             */
+            keep?: "usage";
             dry_run: boolean;
             counts: components["schemas"]["TenantDeletion"];
             /**
@@ -12090,7 +12117,7 @@ export interface components {
              * @description The run's last `tenant_deletion` change, with stage `done`; absent on a dry run.
              */
             change_id?: number;
-            /** @description True when the run's last step found none of the kinds `remaining` counts; false when rows of those kinds came in while it ran, which `remaining` counts. It does not look at captures or trace summaries, so stop the tenant's traffic and revoke the keys bound to it, and wait a minute so queued captures and span exports land, before the delete. When it is false, run the delete again. Absent on a dry run. */
+            /** @description True when the run's last step found none of the kinds `remaining` counts (with `keep=usage`, nothing of the tenant but its kept usage rows); false when rows of those kinds came in while it ran, which `remaining` counts. It does not look at captures or trace summaries, so stop the tenant's traffic and revoke the keys bound to it, and wait a minute so queued captures and span exports land, before the delete. When it is false, run the delete again. Absent on a dry run. */
             complete?: boolean;
             remaining?: components["schemas"]["TenantRemaining"];
             warnings?: components["schemas"]["ReloadWarnings"];
@@ -12099,7 +12126,7 @@ export interface components {
         TenantRemaining: {
             /**
              * Format: int64
-             * @description Ledger rows.
+             * @description Ledger rows. With `keep=usage`, the kept rows that still hold content, such as a call written after the delete passed its time.
              */
             calls: number;
             /**
@@ -24030,6 +24057,8 @@ export interface operations {
             query?: {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
+                /** @description `usage` keeps the tenant's ledger rows as usage records, their content cleared. Any other value is refused with 400; without it the ledger rows go too. */
+                keep?: "usage";
             };
             header?: {
                 /**

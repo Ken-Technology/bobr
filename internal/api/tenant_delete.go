@@ -59,15 +59,37 @@ func tenantDeleteTarget(w http.ResponseWriter, r *http.Request) (tenant string, 
 	return tenant, core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}, dryRun, true
 }
 
+// msgTenantKeep is the 400 of a keep the tenant data delete does not take.
+const msgTenantKeep = "keep must be usage, given once: keep=usage keeps the tenant's ledger rows as usage records"
+
+// tenantKeep reads the keep query parameter of a tenant data delete: "" when the request sends none, else it must be
+// sent once, as core.TenantKeepUsage.
+func tenantKeep(r *http.Request) (string, bool) {
+	vals, sent := r.URL.Query()["keep"]
+	if !sent {
+		return "", true
+	}
+	if len(vals) != 1 || vals[0] != core.TenantKeepUsage {
+		return "", false
+	}
+	return vals[0], true
+}
+
 // deleteTenantData answers DELETE /admin/v1/tenants/{tenant}/data: deletes every row the tenant owns and answers the
-// counts by kind, and on a real run whether its last step found anything of the tenant left. A real delete runs to
-// its end even when the client goes away, so it never stops between batches for that; running it again finishes what
-// an error left. Its first transaction deletes the tenant's keys, which every process's key check then reads as
-// revoked; this process also drops them from memory, as a revoke does, even when a later batch fails, and reloads the
-// registry, which holds the tenant's keys and picks.
+// counts by kind, and on a real run whether its last step found anything of the tenant left. With keep=usage the
+// tenant's ledger rows stay as usage records with their content cleared, and the answer says "keep": "usage". A real
+// delete runs to its end even when the client goes away, so it never stops between batches for that; running it again
+// finishes what an error left. Its first transaction deletes the tenant's keys, which every process's key check then
+// reads as revoked; this process also drops them from memory, as a revoke does, even when a later batch fails, and
+// reloads the registry, which holds the tenant's keys and picks.
 func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 	tenant, audit, dryRun, ok := tenantDeleteTarget(w, r)
 	if !ok {
+		return
+	}
+	keep, ok := tenantKeep(r)
+	if !ok {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msgTenantKeep)
 		return
 	}
 	project := principal(r).Project
@@ -75,7 +97,7 @@ func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 	if !dryRun {
 		ctx = context.WithoutCancel(ctx)
 	}
-	res, err := a.p.Store.DeleteTenantData(ctx, project, tenant, dryRun, audit)
+	res, err := a.p.Store.DeleteTenantData(ctx, project, tenant, keep, dryRun, audit)
 	if !dryRun && len(res.ForgottenKeys) > 0 {
 		if snap, serr := a.p.Registry.Snapshot(project); serr == nil {
 			gone := make(map[string]*core.TenantKey, len(res.ForgottenKeys))
@@ -98,8 +120,9 @@ func (a *API) deleteTenantData(w http.ResponseWriter, r *http.Request) {
 		if len(res.ForgottenKeys) > 0 || res.Counts.Picks > 0 {
 			ans.Warnings = a.refresh(r, project)
 		}
-		a.p.Log.Info("tenant data deleted", "project", project, "tenant", tenant, "change", res.ChangeID,
-			"calls", res.Counts.Calls, "traces", res.Counts.Traces, "scores", res.Counts.Scores, "complete", *res.Complete)
+		a.p.Log.Info("tenant data deleted", "project", project, "tenant", tenant, "keep", keep, "change", res.ChangeID,
+			"calls", res.Counts.Calls, "usage_kept", res.Counts.UsageKept, "traces", res.Counts.Traces, "scores", res.Counts.Scores,
+			"complete", *res.Complete)
 	}
 	writeJSON(w, http.StatusOK, ans)
 }

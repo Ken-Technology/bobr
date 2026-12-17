@@ -216,6 +216,9 @@ func TestDeleteTenantDataScale(t *testing.T) {
 		{"calls: rows", q["calls batch"], []any{"demo", "acme", 2000}},
 		{"calls: scores", `DELETE FROM eval_scores WHERE project = $1 AND call_id = ANY($2::uuid[])`, []any{"demo", callIDs}},
 		{"calls: captures", `DELETE FROM captures WHERE project = $1 AND call_id = ANY($2::uuid[])`, []any{"demo", callIDs}},
+		{"keep: rows", q["usage batch"], []any{"demo", "acme", time.Now().Add(-30 * 24 * time.Hour), "00000000-0000-0000-0000-000000000000", 2000}},
+		{"keep: clear", q["usage clear"], []any{"demo", calls}},
+		{"keep: content left", q["usage content left"], []any{"demo", "acme"}},
 		{"session scores delete", `DELETE FROM eval_scores WHERE project = $1 AND id = ANY(ARRAY(` + q["session score ids"] + `))`,
 			[]any{"demo", "acme", "acme-s7", runs, []string{}, foreign}},
 		{"done: late spans", q["late spans"], []any{"demo", "acme"}},
@@ -230,7 +233,7 @@ func TestDeleteTenantDataScale(t *testing.T) {
 	_ = tx.Rollback(ctx)
 
 	t0 := time.Now()
-	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, tdAudit)
+	dry, err := st.DeleteTenantData(ctx, "demo", "acme", "", true, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +271,7 @@ func TestDeleteTenantDataScale(t *testing.T) {
 		}
 	})
 	t1 := time.Now()
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	took := time.Since(t1)
 	close(stop)
 	wg.Wait()

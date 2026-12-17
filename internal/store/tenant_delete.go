@@ -36,6 +36,14 @@ import (
 //     and assignments, stored picks, tenant keys (live and revoked), and response cache entries, as purgeWhere's
 //     tenant filter selects them.
 //
+// keep=usage (core.TenantKeepUsage) keeps the ledger rows as usage records: every step above runs as it does without
+// it, the eval results, captures, call prefixes, verdicts, scores and label items on the rows included, but the rows
+// themselves stay, with every column that can hold or point at the tenant's content cleared (usageCleared). No hour
+// is marked dirty for them, and the hourly rollups' columns are all kept, so a rollup computed again sums them as
+// before. Spend, budget, quota, capacity, usage sum and ledger reads of the tenant answer the same totals as before
+// the delete. Only another tenant's trace loses them: the trace step marks it dirty when the tenant's spans in it go,
+// and its summary, computed again, no longer finds the rows, whose trace link is cleared.
+//
 // A large tenant cannot time it out: each batch is its own short transaction, and reads and deletes its rows by an
 // index or by id. The data batches write no change, so they take no project lock: capture and cache writes of the
 // project, which take that lock shared, never wait for them. A trace batch takes the capture locks of its own traces.
@@ -70,6 +78,7 @@ type tenantRun struct {
 	s       *PG
 	project string
 	tenant  string
+	keep    string     // core.TenantKeepUsage keeps the ledger rows as usage records; "" deletes them
 	started int64      // the run's started change, which its done or stopped change names
 	p       tenantPlan // what the run read before it deleted anything
 }
@@ -172,20 +181,24 @@ func (s *PG) readOnly(ctx context.Context, fn func(tx pgx.Tx) error) error {
 	return fn(tx)
 }
 
-// DeleteTenantData deletes every row the tenant owns in project (see the top of this file). Its first transaction
-// writes a tenant_deletion change named by the tenant, with the reason and stage started, and deletes the tenant's
-// keys and picks; its last writes one with stage done, the counts, and what of the tenant it found left (complete,
-// remaining), which it answers too. When a batch fails after the first, it writes one with stage stopped and the
-// counts so far, and answers the error. Both name the started change. A dry run counts and writes nothing.
-func (s *PG) DeleteTenantData(ctx context.Context, project, tenant string, dryRun bool, a core.Audit) (core.TenantDeleteResult, error) {
-	res := core.TenantDeleteResult{Tenant: tenant, DryRun: dryRun}
+// DeleteTenantData deletes every row the tenant owns in project (see the top of this file), but with keep usage its
+// ledger rows, which it keeps as usage records. Its first transaction writes a tenant_deletion change named by the
+// tenant, with the reason and stage started, and deletes the tenant's keys and picks; its last writes one with stage
+// done, the counts, and what of the tenant it found left (complete, remaining), which it answers too. When a batch
+// fails after the first, it writes one with stage stopped and the counts so far, and answers the error. Both name the
+// started change, and each names what the run keeps. A dry run counts and writes nothing.
+func (s *PG) DeleteTenantData(ctx context.Context, project, tenant, keep string, dryRun bool, a core.Audit) (core.TenantDeleteResult, error) {
+	res := core.TenantDeleteResult{Tenant: tenant, Keep: keep, DryRun: dryRun}
 	if err := checkTenantTarget(tenant); err != nil {
 		return res, err
+	}
+	if !core.ValidTenantKeep(keep) {
+		return res, core.Errorf(core.ErrInvalid, "keep must be %s, or empty to keep nothing", core.TenantKeepUsage)
 	}
 	if err := checkDeleteAudit(a, dryRun); err != nil {
 		return res, err
 	}
-	r := &tenantRun{s: s, project: project, tenant: tenant}
+	r := &tenantRun{s: s, project: project, tenant: tenant, keep: keep}
 	if dryRun {
 		var err error
 		res.Counts, err = r.count(ctx)
@@ -240,10 +253,11 @@ func (r *tenantRun) start(ctx context.Context, d *core.TenantDeletion, a core.Au
 }
 
 // deleteAll runs every step of a tenant delete after start, adding what each deletes to res.Counts. The sessions and
-// the traces go before the ledger rows that tell whose they are. The last transaction purges the tenant's cache
-// entries, which writes its own cache change named tenant:<tenant>, as bobr cache purge does (its time keeps any
-// process from storing an answer to the tenant that it filled before the purge), counts what of the tenant is left,
-// and writes the done change with those counts; it answers them as Complete and Remaining.
+// the traces go before the ledger rows that tell whose they are; with keep usage, the rows' content is cleared
+// (keepCalls) instead. The last transaction purges the tenant's cache entries, which writes its own cache change named
+// tenant:<tenant>, as bobr cache purge does (its time keeps any process from storing an answer to the tenant that it
+// filled before the purge), counts what of the tenant is left, and writes the done change with those counts; it
+// answers them as Complete and Remaining.
 func (r *tenantRun) deleteAll(ctx context.Context, res *core.TenantDeleteResult, a core.Audit) error {
 	var err error
 	if r.p, err = r.plan(ctx, r.poolRead); err != nil {
@@ -252,17 +266,27 @@ func (r *tenantRun) deleteAll(ctx context.Context, res *core.TenantDeleteResult,
 	if err := r.planIDs(ctx, r.poolRead); err != nil {
 		return err
 	}
+	calls := r.deleteCalls
+	if r.keep == core.TenantKeepUsage {
+		calls = r.keepCalls
+	}
 	for _, step := range []func(context.Context, *core.TenantDeletion) error{
-		r.deleteEvalRuns, r.deleteSessions, r.deleteTraces, r.deleteCallResults, r.deleteCalls, r.deleteNamedRows,
+		r.deleteEvalRuns, r.deleteSessions, r.deleteTraces, r.deleteCallResults, calls, r.deleteNamedRows,
 	} {
 		if err := step(ctx, &res.Counts); err != nil {
 			return err
 		}
 	}
-	// The tenant's spans left, read before the last transaction so it holds the change lock no longer for them.
-	var spans int64
+	// The tenant's spans left, read before the last transaction so it holds the change lock no longer for them. With
+	// keep usage, so are its kept rows that still hold content: the read goes through every kept row.
+	var spans, keptCalls int64
 	if err := r.s.pool.QueryRow(ctx, lateSpansSQL, r.project, r.tenant).Scan(&spans); err != nil {
 		return err
+	}
+	if r.keep == core.TenantKeepUsage {
+		if err := r.s.pool.QueryRow(ctx, usageContentLeftSQL, r.project, r.tenant).Scan(&keptCalls); err != nil {
+			return err
+		}
 	}
 	var changeID int64
 	var left core.TenantRemaining
@@ -276,6 +300,9 @@ func (r *tenantRun) deleteAll(ctx context.Context, res *core.TenantDeleteResult,
 			return err
 		}
 		left.Spans = spans
+		if r.keep == core.TenantKeepUsage {
+			left.Calls = keptCalls
+		}
 		total := res.Counts
 		total.Add(*d)
 		changeID, err = r.writeChange(ctx, tx, total, tenantStageDone, &left, a)
@@ -299,7 +326,8 @@ const lateSpansSQL = `SELECT count(*) FROM traces_dirty d JOIN spans s ON s.proj
 // remaining counts, in the run's last transaction, what of the tenant is left: rows written while the run went, such
 // as calls of traffic that did not stop, or keys set again. Each count is one lookup by an index on the tenant. The
 // cache's runs after the purge in the same transaction, under the change lock every cache fill takes shared. The
-// spans (lateSpansSQL) are read before that transaction, by deleteAll.
+// spans (lateSpansSQL), and with keep usage the kept rows that still hold content (usageContentLeftSQL), are read
+// before that transaction, by deleteAll, which puts them in place of this count's.
 func (r *tenantRun) remaining(ctx context.Context, tx pgx.Tx) (core.TenantRemaining, error) {
 	var left core.TenantRemaining
 	if err := tx.QueryRow(ctx, `SELECT
@@ -325,6 +353,9 @@ func (r *tenantRun) writeChange(ctx context.Context, tx pgx.Tx, counts core.Tena
 	a core.Audit) (int64, error) {
 	after := map[string]any{"tenant": r.tenant, "scope": core.TenantDeleteAll, "stage": stage, "counts": counts,
 		"complete": stage == tenantStageDone && left != nil && *left == (core.TenantRemaining{})}
+	if r.keep != "" {
+		after["keep"] = r.keep
+	}
 	if left != nil {
 		after["remaining"] = left
 	}
@@ -721,6 +752,31 @@ func (r *tenantRun) deleteCalls(ctx context.Context, d *core.TenantDeletion) err
 // deleteCallDependents deletes, in tx, what hangs on the ledger rows just deleted, by their attempt and call ids, and
 // marks their hours and traces dirty.
 func (r *tenantRun) deleteCallDependents(ctx context.Context, tx pgx.Tx, ids []string, hours []time.Time, traceIDs []string, d *core.TenantDeletion) error {
+	if err := r.deleteRowContent(ctx, tx, ids, d); err != nil {
+		return err
+	}
+	projects := make([]string, len(hours))
+	for i := range projects {
+		projects[i] = r.project
+	}
+	if err := markHoursDirty(ctx, tx, projects, hours); err != nil {
+		return err
+	}
+	if len(traceIDs) == 0 {
+		return nil
+	}
+	// Only the traces that are still there: deleteTraces has already removed the tenant's own.
+	_, err := tx.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id)
+		SELECT DISTINCT $1::text COLLATE "C", u.t COLLATE "C" FROM unnest($2::text[]) AS u(t)
+		WHERE EXISTS (SELECT 1 FROM traces x WHERE x.project = $1 AND x.trace_id = u.t)
+			OR EXISTS (SELECT 1 FROM spans x WHERE x.project = $1 AND x.trace_id = u.t)
+		ORDER BY 2 ON CONFLICT DO NOTHING`, r.project, traceIDs)
+	return err
+}
+
+// deleteRowContent deletes, in tx, what hangs on ledger rows by their attempt and call ids: their captures (with the
+// text search entries on them), call prefixes, verdicts, the scores on them and their label items (by the plan's ids).
+func (r *tenantRun) deleteRowContent(ctx context.Context, tx pgx.Tx, ids []string, d *core.TenantDeletion) error {
 	n, err := deleteCaptures(ctx, tx, r.project, ids)
 	if err != nil {
 		return err
@@ -740,26 +796,115 @@ func (r *tenantRun) deleteCallDependents(ctx context.Context, tx pgx.Tx, ids []s
 		}
 		*c.n += tag.RowsAffected()
 	}
-	if err := r.deleteLabelItems(ctx, tx, r.p.labels.of(r.p.labels.byCall, ids), d); err != nil {
-		return err
+	return r.deleteLabelItems(ctx, tx, r.p.labels.of(r.p.labels.byCall, ids), d)
+}
+
+// usageCleared are the columns of a ledger row a keep usage delete clears, each with what it leaves (an SQL
+// expression, which may read the column): every column that can hold the tenant's content or point at it. Every other
+// column stays, since spend, budgets, quotas, capacity, the rollups, the usage sums and the ledger's list and sum reads
+// need it: the time, project, tenant, operation, model, vendor, route and tier, outcome, tokens, cost and price, the
+// caller and the run tag, and bobr's own ids and labels. docs/tenancy.md has the table of every column and why.
+var usageCleared = []struct{ col, empty string }{
+	{"session_id", "''"},     // the app's session: an end user's conversation
+	{"trace_id", "''"},       // the trace the call was in, whose spans and text go
+	{"parent_span_id", "''"}, // the caller's span in that trace
+	{"entity", "''"},         // X-Bobr-Entity: the app's id of an end user or account
+	{"unit_key", "''"},       // X-Bobr-Unit: the A/B unit, an end user's id
+	{"external_id", "NULL"},  // the app's own id for a row it posted, or an exported span's trace and span ids
+	{"error_message", "''"},  // the vendor's message, which can echo the request
+	{"has_capture", "false"}, // the call's text, which goes
+	{"usage_raw", "NULL"},    // the vendor's usage object as sent, or any object an app posted; no read sums it
+	// facts: adapters' facts, or any an app posted. The usage sums read only whether bridge and declined are there, so
+	// those keys stay, with no value.
+	{"facts", factMarkers(core.FactBridge, core.FactDeclined)},
+}
+
+// factMarkers is the facts a kept row keeps: of keys, those it has, each with the value "".
+func factMarkers(keys ...string) string {
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = `'` + k + `', CASE WHEN facts ? '` + k + `' THEN '""'::jsonb END`
 	}
-	projects := make([]string, len(hours))
-	for i := range projects {
-		projects[i] = r.project
+	return `jsonb_strip_nulls(jsonb_build_object(` + strings.Join(parts, ", ") + `))`
+}
+
+// usageSet is usageCleared as an UPDATE's SET list; usageContent is the condition that a row still holds content in
+// one of those columns.
+var usageSet, usageContent = func() (string, string) {
+	set, cond := make([]string, len(usageCleared)), make([]string, len(usageCleared))
+	for i, c := range usageCleared {
+		set[i] = c.col + " = " + c.empty
+		cond[i] = c.col + " IS DISTINCT FROM (" + c.empty + ")"
 	}
-	if err := markHoursDirty(ctx, tx, projects, hours); err != nil {
-		return err
+	return strings.Join(set, ", "), strings.Join(cond, " OR ")
+}()
+
+// usageBatchSQL selects the next $5 of the tenant's ledger rows after the one at time $3 with id $4, in that order, by
+// the tenant's time index: a keep usage run goes through every one of the tenant's rows once, so a rerun reaches the
+// rows it cleared before, and what landed on them since, such as a queued capture.
+const usageBatchSQL = `SELECT id::text, call_id::text, started_at FROM calls
+	WHERE project = $1 AND tenant = $2 AND tenant <> '' AND (started_at, id) > ($3, $4::uuid)
+	ORDER BY started_at, id LIMIT $5`
+
+// usageClearSQL clears the content columns of ledger rows $2 of project $1 that still hold content, so a rerun
+// rewrites no row. The ids are a batch usageBatchSQL read in the same transaction, so they are the tenant's: a tenant
+// condition here would only let Postgres read the tenant's whole index for each batch. calls has no trigger on
+// UPDATE: no hour or trace is marked dirty.
+var usageClearSQL = `UPDATE calls SET ` + usageSet + `
+	WHERE project = $1 AND id = ANY($2::uuid[]) AND (` + usageContent + `)`
+
+// usageContentLeftSQL counts the tenant's ledger rows that still hold content: rows written after keepCalls went past
+// their time. It reads every row of the tenant by its time index.
+var usageContentLeftSQL = `SELECT count(*) FROM calls WHERE project = $1 AND tenant = $2 AND tenant <> '' AND (` + usageContent + `)`
+
+// keepCalls keeps the tenant's ledger rows as usage records, tenantRowBatch a transaction, the oldest first: with
+// each batch it deletes what hangs on the rows, as deleteCalls does, and clears their content columns (usageCleared).
+// It marks no hour and no trace dirty: the rows still count, so the rollups and summaries keep their totals.
+func (r *tenantRun) keepCalls(ctx context.Context, d *core.TenantDeletion) error {
+	at, id := time.Time{}, "00000000-0000-0000-0000-000000000000"
+	for {
+		var n int
+		var lastAt time.Time
+		var lastID string
+		err := r.batch(ctx, d, func(tx pgx.Tx, d *core.TenantDeletion) error {
+			n = 0
+			rows, _ := tx.Query(ctx, usageBatchSQL, r.project, r.tenant, at, id, tenantRowBatch)
+			var rowIDs, ids []string
+			seen := map[string]bool{}
+			var rowID, callID string
+			var started time.Time
+			if _, err := pgx.ForEachRow(rows, []any{&rowID, &callID, &started}, func() error {
+				n++
+				rowIDs, ids = append(rowIDs, rowID), append(ids, rowID)
+				if !seen[callID] {
+					seen[callID] = true
+					ids = append(ids, callID)
+				}
+				lastAt, lastID = started, rowID
+				return nil
+			}); err != nil {
+				return err
+			}
+			if n == 0 {
+				return nil
+			}
+			if err := r.deleteRowContent(ctx, tx, ids, d); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, usageClearSQL, r.project, rowIDs); err != nil {
+				return err
+			}
+			d.UsageKept += int64(n)
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if n < tenantRowBatch {
+			return nil
+		}
+		at, id = lastAt, lastID
 	}
-	if len(traceIDs) == 0 {
-		return nil
-	}
-	// Only the traces that are still there: deleteTraces has already removed the tenant's own.
-	_, err = tx.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id)
-		SELECT DISTINCT $1::text COLLATE "C", u.t COLLATE "C" FROM unnest($2::text[]) AS u(t)
-		WHERE EXISTS (SELECT 1 FROM traces x WHERE x.project = $1 AND x.trace_id = u.t)
-			OR EXISTS (SELECT 1 FROM spans x WHERE x.project = $1 AND x.trace_id = u.t)
-		ORDER BY 2 ON CONFLICT DO NOTHING`, r.project, traceIDs)
-	return err
 }
 
 // deleteSessions deletes, tenantSessionBatch sessions a transaction, the scores, comments and label items on the
@@ -1022,6 +1167,10 @@ func (r *tenantRun) count(ctx context.Context) (core.TenantDeletion, error) {
 		if err := read(func(q tdQuerier) error { return q.QueryRow(ctx, c.sql, args).Scan(c.n(&d)) }); err != nil {
 			return d, err
 		}
+	}
+	if r.keep == core.TenantKeepUsage {
+		// The same rows, kept: everything that hangs on them is counted as it is without keep.
+		d.UsageKept, d.Calls = d.Calls, 0
 	}
 	_, where, wargs, err := purgeWhere(r.project, core.CachePurgeFilter{Tenant: r.tenant})
 	if err != nil {

@@ -25,6 +25,9 @@ var TenantDeleteSQL = map[string]string{
 	"run results batch":  `DELETE FROM eval_results WHERE project = $1 AND ` + runResultsBatchSQL + ` RETURNING id::text`,
 	"calls batch":        callsBatchSQL,
 	"session score ids":  sessionScoreIDs,
+	"usage batch":        usageBatchSQL,
+	"usage clear":        usageClearSQL,
+	"usage content left": usageContentLeftSQL,
 }
 
 // TenantDeleteRuns is the run tree of the eval runs that name the tenant ($2), as evalRuns reads it.
