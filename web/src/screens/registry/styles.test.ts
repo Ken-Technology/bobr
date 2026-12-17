@@ -50,6 +50,19 @@ describe('registry stylesheets', () => {
     expect(css).toContain('.rg .rg-ops.rg-ticked .rg-gh{border-radius:10px 10px 0 0;background:var(--violet-row)}');
   });
 
+  it("moves a ticked foot row's tint onto its cells only where a row is a table row: a phone row is one block", async () => {
+    const css = await sheet('registry.css');
+    const desktop = [...css.matchAll(/@media \(min-width:768px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+    for (const rule of [
+      '.rg .card > .dtbl-wrap:last-child .dtbl tbody tr.sel:last-child{background:none}',
+      '.rg .card > .dtbl-wrap:last-child .dtbl tbody tr.sel:last-child > *{background:var(--violet-row)}',
+      '.rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :first-child{border-bottom-left-radius:10px}',
+      '.rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :last-child{border-bottom-right-radius:10px}',
+    ]) expect(desktop).toContain(rule);
+    // On a phone the cells of a row are blocks with gaps between them: a tint on each would draw stripes.
+    expect(css.replace(/@media \(min-width:768px\)\{[\s\S]*?\n\}/g, '')).not.toMatch(/tr\.sel:last-child( > \*)?\{/);
+  });
+
   it('draws a picked name in mono in the editor drawers, and a placeholder in sans', async () => {
     expect(await sheet('settings-form.css')).toContain(
       ':is(.sf,.of) .sf-name .combo-in:not(:placeholder-shown),:is(.sf,.of) select.sf-name:not(.sel-ph){font-family:var(--mono);font-size:12.5px}');

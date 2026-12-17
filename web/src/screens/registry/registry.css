@@ -39,11 +39,15 @@
 .rg .rg-gset{min-width:0;font-size:12px}
 .rg .rg-ops .dtbl-hd .dtbl-ck input{display:none}
 /* A ticked row at a card's foot: its tint follows the card's round corners and stays inside its ring (a card cannot
-   clip, or a group's More menu would be cut). When every row of a group is ticked, its header rows take the tint. */
-.rg .card > .dtbl-wrap:last-child .dtbl tbody tr.sel:last-child{background:none}
-.rg .card > .dtbl-wrap:last-child .dtbl tbody tr.sel:last-child > *{background:var(--violet-row)}
-.rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :first-child{border-bottom-left-radius:10px}
-.rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :last-child{border-bottom-right-radius:10px}
+   clip, or a group's More menu would be cut). Where a row is a table row the tint moves onto its cells, whose outer
+   corners round; a phone row is one block with gaps between its cells, so it keeps its own tint and rounds itself
+   (the phone block below). When every row of a group is ticked, its header rows take the tint. */
+@media (min-width:768px){
+  .rg .card > .dtbl-wrap:last-child .dtbl tbody tr.sel:last-child{background:none}
+  .rg .card > .dtbl-wrap:last-child .dtbl tbody tr.sel:last-child > *{background:var(--violet-row)}
+  .rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :first-child{border-bottom-left-radius:10px}
+  .rg .card > .dtbl-wrap:last-child .dtbl tbody tr:last-child > :last-child{border-bottom-right-radius:10px}
+}
 .rg .rg-ops.rg-ticked .rg-gh{border-radius:10px 10px 0 0;background:var(--violet-row)}
 .rg .rg-ops.rg-ticked .dtbl thead th,.rg .rg-ops.rg-ticked .dtbl thead td{background:var(--violet-row)}
 .rg .rg-say{margin:0;font-size:13.5px;line-height:1.5}
