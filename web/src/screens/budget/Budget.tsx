@@ -17,7 +17,7 @@ import { BudgetEditor } from '../budgets/BudgetForm';
 import { BudgetState } from '../budgets/Budgets';
 import { isNotBuilt } from '../registry/registry';
 import {
-  alertWords, amountOf, bucketMatches, bucketParts, bucketText, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
+  alertWords, amountOf, bucketMatches, bucketParts, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
   focusOn, forecastLine, isZero, limitText, lookupBucket, resetsText, sentence, sortBuckets, windowEnd, windowText,
 } from './budget';
 import { BurnChart } from './BurnChart';

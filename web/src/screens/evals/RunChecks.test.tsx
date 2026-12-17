@@ -9,6 +9,7 @@ import { renderSettled, renderWithApp } from '../../test/render';
 import { checkName, differenceWords, KIND_WORDS, passedText, type RunCheckRow, type RunCheckSide } from './checks';
 import type { EvalRunDetail, RunTested } from './evals';
 import { fixtures, runs } from './fixtures';
+import { runTested } from './fixtures.tested';
 
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
 const checksAnswer = (id: string, reply: FixtureRoute['reply']): FixtureRoute => ({ method: 'GET', path: `/admin/v1/eval/runs/${id}/checks`, reply });
@@ -41,7 +42,10 @@ describe('a run: results by check', () => {
     const [format, judge, people] = body(t);
     expect(body(t)).toHaveLength(3);
     expect([nameOf(format), kindOf(format), ...counts(format), diffOf(format)]).toEqual(['format', 'Code', '34 of 34', '34 of 34', 'Same']);
-    expect([nameOf(judge), kindOf(judge), ...counts(judge), diffOf(judge)]).toEqual(['helpful', 'Judge', '31 of 33', '32 of 33', '+1 case']);
+    expect([nameOf(judge), kindOf(judge), ...counts(judge), diffOf(judge)]).toEqual(['helpful', 'Judge', '31 of 33', '32 of 33', 'not counted']);
+    // helpful is not trusted yet: its row is grey, and "not counted" opens the judge.
+    expect([judge.classList.contains('rc-off'), format.classList.contains('rc-off'), people.classList.contains('rc-off')]).toEqual([true, false, false]);
+    expect(within(judge).getByRole('link', { name: 'Not counted: open judge helpful' }).getAttribute('href')).toBe('#/judges/helpful');
     expect([...judge.querySelectorAll('.rc-mean')].map((e) => e.textContent)).toEqual(['mean 0.939', 'mean 0.970']);
     expect(within(judge).getAllByText('1 grader error').map((e) => e.className)).toEqual(['st warn', 'st warn']);
     expect([nameOf(people), kindOf(people), ...counts(people), diffOf(people)]).toEqual(['helpful', 'People', '4 of 5', NONE, NONE]);
@@ -70,7 +74,8 @@ describe('a run: results by check', () => {
     ])]);
     const t = await table();
     expect(body(t).map(kindOf)).toEqual(['Code', 'Judge', 'People', 'App feedback', 'Imported']);
-    expect(body(t).map(diffOf)).toEqual(['+2 cases', '-1 case', 'Same', '+1 case', '-1 case']);
+    expect(body(t).map(diffOf)).toEqual(['+2 cases', 'not counted', 'Same', '+1 case', '-1 case']);
+    expect(body(t)[0].querySelector('.rc-d')!.className).toBe('rc-d rc-up');
     expect(body(t).map(nameOf)).toEqual(['format', 'helpful', 'tone/warmth', 'thumbs', 'pass']);
   });
 
@@ -96,6 +101,17 @@ describe('a run: results by check', () => {
     expect(heads(t)).toEqual(['Check', 'Kind', D]);
     expect(t.querySelector('.rc-d')).toBeNull();
     expect(t.querySelector('thead .rc-role')).toBeNull();
+  });
+
+  it('puts "not counted" beside the judge name when the run has no Difference column', async () => {
+    const one = { ...runs['run-q2'], id: 'run-one', candidates: [runs['run-q2'].candidates[0]], baseline: undefined } as EvalRunDetail;
+    at('#/evals/runs/run-one', [
+      runAnswer({ ...one, tested: runTested['run-q2'] }),
+      rowsAnswer('run-one', [{ kind: 'judge', name: 'helpful', sides: [side(D, 33, 31)] } as RunCheckRow]),
+    ]);
+    const t = await table();
+    const [row] = body(t);
+    expect(row.querySelector('th')!.querySelector('.pill')!.textContent).toBe('not counted');
   });
 
   it('draws nothing when the run has no check', async () => {
@@ -136,7 +152,7 @@ describe('a run: results by check, the rarer cases', () => {
     const t = await table();
     expect(body(t).map((tr) => [nameOf(tr), ...counts(tr), diffOf(tr)])).toEqual([
       ['format', '9 of 9', '9 of 9', 'Same'],
-      ['helpful', '8 of 8', '8 of 8', 'Same'],
+      ['helpful', '8 of 8', '8 of 8', 'not counted'],
     ]);
     expect(t.querySelector('tr.rc-tot')).toBeNull();
   });
@@ -146,6 +162,7 @@ describe('a run: results by check, the rarer cases', () => {
     const t = await table();
     expect(heads(t)).toEqual(['Check', 'Kind', D, C, 'Difference']);
     expect([...t.querySelectorAll('thead .rc-role')].map((e) => e.textContent)).toEqual(['Candidate', 'Baseline']);
+    // This answer has no tested, so nothing says the judge does not count: its difference is worded.
     expect(body(t).map(diffOf)).toEqual(['Same', '-1 case', NONE]);
     // The stored diff is concise against default, the other way round: it is not shown with its sign flipped.
     const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
@@ -173,7 +190,7 @@ describe('a run: results by check, the rarer cases', () => {
     expect(concise.querySelector('.rc-n')).toBeNull();
     expect(concise.querySelector('.rc-mean')).toBeNull();
     expect(valueOf(concise)).toBe('2 grader errors');
-    expect(diffOf(judge)).toBe(NONE);
+    expect(diffOf(judge)).toBe('not counted');
   });
 
   it('has role words and no difference column for a run of three sides', async () => {
@@ -217,8 +234,9 @@ describe('the words of a check', () => {
     expect(rows.every((tr) => tr.classList.contains('dtbl-row'))).toBe(true);
     const [format, judge] = body(t);
     expect(format.querySelector('.rc-check')!.classList.contains('dtbl-title')).toBe(true);
-    // Its tones are its own classes: the upstream screen styles a bare .up as a flex column.
-    expect([format, judge].map((tr) => tr.querySelector('.rc-d')!.className)).toEqual(['rc-d rc-same', 'rc-d rc-up']);
+    // Its tones are its own classes: the upstream screen styles a bare .up as a flex column. The judge does not
+    // count, so its difference cell holds "not counted" and no tone.
+    expect([format, judge].map((tr) => tr.querySelector('.rc-d')!.className)).toEqual(['rc-d rc-same', 'rc-d']);
     expect([...format.querySelectorAll('.dtbl-lbl')].map((l) => l.textContent)).toEqual(['Kind', `Baseline ${D}`, `Candidate ${C}`, 'Difference']);
     const tot = t.querySelector<HTMLTableRowElement>('tr.rc-tot')!;
     expect(tot.children[0].classList.contains('dtbl-title')).toBe(true);

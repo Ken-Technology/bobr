@@ -85,7 +85,7 @@ describe('a run: what was tested', () => {
     expect(within(table).queryByText('differs')).toBeNull();
   });
 
-  it('lists each check in words with its kind, and whether a judge counts', async () => {
+  it('lists each check in words with its kind and its judge', async () => {
     at('#/evals/runs/run-q3');
     const list = await screen.findByRole('list', { name: 'Checks on every case' });
     const [format, helpful] = [...list.children] as HTMLElement[];
@@ -93,7 +93,7 @@ describe('a run: what was tested', () => {
     expect(within(format).getByText('Code', { selector: '.pill' })).toBeTruthy();
     expect(within(helpful).getByText('Judge', { selector: '.pill' })).toBeTruthy();
     const line = helpful.querySelector('.rt-judge') as HTMLElement;
-    expect(line.textContent).toBe('Judge helpful v2 on small-2, not trusted yet: its scores do not count');
+    expect(line.textContent).toBe('Judge helpful v2 on small-2');
     expect(within(line).getByRole('link', { name: 'helpful' }).getAttribute('href')).toBe('#/judges/helpful');
   });
 
@@ -101,6 +101,23 @@ describe('a run: what was tested', () => {
     at('#/evals/runs/run-q3');
     const bar = (await card()).querySelector('.rt-bar') as HTMLElement;
     expect(bar.textContent).toBe(`To pass: ${passWords(runTested['run-q3']).join(' ')}`);
+  });
+
+  it('says the bar a calibration run must reach, not a gate', async () => {
+    at('#/evals/runs/run-cal-h3');
+    const bar = (await card()).querySelector('.rt-bar') as HTMLElement;
+    expect(bar.textContent).toBe("To pass: The judge's scores count once every criterion has at least 30 held-out labels "
+      + 'and a lowest likely agreement with people of 0.60 or more. Only held-out labels count toward the bar.');
+  });
+
+  it('keeps the facts on one line at 1280: only the dataset line wraps', async () => {
+    at('#/evals/runs/run-q3');
+    expect((await card()).querySelector('.rt-props .rt-grow dt')!.textContent).toBe('Dataset');
+    const css = await cssOf('run-tested.css');
+    const wide = css.slice(css.lastIndexOf('@media (min-width:768px)'));
+    expect(wide).toMatch(/\.rt-props\{flex-wrap:nowrap\}/);
+    expect(wide).toMatch(/\.rt-props > div\{flex:none\}/);
+    expect(wide).toMatch(/\.rt-props > \.rt-grow\{flex:0 1 auto\}/);
   });
 
   it('shows what was tested on every demo run, and no facts line', async () => {

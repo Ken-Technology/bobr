@@ -9,11 +9,13 @@ import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import { decimal, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { Card, ErrorState, Status } from '../../ui/kit';
+import { href } from '../../shell/route';
+import { Card, ErrorState, Pill, Status } from '../../ui/kit';
 import {
   checkName,
   differenceWords,
   KIND_WORDS,
+  notCounted,
   passedText,
   type RunCheckResults,
   type RunCheckRow,
@@ -125,15 +127,25 @@ export function RunChecks({ run }: { run: EvalRunDetail }): ReactElement | null 
             <tbody>
               {rows.map((row, i) => {
                 const says = saysOf(row, run.tested?.checks);
+                const off = notCounted(row, run.tested?.checks);
+                // A judge whose scores do not count: its row is grey, and "not counted" opens the judge.
+                const pill = off && (
+                  <a className="rc-nc" href={href('judges', off)} aria-label={`Not counted: open judge ${off}`}>
+                    <Pill tone="neutral">not counted</Pill>
+                  </a>
+                );
                 return (
-                  <tr key={`${row.kind}/${row.name}/${row.criterion ?? ''}/${i}`} className="dtbl-row">
+                  <tr key={`${row.kind}/${row.name}/${row.criterion ?? ''}/${i}`} className={off ? 'dtbl-row rc-off' : 'dtbl-row'}>
                     <th scope="row" className="rc-check dtbl-title">
                       <span className="rc-name mono">{checkName(row)}</span>
                       {says && <span className="rc-says">{says}</span>}
+                      {!two && pill}
                     </th>
                     <td className="rc-kind"><Lbl label="Kind" /><span className="dtbl-v">{KIND_WORDS[row.kind] ?? row.kind}</span></td>
                     {cols.map((c) => <SideCell key={c} side={sideOf(row, c)} judge={row.kind === 'judge'} label={sideLabel(c)} />)}
-                    {two && <Difference words={differenceWords(sideOf(row, base), sideOf(row, other))} />}
+                    {two && (off
+                      ? <td className="rc-d"><Lbl label="Difference" /><div className="dtbl-v">{pill}</div></td>
+                      : <Difference words={differenceWords(sideOf(row, base), sideOf(row, other))} />)}
                   </tr>
                 );
               })}

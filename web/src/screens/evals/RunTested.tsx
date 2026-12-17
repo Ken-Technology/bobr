@@ -9,12 +9,15 @@ import { Fragment, type ReactElement, type ReactNode } from 'react';
 import { ago, money, NONE } from '../../lib/format';
 import { EntityLink } from '../../ui/EntityLink';
 import { Pill } from '../../ui/kit';
+import { barOf } from '../judges/judges';
 import { type EvalRunDetail, importOf, type RunCheck, type RunSide, type RunTested as Tested } from './evals';
-import { casesWords, checkWords, NOT_RECORDED, passWords, ROLE_WORDS, type SideCell, type SideNote, sideNote, sideRows } from './tested';
+import {
+  calibrationPassWords, casesWords, checkWords, NOT_RECORDED, passWords, ROLE_WORDS, type SideCell, type SideNote, sideNote, sideRows,
+} from './tested';
 import './run-tested.css';
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return <div><dt>{label}</dt><dd>{children}</dd></div>;
+function Fact({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return <div className={className}><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
 // Cell is one side's value in a row: each vendor a link, a model or prompt a link (with its hover card), any other
@@ -100,8 +103,9 @@ function Sides({ sides }: { sides: RunSide[] }) {
 }
 
 // Checks is "Checks on every case": each check's sentence and kind, its name and what it does to a case, and
-// for a judge check the judge, its models and whether its scores count, then its questions when it has several.
-function Checks({ checks }: { checks: RunCheck[] }) {
+// for a judge check the judge and its models, with whether its scores count when status is set, then its
+// questions when it has several. A run's page leaves status out: its Results by check says it.
+function Checks({ checks, status }: { checks: RunCheck[]; status: boolean }) {
   if (!checks.length) return <p className="rt-none">No checks: the run has no suite.</p>;
   return (
     <ul className="rt-checks" aria-label="Checks on every case">
@@ -117,7 +121,7 @@ function Checks({ checks }: { checks: RunCheck[] }) {
                 {'Judge '}<EntityLink kind="judge" name={w.judge.name} />
                 {w.judge.version ? ` v${w.judge.version}` : ''}
                 {w.judge.models.length > 0 && <>{' on '}{w.judge.models.map((m, i) => <Fragment key={m}>{i > 0 && ' and '}<EntityLink kind="model" name={m} preview={false} /></Fragment>)}</>}
-                {`, ${w.judge.status}`}
+                {status && `, ${w.judge.status}`}
               </small>
             )}
             {w.questions.length > 0 && <ol className="rt-qs">{w.questions.map((q) => <li key={q}>{q}</li>)}</ol>}
@@ -130,15 +134,19 @@ function Checks({ checks }: { checks: RunCheck[] }) {
 
 // TestedCard is what a run tested, or what a run about to start will test: the facts (the operation, what one
 // case is when it is not one call, the dataset and its cases, then facts from the caller), what each side ran,
-// the checks on every case, and the bar to pass. running counts the cases so far, for a run that has not ended.
-export function TestedCard({ tested: t, facts, running = false }: { tested: Tested; facts?: ReactNode; running?: boolean }): ReactElement {
+// the checks on every case, and the bar to pass. running counts the cases so far, for a run that has not ended,
+// of total, the cases it reads, when that is known. pass replaces the gate's words, for a calibration run, and
+// judgeStatus says whether each judge's scores count.
+export function TestedCard({ tested: t, facts, running = false, total, pass, judgeStatus = true }: {
+  tested: Tested; facts?: ReactNode; running?: boolean; total?: number; pass?: string[]; judgeStatus?: boolean;
+}): ReactElement {
   return (
     <section className="card rt-card" aria-label="What was tested">
       <dl className="rt-props">
         {t.operation && <Fact label="Operation"><EntityLink kind="operation" name={t.operation} /></Fact>}
         {t.subject && t.subject !== 'call' && <Fact label="Each case">{t.subject === 'trace' ? 'A whole trace' : 'A whole session'}</Fact>}
-        <Fact label={t.dataset ? 'Dataset' : 'Cases'}>
-          {t.dataset ? <><EntityLink kind="dataset" name={t.dataset} />{' '}<small>{casesWords(t, running)}</small></> : casesWords(t, running)}
+        <Fact label={t.dataset ? 'Dataset' : 'Cases'} className="rt-grow">
+          {t.dataset ? <><EntityLink kind="dataset" name={t.dataset} />{' '}<small>{casesWords(t, running, total)}</small></> : casesWords(t, running, total)}
         </Fact>
         {facts}
       </dl>
@@ -149,8 +157,8 @@ export function TestedCard({ tested: t, facts, running = false }: { tested: Test
         </div>
         <div>
           <h3 className="rt-sub">Checks on every case</h3>
-          <Checks checks={t.checks} />
-          <p className="rt-bar"><b>To pass:</b>{' '}{passWords(t).join(' ')}</p>
+          <Checks checks={t.checks} status={judgeStatus} />
+          <p className="rt-bar"><b>To pass:</b>{' '}{(pass ?? passWords(t)).join(' ')}</p>
         </div>
       </div>
     </section>
@@ -158,8 +166,9 @@ export function TestedCard({ tested: t, facts, running = false }: { tested: Test
 }
 
 // RunTested is the run page's section: the heading and the card with who started the run and what it cost, then
-// the imported-run line. Without `tested` it is the imported-run line alone.
-export function RunTested({ run }: { run: EvalRunDetail }): ReactElement | null {
+// the imported-run line. Without `tested` it is the imported-run line alone. total is the cases a run that has
+// not ended reads, when known. A calibration run's bar is its judge's rubric's, not a gate.
+export function RunTested({ run, total }: { run: EvalRunDetail; total?: number }): ReactElement | null {
   const imp = importOf(run);
   const line = imp && (
     <p className="ev-imp">{`Imported from ${imp.format} (${imp.source}). Imported runs show in history and never decide a gate.`}</p>
@@ -172,6 +181,9 @@ export function RunTested({ run }: { run: EvalRunDetail }): ReactElement | null 
       <TestedCard
         tested={run.tested}
         running={run.status === 'running' || run.status === 'paused'}
+        total={total}
+        judgeStatus={false}
+        pass={run.kind === 'calibration' ? calibrationPassWords(barOf(Object.values(run.specs?.judges ?? {})[0]?.rubric)) : undefined}
         facts={(
           <>
             <Fact label="Started">{`by ${by}, ${ago(run.created_at)}`}</Fact>
