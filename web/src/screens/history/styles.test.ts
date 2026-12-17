@@ -26,4 +26,8 @@ describe('history stylesheet', () => {
     expect(css).toMatch(/\.hs \.hs-obj \.hs-kind\{color:var\(--muted\)\}/);
     expect(css).not.toMatch(/\.hs-obj a\{|\.hs-obj \.mono,/);
   });
+
+  it('parts the meta line\'s words with a middle dot', () => {
+    expect(css).toMatch(/\.hs \.chg \.meta > span \+ span::before\{content:"·";margin-right:8px;color:var\(--faint\)\}/);
+  });
 });

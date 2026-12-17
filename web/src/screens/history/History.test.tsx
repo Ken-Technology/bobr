@@ -187,6 +187,18 @@ describe('Settings > History', () => {
     expect(within(entry(REVERT_LINE)).queryByRole('button', { name: 'Revert' })).toBeNull();
   });
 
+  it('says on whose behalf and which version in words, with no pill', async () => {
+    const page: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/changes',
+      reply: () => ({ body: { ...PAGE, changes: PAGE.changes.map((c) => (c.id === 150 ? { ...c, on_behalf_of: 'TASK-7' } : c)) } }),
+    };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    const meta = entry(REVERT_LINE).querySelector('.meta') as HTMLElement;
+    expect(within(meta).getByText('bo@example.com on behalf of TASK-7')).toBeTruthy();
+    expect(within(meta).getByText('version 5')).toBeTruthy();
+    expect(meta.querySelector('.pill')).toBeNull();
+  });
+
   it('shows a reader the sets with no Undo', async () => {
     await renderSettled({ routes: [signedInAs('read'), ...routes()], hash: '#/history' });
     expect(screen.getByText('Move 2 operations to search')).toBeTruthy();

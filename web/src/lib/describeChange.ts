@@ -224,7 +224,17 @@ const ENTRY: Table = [
   ['speed', { label: 'the speed asked of {who}', say: words({ fast: 'fast' }) }],
   ['via', { label: 'the call type {who} serves through', say: words({ chat: 'chat' }) }],
   ['body', { label: 'the body fields sent to {who}', whole: true, say: () => undefined }],
-  ...under('price', PRICE, at),
+  // An entry's price source reads as what the entry now does; the model's own (MODEL) keeps "Set where the price
+  // comes from to ...". Empty means set by hand.
+  ...under('price', PRICE.filter(([p]) => p !== 'source'), at),
+  ['price.source', {
+    label: 'where the price comes from at {who}', dflt: '',
+    to: {
+      '': '{who} now has its price set by hand.', manual: '{who} now has its price set by hand.',
+      catalog: '{who} now takes its price from the catalog.', listing: "{who} now takes its price from the vendor's listing.",
+      carried: '{who} now keeps a price carried over from before.',
+    },
+  }],
   ...under('capabilities', CAPABILITIES, at),
   ...under('privacy', PRIVACY, at),
   // readable_at would read "the prompt cache readable at at": it says when instead. Empty means end.
@@ -293,7 +303,10 @@ const VENDOR: Table = [
   ['auth', { label: 'how bobr signs in' }], ['region', { label: 'the region' }], ['service', { label: 'the service' }],
   ['platform', { label: 'the platform' }], ['project', { label: 'the cloud project' }],
   ['headers.*', { label: 'the header {*}' }], ['query.*', { label: 'the query parameter {*}' }],
-  ['max_tokens_field', { label: 'the field max tokens goes in' }],
+  ['max_tokens_field', {
+    label: 'the field max tokens goes in', dflt: 'max_tokens',
+    to: { max_tokens: 'Now sends max tokens as `max_tokens`.', max_completion_tokens: 'Now sends max tokens as `max_completion_tokens`.' },
+  }],
   ['dialect.*', { label: 'the {*} dialect', key: spaced }],
   ...under('privacy', PRIVACY),
   ['mapping.*', { label: 'the mapping for {*} calls', whole: true, say: () => undefined }],

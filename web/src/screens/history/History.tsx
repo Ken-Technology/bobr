@@ -18,7 +18,7 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { ReviewList } from '../../ui/BulkDrawer';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
-import { Button, Card, EmptyState, ErrorState, Pill, Segmented } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Segmented } from '../../ui/kit';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { Avatar, changeWords, entryWords } from '../registry/Changes';
 import { RevertChangeDialog } from './RevertChange';
@@ -41,8 +41,7 @@ function ObjectName({ kind, name }: { kind: string; name: string }) {
 function Who({ c }: { c: Pick<Change, 'actor' | 'on_behalf_of' | 'created_at'> }) {
   return (
     <>
-      <span>{c.actor}</span>
-      {c.on_behalf_of && <Pill title={`On behalf of ${c.on_behalf_of}`}>{c.on_behalf_of}</Pill>}
+      <span>{c.actor}{c.on_behalf_of && ` on behalf of ${c.on_behalf_of}`}</span>
       <span>{ago(c.created_at)}</span>
     </>
   );

@@ -478,4 +478,21 @@ describe('describeChange in the words of the forms', () => {
       'Created the suite.', 'Set the operation to `support.reply`.', 'Set the dataset to `support-gold`.', 'Set the checks.',
     ]);
   });
+
+  it('says the field a vendor sends max tokens in, and where an entry takes its price from, as sentences', () => {
+    const v = { adapter: 'openai', base_url: 'https://api.fake-a.example/v1' };
+    expect(describeChange('vendor', { ...v, max_tokens_field: 'max_completion_tokens' }, v)).toEqual(['Now sends max tokens as `max_tokens`.']);
+    expect(describeChange('vendor', v, { ...v, max_tokens_field: 'max_completion_tokens' })).toEqual(['Now sends max tokens as `max_completion_tokens`.']);
+    expect(describeChange('vendor', v, { ...v, max_tokens_field: 'max_tokens' })).toEqual(['Saved the vendor with no change in effect.']);
+    const route = (price: Record<string, unknown>) => [{ vendors: [{ vendor: 'fake-b', vendor_model: 'x', price }] }];
+    expect(describeChange('model', { route: route({ input: 1 }) }, { route: route({ input: 1, source: 'catalog' }) }))
+      .toEqual(['`fake-b` now takes its price from the catalog.']);
+    expect(describeChange('model', { route: route({ input: 1, source: 'catalog' }) }, { route: route({ input: 1, source: 'listing' }) }))
+      .toEqual(["`fake-b` now takes its price from the vendor's listing."]);
+    expect(describeChange('model', { route: route({ input: 1, source: 'catalog' }) }, { route: route({ input: 1 }) }))
+      .toEqual(['`fake-b` now has its price set by hand.']);
+    // The model's own price keeps its words.
+    expect(describeChange('model', { price: { input: 1 } }, { price: { input: 1, source: 'catalog' } }))
+      .toEqual(['Set where the price comes from to the catalog.']);
+  });
 });
