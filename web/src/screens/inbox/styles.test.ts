@@ -58,6 +58,12 @@ describe('inbox stylesheet', () => {
     expect(phone).toMatch(/\.ib \.ib-kf\{margin-left:0;width:100%\}/);
   });
 
+  it('floats the time to the top right of a row on a phone, and pushes Dismiss to the end of the buttons', () => {
+    expect(css).toMatch(/\.ib \.ib-at\{float:right;margin-left:12px;line-height:21px\}/);
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.ib \.ib-acts > \.btn\.gh:not\(:first-child\)\{margin-left:auto\}/);
+  });
+
   it('leaves inline links to the kit', () => {
     expect(css).not.toMatch(/\.ib-unrouted a\{/);
     expect(css).toMatch(/\.ib \.ib-unrouted \.link\{font-size:inherit\}/);
