@@ -14,6 +14,7 @@ import { ago, count } from '../../lib/format';
 import { specKey } from '../../lib/objects';
 import { renamedBack, renameLine, renames } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Button, Card, CardHeader, ErrorState, Field, Icon, Mark, Pill } from '../../ui/kit';
 import { useBehalf } from '../../ui/ObjectEditor';
@@ -36,6 +37,12 @@ export function Avatar({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
     default:
       return <span className="avatar who" title="Written by bobr itself"><Icon name="sync" size={14} /></span>;
   }
+}
+
+// Actor is who made a change, in words. bobr's catalog applies changes under the upstream rules, so its name links to
+// Settings > Upstream changes, where they are set.
+export function Actor({ c }: { c: Pick<Change, 'actor' | 'actor_kind'> }) {
+  return c.actor_kind === 'system' && c.actor === 'catalog' ? <a className="link" href={href('upstream')}>catalog</a> : <>{c.actor}</>;
 }
 
 function refusal(e: unknown): string {
@@ -170,7 +177,7 @@ function Entry({ c, now, later, canRevert, set, onUndoSet, onReverted }: {
           </button>
         )}
         <div className="meta">
-          <span>{c.actor}</span>
+          <span><Actor c={c} /></span>
           {c.on_behalf_of && <Pill title={`On behalf of ${c.on_behalf_of}`}>{c.on_behalf_of}</Pill>}
           <span>{ago(c.created_at)}</span>
           <span>v{c.version}</span>

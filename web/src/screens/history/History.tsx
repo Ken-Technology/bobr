@@ -23,7 +23,7 @@ import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Segmented } from '../../ui/kit';
 import { UndoSetDialog } from '../../ui/UndoSet';
-import { Avatar, changeWords, entryWords } from '../registry/Changes';
+import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
 import { RevertChangeDialog } from './RevertChange';
 
 const PAGE = 50;
@@ -43,10 +43,10 @@ function ObjectName({ kind, name }: { kind: string; name: string }) {
 }
 
 // Who is who made a change or a set, on whose behalf, and when.
-function Who({ c }: { c: Pick<Change, 'actor' | 'on_behalf_of' | 'created_at'> }) {
+function Who({ c }: { c: Pick<Change, 'actor' | 'actor_kind' | 'on_behalf_of' | 'created_at'> }) {
   return (
     <>
-      <span>{c.actor}{c.on_behalf_of && ` on behalf of ${c.on_behalf_of}`}</span>
+      <span><Actor c={c} />{c.on_behalf_of && ` on behalf of ${c.on_behalf_of}`}</span>
       <span>{ago(c.created_at)}</span>
     </>
   );

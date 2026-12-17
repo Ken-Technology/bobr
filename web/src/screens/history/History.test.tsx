@@ -264,6 +264,13 @@ describe('Settings > History', () => {
     expect(revert.querySelector('svg')).toBeTruthy();
     expect(within(entry('Move 2 operations to search')).getByRole('button', { name: 'Undo' }).classList.contains('gh')).toBe(false);
   });
+
+  it("links the catalog's name on its changes to Settings > Upstream changes, and leaves a person's as text", async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const catalog = within(entry('Edit 2 models')).getByRole('link', { name: 'catalog' });
+    expect([catalog.getAttribute('href'), catalog.className]).toEqual(['#/upstream', 'link']);
+    expect(within(entry('Move 2 operations to search')).queryByRole('link', { name: 'ana@example.com' })).toBeNull();
+  });
 });
 
 // pageOf answers GET /admin/v1/changes with page, and the next page from the cursor when one is given.

@@ -10,5 +10,7 @@
 /* A name in a change sentence wraps as a whole: it moves to the next line, and breaks at its parts (nameBreaks)
    only when it is longer than the line. */
 .rg .chg .what .mono{display:inline-block;max-width:100%}
+/* the catalog's name on its changes links to Settings > Upstream changes, in the meta line's size */
+.rg .chg .meta .link{font-size:inherit}
 /* A change's Revert is quiet text (.btn.gh): the secondary text color, the text color on hover (kit) and on focus */
 .rg .chg .btn.gh:focus-visible{color:var(--text)}

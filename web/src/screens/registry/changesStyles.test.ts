@@ -25,6 +25,10 @@ describe('change rows stylesheet', () => {
     expect(css).toMatch(/\.rg \.chg \.what \.mono\{display:inline-block;max-width:100%\}/);
   });
 
+  it("sets the catalog's link in the meta line's size", () => {
+    expect(css).toMatch(/\.rg \.chg \.meta \.link\{font-size:inherit\}/);
+  });
+
   it("turns a quiet button's word to the text color on focus, as on hover", () => {
     expect(css).toMatch(/\.rg \.chg \.btn\.gh:focus-visible\{color:var\(--text\)\}/);
   });
