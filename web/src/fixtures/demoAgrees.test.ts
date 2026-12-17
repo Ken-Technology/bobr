@@ -224,6 +224,17 @@ describe('the demo reads the same on every page', () => {
 });
 
 describe('what the demo writes can be undone', () => {
+  it('moves the upstream counts when a person dismisses an item, and back when it is restored', async () => {
+    const price = async () => (await api.get<{ kinds: { kind: string }[] }>('/admin/v1/upstream/stats')).kinds.find((k) => k.kind === 'price_change');
+    const open = (await items('open')).find((i) => i.kind === 'price_change')!;
+    expect(await price()).toMatchObject({ seen: 3, waiting: 1, dismissed: 0, auto_applied: 1, closed_by_bobr: 1 });
+    await api.send('POST', '/admin/v1/inbox/dismiss', { ids: [open.id] });
+    // A person's dismissal has a resolver: it counts as dismissed, not closed by bobr.
+    expect(await price()).toMatchObject({ seen: 3, waiting: 0, dismissed: 1, auto_applied: 1, closed_by_bobr: 1 });
+    await api.send('POST', '/admin/v1/inbox/dismiss', { ids: [open.id], undo: true });
+    expect(await price()).toMatchObject({ seen: 3, waiting: 1, dismissed: 0, auto_applied: 1, closed_by_bobr: 1 });
+  });
+
   it('adds models from a vendor list as one set, and its undo takes them out', async () => {
     const res = await api.send<{ created: { name: string }[]; change_set: { id: number; size: number } | null }>('POST', '/admin/v1/upstream/vendors/fake-a/models',
       { models: [{ id: 'fake-a/small-3' }, { id: 'fake-a/large-1', name: 'large-1-copy', from: 'large-1' }] });

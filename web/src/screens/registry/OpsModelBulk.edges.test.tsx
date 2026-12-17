@@ -70,6 +70,18 @@ describe('the demo thinking warning', () => {
       { spec: { ...spec, settings: { ...spec.settings, model: 'embed-1' } }, expected_version: o.version }).catch((e: ApiError) => e);
     expect([(err as ApiError).status, (err as ApiError).message]).toEqual([400, 'operation support.draft: model embed-1 does not serve chat calls']);
   });
+
+  it('keeps taking a plain write onto a model that serves the operation, and a model write the check does not read', async () => {
+    setTransport(fixtureTransport(ROUTES));
+    const o = await api.get<ApiObject>('/admin/v1/objects/operation/support.draft');
+    const spec = o.spec as { settings?: Record<string, unknown> };
+    const put = (path: string, body: object) => api.send<{ changed?: boolean; change?: { after: unknown } }>('PUT', path, body, { dryRun: true });
+    const moved = await put('/admin/v1/objects/operation/support.draft', { spec: { ...spec, settings: { ...spec.settings, model: 'included-1' } }, expected_version: o.version });
+    expect((moved.change!.after as typeof spec).settings).toMatchObject({ model: 'included-1' });
+    // A model's own write passes the check, which reads operations and overrides: the same spec answers no change.
+    const embed = await api.get<ApiObject>('/admin/v1/objects/model/embed-1');
+    expect(await put('/admin/v1/objects/model/embed-1', { spec: embed.spec, expected_version: embed.version })).toMatchObject({ changed: false });
+  });
 });
 
 describe('operations: set thinking, more', () => {
