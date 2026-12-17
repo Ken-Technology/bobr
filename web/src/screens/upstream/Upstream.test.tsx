@@ -92,6 +92,9 @@ describe('upstream rules', () => {
     const models = screen.getByRole('group', { name: 'New models' });
     expect(within(models).getByRole('button', { name: 'Ignore' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByText('A price you set by hand is never changed without asking.')).toBeTruthy();
+    expect(screen.getByText('When applied, the new version joins your models. Moving what uses the old one is always your click, through Replace.')).toBeTruthy();
+    expect(screen.getByText('When applied, it joins your models and nothing uses it yet.')).toBeTruthy();
+    expect(screen.queryByText(/^Applied automatically, /)).toBeNull();
     expect(screen.getByText('Always in the inbox')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Applied automatically' }).getAttribute('href')).toBe('#/inbox?state=auto_applied');
     expect(screen.getByRole('link', { name: 'Applied automatically' }).className).toBe('link');
