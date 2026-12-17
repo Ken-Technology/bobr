@@ -14,8 +14,8 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { headerProblem } from '../registry/registry';
 import {
-  cut, detailsOf, HOW, kindTone, kindWords, LINE, reasonLines, REOPEN_NOTE, reviewHref, routedLine, sortItems, sourceOf, STATUS_WORDS,
-  type StatusChoice, statusOf, suggestionsOf, UNDO,
+  acceptable, acceptLabel, cut, detailsOf, HOW, kindTone, kindWords, LINE, reasonLines, REOPEN_NOTE, reviewHref, routedLine, sortItems,
+  sourceOf, STATUS_WORDS, type StatusChoice, statusOf, suggestionsOf, UNDO,
 } from './review';
 import type { ReviewItem, ReviewList, ReviewResult } from './types';
 
@@ -32,7 +32,7 @@ export function StatusControl({ query, go }: { query: URLSearchParams; go(change
 
 type Action = 'accept' | 'reject' | 'reopen';
 
-const LABELS: Record<Action, string> = { accept: 'Accept', reject: 'Reject', reopen: 'Reopen' };
+const LABELS: Record<Exclude<Action, 'accept'>, string> = { reject: 'Reject', reopen: 'Reopen' };
 
 function refusal(e: unknown): string {
   return e instanceof ApiError ? e.message : 'Something went wrong.';
@@ -133,7 +133,6 @@ function AcceptNote({ item }: { item: ReviewItem }) {
 // Decide is the inline form that accepts or rejects one item, or reopens a rejected unmatched id.
 function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; onDone(): void }) {
   const unmatched = action === 'accept' && item.kind === 'unmatched';
-  const alias = unmatched && detailsOf(item).reason === 'moving alias';
   const suggestions = suggestionsOf(item);
   const [pick, setPick] = useState<string | null>(suggestions[0] ?? null); // null is Another identity
   const [typed, setTyped] = useState('');
@@ -142,7 +141,7 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
   const [problems, setProblems] = useState<{ identity?: string; reason?: string; behalf?: string }>({});
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const label = LABELS[action];
+  const label = action === 'accept' ? acceptLabel(item) : LABELS[action];
 
   const submit = async () => {
     const identity = pick ?? typed.trim();
@@ -169,17 +168,6 @@ function Decide({ item, action, onDone }: { item: ReviewItem; action: Action; on
       setBusy(false);
     }
   };
-
-  if (alias) {
-    // The server refuses to map a moving alias, so its Accept form only says why.
-    return (
-      <div className="rv-form" role="group" aria-label={`${label} ${cut(item.subject)}`}>
-        <p className="muted rv-plain">
-          <Mono text={cut(item.subject)} /> is a moving alias: its target changes without notice, so it cannot be mapped. Reject it instead.
-        </p>
-      </div>
-    );
-  }
 
   return (
     <form
@@ -241,7 +229,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
   const [form, setForm] = useState<Action | null>(null);
   const isOpen = item.status === 'open';
   const reopenable = item.status === 'rejected' && item.kind === 'unmatched';
-  const buttons = (isOpen && (admin || editor)) || (reopenable && editor);
+  const buttons = (isOpen && ((admin && acceptable(item)) || editor)) || (reopenable && editor);
   const routed = routedLine(item);
   return (
     <div className="rv-item">
@@ -278,7 +266,7 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
               <Button size="xs" variant="ghost" onClick={() => setForm(null)}>Cancel</Button>
             ) : isOpen ? (
               <>
-                {admin && <Button size="xs" onClick={() => setForm('accept')}>Accept</Button>}
+                {admin && acceptable(item) && <Button size="xs" onClick={() => setForm('accept')}>{acceptLabel(item)}</Button>}
                 {editor && <Button size="xs" onClick={() => setForm('reject')}>Reject</Button>}
               </>
             ) : (

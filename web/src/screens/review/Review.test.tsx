@@ -19,9 +19,9 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 const GUARD_PRICE =
   'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.';
 const GUARD_SHRINK = 'The catalog source demo needs a check: the source shrank from 4 to 2 models, below 80% of its last good run 6.';
-const HOW =
-  'Accept does what an item asks: it maps an unmatched id to the identity you pick, writes a price a guard held, or runs a guarded source ' +
-  'again without its guards; for any other kind it only closes the item. Reject closes an item and changes nothing else.';
+const HOW = "Each item's first button says what accepting it does. Close item and Reject change nothing else: they close the item as accepted or as rejected.";
+// ACCEPT is any accept button: its words say what accepting does to the item's kind.
+const ACCEPT = /^(Map this id|Write this price|Run without guards|Close item)$/;
 const UNDO = 'A later catalog run does not open this id again, so it stays rejected until someone reopens it.';
 
 // itemOf is the queue row whose subject is subject.
@@ -42,7 +42,7 @@ describe('review screen', () => {
     expect(sectionOf('review')).toBeUndefined();
   });
 
-  it('lists each item as a sentence, under a line that says what Accept and Reject do', async () => {
+  it('lists each item as a sentence, under a line that says what the buttons do', async () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
     expect(document.querySelector('.rv-how')?.textContent).toBe(HOW);
@@ -170,7 +170,7 @@ describe('review screen', () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     const noteOf = async (subject: string) => {
       const row = await findItem(subject);
-      await user.click(within(row).getByRole('button', { name: 'Accept' }));
+      await user.click(within(row).getByRole('button', { name: ACCEPT }));
       return row.querySelector('.rv-form p') as HTMLElement;
     };
 
@@ -205,38 +205,43 @@ describe('review screen', () => {
     const hold = { id: 1, project: 'demo', kind: 'hold', subject: 'family:x:a/b', details: { reason: 'held' }, status: 'open', opened_at: '2026-11-24T08:00:00Z' };
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [hold as unknown as ReviewItem] }) });
     const row = await findItem('family:x:a/b');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     expect(row.querySelector('.rv-form p')?.textContent).toBe(
       'Accepting closes this item and changes nothing else. bobr checks again after each catalog run and opens a new item while the model is still held.',
     );
     expect(within(row).queryByRole('link')).toBeNull();
   });
 
-  it('says a moving alias cannot be accepted', async () => {
-    const writes: ApiRequest[] = [];
-    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
+  it('offers no accept on a moving alias, whose line says why', async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     const row = await findItem('fake-a/swift-latest');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
-    expect(row.querySelector('.rv-form p')?.textContent).toBe(
-      'fake-a/swift-latest is a moving alias: its target changes without notice, so it cannot be mapped. Reject it instead.',
-    );
-    expect(within(row).queryAllByRole('radio')).toHaveLength(0);
-    expect(within(row).queryByLabelText('Note (optional)')).toBeNull();
-    expect(within(row).queryByRole('button', { name: 'Accept' })).toBeNull();
-    expect(within(row).getByRole('button', { name: 'Cancel' })).toBeTruthy();
-    expect(writes).toHaveLength(0);
+    expect(within(row).getByText('It is a moving alias: its target changes without notice, so it cannot be mapped. Reject it.')).toBeTruthy();
+    expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reject']);
+  });
+
+  it('names each accept button by what accepting does', async () => {
+    renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    const first = (subject: string) => within(itemOf(subject)).getAllByRole('button')[0].textContent;
+    expect(first('fake-a/Swift-2')).toBe('Map this id');
+    expect(first('fake-b/mid-1-b')).toBe('Map this id');
+    expect(first('demo:offer:fake-a/swift-3 price.input')).toBe('Run without guards');
+    expect(first('demo:size')).toBe('Run without guards');
+    for (const s of ['family:swift:acme/swift-4', 'family:swift:acme/swift-4b', 'offer:fake-a/swift-3', 'family:cirrus:nimbus/cirrus-1']) {
+      expect(first(s)).toBe('Close item');
+    }
   });
 
   it('accepts an unmatched id with a suggestion', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
     const row = await findItem('fake-a/Swift-2');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     expect((within(row).getByRole('radio', { name: 'acme/swift-2' }) as HTMLInputElement).checked).toBe(true);
     expect((within(row).getByRole('radio', { name: 'Another identity' }) as HTMLInputElement).checked).toBe(false);
     await user.type(within(row).getByLabelText('Note (optional)'), 'same model, other case');
     const before = lists(calls);
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
 
     await waitFor(() => expect(lists(calls)).toBe(before + 1));
     expect(writes).toHaveLength(1);
@@ -251,18 +256,18 @@ describe('review screen', () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
     const row = await findItem('fake-a/swift-2-0611');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     expect(within(row).getAllByRole('radio').map((r) => r.getAttribute('aria-label') ?? r.parentElement?.textContent)).toEqual([
       'acme/swift-2', 'acme/swift-1', 'Another identity',
     ]);
     await user.click(within(row).getByRole('radio', { name: 'Another identity' }));
     await user.type(within(row).getByLabelText('Note (optional)'), 'the June release');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     expect(within(row).getByText('Pick or type the identity this id is.')).toBeTruthy();
     expect(writes).toHaveLength(0);
 
     await user.type(within(row).getByPlaceholderText('lab/model'), 'acme/swift-1');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/catalog/review/13/accept');
     expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-1' });
@@ -272,8 +277,8 @@ describe('review screen', () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ hash: '#/review', routes: [signedInAs('change'), ...reviewRoutes({ writes })] });
     const row = await findItem('fake-a/swift-latest');
-    expect(within(row).queryByRole('button', { name: 'Accept' })).toBeNull();
-    expect(screen.queryAllByRole('button', { name: 'Accept' })).toHaveLength(0);
+    expect(within(row).queryByRole('button', { name: ACCEPT })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: ACCEPT })).toHaveLength(0);
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
     expect(within(row).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.type(within(row).getByLabelText('On behalf of'), 'TICKET-7');
@@ -330,7 +335,7 @@ describe('review screen', () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ writes }) });
     const row = await findItem('fake-a/Swift-2');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     const picked = within(row).getByRole('radio', { name: 'acme/swift-2' }) as HTMLInputElement;
     picked.focus();
     await user.tab();
@@ -339,7 +344,7 @@ describe('review screen', () => {
     expect(document.activeElement).toBe(within(row).getByLabelText('Note (optional)'));
     expect(picked.checked).toBe(true);
     await user.keyboard('same model, other case');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-2' });
   });
@@ -348,7 +353,7 @@ describe('review screen', () => {
     const guard = { id: 33, project: 'demo', kind: 'guard', subject: 'demo:churn', details: { guard: 'churn', text: 'too many changes' }, status: 'open', opened_at: '2026-11-24T09:00:00Z' };
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [guard as unknown as ReviewItem] }) });
     const row = await findItem('demo:churn');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     expect(row.querySelector('.rv-form p')?.textContent).toBe(
       'Accepting runs its source again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
         'If the run does not finish, the item stays open.',
@@ -360,7 +365,8 @@ describe('review screen', () => {
       details: { run_id: 7, source: 'demo', guard: 'price', scope: 'price', offer: 'demo-a/swift-3', text: 'offer demo-a/swift-3 price.input would change from 2.4 to 24: more than 3x' } };
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [held as unknown as ReviewItem] }) });
     const row = await findItem('demo:offer:demo-a/swift-3 price');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    expect(within(row).getByRole('button', { name: 'Write this price' })).toBeTruthy();
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     expect(row.querySelector('.rv-form p')?.textContent).toBe(
       'Accepting writes the price source demo read to offer demo-a/swift-3, as one catalog change. Nothing else changes. ' +
         "Models that follow the catalog's price take it after the next good catalog run. " +
@@ -377,23 +383,23 @@ describe('review screen', () => {
     };
     const { user } = renderWithApp({ hash: '#/review', routes: [refuse, ...reviewRoutes()] });
     const row = await findItem('demo:offer:fake-a/swift-3 price.input');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     expect(row.querySelector('.rv-form p')?.textContent).toBe(
       'Accepting runs source demo again with its guards skipped. Every other open guard item of this source is accepted with it. ' +
         'If the run does not finish, the item stays open.',
     );
     await user.type(within(row).getByLabelText('Note (optional)'), 'the price is right');
-    await user.click(within(row).getByRole('button', { name: 'Accept' }));
+    await user.click(within(row).getByRole('button', { name: ACCEPT }));
     expect(await within(row).findByText('accepting a guard needs the admin role in project demo')).toBeTruthy();
     expect(within(row).getByLabelText('Note (optional)')).toBeTruthy();
-    expect((within(row).getByRole('button', { name: 'Accept' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((within(row).getByRole('button', { name: ACCEPT }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('shows no buttons to a read user', async () => {
     renderWithApp({ hash: '#/review', routes: [signedInAs('read'), ...reviewRoutes()] });
     await findItem('fake-a/swift-latest');
     expect(subjects()).toHaveLength(10);
-    expect(screen.queryAllByRole('button', { name: 'Accept' })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: ACCEPT })).toHaveLength(0);
     expect(screen.queryAllByRole('button', { name: 'Reject' })).toHaveLength(0);
   });
 
