@@ -33,7 +33,12 @@ describe('upstream stylesheet', () => {
   });
 
   it('fixes the column widths of "Where bobr looks" on a wide screen, so both tables share one grid', () => {
-    expect(css).toMatch(/@media \(min-width:768px\)\{\.up \.up-src \.dtbl\{table-layout:fixed\}\}/);
+    // The grid's fixed columns take 732px: from 1200px wide the details column keeps at least 176px of the card.
+    expect(css).toMatch(/@media \(min-width:1200px\)\{\.up \.up-src \.dtbl\{table-layout:fixed\}\}/);
+    expect(css).not.toMatch(/@media \(min-width:768px\)\{\.up \.up-src \.dtbl\{table-layout:fixed\}\}/);
+    // A narrower window sizes each table by its words, so the details column never shrinks to nothing under its
+    // neighbours and the table never scrolls sideways.
+    expect(css).toMatch(/@media \(min-width:768px\) and \(max-width:1199px\)\{\.up \.up-src \.dtbl col\{width:auto !important\}\}/);
     // Check now is wider than its column's padded box: it keeps to the right edge, as the heading's does.
     expect(css).toMatch(/@media \(min-width:768px\)\{\.up \.up-src \.dtbl td\.r > \.dtbl-v\{display:flex;justify-content:flex-end\}\}/);
   });

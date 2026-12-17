@@ -57,7 +57,11 @@
 .up .up-src .st.fail{color:var(--red)}
 /* a vendor whose list failed links its page, under the failure, in line with its words */
 .up .up-src .up-fix{display:block;margin:2px 0 0 14px;font-size:12.5px}
-@media (min-width:768px){.up .up-src .dtbl{table-layout:fixed}}
+/* Both tables share one grid (Sources.tsx, GRID), whose fixed columns take 732px: from 1200px wide the details
+   column keeps at least 176px of the card. A narrower window sizes each table by its words, so the details never
+   shrink to nothing under their neighbours and the table never scrolls sideways. */
+@media (min-width:1200px){.up .up-src .dtbl{table-layout:fixed}}
+@media (min-width:768px) and (max-width:1199px){.up .up-src .dtbl col{width:auto !important}}
 /* Check now is wider than its 96px column's padded box: it keeps to the column's right edge and takes the room it
    lacks from the padding on its left, so it lines up with the heading's (.up-ends) and the table never scrolls sideways. */
 @media (min-width:768px){.up .up-src .dtbl td.r > .dtbl-v{display:flex;justify-content:flex-end}}
