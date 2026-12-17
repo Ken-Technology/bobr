@@ -26,6 +26,13 @@
 .ky .ky-at{display:none}
 @media (min-width:768px){.ky .ky-when > .ky-by{max-width:108px}}
 .ky .ky-bound{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+/* from a tablet up a header wraps onto two lines ("Spend this month", "Calls, 7 days") and gives its width to the
+   Role column, whose grants keep one line each, so the table keeps Last used in its card at 1280 px. Its sort
+   button keeps its words on one line and its height fixed (datatable.css), so it wraps too */
+@media (min-width:768px){
+  .ky .dtbl thead th{white-space:normal;vertical-align:bottom}
+  .ky .dtbl thead .dtbl-sort{height:auto;min-height:24px;white-space:normal;text-align:inherit}
+}
 
 /* the revoke drawer's words; the drawer draws in place, under .ky */
 .ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}

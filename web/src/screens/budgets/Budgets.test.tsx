@@ -135,7 +135,7 @@ describe('budgets screen', () => {
     expect(phone).toMatch(/\.bud \.dtbl-aside \.dtbl-lbl\{display:none\}/);
     expect(phone).toMatch(/\.bud \.dtbl-row > td:has\(\.bud-noout\)\{display:none\}/);
     expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row:has\(> \.dtbl-aside\):has\(\.bud-edit\)\{grid-template-columns:minmax\(0,1fr\) auto auto\}/);
-    expect(phone).toMatch(/\.bud \.dtbl-row > td:has\(\.bud-edit\)\{grid-column:3;grid-row:1;align-self:center\}/);
+    expect(phone).toMatch(/\.bud \.dtbl-row > td:has\(\.bud-edit\)\{display:block;grid-column:3;grid-row:1;align-self:center\}/);
     expect(phone).toMatch(/\.bud \.dtbl-row > td:has\(\.bud-edit\) \.dtbl-lbl\{display:none\}/);
     renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
     await screen.findByRole('link', { name: 'new-one' });

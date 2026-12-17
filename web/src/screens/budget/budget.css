@@ -51,10 +51,10 @@
 .bdt .bdt-tip .k1,.bdt .bdt-tip .k2{width:8px;height:2px;border-radius:2px;background:var(--violet)}
 .bdt .bdt-tip .k2{opacity:.5}
 
-/* buckets: a grid per row, as the list */
+/* buckets: a grid per row, as the list; the State column is as wide as "over, not blocking" on one line */
 .bdt .bdt-count{font-size:12px;color:var(--muted)}
 .bdt .bdt-search{padding:0 16px 12px;max-width:420px}
-.bdt .bdt-tr{display:grid;grid-template-columns:minmax(0,1.6fr) 90px 90px minmax(150px,1.2fr) 100px;gap:14px;align-items:center;min-height:44px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.bdt .bdt-tr{display:grid;grid-template-columns:minmax(0,1.6fr) 90px 90px minmax(150px,1.2fr) 128px;gap:14px;align-items:center;min-height:44px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px}
 .bdt .bdt-th{min-height:34px;padding-top:0;padding-bottom:0;font-size:12px;color:var(--muted)}
 .bdt .bdt-tr:not(.bdt-th):hover{background:var(--hover)}
 .bdt .bdt-tr.on,.bdt .bdt-tr.on:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}

@@ -62,8 +62,9 @@
   .bud .dtbl.can-sel .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
   .bud .dtbl-aside .dtbl-lbl{display:none}
   .bud .dtbl-row > td:has(.bud-noout){display:none}
-  /* Edit sits on the card's first line, right of the state, not under Type */
+  /* Edit sits on the card's first line, right of the state, not under Type. Its cell is a block, not the card's
+     label and value grid, so it is as wide as its button and leaves the name its room */
   .bud .dtbl .dtbl-row:has(> .dtbl-aside):has(.bud-edit){grid-template-columns:minmax(0,1fr) auto auto}
-  .bud .dtbl-row > td:has(.bud-edit){grid-column:3;grid-row:1;align-self:center}
+  .bud .dtbl-row > td:has(.bud-edit){display:block;grid-column:3;grid-row:1;align-self:center}
   .bud .dtbl-row > td:has(.bud-edit) .dtbl-lbl{display:none}
 }
