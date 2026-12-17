@@ -57,8 +57,9 @@ function Breakable({ name }: { name: string }) {
 }
 
 // Sides is "What each side ran": one column per side, headed by its role (when there are two or more) and its
-// name; one row per fact a side set, marked "differs" when the sides that show facts disagree. A side that shows
-// a note has one cell spanning the rows.
+// name; one row per fact a side set, marked with a grey "differs" pill when the sides that show facts disagree. A
+// side that shows a note has one cell spanning the rows. Each cell carries its side's name (data-side), which a
+// phone, where the table becomes blocks, draws on the cell's left.
 function Sides({ sides }: { sides: RunSide[] }) {
   if (!sides.length) return <p className="rt-none">No candidates.</p>;
   const rows = sideRows(sides);
@@ -77,19 +78,19 @@ function Sides({ sides }: { sides: RunSide[] }) {
             <td />
             {sides.map((s, j) => {
               const n = notes[j];
-              return <td key={s.candidate} className="rt-note">{n ? <Note n={n} /> : <span className="faint">{NONE}</span>}</td>;
+              return <td key={s.candidate} data-side={s.candidate} className="rt-note">{n ? <Note n={n} /> : <span className="faint">{NONE}</span>}</td>;
             })}
           </tr>
         ) : rows.map((row, i) => (
           <tr key={row.key} className={row.differs ? 'dif' : undefined}>
             <th scope="row">
               {row.label}
-              {row.differs && <span className="rt-dif"><span className="rt-dot" aria-hidden="true" />differs</span>}
+              {row.differs && <Pill tone="neutral" className="rt-dif">differs</Pill>}
             </th>
             {sides.map((s, j) => {
               const n = notes[j];
-              if (n) return i === 0 ? <td key={s.candidate} rowSpan={rows.length} className="rt-note"><Note n={n} /></td> : null;
-              return <td key={s.candidate}><Cell c={row.cells[j]} /></td>;
+              if (n) return i === 0 ? <td key={s.candidate} data-side={s.candidate} rowSpan={rows.length} className="rt-note"><Note n={n} /></td> : null;
+              return <td key={s.candidate} data-side={s.candidate}><Cell c={row.cells[j]} /></td>;
             })}
           </tr>
         ))}
