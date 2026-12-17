@@ -16,4 +16,8 @@ describe('upstream stylesheet', () => {
     expect(css).not.toMatch(/\.up-foot a\{/);
     expect(css).toMatch(/\.up \.up-foot \.link\{font-size:inherit\}/);
   });
+
+  it("sets a vendor's own rule in the text color, heavier than one that follows the project", () => {
+    expect(css).toMatch(/\.up \.up-own\{color:var\(--text\);font-weight:500\}/);
+  });
 });

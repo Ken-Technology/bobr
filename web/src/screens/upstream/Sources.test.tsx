@@ -223,6 +223,7 @@ describe('where bobr looks', () => {
     expect(within(cell).getByText('Last 30 days:').className).toBe('up-lbl');
     const retiring = screen.getByText('A model is retiring, or a vendor no longer lists it').closest('tr') as HTMLElement;
     expect(retiring.querySelector('td.up-n')!.classList.contains('up-skip')).toBe(true);
+    expect(retiring.querySelector('td.up-n')!.textContent).toBe('Not counted');
   });
 
   it('has no check buttons for a reader, and counts 30 days per rule', async () => {

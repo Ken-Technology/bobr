@@ -144,8 +144,10 @@ describe('upstream rules', () => {
     const table = await screen.findByRole('table', { name: 'Vendor rules' });
     const b = within(table).getByText('fake-b').closest('tr') as HTMLElement;
     expect(within(b).getByText('Apply automatically')).toBeTruthy();
+    expect(within(b).getByText('Apply automatically').className).toBe('up-own');
     const a = within(table).getByText('fake-a').closest('tr') as HTMLElement;
-    expect(within(a).getByText("Project's: Ignore")).toBeTruthy(); // new models: the project ignores them
+    expect(within(a).getByTitle("The project's rule: Ignore").textContent).toBe('Same as project'); // new models: the project ignores them
+    expect(within(a).queryByText(/^Project's: /)).toBeNull();
     await user.click(within(b).getByRole('button', { name: 'Edit rules for fake-b' }));
     const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
     expect(within(dialog).getByRole('option', { name: "Project's rule (Ignore)" })).toBeTruthy(); // new models

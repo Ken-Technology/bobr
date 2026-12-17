@@ -19,14 +19,14 @@ import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Segmented } from '../../ui/kit';
 import { specOf } from '../registry/registry';
 import { followsCatalogPrices, noPriceWhy } from '../registry/VendorsBulk';
-import { type Rule, type RuleKind, RULE_KINDS, RULE_SHORT, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
+import { type Rule, type RuleKind, RULE_KINDS, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
 import { SourcesCard } from './Sources';
 import { STATS, type Stats, statText } from './sources';
 import { VendorRulesDialog } from './VendorRules';
 
 const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
 
-// counted draws a rule row's last 30 days; the dash (loading, or the retirement row) is faint. A phone hides the
+// counted draws a rule row's last 30 days; the dash (loading) is faint. A phone hides the
 // table's head, so the cell names its column there.
 const counted = (text: string) => (
   <><span className="up-lbl">Last 30 days: </span>{text === NONE ? <span className="faint">{NONE}</span> : text}</>
@@ -92,7 +92,9 @@ export function UpstreamPage() {
         const none = k.kind === 'price_change' ? noPriceWhy(spec) : undefined;
         if (none) return <span className="faint" title={none.why}>{none.short}</span>;
         const own = spec.upstream?.[k.kind];
-        return own ? RULE_SHORT[own] : <span className="faint">Project's: {RULE_SHORT[ruleOf(rules, k.kind)]}</span>;
+        if (own) return <span className="up-own">{RULE_WORDS[own]}</span>;
+        const project = RULE_WORDS[ruleOf(rules, k.kind)];
+        return <span className="faint" title={`The project's rule: ${project}`}>Same as project</span>;
       },
     })),
   ];
@@ -143,7 +145,7 @@ export function UpstreamPage() {
                       <div className="muted up-note">Calls to a retired model fail, so these always show.</div>
                     </th>
                     <td className="muted">Always in the inbox</td>
-                    <td className="up-n up-skip">{counted(NONE)}</td>
+                    <td className="up-n up-skip"><span className="faint">Not counted</span></td>
                   </tr>
                 </tbody>
               </table>
