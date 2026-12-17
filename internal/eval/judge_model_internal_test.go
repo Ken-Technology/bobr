@@ -4,6 +4,7 @@
 package eval
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -144,6 +145,92 @@ func TestModelReason(t *testing.T) {
 	} {
 		if got := modelReason(c.changed, c.what, c.known); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestAnswerFieldsSortsEveryField: every field of a model spec, its capabilities, a tier and a route entry is either
+// cleared by answerFields, as one that changes neither what a call sends nor which models may answer it, or kept. A
+// field added to one of them later fails here until it is sorted into one list or the other.
+func TestAnswerFieldsSortsEveryField(t *testing.T) {
+	cleared := map[string]bool{
+		"ModelSpec.Family": true, "ModelSpec.Catalog": true, "ModelSpec.Aliases": true, "ModelSpec.Price": true,
+		"ModelSpec.ReserveMS": true, "Capabilities.ContextWindow": true, "Tier.Pool": true,
+		"RouteVendor.Weight": true, "RouteVendor.Limits": true, "RouteVendor.On": true, "RouteVendor.Price": true,
+		"RouteVendor.MaxInputTokens": true, "RouteVendor.RateLimit": true, "RouteVendor.TimeoutMS": true,
+		"RouteVendor.FirstTokenMS": true, "RouteVendor.FirstAnswerMS": true, "RouteVendor.IdleMS": true,
+		"RouteVendor.RetryMS": true,
+	}
+	// each sets one field of a zero value of typ in a spec, and answers that field after answerFields.
+	each := func(typ reflect.Type, set func(spec *core.ModelSpec, at func(reflect.Value) reflect.Value),
+		at func(core.ModelSpec) reflect.Value) {
+		for i := range typ.NumField() {
+			f := typ.Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			var spec core.ModelSpec
+			set(&spec, func(v reflect.Value) reflect.Value { fillNonZero(v.Field(i)); return v })
+			name := typ.Name() + "." + f.Name
+			if kept := !at(answerFields(spec)).Field(i).IsZero(); kept == cleared[name] {
+				t.Errorf("%s: kept %v, want kept %v", name, kept, !cleared[name])
+			}
+		}
+	}
+	each(reflect.TypeFor[core.ModelSpec](),
+		func(s *core.ModelSpec, at func(reflect.Value) reflect.Value) { at(reflect.ValueOf(s).Elem()) },
+		func(s core.ModelSpec) reflect.Value { return reflect.ValueOf(s) })
+	each(reflect.TypeFor[core.Capabilities](),
+		func(s *core.ModelSpec, at func(reflect.Value) reflect.Value) {
+			at(reflect.ValueOf(&s.Capabilities).Elem())
+		},
+		func(s core.ModelSpec) reflect.Value { return reflect.ValueOf(s.Capabilities) })
+	each(reflect.TypeFor[core.Tier](),
+		func(s *core.ModelSpec, at func(reflect.Value) reflect.Value) {
+			s.Route = make([]core.Tier, 1)
+			at(reflect.ValueOf(&s.Route[0]).Elem())
+		},
+		func(s core.ModelSpec) reflect.Value { return reflect.ValueOf(s.Route[0]) })
+	each(reflect.TypeFor[core.RouteVendor](),
+		func(s *core.ModelSpec, at func(reflect.Value) reflect.Value) {
+			s.Route = []core.Tier{{Vendors: make([]core.RouteVendor, 1)}}
+			at(reflect.ValueOf(&s.Route[0].Vendors[0]).Elem())
+		},
+		func(s core.ModelSpec) reflect.Value { return reflect.ValueOf(s.Route[0].Vendors[0]) })
+}
+
+// fillNonZero sets v, and every exported field, element and entry below it, to a value that is not zero.
+func fillNonZero(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString("x")
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		v.SetInt(1)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		v.SetUint(1)
+	case reflect.Float32, reflect.Float64:
+		v.SetFloat(1)
+	case reflect.Pointer:
+		p := reflect.New(v.Type().Elem())
+		fillNonZero(p.Elem())
+		v.Set(p)
+	case reflect.Slice:
+		s := reflect.MakeSlice(v.Type(), 1, 1)
+		fillNonZero(s.Index(0))
+		v.Set(s)
+	case reflect.Map:
+		m, k, e := reflect.MakeMap(v.Type()), reflect.New(v.Type().Key()).Elem(), reflect.New(v.Type().Elem()).Elem()
+		fillNonZero(k)
+		fillNonZero(e)
+		m.SetMapIndex(k, e)
+		v.Set(m)
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() {
+				fillNonZero(v.Field(i))
+			}
 		}
 	}
 }

@@ -126,7 +126,8 @@ func answerFields(spec core.ModelSpec) core.ModelSpec {
 	spec.Capabilities.ContextWindow = 0
 	route := make([]core.Tier, len(spec.Route))
 	for i, t := range spec.Route {
-		route[i].Vendors = make([]core.RouteVendor, len(t.Vendors))
+		route[i] = t
+		route[i].Pool, route[i].Vendors = nil, make([]core.RouteVendor, len(t.Vendors))
 		for j, rv := range t.Vendors {
 			rv.Lane = rv.LaneOf()
 			rv.Weight, rv.Limits, rv.On, rv.Price, rv.MaxInputTokens, rv.RateLimit = 0, core.Limits{}, nil, nil, nil, ""
