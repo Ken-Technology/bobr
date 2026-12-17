@@ -4,7 +4,7 @@
 // Settings > Upstream changes: what bobr does with each kind of change it finds upstream, for the project and
 // per vendor, and says when no vendor follows catalog prices. The project's rules live on the settings object
 // (catalog.upstream), a vendor's on the vendor.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec, VendorSpec } from '../../api/types';
 import { NONE } from '../../lib/format';
@@ -18,19 +18,36 @@ import { EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Segmented } from '../../ui/kit';
 import { specOf } from '../registry/registry';
+import { inboxHref } from '../inbox/links';
 import { followsCatalogPrices, noPriceWhy } from '../registry/VendorsBulk';
 import { type Rule, type RuleKind, RULE_KINDS, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
 import { SourcesCard } from './Sources';
-import { STATS, type Stats, statText } from './sources';
+import { STATS, type Stats, statParts } from './sources';
 import { VendorRulesDialog } from './VendorRules';
 
 const labelOf = (kind: RuleKind) => RULE_KINDS.find((k) => k.kind === kind)!.label;
 
-// counted draws a rule row's last 30 days; the dash (loading) is faint. A phone hides the
-// table's head, so the cell names its column there.
-const counted = (text: string) => (
-  <><span className="up-lbl">Last 30 days: </span>{text === NONE ? <span className="faint">{NONE}</span> : text}</>
-);
+// Counted draws a rule row's last 30 days: each count an inbox tab lists links there, filtered to the kind. The dash
+// (loading) is faint. A phone hides the table's head, so the cell names its column there.
+function Counted({ stats, kind }: { stats: Stats | undefined; kind: string }) {
+  const s = statParts(stats, kind);
+  return (
+    <>
+      <span className="up-lbl">Last 30 days: </span>
+      {s === NONE ? <span className="faint">{NONE}</span> : typeof s === 'string' ? s : (
+        <>
+          {s.seen}:{' '}
+          {s.parts.map((p, i) => (
+            <Fragment key={p.text}>
+              {i > 0 && ', '}
+              {p.state ? <a className="link" href={inboxHref({ state: p.state, kind })}>{p.text}</a> : p.text}
+            </Fragment>
+          ))}
+        </>
+      )}
+    </>
+  );
+}
 
 const CONFLICT = "Someone else changed the project's settings meanwhile. Change rule again to set it on their latest version.";
 
@@ -100,7 +117,7 @@ export function UpstreamPage() {
   ];
   if (vendorAdmin) {
     columns.push({
-      key: 'edit', header: '', align: 'right',
+      key: 'edit', header: '', align: 'right', phoneAside: true,
       cell: (v) => <Button size="sm" variant="ghost" aria-label={`Edit rules for ${v.name}`} onClick={() => setEditing(v.name)}>Edit</Button>,
     });
   }
@@ -136,7 +153,7 @@ export function UpstreamPage() {
                           />
                         ) : RULE_WORDS[ruleOf(rules, k.kind)]}
                       </td>
-                      <td className="muted up-n">{counted(statText(stats.data, k.kind))}</td>
+                      <td className="muted up-n"><Counted stats={stats.data} kind={k.kind} /></td>
                     </tr>
                   ))}
                   <tr>

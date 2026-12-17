@@ -10,7 +10,7 @@ import { count } from '../../lib/format';
 import { headerProblem } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { EntityLink } from '../../ui/EntityLink';
+import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { ConfirmDialog, Switch } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Status } from '../../ui/kit';
 import { useReloadInbox } from '../inbox/count';
@@ -89,31 +89,48 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
   const vendors = all.find((s) => s.kind === 'vendors');
   const catalogs = all.filter((s) => s.kind !== 'vendors');
 
+  // GRID is the columns both tables share, so Last check, the switches and Check now line up across the card: name
+  // 180px, details the rest, how often 120px, last check 240px, then the switch and the button 96px each. A column
+  // that does not apply to a table is blank, and a phone leaves it out.
+  const hasSwitch = catalogs.some((s) => s.editable);
+  const blank = <T,>(key: string, width: string): Column<T> => ({ key, header: '', width, hidePhone: true, cell: () => false });
+  const ends = <T,>(): Column<T>[] => [...(hasSwitch ? [blank<T>('on', '96px')] : []), ...(canCheck ? [blank<T>('check', '96px')] : [])];
+
   const vendorCols: Column<VendorList>[] = [
-    { key: 'vendor', header: 'Vendor', cell: (v) => <EntityLink kind="vendor" name={v.vendor} preview={false} /> },
-    { key: 'listed', header: 'Models listed', align: 'right', cell: (v) => count(v.listed) },
-    { key: 'last', header: 'Last check', cell: (v) => lastCheck(vendorState(v)) },
+    { key: 'vendor', header: 'Vendor', width: '180px', cell: (v) => <EntityLink kind="vendor" name={v.vendor} preview={false} /> },
+    { key: 'listed', header: 'Models listed', cell: (v) => count(v.listed) },
+    blank('every', '120px'),
+    {
+      key: 'last', header: 'Last check', width: '240px',
+      // A vendor whose list failed links its page, where its key and its address are set.
+      cell: (v) => {
+        const st = vendorState(v);
+        if (st.tone !== 'fail') return lastCheck(st);
+        return <>{lastCheck(st)}<a className="link up-fix" href={entityHref('vendor', v.vendor)}>Open the vendor page</a></>;
+      },
+    },
+    ...ends<VendorList>(),
   ];
   const sourceCols: Column<Source>[] = [
     {
-      key: 'source', header: 'Source',
+      key: 'source', header: 'Source', width: '180px',
       // A file source's name is its catalog_source object's, so it is mono; a built-in source shows its label.
       cell: (s) => s.kind === 'file'
         ? <><span className="mono">{s.name}</span>{s.location && <div className="mono muted up-note">{s.location}</div>}</>
         : sourceLabel(s),
     },
     { key: 'gives', header: 'What it gives', hidePhone: true, cell: (s) => sourceGives(s) },
-    { key: 'every', header: 'How often', hidePhone: true, cell: (s) => <span className="up-nw">{s.kind === 'seed' ? 'Once' : every(s.every_seconds)}</span> },
-    { key: 'last', header: 'Last check', cell: (s) => lastCheck(sourceState(s)) },
+    { key: 'every', header: 'How often', width: '120px', hidePhone: true, cell: (s) => <span className="up-nw">{s.kind === 'seed' ? 'Once' : every(s.every_seconds)}</span> },
+    { key: 'last', header: 'Last check', width: '240px', cell: (s) => lastCheck(sourceState(s)) },
   ];
   // The switch comes before Check now, under its own head, so neither reads as the other's label.
   // The snapshot has no switch: it loads once, and its cell says so.
-  if (catalogs.some((s) => s.editable)) {
-    sourceCols.push({ key: 'on', header: 'Checks', cell: (s) => (s.kind === 'seed' ? <span className="muted up-nw">Runs once</span> : onOff(s)) });
+  if (hasSwitch) {
+    sourceCols.push({ key: 'on', header: 'Checks', width: '96px', cell: (s) => (s.kind === 'seed' ? <span className="muted up-nw">Runs once</span> : onOff(s)) });
   }
   if (canCheck) {
     sourceCols.push({
-      key: 'check', header: '', align: 'right',
+      key: 'check', header: '', align: 'right', width: '96px', phoneAside: true,
       cell: (s) => checkable(s) && (
         <Button size="sm" variant="ghost" held={held} aria-label={`Check ${sourceLabel(s)} now`} onClick={() => check(s.name)}>
           {label(s.name, 'Check now')}
@@ -135,14 +152,19 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
       {list.error ? <ErrorState error={list.error} onRetry={list.reload} /> : list.data && (
         <>
           <div className="up-h">
-            <h3>Your vendors' lists</h3>
-            {vendors && <span className="muted">{every(vendors.every_seconds)}</span>}
-            {/* The run as a whole: off, never run or failed says why every row below is stale. */}
-            {vendors && sourceState(vendors).tone !== 'ok' && lastCheck(sourceState(vendors))}
-            {vendors && onOff(vendors)}
-            {canCheck && vendors && checkable(vendors) && (
-              <Button size="sm" variant="ghost" held={held} aria-label="Check every vendor now" onClick={() => check('vendors')}>{label('vendors', 'Check now')}</Button>
-            )}
+            <div className="up-hl">
+              <h3>Your vendors' lists</h3>
+              {vendors && <span className="muted">{every(vendors.every_seconds)}</span>}
+              {/* The run as a whole: off, never run or failed says why every row below is stale. */}
+              {vendors && sourceState(vendors).tone !== 'ok' && lastCheck(sourceState(vendors))}
+            </div>
+            {/* Over the tables' Checks and button columns, so the switch and Check now line up with each source's. */}
+            <div className="up-ends">
+              {vendors && onOff(vendors)}
+              {canCheck && vendors && checkable(vendors) && (
+                <Button size="sm" variant="ghost" held={held} aria-label="Check every vendor now" onClick={() => check('vendors')}>{label('vendors', 'Check now')}</Button>
+              )}
+            </div>
           </div>
           <DataTable label="Vendor lists" rows={vendors?.vendors ?? []} rowKey={(v) => v.vendor} columns={vendorCols}
             empty="No vendor of this project has a list bobr can read." />
