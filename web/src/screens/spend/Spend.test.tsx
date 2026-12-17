@@ -294,6 +294,15 @@ describe('spend', () => {
     expect(calls.filter((c) => c.path === '/admin/v1/budgets')).toHaveLength(1);
   });
 
+  it('links a project with one budget to the Budgets list without counting it', async () => {
+    const one: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: budgetList().filter((b) => b.name === 'metered-op') } }) };
+    renderWithApp({ routes: [spend, one], hash: '#/spend' });
+    const card = (await screen.findByRole('heading', { name: 'Near a limit' })).closest('.card') as HTMLElement;
+    expect([...card.querySelectorAll('.sp-near-row')]).toHaveLength(1);
+    expect(within(card).getByRole('link', { name: 'Open Budgets' }).getAttribute('href')).toBe('#/budgets');
+    expect(within(card).queryByText(/See all/)).toBeNull();
+  });
+
   it('draws no Near a limit card when every budget is fine, the budgets cannot be read, or the month is past', async () => {
     const fine: FixtureRoute = { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: budgetList().filter((b) => b.name === 'fc') } }) };
     await renderSettled({ routes: [spend, fine], hash: '#/spend' });

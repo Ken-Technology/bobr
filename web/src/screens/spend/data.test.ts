@@ -184,6 +184,8 @@ describe('callerLink', () => {
     expect(callerLink('checkout-web', now)).toBe('#/calls?q=caller%3Acheckout-web&since=2026-12-01&until=2027-01-01');
     expect(callerLink('ana@example.com', now)).toBe('#/calls?q=caller%3Aana%40example.com&since=2026-12-01&until=2027-01-01');
     expect(callerLink('my bot', now)).toBe('#/calls?q=caller%3A%22my+bot%22&since=2026-12-01&until=2027-01-01');
+    // A quote or a backslash in a name is escaped inside the quotes, so the server reads the name whole.
+    expect(new URLSearchParams(callerLink('a"b\\c', now).split('?')[1]).get('q')).toBe('caller:"a\\"b\\\\c"');
   });
 });
 
