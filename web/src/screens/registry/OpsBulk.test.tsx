@@ -71,6 +71,33 @@ describe('operations: selecting rows', () => {
     expect(link.className).toBe('ent mono');
   });
 
+  it("follows a family to its current model's route, warns in amber when a vendor order names a vendor off the route, and leaves a model it cannot find empty", async () => {
+    // Its own operations list, so the shared store the later tests write to stays as seeded.
+    const op = (name: string, settings: Record<string, unknown>) => ({
+      project: 'demo', kind: 'operation', name, version: 1, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ana@example.com',
+      spec: { group: 'agents', type: 'chat', settings },
+    });
+    const ops: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/operation',
+      reply: () => ({ body: [op('agents.family', { model: 'swift' }), op('agents.gone', { model: 'gone-1' }), op('agents.stray', { model: 'large-1', vendors: ['fake-c', 'fake-x'] })] }),
+    };
+    // The families live in their own screen's fixtures: swift follows large-1.
+    const families: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/family',
+      reply: () => ({ body: [{ project: 'demo', kind: 'family', name: 'swift', version: 1, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ana@example.com', spec: { current: 'large-1' } }] }),
+    };
+    renderWithApp({ routes: [ops, families, ...ROUTES], hash: '#/operations' });
+    const row = async (name: string) => (await screen.findByRole('link', { name })).closest('tr') as HTMLElement;
+    expect((await row('agents.family')).querySelector('.rg-route')?.textContent).toBe('fake-a, fake-b → fake-c');
+    const stray = await row('agents.stray');
+    expect(stray.querySelector('.rg-route')).toBeNull();
+    const warn = stray.querySelector('.rg-warn') as HTMLElement;
+    expect(warn.textContent).toBe('fake-x is not on the route');
+    expect(warn.querySelector('.mono')?.textContent).toBe('fake-x');
+    const gone = await row('agents.gone');
+    expect(gone.querySelector('.rg-route, .rg-warn')).toBeNull();
+  });
+
   it('marks a sensitive operation with a grey Sensitive pill, where the A/B pill sits', async () => {
     renderWithApp({ routes: ROUTES, hash: '#/operations' });
     const row = (await screen.findByRole('link', { name: 'agents.plan' })).closest('tr') as HTMLElement;
