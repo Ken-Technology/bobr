@@ -16,6 +16,11 @@ describe('inbox stylesheet', () => {
     expect(css).toMatch(/\.ib \.ib-title,\.ib \.ib-meta,\.ib \.ib-cost,\.ib \.ib-unrouted\{font-variant-numeric:normal;font-feature-settings:"cv11" 1\}/);
   });
 
+  it('keeps tabular figures in the When column, which lines its times up', () => {
+    const rules = css.match(/[^{}]+\{[^}]*\}/g) ?? [];
+    expect(rules.filter((r) => r.includes('ib-when') && /font-(variant-numeric|feature-settings)/.test(r))).toEqual([]);
+  });
+
   it('colors only the names that are not links, so a link keeps the app\'s link look', () => {
     expect(css).toMatch(/\.ib \.ib-meta \.mono\{font-size:11\.8px\}/);
     expect(css).toMatch(/\.ib \.ib-meta \.mono:not\(\.ent\)\{color:var\(--text-2\)\}/);

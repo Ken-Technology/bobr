@@ -201,6 +201,45 @@ describe('Settings > History', () => {
     expect(meta.querySelector('.pill')).toBeNull();
   });
 
+  it('says reverting a change that created its object deletes it, and shows a refusal as the server words it', async () => {
+    const made = change(170, 'model', 'tiny-1', null, { price: { input: 0.1 } });
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { ...PAGE, changes: [made, ...PAGE.changes] } }) };
+    const undo: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/changes/170/revert',
+      reply: () => ({ body: { object: { kind: 'model', name: 'tiny-1', version: 2, deleted: true }, change: change(0, 'model', 'tiny-1', { price: { input: 0.1 } }, null) } }),
+    };
+    const { user } = await renderSettled({ routes: [undo, page, ...routes()], hash: '#/history' });
+    await user.click(within(screen.getByText('tiny-1').closest('.chg') as HTMLElement).getByRole('button', { name: 'Revert' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Revert · model tiny-1' });
+    expect((await within(dialog).findByText(/^This change created/)).textContent)
+      .toBe('This change created the model tiny-1, so reverting it deletes the model.');
+    expect(within(dialog).queryByText(/changed again after this change/)).toBeNull();
+    cleanup();
+    const refuse: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/changes/150/revert',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'model small-1 is at version 7, not 6' } } }),
+    };
+    const again = await renderSettled({ routes: [refuse, ...routes()], hash: '#/history' });
+    await again.user.click(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' }));
+    const refused = await screen.findByRole('dialog', { name: 'Revert · model small-1' });
+    expect((await within(refused).findByRole('alert')).textContent).toBe('model small-1 is at version 7, not 6');
+    expect(within(refused).queryByRole('button', { name: 'Revert' })).toBeNull();
+  });
+
+  it('offers a change key Revert on the kinds it may write, and none on a kind that needs admin', async () => {
+    const vendor = change(161, 'vendor', 'fake-a', { region: 'eu' }, { region: 'us' });
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { ...PAGE, changes: [...PAGE.changes, vendor] } }) };
+    await renderSettled({ routes: [signedInAs('change'), page, ...routes()], hash: '#/history' });
+    expect(within(entry(REVERT_LINE)).getByRole('button', { name: 'Revert' })).toBeTruthy();
+    expect(within(screen.getByText('fake-a').closest('.chg') as HTMLElement).queryByRole('button', { name: 'Revert' })).toBeNull();
+  });
+
+  it('keeps a change set on Show changes and Undo, with no Revert', async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const set = entry('Move 2 operations to search');
+    expect(within(set).getAllByRole('button').map((b) => b.textContent)).toEqual(['Show changes', 'Undo']);
+  });
+
   it('shows a reader the sets with no Undo', async () => {
     await renderSettled({ routes: [signedInAs('read'), ...routes()], hash: '#/history' });
     expect(screen.getByText('Move 2 operations to search')).toBeTruthy();
