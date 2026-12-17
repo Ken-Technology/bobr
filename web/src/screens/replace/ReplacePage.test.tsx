@@ -326,6 +326,8 @@ describe('Replace page', () => {
     const { sent, user } = await open('#/replace?from=small-1,large-1', []);
     expect(await screen.findByRole('heading', { name: 'Used by small-1' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Used by large-1' })).toBeTruthy();
+    // Each heading names its model in mono, as every object name on screen is.
+    expect([...document.querySelectorAll('.rp-mh .mono')].map((m) => m.textContent)).toEqual(['small-1', 'large-1']);
     expect(sent).toHaveLength(0);
     await user.click(screen.getByRole('combobox', { name: 'New model' }));
     await user.click(screen.getByRole('option', { name: /small-2/ }));

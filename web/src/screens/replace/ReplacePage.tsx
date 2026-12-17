@@ -156,7 +156,7 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
             {/* The later steps wait for the pick: each says what it will hold, and Apply stays off with why. */}
             <Step n={2} title="What changes" later>
               <p className="rp-b rp-wait">Pick the new model to see what each of these places becomes, and choose which ones move.</p>
-              {from.map((f) => <PlacesNow key={f} name={f} title={from.length > 1 ? `Used by ${f}` : undefined} />)}
+              {from.map((f) => <PlacesNow key={f} name={f} titled={from.length > 1} />)}
             </Step>
             <Step n={3} title="Apply" later>
               <div className="rp-b rp-go">
@@ -208,9 +208,10 @@ function Follows({ ops }: { ops: string[] }) {
 // PlacesNow is what names one old model before the new one is picked: the places Replace lists, grouped as step 2
 // groups them, each with what it is in Replace's words ("Default for its operations"). After a pick, step 2's
 // tables list the places the dry run plans, with what each becomes.
-function PlacesNow({ name, title }: { name: string; title?: string }) {
+function PlacesNow({ name, titled }: { name: string; titled?: boolean }) {
   const refs = useReferences('model', name);
-  const head = title && <h3 className="rp-mh">{title}</h3>;
+  // With two or more old models, each one's places go under its name.
+  const head = titled && <h3 className="rp-mh">Used by <span className="mono">{name}</span></h3>;
   let body: ReactNode = <p className="rp-b muted">Reading where it is named...</p>;
   if (refs.error !== undefined) {
     body = (
