@@ -29,6 +29,13 @@ describe('review stylesheet', () => {
     expect(css).toMatch(/\.rv \.rv-idline\{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;min-width:0\}/);
   });
 
+  it('keeps the queue one card with hairline rows on a phone', () => {
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).not.toMatch(/\.rv \.rv-list\{/);
+    expect(phone).not.toMatch(/\.rv \.rv-item\{/);
+    expect(css).toMatch(/\.rv \.rv-item\{border-top:1px solid var\(--line\)\}/);
+  });
+
   it('pushes Reject to the right end of its row on a phone', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.rv \.rv-btns > \.btn\.gh:not\(:first-child\)\{margin-left:auto\}/);
