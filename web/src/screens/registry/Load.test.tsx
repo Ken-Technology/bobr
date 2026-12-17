@@ -26,10 +26,12 @@ describe('route load', () => {
     const rows = rowsOf(table);
     expect(rows).toHaveLength(3);
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
-      ['Vendor', 'Place', 'Route limits', 'Load now', 'Limit a minute', 'Last 429', 'Hold']);
-    expect(rows[0]).toMatch(/fake-a.*Tier 0, first choice.*No limits.*9 of 24 learned.*500 rpm, 200,000 tpm, from the vendor's headers.*None recorded/);
-    expect(rows[1]).toMatch(/fake-b.*Tier 0, first choice.*10 at once, 600 a minute, 90,000 tokens a minute.*2 of 7\.2 learned/);
-    expect(rows[1]).toMatch(/600 rpm, 90,000 tpm, set on the route.*38 min ago, 1 in the last hour/);
+      ['Vendor', 'Place', 'Route limits', 'Load now', 'Limit a minute', 'Last rate limit', 'Hold']);
+    expect(rows[0]).toMatch(/fake-a.*Tier 0, first choice.*No limits.*9 of 24 learned.*500 calls and 200,000 tokens a minute, from the vendor's headers.*None recorded/);
+    expect(rows[1]).toMatch(/fake-b.*Tier 0, first choice.*10 at once, 600 a minute, 90,000 tokens a minute.*2 of 7 learned/);
+    expect(rows[1]).toMatch(/600 calls and 90,000 tokens a minute, set on the route.*38 min ago, 1 in the last hour/);
+    // A Last rate limit cell keeps each part whole: "None recorded" never breaks.
+    expect(within(table).getAllByText('None recorded').every((s) => s.classList.contains('ld-nw'))).toBe(true);
     expect(rows[2]).toMatch(/fake-c.*Tier 1, fallback.*None recorded.*held, 8 min left/);
     expect(screen.getByText(LOAD_NOTE)).toBeTruthy();
     expect(within(table).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
@@ -45,6 +47,9 @@ describe('route load', () => {
     const hold = within(table).getByText(/tenant key held/);
     expect(hold.textContent).toBe('tenant key held, 4 min left');
     expect(hold.closest('[title]')?.getAttribute('title')).toBe(`Key ${TENANT_B_KEY}`);
+    // A hold is a wait that ends on its own: an amber dot, not a red one.
+    expect(hold.classList.contains('warn')).toBe(true);
+    expect(hold.classList.contains('fail')).toBe(false);
   });
 
   it('asks for this model only', async () => {
@@ -107,7 +112,7 @@ describe('route load', () => {
     const table = screen.getByRole('table', { name: 'Load now' });
     const rows = rowsOf(table);
     expect(rows[0]).toMatch(/fake-a.*9 of 24 learned.*Trying again with the next call/);
-    expect(rows[1]).toMatch(/fake-b.*2 of 7\.2 learned.*Stopped, (19|20) s left/);
+    expect(rows[1]).toMatch(/fake-b.*2 of 7 learned.*Stopped, (19|20) s left/);
     expect(rows[2]).toMatch(/fake-c.*Stopped for every model, 3 min left/);
     // The words sit in the Load now cell, as a status: amber while it tries again, red while it sends nothing.
     expect(within(table).getByText('Trying again with the next call').closest('td')?.textContent).toMatch(/9 of 24 learnedTrying again with the next call$/);
@@ -145,7 +150,7 @@ describe('route load', () => {
 
   it('names tiers and load in words', () => {
     expect([tierName(0), tierName(1), tierName(2)]).toEqual(['Tier 0, first choice', 'Tier 1, fallback', 'Tier 2, fallback']);
-    expect(loadText({ concurrency: 7.2, in_flight: 2 } as never)).toBe('2 of 7.2 learned');
+    expect(loadText({ concurrency: 7.2, in_flight: 2 } as never)).toBe('2 of 7 learned');
     expect(loadText({ concurrency: 24, in_flight: 9 } as never)).toBe('9 of 24 learned');
   });
 
@@ -192,9 +197,9 @@ describe('route load', () => {
   });
 
   it('says where a rate limit came from, and the 429s bobr knows of', () => {
-    expect(rateLimitText({ rpm: 500, tpm: 200_000, limits_source: 'vendor_header' })).toBe("500 rpm, 200,000 tpm, from the vendor's headers");
-    expect(rateLimitText({ rpm: 600, tpm: 0, limits_source: 'config' })).toBe('600 rpm, set on the route');
-    expect(rateLimitText({ rpm: 0, tpm: 90_000, limits_source: 'learned' })).toBe('90,000 tpm, set on the route');
+    expect(rateLimitText({ rpm: 500, tpm: 200_000, limits_source: 'vendor_header' })).toBe("500 calls and 200,000 tokens a minute, from the vendor's headers");
+    expect(rateLimitText({ rpm: 600, tpm: 0, limits_source: 'config' })).toBe('600 calls a minute, set on the route');
+    expect(rateLimitText({ rpm: 0, tpm: 90_000, limits_source: 'learned' })).toBe('90,000 tokens a minute, set on the route');
     expect(rateLimitText({ rpm: 0, tpm: 0, limits_source: 'vendor_header' })).toBe('');
     const now = new Date('2026-12-15T12:00:00Z');
     expect(last429Text({ last_rate_limit_at: '2026-12-15T11:22:00Z', rate_limits_last_hour: 1 }, now)).toBe('38 min ago, 1 in the last hour');

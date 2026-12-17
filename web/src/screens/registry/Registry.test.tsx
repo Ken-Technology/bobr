@@ -137,7 +137,7 @@ describe('registry', () => {
     expect(screen.getByText('Tier 0')).toBeTruthy();
     expect(document.querySelector('.hop')?.textContent).toBe('If fake-c fails or is at its limit, the second tier');
     expect(screen.getByText('Tier 1')).toBeTruthy();
-    expect(screen.getByText('If the first tier fails')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Tier 1' })).getByText('Fallback').tagName).toBe('B');
     expect(screen.queryByText('Tier 2')).toBeNull();
     expect(screen.queryByText('fake-b')).toBeNull();
     const [c] = screen.getAllByText('fake-c');

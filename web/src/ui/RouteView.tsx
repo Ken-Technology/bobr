@@ -222,6 +222,14 @@ export interface RouteViewProps {
   modelPrice?: Price; // the model's own price: a row with no price of its own bills at it
 }
 
+// tierPlace is a tier's place in words, over its stored number: "First choice", "Fallback", "Second fallback".
+function tierPlace(i: number): string {
+  if (i === 0) return 'First choice';
+  if (i === 1) return 'Fallback';
+  const w = ordinal(i - 1); // ordinal(1) is "second"
+  return `${w.charAt(0).toUpperCase()}${w.slice(1)} fallback`;
+}
+
 // Entry is one vendor's row: who and as what, its pills, limits, share and the price its calls bill at, then
 // its notes, and with attempts what this call's tries there came to.
 function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane: Lane; share: number; p: RouteViewProps }) {
@@ -281,8 +289,8 @@ export function RouteView(p: RouteViewProps): ReactElement {
             )}
             <div className="tier" role="group" aria-label={`Tier ${i}`}>
               <div className="tl">
-                <b>Tier {i}</b>
-                <small>{i === 0 ? 'First choice' : `If the ${ordinal(i - 1)} tier fails`}</small>
+                <b>{tierPlace(i)}</b>
+                <small>Tier {i}</small>
               </div>
               <div>
                 {t.pool && <p className="rv-pool">{poolWords(t.pool, i === 0)}</p>}
