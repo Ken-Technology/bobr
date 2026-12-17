@@ -245,18 +245,19 @@ export interface Badge { text: string; title?: string }
 
 const ON_REQUEST = 'Asked for on each call that needs it';
 
-// claimBadges are the badges of what a vendor, route entry or key declares: zdr, then no training,
-// then one per region. An account claim's title is its evidence.
+// claimBadges are the badges of what a vendor, route entry or key declares: zero retention, then no training, then one
+// per region, in words. Each title gives the stored key and value, and an account claim's its evidence.
 export function claimBadges(p: VendorPrivacy | undefined): Badge[] {
   if (!p) return [];
   const out: Badge[] = [];
-  const claim = (level: string | undefined, words: string) => {
-    if (level === 'account') out.push({ text: `${words} account`, title: p.evidence ? `Evidence: ${p.evidence}` : undefined });
-    else if (level === 'request') out.push({ text: `${words} on request`, title: ON_REQUEST });
+  const claim = (key: 'zdr' | 'no_training', words: string) => {
+    const level = p[key];
+    if (level === 'account') out.push({ text: words, title: `${key}: account${p.evidence ? `. Evidence: ${p.evidence}` : ''}` });
+    else if (level === 'request') out.push({ text: `${words} on request`, title: `${key}: request. ${ON_REQUEST}` });
   };
-  claim(p.zdr, 'ZDR');
-  claim(p.no_training, 'no training');
-  for (const r of p.regions ?? []) out.push({ text: `region ${r}` });
+  claim('zdr', 'Zero retention');
+  claim('no_training', 'No training');
+  for (const r of p.regions ?? []) out.push({ text: `Region ${r}`, title: `regions: ${r}` });
   return out;
 }
 

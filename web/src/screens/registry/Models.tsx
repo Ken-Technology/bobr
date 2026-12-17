@@ -371,7 +371,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           </div>
           <Card className="rg-gap">
             <CardHeader title="Route">
-              {can(session, editRole('model')) && <Button size="sm" variant="ghost" onClick={() => setRouteOpen(true)}>Edit route</Button>}
+              {can(session, editRole('model')) && <Button size="xs" onClick={() => setRouteOpen(true)}>Edit route</Button>}
             </CardHeader>
             <RouteLanes route={m.route ?? []} model={name} modelPrice={m.price} />
             <RouteLoad model={name} spec={m} />

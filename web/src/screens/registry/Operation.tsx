@@ -12,6 +12,7 @@ import { ago, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
+import { EntityLink } from '../../ui/EntityLink';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
@@ -389,11 +390,15 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
   const vendors = v.settings.vendors?.value as string[] | undefined;
   return (
     <Card>
-      <CardHeader title={name ? <>Route for <span className="mono rg-plain">{name}</span>{run.family && `, family ${run.family}`}</> : 'Route'}>
-        {model && can(session, editRole('model')) && (
-          <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Edit the route on the model</Button>
-        )}
+      <CardHeader title="Route">
+        {model && can(session, editRole('model')) && <Button size="xs" onClick={() => setEditing(true)}>Edit route</Button>}
       </CardHeader>
+      {name && run.spec && (
+        <p className="rg-order">
+          Set on <EntityLink kind="model" name={name} preview={false} />
+          {run.family && <>, the current model of family <a className="ent mono" href={href('families', run.family)}>{run.family}</a></>}
+        </p>
+      )}
       {run.spec ? (
         <>
           {vendors?.length ? <p className="rg-order">Vendor order from {FROM[v.settings.vendors?.source ?? 'operation']}: {vendors.join(', ')}</p> : null}

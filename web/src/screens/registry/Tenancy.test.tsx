@@ -104,13 +104,13 @@ describe('tenancy: vendor badges', () => {
     renderWithApp({ routes: routes([]), hash: '#/vendors' });
     expect(await screen.findByText('fake-z')).toBeTruthy();
     const z = rowOf('fake-z');
-    expect(within(z).getByText('ZDR account').getAttribute('title')).toBe('Evidence: test DPA, section 4');
-    expect(within(z).getByText('no training account').getAttribute('title')).toBe('Evidence: test DPA, section 4');
-    expect(within(z).getByText('region eu-west-1')).toBeTruthy();
+    expect(within(z).getByText('Zero retention').getAttribute('title')).toBe('zdr: account. Evidence: test DPA, section 4');
+    expect(within(z).getByText('No training').getAttribute('title')).toBe('no_training: account. Evidence: test DPA, section 4');
+    expect(within(z).getByText('Region eu-west-1')).toBeTruthy();
     const r = rowOf('fake-r');
-    expect(within(r).getByText('ZDR on request')).toBeTruthy();
-    expect(within(r).getByText('no training on request')).toBeTruthy();
-    expect(within(r).getByText('region us')).toBeTruthy();
+    expect(within(r).getByText('Zero retention on request')).toBeTruthy();
+    expect(within(r).getByText('No training on request')).toBeTruthy();
+    expect(within(r).getByText('Region us')).toBeTruthy();
     expect(within(rowOf('fake-a')).getByText('None declared')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Privacy' })).toBeTruthy();
     // A phone hides the column heads and puts privacy on its own line, so the cell says what it is; the
@@ -122,7 +122,7 @@ describe('tenancy: vendor badges', () => {
   it('shows a route entry\'s own claims', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models/private-1' });
     const z = (await screen.findByText('z-private')).closest('.vrow') as HTMLElement;
-    expect(within(z).getByText('region eu-west-1')).toBeTruthy();
+    expect(within(z).getByText('Region eu-west-1')).toBeTruthy();
     const a = screen.getByText('a-private').closest('.vrow') as HTMLElement;
     expect(a.querySelector('.pill')).toBeNull();
     expect(within(a).queryByText('None declared')).toBeNull();
@@ -213,8 +213,8 @@ describe('tenancy: vendor privacy form', () => {
 
   it('a read user sees badges and no edit control', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...routes([])], hash: '#/vendors' });
-    expect(await screen.findByText('ZDR account')).toBeTruthy();
-    expect(screen.getByText('no training on request')).toBeTruthy();
+    expect(await screen.findByText('Zero retention')).toBeTruthy();
+    expect(screen.getByText('No training on request')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /privacy|edit/i })).toBeNull();
 
     window.location.hash = '#/operations/support.private';

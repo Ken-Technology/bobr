@@ -903,7 +903,7 @@ describe('registry: screens', () => {
     cleanup();
     renderWithApp({ routes: routes([], family), hash: '#/operations/support.reply/route' });
     expect(await screen.findByText('a-swift-2')).toBeTruthy();
-    expect(screen.getByText(', family swift', { exact: false }).textContent).toBe('Route for swift-2, family swift');
+    expect(screen.getByText(/^Set on/).textContent).toBe('Set on swift-2, the current model of family swift');
     expect(screen.queryByText(/is in the registry/)).toBeNull();
   });
 });

@@ -143,7 +143,7 @@ describe('RouteView', () => {
     expect(b.querySelector('.pr')?.getAttribute('title')).toBe("The model's price");
     expect(within(a).getByText('Own price').getAttribute('title')).toBe("This vendor's price replaces the model's");
     expect(within(a).getByText('Own capabilities').getAttribute('title')).toBe('Thinking: low, high.');
-    expect(within(a).getByText('ZDR account').getAttribute('title')).toBe('Evidence: Demo DPA');
+    expect(within(a).getByText('Zero retention').getAttribute('title')).toBe('zdr: account. Evidence: Demo DPA');
     expect(within(b).queryByText('Own price')).toBeNull();
   });
 

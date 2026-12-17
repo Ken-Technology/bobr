@@ -82,7 +82,7 @@ describe('vendor page', () => {
     expect(within(c).getByText('https://fake-a.example.com/v1')).toBeTruthy();
     expect(c.textContent).toContain('From secret fake-a-key');
     expect(c.textContent).toContain('No extra headers');
-    expect(c.textContent).toContain('ZDR');
+    expect(c.textContent).toContain('Zero retention');
   });
 
   it('counts the headers and hides their values', async () => {

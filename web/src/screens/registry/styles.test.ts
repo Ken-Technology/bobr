@@ -59,6 +59,16 @@ describe('registry stylesheets', () => {
     expect(css).not.toContain('.rg-upr');
   });
 
+  it('draws the A/B split, the variant tags and the thinking track in greys, and the chosen level in text weight 600', async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .wbar .a{background:var(--fill)}');
+    expect(css).toContain('.rg .wbar .b,.rg .wbar .c{background:var(--line-strong)}');
+    expect(css).toContain('.rg .vtag.b,.rg .vtag.c{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}');
+    expect(css).toContain('.rg .ladder i.f{background:var(--fill)}');
+    expect(css).toContain('.rg .lad-l span.on{color:var(--text);font-weight:600}');
+    expect(css).not.toMatch(/\.rg \.(wbar|vtag|ladder|lad-l)[^{]*\{[^}]*(violet|--sel)/);
+  });
+
   it("draws a history entry's fold toggle as a grey line", async () => {
     expect(await sheet('registry.css')).toContain('.rg .chg .rg-fold{margin-top:2px;padding:0;border:0;background:none;font-size:12.5px;color:var(--muted)}');
   });

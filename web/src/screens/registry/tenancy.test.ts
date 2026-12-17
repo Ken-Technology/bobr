@@ -17,23 +17,24 @@ function view(op: OperationSpec['settings'], group?: GroupSpec['settings']): OpV
 }
 
 describe('claimBadges', () => {
-  it('lists zdr, no training and each region, with the evidence on an account claim', () => {
+  it('spells out zero retention, no training and each region, with the stored word and an account claim\'s evidence in the title', () => {
     expect(claimBadges({ zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'test DPA' })).toEqual([
-      { text: 'ZDR account', title: 'Evidence: test DPA' },
-      { text: 'no training account', title: 'Evidence: test DPA' },
-      { text: 'region eu-west-1' },
+      { text: 'Zero retention', title: 'zdr: account. Evidence: test DPA' },
+      { text: 'No training', title: 'no_training: account. Evidence: test DPA' },
+      { text: 'Region eu-west-1', title: 'regions: eu-west-1' },
     ]);
   });
 
   it('says on request for a request claim, and nothing for none', () => {
-    expect(claimBadges({ zdr: 'request' })).toEqual([{ text: 'ZDR on request', title: 'Asked for on each call that needs it' }]);
-    expect(claimBadges({ no_training: 'request', zdr: '' })).toEqual([{ text: 'no training on request', title: 'Asked for on each call that needs it' }]);
+    expect(claimBadges({ zdr: 'request' })).toEqual([{ text: 'Zero retention on request', title: 'zdr: request. Asked for on each call that needs it' }]);
+    expect(claimBadges({ no_training: 'request', zdr: '' }))
+      .toEqual([{ text: 'No training on request', title: 'no_training: request. Asked for on each call that needs it' }]);
     expect(claimBadges({})).toEqual([]);
     expect(claimBadges(undefined)).toEqual([]);
   });
 
-  it('leaves the title out of an account claim without evidence', () => {
-    expect(claimBadges({ zdr: 'account' })).toEqual([{ text: 'ZDR account', title: undefined }]);
+  it('titles an account claim without evidence with its stored word alone', () => {
+    expect(claimBadges({ zdr: 'account' })).toEqual([{ text: 'Zero retention', title: 'zdr: account' }]);
   });
 });
 
