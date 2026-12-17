@@ -1067,6 +1067,30 @@ func TestFactsAmounts(t *testing.T) {
 	}
 }
 
+// A price that rounds up to a thousand takes its separator, as the app's priceUsd does; a price under a cent
+// that rounds up to one reads as a cent.
+func TestPriceUSDRoundsIntoAThousand(t *testing.T) {
+	for v, want := range map[float64]string{999.99999: "$1,000.00", 999999.99999: "$1,000,000.00", 100: "$100.00",
+		1000: "$1,000.00", 12345.6789: "$12,345.6789", -0.0042: "-$0.0042", 0.009999: "$0.01"} {
+		if got := PriceUSD(v); got != want {
+			t.Errorf("PriceUSD(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+// A model write's note writes a price over $1,000 with its separator, and a change of the source alone keeps its
+// words; the notice of the same change keeps its shortest amounts, with no separator.
+func TestFactsReasonThousands(t *testing.T) {
+	var w factsWrite
+	w.price("fake-b", "https://example.com/b", core.Price{Output: 1500, Source: "catalog"}, core.Price{Output: 3000, Source: "listing"})
+	if got, want := w.reason(), "catalog facts from https://example.com/b: fake-b output $1,500.00 -> $3,000.00, source catalog -> listing"; got != want {
+		t.Errorf("reason %q\nwant %q", got, want)
+	}
+	if got, want := priceTextAmount(priceTextChange{Field: "output", Before: 1500, After: 3000}, true), "output $1500 -> $3000"; got != want {
+		t.Errorf("notice amount %q, want %q", got, want)
+	}
+}
+
 // The catalog's own price.changed notice keeps its shortest amounts and "per million tokens": only the inbox title
 // writes prices as the app does.
 func TestPriceNoticeKeepsItsFormat(t *testing.T) {

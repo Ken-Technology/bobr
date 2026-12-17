@@ -70,6 +70,8 @@ func TestGuardText(t *testing.T) {
 		"offer fake-a/swift-3 price.input would change from NaN to 2":                     "offer fake-a/swift-3 input price would change from NaN to $2.00",
 		"the source shrank from 4 to 2 models, below 80% of its last run":                 "the source shrank from 4 to 2 models, below 80% of its last run",
 		"offer fake-a/swift-3 price.input would change from 0.1113 to 3000: more than 3x": "offer fake-a/swift-3 input price would change from $0.1113 to $3,000.00: more than 3x",
+		// The bounds a guard names are its own words, not prices: only the price takes the app's format.
+		"offer fake-a/swift-3 price.output would be 1500: outside 0.001 to 1000 USD per million tokens": "offer fake-a/swift-3 output price would be $1,500.00: outside 0.001 to 1000 USD per million tokens",
 		// A held price's text joins every refusal of its offer with "; ": each part is said on its own.
 		"offer fake-a/swift-3 price.input would change from 3 to 30: more than 3x; offer fake-a/swift-3 price.output would change from 15 to 150: more than 3x": "offer fake-a/swift-3 input price would change from $3.00 to $30.00: more than 3x; offer fake-a/swift-3 output price would change from $15.00 to $150.00: more than 3x",
 	} {
