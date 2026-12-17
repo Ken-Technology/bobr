@@ -12,6 +12,8 @@
 /* the chips, the lede and the lines above the table */
 .ib .ib-top{display:flex;align-items:center;gap:12px;margin-bottom:12px;min-width:0}
 .ib .ib-kind{width:auto;min-width:200px;max-width:260px}
+/* the kind menu, named beside it, at the end of the chip row */
+.ib .ib-kf{display:flex;align-items:center;gap:8px;margin-left:auto;font-size:12.5px;color:var(--muted)}
 .ib .ib-lede{margin:0 0 12px;font-size:13px;color:var(--muted)}
 .ib .ib-warn{margin:0 0 12px;font-size:13px;color:var(--amber)}
 .ib .ib-notice{display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13px;color:var(--muted)}
@@ -32,9 +34,11 @@
 .ib .ib-title{color:var(--text);line-height:1.5;overflow-wrap:anywhere}
 /* Sentences use proportional figures: the body's tabular ones give a hyphen and each digit one wide cell. */
 .ib .ib-title,.ib .ib-meta,.ib .ib-cost,.ib .ib-unrouted{font-variant-numeric:normal;font-feature-settings:"cv11" 1}
-/* a price change's cost, right under its sentence: the line a person reads first */
+/* what the item's calls cost, right under its sentence: the line a person reads first */
 .ib .ib-cost{margin-top:3px;font-size:13px;font-weight:500;line-height:1.5;color:var(--text)}
 .ib .ib-marks{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+/* calls that fail now: the red of an error, on the kit's neutral pill */
+.ib .pill.ib-red{background:var(--red-bg);color:var(--red)}
 .ib .ib-meta{margin-top:3px;font-size:12.5px;line-height:1.5;color:var(--muted)}
 /* A name in a line is mono; a name that is not a link keeps the darker grey. A link takes its color from the
    line, or from .ib-names on Touches, so the app's link look reaches it. */
@@ -49,6 +53,14 @@
 /* the line under Needs you's list about the unmatched ids that wait in the review queue */
 .ib .ib-unrouted{margin:12px 0 0;font-size:13px;line-height:1.5;color:var(--muted)}
 .ib .ib-unrouted .link{font-size:inherit}
+
+/* A row reads from its first line: When, the buttons (28px) and the tick box (15px) center on the sentence's first
+   line (20px). Wide screens only: a phone lays rows out as cards. */
+@media (min-width:768px){
+  .ib .ib-card .dtbl-row > th,.ib .ib-card .dtbl-row > td{vertical-align:top;padding-top:10px;padding-bottom:10px}
+  .ib .ib-card .dtbl-row .ib-acts{margin-top:-4px}
+  .ib .ib-card .dtbl-row > .dtbl-ck input{margin-top:3px}
+}
 
 /* the Fix levels dialog's rows. The dialog is drawn outside .ib, so its rule sits under its own class. */
 .dlg.ib-fix .ib-fix-rows{display:flex;flex-direction:column;gap:6px;margin:0;padding-left:18px}
@@ -65,7 +77,11 @@
   /* a row's buttons: one line under its sentence, from its left edge, with no column label */
   .ib .ib-card .dtbl-row > td:last-child{display:block;margin-top:6px}
   .ib .ib-card .dtbl-row > td:last-child > .dtbl-lbl{display:none}
-  .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start;gap:8px}
+  .ib .ib-acts{flex-wrap:wrap;justify-content:flex-start;gap:8px 12px}
+  /* Dismiss has no ring: with no side padding its word starts at the left edge when it wraps, as the buttons above do */
+  .ib .ib-acts .btn.gh{padding-left:0;padding-right:0}
+  .ib .ib-kf{margin-left:0;width:100%}
+  .ib .ib-kf .ib-kind{flex:1;max-width:none}
   /* the header's checkbox ticks every row shown: say so beside it */
   .ib .ib-card .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
   .ib .ib-bulk .ib-bh{display:none}

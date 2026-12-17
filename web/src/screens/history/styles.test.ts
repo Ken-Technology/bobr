@@ -16,9 +16,14 @@ describe('history stylesheet', () => {
     expect(css).toMatch(/\.rg\.hs \.chg \.why\{margin-top:2px;padding:0;border-radius:0;background:none;box-shadow:none;font-size:12\.5px;color:var\(--muted\)\}/);
   });
 
-  it('gives every actor the same grey badge, never violet', () => {
-    expect(css).toMatch(/\.rg\.hs \.chg \.avatar\.ag,\.rg\.hs \.chg \.avatar\.sys\{background:var\(--sel\);box-shadow:none;color:var\(--muted\)\}/);
+  it('leaves the actor badge to the change rows, and sets no violet', () => {
+    expect(css).not.toMatch(/avatar/);
     expect(css).not.toMatch(/violet/);
+  });
+
+  it("lines a block's Reverts up with a lone change's: its body takes the buttons' column", () => {
+    expect(css).toMatch(/\.hs \.hs-block > div\{grid-column:2 \/ -1\}/);
+    expect(css).toMatch(/\.hs \.hs-sub\{display:grid;grid-template-columns:minmax\(0,1fr\) auto;gap:12px;align-items:start;margin-top:10px;padding-top:10px;border-top:1px solid var\(--line\)\}/);
   });
 
   it("sets no color on the object's link, so the app's link look reaches it", () => {

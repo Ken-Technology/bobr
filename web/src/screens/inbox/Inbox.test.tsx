@@ -502,6 +502,23 @@ describe('inbox', () => {
     expect(answer).toMatchObject({ status: 409, body: { error: { code: 'conflict' } } });
   });
 
+  it('keeps When on a phone, as a labelled line', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    await screen.findByRole('table', { name: 'Inbox' });
+    const when = document.querySelector('.ib-when')!.closest('td') as HTMLElement;
+    expect(when.classList.contains('hide-phone')).toBe(false);
+    expect(within(when).getByText('When').className).toBe('dtbl-lbl');
+  });
+
+  it('names the kind menu beside it, at the end of the chip row', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    const menu = await screen.findByRole('combobox', { name: 'Kind' });
+    const label = menu.closest('label') as HTMLElement;
+    expect(label.className).toBe('ib-kf');
+    expect(label.querySelector('.ib-kt')?.textContent).toBe('Kind');
+    expect(label.parentElement!.className).toBe('ib-top');
+  });
+
   it('says when nothing needs you, with no lede', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes([]) });
     expect(await screen.findByText('Nothing needs you')).toBeTruthy();
@@ -514,8 +531,7 @@ describe('inbox', () => {
     await screen.findByRole('table', { name: 'Inbox' });
     const line = document.querySelector('.ib-unrouted');
     expect(line?.textContent).toBe(
-      '3 model ids at your vendors match no catalog model, and nothing routes to them; ' +
-        '2 prices catalog sources held back are for offers no model of yours uses. They wait in the review queue.');
+      '3 model ids at your vendors match no catalog model, and 2 catalog prices are held back. Nothing of yours uses them, so they wait in the review queue.');
     expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).getAttribute('href')).toBe('#/review');
     expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).className).toBe('link');
     expect(table().compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -525,7 +541,7 @@ describe('inbox', () => {
   });
 
   it.each([
-    [1, '1 model id at your vendors matches no catalog model, and nothing routes to it. It waits in the review queue.'],
+    [1, '1 model id at your vendors matches no catalog model. Nothing of yours uses it, so it waits in the review queue.'],
     [0, undefined],
   ])('says it of %i ids under the empty state too: one in the singular, none with no line', async (n, text) => {
     const answer: FixtureRoute = {
@@ -539,9 +555,8 @@ describe('inbox', () => {
   });
 
   it.each([
-    [1, 0, '1 price a catalog source held back is for an offer no model of yours uses. It waits in the review queue.'],
-    [1, 1, '1 model id at your vendors matches no catalog model, and nothing routes to it; ' +
-      '1 price a catalog source held back is for an offer no model of yours uses. They wait in the review queue.'],
+    [1, 0, '1 catalog price is held back. Nothing of yours uses it, so it waits in the review queue.'],
+    [1, 1, '1 model id at your vendors matches no catalog model, and 1 catalog price is held back. Nothing of yours uses them, so they wait in the review queue.'],
   ])('says %i held prices (and %i ids) under the empty state', async (prices, ids, text) => {
     const answer: FixtureRoute = {
       method: 'GET', path: '/admin/v1/inbox',

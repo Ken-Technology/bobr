@@ -61,12 +61,16 @@ const canPick = (it: InboxItem) => !byBobr(it);
 // route sends, and the prices a catalog source held at offers no model of the project uses.
 function Unrouted({ ids, prices }: { ids: number; prices: number }) {
   const parts: string[] = [];
-  if (ids === 1) parts.push('1 model id at your vendors matches no catalog model, and nothing routes to it');
-  else if (ids > 1) parts.push(`${count(ids)} model ids at your vendors match no catalog model, and nothing routes to them`);
-  if (prices === 1) parts.push('1 price a catalog source held back is for an offer no model of yours uses');
-  else if (prices > 1) parts.push(`${count(prices)} prices catalog sources held back are for offers no model of yours uses`);
-  const wait = ids + prices === 1 ? 'It waits in the' : 'They wait in the';
-  return <p className="ib-unrouted">{parts.join('; ')}. {wait} <a className="link" href={reviewQueueHref()}>review queue</a>.</p>;
+  if (ids === 1) parts.push('1 model id at your vendors matches no catalog model');
+  else if (ids > 1) parts.push(`${count(ids)} model ids at your vendors match no catalog model`);
+  if (prices === 1) parts.push('1 catalog price is held back');
+  else if (prices > 1) parts.push(`${count(prices)} catalog prices are held back`);
+  const wait = ids + prices === 1 ? 'it, so it waits' : 'them, so they wait';
+  return (
+    <p className="ib-unrouted">
+      {parts.join(', and ')}. Nothing of yours uses {wait} in the <a className="link" href={reviewQueueHref()}>review queue</a>.
+    </p>
+  );
 }
 
 function Empty({ state }: { state: InboxState }) {
@@ -197,7 +201,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
       key: 'what', header: 'What happened',
       cell: (it) => <div className="ib-what"><div className="ib-title"><Sentence text={it.title} item={it} /></div><ItemDetails item={it} /></div>,
     },
-    { key: 'when', header: 'When', width: '96px', hidePhone: true, cell: (it) => <span className="ib-when">{ago(it.created_at)}</span> },
+    { key: 'when', header: 'When', width: '96px', cell: (it) => <span className="ib-when">{ago(it.created_at)}</span> },
     {
       key: 'act', header: 'Action', align: 'right',
       cell: (it) => {
@@ -252,10 +256,13 @@ export function Inbox({ query }: { query: URLSearchParams }) {
                   const g = v === 'all' ? undefined : v;
                   navigate(inboxHref({ state, group: g, kind: kind && (!g || KIND_GROUP[kind] === g) ? kind : undefined }));
                 }} />
-              <Select aria-label="Kind" className="ib-kind" value={kind ?? ''}
-                options={[{ value: '', label: 'Every kind' },
-                  ...KINDS.filter((k) => !group || KIND_GROUP[k] === group).map((k) => ({ value: k, label: cap(KIND_WORDS[k]) }))]}
-                onChange={(v) => navigate(inboxHref({ state, group, kind: v || undefined }))} />
+              <label className="ib-kf">
+                <span className="ib-kt">Kind</span>
+                <Select aria-label="Kind" className="ib-kind" value={kind ?? ''}
+                  options={[{ value: '', label: 'Every kind' },
+                    ...KINDS.filter((k) => !group || KIND_GROUP[k] === group).map((k) => ({ value: k, label: cap(KIND_WORDS[k]) }))]}
+                  onChange={(v) => navigate(inboxHref({ state, group, kind: v || undefined }))} />
+              </label>
             </div>
             {rows.length > 0 && (
               <p className="ib-lede">
