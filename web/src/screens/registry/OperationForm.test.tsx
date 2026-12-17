@@ -611,6 +611,16 @@ describe('operation page in words', () => {
     expect([...src.querySelectorAll('a')].every((a) => a.classList.contains('ent') && a.classList.contains('mono'))).toBe(true);
   });
 
+  it("links the model the Thinking card's warning names, and keeps the line of what each vendor is sent plain", async () => {
+    const { card } = await thinkingCard('small-1', 'medium');
+    const warn = await within(card).findByText((_, el) => el?.textContent === 'small-1 does not have Medium. Calls send High.');
+    const link = within(warn).getByRole('link', { name: 'small-1' });
+    expect([link.getAttribute('href'), link.className]).toEqual(['#/models/small-1', 'ent mono']);
+    cleanup();
+    const other = (await thinkingCard('large-1', 'max')).card;
+    expect((await within(other).findByText('fake-a gets Xhigh, fake-b gets Max')).querySelector('a')).toBeNull();
+  });
+
   it("links each vendor of an operation's settings", async () => {
     renderWithApp({ routes: fixtures, hash: '#/operations/lead.fit' });
     await waitFor(() => expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')).not.toBeNull());

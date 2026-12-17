@@ -160,6 +160,13 @@ describe('privacy block', () => {
     expect(sourceOf('picks')).toBe('Set here: none, so picks are off');
   });
 
+  it('links only the group an inherited picks list comes from, and keeps the models it names plain', () => {
+    render(<Harness level="operation" admin inherited={{ picks: { value: { models: [{ model: 'large-1' }] }, from: 'group support' } }} />);
+    const src = document.querySelector('[data-field="settings.picks"] .sf-src') as HTMLElement;
+    expect(src.textContent).toBe('Inherited: large-1, from group support');
+    expect([...src.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['support', '#/operations?group=support']]);
+  });
+
   it('starts This list from the list above, and writes own_key only when it is on', async () => {
     const user = userEvent.setup();
     const seen: (Settings | undefined)[] = [];

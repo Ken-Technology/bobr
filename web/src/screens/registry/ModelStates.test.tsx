@@ -91,6 +91,9 @@ describe('model upstream states', () => {
     const row = await notice();
     expect((await within(row).findByRole('link', { name: 'Review switch' })).getAttribute('href')).toBe('#/replace?from=small-1&to=small-1-1214');
     expect(within(row).queryByRole('link', { name: 'Open in inbox' })).toBeNull();
+    // The line names the model bobr added, not the vendor's id at a vendor.
+    expect(row.querySelector('.rg-unmet-h')?.textContent).toBe('A newer version of small-1 is out, added as model small-1-1214.Review switch');
+    expect([...row.querySelectorAll('.rg-unmet-h .mono')].map((m) => m.textContent)).toEqual(['small-1', 'small-1-1214']);
   });
 
   it('gives a read person no Review switch', async () => {

@@ -337,6 +337,38 @@ describe('Replace page', () => {
     expect(field.querySelector('.field-hint')).toBeNull();
   });
 
+  it('names three operations that follow a default before a pick, then how many more', async () => {
+    const refs: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/model/small-1/references',
+      reply: () => ({ body: { references: [{
+        id: 'group/support#/settings/model', kind: 'group', name: 'support', path: '/settings/model', field: 'model', role: 'model',
+        follows: ['operation/support.a', 'operation/support.b', 'operation/support.c', 'operation/support.d', 'operation/support.e'],
+      }] } }),
+    };
+    await open('#/replace?from=small-1', [], {}, [refs]);
+    const fol = (await screen.findByRole('list', { name: 'Group defaults' })).querySelector('.rp-fol') as HTMLElement;
+    expect(fol.textContent).toBe('support.a, support.b, support.c and 2 more take their model from here.');
+    expect([...fol.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#/operations/support.a', '#/operations/support.b', '#/operations/support.c']);
+  });
+
+  it('says it could not read where the old model is named before a pick, and reads it again on Try again', async () => {
+    let asked = 0;
+    const refs: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/model/small-1/references',
+      reply: () => {
+        asked += 1;
+        return asked === 1 ? { status: 500, body: { error: { code: 'internal', message: 'down' } } } : { body: { references: [] } };
+      },
+    };
+    const { user } = await open('#/replace?from=small-1', [], {}, [refs]);
+    const two = screen.getByRole('heading', { name: 'What changes' }).closest('.card') as HTMLElement;
+    const alert = await within(two).findByRole('alert');
+    expect(alert.textContent).toBe('Could not read where small-1 is used. Try again');
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect((await within(two).findByText(/^Nothing names/)).closest('p')?.textContent).toBe('Nothing names small-1: there is nothing to replace.');
+    expect(asked).toBe(2);
+  });
+
   it('waits for a new model when the vendor id is no valid name, then sends no create for a model that exists', async () => {
     const { sent, user } = await open('#/replace?from=small-1&vendor=fake-b&vendor_model=Small%2F1', [{ ...GROUP, model: 'small-1' }]);
     expect(sent).toHaveLength(0);

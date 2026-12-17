@@ -59,6 +59,12 @@ describe('RouteView', () => {
     expect(texts(document, '.tier .tl small')).toEqual(['Tier 0', 'Tier 1', 'Tier 2']);
   });
 
+  it("names a fourth tier's place in words too, and keeps each tier's group named by its stored number", () => {
+    render(<RouteView route={[{ vendors: [A] }, { vendors: [B] }, { vendors: [C] }, { vendors: [A] }]} model="large-1" />);
+    expect(texts(document, '.tier .tl b')).toEqual(['First choice', 'Fallback', 'Second fallback', 'Third fallback']);
+    expect(screen.getByRole('group', { name: 'Tier 3' }).querySelector('.tl small')?.textContent).toBe('Tier 3');
+  });
+
   it('draws the sentence, then each tier counted from 0 and named by its place, with the hop between', () => {
     render(<RouteView route={LARGE} model="large-1" />);
     const route = screen.getByRole('group', { name: 'Route of large-1' });
