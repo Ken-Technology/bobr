@@ -181,6 +181,9 @@
   .rg .vars{grid-template-columns:1fr}
   .rg .var + .var{border-left:0;border-top:1px solid var(--line)}
   .rg .two{grid-template-columns:1fr}
+  /* a header's first action is a More menu (a model's page): it opens rightward, over the actions beside it, so it
+     stays inside the page */
+  .rg .hdr .acts > .more:first-child .more-list{right:auto;left:0}
   /* a page's props: two columns of label over value */
   .rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}
   .rg .props div{flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
