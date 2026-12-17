@@ -146,6 +146,25 @@ func TestEvalGateKind(t *testing.T) {
 	}
 }
 
+// A run on another split than the gate reads says so in words, from the gate's own reason.
+func TestEvalGateSaysTheSplit(t *testing.T) {
+	if got, want := evalWhy(core.GateDecision{Reasons: []string{"the run is on split dev; the gate reads holdout", "the run has no summary yet"}}, nil),
+		"it ran on the dev split, and the gate reads the holdout split"; got != want {
+		t.Fatalf("evalWhy = %q, want %q", got, want)
+	}
+	if got := evalWhy(core.GateDecision{Reasons: []string{"the run has no summary yet."}}, nil); got != "the run has no summary yet" {
+		t.Fatalf("evalWhy = %q, want any other reason as it is", got)
+	}
+	st := newEvalStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	run := evalRunEdit(t, st, core.RunKindRun, now.Add(-time.Hour), nil, func(r *core.EvalRun) { r.Split = core.SplitDev }, "model:large-1")
+	got := evalCollect(t, st, evalGateCollector, now)
+	want := fmt.Sprintf("The eval run %s could not decide on large-1: it ran on the dev split, and the gate reads the holdout split.", run.ID)
+	if it := got["eval_gate:"+run.ID+":model:large-1"]; it.Title != want {
+		t.Fatalf("title %q, want %q", it.Title, want)
+	}
+}
+
 func TestJudgeLabelsKind(t *testing.T) {
 	st := newEvalStore(t)
 	ctx := context.Background()
