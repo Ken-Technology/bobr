@@ -16,7 +16,8 @@ import type { InboxItem } from './types';
 
 export const RELEASE_STAYS = 'If that run fails or is stopped, nothing is accepted and this item stays open.';
 export const releaseTitle = (it: InboxItem): string => `Release the ${it.subject.name} source`;
-export const releasedText = (it: InboxItem): string => `Released the ${it.subject.name} source. Its guard items are accepted.`;
+export const releasedText = (it: InboxItem): string =>
+  `Released the ${it.subject.name} source. Its guard items are accepted, and any held price that could not be written is closed.`;
 
 export function ReleaseAction({ item, notify, done }: ActionProps) {
   const admin = can(useSession(), 'admin');

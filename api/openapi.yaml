@@ -7635,11 +7635,13 @@ paths:
         Needs the `admin` role. Does what the item proposes, such as linking
         an unmatched id to `identity`, as an audited write. A `guard` item
         runs its source again without its guards, then accepts every open
-        guard item of that source; a held price's `guard` item (details
-        `scope` `price`) runs nothing: it writes that price to its offer and
-        answers `run` null, or `conflict` when the offer's stored price
-        changed since. An item that is not open answers `conflict`. With
-        `dry_run=true`, nothing is written.
+        guard item of that source; a held price among them is accepted once
+        its offer has that price, and closed (status `closed`, by `catalog`,
+        with the reason) when it can no longer be written. A held price's
+        `guard` item (details `scope` `price`) runs nothing: it writes that
+        price to its offer and answers `run` null, or `conflict` when the
+        offer's stored price changed since. An item that is not open answers
+        `conflict`. With `dry_run=true`, nothing is written.
       x-bobr-role: admin
       parameters:
         - $ref: "#/components/parameters/Reason"
@@ -8125,7 +8127,8 @@ paths:
         `limits_change` item's `changes` (`context_window`, `max_output_tokens`, `tools`, `json_schema`) onto its
         model's capabilities in one write; another field, or a value that does not parse, answers `invalid` and writes
         nothing. `release_source` runs a held catalog source once without its guards and accepts every open guard item
-        of it, as accepting one in the review queue does; it needs the admin role in the catalog admin project (else
+        of it, as accepting one in the review queue does (a held price that can no longer be written is closed
+        instead); it needs the admin role in the catalog admin project (else
         `forbidden`; an item in any other project does not offer it), writes no registry change (the item then offers
         no `undo`), and answers `conflict` when the source is running or its run does not end `ok` or `not_modified`.
         `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and refuses

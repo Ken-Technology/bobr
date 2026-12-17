@@ -47,7 +47,7 @@ describe('a held catalog source', () => {
       `${RUN}${RELEASE}If that run fails or is stopped, nothing is accepted and this item stays open.`);
     await user.type(within(dialog).getByRole('textbox', { name: 'Note (optional)' }), 'the new file is right');
     await user.click(within(dialog).getByRole('button', { name: 'Release' }));
-    expect(await screen.findByText('Released the demo source. Its guard items are accepted.')).toBeTruthy();
+    expect(await screen.findByText('Released the demo source. Its guard items are accepted, and any held price that could not be written is closed.')).toBeTruthy();
     expect(JSON.parse(acts(calls)[0].body!)).toEqual({ id: heldItem(new Date()).id, action: 'release_source' });
     expect(acts(calls)[0].headers['X-Bobr-Reason']).toBe('the new file is right');
     expect(queryTitle(HELD)).toBeNull();
