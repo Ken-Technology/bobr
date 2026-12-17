@@ -21,6 +21,7 @@ import { ApplyDrawer } from './BulkApply';
 import { INBOX, useReloadInbox } from './count';
 import { ItemDetails } from './ItemDetails';
 import { inboxHref, openHref, openLabel, reviewQueueHref } from './links';
+import { Sentence } from './Sentence';
 import {
   andList, GROUP_LABEL, GROUPS, type InboxActManyResult, type InboxGroup, type InboxItem, type InboxList, type InboxState, KIND_GROUP,
   KIND_WORDS, KINDS, STATES,
@@ -194,7 +195,7 @@ export function Inbox({ query }: { query: URLSearchParams }) {
   const columns: Column<InboxItem>[] = [
     {
       key: 'what', header: 'What happened',
-      cell: (it) => <div className="ib-what"><div className="ib-title">{it.title}</div><ItemDetails item={it} /></div>,
+      cell: (it) => <div className="ib-what"><div className="ib-title"><Sentence text={it.title} item={it} /></div><ItemDetails item={it} /></div>,
     },
     { key: 'when', header: 'When', width: '96px', hidePhone: true, cell: (it) => <span className="ib-when">{ago(it.created_at)}</span> },
     {

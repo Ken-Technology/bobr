@@ -6,6 +6,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import { inboxItems, inboxRoutes } from './fixtures';
 import { dueText, impactText, ItemDetails, touchGroups } from './ItemDetails';
+import { sentenceText } from './Sentence';
+import { findTitle } from './testTitle';
 
 const byId = (id: string) => inboxItems(new Date()).find((i) => i.id === id)!;
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
@@ -87,7 +89,7 @@ describe('item details', () => {
   it('draws the details in the list, names as links', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const title = 'fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.';
-    const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
+    const row = (await findTitle(title)).closest('tr') as HTMLElement;
     expect(within(row).getByText('Price set by hand')).toBeTruthy();
     expect(row.querySelector('.ib-meta')?.textContent).toBe('Touchesoperations support.reply and agents.plan');
     expect(within(row).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
@@ -95,9 +97,9 @@ describe('item details', () => {
     const impact = byId('price_change:large-1:fake-a:3f9a0c1b2d4e').impact!;
     expect(impactText(impact)).toMatch(/^2 operations use it: last week's [\d,]+ calls would have cost \$[\d,.]+ in place of \$[\d,.]+, \$[\d,.]+ less\.$/);
     expect(within(row).getByText(impactText(impact))).toBeTruthy();
-    const guess = (await screen.findByText(/^fake-b lists small-1-1214/)).closest('tr') as HTMLElement;
+    const guess = (await findTitle(/^fake-b lists small-1-1214/)).closest('tr') as HTMLElement;
     expect(within(guess).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
-    const retiring = (await screen.findByText(/^mid-1 retires on/)).closest('tr') as HTMLElement;
+    const retiring = (await findTitle(/^mid-1 retires on/)).closest('tr') as HTMLElement;
     expect(within(retiring).getByText('In 31 days').className).toContain('am');
   });
 });
@@ -154,11 +156,11 @@ describe('item details, edges', () => {
   it('leaves the title, the time and the actions of a row as they were, and marks nothing on a confirmed price', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const title = 'fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.';
-    const row = (await screen.findByText(title)).closest('tr') as HTMLElement;
-    expect(row.querySelector('.ib-title')?.textContent).toBe(title);
+    const row = (await findTitle(title)).closest('tr') as HTMLElement;
+    expect(row.querySelector('.ib-title')?.textContent).toBe(sentenceText(title));
     expect(within(row).getByText('5 h ago')).toBeTruthy();
     expect(within(row).getAllByRole('button').map((b) => b.textContent)).toEqual(['Apply price', 'Follow price', 'Dismiss']);
-    const confirmed = (await screen.findByText(/^fake-a lists fake-a\/nimbus-2/)).closest('tr') as HTMLElement;
+    const confirmed = (await findTitle(/^fake-a lists fake-a\/nimbus-2/)).closest('tr') as HTMLElement;
     expect(confirmed.querySelector('.ib-marks')).toBeNull();
     expect(confirmed.querySelector('.ib-meta')).toBeNull();
   });

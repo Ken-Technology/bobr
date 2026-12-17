@@ -6,8 +6,9 @@
 // and what last week's calls would have cost at the new price.
 import { Fragment, type ReactNode } from 'react';
 import { count, money } from '../../lib/format';
-import { type EntityKind, EntityLink } from '../../ui/EntityLink';
+import { EntityLink } from '../../ui/EntityLink';
 import { Pill } from '../../ui/kit';
+import { LINKS, Sentence } from './Sentence';
 import type { InboxItem } from './types';
 
 const SHOWN = 3;
@@ -19,10 +20,6 @@ const NOUNS: Record<string, [string, string]> = {
   budget: ['budget', 'budgets'], alert: ['alert', 'alerts'], judge: ['judge', 'judges'], family: ['family', 'families'],
   override: ['override', 'overrides'], variant: ['variant', 'variants'], settings: ['settings', 'settings'],
   rate_limit: ['rate limit', 'rate limits'], eval_run: ['run', 'runs'], source: ['source', 'sources'],
-};
-// LINKS are the touched kinds with a page of their own.
-const LINKS: Partial<Record<string, EntityKind>> = {
-  operation: 'operation', group: 'group', model: 'model', vendor: 'vendor', budget: 'budget', alert: 'alert', judge: 'judge', eval_run: 'run',
 };
 const GUESS_TIP = 'bobr matched the id by its name and a later stamp; no catalog names it the successor';
 const PRICE_TIP = 'Copied from the model it replaces until a catalog lists a price';
@@ -104,17 +101,17 @@ export function ItemDetails({ item }: { item: InboxItem }): ReactNode {
   const groups = touchGroups(item.touches);
   return (
     <>
-      {item.lines?.map((line) => <div key={line} className="ib-meta">{line}</div>)}
+      {item.lines?.map((line) => <div key={line} className="ib-meta"><Sentence text={line} item={item} /></div>)}
       {marks.length > 0 && <div className="ib-marks">{marks}</div>}
       {groups.length > 0 && (
-        <div className="ib-meta">
+        <div className="ib-meta ib-touch">
           <span className="ib-k">Touches</span>
           {groups.map((g, gi) => (
             <Fragment key={g.kind}>
               {gi > 0 && '; '}
               {g.kind === 'settings' && g.names.length === 1 && g.names[0] === 'project'
                 ? 'project settings'
-                : <>{g.noun} <Names kind={g.kind} names={g.names} more={g.more} /></>}
+                : <>{g.noun} <span className="ib-names"><Names kind={g.kind} names={g.names} more={g.more} /></span></>}
             </Fragment>
           ))}
         </div>

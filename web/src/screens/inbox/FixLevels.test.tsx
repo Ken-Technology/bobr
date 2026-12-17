@@ -9,13 +9,14 @@ import { renderWithApp } from '../../test/render';
 import { inboxItems, inboxRoutes, levelRoutes, mismatches } from './fixtures';
 import { plain, problemParts, rowParts, rowsFor, type ThinkingMismatch, withLevel, writeLevels } from './FixLevels';
 import type { InboxItem } from './types';
+import { byTitle, findTitle } from './testTitle';
 
 // planItem is the demo's item for agents.plan, the one thinking item of inboxItems.
 const planItem = () => inboxItems(new Date()).find((i) => i.kind === 'thinking_level')!;
 
 const PLAN = 'agents.plan asks for thinking level max, which large-1 does not take. Calls are sent high instead.';
 const OWN_CLASSIFY = 'support.classify asks for thinking level low, which small-1 does not take. Calls are sent no thinking level instead.';
-const rowOf = (title: string) => screen.getByText(title).closest('tr') as HTMLElement;
+const rowOf = (title: string) => byTitle(title).closest('tr') as HTMLElement;
 const puts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'PUT');
 // line matches a row of the dialog's list by its whole text, names in mono spans included.
 const line = (s: string) => (_: string, el: Element | null) => el?.tagName === 'LI' && el.textContent === s;
@@ -72,7 +73,7 @@ describe('fix levels', () => {
   it('writes the nearest level, with no note', async () => {
     const stored = { 'operation/agents.plan': { version: 4, spec: { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } } } };
     const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...objects(stored), ...levelRoutes(), ...inboxRoutes()] });
-    await screen.findByText(PLAN);
+    await findTitle(PLAN);
     const button = within(rowOf(PLAN)).getByRole('button', { name: 'Fix levels' });
     expect(button.classList.contains('pri')).toBe(true);
     await user.click(button);
@@ -156,7 +157,7 @@ describe('fix levels', () => {
   it('draws Fix levels as outline when it is not the first action, and Cancel writes nothing', async () => {
     const seed = [{ ...planItem(), actions: ['dismiss', 'fix_levels'] } as InboxItem];
     const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...levelRoutes(), ...inboxRoutes(seed)] });
-    await screen.findByText(PLAN);
+    await findTitle(PLAN);
     const button = within(rowOf(PLAN)).getByRole('button', { name: 'Fix levels' });
     expect(button.classList.contains('pri')).toBe(false);
     await user.click(button);
@@ -213,7 +214,7 @@ describe('fix levels', () => {
     const row = mismatch({ name: 'support.classify', level: 'low', level_from: 'operation support.classify', model: 'small-1', levels: [], nearest: '' });
     const stored = { 'operation/support.classify': { version: 3, spec: { group: 'support', type: 'chat', settings: { thinking: 'low' } } } };
     const { user, calls } = renderWithApp({ hash: '#/inbox?group=config', routes: [...objects(stored), ...levelRoutes([row]), ...inboxRoutes([item])] });
-    await screen.findByText(OWN_CLASSIFY);
+    await findTitle(OWN_CLASSIFY);
     await user.click(within(rowOf(OWN_CLASSIFY)).getByRole('button', { name: 'Fix levels' }));
     const dialog = screen.getByRole('dialog', { name: 'Fix thinking levels' });
     expect(await within(dialog).findByText(line('support.classify: thinking low -> none. small-1 has no thinking control, so its calls get no thinking either way.'))).toBeTruthy();
@@ -224,7 +225,7 @@ describe('fix levels', () => {
 
   it('says when there is nothing left to fix', async () => {
     const { user } = renderWithApp({ hash: '#/inbox?group=config', routes: [...levelRoutes([]), ...inboxRoutes()] });
-    await screen.findByText(PLAN);
+    await findTitle(PLAN);
     await user.click(within(rowOf(PLAN)).getByRole('button', { name: 'Fix levels' }));
     const dialog = screen.getByRole('dialog', { name: 'Fix thinking levels' });
     expect(await within(dialog).findByText('Nothing to fix: this setting and its model match now.')).toBeTruthy();
@@ -235,7 +236,7 @@ describe('fix levels', () => {
 
   it('draws no Fix levels for a person who reads, and keeps Open', async () => {
     renderWithApp({ hash: '#/inbox?group=config', routes: [signedInAs('read'), ...levelRoutes(), ...inboxRoutes()] });
-    await screen.findByText(PLAN);
+    await findTitle(PLAN);
     expect(within(rowOf(PLAN)).queryByRole('button', { name: 'Fix levels' })).toBeNull();
     expect(within(rowOf(PLAN)).getByRole('link', { name: 'Open operation' })).toBeTruthy();
   });
