@@ -299,27 +299,40 @@ describe('Replace page', () => {
       'price settings of small-1, and asks fake-a for small-1-1214, its new name, and calls it small-1-1214 at fake-b.');
   });
 
-  it('shows what names the model under the picker until a new one is picked, with the hint under the field', async () => {
+  it('shows every step before a pick: each place with what it is, and Apply off with why', async () => {
     const { sent } = await open('#/replace?from=small-1', []);
     const field = screen.getByText('New model', { selector: 'label' }).closest('.field') as HTMLElement;
     expect(field.querySelector('.field-hint')?.textContent).toBe('Pick the model that takes its place, or type a new name.');
-    expect(screen.getByText('Pick the new model to see what each of these places becomes, and choose which ones move.')).toBeTruthy();
-    const used = (await screen.findByRole('heading', { name: 'Used by' })).closest('.card') as HTMLElement;
-    expect(await within(used).findByRole('list', { name: 'Group defaults' })).toBeTruthy();
+    expect([...document.querySelectorAll('.rp-sh h2')].map((h) => h.textContent)).toEqual(['Replace with', 'What changes', 'Apply']);
+    const two = screen.getByRole('heading', { name: 'What changes' }).closest('.card') as HTMLElement;
+    expect(two.classList.contains('rp-later')).toBe(true);
+    expect(within(two).getByText('Pick the new model to see what each of these places becomes, and choose which ones move.')).toBeTruthy();
+    const groups = await within(two).findByRole('list', { name: 'Group defaults' });
+    const support = within(groups).getByRole('link', { name: 'support' }).closest('li') as HTMLElement;
+    expect(support.querySelector('.rp-where')?.textContent).toBe('Default for its operations');
+    expect(support.querySelector('.rp-fol')?.textContent).toBe('lead.fit, support.classify and support.draft take their model from here.');
+    // No row ends in a bare field ("Model", "Switch to"): each says what the place is.
+    expect([...two.querySelectorAll('.rp-where')].map((w) => w.textContent)).not.toContain('Model');
+    const three = screen.getByRole('heading', { name: 'Apply' }).closest('.card') as HTMLElement;
+    expect(three.classList.contains('rp-later')).toBe(true);
+    expect((within(three).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(three).getByText('Pick a model first.').className).toBe('rp-hold');
+    expect(within(three).getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('#/models/small-1');
+    expect(screen.queryByRole('heading', { name: 'Used by' })).toBeNull();
     expect(sent).toHaveLength(0);
   });
 
-  it('names each old model on its own Used by card before a pick, and drops the cards and the hint once one is picked', async () => {
+  it('lists the places of each old model under its own heading before a pick, and leaves the later steps once one is picked', async () => {
     const { sent, user } = await open('#/replace?from=small-1,large-1', []);
     expect(await screen.findByRole('heading', { name: 'Used by small-1' })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: 'Used by large-1' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Used by' })).toBeNull();
     expect(sent).toHaveLength(0);
     await user.click(screen.getByRole('combobox', { name: 'New model' }));
     await user.click(screen.getByRole('option', { name: /small-2/ }));
     await waitFor(() => expect(sent[0]?.body).toEqual({ from: ['small-1', 'large-1'], to: 'small-2', refs: [] }));
     expect(screen.queryByRole('heading', { name: /^Used by/ })).toBeNull();
-    expect(screen.queryByText('Pick the new model to see what each of these places becomes, and choose which ones move.')).toBeNull();
+    expect(screen.queryByText('Pick a model first.')).toBeNull();
+    expect(document.querySelector('.rp-later')).toBeNull();
     const field = screen.getByText('New model', { selector: 'label' }).closest('.field') as HTMLElement;
     expect(field.querySelector('.field-hint')).toBeNull();
   });
@@ -327,9 +340,9 @@ describe('Replace page', () => {
   it('waits for a new model when the vendor id is no valid name, then sends no create for a model that exists', async () => {
     const { sent, user } = await open('#/replace?from=small-1&vendor=fake-b&vendor_model=Small%2F1', [{ ...GROUP, model: 'small-1' }]);
     expect(sent).toHaveLength(0);
-    // Small/1 is no model name, so the field starts empty, with its hint under it and the Used by card below.
+    // Small/1 is no model name, so the field starts empty, with its hint under it and the places below.
     expect(screen.getByText('Pick the model that takes its place, or type a new name.').classList.contains('field-hint')).toBe(true);
-    expect(await screen.findByRole('heading', { name: 'Used by' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Group defaults' })).toBeTruthy();
     await user.click(screen.getByRole('combobox', { name: 'New model' }));
     await user.click(screen.getByRole('option', { name: /large-1/ }));
     await waitFor(() => expect(sent[0]?.body).toEqual({ from: ['small-1'], to: 'large-1', refs: [] }));

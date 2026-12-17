@@ -80,7 +80,10 @@ export function takesLevel(r: ReplaceRef): boolean {
   return r.role === 'model' || r.role === 'follows' || (r.role === 'judge_model' && r.id.endsWith('#/model'));
 }
 
-export interface PlaceGroup { key: string; label: string; one: string; more: string; refs: ReplaceRef[] }
+// Place is what the helpers below read of a place: a dry run's ReplaceRef, or, before a pick, a where-used Reference.
+export type Place = Pick<ReplaceRef, 'id' | 'kind' | 'name' | 'field' | 'role'>;
+
+export interface PlaceGroup<T extends Place = ReplaceRef> { key: string; label: string; one: string; more: string; refs: T[] }
 
 // GROUPS are the place groups in page order, by what holds the place.
 const GROUPS: Omit<PlaceGroup, 'refs'>[] = [
@@ -100,13 +103,13 @@ const BY_KIND: Record<string, string> = {
 };
 
 // groupOf is the group a place is listed under; a variant of an operation is a group of its own.
-export function groupOf(r: ReplaceRef): string {
+export function groupOf(r: Place): string {
   if (r.kind === 'operation') return r.id.includes('#/variants/') ? 'variants' : 'operations';
   return BY_KIND[r.kind] ?? 'other';
 }
 
 // placeGroups splits the places into their groups, in page order, each keeping the server's order.
-export function placeGroups(refs: ReplaceRef[]): PlaceGroup[] {
+export function placeGroups<T extends Place>(refs: T[]): PlaceGroup<T>[] {
   return GROUPS.map((g) => ({ ...g, refs: refs.filter((r) => groupOf(r) === g.key) })).filter((g) => g.refs.length > 0);
 }
 
@@ -129,7 +132,7 @@ const WHERE: Record<string, string> = {
 };
 
 // whereText says where a place is, in words, with object names in backticks.
-export function whereText(r: ReplaceRef): string {
+export function whereText(r: Place): string {
   if (r.role === 'follows') {
     const g = /from group (\S+)$/.exec(r.field);
     return g ? `Takes its model from group \`${g[1]}\`` : 'Takes its model from the project default';
