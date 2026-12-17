@@ -12,6 +12,14 @@
 .rp-page .rp-sh .hint{font-size:12.5px;color:var(--muted)}
 .rp-page .rp-n{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12px;font-weight:600}
 .rp-page .rp-b{margin:0;padding:12px 16px 16px}
+/* a step that waits for the pick: its number and title grey, and a grey line for what it will hold */
+.rp-page .rp-later .rp-n,.rp-page .rp-later .rp-sh h2{color:var(--muted)}
+.rp-page .rp-wait{margin:0;font-size:12.5px;color:var(--muted)}
+.rp-page .rp-mh{margin:0;padding:12px 16px 4px;font-size:13px;font-weight:600}
+.rp-page .rp-now{margin:0;padding:0;list-style:none}
+.rp-page .rp-now li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;padding:8px 16px;border-top:1px solid var(--line);font-size:13px}
+.rp-page .rp-where{margin-left:auto;color:var(--muted)}
+.rp-page .rp-fol{flex-basis:100%;margin:0;font-size:12.5px;color:var(--muted)}
 
 /* 1: the new model and the comparison */
 .rp-page .rp-one{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:24px;align-items:start}
@@ -56,7 +64,7 @@
 .rp-page .rp-more{margin-top:12px}
 .rp-page .rp-more summary{font-size:12.5px;color:var(--text-2);cursor:pointer}
 .rp-page .rp-go{display:flex;flex-direction:column;gap:14px}
-.rp-page .rp-act{display:flex;gap:8px}
+.rp-page .rp-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .rp-page .rp-hold{margin:0;font-size:12.5px;color:var(--muted)}
 .rp-page .rp-err{margin:0;padding:8px 12px;border-radius:6px;background:var(--red-bg);color:var(--red);font-size:13px}
 .rp-page .rp-foot{margin:0;font-size:12.5px;color:var(--muted)}

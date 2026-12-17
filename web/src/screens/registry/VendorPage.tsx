@@ -22,7 +22,7 @@ import { SetApplied } from '../../ui/SetApplied';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
-import { CircuitText, HoldList, last429Text, LOAD_NOTE, LoadMeter, rateLimitText, tierName, useCapacity } from './Load';
+import { CircuitText, HoldList, last429Text, LOAD_NOTE, LoadMeter, rateLimitText, tierName, useCapacity, Whole } from './Load';
 import { byName, editRole, headerProblem, type Registry, specOf, syncRoute } from './registry';
 import { limitsText } from '../../ui/RouteView';
 import { UnreadUseProp, useUsage } from './usage';
@@ -196,7 +196,7 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
       },
     },
     { key: 'rates', header: 'Limit a minute', cell: (e) => (e.m ? rateLimitText(e.m) : '') },
-    { key: '429', header: 'Last 429', cell: (e) => (e.m ? last429Text(e.m, now) : '') },
+    { key: '429', header: 'Last rate limit', cell: (e) => (e.m ? <Whole text={last429Text(e.m, now)} /> : '') },
   ];
   const holds = cap.data?.holds ?? [];
   return (

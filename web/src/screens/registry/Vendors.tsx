@@ -20,6 +20,8 @@ import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
+import { inboxHref } from '../inbox/links';
+import { KIND_GROUP } from '../inbox/types';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
 import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
@@ -78,13 +80,19 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   const now = new Date();
 
   const columns: Column<ApiObject>[] = [
-    { key: 'name', header: 'Vendor', cell: (o) => <a className="ent mono rg-name" href={href('vendors', o.name)}>{o.name}</a> },
+    {
+      key: 'name', header: 'Vendor', cell: (o) => <a className="ent mono rg-name" href={href('vendors', o.name)}>{o.name}</a>,
+      sort: (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+    },
     {
       // How many of the project's models route to the vendor, in any tier and lane.
       key: 'models', header: 'Your models', align: 'right',
       cell: (o) => {
         const n = modelCount(r.models, o.name);
-        return <span className={n ? 'vb-nw' : 'faint vb-nw'}>{count(n)}</span>;
+        // A count is a way to those models: the Models list filtered to the vendor.
+        return n
+          ? <a className="ent vb-nw" href={filterHref('models', { vendor: o.name })} aria-label={`Models that route to ${o.name}: ${count(n)}`}>{count(n)}</a>
+          : <span className="faint vb-nw">{count(n)}</span>;
       },
     },
     {
@@ -139,11 +147,14 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         const w = seenWords(seen.get(o.name), now);
         const open = seen.get(o.name)?.last_change_state === 'open';
         if (!w) return <span className="muted vb-nw">Nothing seen yet</span>;
+        const kind = seen.get(o.name)?.last_change_kind ?? '';
         // The kind and the time each stay whole; where the list is tight, the time goes under the kind.
         return (
           <span title={w.title || undefined}>
             <span className="vb-nw">{w.kind},</span> <span className="vb-nw">{w.when}</span>
-            {w.state && <span className={open ? 'vb-sub vb-needs' : 'muted vb-sub'}>{w.state}</span>}
+            {w.state && (open
+              ? <a className="vb-sub vb-needs" href={inboxHref({ group: KIND_GROUP[kind], kind })}>{w.state}</a>
+              : <span className="muted vb-sub">{w.state}</span>)}
           </span>
         );
       },
@@ -176,7 +187,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
             onChange={(f, free) => navigate(filterHref('vendors', { ...f, q: free }))} />
           <Card className="rg-list vb-list">
             {bulk.bar}
-            <DataTable label="Vendors" rows={shown} columns={columns} rowKey={(o) => o.name}
+            <DataTable label="Vendors" rows={shown} columns={columns} rowKey={(o) => o.name} sort={{ key: 'name', dir: 'asc' }}
               onRowClick={(o) => navigate(href('vendors', o.name))}
               selected={actions.length ? sel.selected : undefined} onSelect={actions.length ? sel.onSelect : undefined}
               empty={<span>No vendors match. <a className="link" href={href('vendors')}>Clear the filter</a></span>} />

@@ -51,11 +51,35 @@ describe('registry stylesheets', () => {
     expect(css).toContain('.rg .rv .rseg{min-width:fit-content;height:34px}');
   });
 
-  it("lays a page's props out as two columns on a phone, with the upstream state on a row of its own", async () => {
-    const p = phone(await sheet('registry.css'));
-    expect(p).toContain('.rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}');
-    expect(p).toContain('.rg .props .rg-upr{grid-column:1 / -1}');
-    expect(p).toContain('.rg .rg-up .link{white-space:nowrap}');
+  it("lays a page's props out as two columns on a phone, and a model's upstream state as an amber line above its cards", async () => {
+    const css = await sheet('registry.css');
+    expect(phone(css)).toContain('.rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}');
+    expect(css).toContain('.rg .props{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 20px;font-size:13px}');
+    expect(css).toContain('.rg .rg-upn{margin:0 0 16px}');
+    expect(css).not.toContain('.rg-upr');
+  });
+
+  // A model page's More menu is the first of its header's actions. Opened leftward from its button, as a menu opens
+  // elsewhere, it would end past a phone's left edge; Edit and Replace everywhere to its right leave it room.
+  it("opens a header's first More menu rightward on a phone, inside the page", async () => {
+    expect(phone(await sheet('registry.css'))).toContain('.rg .hdr .acts > .more:first-child .more-list{right:auto;left:0}');
+  });
+
+  it("keeps the Models list's toolbar inside a phone's page, with the type chips in the kit's scrolling row", async () => {
+    const css = await sheet('models-bulk.css');
+    expect(phone(css)).toContain('.rg .mb-tb > *{min-width:0;max-width:100%}');
+    expect(phone(css)).toContain('.rg .mb-tb .filter{flex:none;width:100%}');
+    expect(css).not.toContain('.mb-chip');
+  });
+
+  it('draws the A/B split, the variant tags and the thinking track in greys, and the chosen level in text weight 600', async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .wbar .a{background:var(--fill)}');
+    expect(css).toContain('.rg .wbar .b,.rg .wbar .c{background:var(--line-strong)}');
+    expect(css).toContain('.rg .vtag.b,.rg .vtag.c{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}');
+    expect(css).toContain('.rg .ladder i.f{background:var(--fill)}');
+    expect(css).toContain('.rg .lad-l span.on{color:var(--text);font-weight:600}');
+    expect(css).not.toMatch(/\.rg \.(wbar|vtag|ladder|lad-l)[^{]*\{[^}]*(violet|--sel)/);
   });
 
   it("draws a history entry's fold toggle as a grey line", async () => {

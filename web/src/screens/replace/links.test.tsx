@@ -32,10 +32,11 @@ describe('ways into Replace', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('shows Replace everywhere in the model page header and in its Where used card', async () => {
+  it('shows Replace everywhere once, in the model page header', async () => {
     await renderSettled({ hash: '#/models/large-1', routes: [...changeSetFixtures, ...registry] });
     const links = await screen.findAllByRole('link', { name: 'Replace everywhere' });
-    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/replace?from=large-1', '#/replace?from=large-1']);
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['#/replace?from=large-1']);
+    expect(links[0].closest('header')).toBeTruthy();
   });
 
   it('offers no Replace everywhere to a caller who cannot change models', async () => {

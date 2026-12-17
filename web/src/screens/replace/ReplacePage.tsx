@@ -3,10 +3,11 @@
 
 // The Replace page, #/replace?from=<a>[,<b>][&to=<model>][&vendor=<v>&vendor_model=<id>]: moves every place that
 // names the old models to a new one in one change set. Card 1 picks the new model and compares them, card 2 lists
-// each place from the server's dry run with a checkbox, card 3 sums it up and applies. Until a model is picked, card
-// 1 is followed by each old model's Used by card. Nothing is written before Apply, and the old models stay in the
-// project. The server plans every place; this page shows its answers.
-import { type ReactElement, type ReactNode, useEffect, useId, useState } from 'react';
+// each place from the server's dry run with a checkbox, card 3 sums it up and applies. Until a model is picked, steps
+// 2 and 3 wait, greyed: step 2 lists every place that names the old models, step 3 holds Apply, off. Nothing is
+// written before Apply, and the old models stay in the project. The server plans every place; this page shows its
+// answers.
+import { Fragment, type ReactElement, type ReactNode, useEffect, useId, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelSpec, ThinkingLevel } from '../../api/types';
 import { historyHref, howMany, undoable } from '../../lib/changeSets';
@@ -27,12 +28,12 @@ import { NoteField } from '../../ui/NoteField';
 import { asksBehalf, useBehalf } from '../../ui/ObjectEditor';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { UndoSetDialog } from '../../ui/UndoSet';
-import { WhereUsed } from '../../ui/WhereUsed';
+import { useReferences } from '../../ui/WhereUsed';
 import { renamedVendors } from '../registry/DuplicateModel';
 import { byName, specOf, useRegistry } from '../registry/registry';
 import { useUsage } from '../registry/usage';
 import {
-  factRows, groupOf, noteText, placeGroups, placesText, proposedName, type ReplaceAddress, replaceBody, replaceModel, type ReplaceRef,
+  factRows, groupOf, noteText, type Place, placeGroups, placesText, proposedName, type ReplaceAddress, replaceBody, replaceModel, type ReplaceRef,
   type ReplaceRequest, type ReplaceResult, startTicked, takesLevel, vendorsOf, whereText,
 } from './replace';
 
@@ -76,9 +77,9 @@ function refusalText(e: unknown, applying = false): string {
   return e.message;
 }
 
-function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: ReactNode }) {
+function Step({ n, title, hint, later, children }: { n: number; title: string; hint?: string; later?: boolean; children: ReactNode }) {
   return (
-    <Card>
+    <Card className={later ? 'rp-later' : undefined}>
       <div className="rp-sh">
         <span className="rp-n" aria-hidden="true">{n}</span>
         <h2>{title}</h2>
@@ -152,8 +153,21 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
             <Step n={1} title="Replace with">
               <div className="rp-b rp-one">{picker}</div>
             </Step>
-            <p className="rp-lede">Pick the new model to see what each of these places becomes, and choose which ones move.</p>
-            {from.map((f) => <WhereUsed key={f} kind="model" name={f} title={from.length > 1 ? `Used by ${f}` : 'Used by'} />)}
+            {/* The later steps wait for the pick: each says what it will hold, and Apply stays off with why. */}
+            <Step n={2} title="What changes" later>
+              <p className="rp-b rp-wait">Pick the new model to see what each of these places becomes, and choose which ones move.</p>
+              {from.map((f) => <PlacesNow key={f} name={f} titled={from.length > 1} />)}
+            </Step>
+            <Step n={3} title="Apply" later>
+              <div className="rp-b rp-go">
+                <p className="rp-wait">Then this sums up what moves. Apply writes it as one change set, which you can undo.</p>
+                <div className="rp-act">
+                  <Button variant="primary" disabled title="Pick a model first.">Apply</Button>
+                  <a className="btn gh" href={from.length === 1 ? href('models', from[0]) : href('models')}>Cancel</a>
+                  <span className="rp-hold">Pick a model first.</span>
+                </div>
+              </div>
+            </Step>
           </>
         ) : (
           <ReplaceFlow key={to} from={from} to={to} exists={exists} vendor={address.vendor} vendorModel={address.vendorModel}
@@ -166,9 +180,64 @@ export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElem
 
 const LINKED: ReadonlySet<string> = new Set(['operation', 'group', 'model', 'budget', 'judge']);
 
-function PlaceName({ r }: { r: ReplaceRef }) {
+function PlaceName({ r }: { r: Place }) {
   if (r.kind === 'settings') return <a className="ent mono" href={href('settings')}>{r.name}</a>;
   return LINKED.has(r.kind) ? <EntityLink kind={r.kind as EntityKind} name={r.name} /> : <span className="mono">{r.name}</span>;
+}
+
+// Follows names the operations that take their model from a default, as the Used by card does: three by name, then
+// how many more.
+function Follows({ ops }: { ops: string[] }) {
+  const names = ops.map((o) => o.slice(o.indexOf('/') + 1));
+  const shown = names.slice(0, 3);
+  const more = names.length - shown.length;
+  return (
+    <p className="rp-fol">
+      {shown.map((n, i) => (
+        <Fragment key={n}>
+          {i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}
+          <EntityLink kind="operation" name={n} preview={false} />
+        </Fragment>
+      ))}
+      {more > 0 && ` and ${count(more)} more`}
+      {names.length === 1 ? ' takes its model from here.' : ' take their model from here.'}
+    </p>
+  );
+}
+
+// PlacesNow is what names one old model before the new one is picked: the places Replace lists, grouped as step 2
+// groups them, each with what it is in Replace's words ("Default for its operations"). After a pick, step 2's
+// tables list the places the dry run plans, with what each becomes.
+function PlacesNow({ name, titled }: { name: string; titled?: boolean }) {
+  const refs = useReferences('model', name);
+  // With two or more old models, each one's places go under its name.
+  const head = titled && <h3 className="rp-mh">Used by <span className="mono">{name}</span></h3>;
+  let body: ReactNode = <p className="rp-b muted">Reading where it is named...</p>;
+  if (refs.error !== undefined) {
+    body = (
+      <p className="rp-b muted" role="alert">
+        <ChangeLine text={`Could not read where ${mono(name)} is used.`} /> <Button size="xs" onClick={refs.reload}>Try again</Button>
+      </p>
+    );
+  } else if (refs.data && !refs.data.length) {
+    body = <p className="rp-b muted"><ChangeLine text={`Nothing names ${mono(name)}: there is nothing to replace.`} /></p>;
+  } else if (refs.data) {
+    body = placeGroups(refs.data).map((g) => (
+      <section key={g.key} className="rp-g">
+        <h3>{g.label} <span className="faint">{count(g.refs.length)}</span></h3>
+        <ul className="rp-now" aria-label={g.label}>
+          {g.refs.map((x) => (
+            <li key={x.id}>
+              <PlaceName r={x} />
+              <span className="rp-where"><ChangeLine text={whereText(x)} /></span>
+              {x.follows?.length ? <Follows ops={x.follows} /> : null}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ));
+  }
+  return <>{head}{body}</>;
 }
 
 function Compare({ c }: { c: ReplaceResult['compare'] }) {

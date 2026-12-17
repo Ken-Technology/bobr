@@ -7,6 +7,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { Settings } from '../../api/types';
 import { specKey } from '../../lib/objects';
+import { EntityLink } from '../../ui/EntityLink';
 import type { FromAbove, Inherited, SettingsLevel } from './SettingsForm';
 
 // FieldsProps are a block's props: SettingsForm's own. value is the whole Settings object, and onChange
@@ -42,7 +43,7 @@ export function SettingLine({ field, id, label, what, group, source, error, note
   label: string;
   what?: ReactNode;
   group?: boolean;
-  source?: string;
+  source?: ReactNode;
   error?: string;
   notes?: ReactNode;
   children: ReactNode;
@@ -59,15 +60,25 @@ export function SettingLine({ field, id, label, what, group, source, error, note
   );
 }
 
+// FromName is where an inherited value comes from ("group support", "operation support.reply", "project defaults"),
+// with a group's or an operation's name a link to its page.
+export function FromName({ from }: { from: string }) {
+  const g = /^group (.+)$/.exec(from);
+  if (g) return <>group <EntityLink kind="group" name={g[1]} preview={false} /></>;
+  const o = /^operation (.+)$/.exec(from);
+  return o ? <>operation <EntityLink kind="operation" name={o[1]} preview={false} /></> : <>{from}</>;
+}
+
 // sourceText says where a value in force comes from, as SettingsForm's lines do: "Set here", "Set here, the
 // same as group support", "Set here, over 60 seconds from group support", "Inherited: required, from group
 // support", "Not set: use". own is the value this level sets (undefined or null for none).
-export function sourceText(own: unknown, above: FromAbove | undefined, words: (v: unknown) => string, notSet: string): string {
+export function sourceText(own: unknown, above: FromAbove | undefined, words: (v: unknown) => string, notSet: string): ReactNode {
   if (own !== undefined && own !== null) {
     if (!above) return 'Set here';
-    return specKey(above.value) === specKey(own) ? `Set here, the same as ${above.from}` : `Set here, over ${words(above.value)} from ${above.from}`;
+    const from = <FromName from={above.from} />;
+    return specKey(above.value) === specKey(own) ? <>Set here, the same as {from}</> : <>Set here, over {words(above.value)} from {from}</>;
   }
-  return above ? `Inherited: ${words(above.value)}, from ${above.from}` : `Not set: ${notSet}`;
+  return above ? <>Inherited: {words(above.value)}, from <FromName from={above.from} /></> : `Not set: ${notSet}`;
 }
 
 // unsetWord is the choice that leaves a field to the level above: "Inherit", or at the project, which has no

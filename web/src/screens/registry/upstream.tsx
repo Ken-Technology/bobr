@@ -8,7 +8,8 @@ import type { components } from '../../api/schema';
 import { dateShort } from '../../lib/format';
 import { useSharedGet } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
-import { Pill } from '../../ui/kit';
+import { ChangeLine } from '../../ui/ChangeLine';
+import { Icon, Pill } from '../../ui/kit';
 import { inboxHref } from '../inbox/links';
 import { replaceHref } from '../replace/replace';
 
@@ -73,22 +74,37 @@ const INBOX_KIND: Record<string, string> = { newer_version: 'new_version', price
 const switchHref = (name: string, s: ModelState) =>
   (s.new_model ? replaceHref({ from: [name], to: s.new_model }) : replaceHref({ from: [name], vendor: s.vendor, vendorModel: s.newer }));
 
-// UpstreamRow is the model page's Upstream property: the state; Review switch on a newer version, for a person who may
-// change the registry (Replace needs it); and Open in inbox while an item waits, or for a retirement.
-export function UpstreamRow({ name }: { name: string }): ReactElement | null {
+// noticeText is the model page's sentence for a state that needs a look, with names in backticks.
+function noticeText(name: string, s: ModelState, now = new Date()): string {
+  const m = `\`${name}\``;
+  switch (s.state) {
+    case 'newer_version':
+      if (s.new_model) return `A newer version of ${m} is out, added as model \`${s.new_model}\`.`;
+      return s.newer ? `A newer version of ${m} is out: \`${s.newer}\` at \`${s.vendor}\`.` : `A newer version of ${m} is out.`;
+    case 'price_changed': return `A vendor changed the price calls to ${m} bill.`;
+    default:
+      if (!s.retires_at) return `${m} is retiring.`;
+      return `${m} ${retired(s, now) ? 'retired' : 'retires'} on ${dateShort(day(s.retires_at))}.`;
+  }
+}
+
+// UpstreamNotice is the model page's upstream state when it needs a look: one amber line above the Price card, in the
+// box an unmet privacy check uses, with Review switch on a newer version for a person who may change the registry
+// (Replace needs it), and Open in inbox while an item waits, or for a retirement. Up to date draws nothing.
+export function UpstreamNotice({ name }: { name: string }): ReactElement | null {
   const canChange = can(useSession(), 'change');
   const s = useUpstreamStates()?.get(name);
-  if (!s) return null;
+  if (!needsLook(s)) return null;
+  const review = s.state === 'newer_version' && canChange;
+  const inbox = s.item_id !== '' || s.state === 'retiring';
   return (
-    <div className="rg-upr">
-      <dt>Upstream</dt>
-      <dd className="rg-up">
-        <UpstreamState s={s} />
-        {s.state === 'newer_version' && canChange && <a className="link" href={switchHref(name, s)}>Review switch</a>}
-        {needsLook(s) && (s.item_id !== '' || s.state === 'retiring') && (
-          <a className="link" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>
-        )}
-      </dd>
+    <div className="rg-unmet rg-upn">
+      <Icon name="info" size={16} />
+      <p className="rg-unmet-h">
+        <ChangeLine text={noticeText(name, s)} />
+        {review && <a className="link rg-upn-a" href={switchHref(name, s)}>Review switch</a>}
+        {inbox && <a className="link rg-upn-a" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
+      </p>
     </div>
   );
 }

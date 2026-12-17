@@ -108,6 +108,24 @@ describe('vendor list: Your models and Last change seen', () => {
     expect(within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Needs you').className).toBe('vb-sub vb-needs');
   });
 
+  it('links Needs you to the inbox on its kind, and Your models to the Models list of that vendor', async () => {
+    await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
+    const row = (name: string) => within(screen.getByRole('link', { name }).closest('tr')!);
+    expect(row('fake-a').getByRole('link', { name: 'Needs you' }).getAttribute('href')).toBe('#/inbox?group=vendors&kind=new_model');
+    expect(row('fake-b').getByRole('link', { name: 'Needs you' }).getAttribute('href')).toBe('#/inbox?group=models&kind=new_version');
+    const models = row('fake-a').getByRole('link', { name: 'Models that route to fake-a: 5' });
+    expect(models.getAttribute('href')).toBe('#/models?vendor=fake-a');
+    expect(models.textContent).toBe('5');
+    expect(row('fake-j').queryByRole('link', { name: /^Models that route to/ })).toBeNull();
+  });
+
+  it('sorts by name, so a phone shows the same Sort control over the list as Models does', async () => {
+    await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
+    const table = screen.getByRole('table', { name: 'Vendors' });
+    expect(table.classList.contains('has-sort')).toBe(true);
+    expect(within(table).getByRole('columnheader', { name: /^Vendor/ }).getAttribute('aria-sort')).toBe('ascending');
+  });
+
   it('shows the dash when the route fails, and the rest of the list as before', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     expect(cell('fake-a', 'Last change seen')).toBe(NONE);

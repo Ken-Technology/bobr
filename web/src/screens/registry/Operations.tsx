@@ -75,10 +75,18 @@ function GroupBox({ group, keys, sel }: { group: string; keys: string[]; sel: Se
 // groupSet is what a group sets, in the order the operation page lists settings.
 const groupSet = (g: GroupSpec) => SETTING_KEYS.filter((k) => g.settings?.[k] !== undefined).map((k) => [k, g.settings![k]] as const);
 
+// ModelName is a model setting's value on the list: a link to the model's page, or to the family's when it names a
+// family, else plain mono.
+function ModelName({ r, name }: { r: Pick<Registry, 'models' | 'families'>; name: string }) {
+  if (byName(r.models, name)) return <a className="ent mono" href={href('models', name)}>{name}</a>;
+  if (byName(r.families, name)) return <a className="ent mono" href={href('families', name)}>{name}</a>;
+  return <span className="mono">{name}</span>;
+}
+
 // The columns of every group's table. The first cell is the name link alone: the table names a row's checkbox
 // after it ("Select support.reply"). The flags sit beside the name on a phone. levels reads the levels of the
 // model an operation runs, for the thinking cell.
-function columns(levels: LevelSource['levels']): Column<OpView>[] {
+function columns(r: Pick<Registry, 'models' | 'families'>, levels: LevelSource['levels']): Column<OpView>[] {
   return [
     { key: 'name', header: 'Operation', cell: (v) => <a className="ent mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
     { key: 'type', header: 'Type', width: '120px', cell: (v) => <span className="muted">{v.spec.type}</span> },
@@ -89,7 +97,7 @@ function columns(levels: LevelSource['levels']): Column<OpView>[] {
         if (!model) return <span className="faint">No model</span>;
         return (
           <>
-            <span className="mono">{String(model.value)}</span>
+            <ModelName r={r} name={String(model.value)} />
             {model.source !== 'operation' && <span className="muted rg-src">{FROM_LABEL[model.source]}</span>}
           </>
         );
@@ -139,7 +147,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   const [renaming, setRenaming] = useState<string | null>(null);
   const [done, setDone] = useState<{ message: string; result: BulkResult; from: string; to: string }>();
   const views = r.operations.map((o) => opView(r, o));
-  const cols = columns(levelSource(r).levels);
+  const cols = columns(r, levelSource(r).levels);
   const groups = sorted([...r.groups.map((g) => g.name), ...views.map((v) => v.spec.group)]);
   const facets: Facet[] = [
     { key: 'group', label: 'group', values: groups },

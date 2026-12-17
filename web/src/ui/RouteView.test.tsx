@@ -46,13 +46,33 @@ describe('routeSentence', () => {
 });
 
 describe('RouteView', () => {
+  it("links each entry's vendor to its page", () => {
+    render(<RouteView route={LARGE} model="large-1" />);
+    expect([...document.querySelectorAll('.vrow .n a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['fake-a', '#/vendors/fake-a', 'ent mono'], ['fake-b', '#/vendors/fake-b', 'ent mono'], ['fake-c', '#/vendors/fake-c', 'ent mono'],
+    ]);
+  });
+
+  it("names a third tier's place in words, with its stored number under it", () => {
+    render(<RouteView route={[{ vendors: [A] }, { vendors: [B] }, { vendors: [C] }]} model="large-1" />);
+    expect(texts(document, '.tier .tl b')).toEqual(['First choice', 'Fallback', 'Second fallback']);
+    expect(texts(document, '.tier .tl small')).toEqual(['Tier 0', 'Tier 1', 'Tier 2']);
+  });
+
+  it("names a fourth tier's place in words too, and keeps each tier's group named by its stored number", () => {
+    render(<RouteView route={[{ vendors: [A] }, { vendors: [B] }, { vendors: [C] }, { vendors: [A] }]} model="large-1" />);
+    expect(texts(document, '.tier .tl b')).toEqual(['First choice', 'Fallback', 'Second fallback', 'Third fallback']);
+    expect(screen.getByRole('group', { name: 'Tier 3' }).querySelector('.tl small')?.textContent).toBe('Tier 3');
+  });
+
   it('draws the sentence, then each tier counted from 0 and named by its place, with the hop between', () => {
     render(<RouteView route={LARGE} model="large-1" />);
     const route = screen.getByRole('group', { name: 'Route of large-1' });
     expect(route.querySelector('.rv-say')?.textContent).toBe('Calls go to fake-a (75%) and fake-b (25%). If both fail or are at their limits, they go to fake-c.');
     expect(texts(route, '.rv-say .mono')).toEqual(['fake-a', 'fake-b', 'fake-c']);
-    expect(within(screen.getByRole('group', { name: 'Tier 0' })).getByText('First choice')).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: 'Tier 1' })).getByText('If the first tier fails')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Tier 0' })).getByText('First choice').tagName).toBe('B');
+    expect(within(screen.getByRole('group', { name: 'Tier 1' })).getByText('Fallback').tagName).toBe('B');
+    expect(texts(route, '.tier .tl small')).toEqual(['Tier 0', 'Tier 1']);
     expect(texts(route, '.hop')).toEqual(['If every vendor of the first tier fails or is at its limit, the second tier']);
     expect([...route.querySelectorAll('.rseg')].map((x) => x.getAttribute('title'))).toEqual(['fake-a 75%', 'fake-b 25%', 'fake-c 100%']);
     expect(route.querySelector('.rseg.first')).toBeTruthy();
@@ -136,7 +156,7 @@ describe('RouteView', () => {
     expect(b.querySelector('.pr')?.getAttribute('title')).toBe("The model's price");
     expect(within(a).getByText('Own price').getAttribute('title')).toBe("This vendor's price replaces the model's");
     expect(within(a).getByText('Own capabilities').getAttribute('title')).toBe('Thinking: low, high.');
-    expect(within(a).getByText('ZDR account').getAttribute('title')).toBe('Evidence: Demo DPA');
+    expect(within(a).getByText('Zero retention').getAttribute('title')).toBe('zdr: account. Evidence: Demo DPA');
     expect(within(b).queryByText('Own price')).toBeNull();
   });
 

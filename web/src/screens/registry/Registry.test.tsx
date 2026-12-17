@@ -131,13 +131,13 @@ describe('registry', () => {
 
   it('draws the route in the vendor order the operation sets, with timeouts and own capabilities', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.draft/route' });
-    expect(await screen.findByText('Vendor order from the operation: fake-c, fake-a')).toBeTruthy();
+    expect((await screen.findByText(/^Vendor order from/)).textContent).toBe('Vendor order from the operation: fake-c, fake-a');
     expect(document.querySelector('.rv-say')?.textContent).toBe('Calls go to fake-c. If it fails or is at its limit, they go to fake-a.');
     // Tiers count from 0, as the ledger, the call filter, the CLI and the API count them; a sentence names a tier by its place.
     expect(screen.getByText('Tier 0')).toBeTruthy();
     expect(document.querySelector('.hop')?.textContent).toBe('If fake-c fails or is at its limit, the second tier');
     expect(screen.getByText('Tier 1')).toBeTruthy();
-    expect(screen.getByText('If the first tier fails')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Tier 1' })).getByText('Fallback').tagName).toBe('B');
     expect(screen.queryByText('Tier 2')).toBeNull();
     expect(screen.queryByText('fake-b')).toBeNull();
     const [c] = screen.getAllByText('fake-c');
@@ -170,6 +170,17 @@ describe('registry', () => {
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
     expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
     expect(within(row('support.reply')).getByText('Medium').classList.contains('rg-think')).toBe(true);
+  });
+
+  it("links each operation's model in the Model column to its page, and leaves where it comes from plain", async () => {
+    renderWithApp({ routes: routes([]), hash: '#/operations' });
+    const reply = (await screen.findByRole('link', { name: 'support.reply' })).closest('tr') as HTMLElement;
+    const model = within(reply).getByRole('link', { name: 'large-1' });
+    expect(model.getAttribute('href')).toBe('#/models/large-1');
+    expect(model.className).toBe('ent mono');
+    const classify = screen.getByRole('link', { name: 'support.classify' }).closest('tr') as HTMLElement;
+    expect(within(classify).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+    expect(classify.querySelector('.rg-src a')).toBeNull();
   });
 
   it('words each thinking level, and says when the model in force does not take it', async () => {
@@ -509,6 +520,15 @@ describe('registry: screens', () => {
     expect(screen.getByRole('columnheader', { name: 'Out, per 1M' })).toBeTruthy();
   });
 
+  it("links each vendor of a model's route on the Models list, by tier", async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models' });
+    const row = (await screen.findByRole('link', { name: 'large-1' })).closest('tr') as HTMLElement;
+    expect([...row.querySelectorAll('.rg-route a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c'],
+    ]);
+    expect(row.querySelector('.rg-route')?.textContent).toBe('fake-a, fake-b → fake-c');
+  });
+
   it("titles each route segment with its vendor and share, since a narrow one cuts them", async () => {
     renderWithApp({ routes: routes([]), hash: '#/models/large-1' });
     await screen.findByText('Tier 1');
@@ -801,7 +821,7 @@ describe('registry: screens', () => {
 
   it('greys the thinking levels the model does not accept', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations/support.reply' });
-    expect(await screen.findByRole('link', { name: 'large-1' })).toBeTruthy();
+    expect((await screen.findAllByRole('link', { name: 'large-1' })).length).toBeGreaterThan(0);
     const faint = [...document.querySelectorAll('.lad-l span.x')].map((x) => x.textContent);
     expect(faint).toEqual(['None', 'Minimal', 'Max']);
     expect(document.querySelector('.lad-l span.on')?.textContent).toBe('Medium');
@@ -873,7 +893,7 @@ describe('registry: screens', () => {
       operation: [...OBJECTS.operation, obj('operation', 'agents.plan', { group: 'agents', type: 'chat' })],
     };
     renderWithApp({ routes: routes([], order), hash: '#/operations/agents.plan/route' });
-    expect(await screen.findByText('Vendor order from group: fake-c, fake-x')).toBeTruthy();
+    expect((await screen.findByText(/^Vendor order from/)).textContent).toBe('Vendor order from group: fake-c, fake-x');
     const warn = document.querySelector('.rv-say') as HTMLElement;
     expect(warn.textContent).toBe('Calls fail: the vendor order names fake-x, which is not in this route.');
     expect(warn.classList.contains('rv-warn')).toBe(true);
@@ -897,13 +917,13 @@ describe('registry: screens', () => {
     expect(link.closest('.model')?.textContent).toBe('Family swift, on swift-2');
     expect(screen.getByRole('link', { name: 'swift-2' }).getAttribute('href')).toBe('#/models/swift-2');
     expect(screen.queryByText('This model is not in the registry.')).toBeNull();
-    expect(screen.getByText('Served by fake-a')).toBeTruthy();
+    expect(screen.getByText(/^Served by/).textContent).toBe('Served by fake-a');
     expect([...document.querySelectorAll('.lad-l span.x')].map((x) => x.textContent)).toEqual(['None', 'Minimal', 'Medium', 'Max']);
 
     cleanup();
     renderWithApp({ routes: routes([], family), hash: '#/operations/support.reply/route' });
     expect(await screen.findByText('a-swift-2')).toBeTruthy();
-    expect(screen.getByText(', family swift', { exact: false }).textContent).toBe('Route for swift-2, family swift');
+    expect(screen.getByText(/^Set on/).textContent).toBe('Set on swift-2, the current model of family swift');
     expect(screen.queryByText(/is in the registry/)).toBeNull();
   });
 });
@@ -1154,7 +1174,7 @@ describe('registry: editing', () => {
   it('hides edits from a reader', async () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     renderWithApp({ routes: [reader, ...routes([])], hash: '#/operations/support.reply' });
-    expect(await screen.findByRole('link', { name: 'large-1' })).toBeTruthy();
+    expect((await screen.findAllByRole('link', { name: 'large-1' })).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change model' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.reply' })).toBeNull();

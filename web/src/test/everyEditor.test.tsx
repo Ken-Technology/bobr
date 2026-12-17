@@ -97,10 +97,15 @@ const PATHS: Path[] = [
       return note.closest<HTMLElement>('form, [role="dialog"]') ?? screen.getByRole('main');
     } },
   { screen: 'registry', name: 'the route, from an operation', route: '#/operations/support.reply/route',
-    open: (u) => editor(u, 'Edit the route on the model', /large-1/) },
+    open: (u) => editor(u, 'Edit route', /large-1/) },
   { screen: 'registry', name: 'edit a model', route: '#/models/large-1', open: (u) => editor(u, 'Edit', /^model large-1/) },
   { screen: 'registry', name: "a model's route", route: '#/models/large-1', open: (u) => editor(u, 'Edit route', /large-1/) },
-  { screen: 'registry', name: 'duplicate a model', route: '#/models/large-1', open: (u) => pressThen(u, 'Duplicate', /^Duplicate large-1/) },
+  { screen: 'registry', name: 'duplicate a model', route: '#/models/large-1',
+    open: async (u) => {
+      await press(u, 'More for model large-1');
+      await u.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+      return dialog(/^Duplicate large-1/);
+    } },
   { screen: 'registry', name: 'new vendor', route: '#/vendors', open: (u) => editor(u, 'New vendor', /^New vendor/) },
   { screen: 'registry', name: 'edit a vendor, from its row menu', route: '#/vendors',
     open: (u) => fromMenu(u, 'More for vendor fake-a', 'Edit', /^vendor fake-a/) },

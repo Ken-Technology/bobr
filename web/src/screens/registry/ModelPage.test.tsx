@@ -176,9 +176,12 @@ describe('model page', () => {
     expect(rows).toEqual(['NoneNone', 'LowNone', '2 operations leave it unset']);
   });
 
-  it('says in its props that the model has no thinking control and no catalog link, with no card for either', async () => {
+  it('says in Capabilities that the model has no thinking control, and in its props that it has no catalog link, with no card for either', async () => {
     await renderSettled({ routes: all, hash: '#/models/small-1' });
-    expect(prop('Thinking')).toBe('No control');
+    // No thinking control is a capability: it is said in the Capabilities card, which keeps the strip on one line.
+    expect(props().queryByText('Thinking', { selector: 'dt' })).toBeNull();
+    expect(within(card('Capabilities')).getByText('Thinking', { selector: 'dt' }).nextElementSibling?.textContent).toBe('No control');
+    expect(props().queryByText('Version', { selector: 'dt' })).toBeNull();
     expect(prop('Catalog')).toBe('Not linked');
     expect(screen.queryByRole('heading', { name: 'Thinking' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Catalog facts' })).toBeNull();
@@ -188,17 +191,16 @@ describe('model page', () => {
     expect(props().queryByText('Released', { selector: 'dt' })).toBeNull();
   });
 
-  it('keeps only Replace everywhere and a More menu in the header on a phone', async () => {
+  it('keeps Edit and Replace everywhere as buttons at every width, with Rename and Duplicate in one More menu', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
     const header = document.querySelector('header.hdr') as HTMLElement;
-    for (const name of ['Rename', 'Duplicate', 'Edit']) {
-      expect(within(header).getByRole('button', { name }).classList.contains('hide-phone')).toBe(true);
-    }
-    expect(within(header).getByRole('link', { name: 'Replace everywhere' }).classList.contains('hide-phone')).toBe(false);
     const more = within(header).getByRole('button', { name: 'More for model large-1' });
-    expect(more.closest('.only-phone')).toBeTruthy();
+    const actions = [...more.closest('.more')!.parentElement!.children];
+    expect(actions.map((el) => (el.classList.contains('more') ? 'More' : el.textContent))).toEqual(['More', 'Edit', 'Replace everywhere']);
+    // The kit's header hides its own icon and crumbs on a phone; the actions hide nothing.
+    expect(header.querySelector('.acts')!.querySelector('.hide-phone, .only-phone')).toBeNull();
     await user.click(more);
-    expect(within(header).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Edit']);
+    expect(within(header).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate']);
     await user.click(within(header).getByRole('menuitem', { name: 'Duplicate' }));
     expect(await screen.findByRole('dialog', { name: /^Duplicate/ })).toBeTruthy();
   });

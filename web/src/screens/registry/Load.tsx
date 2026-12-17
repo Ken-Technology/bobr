@@ -4,7 +4,7 @@
 // Live load: what the gateway sees of each vendor's model now (GET /admin/v1/capacity, read again
 // every 30 seconds), drawn next to the limits a model's route sets, with the circuits open now and a note on
 // what each column is. Limits are edited in the route; this only shows them.
-import { type ReactNode, useEffect, useRef } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
 import type { ModelSpec, RouteVendor } from '../../api/types';
 import { circuitOf, circuitWords, type OpenCircuit } from '../../lib/breaker';
@@ -14,7 +14,7 @@ import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Button, Status } from '../../ui/kit';
 import {
-  barScale, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, learned, rateText, type VendorHold,
+  barScale, type CapacityList, type CapacityMember, holdLeft, holdOf, isNotBuilt, learned, type VendorHold,
 } from '../capacity/capacity';
 import './load.css';
 import { syncRoute } from './registry';
@@ -44,9 +44,10 @@ export function tierName(i: number): string {
   return i === 0 ? 'Tier 0, first choice' : `Tier ${i}, fallback`;
 }
 
-// loadText is the calls in flight against the learned limit: "9 of 24 learned".
+// loadText is the calls in flight against the learned limit, in whole numbers: "9 of 24 learned". The meter's title
+// and value text keep the learned limit's decimal.
 export function loadText(m: Pick<CapacityMember, 'concurrency' | 'in_flight'>): string {
-  return `${count(m.in_flight)} of ${learned(m.concurrency)} learned`;
+  return `${count(m.in_flight)} of ${count(m.concurrency)} learned`;
 }
 
 // LoadMeter is the learned limit as a bar scaled to barScale, with a line at the calls in flight and a tick at
@@ -78,11 +79,11 @@ export function LoadMeter({ m, text = loadText(m) }: { m: CapacityMember; text?:
   );
 }
 
-// HoldText is a vendor's hold as a row shows it: "held, 8 min left", or "tenant key held, 4 min left" when the
-// hold is on a tenant's key, which the title names.
+// HoldText is a vendor's hold as a row shows it, in amber: it ends on its own. "held, 8 min left", or "tenant key
+// held, 4 min left" when the hold is on a tenant's key, which the title names.
 function HoldText({ hold, now }: { hold: VendorHold; now: Date }) {
   return (
-    <Status tone="fail" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
+    <Status tone="warn" title={hold.key_id ? `Key ${hold.key_id}` : undefined}>
       {hold.key_id ? 'tenant key ' : ''}held, {holdLeft(hold, now)}
     </Status>
   );
@@ -95,14 +96,15 @@ export function CircuitText({ c, now }: { c?: OpenCircuit; now: Date }) {
   return <Status tone={c.trial ? 'warn' : 'fail'}>{circuitWords(c, now.getTime())}</Status>;
 }
 
-// ratesOf is a member's requests and tokens a minute, "600 rpm, 90,000 tpm", the ones it knows.
+// ratesOf is a member's requests and tokens a minute in words, "600 calls and 90,000 tokens a minute", the ones it knows.
 function ratesOf(m: Pick<CapacityMember, 'rpm' | 'tpm'>): string {
-  return [m.rpm > 0 && rateText(m.rpm, 'rpm'), m.tpm > 0 && rateText(m.tpm, 'tpm')].filter(Boolean).join(', ');
+  const parts = [m.rpm > 0 && `${count(m.rpm)} calls`, m.tpm > 0 && `${count(m.tpm)} tokens`].filter(Boolean);
+  return parts.length ? `${parts.join(' and ')} a minute` : '';
 }
 
 // rateLimitText is the requests and tokens a minute bobr holds a member to, and where that number came from:
-// "500 rpm, 200,000 tpm, from the vendor's headers" when the vendor's headers stated it in the last 10 minutes,
-// else ", set on the route". Empty when bobr holds the member to neither.
+// "500 calls and 200,000 tokens a minute, from the vendor's headers" when the vendor's headers stated it in the last
+// 10 minutes, else ", set on the route". Empty when bobr holds the member to neither.
 export function rateLimitText(m: Pick<CapacityMember, 'rpm' | 'tpm' | 'limits_source'>): string {
   const rates = ratesOf(m);
   if (!rates) return '';
@@ -117,6 +119,11 @@ export function last429Text(m: Pick<CapacityMember, 'last_rate_limit_at' | 'rate
   const hour = n > 0 ? `${count(n)} in the last hour` : '';
   if (!m.last_rate_limit_at) return hour || 'None recorded';
   return [ago(m.last_rate_limit_at, now), hour].filter(Boolean).join(', ');
+}
+
+// Whole keeps each part of a cell's words whole, so "None recorded" or "38 min ago" never breaks.
+export function Whole({ text }: { text: string }) {
+  return <>{text.split(', ').map((p, i) => <Fragment key={i}>{i > 0 && ', '}<span className="ld-nw">{p}</span></Fragment>)}</>;
 }
 
 // LOAD_NOTE is the paragraph under the model page's Load now table and the vendor page's Limits and load table:
@@ -169,7 +176,7 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
       },
     },
     { key: 'rates', header: 'Limit a minute', cell: (r) => (r.m ? rateLimitText(r.m) : '') },
-    { key: '429', header: 'Last 429', cell: (r) => (r.m ? last429Text(r.m, now) : '') },
+    { key: '429', header: 'Last rate limit', cell: (r) => (r.m ? <Whole text={last429Text(r.m, now)} /> : '') },
     { key: 'hold', header: 'Hold', cell: (r) => (r.hold ? <HoldText hold={r.hold} now={now} /> : '') },
   ];
   return (

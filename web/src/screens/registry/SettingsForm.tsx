@@ -6,14 +6,16 @@
 // force comes from: set here, inherited from a level above, or not set anywhere. Every change goes through
 // patch, so a field the form does not draw is written back as it was. Styled by settings-form.css.
 import './settings-form.css';
-import { type HTMLAttributes, type ReactElement, type ReactNode, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, type HTMLAttributes, type ReactElement, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { components } from '../../api/schema';
 import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, Settings, SettingsSpec, ThinkingLevel } from '../../api/types';
 import { count } from '../../lib/format';
 import { patch, priceUsd, specKey, useObjects } from '../../lib/objects';
 import { levelsOf, useModelThinking } from '../../lib/thinking';
+import { href } from '../../shell/route';
 import { Combobox, type Option } from '../../ui/Combobox';
+import { EntityLink } from '../../ui/EntityLink';
 import { NumberField, RowList, Select } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
 import { IconButton } from '../../ui/kit';
@@ -21,7 +23,7 @@ import { PromptPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import { CacheFields } from './CacheFields';
 import { PrivacyFields } from './PrivacyFields';
-import { unsetWord } from './SettingLine';
+import { FromName, unsetWord } from './SettingLine';
 import {
   byName, effectiveRoute, effectiveSettings, narrow, type PrivacyNeed, type Registry, type SettingKey, served, type Source, specOf,
 } from './registry';
@@ -190,7 +192,7 @@ function Line({ k, field, id, group, source, error, onClear, children, notes }: 
   field: string;
   id: string;
   group?: boolean; // the control is a group of controls: the label names it by aria-labelledby, not for=
-  source: string;
+  source: ReactNode;
   error?: string;
   onClear?(): void;
   children: ReactNode;
@@ -403,17 +405,39 @@ export function SettingsForm({
   // and an operation in group unsorted reach calls that may run another model, so there the select stays on, with a
   // note (in group unsorted, for the calls that name a model). An override's own model is said by the select itself.
   const thinkingOff = noThinking && (level === 'operation' || level === 'variant') && thinkingModel !== undefined && !refused;
-  const source = (k: Drawn) => {
+  // fromName is where an inherited value comes from, with a group's or an operation's name a link (SettingLine.tsx).
+  const fromName = (f: string): ReactNode => <FromName from={f} />;
+  // modelLink is a model setting's value: a link to the family's page when it names a family, else to the model's.
+  const modelLink = (m: string): ReactNode => (byName(families.data ?? [], m)
+    ? <a className="ent mono" href={href('families', m)}>{m}</a>
+    : <EntityLink kind="model" name={m} preview={false} />);
+  // valueOf is a value in words, as words says it, with a model's, each vendor's and a prompt's name a link.
+  const valueOf = (k: Drawn, v: unknown): ReactNode => {
+    if (k === 'model' && typeof v === 'string') return modelLink(v);
+    if (k === 'vendors' && Array.isArray(v)) {
+      return v.map((x, i) => <Fragment key={i}>{i > 0 && ', '}<EntityLink kind="vendor" name={String(x)} preview={false} /></Fragment>);
+    }
+    if (k === 'prompt' && v && typeof v === 'object' && typeof (v as PromptRef).name === 'string') {
+      const p = v as PromptRef;
+      return <><EntityLink kind="prompt" name={p.name} preview={false} />{p.version ? `, version ${p.version}` : `, label ${p.label || 'production'}`}</>;
+    }
+    return words(k, v);
+  };
+  const source = (k: Drawn): ReactNode => {
     const from = above[k];
-    if (k === 'thinking' && refused) return `Set here: ${words(k, own[k])}, which ${run.model ?? thinkingModel} does not take`;
+    const was = from && <>{valueOf(k, from.value)}, from {fromName(from.from)}</>;
+    if (k === 'thinking' && refused) {
+      const m = run.model ?? thinkingModel;
+      return <>Set here: {words(k, own[k])}, which {m ? modelLink(m) : m} does not take</>;
+    }
     if (k === 'thinking' && thinkingOff && (isSet(k, own[k]) || from)) {
-      return isSet(k, own[k]) ? `Set here: ${words(k, own[k])}, but this model ignores it` : `Inherited: ${words(k, from!.value)}, from ${from!.from}, but this model ignores it`;
+      return isSet(k, own[k]) ? `Set here: ${words(k, own[k])}, but this model ignores it` : <>Inherited: {was}, but this model ignores it</>;
     }
     if (isSet(k, own[k])) {
       if (!from) return 'Set here';
-      return same(from.value, own[k]) ? `Set here, the same as ${from.from}` : `Set here, over ${words(k, from.value)} from ${from.from}`;
+      return same(from.value, own[k]) ? <>Set here, the same as {fromName(from.from)}</> : <>Set here, over {valueOf(k, from.value)} from {fromName(from.from)}</>;
     }
-    return from ? `Inherited: ${words(k, from.value)}, from ${from.from}` : `Not set: ${NOT_SET[k]}`;
+    return from ? <>Inherited: {was}</> : `Not set: ${NOT_SET[k]}`;
   };
   const line = (k: Drawn, control: ReactNode, o: { group?: boolean; notes?: ReactNode } = {}) => (
     <Line k={k} field={fieldOf(k)} id={ids(k).id} group={o.group} source={source(k)} error={errorOf(k)}

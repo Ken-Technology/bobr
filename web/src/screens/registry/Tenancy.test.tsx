@@ -104,13 +104,13 @@ describe('tenancy: vendor badges', () => {
     renderWithApp({ routes: routes([]), hash: '#/vendors' });
     expect(await screen.findByText('fake-z')).toBeTruthy();
     const z = rowOf('fake-z');
-    expect(within(z).getByText('ZDR account').getAttribute('title')).toBe('Evidence: test DPA, section 4');
-    expect(within(z).getByText('no training account').getAttribute('title')).toBe('Evidence: test DPA, section 4');
-    expect(within(z).getByText('region eu-west-1')).toBeTruthy();
+    expect(within(z).getByText('Zero retention').getAttribute('title')).toBe('zdr: account. Evidence: test DPA, section 4');
+    expect(within(z).getByText('No training').getAttribute('title')).toBe('no_training: account. Evidence: test DPA, section 4');
+    expect(within(z).getByText('Region eu-west-1')).toBeTruthy();
     const r = rowOf('fake-r');
-    expect(within(r).getByText('ZDR on request')).toBeTruthy();
-    expect(within(r).getByText('no training on request')).toBeTruthy();
-    expect(within(r).getByText('region us')).toBeTruthy();
+    expect(within(r).getByText('Zero retention on request')).toBeTruthy();
+    expect(within(r).getByText('No training on request')).toBeTruthy();
+    expect(within(r).getByText('Region us')).toBeTruthy();
     expect(within(rowOf('fake-a')).getByText('None declared')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Privacy' })).toBeTruthy();
     // A phone hides the column heads and puts privacy on its own line, so the cell says what it is; the
@@ -122,7 +122,7 @@ describe('tenancy: vendor badges', () => {
   it('shows a route entry\'s own claims', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models/private-1' });
     const z = (await screen.findByText('z-private')).closest('.vrow') as HTMLElement;
-    expect(within(z).getByText('region eu-west-1')).toBeTruthy();
+    expect(within(z).getByText('Region eu-west-1')).toBeTruthy();
     const a = screen.getByText('a-private').closest('.vrow') as HTMLElement;
     expect(a.querySelector('.pill')).toBeNull();
     expect(within(a).queryByText('None declared')).toBeNull();
@@ -213,8 +213,8 @@ describe('tenancy: vendor privacy form', () => {
 
   it('a read user sees badges and no edit control', async () => {
     renderWithApp({ routes: [signedInAs('read'), ...routes([])], hash: '#/vendors' });
-    expect(await screen.findByText('ZDR account')).toBeTruthy();
-    expect(screen.getByText('no training on request')).toBeTruthy();
+    expect(await screen.findByText('Zero retention')).toBeTruthy();
+    expect(screen.getByText('No training on request')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /privacy|edit/i })).toBeNull();
 
     window.location.hash = '#/operations/support.private';
@@ -234,7 +234,8 @@ describe('tenancy: the operation card', () => {
     expect([...requires.querySelectorAll('.rg-zero')].map((l) => l.textContent)).toEqual(['zdr from group support', 'region=eu from the operation']);
     expect(within(requires).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     const picks = rowIn(c, 'Callers may pick');
-    expect(within(picks).getByText("private-1 (the operation's model), alt-1, own-1 (own key only)")).toBeTruthy();
+    expect(picks.querySelector('.rg-picks')?.textContent).toBe("private-1 (the operation's model), alt-1, own-1 (own key only)");
+    expect(within(picks).getByRole('link', { name: 'alt-1' }).getAttribute('href')).toBe('#/models/alt-1');
     expect(within(picks).getByText('from the operation')).toBeTruthy();
     expect(picks.querySelectorAll('dd')).toHaveLength(1);
     const keys = rowIn(c, 'Tenant keys');
@@ -302,7 +303,8 @@ describe('tenancy: the operation card', () => {
     };
     renderWithApp({ routes: [check, ...routes([])], hash: '#/operations/support.private' });
     const c = await card();
-    const met = await within(c).findByText('operation support.private: zdr, met by no vendor');
+    const met = await within(c).findByText(/met by/);
+    expect(met.textContent).toBe('operation support.private: zdr, met by no vendor');
     expect(met.classList.contains('rg-warn')).toBe(true);
     const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
     expect(unmet.querySelector('.rg-unmet-h')?.textContent)
@@ -327,7 +329,10 @@ describe('tenancy: the operation card', () => {
     const override = obj('override', 'eu-tenant', { tenant: 't-ap', operation: 'support.private', settings: { privacy: { zdr: true, regions: ['ap'] } } });
     const { calls, user } = renderWithApp({ routes: [check, ...routes([], { ...OBJECTS, override: [override] })], hash: '#/operations/support.private' });
     const c = await card();
-    expect(await within(c).findByText('operation support.private: zdr, met by fake-z')).toBeTruthy();
+    const met = await within(c).findByText(/met by/);
+    expect(met.textContent).toBe('operation support.private: zdr, met by fake-z');
+    expect(within(met).getByRole('link', { name: 'fake-z' }).getAttribute('href')).toBe('#/vendors/fake-z');
+    expect(within(met).getByRole('link', { name: 'support.private' }).getAttribute('href')).toBe('#/operations/support.private');
     const unmet = within(c).getByText(/^No vendor on the route meets override/).closest('.rg-unmet') as HTMLElement;
     expect(unmet.querySelector('.rg-unmet-h')?.textContent)
       .toBe('No vendor on the route meets override eu-tenant, so the calls it covers are refused. It asks for zero data retention, region ap.');
@@ -373,7 +378,7 @@ describe('tenancy: the operation card', () => {
     expect(await within(c).findByText('The privacy check is not built yet.')).toBeTruthy();
     expect(within(c).queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(within(rowIn(c, 'Requires')).getByText('zdr, region=eu')).toBeTruthy();
-    expect(within(rowIn(c, 'Callers may pick')).getByText(/^private-1 \(the operation's model\)/)).toBeTruthy();
+    expect(rowIn(c, 'Callers may pick').querySelector('.rg-picks')?.textContent).toMatch(/^private-1 \(the operation's model\)/);
   });
 
   it('shows a failed check with a retry, in the card only', async () => {
@@ -445,7 +450,7 @@ describe('tenancy: the operation form', () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: [signedInAs('change'), ...routes(writes)], hash: '#/operations/support.private' });
     const drawer = await open(user);
-    expect(within(drawer).getByText('Required above: zero data retention, from group support')).toBeTruthy();
+    expect(within(drawer).getByText(/^Required above:/).textContent).toBe('Required above: zero data retention, from group support');
     expect(sw(drawer, 'Require zero data retention').getAttribute('aria-checked')).toBe('false'); // the group requires it, the operation does not
     expect(sw(drawer, 'Require zero data retention').disabled).toBe(false);
     expect(sw(drawer, 'Require no training').disabled).toBe(false);

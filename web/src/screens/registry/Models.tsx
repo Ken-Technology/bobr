@@ -3,7 +3,7 @@
 
 // The models: a list, and one model's page: its price, thinking levels, route, capabilities, the catalog's
 // facts, the operations that run it, its week of use and its history.
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { ApiObject, ModelSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -15,7 +15,7 @@ import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom, formatFilter } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Segmented } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteLanes } from '../../ui/RouteView';
@@ -32,9 +32,9 @@ import { CatalogFactsCard, ModelUsedBy, ThinkingCard, useCatalogIdentity } from 
 import { KEEPING_WORDS, modelActions, priceKeeping, UNCONFIRMED_TEXT } from './ModelsBulk';
 import { ModelEditor } from './ModelForm';
 import { billsTokens, included, listPrices, type Price, priceSource, priceText, rateSpan, sourceText, span, unitRates } from './price';
-import { byName, editRole, priceUsd, type Registry, routeText, specOf } from './registry';
+import { byName, editRole, priceUsd, type Registry, specOf } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
-import { UpstreamRow, UpstreamState, useUpstreamStates } from './upstream';
+import { UpstreamNotice, UpstreamState, useUpstreamStates } from './upstream';
 import { UnreadUseProp, useUsage } from './usage';
 import './models-bulk.css';
 
@@ -83,6 +83,22 @@ function PriceCell({ m }: { m: ModelSpec }) {
   );
 }
 
+// RouteNames is a model's route on the list as routeText words it ("fake-a, fake-b → fake-c"), each vendor a link.
+function RouteNames({ route }: { route: ModelSpec['route'] }) {
+  const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
+  if (!tiers.length) return <span className="faint">No route</span>;
+  return (
+    <span className="rg-route">
+      {tiers.map((t, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' → '}
+          {t.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<a className="ent mono" href={href('vendors', v)}>{v}</a></Fragment>)}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 const COLUMNS: Column<ApiObject>[] = [
   { key: 'name', header: 'Model', cell: (o) => <a className="ent mono rg-name" href={href('models', o.name)}>{o.name}</a>, sort: (a, b) => byText(a.name, b.name) },
   { key: 'types', header: 'Types', width: '120px', cell: (o) => <span className="muted">{typesOf(specOf<ModelSpec>(o)).join(', ')}</span> },
@@ -94,7 +110,7 @@ const COLUMNS: Column<ApiObject>[] = [
       return out ? <span className="mb-out">{out}</span> : undefined;
     },
   },
-  { key: 'route', header: 'Route', cell: (o) => routeText(specOf<ModelSpec>(o).route) || <span className="faint">No route</span> },
+  { key: 'route', header: 'Route', cell: (o) => <RouteNames route={specOf<ModelSpec>(o).route} /> },
 ];
 
 // ModelList is every model in the shared table, with type chips and a filter kept in the hash query. Someone who
@@ -130,22 +146,21 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
       </EmptyState>
     );
   } else {
-    const chip = (type: string | undefined, label: string, n: number) => (
-      <a key={label} className="mb-chip" aria-current={filters.type === type ? 'true' : undefined}
-        href={filterHref('models', { ...filters, type: type ?? '', q })}>
-        {label} <span className="n">{count(n)}</span>
-      </a>
-    );
     body = (
       <div className="scroll">
         <div className="content rg-stack">
           <div className="mb-tb">
             <FilterBar facets={facets} value={filters} free={q} placeholder="Filter models"
               onChange={(f, free) => navigate(filterHref('models', { ...f, q: free }))} />
-            <nav className="mb-chips" aria-label="Types">
-              {chip(undefined, 'All', r.models.length)}
-              {types.map((t) => chip(t, typeWord(t), r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length))}
-            </nav>
+            <Segmented label="Types" className="mb-types" value={filters.type ?? ''}
+              onChange={(t) => navigate(filterHref('models', { ...filters, type: t, q }))}
+              options={[
+                { value: '', label: <>All <span className="n">{count(r.models.length)}</span></> },
+                ...types.map((t) => ({
+                  value: t,
+                  label: <>{typeWord(t)} <span className="n">{count(r.models.filter((o) => typesOf(specOf<ModelSpec>(o)).includes(t)).length)}</span></>,
+                })),
+              ]} />
           </div>
           {bulk.banner}
           {bulk.bar}
@@ -267,18 +282,13 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
         title={<span className="mono">{name}</span>}
         actions={o && can(session, editRole('model')) && (
           <>
-            <Button size="sm" className="hide-phone" onClick={() => setRenaming(true)}>Rename</Button>
-            <Button size="sm" className="hide-phone" icon="copy" onClick={() => setDuplicating(true)}>Duplicate</Button>
-            <Button size="sm" className="hide-phone" onClick={() => setEditing('form')}>Edit</Button>
+            {/* Edit and Replace everywhere are buttons at every width; the rarer actions are one menu beside them. */}
+            <MoreMenu label={`More for model ${name}`} items={[
+              { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
+              { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
+            ]} />
+            <Button size="sm" onClick={() => setEditing('form')}>Edit</Button>
             <ReplaceButton from={[name]} primary />
-            {/* On a phone the header keeps Replace everywhere, and the rest is one menu. */}
-            <span className="only-phone">
-              <MoreMenu label={`More for model ${name}`} items={[
-                { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
-                { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
-                { key: 'edit', label: 'Edit', run: () => setEditing('form') },
-              ]} />
-            </span>
           </>
         )}
       />
@@ -307,7 +317,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const price = source.from === 'none' ? undefined : source.price;
   const unconfirmed = priceKeeping(m) === 'unconfirmed';
   const caps = m.capabilities ?? {};
-  // A model with no thinking control, or no catalog link, says so in its props: a card for one line is too much.
+  // A model with no thinking control says so in Capabilities, and one with no catalog link in its props: a card for one
+  // line is too much.
   const noThinking = (thinking.data?.levels ?? caps.thinking_levels ?? []).length === 0;
   const thinkingCard = noThinking ? null : <ThinkingCard r={r} name={name} levels={caps.thinking_levels} words={thinking.data} />;
   const catalogCard = m.catalog ? <CatalogFactsCard id={m.catalog} detail={facts} /> : null;
@@ -316,6 +327,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
       <CardHeader title="Capabilities" />
       <div className="cb">
         <dl className="kv rg-price">
+          {noThinking && <div className="rg-kvr"><dt>Thinking</dt><dd>No control</dd></div>}
           <div className="rg-kvr"><dt>Tools</dt><dd>{yes(caps.tools)}</dd></div>
           <div className="rg-kvr"><dt>JSON schema</dt><dd>{yes(caps.json_schema)}</dd></div>
           <div className="rg-kvr"><dt>Streaming</dt><dd>{yes(caps.streaming)}</dd></div>
@@ -335,10 +347,8 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           <dl className="props">
             {m.family && <div><dt>Family</dt><dd className="mono">{m.family}</dd></div>}
             <div><dt>Types</dt><dd>{(m.types ?? []).join(', ')}</dd></div>
-            {noThinking && <div><dt>Thinking</dt><dd>No control</dd></div>}
             {!m.catalog && <div><dt>Catalog</dt><dd>Not linked</dd></div>}
             {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
-            <UpstreamRow name={name} />
             {known?.context_window ? <div><dt>Context</dt><dd>{count(known.context_window)}</dd></div> : null}
             {known?.release_date ? <div><dt>Released</dt><dd>{known.release_date}</dd></div> : null}
             {use.error ? <UnreadUseProp /> : (
@@ -347,10 +357,10 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
                 <div><dt>Spend, 7 days</dt><dd>{week ? money(week.cost) : '-'}</dd></div>
               </>
             )}
-            <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>
           {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
+          <UpstreamNotice name={name} />
           <div className="two rg-top">
             <Card>
               <CardHeader title="Price">
@@ -376,7 +386,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
           </div>
           <Card className="rg-gap">
             <CardHeader title="Route">
-              {can(session, editRole('model')) && <Button size="sm" variant="ghost" onClick={() => setRouteOpen(true)}>Edit route</Button>}
+              {can(session, editRole('model')) && <Button size="xs" onClick={() => setRouteOpen(true)}>Edit route</Button>}
             </CardHeader>
             <RouteLanes route={m.route ?? []} model={name} modelPrice={m.price} />
             <RouteLoad model={name} spec={m} />
@@ -387,7 +397,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
               {catalogCard}
             </div>
           )}
-          <ModelUsedBy name={name} action={can(session, editRole('model')) ? <ReplaceButton from={[name]} /> : undefined} />
+          <ModelUsedBy name={name} />
           <div className="rg-gap">
             <Changes kind="model" name={name} title="History" version={o.version}
               onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, backWords('model', name, renamedTo)) : r.reload())} />

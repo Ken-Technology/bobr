@@ -10,6 +10,7 @@ import type { RouteVendor, Tier } from '../api/types';
 import { breakerWords, useBreakerRules } from '../lib/breaker';
 import { andList, code, FAILURE_WORDS, ordinal, timeSpan } from '../lib/describeChange';
 import { count, percent } from '../lib/format';
+import { href } from '../shell/route';
 import { type Price, priced, ratesText } from '../screens/registry/price';
 import { claimBadges } from '../screens/registry/registry';
 import { ChangeLine } from './ChangeLine';
@@ -222,6 +223,14 @@ export interface RouteViewProps {
   modelPrice?: Price; // the model's own price: a row with no price of its own bills at it
 }
 
+// tierPlace is a tier's place in words, over its stored number: "First choice", "Fallback", "Second fallback".
+function tierPlace(i: number): string {
+  if (i === 0) return 'First choice';
+  if (i === 1) return 'Fallback';
+  const w = ordinal(i - 1); // ordinal(1) is "second"
+  return `${w.charAt(0).toUpperCase()}${w.slice(1)} fallback`;
+}
+
 // Entry is one vendor's row: who and as what, its pills, limits, share and the price its calls bill at, then
 // its notes, and with attempts what this call's tries there came to.
 function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane: Lane; share: number; p: RouteViewProps }) {
@@ -231,7 +240,7 @@ function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane
   const notes = lane === 'batch' ? [] : entryNotes(v);
   return (
     <div className="vrow">
-      <span className="n">{v.vendor}</span>
+      <span className="n"><a className="ent mono" href={href('vendors', v.vendor)}>{v.vendor}</a></span>
       <span className="vm">
         <span className="mono">{v.vendor_model}</span>
         {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}
@@ -281,8 +290,8 @@ export function RouteView(p: RouteViewProps): ReactElement {
             )}
             <div className="tier" role="group" aria-label={`Tier ${i}`}>
               <div className="tl">
-                <b>Tier {i}</b>
-                <small>{i === 0 ? 'First choice' : `If the ${ordinal(i - 1)} tier fails`}</small>
+                <b>{tierPlace(i)}</b>
+                <small>Tier {i}</small>
               </div>
               <div>
                 {t.pool && <p className="rv-pool">{poolWords(t.pool, i === 0)}</p>}

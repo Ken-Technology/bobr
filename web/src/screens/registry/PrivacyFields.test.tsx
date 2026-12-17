@@ -99,7 +99,9 @@ describe('privacy block', () => {
   it('says what the levels above require, never that this level sets it over them', () => {
     const r = reg({ groups: [obj('group', 'support', { settings: { privacy: { zdr: true } } })] });
     render(<Harness start={{ privacy: { zdr: true } }} level="operation" inherited={inheritedFor(r, { level: 'operation', group: 'support' })} admin />);
-    expect(screen.getByText('Required above: zero data retention, from group support')).toBeTruthy();
+    const req = screen.getByText(/^Required above:/);
+    expect(req.textContent).toBe('Required above: zero data retention, from group support');
+    expect(within(req).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     expect(screen.queryByText(/Set here, over/)).toBeNull();
     cleanup();
     render(<Harness level="group" inherited={{}} admin />);
@@ -156,6 +158,13 @@ describe('privacy block', () => {
     expect(sel('Models callers may pick').value).toBe('list');
     expect(screen.queryByRole('combobox', { name: 'Model 1' })).toBeNull();
     expect(sourceOf('picks')).toBe('Set here: none, so picks are off');
+  });
+
+  it('links only the group an inherited picks list comes from, and keeps the models it names plain', () => {
+    render(<Harness level="operation" admin inherited={{ picks: { value: { models: [{ model: 'large-1' }] }, from: 'group support' } }} />);
+    const src = document.querySelector('[data-field="settings.picks"] .sf-src') as HTMLElement;
+    expect(src.textContent).toBe('Inherited: large-1, from group support');
+    expect([...src.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['support', '#/operations?group=support']]);
   });
 
   it('starts This list from the list above, and writes own_key only when it is on', async () => {

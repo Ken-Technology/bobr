@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
 import { api, ApiError, setTransport } from '../../api/client';
 import type { ModelSpec, WriteResult } from '../../api/types';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -18,6 +19,12 @@ const DUP = '/admin/v1/models/large-1/duplicate';
 const dialog = () => screen.getByRole('dialog', { name: 'Duplicate large-1' });
 const nameField = () => within(dialog()).getByLabelText('New name');
 const confirm = () => within(dialog()).getByRole('button', { name: 'Duplicate' });
+
+// duplicate picks Duplicate in the model page's More menu.
+async function duplicate(user: UserEvent) {
+  await user.click(await screen.findByRole('button', { name: /^More for model / }));
+  await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+}
 
 // changeKey answers GET /admin/v1/me as a change key: the server asks it on whose behalf it writes.
 const changeKey: FixtureRoute = {
@@ -58,7 +65,7 @@ describe('the duplicate route in the demo', () => {
 describe('Duplicate on the model page', () => {
   it('copies the model under a new name and opens its page', async () => {
     const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
-    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await duplicate(user);
     expect(document.activeElement).toBe(nameField());
     expect(dialog().textContent).toContain('The new model gets the route, limits, prices and capabilities of large-1');
     await user.type(nameField(), 'large-2');
@@ -74,7 +81,7 @@ describe('Duplicate on the model page', () => {
 
   it('sends the note when one is given, and confirms on Enter', async () => {
     const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
-    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await duplicate(user);
     await user.type(nameField(), 'large-3');
     await user.type(within(dialog()).getByLabelText('Note (optional)'), 'a copy to try{Enter}');
     await waitFor(() => expect(location.hash).toBe('#/models/large-3'));
@@ -83,7 +90,7 @@ describe('Duplicate on the model page', () => {
 
   it('asks a change key on whose behalf it copies the model, and sends it', async () => {
     const { calls, user } = await renderSettled({ routes: [changeKey, ...all], hash: '#/models/large-1' });
-    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await duplicate(user);
     await user.type(nameField(), 'large-behalf');
     await user.click(confirm());
     const sent = () => calls.filter((c) => c.method === 'POST' && c.path === DUP);
@@ -98,7 +105,7 @@ describe('Duplicate on the model page', () => {
 
   it('checks the name as it is typed', async () => {
     const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
-    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await duplicate(user);
     expect(confirm().hasAttribute('disabled')).toBe(true);
     await user.type(nameField(), 'Large 2');
     expect(within(dialog()).getByText('A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.')).toBeTruthy();
@@ -118,7 +125,7 @@ describe('Duplicate on the model page', () => {
   it("shows the server's refusal and stays open", async () => {
     const taken = { method: 'POST', path: DUP, reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'model large-4 already exists, at version 1; the write expected version 0' } } }) };
     const { user } = await renderSettled({ routes: [taken, ...all], hash: '#/models/large-1' });
-    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await duplicate(user);
     await user.type(nameField(), 'large-4');
     await user.click(confirm());
     expect((await within(dialog()).findByRole('alert')).textContent).toBe('model large-4 already exists, at version 1; the write expected version 0');
@@ -144,7 +151,7 @@ describe('Duplicate on the model page', () => {
       },
     };
     const { user } = await renderSettled({ routes: [flaky, done, ...all], hash: '#/models/large-1' });
-    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await duplicate(user);
     await user.type(nameField(), 'large-5');
     await user.click(confirm());
     await waitFor(() => expect(location.hash).toBe('#/models/large-5'));
@@ -157,7 +164,7 @@ describe('Duplicate on the model page', () => {
 
   it('refuses a note that cannot travel with the write, and sends nothing', async () => {
     const { calls, user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
-    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await duplicate(user);
     await user.type(nameField(), 'large-6');
     await user.click(within(dialog()).getByLabelText('Note (optional)'));
     await user.paste('x'.repeat(1001));
@@ -171,16 +178,12 @@ describe('Duplicate on the model page', () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     await renderSettled({ routes: [reader, ...all], hash: '#/models/large-1' });
     expect(screen.getByRole('heading', { level: 1, name: 'large-1' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Duplicate' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for model / })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
-  it('keeps Edit beside Duplicate, opening the editor and not the dialog', async () => {
+  it('keeps Edit beside the More menu, opening the editor and not the dialog', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
-    const header = screen.getByRole('button', { name: 'Duplicate' }).parentElement!;
-    // The phone's More menu holds the same three; the wide header's buttons are these, in this order.
-    expect([...header.querySelectorAll('button')].filter((b) => !b.closest('.only-phone')).map((b) => b.textContent))
-      .toEqual(['Rename', 'Duplicate', 'Edit']);
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(await screen.findByRole('dialog', { name: 'model large-1' })).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: 'Duplicate large-1' })).toBeNull();
@@ -196,7 +199,7 @@ describe('the duplicate dialog on a model whose vendor ids are its own name', ()
       { vendors: [{ vendor: 'fake-c', vendor_model: 'c-small-7' }] },
     ] } });
     const { calls, user } = await renderSettled({ routes: all, hash: '#/models/small-7' });
-    await user.click(screen.getByRole('button', { name: 'Duplicate' }));
+    await duplicate(user);
     const box = () => screen.getByRole('dialog', { name: 'Duplicate small-7' });
     expect(box().querySelector('.dlg-text')!.textContent).toBe('The new model gets the route, limits, prices and capabilities of small-7. fake-a and ' +
       "fake-b are asked for its new name in place of small-7, and the other vendors for the same ids: change them on the new model's page if a " +

@@ -41,8 +41,6 @@
 .rg .rg-gset{min-width:0;font-size:12px}
 .rg .rg-ops .dtbl-hd .dtbl-ck input{display:none}
 .rg .rg-say{margin:0;font-size:13.5px;line-height:1.5}
-/* The model page's Upstream property: the state, and Open in inbox beside it. */
-.rg .rg-up{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 /* The vendor list's privacy cell names itself only where no column head is over it; the table always has one. */
 .rg .rg-priv-l{display:none}
 .rg .rg-badges{display:flex;flex-wrap:wrap;gap:4px;padding:4px 0;min-width:0}
@@ -51,7 +49,7 @@
 .rg .rg-more{display:flex;align-items:center;gap:10px;padding:8px 16px 12px;border-top:1px solid var(--line)}
 
 /* the props line and key-value cards */
-.rg .props{display:flex;flex-wrap:wrap;gap:8px 28px;margin:0 0 20px;font-size:13px}
+.rg .props{display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 20px;font-size:13px}
 .rg .props div{display:flex;gap:8px;align-items:center}
 .rg .props dt{color:var(--muted)}
 .rg .props dd{margin:0;font-weight:500}
@@ -71,6 +69,9 @@
 .rg .rg-unmet-h{margin:0;font-weight:500}
 .rg .rg-unmet ul{margin:4px 0 0;padding-left:18px}
 .rg .rg-unmet-a{margin-top:6px;padding:0;border:0;background:none}
+/* A model's upstream state that needs a look, above its Price card: the amber box, its links on the same line. */
+.rg .rg-upn{margin:0 0 16px}
+.rg .rg-upn-a{margin-left:12px;font-weight:400;white-space:nowrap}
 .rg .rg-set dd.faint{font-weight:400}
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}
@@ -104,16 +105,14 @@
 /* A/B test */
 .rg .wbar{display:flex;height:8px;border-radius:8px;overflow:hidden;gap:2px;margin:4px 16px 0}
 .rg .wbar i{display:block;height:100%}
-.rg .wbar .a{background:var(--violet)}
-.rg .wbar .b{background:var(--violet-2)}
-.rg .wbar .c{background:var(--sel)}
+.rg .wbar .a{background:var(--fill)}
+.rg .wbar .b,.rg .wbar .c{background:var(--line-strong)}
 .rg .vars{display:grid;grid-template-columns:repeat(var(--n,2),1fr);margin-top:14px;border-top:1px solid var(--line)}
 .rg .var{padding:14px 16px 16px;min-width:0}
 .rg .var + .var{border-left:1px solid var(--line)}
 .rg .var .vh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
-.rg .vtag{width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;background:var(--violet);color:var(--on-violet)}
-.rg .vtag.b{background:var(--violet-2);color:#fff}
-.rg .vtag.c{background:var(--sel);color:var(--text)}
+.rg .vtag{width:20px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:600;background:var(--fill);color:var(--on-fill)}
+.rg .vtag.b,.rg .vtag.c{background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text)}
 .rg .var .vn{font-weight:500}
 .rg .var .spec{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 
@@ -123,8 +122,8 @@
 .rg .rg-mlink:hover{text-decoration:underline;text-underline-offset:3px}
 .rg .rg-level{font-size:13.5px;font-weight:500}
 .rg .ladder{display:grid;grid-template-columns:repeat(var(--n,6),1fr);gap:4px;margin-top:6px}
-.rg .ladder i{display:block;height:8px;border-radius:3px;background:var(--track)}
-.rg .ladder i.f{background:var(--violet)}
+.rg .ladder i{display:block;height:8px;border-radius:3px;background:var(--line-strong)}
+.rg .ladder i.f{background:var(--fill)}
 .rg .ladder i.x{opacity:.4}
 .rg .ladder i:first-child{border-radius:8px 3px 3px 8px}
 .rg .ladder i:last-child{border-radius:3px 8px 8px 3px}
@@ -132,7 +131,7 @@
 .rg .lad-l{display:grid;grid-template-columns:repeat(var(--n,6),1fr);gap:4px;margin-top:8px;font-size:12px;color:var(--muted)}
 .rg .lad-l span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rg .lad-l span.x{color:var(--faint)}
-.rg .lad-l span.on{color:var(--violet);font-weight:500}
+.rg .lad-l span.on{color:var(--text);font-weight:600}
 
 /* tabs under the header on a phone */
 .rg .subtabs{display:none}
@@ -182,13 +181,13 @@
   .rg .vars{grid-template-columns:1fr}
   .rg .var + .var{border-left:0;border-top:1px solid var(--line)}
   .rg .two{grid-template-columns:1fr}
-  /* a page's props: two columns of label over value; the upstream state and its links take a row of their own */
+  /* a header's first action is a More menu (a model's page): it opens rightward, over the actions beside it, so it
+     stays inside the page */
+  .rg .hdr .acts > .more:first-child .more-list{right:auto;left:0}
+  /* a page's props: two columns of label over value */
   .rg .props{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 16px}
   .rg .props div{flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
   .rg .props dd{max-width:100%;overflow-wrap:anywhere}
-  .rg .props .rg-upr{grid-column:1 / -1}
-  .rg .rg-up{column-gap:12px}
-  .rg .rg-up .link{white-space:nowrap}
   .rg .card-h{flex-wrap:wrap;padding:12px 14px 4px}
   .rg .cb{padding:4px 14px 14px}
   .rg .rg-note{padding:4px 14px 14px}

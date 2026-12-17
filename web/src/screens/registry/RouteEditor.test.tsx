@@ -632,7 +632,7 @@ describe('route editor drawer', () => {
   it("opens on the stored model an operation's family runs, and saves it with no family key added", async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: appRoutes(writes, seed(BARE)), hash: '#/operations/agents.plan/route' });
-    const drawer = await openRoute(user, 'Edit the route on the model');
+    const drawer = await openRoute(user);
     expect(within(drawer).getByText(/Every operation that runs/)).toBeTruthy();
     // An operation's vendor order makes its Route tab draw those vendors one per tier: the drawer says why the
     // model's route it opens can read otherwise.
@@ -776,8 +776,23 @@ describe('route editor drawer', () => {
     expect(screen.queryByRole('button', { name: 'Edit route' })).toBeNull();
     cleanup();
     renderWithApp({ routes: [reader, ...appRoutes([], seed())], hash: '#/operations/support.reply/route' });
-    expect(await screen.findByText(/Route for/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Edit the route on the model' })).toBeNull();
+    expect(await screen.findByText(/^Set on/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit route' })).toBeNull();
+  });
+
+  it('draws Edit route as the outline button the other cards use, and says on the Route tab which model sets the route', async () => {
+    renderWithApp({ routes: appRoutes([], seed()), hash: '#/models/large-1' });
+    expect((await screen.findByRole('button', { name: 'Edit route' })).className).toBe('btn out xs');
+    cleanup();
+    renderWithApp({ routes: appRoutes([], seed()), hash: '#/operations/support.reply/route' });
+    expect((await screen.findByRole('button', { name: 'Edit route' })).className).toBe('btn out xs');
+    expect(screen.getByRole('heading', { name: 'Route' })).toBeTruthy();
+    const set = screen.getByText(/^Set on/);
+    expect(set.textContent).toBe('Set on large-1');
+    expect(within(set).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    cleanup();
+    renderWithApp({ routes: appRoutes([], seed()), hash: '#/operations/agents.plan/route' });
+    expect((await screen.findByText(/^Set on/)).textContent).toBe('Set on large-1, the current model of family large');
   });
 });
 

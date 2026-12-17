@@ -13,7 +13,7 @@ import { patch, specKey, unlessDefault } from '../../lib/objects';
 import { MultiSelect, type Option } from '../../ui/Combobox';
 import { NumberField, Select, Switch, Term } from '../../ui/form';
 import { useFormProblem } from '../../ui/formContext';
-import { describedBy, type FieldsProps, SettingLine, unsetWord } from './SettingLine';
+import { describedBy, type FieldsProps, FromName, SettingLine, unsetWord } from './SettingLine';
 import './cache-fields.css';
 
 export type CachePolicy = NonNullable<Settings['cache']>;
@@ -214,8 +214,8 @@ export function CacheFields({ value, onChange, level, inherited, disabled, path,
   const keep = <K extends Key>(k: K, v: CachePolicy[K], dflt: CachePolicy[K]) => put({ [k]: unlessDefault(start, k, v, dflt) } as Partial<CachePolicy>);
 
   // Where the block comes from. Set here with nothing above, the select says it all, so no line repeats it.
-  let source: string | undefined = above ? `Inherited from ${above.from}` : `Not set: ${NOT_SET}`;
-  if (cache) source = !above ? undefined : same(above.value, cache) ? `Set here, the same as ${above.from}` : `Set here, instead of ${above.from}'s`;
+  let source: ReactNode = above ? <>Inherited from <FromName from={above.from} /></> : `Not set: ${NOT_SET}`;
+  if (cache) source = !above ? undefined : same(above.value, cache) ? <>Set here, the same as <FromName from={above.from} /></> : <>Set here, instead of <FromName from={above.from} />'s</>;
   const inherit = above ? `Inherit (${cacheText(above.value as CachePolicy)}, from ${above.from})`
     : level === 'project' ? `${unsetWord(level)} (no response cache)` : 'Inherit (not set above, so no response cache)';
 

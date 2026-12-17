@@ -17,7 +17,7 @@ import { type FixtureObjects, findReferences } from '../../fixtures/references';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
 import { NAME } from '../../lib/objects';
-import { levelsOf, type LevelSource, nearestLevel, operationRefusals, overrideRefusals, refusalText } from '../../lib/thinking';
+import { levelsOf, type LevelSource, nearestLevel, operationRefusals, overrideRefusals, type Refused, refusalText } from '../../lib/thinking';
 import { storedBudgets } from '../budgets/fixtures';
 import { listingsAt, OFFERS } from '../catalog/fixtures';
 import { suiteObjects } from '../evals/fixtures.data';
@@ -622,13 +622,34 @@ const storeLevels: LevelSource = {
   operation: (name) => store.get(keyOf('operation', name))?.spec as OperationSpec | undefined,
 };
 
+// refusalsText is the store's refusal message for refused, as thinking.Refusals writes it (internal/thinking/runs.go):
+// the sentences joined by "; ", once for the variants of one operation whose sentences differ only in the variant.
+// When those are all of its variants the sentence names the operation alone, else the variants after it: "operation
+// support.reply (variants default and b) asks for thinking medium, but model small-2 has only none and low".
+function refusalsText(refused: Refused[], variants: number): string {
+  const out: { subject: string; rest: string; variants: string[] }[] = [];
+  for (const x of refused) {
+    const subject = x.variant ? x.subject.slice(0, -` variant ${x.variant}`.length) : x.subject;
+    const rest = refusalText(x).slice(x.subject.length);
+    let s = x.variant ? out.find((o) => o.variants.length > 0 && o.subject === subject && o.rest === rest) : undefined;
+    if (!s) out.push((s = { subject, rest, variants: [] }));
+    if (x.variant) s.variants.push(x.variant);
+  }
+  return out.map((s) => {
+    const n = s.variants.length;
+    const who = n === 1 ? `${s.subject} variant ${s.variants[0]}` : n > 1 && n < variants ? `${s.subject} (variants ${joined(s.variants)})` : s.subject;
+    return who + s.rest;
+  }).join('; ');
+}
+
 // thinkingRefusal is the store's refusal of a PUT that makes an operation or an override ask for its own level of a
 // model that lacks it (internal/store/thinking_check.go), in the server's words, or undefined.
 function thinkingRefusal(kind: ObjectKind, name: string, spec: unknown) {
   const before = store.get(keyOf(kind, name))?.spec;
   const refused = kind === 'operation' ? operationRefusals(storeLevels, name, spec as OperationSpec, before as OperationSpec | undefined)
     : kind === 'override' ? overrideRefusals(storeLevels, name, spec as OverrideSpec, before as OverrideSpec | undefined) : [];
-  return refused.length ? invalid(refused.map(refusalText).join('; ')) : undefined;
+  const variants = kind === 'operation' ? ((spec as OperationSpec).variants?.length ?? 0) : 0;
+  return refused.length ? invalid(refusalsText(refused, variants)) : undefined;
 }
 
 // modelsNamed is every model a spec names: a settings block's, a variant's or a pick's model, and a family's

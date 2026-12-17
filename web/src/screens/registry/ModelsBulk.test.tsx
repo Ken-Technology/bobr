@@ -115,15 +115,17 @@ describe('priceKeeping and withPriceSource', () => {
 
 describe('models list', () => {
   it('is a table with a filter: the type chips and the filter field narrow it', async () => {
-    renderWithApp({ routes: routes([]), hash: '#/models?type=embedding' });
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models?type=embedding' });
     const table = await screen.findByRole('table', { name: 'Models' });
-    expect(within(table).getAllByRole('link').map((a) => a.textContent)).toEqual(['embed-1']);
-    const chips = screen.getByRole('navigation', { name: 'Types' });
-    expect(within(chips).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('aria-current')])).toEqual([
-      ['All 3', null], ['Chat 2', null], ['Embedding 1', 'true'],
+    expect([...table.querySelectorAll('a.rg-name')].map((a) => a.textContent)).toEqual(['embed-1']);
+    const chips = screen.getByRole('group', { name: 'Types' });
+    expect(chips.classList.contains('seg')).toBe(true);
+    expect(within(chips).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+      ['All 3', 'false'], ['Chat 2', 'false'], ['Embedding 1', 'true'],
     ]);
-    expect(within(chips).getByRole('link', { name: 'Chat 2' }).getAttribute('href')).toBe('#/models?type=chat');
     expect((screen.getByRole('textbox', { name: 'Filter models' }) as HTMLInputElement).value).toBe('type:embedding');
+    await user.click(within(chips).getByRole('button', { name: 'Chat 2' }));
+    await waitFor(() => expect(location.hash).toBe('#/models?type=chat'));
   });
 
   it('says under each price how it is kept', async () => {
@@ -266,7 +268,7 @@ describe('models list: what the filter shows and ticks', () => {
     method: 'GET', path: '/admin/v1/objects/model',
     reply: () => ({ body: [...MODELS, model('small-9', 1, { types: ['chat'], aliases: ['acme-fast'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-small' }] }] })] }),
   };
-  const shown = () => within(screen.getByRole('table', { name: 'Models' })).getAllByRole('link').map((a) => a.textContent);
+  const shown = () => [...screen.getByRole('table', { name: 'Models' }).querySelectorAll('a.rg-name')].map((a) => a.textContent);
 
   it('matches free text against the name, the catalog id and the aliases, and the vendor facet against the route', async () => {
     renderWithApp({ routes: [ALIASED, ...routes([])], hash: '#/models?q=swift' });
@@ -286,7 +288,7 @@ describe('models list: what the filter shows and ticks', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
     await tick(user, 'embed-1');
     expect(within(bar()).getByText('1 selected')).toBeTruthy();
-    await user.click(within(screen.getByRole('navigation', { name: 'Types' })).getByRole('link', { name: 'Chat 2' }));
+    await user.click(within(screen.getByRole('group', { name: 'Types' })).getByRole('button', { name: 'Chat 2' }));
     await waitFor(() => expect(shown()).toEqual(['large-1', 'mid-1']));
     expect(screen.queryByRole('group', { name: 'Selected models' })).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
