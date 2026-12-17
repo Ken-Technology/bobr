@@ -95,7 +95,7 @@ function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices
       <div className="fm-move-b">
         <div className="fm-move-h">
           <span className="mono fm-move-t">{`${m.from_model} -> ${m.to_model}`}</span>
-          <a className="mono fm-a" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
+          <a className="ent mono" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
           <Pill tone={m.status === 'moved' ? 'green' : 'amber'}>{m.status}</Pill>
         </div>
         <div className="fm-meta">
@@ -182,8 +182,8 @@ export function FamilyPage({ name }: { name: string }) {
           <Card>
             <CardHeader title="Now" />
             <dl className="fm-kv">
-              <div><dt>Current model</dt><dd><a className="mono fm-a" href={href('models', spec.current)}>{spec.current}</a></dd></div>
-              <div><dt>Catalog family</dt><dd><a className="fm-a" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a></dd></div>
+              <div><dt>Current model</dt><dd><a className="ent mono" href={href('models', spec.current)}>{spec.current}</a></dd></div>
+              <div><dt>Catalog family</dt><dd><a className="ent" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a></dd></div>
               <div>
                 <dt>Follow</dt>
                 <dd>
@@ -193,14 +193,14 @@ export function FamilyPage({ name }: { name: string }) {
               </div>
               <div>
                 <dt>Newest served</dt>
-                <dd>{s.newest_served ? <a className="mono fm-a" href={catalogHref(s.newest_served)}>{s.newest_served}</a> : <span className="muted">None</span>}</dd>
+                <dd>{s.newest_served ? <a className="ent mono" href={catalogHref(s.newest_served)}>{s.newest_served}</a> : <span className="muted">None</span>}</dd>
               </div>
               <div>
                 <dt>Waiting</dt>
                 <dd>
                   {s.waiting ? (
                     <>
-                      <Status tone="warn"><a className="mono fm-a" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a></Status>
+                      <Status tone="warn"><a className="ent mono" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a></Status>
                       <p className="fm-sub">{s.waiting.reason}</p>
                     </>
                   ) : <span className="muted">Nothing waits</span>}
@@ -212,7 +212,7 @@ export function FamilyPage({ name }: { name: string }) {
                   {s.skipped?.length ? (
                     <>
                       <span className="fm-ids">
-                        {s.skipped.map((id) => <a key={id} className="mono fm-a" href={catalogHref(id)}>{id}</a>)}
+                        {s.skipped.map((id) => <a key={id} className="ent mono" href={catalogHref(id)}>{id}</a>)}
                       </span>
                       <p className="fm-sub">The catalog never moves back to these by itself.</p>
                     </>

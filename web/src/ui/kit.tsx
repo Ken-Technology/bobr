@@ -13,12 +13,12 @@ import {
   type ReactNode,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
 import { ApiError } from '../api/client';
 import { Icon, type IconName, Mark } from './Icon';
+import { useSideScroll } from './sideScroll';
 
 export { Icon, Mark, type IconName } from './Icon';
 
@@ -79,7 +79,7 @@ export function CardHeader({ title, children, className, ...rest }: { title: Rea
   );
 }
 
-// Segmented is a pill of buttons, one of them on. iconOnly makes each a square, named by its title.
+// Segmented is a pill of buttons, one of them on. iconOnly makes each a square, named by its title. A row of chips wider than the screen scrolls sideways, shows the one that is on and fades at an edge with more past it (useSideScroll).
 export function Segmented<T extends string>({ value, options, onChange, iconOnly, label, className, ...rest }: {
   value: T;
   options: { value: T; label: ReactNode; title?: string }[];
@@ -87,8 +87,10 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
   iconOnly?: boolean;
   label: string;
 } & Omit<HTMLAttributes<HTMLDivElement>, 'onChange'>) {
+  const row = useRef<HTMLDivElement>(null);
+  const more = useSideScroll(row, 'button.on', value);
   return (
-    <div {...rest} className={cx('seg', iconOnly && 'ic', className)} role="group" aria-label={label}>
+    <div {...rest} ref={row} className={cx('seg', iconOnly && 'ic', className)} role="group" aria-label={label} data-more={more}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -106,27 +108,13 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
   );
 }
 
-// Tabs are underline tabs; each is a link. A label is text, or text with a count beside it.
+// Tabs are underline tabs; each is a link. A label is text, or text with a count beside it. A row narrower than its tabs scrolls sideways (on a phone), shows the tab that is on and fades at an edge with more past it (useSideScroll).
 export function Tabs<T extends string>({ value, tabs, className, ...rest }:
   { value: T; tabs: { value: T; label: ReactNode; href: string }[] } & HTMLAttributes<HTMLDivElement>) {
   const row = useRef<HTMLDivElement>(null);
-  // A row narrower than its tabs scrolls sideways (a section's tabs on a phone): it shows the tab that is on,
-  // not only the first ones. By hand, since scrollIntoView would scroll the page under the header too. Again
-  // once the fonts are in, since a web font that loads late widens the tabs.
-  useLayoutEffect(() => {
-    const show = () => {
-      const on = row.current?.querySelector('.tab.on');
-      if (!row.current || !on) return;
-      const r = row.current.getBoundingClientRect();
-      const t = on.getBoundingClientRect();
-      if (t.right > r.right) row.current.scrollLeft += t.right - r.right;
-      else if (t.left < r.left) row.current.scrollLeft -= r.left - t.left;
-    };
-    show();
-    void document.fonts?.ready.then(show);
-  }, [value]);
+  const more = useSideScroll(row, '.tab.on', value);
   return (
-    <div {...rest} ref={row} className={cx('tabs', className)}>
+    <div {...rest} ref={row} className={cx('tabs', className)} data-more={more}>
       {tabs.map((t) => (
         <a key={t.value} href={t.href} className={cx('tab', t.value === value && 'on')} aria-current={t.value === value ? 'page' : undefined}>
           {t.label}

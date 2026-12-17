@@ -119,7 +119,7 @@ function Flips({ run, d, what }: { run: EvalRun; d: PairedDiff; what: keyof type
           <span className="muted">{w.label}</span>
           {flips.map((f) => (
             <span key={f.case_id} className="ev-fl">
-              <a className="mono" href={runHref(run.id, f.case_id)}>{f.case_id}</a>
+              <a className="ent mono" href={runHref(run.id, f.case_id)}>{f.case_id}</a>
               <span className="muted">{`${f.passes} passes`}</span>
             </span>
           ))}

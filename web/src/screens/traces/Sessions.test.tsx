@@ -68,7 +68,7 @@ describe('sessions', () => {
     expect(cells[0]).toBe('sess-42');
     expect(cells[1]).toBe('user-7');
     expect(cells[2]).toMatch(/^Nov 24, \d\d:\d\d$/);
-    expect(cells.slice(3)).toEqual(['15 min ago', '2', '3', '$0.0123', '1']);
+    expect(cells.slice(3)).toEqual(['15 min ago', '2', '3', '$0.01', '1']);
     expect(within(rows[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
     expect(within(screen.getByRole('list', { name: 'Session cards' })).getAllByRole('listitem')).toHaveLength(3);
@@ -89,7 +89,7 @@ describe('sessions', () => {
     expect(screen.getByRole('heading', { name: 'sess-42' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sessions' }).getAttribute('href')).toBe('#/traces/sessions');
     expect(within(total('User')).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
-    expect([total('Traces'), total('Calls'), total('Cost'), total('Errors')].map((d) => d.textContent)).toEqual(['2', '3', '$0.0123', '1']);
+    expect([total('Traces'), total('Calls'), total('Cost'), total('Errors')].map((d) => d.textContent)).toEqual(['2', '3', '$0.01', '1']);
 
     const cards = within(list).getAllByRole('listitem');
     expect(cards.map((c) => c.querySelector('a')!.textContent)).toEqual(['invoke_agent support-bot', 'invoke_agent shop-search']);

@@ -158,7 +158,7 @@ export function RouteLoad({ model, spec }: { model: string; spec: ModelSpec }) {
   if (!rows.length) return null;
   const now = new Date();
   const columns: Column<Row>[] = [
-    { key: 'vendor', header: 'Vendor', mono: true, cell: (r) => <a href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
+    { key: 'vendor', header: 'Vendor', mono: true, cell: (r) => <a className="ent" href={href('vendors', r.v.vendor)}>{r.v.vendor}</a> },
     { key: 'place', header: 'Place', cell: (r) => <span className="ld-nw">{tierName(r.tier)}</span> },
     { key: 'limits', header: 'Route limits', cell: (r) => limitsText(r.v.limits) },
     {

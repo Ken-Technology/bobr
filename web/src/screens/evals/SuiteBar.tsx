@@ -9,8 +9,8 @@
 // seed and the repeats are in What it tests (SuiteEditor.tsx). Styled by suite-bar.css.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
-import { count } from '../../lib/format';
-import { patch, priceUsd, unlessDefault } from '../../lib/objects';
+import { money } from '../../lib/format';
+import { patch, unlessDefault } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { NumberField, Section, Select, Switch } from '../../ui/form';
@@ -35,7 +35,7 @@ export interface SectionProps {
   errorFor?(field: string): string | undefined;
 }
 
-const usd = (v: number) => (Number.isInteger(v) ? `$${count(v)}` : priceUsd(v));
+const usd = (v: number) => money(v);
 
 // runCap is the project's tests.run_cap_usd, 5 when it sets none; undefined until the settings are read.
 function runCap(settings: ApiObject | undefined): number | undefined {

@@ -80,7 +80,7 @@ function StatusCell({ s }: { s: Listed['status'] }) {
 
 const columns: Column<Listed>[] = [
   { key: 'id', header: 'Vendor id', mono: true, cell: (l) => l.id },
-  { key: 'model', header: 'In this project', cell: (l) => (l.model ? <a className="mono rg-mlink" href={href('models', l.model)}>{l.model}</a> : '-') },
+  { key: 'model', header: 'In this project', cell: (l) => (l.model ? <a className="ent mono" href={href('models', l.model)}>{l.model}</a> : '-') },
   { key: 'price', header: 'Price at the vendor', cell: (l) => (l.price ? priceText([l.price]) : <span className="muted">Not known</span>) },
   { key: 'context', header: 'Context', align: 'right', hidePhone: true, cell: (l) => (l.context_window ? tokens(l.context_window) : '-') },
   { key: 'first', header: 'First seen', hidePhone: true, cell: (l) => dateShort(l.first_seen) },

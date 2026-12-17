@@ -47,7 +47,7 @@ function entriesOf(r: Registry, vendor: string): Entry[] {
       (t.vendors ?? []).filter((v) => v.vendor === vendor).map((v) => ({ model: o.name, tier, v }))));
 }
 
-const modelLink = (m: string) => <a className="mono rg-mlink" href={href('models', m)}>{m}</a>;
+const modelLink = (m: string) => <a className="ent mono" href={href('models', m)}>{m}</a>;
 
 // VendorProps is the line under the header: the vendor's calls and spend of the last 7 days, the project models
 // that route to it, and its version.

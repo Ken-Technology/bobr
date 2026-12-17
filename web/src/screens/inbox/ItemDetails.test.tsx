@@ -22,7 +22,7 @@ describe('item details', () => {
     expect(impactText({ operations: 1, calls_7d: 10, cost_usd_7d: null, new_cost_usd_7d: 1 }))
       .toBe("1 operation uses it: last week's 10 calls; what they would cost at the new price is unknown.");
     expect(impactText({ operations: 0, calls_7d: 5, cost_usd_7d: 1, new_cost_usd_7d: 1.5 }))
-      .toBe("Last week's 5 calls would have cost $1.50 in place of $1.00, $0.5000 more.");
+      .toBe("Last week's 5 calls would have cost $1.50 in place of $1.00, $0.50 more.");
     expect(impactText({ operations: 2, calls_7d: 1840, cost_usd_7d: 3.12, new_cost_usd_7d: null }, false))
       .toBe("2 operations use it: last week's 1,840 calls cost $3.12.");
     expect(impactText({ operations: 1, calls_7d: 10, cost_usd_7d: null, new_cost_usd_7d: null }, false)).toBe('1 operation uses it: 10 calls last week.');

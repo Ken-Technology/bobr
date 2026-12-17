@@ -256,8 +256,8 @@ describe('families', () => {
     expect(within(three).getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
     expect(within(three).getByText('Moved by a person')).toBeTruthy();
     expect(within(three).getByText('moved')).toBeTruthy();
-    expect(within(three).getByText('Predicted: +$0.0192 a month')).toBeTruthy();
-    expect(within(three).getByText('Measured: +$0.0210 a month')).toBeTruthy();
+    expect(within(three).getByText('Predicted: +$0.02 a month')).toBeTruthy();
+    expect(within(three).getByText('Measured: +$0.02 a month')).toBeTruthy();
     expect(within(three).getByText('Evals: none started')).toBeTruthy();
     expect(messages(three)).toEqual([MEASURED_TEXT, MANUAL_TEXT]);
 

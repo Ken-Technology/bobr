@@ -1018,7 +1018,7 @@ describe('analytics, trace measures', () => {
     renderWithApp({ routes: [route(userRows), viewsRoute()], hash: '#/analytics?measure=trace_cost_usd&by=user' });
     await screen.findByRole('img', { name: /^Trace cost by user/ });
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-    expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['$0.4200', '$0.1800']);
+    expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['$0.42', '$0.18']);
   });
 
   it('the by picker follows the grain', async () => {

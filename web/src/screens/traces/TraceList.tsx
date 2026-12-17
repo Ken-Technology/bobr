@@ -47,7 +47,7 @@ export function RangePick({ value, onChange }: { value: string; onChange(range: 
 }
 
 export function IdLink({ kind, id }: { kind: 'users' | 'sessions'; id?: string }) {
-  return id ? <a className="mono" href={href('traces', kind, id)}>{id}</a> : null;
+  return id ? <a className="ent mono" href={href('traces', kind, id)}>{id}</a> : null;
 }
 
 export const Errors = ({ n }: { n: number }) => (n > 0 ? <Status tone="fail">{count(n)}</Status> : count(n));
@@ -230,7 +230,7 @@ export function TraceList({ query }: { query: URLSearchParams }) {
       <Paged list={{ ...list, error: refused ? undefined : list.error }} empty={p.q ? 'No traces match this filter.' : 'No traces in this range'}
         emptyAction={p.q && <a className="link" href={listHref({ ...p, q: undefined, view: undefined })}>Clear filter</a>}>
         <Table label="Traces" rows={list.rows} to={traceHref} cols={[
-          ['Time (UTC)', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
+          ['Time (UTC)', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a className="ent" href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
           ['User', (t) => <IdLink kind="users" id={t.user_id} />], ['Session', (t) => <IdLink kind="sessions" id={t.session_id} />],
           ['Duration', (t) => duration(t.duration_ms), 'r'], ['Steps', (t) => count(t.spans), 'r'], ['Calls', (t) => count(t.calls), 'r'],
           ['Cost', (t) => money(t.cost_usd), 'r'], ['Tokens', (t) => tokens(traceTokens(t)), 'r'], ['Errors', (t) => <Errors n={t.errors} />, 'r'],

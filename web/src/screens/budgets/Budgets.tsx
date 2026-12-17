@@ -53,7 +53,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const picked = shown.filter((b) => sel.selected.has(b.name));
   const bulk = useBulk({ noun: 'budgets', actions: budgetActions(), picked, onClear: sel.clear, reload: list.reload });
   const columns: Column<BudgetStatus>[] = [
-    { key: 'name', header: 'Name', cell: (b) => <a className="mono bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a> },
+    { key: 'name', header: 'Name', cell: (b) => <a className="ent mono bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a> },
     { key: 'scope', header: 'Scope', cell: (b) => <Scope spec={b.spec} /> },
     { key: 'used', header: 'Used', cell: (b) => <Used b={b} /> },
     { key: 'state', header: 'State', phoneAside: true, cell: (b) => <Status tone={stateTone(b.state)}>{b.state}</Status> },

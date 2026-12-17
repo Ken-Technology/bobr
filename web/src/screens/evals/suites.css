@@ -5,8 +5,7 @@
    the trend, the judge chips) keep their rules in evals.css. */
 .ev-page .su-card{overflow:hidden}
 .ev-page .su-name{display:flex;flex-direction:column;min-width:0}
-.ev-page .su-link{font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ev-page .su-link:hover{text-decoration:underline;text-underline-offset:3px}
+.ev-page .su-link{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .su-op{font-size:12px;font-weight:400}
 .ev-page .su-res{gap:2px}
 /* The two buttons stack when the table is short of room, so its last column stays inside the card at 1280 wide. */

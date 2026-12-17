@@ -84,7 +84,7 @@ export function ReplayPanel({ name, phase, operation, onClose, onStarted }: {
       <Panel title={title} onClose={onClose} className="exp-panel">
         <div className="exp-form">
           <p className="exp-line" role="status">
-            Started run <a className="link mono" href={runHref(started.run_id)}>{started.run_id}</a> on the dataset{' '}
+            Started run <a className="ent mono" href={runHref(started.run_id)}>{started.run_id}</a> on the dataset{' '}
             <span className="mono">{started.dataset}</span>. Its result shows on the Replay card when the run is done.
           </p>
           <div className="exp-acts"><Button variant="primary" onClick={onClose}>Done</Button></div>

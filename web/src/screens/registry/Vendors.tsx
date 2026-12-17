@@ -78,7 +78,7 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   const now = new Date();
 
   const columns: Column<ApiObject>[] = [
-    { key: 'name', header: 'Vendor', cell: (o) => <a className="mono rg-name" href={href('vendors', o.name)}>{o.name}</a> },
+    { key: 'name', header: 'Vendor', cell: (o) => <a className="ent mono rg-name" href={href('vendors', o.name)}>{o.name}</a> },
     {
       // How many of the project's models route to the vendor, in any tier and lane.
       key: 'models', header: 'Your models', align: 'right',

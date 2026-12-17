@@ -34,7 +34,6 @@
 .al .al-n{color:var(--faint);font-variant-numeric:tabular-nums}
 .al .seg button.on .al-n{color:var(--muted)}
 .al .al-scroll > .set-done{margin:0 20px 12px}
-.al .al-link{color:var(--text);text-decoration:none}
 .al .al-rule{color:var(--text-2)}
 .al .al-when{color:var(--muted)}
 /* a phone card shows the state beside the name, as a state needs no label */

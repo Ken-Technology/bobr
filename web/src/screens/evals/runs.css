@@ -5,9 +5,8 @@
 .ev-page .rl-filter{margin:0 0 12px}
 .ev-page .rl-hint{margin:6px 0 0;font-size:12px;color:var(--muted)}
 .ev-page .rl-card{overflow:hidden}
-.ev-page .rl-id{font-weight:500;color:var(--text)}
+.ev-page .rl-id{font-weight:500}
 .ev-page .rl-suite{color:var(--text-2)}
-.ev-page .rl-id:hover,.ev-page .rl-suite:hover{text-decoration:underline;text-underline-offset:3px}
 .ev-page .rl-st{display:inline-flex;max-width:240px;min-width:0}
 .ev-page .rl-more{display:flex;align-items:center;gap:12px}
 .ev-page .rl-err{color:var(--red);font-size:12px}

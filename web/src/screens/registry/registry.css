@@ -25,7 +25,6 @@
 .rg .rg-unread{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px 8px;padding:8px 16px;border-top:1px solid var(--line);font-size:12.5px}
 .rg .rg-list > .rg-tr:last-child,.rg .card > .rg-tr:last-child,.rg .rg-rows > .rg-tr:last-child{border-radius:0 0 10px 10px}
 .rg .rg-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rg a.rg-name:hover{color:var(--violet)}
 .rg .rg-src{margin-left:8px;font-size:12px}
 .rg .rg-think{white-space:nowrap}
 .rg .rg-flags{display:flex;align-items:center;gap:6px;justify-content:flex-end}
@@ -100,7 +99,6 @@
 .rg .ct-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px 20px;margin:0;padding:4px 16px 0;font-size:13.5px}
 .rg .ct-facts dt{font-size:12px;color:var(--muted)}
 .rg .ct-facts dd{margin:2px 0 0;font-weight:500;overflow-wrap:anywhere}
-.rg .ct-facts .ct-link:hover{text-decoration:underline;text-underline-offset:3px}
 .rg .rg-facts-foot{margin:0;padding:14px 16px 16px}
 
 /* A/B test */

@@ -70,7 +70,7 @@ describe('calls', () => {
     const rows = await screen.findAllByRole('link', { name: /support\.(reply|classify)|agents\.plan/ });
     expect(rows).toHaveLength(3);                                   // four attempt rows, three calls
     expect(screen.getByTitle('Fell back after 2 attempts')).toBeTruthy();
-    expect(rows[0].textContent).toContain('$0.0163');               // both attempts' cost: 0.004 + 0.0123
+    expect(rows[0].textContent).toContain('$0.02');               // both attempts' cost: 0.004 + 0.0123
     expect(rows[0].querySelector('.c-lat')?.textContent).toBe('1.7 s'); // the whole call, as its panel says: 200 ms + 1530 ms
 
     await user.click(rows[0]);
@@ -239,13 +239,13 @@ describe('calls', () => {
 
     const rows = await screen.findAllByRole('link', { name });
     expect(rows).toHaveLength(3);
-    expect(rows[0].textContent).toContain('$0.0123');
+    expect(rows[0].textContent).toContain('$0.01');
 
     expect(screen.queryByRole('button', { name: 'Show attempts' })).toBeNull(); // call A has one row loaded
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(screen.getAllByRole('link', { name })).toHaveLength(4)); // A1 joins call A, D is new
-    expect(screen.getAllByRole('link', { name })[0].textContent).toContain('$0.0163');
+    expect(screen.getAllByRole('link', { name })[0].textContent).toContain('$0.02');
     // The older attempt gives call A its chevron, with both attempts under it in attempt order.
     expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Show attempts' }));
@@ -757,7 +757,7 @@ describe('call panel details', () => {
     expect(screen.getByText('Rate limit (429) after 180 ms')).toBeTruthy();
     expect(screen.getByText('Slow down, please.')).toBeTruthy();
     expect(screen.getByText('Answered in 1.1 s')).toBeTruthy();
-    expect(screen.getByText('$0.0200', { selector: '.pstats b' })).toBeTruthy();
+    expect(screen.getByText('$0.02', { selector: '.pstats b' })).toBeTruthy();
     expect(screen.getByText('1.5 s', { selector: '.pstats b' })).toBeTruthy();  // 400 ms to the second attempt, then 1.1 s
     expect(screen.getByText('prompt reply v8')).toBeTruthy();
     expect(screen.getByText('tenant-a')).toBeTruthy();

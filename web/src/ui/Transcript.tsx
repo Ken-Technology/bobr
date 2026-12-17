@@ -6,6 +6,7 @@
 // left out and the text cut to fit. Every text is React text, never markup.
 import { type CSSProperties, useState } from 'react';
 import type { components } from '../api/schema';
+import { money } from '../lib/format';
 import { TYPE_ICON } from '../screens/traces/traces';
 import { Icon, Status } from './kit';
 import './transcript.css';
@@ -38,7 +39,7 @@ function StepRow({ step }: { step: Step }) {
         <Status tone={tone(step.status)}>{step.status}</Status>
         {step.error_type && <span className="mono tr-err">{step.error_type}</span>}
         <span className="tr-num">{time(step.latency_ms)}</span>
-        {step.cost_usd > 0 && <span className="tr-num">{`$${step.cost_usd.toFixed(4)}`}</span>}
+        {step.cost_usd > 0 && <span className="tr-num">{money(step.cost_usd)}</span>}
       </button>
       {open && (
         <div className="tr-io">

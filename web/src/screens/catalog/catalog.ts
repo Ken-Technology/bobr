@@ -4,7 +4,7 @@
 // Pure helpers of the catalog screen. Every catalog string is data from outside: the screen shows
 // it as React text, never as HTML.
 import { ApiError } from '../../api/client';
-import { money } from '../../lib/format';
+import { priceUsd } from '../../lib/objects';
 import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
 import type { CatalogChange } from './types';
@@ -41,13 +41,13 @@ export function changeText(c: Pick<CatalogChange, 'subject' | 'field' | 'before'
   if (c.field === '*') return `${text} added`;
   const price = c.field.startsWith('price.') && (typeof c.before === 'number' || typeof c.after === 'number');
   const field = price ? `${c.field.slice(6)} price` : c.field;
-  const value = (v: unknown) => (price && typeof v === 'number' ? money(v) : valueText(v));
+  const value = (v: unknown) => (price && typeof v === 'number' ? priceUsd(v) : valueText(v));
   return `${text} ${field.replace(/[._]/g, ' ')}: ${value(c.before)} to ${value(c.after)}`;
 }
 
-// priceCell is a price per million tokens, or "-" when there is none.
+// priceCell is a price per million tokens, as priceUsd writes it, or "-" when there is none.
 export function priceCell(n?: number): string {
-  return n !== undefined && n > 0 ? money(n) : '-';
+  return n !== undefined && n > 0 ? priceUsd(n) : '-';
 }
 
 // identityHref is the link to an identity's page: acme/swift-3 is #/catalog/acme/swift-3.

@@ -22,7 +22,6 @@
 .pr .pr-cell-name{display:flex;align-items:center;gap:6px;min-width:0}
 .pr .pr-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr .pr-list .pr-name{max-width:280px}
-.pr a.pr-name:hover{color:var(--violet)}
 .pr .pr-num{text-align:right;font-variant-numeric:tabular-nums}
 /* the delete drawer's list of the prompts it deletes */
 .pr .pr-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}

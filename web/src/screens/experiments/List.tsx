@@ -127,7 +127,7 @@ function Row({ e, now }: { e: Summary; now: number }) {
   return (
     <div className="exl-tr">
       <span className="exl-name">
-        <a className="mono exl-link" href={href('experiments', e.name)}>{e.name}</a>
+        <a className="ent mono exl-link" href={href('experiments', e.name)}>{e.name}</a>
         <span className="mono exl-sub">{e.spec.operation}</span>
       </span>
       <span className="exl-state">

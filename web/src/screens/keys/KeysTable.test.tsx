@@ -88,7 +88,7 @@ describe('keys and agents', () => {
     // bobr's own caller is no person, and has its quota with no calls.
     expect(value('evals', 'Kind')).toBe('bobr itself');
     expect(value('evals', 'Spend this month')).toBe('$0.00');
-    expect(value('evals', 'Quota')).toBe('$0.00 of $50 a day');
+    expect(value('evals', 'Quota')).toBe('$0.00 of $50.00 a day');
     // A person past a small quota: red, with what that does to the calls.
     expect(cell('ana@example.com', 'Quota').querySelector('.qt.over')).toBeTruthy();
     const budget = quotaBudgetName('caller', 'ana@example.com');

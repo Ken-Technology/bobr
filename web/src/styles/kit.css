@@ -50,12 +50,25 @@
 .btn.pri:hover{background:var(--fill-hover)}
 .btn.gh{background:transparent;color:var(--muted)}
 .btn.gh:hover{background:var(--hover);color:var(--text)}
-/* aria-disabled: a button that waits for the server, or one held while another does; it keeps the focus, which a disabled one drops */
-.btn:disabled,.btn[aria-disabled="true"]{opacity:.5;cursor:default}
+/* A disabled button keeps its shape. An outline or ghost button keeps its fill and ring and fades its label and icon,
+   grey whatever their color, so it neither melts into a tinted bar nor reads as a pink red; a primary fades as a whole.
+   aria-disabled: a button that waits for the server, or one held while another does; it keeps the focus, which a
+   disabled one drops. */
+.btn:disabled,.btn[aria-disabled="true"]{cursor:default}
+.btn.pri:disabled,.btn.pri[aria-disabled="true"]{opacity:.5}
+.btn.out:disabled,.btn.out[aria-disabled="true"],.btn.gh:disabled,.btn.gh[aria-disabled="true"]{color:color-mix(in srgb,var(--text) 40%,transparent)}
+.btn.out:disabled:hover,.btn.out[aria-disabled="true"]:hover{background:var(--surface)}
+.btn.gh:disabled:hover,.btn.gh[aria-disabled="true"]:hover{background:transparent}
 .ibtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--muted);flex:none}
 .ibtn:hover{background:var(--hover);color:var(--text)}
 .link{color:var(--violet);font-weight:500;font-size:13px}
 .link:hover{text-decoration:underline;text-underline-offset:3px}
+/* A linked name (EntityLink, or an <a> with the class ent): the name or id of a stored thing that opens its page. It
+   keeps the color and face of the text around it, with a dotted grey underline at rest, and turns violet with a solid
+   underline on hover, on keyboard focus and while its preview card is open. a.ent outranks a screen's own two-class
+   rule. A text link in a sentence is .link. */
+.ent{color:inherit;text-decoration:underline dotted var(--faint);text-decoration-thickness:1px;text-underline-offset:3px;transition:color 150ms var(--ease),text-decoration-color 150ms var(--ease)}
+a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text-decoration-style:solid;text-decoration-color:currentColor}
 .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;flex:none}
 .pill.ol{box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
 .pill.vi{background:var(--violet-tint);color:var(--violet)}
@@ -79,6 +92,11 @@
 .tab{display:inline-flex;align-items:center;padding:2px 0 0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:500;white-space:nowrap}
 .tab:hover{color:var(--text)}
 .tab.on{color:var(--violet);border-bottom-color:var(--violet)}
+/* A row that scrolls sideways (Tabs, Segmented: ui/sideScroll.ts sets data-more) fades out at an edge with more of it
+   past it. */
+[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 24px),transparent)}
+[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 24px),transparent)}
+[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(to right,transparent,#000 24px,#000 calc(100% - 24px),transparent)}
 .input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);outline:none}
 textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 .input:focus{box-shadow:inset 0 0 0 1px var(--text-2)}
@@ -115,6 +133,9 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .hdr .crumb.back{display:inline-flex;align-items:center;gap:2px;height:30px;margin-left:-4px}
   .hdr .crumb.back svg{transform:rotate(180deg)}
   .content{padding:18px 16px 32px}
+  /* a row of tabs or chips scrolls sideways, with no scrollbar, rather than wrap or run off the screen */
+  .tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar,.seg::-webkit-scrollbar{display:none}
   .panel,.panel.wide{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
   /* a modal panel covers the whole screen, the tab bar too */
   .panel.modal{position:fixed;z-index:50;border-radius:0}
