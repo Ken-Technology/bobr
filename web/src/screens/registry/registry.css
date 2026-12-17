@@ -26,7 +26,8 @@
 .rg .rg-list > .rg-tr:last-child,.rg .card > .rg-tr:last-child,.rg .rg-rows > .rg-tr:last-child{border-radius:0 0 10px 10px}
 .rg .rg-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rg a.rg-name:hover{color:var(--violet)}
-.rg .rg-src{margin-left:8px;font-size:12.5px}
+.rg .rg-src{margin-left:8px;font-size:12px}
+.rg .rg-think{white-space:nowrap}
 .rg .rg-flags{display:flex;align-items:center;gap:6px;justify-content:flex-end}
 .rg .props .rg-flags{justify-content:flex-start}
 .rg .rg-lock{display:inline-flex;color:var(--muted)}

@@ -1,0 +1,22 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The registry screens' layout rules jsdom cannot draw. Each test reads a stylesheet of this folder as text, its
+// comments left out, and looks for the rule.
+import { describe, expect, it } from 'vitest';
+
+async function sheet(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+// phone is the text of a sheet's phone blocks, @media (max-width:767px), joined.
+const phone = (css: string) => [...css.matchAll(/@media \(max-width:767px\)\{([\s\S]*?)\n\}/g)].map((m) => m[1]).join('\n');
+
+describe('registry stylesheets', () => {
+  it('keeps an operation\'s thinking level on one line', async () => {
+    expect(await sheet('registry.css')).toContain('.rg .rg-think{white-space:nowrap}');
+  });
+});

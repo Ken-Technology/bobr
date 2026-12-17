@@ -141,6 +141,9 @@ describe('registry', () => {
     const heads = within(table).getAllByRole('columnheader').map((c) => c.textContent);
     expect(heads.slice(-5)).toEqual(['Operation', 'Type', 'Model', 'Thinking', '']);
     expect(within(table).getAllByRole('row')[1].textContent).toContain('support.classify');
+    // Operation takes the room the others leave; Thinking keeps "Max sent as High" on one line.
+    expect([...table.querySelectorAll('col:not(.dtbl-ckcol)')].map((c) => (c as HTMLElement).style.width))
+      .toEqual(['', '120px', '240px', '220px', '72px']);
   });
 
   it('gives each operation its type, its model with where it comes from, and its thinking level', async () => {
@@ -151,6 +154,7 @@ describe('registry', () => {
     expect(within(row('support.reply')).getByText('Medium')).toBeTruthy();
     expect(within(row('support.classify')).getByText('small-1')).toBeTruthy();
     expect(within(row('support.classify')).getByText('from group')).toBeTruthy();
+    expect(within(row('support.reply')).getByText('Medium').classList.contains('rg-think')).toBe(true);
   });
 
   it('words each thinking level, and says when the model in force does not take it', async () => {

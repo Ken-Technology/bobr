@@ -48,6 +48,12 @@ describe('operations: selecting rows', () => {
     expect(cardOf('search').querySelector('.rg-gm')).toBeNull();
   });
 
+  it('marks an A/B test with the grey pill: violet is for selection', async () => {
+    renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    const row = (await screen.findByRole('link', { name: 'support.reply' })).closest('tr') as HTMLElement;
+    expect(within(row).getByText('A/B').className).toBe('pill nt');
+  });
+
   it('ticks a group from its card, a range with Shift, rows of two cards together, and starts over on a new filter', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });

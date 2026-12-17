@@ -57,7 +57,7 @@ function columns(levels: LevelSource['levels']): Column<OpView>[] {
     { key: 'name', header: 'Operation', cell: (v) => <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
     { key: 'type', header: 'Type', width: '120px', cell: (v) => <span className="muted">{v.spec.type}</span> },
     {
-      key: 'model', header: 'Model', width: '34%',
+      key: 'model', header: 'Model', width: '240px',
       cell: (v) => {
         const model = v.settings.model;
         if (!model) return <span className="faint">No model</span>;
@@ -72,7 +72,7 @@ function columns(levels: LevelSource['levels']): Column<OpView>[] {
     {
       // The level in words, and when the model in force does not take it as it is, what calls send: the operation
       // page's sentence in the title. An only variant's own model is the one its calls run.
-      key: 'thinking', header: 'Thinking', width: '130px',
+      key: 'thinking', header: 'Thinking', width: '220px',
       cell: (v) => {
         const t = v.settings.thinking;
         if (!t) return '';
@@ -81,7 +81,7 @@ function columns(levels: LevelSource['levels']): Column<OpView>[] {
         const shown = levelShown(String(t.value), t.source === 'group' || t.source === 'project', model, model ? levels(model)?.levels : undefined);
         const own = t.source === 'operation';
         return (
-          <span className={own ? undefined : 'muted'} title={shown.title ?? (own ? undefined : FROM_LABEL[t.source])}>
+          <span className={own ? 'rg-think' : 'muted rg-think'} title={shown.title ?? (own ? undefined : FROM_LABEL[t.source])}>
             {shown.word}{shown.note && <> <span className="muted rg-src">{shown.note}</span></>}
           </span>
         );
@@ -91,7 +91,7 @@ function columns(levels: LevelSource['levels']): Column<OpView>[] {
       key: 'flags', header: '', width: '72px', align: 'right', phoneAside: true,
       cell: (v) => (
         <span className="rg-flags">
-          {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="violet" title="Runs an A/B test">A/B</Pill>}
+          {(v.spec.variants?.length ?? 0) > 1 && <Pill tone="neutral" title="Runs an A/B test">A/B</Pill>}
           {v.spec.sensitive && <Sensitive />}
         </span>
       ),
