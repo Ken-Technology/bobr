@@ -288,3 +288,49 @@ func TestClearBatchChunkFiles(t *testing.T) {
 		t.Errorf("an id that is not one: %v, %v", ok, err)
 	}
 }
+
+// Retention takes the row locks of its jobs before it deletes any of their rows, in id order, as the scheduler and a
+// tenant delete take them: a job's lock, then its rows. So a transaction that holds an expired job's lock and then
+// deletes one of its rows, as a tenant delete's batch does, never deadlocks with it: retention waits for the lock,
+// then deletes the rows left. Deleting the rows first, it held a row the other waited on while it waited on the job,
+// and Postgres aborted one of the two.
+func TestDeleteExpiredBatchRowsLocksJobsFirst(t *testing.T) {
+	st := batchStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	ended := now.AddDate(0, 0, -8)
+	job := sweepJob(t, st, "p1", "completed", &ended, timePtr(now.Add(-time.Hour)), 3)
+
+	tx, err := st.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM batch_jobs WHERE id = $1 FOR UPDATE`, job); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var n int64
+	var serr error
+	go func() {
+		defer close(done)
+		n, serr = st.DeleteExpiredBatchRows(ctx, now, 10)
+	}()
+	waitForLockWait(t, st, "transactionid", "batch_jobs", done)
+	if _, err := tx.Exec(ctx, `DELETE FROM batch_rows WHERE job_id = $1 AND seq = 2`, job); err != nil {
+		t.Fatalf("the row delete under the job's lock: %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if serr != nil || n != 2 {
+		t.Fatalf("DeleteExpiredBatchRows = %d, %v; want the 2 rows left", n, serr)
+	}
+	if n := sweepCount(t, st, `SELECT count(*) FROM batch_rows WHERE job_id = $1`, job); n != 0 {
+		t.Errorf("the job has %d rows left", n)
+	}
+	if n := sweepCount(t, st, `SELECT count(*) FROM batch_jobs WHERE id = $1 AND bytes = 0`, job); n != 1 {
+		t.Errorf("the job still counts stored bytes")
+	}
+}
