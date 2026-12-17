@@ -1,0 +1,9 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* An object's change rows, here and in Settings > History (screens/history). */
+/* Route after this change: a link on the meta line, in the line's size. */
+.rg .chg .rg-route-link{padding:0;border:0;background:none;font-family:inherit;font-size:12.5px;cursor:pointer}
+/* Who made a change: a 14px glyph in the secondary text color, in a hairline ring. Actors differ by glyph and
+   title, never by color. */
+.rg .chg .avatar.who{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted)}

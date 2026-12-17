@@ -16,8 +16,8 @@ describe('history stylesheet', () => {
     expect(css).toMatch(/\.rg\.hs \.chg \.why\{margin-top:2px;padding:0;border-radius:0;background:none;box-shadow:none;font-size:12\.5px;color:var\(--muted\)\}/);
   });
 
-  it('gives every actor the same grey badge, never violet', () => {
-    expect(css).toMatch(/\.rg\.hs \.chg \.avatar\.ag,\.rg\.hs \.chg \.avatar\.sys\{background:var\(--sel\);box-shadow:none;color:var\(--muted\)\}/);
+  it('leaves the actor badge to the change rows, and sets no violet', () => {
+    expect(css).not.toMatch(/avatar/);
     expect(css).not.toMatch(/violet/);
   });
 

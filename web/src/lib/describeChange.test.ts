@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { andList, code, describeChange, ordinal, timeSpan } from './describeChange';
+import { andList, code, describeChange, namesIn, ordinal, timeSpan } from './describeChange';
 
 // withTZ runs f in time zone tz: the tests run on Node, which reads TZ again when it is set.
 function withTZ<T>(tz: string, f: () => T): T {
@@ -494,5 +494,22 @@ describe('describeChange in the words of the forms', () => {
     // The model's own price keeps its words.
     expect(describeChange('model', { price: { input: 1 } }, { price: { input: 1, source: 'catalog' } }))
       .toEqual(['Set where the price comes from to the catalog.']);
+  });
+});
+
+describe('namesIn', () => {
+  it('finds the vendors and the models a change names, by the keys that hold them', () => {
+    const before = { model: 'small-1', route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-small' }] }] };
+    const after = {
+      model: 'large-1', vendors: ['fake-c'],
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-small' }, { vendor: 'fake-b', vendor_model: 'b-large' }] }],
+    };
+    expect([...namesIn(before, after)]).toEqual([
+      ['small-1', 'model'], ['fake-a', 'vendor'], ['large-1', 'model'], ['fake-c', 'vendor'], ['fake-b', 'vendor'],
+    ]);
+  });
+
+  it("leaves out a catalog identity and a vendor's own id", () => {
+    expect([...namesIn({ model: 'acme/swift-4' }, { vendor_model: 'b-large' })]).toEqual([]);
   });
 });

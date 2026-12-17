@@ -253,6 +253,60 @@ function pageOf(first: object, next?: object): FixtureRoute {
   return { method: 'GET', path: '/admin/v1/changes', reply: (req) => ({ body: req.query.get('cursor') && next ? next : first }) };
 }
 
+describe('Settings > History: badges, names and blocks', () => {
+  it("draws each actor's badge as a glyph in a ring, named by its title", async () => {
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(162, 'model', 'small-1', { price: { input: 0.2 } }, { price: { input: 0.3 } }, { actor: 'ops-agent', actor_kind: 'key' }),
+      change(161, 'model', 'large-1', { price: { input: 1 } }, { price: { input: 2 } }, { actor: 'bo@example.com', created_at: '2026-12-15T09:00:00Z' }),
+      change(160, 'model', 'embed-1', { price: { input: 0.1 } }, { price: { input: 0.2 } }, { actor: 'catalog', actor_kind: 'system', created_at: '2026-12-15T08:00:00Z' }),
+    ], next_cursor: '' } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    const badge = (name: string) => screen.getByRole('link', { name }).closest('.chg')!.querySelector('.avatar') as HTMLElement;
+    expect(['small-1', 'large-1', 'embed-1'].map((n) => [badge(n).className, badge(n).title])).toEqual([
+      ['avatar who', 'An agent or a script, with an API key'],
+      ['avatar who', 'A person'],
+      ['avatar who', 'Written by bobr itself'],
+    ]);
+    for (const n of ['small-1', 'large-1', 'embed-1']) {
+      expect(badge(n).querySelector('svg')).toBeTruthy();
+      expect(badge(n).textContent).toBe(''); // a glyph, no initials
+    }
+  });
+
+  it('links a vendor or a model a change sentence names, as its header does', async () => {
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(170, 'operation', 'support.reply', { model: 'small-1' }, { model: 'large-1' }),
+    ], next_cursor: '' } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    const row = screen.getByRole('link', { name: 'support.reply' }).closest('.chg') as HTMLElement;
+    expect(within(row).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
+    expect(within(row).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+  });
+
+  it('draws changes made alone by one actor, on one behalf, with one note, in one minute as one block', async () => {
+    const by = { actor: 'ops-agent', actor_kind: 'key', on_behalf_of: 'TASK-7', reason: 'weekly review' } as const;
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(182, 'model', 'small-1', { price: { input: 0.2 } }, { price: { input: 0.3 } }, { ...by, created_at: '2026-12-15T10:00:40Z' }),
+      change(181, 'model', 'large-1', { price: { input: 1 } }, { price: { input: 2 } }, { ...by, created_at: '2026-12-15T10:00:05Z' }),
+      change(180, 'model', 'embed-1', { price: { input: 0.1 } }, { price: { input: 0.2 } }, { ...by, reason: 'other note', created_at: '2026-12-15T10:00:01Z' }),
+    ], next_cursor: '' } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    const blocks = document.querySelectorAll('.hs-block');
+    expect(blocks).toHaveLength(1);
+    const block = blocks[0] as HTMLElement;
+    expect(block.querySelectorAll('.hs-sub')).toHaveLength(2);
+    expect([...block.querySelectorAll('.why')].map((w) => w.textContent)).toEqual(['Note: weekly review']);
+    expect(block.querySelector(':scope > div > .meta')!.textContent).toContain('ops-agent on behalf of TASK-7');
+    expect(block.querySelector(':scope > div > .meta')!.textContent).toContain('2 changes');
+    expect(within(block).getAllByRole('button', { name: 'Revert' })).toHaveLength(2);
+    expect(within(block).queryByText(/^version/)).toBeNull();
+    // Another note starts an entry of its own.
+    const own = screen.getByRole('link', { name: 'embed-1' }).closest('.chg') as HTMLElement;
+    expect(own.classList.contains('hs-block')).toBe(false);
+    expect(within(own).getByText('other note')).toBeTruthy();
+  });
+});
+
 describe('Settings > History: the rest of what it says', () => {
   it('names the set an undo undoes, as a link to it', async () => {
     const UNDO: ChangeSet = { ...MOVE, id: 15, title: 'Undo: Move 2 operations to search', note: '', revert_of: 12 };

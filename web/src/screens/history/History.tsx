@@ -4,11 +4,14 @@
 // Settings > History: every change to the project's objects, newest first, each change set once under
 // its title (collapse=sets). A set opens to every object's change in sentences and undoes in one step;
 // a change made alone reads as its sentences and reverts in one step, after the server's dry run says
-// what the revert writes. The rows reuse the registry's change rows (.rg .chg).
+// what the revert writes. Changes made alone, side by side, by one actor on one behalf with one note in one
+// minute show who and the note once, then each change with its own Revert. The rows reuse the registry's change
+// rows (.rg .chg).
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { Change, ChangeList, ChangeSet, ChangeSetDetail } from '../../api/types';
 import { type BulkResult, getChangeSet, historyHref, howMany, NO_UNDO_KINDS, setUndoable, undoable } from '../../lib/changeSets';
+import { namesIn } from '../../lib/describeChange';
 import { ago, count } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
@@ -49,20 +52,23 @@ function Who({ c }: { c: Pick<Change, 'actor' | 'on_behalf_of' | 'created_at'> }
 
 // OneChange is a change made alone: its object, its sentences, who and when, and its note. Revert opens the
 // revert's review. A reader gets none, and neither does a change of a kind bobr never reverts (a key's, a secret's).
-function OneChange({ c, onReverted }: { c: Change; onReverted(): void }) {
+// bare is a change in a Block, whose who, when and note the block says once: it draws its object, its sentences and
+// its Revert.
+function OneChange({ c, bare, onReverted }: { c: Change; bare?: boolean; onReverted(): void }) {
   const session = useSession();
   const [reverting, setReverting] = useState(false);
   const lines = entryWords(c);
+  const names = namesIn(c.before, c.after);
   const canRevert = can(session, editRole(c.kind)) && !NO_UNDO_KINDS.has(c.kind);
   return (
     <>
-      <div className="chg">
-        <Avatar c={c} />
+      <div className={bare ? 'hs-sub' : 'chg'}>
+        {!bare && <Avatar c={c} />}
         <div>
           <ObjectName kind={c.kind} name={c.name} />
-          {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} /></div>)}
-          <div className="meta"><Who c={c} /><span>version {c.version}</span></div>
-          {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
+          {(lines.length ? lines : ['Saved again with no change to its settings.']).map((l, i) => <div key={i} className="what"><ChangeLine text={l} names={names} /></div>)}
+          {!bare && <div className="meta"><Who c={c} /><span>version {c.version}</span></div>}
+          {!bare && c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
         </div>
         {canRevert && (
           <span className="rg-chg-acts">
@@ -78,6 +84,45 @@ function OneChange({ c, onReverted }: { c: Change; onReverted(): void }) {
           }} />
       )}
     </>
+  );
+}
+
+// sameBlock: two changes made alone, side by side in the list, by the same actor on the same behalf with the same
+// note in the same minute. The page draws them as one block; nothing in the data joins them.
+const minute = (iso: string) => Math.floor(Date.parse(iso) / 60_000);
+const sameBlock = (a: Change, b: Change): boolean =>
+  a.actor === b.actor && (a.on_behalf_of ?? '') === (b.on_behalf_of ?? '') && (a.reason ?? '') === (b.reason ?? '')
+  && minute(a.created_at) === minute(b.created_at);
+
+type Row = { set: ChangeSet; c: Change } | { alone: Change[] };
+
+// rowsOf groups the list: each set once, and each run of changes made alone that sameBlock joins. A set between two
+// changes ends their run.
+function rowsOf(shown: Change[], setOf: (c: Change) => ChangeSet | undefined): Row[] {
+  const rows: Row[] = [];
+  for (const c of shown) {
+    const set = setOf(c);
+    const last = rows.at(-1);
+    if (set) rows.push({ set, c });
+    else if (last && 'alone' in last && sameBlock(last.alone[0], c)) last.alone.push(c);
+    else rows.push({ alone: [c] });
+  }
+  return rows;
+}
+
+// Block is a run of changes made alone that sameBlock joins: who, when and the note once, then each change with its
+// object, its sentences and its own Revert. It has no Revert of its own.
+function Block({ changes, onReverted }: { changes: Change[]; onReverted(): void }) {
+  const c = changes[0];
+  return (
+    <div className="chg hs-block">
+      <Avatar c={c} />
+      <div>
+        <div className="meta"><Who c={c} /><span>{howMany(changes.length, 'change')}</span></div>
+        {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
+        {changes.map((x) => <OneChange key={x.id} c={x} bare onReverted={onReverted} />)}
+      </div>
+    </div>
   );
 }
 
@@ -191,12 +236,11 @@ function AllChanges({ upstream }: { upstream: boolean }) {
       {filter}
       <Card className="hs-list">
         {shown.length === 0 && <p className="rg-note hs-empty">{empty}</p>}
-        {shown.map((c) => {
-          const set = setOf(c);
-          return set
-            ? <SetEntry key={`set-${set.id}`} set={set} kind={c.kind} onUndone={() => setTick((t) => t + 1)} />
-            : <OneChange key={c.id} c={c} onReverted={() => setTick((t) => t + 1)} />;
-        })}
+        {rowsOf(shown, setOf).map((r) => ('set' in r
+          ? <SetEntry key={`set-${r.set.id}`} set={r.set} kind={r.c.kind} onUndone={() => setTick((t) => t + 1)} />
+          : r.alone.length === 1
+            ? <OneChange key={r.alone[0].id} c={r.alone[0]} onReverted={() => setTick((t) => t + 1)} />
+            : <Block key={`block-${r.alone[0].id}`} changes={r.alone} onReverted={() => setTick((t) => t + 1)} />))}
         {pages.next && (
           <div className="rg-more">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void more()}>Load more</Button>
