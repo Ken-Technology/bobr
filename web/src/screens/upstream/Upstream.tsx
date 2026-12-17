@@ -107,7 +107,9 @@ export function UpstreamPage() {
       cell: (v) => {
         const spec = specOf<VendorSpec>(v);
         const none = k.kind === 'price_change' ? noPriceWhy(spec) : undefined;
-        if (none) return <span className="faint" title={none.why}>{none.short}</span>;
+        // A vendor bobr never writes a price for differs from the project's rule, so it reads in the text color. With no
+        // catalog settings it is never asked either: its price changes are ignored.
+        if (none) return <span className="up-own" title={none.why}>{spec.catalog ? none.short : 'Ignored: no catalog price'}</span>;
         const own = spec.upstream?.[k.kind];
         if (own) return <span className="up-own">{RULE_WORDS[own]}</span>;
         const project = RULE_WORDS[ruleOf(rules, k.kind)];

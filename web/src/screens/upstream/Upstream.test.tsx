@@ -147,6 +147,7 @@ describe('upstream rules', () => {
     expect(within(b).getByText('Apply automatically').className).toBe('up-own');
     const a = within(table).getByText('fake-a').closest('tr') as HTMLElement;
     expect(within(a).getByTitle("The project's rule: Ignore").textContent).toBe('Same as project'); // new models: the project ignores them
+    expect(within(a).getByTitle("The project's rule: Ignore").className).toBe('faint');
     expect(within(a).queryByText(/^Project's: /)).toBeNull();
     await user.click(within(b).getByRole('button', { name: 'Edit rules for fake-b' }));
     const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
@@ -320,7 +321,8 @@ describe('upstream rules', () => {
     const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes, SETTINGS_SPEC, vendors) });
     const table = await screen.findByRole('table', { name: 'Vendor rules' });
     const c = within(table).getByText('fake-c').closest('tr') as HTMLElement;
-    expect(within(c).getByText('No catalog').title).toBe('bobr never writes a price for this vendor: it has no catalog settings.');
+    const none = within(c).getByText('Ignored: no catalog price');
+    expect([none.title, none.className]).toEqual(['bobr never writes a price for this vendor: it has no catalog settings.', 'up-own']);
     expect(within(c).queryByText(RULE_SHORT.auto)).toBeNull();
     await user.click(within(c).getByRole('button', { name: 'Edit rules for fake-c' }));
     const dialog = screen.getByRole('dialog', { name: 'Rules for fake-c' });
@@ -336,7 +338,7 @@ describe('upstream rules', () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ hash: '#/upstream', routes: routes(writes) });
     const table = await screen.findByRole('table', { name: 'Vendor rules' });
-    expect(within(within(table).getByText('fake-a').closest('tr') as HTMLElement).getByText('No catalog')).toBeTruthy();
+    expect(within(within(table).getByText('fake-a').closest('tr') as HTMLElement).getByText('Ignored: no catalog price')).toBeTruthy();
     await user.click(within(table).getByRole('button', { name: 'Edit rules for fake-b' }));
     const dialog = screen.getByRole('dialog', { name: 'Rules for fake-b' });
     await user.selectOptions(within(dialog).getByLabelText('Price changes'), 'manual');
