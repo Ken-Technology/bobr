@@ -64,9 +64,11 @@ function OneChange({ c, onReverted }: { c: Change; onReverted(): void }) {
           <div className="meta"><Who c={c} /><span>version {c.version}</span></div>
           {c.reason && <div className="why"><span>Note: </span>{c.reason}</div>}
         </div>
-        <span className="rg-chg-acts">
-          {canRevert && <Button size="xs" icon="undo" onClick={() => setReverting(true)}>Revert</Button>}
-        </span>
+        {canRevert && (
+          <span className="rg-chg-acts">
+            <Button size="xs" icon="undo" onClick={() => setReverting(true)}>Revert</Button>
+          </span>
+        )}
       </div>
       {reverting && (
         <RevertChangeDialog c={c} onClose={() => setReverting(false)}

@@ -185,6 +185,8 @@ describe('Settings > History', () => {
     cleanup();
     await renderSettled({ routes: [signedInAs('read'), ...routes()], hash: '#/history' });
     expect(within(entry(REVERT_LINE)).queryByRole('button', { name: 'Revert' })).toBeNull();
+    // No empty button slot either: on a phone it is a row of its own under the entry, and adds a gap.
+    expect(entry(REVERT_LINE).querySelector('.rg-chg-acts')).toBeNull();
   });
 
   it('says on whose behalf and which version in words, with no pill', async () => {
