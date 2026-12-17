@@ -211,7 +211,8 @@ func TestInboxPrintHeld(t *testing.T) {
 	if err := printInboxAct(&b, Values{}, []byte(released)); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.String(); got != "inbox item catalog_review:source:demo:1795507200 is applied\nreleased catalog source demo; its open guard items are accepted\n" {
+	if got := b.String(); got != "inbox item catalog_review:source:demo:1795507200 is applied\n"+
+		"released catalog source demo; its open guard items are accepted, and any held price that could not be written is closed\n" {
 		t.Errorf("release printed %q", got)
 	}
 }

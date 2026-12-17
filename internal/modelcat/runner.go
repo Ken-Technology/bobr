@@ -25,6 +25,10 @@ type RunOptions struct {
 	SkipGuards bool        // write even when a guard trips (accepting a guard review item)
 	Prober     core.Prober // what the planner probes with; nil: no probe can pass
 	limited    bool        // Sync: answer *LimitedError, under the source's lock, when the source ran less than a minute ago
+	// settle, set by AcceptGuard, runs after a run that ends ok or not_modified, with the batch the run read, while
+	// the run still holds the source's run lock and before its after-run steps: the run settles the source's held
+	// prices there (settleHeld).
+	settle func(ctx context.Context, rr *RunResult, batch core.SourceBatch) error
 }
 
 // RunResult is one run and what its after-run steps did.
@@ -225,6 +229,11 @@ func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions
 		"counts", rr.Run.Counts, "error", rr.Run.Error)
 	if err != nil {
 		return rr, err
+	}
+	if opts.settle != nil && (rr.Run.Status == "ok" || rr.Run.Status == "not_modified") {
+		if serr := opts.settle(wctx, &rr, batch); serr != nil {
+			return rr, serr
+		}
 	}
 	if rr.Run.Status == "ok" && !opts.DryRun {
 		s.afterRun(ctx, &rr, runProject, opts)
