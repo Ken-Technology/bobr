@@ -11,6 +11,14 @@ import { budgetFixtures } from './fixtures';
 
 const DAY = 86_400_000;
 
+// cssOf is a stylesheet of this screen, with its comments removed.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 // signedInAs answers /admin/v1/me with a person of role.
 const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -115,6 +123,17 @@ describe('budgets screen', () => {
     const out = within(rowOf('fc')).getByText(dateShort(new Date(now.getTime() + 3 * DAY).toISOString()));
     expect(out.closest('td')!.querySelector('.dtbl-lbl')!.textContent).toBe('Runs out');
     expect(within(rowOf('new-one')).getByText(NONE)).toBeTruthy();
+  });
+
+  it('on a phone, names the select-all box, drops the State label and an empty Runs out line', async () => {
+    const css = await cssOf('budgets.css');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.bud \.dtbl\.can-sel \.dtbl-hd::after\{content:"Select all"/);
+    expect(phone).toMatch(/\.bud \.dtbl-aside \.dtbl-lbl\{display:none\}/);
+    expect(phone).toMatch(/\.bud \.dtbl-row > td:has\(\.bud-noout\)\{display:none\}/);
+    renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await screen.findByRole('link', { name: 'new-one' });
+    expect(within(rowOf('new-one')).getByText(NONE).classList.contains('bud-noout')).toBe(true);
   });
 
   it('filters by state and keeps the filter in the address', async () => {

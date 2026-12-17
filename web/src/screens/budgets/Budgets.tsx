@@ -6,7 +6,7 @@
 // keeps it. The rows are the shared table; an admin ticks rows to edit, rename or delete them together.
 // The state filter is the selection's scope: a new filter starts the selection from nothing.
 import { Fragment, useState } from 'react';
-import { count, dateShort, percent } from '../../lib/format';
+import { count, dateShort, NONE, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
@@ -58,7 +58,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     { key: 'used', header: 'Used', cell: (b) => <Used b={b} /> },
     { key: 'state', header: 'State', phoneAside: true, cell: (b) => <Status tone={stateTone(b.state)}>{b.state}</Status> },
     { key: 'type', header: 'Type', cell: (b) => <Pill tone="neutral">{badge(b.spec)}</Pill> },
-    { key: 'out', header: 'Runs out', align: 'right', cell: (b) => (b.forecast?.runs_out_at ? dateShort(b.forecast.runs_out_at) : '') },
+    { key: 'out', header: 'Runs out', align: 'right', cell: (b) => (b.forecast?.runs_out_at ? dateShort(b.forecast.runs_out_at) : <span className="none bud-noout">{NONE}</span>) },
     ...(admin ? [{
       key: 'edit', header: '', align: 'right' as const,
       cell: (b: BudgetStatus) => <Button size="xs" aria-label={`Edit ${b.name}`} onClick={() => setEditing({ name: b.name })}>Edit</Button>,
