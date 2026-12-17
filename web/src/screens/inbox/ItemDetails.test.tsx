@@ -102,11 +102,30 @@ describe('item details', () => {
     expect([cost.className, cost.textContent]).toEqual(['ib-cost', impactText(impact)]);
     const guess = (await findTitle(/^fake-b lists small-1-1214/)).closest('tr') as HTMLElement;
     const version = byId('new_version:fake-b/small-1-1214:small-1');
-    expect(guess.querySelector('.ib-cost')).toBeNull();
-    expect([...guess.querySelectorAll('.ib-meta')].at(-1)!.textContent).toBe(impactText(version.impact!, false));
+    const gcost = guess.querySelector('.ib-title')!.nextElementSibling as HTMLElement;
+    expect([gcost.className, gcost.textContent]).toEqual(['ib-cost', impactText(version.impact!, false)]);
+    expect(guess.querySelectorAll('.ib-cost')).toHaveLength(1);
     expect(within(guess).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     const retiring = (await findTitle(/^mid-1 retires on/)).closest('tr') as HTMLElement;
     expect(within(retiring).getByText('In 31 days').className).toContain('am');
+  });
+
+  it('marks an open item whose calls fail now with one red pill, and no other', async () => {
+    renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    const key = (await findTitle(/^fake-c has refused/)).closest('tr') as HTMLElement;
+    const pill = within(key).getByText('Calls failing');
+    expect(pill.className).toBe('pill nt ib-red');
+    expect(pill.parentElement!.className).toBe('ib-marks');
+    const alert = inboxItems(new Date()).find((i) => i.kind === 'alert')!;
+    const row = (await findTitle(alert.title)).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Firing').className).toBe('pill nt ib-red');
+    expect(screen.getAllByText('Calls failing')).toHaveLength(1);
+  });
+
+  it('draws no failing pill on an item that is no longer open', () => {
+    const key = inboxItems(new Date()).find((i) => i.kind === 'vendor_key')!;
+    render(<ItemDetails item={{ ...key, state: 'dismissed' }} />);
+    expect(screen.queryByText('Calls failing')).toBeNull();
   });
 });
 

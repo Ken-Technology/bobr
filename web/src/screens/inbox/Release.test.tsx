@@ -26,14 +26,15 @@ describe('a held catalog source', () => {
   it('opens the review queue at its guard items', () => {
     const held = heldItem(new Date());
     expect(openHref(held)).toBe('#/review?source=demo');
-    expect(openLabel(held)).toBe('Open its guard items');
+    expect(openLabel(held)).toBe('See what is held');
   });
 
   it('says its lines under its title', async () => {
     renderWithApp({ hash: '#/inbox?kind=catalog_review', routes: [signedInAs('admin'), ...routes()] });
     await findTitle(HELD);
-    expect(within(rowOf(HELD)).getByText(drawn(RUN, 'ib-meta'))).toBeTruthy();
-    expect(within(rowOf(HELD)).getByText(drawn(RELEASE, 'ib-meta'))).toBeTruthy();
+    const detail = rowOf(HELD).querySelectorAll('.ib-meta:not(.ib-touch)');
+    expect(detail).toHaveLength(1);
+    expect(within(rowOf(HELD)).getByText(drawn(`${RUN} ${RELEASE}`, 'ib-meta'))).toBeTruthy();
   });
 
   it('releases it after a dialog that says what the run writes', async () => {
@@ -72,7 +73,7 @@ describe('a held catalog source', () => {
     renderWithApp({ hash: '#/inbox?kind=catalog_review', routes: [signedInAs(role), ...routes()] });
     await findTitle(HELD);
     expect(within(rowOf(HELD)).queryByRole('button', { name: 'Release' })).toBeNull();
-    expect(within(rowOf(HELD)).getByRole('link', { name: 'Open its guard items' }).getAttribute('href')).toBe('#/review?source=demo');
+    expect(within(rowOf(HELD)).getByRole('link', { name: 'See what is held' }).getAttribute('href')).toBe('#/review?source=demo');
   });
 
   it("lists only that source's guard items in the review queue, with a way back to all", async () => {

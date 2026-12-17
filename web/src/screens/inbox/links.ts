@@ -36,7 +36,7 @@ export function openHref(it: InboxItem): string | undefined {
 }
 
 export function openLabel(it: InboxItem): string {
-  if (isHeld(it)) return 'Open its guard items';
+  if (isHeld(it)) return 'See what is held';
   if (it.kind === 'catalog_review') return 'Open the review queue';
   return `Open ${NOUN[it.subject.kind] ?? it.subject.kind}`;
 }
