@@ -34,4 +34,9 @@ describe('registry stylesheets', () => {
     expect(phone(css)).toContain('.rg .kv.rg-set{grid-template-columns:minmax(0,1fr);row-gap:2px}');
     expect(phone(css)).toContain('.rg .kv.rg-set dd > .rg-from{display:block;margin:2px 0 0}');
   });
+
+  it('draws an unmet privacy check as an amber box', async () => {
+    expect(await sheet('registry.css')).toContain(
+      '.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}');
+  });
 });

@@ -66,6 +66,12 @@
 /* where a value comes from, right after it: "from group support" */
 .rg .rg-from{font-size:12px;font-weight:400;color:var(--muted)}
 .rg .kv dd > .rg-from{margin-left:8px}
+/* A requirement no vendor meets, on Privacy and picks: an amber box with who asks and why each vendor falls short. */
+.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}
+.rg .rg-unmet > .i{flex:none;margin-top:1px;color:var(--amber)}
+.rg .rg-unmet-h{margin:0;font-weight:500}
+.rg .rg-unmet ul{margin:4px 0 0;padding-left:18px}
+.rg .rg-unmet-a{margin-top:6px;padding:0;border:0;background:none}
 .rg .rg-set dd.faint{font-weight:400}
 .rg .rg-price{grid-template-columns:minmax(0,1fr) auto}
 .rg .rg-zero{font-weight:400}

@@ -5,13 +5,14 @@
 // (Changes).
 import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
-import type { ModelSpec, ThinkingLevel } from '../../api/types';
+import type { ApiObject, ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
 import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Tabs } from '../../ui/kit';
+import { ChangeLine } from '../../ui/ChangeLine';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
@@ -26,7 +27,8 @@ import {
   type SettingKey, THINKING_LADDER,
 } from './registry';
 import {
-  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, type Source,
+  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, type PickPolicy, type PrivacyCheck, privacyText, reasonWords, type Source,
+  unmetHeadline,
 } from './registry';
 import { RouteEditorDrawer } from './RouteEditor';
 import { FromNote, SETTING_LABEL, settingWords } from './Settings';
@@ -215,8 +217,10 @@ function pickText(model: string | undefined, policy: PickPolicy | undefined): st
   return [...(model ? [`${model} (the operation's model)`] : []), ...names].join(', ');
 }
 
-// CheckLines is the server's privacy check for one operation, or why there is none.
-function CheckLines({ name }: { name: string }) {
+// CheckLines is the server's privacy check for one operation, or why there is none. A requirement no vendor meets is
+// an amber box: who asks and what, one line per vendor that falls short, and Edit override for an override when
+// onEditOverride is given.
+function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (override: string) => void }) {
   const check = useApi<PrivacyCheck>('/admin/v1/privacy/check', { operation: name });
   if (check.error) {
     if (isNotBuilt(check.error)) return <span className="muted rg-zero">The privacy check is not built yet.</span>;
@@ -234,8 +238,17 @@ function CheckLines({ name }: { name: string }) {
         </div>
       ))}
       {unmet.map((u, i) => (
-        <div key={`u${i}`} className="rg-warn">
-          {`${u.override ? `Override ${u.override}` : `Operation ${u.operation}`}: ${u.need} - no vendor meets it (${(u.reasons ?? []).join('; ')})`}
+        <div key={`u${i}`} className="rg-unmet">
+          <Icon name="info" size={16} />
+          <div>
+            <p className="rg-unmet-h"><ChangeLine text={unmetHeadline(u)} /></p>
+            {(u.reasons ?? []).length > 0 && (
+              <ul>{(u.reasons ?? []).map((x, j) => <li key={j}><ChangeLine text={reasonWords(x)} /></li>)}</ul>
+            )}
+            {u.override && onEditOverride && (
+              <button type="button" className="link rg-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</button>
+            )}
+          </div>
         </div>
       ))}
     </>
@@ -243,8 +256,9 @@ function CheckLines({ name }: { name: string }) {
 }
 
 // TenancyCard shows what the operation requires of a vendor, the models callers may pick, the
-// tenant_keys setting, and the server's privacy check for this operation.
-function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
+// tenant_keys setting, and the server's privacy check for this operation. onEditOverride opens an override's drawer
+// from the check.
+function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => void; onEditOverride?: (override: string) => void }) {
   const only = v.spec.variants?.length === 1 ? v.spec.variants[0] : undefined;
   const privacy = effectivePrivacy(v, only);
   const picks = effectivePicks(v, only);
@@ -283,7 +297,7 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
           </div>
           <div className="rg-kvr">
             <dt>Check</dt>
-            <dd><CheckLines name={v.name} /></dd>
+            <dd><CheckLines name={v.name} onEditOverride={onEditOverride} /></dd>
           </div>
         </dl>
         <div className="foot">Tenant overrides can require more for their tenant.</div>
@@ -326,6 +340,13 @@ function Overview({ r, v, onTenancy, onOperation }: {
   onOperation?: (focus: 'model' | 'thinking' | 'variants') => void; // the operation's drawer, at that field
 }) {
   const run = runOf(r, v);
+  const mayOverride = can(useSession(), editRole('override'));
+  // override is the open override drawer, for the Overrides card's rows and the privacy check's Edit override.
+  const [override, setOverride] = useState<{ object?: ApiObject } | null>(null);
+  const editOverride = (name: string) => {
+    const o = byName(r.overrides, name);
+    if (o) setOverride({ object: o });
+  };
   return (
     <>
       {(v.spec.variants?.length ?? 0) > 1
@@ -344,8 +365,8 @@ function Overview({ r, v, onTenancy, onOperation }: {
           <div className="foot">Without tenant and entity overrides.</div>
         </div>
       </Card>
-      <TenancyCard v={v} onEdit={onTenancy} />
-      <OverridesCard r={r} v={v} />
+      <TenancyCard v={v} onEdit={onTenancy} onEditOverride={mayOverride ? editOverride : undefined} />
+      <OverridesCard r={r} v={v} editing={override} onEditing={setOverride} />
       <div className="rg-gap">
         <WhereUsed kind="operation" name={v.name} />
       </div>
