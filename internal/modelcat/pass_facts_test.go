@@ -183,7 +183,7 @@ func TestFactsFollowCatalogPrice(t *testing.T) {
 		t.Fatalf("swift-3's changes %+v %v, want the build and the price", changes, err)
 	}
 	if c := changes[0]; c.Version != v2 || c.Actor != "catalog" || c.ActorKind != "system" ||
-		c.Reason != "catalog facts from "+factsSourceURL+": model input $3 -> $2.4" {
+		c.Reason != "catalog facts from "+factsSourceURL+": model input $3.00 -> $2.40" {
 		t.Errorf("the price change %+v", c)
 	}
 
@@ -216,7 +216,7 @@ func TestFactsFollowVendorPrice(t *testing.T) {
 		t.Fatalf("swift-3 version %d: %+v, want fake-a's own price at input 2.4 and the model's price kept", v, m)
 	}
 	changes, err := e.st.ListChanges(ctx, "demo", core.KindModel, "swift-3", 0, 1)
-	if err != nil || len(changes) != 1 || changes[0].Reason != "catalog facts from "+factsSourceURL+": fake-a input $3 -> $2.4" {
+	if err != nil || len(changes) != 1 || changes[0].Reason != "catalog facts from "+factsSourceURL+": fake-a input $3.00 -> $2.40" {
 		t.Errorf("the change %+v %v", changes, err)
 	}
 	notices := factsNotices(t, e, "price.changed")
@@ -489,7 +489,7 @@ func TestFactsSharedModelPrice(t *testing.T) {
 	if p := m.Route[1].Vendors[0].Price; p == nil || p.Input != 3 || p.Output != 12 || p.Source != "catalog" || p.SourceURL != factsSourceURL {
 		t.Fatalf("fake-b's price %+v, want demo-b's input 3 as its own", p)
 	}
-	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3 -> $2.4; fake-b keeps its price" {
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3.00 -> $2.40; fake-b keeps its price" {
 		t.Errorf("the reason %q", r)
 	}
 	notices := factsNotices(t, e, "price.changed")
@@ -518,7 +518,7 @@ func TestFactsOtherVendorPrice(t *testing.T) {
 	if p := m.Route[1].Vendors[0].Price; p == nil || p.Input != 3.3 || p.Source != "catalog" {
 		t.Fatalf("fake-b's price %+v, want demo-b's input 3.3", p)
 	}
-	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": fake-b input $3 -> $3.3" {
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": fake-b input $3.00 -> $3.30" {
 		t.Errorf("the reason %q", r)
 	}
 	notices := factsNotices(t, e, "price.changed")
@@ -550,7 +550,7 @@ func TestFactsUnwrittenVendorsKeepTheirBill(t *testing.T) {
 			t.Errorf("%s's price %+v, want the model's old price %+v", rv.Vendor, rv.Price, want)
 		}
 	}
-	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3 -> $2.4; fake-m keeps its price; fake-u keeps its price" {
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3.00 -> $2.40; fake-m keeps its price; fake-u keeps its price" {
 		t.Errorf("the reason %q", r)
 	}
 	notices := factsNotices(t, e, "price.changed")
@@ -577,7 +577,7 @@ func TestFactsListingPrice(t *testing.T) {
 	if want := (core.Price{Input: 2, Output: 9, Source: "listing"}); v != 2 || !reflect.DeepEqual(m.Price, want) {
 		t.Fatalf("listed-3 version %d at %+v, want %+v", v, m.Price, want)
 	}
-	if r := factsLastReason(t, e, "listed-3"); r != "catalog facts from http://127.0.0.1:9/fake-l/v1: model input $2.5 -> $2" {
+	if r := factsLastReason(t, e, "listed-3"); r != "catalog facts from http://127.0.0.1:9/fake-l/v1: model input $2.50 -> $2.00" {
 		t.Errorf("the reason %q", r)
 	}
 	if n := factsNotices(t, e, "price.changed"); len(n) != 1 || n[0].Subject != "model:listed-3" {
@@ -680,8 +680,8 @@ func TestFactsReason(t *testing.T) {
 	w.price("fake-b", "https://example.com/b", core.Price{Output: 12}, core.Price{Output: 10})
 	w.price("fake-c", "https://example.com/c", core.Price{Input: 1, Source: "catalog"}, core.Price{Input: 1, Source: "listing"})
 	w.price("fake-d", "https://example.com/a", core.Price{CacheRead: 0}, core.Price{CacheRead: 0.3})
-	want := "catalog facts from https://example.com/a and 2 more: model input $3 -> $2.4; fake-b output $12 -> $10; " +
-		"fake-c source catalog -> listing; fake-d cache read unset -> $0.3"
+	want := "catalog facts from https://example.com/a and 2 more: model input $3.00 -> $2.40; fake-b output $12.00 -> $10.00; " +
+		"fake-c source catalog -> listing; fake-d cache read unset -> $0.30"
 	if got := w.reason(); got != want {
 		t.Errorf("reason %q\nwant %q", got, want)
 	}

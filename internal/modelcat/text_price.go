@@ -81,15 +81,6 @@ func priceTextAmount(c priceTextChange, label bool) string {
 	return name + " " + change
 }
 
-// priceTextAmounts is "input $3 -> $2.4, output $12 -> $10": a where's changes, in the order given.
-func priceTextAmounts(changes []priceTextChange) string {
-	parts := make([]string, len(changes))
-	for i, c := range changes {
-		parts[i] = priceTextAmount(c, true)
-	}
-	return strings.Join(parts, ", ")
-}
-
 // priceTextPerUnit reports whether a change is of the price per unit: its amount or its unit kind.
 func priceTextPerUnit(c priceTextChange) bool {
 	return c.Field == "per_unit" || c.Field == priceTextUnitKind

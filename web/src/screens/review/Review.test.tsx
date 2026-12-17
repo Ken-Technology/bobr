@@ -17,7 +17,7 @@ const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
 });
 
 const GUARD_PRICE =
-  'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.';
+  'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.';
 const GUARD_SHRINK = 'The catalog source demo needs a check: the source shrank from 4 to 2 models, below 80% of its last good run 6.';
 const HOW = "Each item's first button says what accepting it does. Close item and Reject change nothing else: they close the item as accepted or as rejected.";
 // ACCEPT is any accept button: its words say what accepting does to the item's kind.

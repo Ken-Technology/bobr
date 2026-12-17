@@ -1042,7 +1042,7 @@ bobrChange(41, 'model', 'small-2', {
   ...SMALL_2, route: SMALL_2.route!.map((t) => ({
     ...t, vendors: t.vendors!.map((v) => (v.vendor === 'fake-b' ? { ...v, price: { input: 0.4, output: 1.2, source: 'catalog' } } : v)),
   })),
-}, 'catalog facts: fake-b output $1.6 -> $1.2 per million tokens', 3);
+}, 'catalog facts: fake-b output $1.60 -> $1.20', 3);
 bobrChange(42, 'model', 'embed-2', { types: ['embedding'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'embed-2' }] }] }, 'add embed-2 from fake-b', 4);
 
 // storedModels is the live model store, by name: what the inbox's upstream states and vendor lists read.

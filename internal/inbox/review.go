@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/modelcat"
 )
 
 // The catalog_review kind: each open item of the catalog's review queue the project sees (its own and the
@@ -260,8 +261,8 @@ func guardText(text string) string {
 }
 
 // guardPart says one guard text for a person: a price guard's class in words and its prices in dollars, "offer
-// fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x". Any other text, and a price that is
-// not a number, stays as it is.
+// fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x", each price as the app writes one.
+// Any other text, and a price that is not a number, stays as it is.
 func guardPart(text string) string {
 	m := reviewPrice.FindStringSubmatch(text)
 	if m == nil {
@@ -272,7 +273,7 @@ func guardPart(text string) string {
 		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
 			return s
 		}
-		return opsUSD(v)
+		return modelcat.PriceUSD(v)
 	}
 	what := "offer " + m[1] + " " + strings.ReplaceAll(m[2], "_", " ") + " price"
 	if m[5] != "" {

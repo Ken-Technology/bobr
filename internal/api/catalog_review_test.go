@@ -210,7 +210,7 @@ func TestReviewListKeepsTheGuardText(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := bySubject(t, reviewList(t, srv, "?status=open", ""), "demo:offer:fake-a/swift-3 price.input")
-	want := "The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x."
+	want := "The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x."
 	if it.Sentence != want || it.Routed != nil {
 		t.Errorf("list: %q routed %v, want %q and no routed", it.Sentence, it.Routed, want)
 	}

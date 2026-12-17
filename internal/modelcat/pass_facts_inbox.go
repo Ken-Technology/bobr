@@ -210,7 +210,7 @@ func factsPriceTitle(model, vendor string, before, after core.Price, hand bool) 
 	return title
 }
 
-// factsTitleAmount is one change in an item's title, each amount as the app writes a price (rateUSD): "input
+// factsTitleAmount is one change in an item's title, each amount as the app writes a price (PriceUSD): "input
 // $3.00 -> $2.40", "cache read $0.50 -> unset", "per unit $0.01 -> $0.005", "unit kind image -> second".
 func factsTitleAmount(c priceTextChange) string {
 	if c.Field == priceTextUnitKind {
@@ -220,7 +220,7 @@ func factsTitleAmount(c priceTextChange) string {
 		if v == 0 && priceTextUnset[c.Field] {
 			return "unset"
 		}
-		return rateUSD(v)
+		return PriceUSD(v)
 	}
 	name := c.Field
 	if l, ok := priceTextLabels[c.Field]; ok {
@@ -229,10 +229,20 @@ func factsTitleAmount(c priceTextChange) string {
 	return name + " " + value(c.Before) + " -> " + value(c.After)
 }
 
-// rateUSD is a price per 1M tokens or per unit as the web app's priceUsd writes it: two decimals from a cent up,
-// more (to four) only when the price has them, "$2.40", "$0.075"; under a cent three significant digits,
-// "$0.0042"; 0 is "$0.00". No thousands separator: a rate above $1,000 needs --force.
-func rateUSD(x float64) string {
+// factsAmounts is "input $3.00 -> $2.40, output $12.00 -> $10.00": a where's changes in the order given, each as
+// the app writes a price, for the change's note.
+func factsAmounts(changes []priceTextChange) string {
+	parts := make([]string, len(changes))
+	for i, c := range changes {
+		parts[i] = factsTitleAmount(c)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// PriceUSD is a price per 1M tokens or per unit as the web app's priceUsd writes it: two decimals from a cent up,
+// more (to four) only when the price has them, and a thousands separator: "$2.40", "$0.075", "$3,000.00"; under a
+// cent three significant digits, "$0.0042"; 0 is "$0.00".
+func PriceUSD(x float64) string {
 	a := math.Abs(x)
 	var s string
 	if a == 0 || a >= 0.01 {
@@ -243,6 +253,11 @@ func rateUSD(x float64) string {
 	} else {
 		s = strings.TrimRight(strconv.FormatFloat(a, 'f', 2-int(math.Floor(math.Log10(a))), 64), "0")
 	}
+	whole, frac, _ := strings.Cut(s, ".")
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	s = whole + "." + frac
 	if x < 0 {
 		return "-$" + s
 	}

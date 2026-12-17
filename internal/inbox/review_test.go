@@ -37,11 +37,11 @@ func TestReviewItem(t *testing.T) {
 			core.InboxRef{Kind: "source", Name: "openrouter"}},
 		{"guard", "demo:offer:fake-a/swift-3 price.input",
 			`{"run_id":7,"source":"demo","guard":"price","text":"offer fake-a/swift-3 price.input would change from 3 to 3000: more than 3x, and outside 0.001 to 1000 USD per million tokens"}`,
-			"The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.",
+			"The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, and outside 0.001 to 1000 USD per million tokens.",
 			core.InboxRef{Kind: "source", Name: "demo"}},
 		{"guard", "demo:offer:fake-b/swift-2 price.cache_read",
 			`{"source":"demo","guard":"price","text":"offer fake-b/swift-2 price.cache_read would be 0.0001: outside 0.001 to 1000 USD per million tokens"}`,
-			"The catalog source demo needs a check: offer fake-b/swift-2 cache read price would be $0.00010: outside 0.001 to 1000 USD per million tokens.",
+			"The catalog source demo needs a check: offer fake-b/swift-2 cache read price would be $0.0001: outside 0.001 to 1000 USD per million tokens.",
 			core.InboxRef{Kind: "source", Name: "demo"}},
 		{"guard", "demo:offer:fake-a/swift-3 price",
 			`{"run_id":7,"source":"demo","guard":"price","text":"offer fake-a/swift-3 price.input would change from 3 to 30: more than 3x","scope":"price","offer":"fake-a/swift-3"}`,
@@ -65,10 +65,11 @@ func TestReviewItem(t *testing.T) {
 // guardText says a price guard's prices in dollars and its price class in words; any other text stays as it is.
 func TestGuardText(t *testing.T) {
 	for in, want := range map[string]string{
-		"offer fake-a/swift-3 price.output would change from 15 to 2":     "offer fake-a/swift-3 output price would change from $15.00 to $2.00",
-		"offer fake-a/swift-3 price.input would change from x to 2: why":  "offer fake-a/swift-3 input price would change from x to $2.00: why",
-		"offer fake-a/swift-3 price.input would change from NaN to 2":     "offer fake-a/swift-3 input price would change from NaN to $2.00",
-		"the source shrank from 4 to 2 models, below 80% of its last run": "the source shrank from 4 to 2 models, below 80% of its last run",
+		"offer fake-a/swift-3 price.output would change from 15 to 2":                     "offer fake-a/swift-3 output price would change from $15.00 to $2.00",
+		"offer fake-a/swift-3 price.input would change from x to 2: why":                  "offer fake-a/swift-3 input price would change from x to $2.00: why",
+		"offer fake-a/swift-3 price.input would change from NaN to 2":                     "offer fake-a/swift-3 input price would change from NaN to $2.00",
+		"the source shrank from 4 to 2 models, below 80% of its last run":                 "the source shrank from 4 to 2 models, below 80% of its last run",
+		"offer fake-a/swift-3 price.input would change from 0.1113 to 3000: more than 3x": "offer fake-a/swift-3 input price would change from $0.1113 to $3,000.00: more than 3x",
 		// A held price's text joins every refusal of its offer with "; ": each part is said on its own.
 		"offer fake-a/swift-3 price.input would change from 3 to 30: more than 3x; offer fake-a/swift-3 price.output would change from 15 to 150: more than 3x": "offer fake-a/swift-3 input price would change from $3.00 to $30.00: more than 3x; offer fake-a/swift-3 output price would change from $15.00 to $150.00: more than 3x",
 	} {
