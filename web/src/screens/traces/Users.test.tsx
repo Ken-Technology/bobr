@@ -46,7 +46,7 @@ describe('users', () => {
       .toEqual(['User', 'Traces', 'Sessions', 'Cost', 'Errors', 'Last seen']);
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent))).toEqual([
-      ['user-7', '12', '2', '$0.0456', '3', '2 h ago'],
+      ['user-7', '12', '2', '$0.05', '3', '2 h ago'],
       ['user-8', '4', '1', '$1.25', '0', 'just now'],
     ]);
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
@@ -61,7 +61,7 @@ describe('users', () => {
     const table = await screen.findByRole('table', { name: 'Sessions' });
     expect(screen.getByRole('heading', { name: 'user-7' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('#/traces/users');
-    expect(['Traces', 'Sessions', 'Cost', 'Errors'].map((l) => total(l).textContent)).toEqual(['12', '2', '$0.0456', '3']);
+    expect(['Traces', 'Sessions', 'Cost', 'Errors'].map((l) => total(l).textContent)).toEqual(['12', '2', '$0.05', '3']);
     expect(total('First seen').textContent).toMatch(/^Nov 23, \d\d:\d\d UTC$/);
     expect(total('Last seen').textContent).toMatch(/^Nov 24, \d\d:\d\d UTC$/);
 

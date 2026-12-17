@@ -14,8 +14,8 @@ const q = (more: Partial<Quota> = {}): Quota => ({
 
 describe('a quota in words', () => {
   it('says what was spent of how much, per day or month', () => {
-    expect(quotaText(q())).toBe('$412.06 of $1,000 a month');
-    expect(quotaText(q({ spent_usd: 5837, limit_usd: 8000, window: 'day' }))).toBe('$5,837 of $8,000 a day');
+    expect(quotaText(q())).toBe('$412.06 of $1,000.00 a month');
+    expect(quotaText(q({ spent_usd: 5837, limit_usd: 8000, window: 'day' }))).toBe('$5,837.00 of $8,000.00 a day');
     expect(quotaText(q({ limit_usd: 12.5 }))).toBe('$412.06 of $12.50 a month');
     expect([atLimitWords(q()), atLimitWords(q({ at_limit: 'switch', switch_to: 'small-1' })), atLimitWords(q({ at_limit: 'alert' }))])
       .toEqual(['block calls', 'switch to small-1', 'only alert']);
@@ -26,7 +26,7 @@ describe('a quota in words', () => {
     const { container, rerender } = render(<QuotaCell q={q()} />);
     expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(false);
     expect((container.querySelector('.qt-fill') as HTMLElement).style.width).toBe('50%');
-    expect(container.textContent).toBe('$412.06 of $1,000 a month');
+    expect(container.textContent).toBe('$412.06 of $1,000.00 a month');
     rerender(<QuotaCell q={q({ share: 0.85, spent_usd: 850 })} />);
     expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(true);
     expect(container.querySelector('.qt-over')).toBeNull();
@@ -59,7 +59,7 @@ describe('the quota review', () => {
     expect(r.changes.map((c) => [c.kind, c.name])).toEqual([['caller', 'ci-bot']]);
     expect(r.unchanged).toEqual(['tenant tenant-7']);
     expect(describeQuota(r.changes[0])).toEqual([
-      'Quota: $1,000 a month → $500 a month.',
+      'Quota: $1,000.00 a month → $500.00 a month.',
       'Already spent $412.06 this month, 82% of the new quota.',
     ]);
   });
@@ -70,7 +70,7 @@ describe('the quota review', () => {
       [q({ window: 'day', limit_usd: 20, at_limit: 'switch', switch_to: 'small-1', spent_usd: 18, share: 0.9 })],
     ));
     expect(describeQuota(r.changes[0])).toEqual([
-      'Quota: none → $20 a day.',
+      'Quota: none → $20.00 a day.',
       'At the limit: none → switch to `small-1`.',
       'Alert at: none → 80%.',
       'Already spent $18.00 today, 90% of the new quota.',
@@ -79,10 +79,10 @@ describe('the quota review', () => {
 
   it('says what starts at apply when the holder is already past the new quota', () => {
     const cases: [Partial<Quota>, string][] = [
-      [{ at_limit: 'block' }, 'Already spent $4,041.74 this month, over the new quota of $5: once it applies, its calls are refused until the month starts over.'],
-      [{ at_limit: 'switch', switch_to: 'small-1' }, 'Already spent $4,041.74 this month, over the new quota of $5: once it applies, its calls run on `small-1` until the month starts over.'],
-      [{ at_limit: 'alert' }, 'Already spent $4,041.74 this month, over the new quota of $5: once it applies, it alerts, and its calls go ahead.'],
-      [{ at_limit: 'block', window: 'day' }, 'Already spent $4,041.74 today, over the new quota of $5: once it applies, its calls are refused until the day starts over.'],
+      [{ at_limit: 'block' }, 'Already spent $4,041.74 this month, over the new quota of $5.00: once it applies, its calls are refused until the month starts over.'],
+      [{ at_limit: 'switch', switch_to: 'small-1' }, 'Already spent $4,041.74 this month, over the new quota of $5.00: once it applies, its calls run on `small-1` until the month starts over.'],
+      [{ at_limit: 'alert' }, 'Already spent $4,041.74 this month, over the new quota of $5.00: once it applies, it alerts, and its calls go ahead.'],
+      [{ at_limit: 'block', window: 'day' }, 'Already spent $4,041.74 today, over the new quota of $5.00: once it applies, its calls are refused until the day starts over.'],
     ];
     for (const [more, line] of cases) {
       const r = quotaResult(answer(

@@ -170,7 +170,7 @@ describe('one identity', () => {
       ['Provider', 'Id', 'Input', 'Output', 'Cache', 'Context', 'Thinking', 'Status', 'Retires', 'Linked by'],
     );
     expect(rows).toHaveLength(3);
-    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$2.40', '$12.00', '$0.3000', '200k', 'low, medium, high', 'Available', '-', 'A catalog file']);
+    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$2.40', '$12.00', '$0.30', '200k', 'low, medium, high', 'Available', '-', 'A catalog file']);
     expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
     expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
     // The status as stored is on the hover.

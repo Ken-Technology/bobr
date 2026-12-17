@@ -46,7 +46,7 @@ export function byMove(moves: Move[], notices: Notice[]): { before: Notice[]; of
   return { before, of };
 }
 
-// signedMoney is money with a "+" before a rise: "+$0.0192"; money already writes "-".
+// signedMoney is money with a "+" before a rise: "+$1.20"; money already writes "-".
 export function signedMoney(n: number): string {
   return n > 0 ? `+${money(n)}` : money(n);
 }

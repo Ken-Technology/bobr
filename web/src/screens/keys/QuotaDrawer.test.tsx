@@ -39,10 +39,10 @@ describe('quotas on keys and agents', () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
     const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
     expect(headers.indexOf('Quota')).toBe(headers.indexOf('Spend this month') + 1);
-    expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000 a month$/);
-    expect(value('support-bot', 'Quota')).toMatch(/^\$[\d,.]+ of \$3,000 a month$/);
+    expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000\.00 a month$/);
+    expect(value('support-bot', 'Quota')).toMatch(/^\$[\d,.]+ of \$3,000\.00 a month$/);
     // A person far past a small quota: red, and what that does to the calls.
-    expect(value('ana@example.com', 'Quota')).toMatch(/^\$[\d,.]+ of \$5 a monthBlocked$/);
+    expect(value('ana@example.com', 'Quota')).toMatch(/^\$[\d,.]+ of \$5\.00 a monthBlocked$/);
     expect(row('ana@example.com').querySelector('.qt.over .qt-over')?.textContent).toBe('Blocked');
     expect(value('ci-deploy', 'Quota')).toBe('No quota');
   });
@@ -65,20 +65,20 @@ describe('quotas on keys and agents', () => {
 
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     const item = (name: string) => within(list).getByText(name).closest('li')!.textContent ?? '';
-    expect(item('checkout-web')).toContain('Quota: $8,000 a month → $500 a month.');
+    expect(item('checkout-web')).toContain('Quota: $8,000.00 a month → $500.00 a month.');
     expect(item('checkout-web')).not.toContain('At the limit');
     // Both have spent past $500 this month: the review says their calls stop once it applies.
-    const over = /Already spent \$[\d,.]+ this month, over the new quota of \$500: once it applies, its calls are refused until the month starts over\./;
+    const over = /Already spent \$[\d,.]+ this month, over the new quota of \$500\.00: once it applies, its calls are refused until the month starts over\./;
     expect(item('checkout-web')).toMatch(over);
     expect(item('support-bot')).toContain('At the limit: switch to small-1 → block calls.');
-    expect(item('ana@example.com')).toContain('Quota: $5 a month → $500 a month.');
+    expect(item('ana@example.com')).toContain('Quota: $5.00 a month → $500.00 a month.');
     expect(item('ana@example.com')).not.toContain('At the limit');
     expect(item('ana@example.com')).toMatch(over);
     await user.click(within(dialog).getByRole('button', { name: 'Apply 3 changes' }));
 
-    expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $500 a month on 3 callers. One entry in history.');
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a monthBlocked$/));
-    expect(value('checkout-web', 'Quota')).toMatch(/ of \$500 a monthBlocked$/);
+    expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $500.00 a month on 3 callers. One entry in history.');
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked$/));
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked$/);
     const put = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas');
     expect(put.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(JSON.parse(put[1].body!)).toEqual({
@@ -131,9 +131,9 @@ describe('quotas on keys and agents', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
 
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Quota: $5 a month → $20 a day.');
+    expect(list.textContent).toContain('Quota: $5.00 a month → $20.00 a day.');
     expect(list.textContent).toContain('At the limit: block calls → switch to small-1.');
-    expect(list.textContent).toMatch(/Already spent \$[\d,.]+ today, over the new quota of \$20: once it applies, its calls run on small-1 until the day starts over\./);
+    expect(list.textContent).toMatch(/Already spent \$[\d,.]+ today, over the new quota of \$20\.00: once it applies, its calls run on small-1 until the day starts over\./);
     const dry = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas').at(-1)!;
     expect(JSON.parse(dry.body!)).toMatchObject({ callers: ['ana@example.com'], window: 'day', at_limit: 'switch', switch_to: 'small-1' });
   });
@@ -148,14 +148,14 @@ describe('quotas on keys and agents', () => {
     await user.type(within(dialog).getByLabelText('Quota'), '500');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 3 changes' }));
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500 a monthBlocked$/));
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$500\.00 a monthBlocked$/));
 
     await user.click(screen.getByRole('button', { name: 'Undo all 3' }));
     const undo = await screen.findByRole('dialog', { name: 'Undo · Set quota for 3 callers' });
     await user.click(await within(undo).findByRole('button', { name: 'Undo 3 changes' }));
-    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5 a monthBlocked$/));
-    expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000 a month$/);
-    expect(value('support-bot', 'Quota')).toMatch(/ of \$3,000 a month$/);
+    await waitFor(() => expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5\.00 a monthBlocked$/));
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000\.00 a month$/);
+    expect(value('support-bot', 'Quota')).toMatch(/ of \$3,000\.00 a month$/);
   });
 
   it('removes the quota of each ticked caller that has one, and asks a person on no one\'s behalf', async () => {
@@ -168,10 +168,10 @@ describe('quotas on keys and agents', () => {
     expect(within(dialog).queryByLabelText('On behalf of')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const changes = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(within(changes).getByText('support-bot').closest('li')!.textContent).toContain('Quota: $3,000 a month → none.');
+    expect(within(changes).getByText('support-bot').closest('li')!.textContent).toContain('Quota: $3,000.00 a month → none.');
     await user.click(within(dialog).getByRole('button', { name: 'Remove 1 quota' }));
     await waitFor(() => expect(value('support-bot', 'Quota')).toBe('No quota'));
-    expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000 a month$/);
+    expect(value('checkout-web', 'Quota')).toMatch(/ of \$8,000\.00 a month$/);
     const posts = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets');
     expect(posts.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     // A person acts for themselves: neither the dry run nor the write says on whose behalf.
@@ -184,8 +184,8 @@ describe('quotas on keys and agents', () => {
   it('shows someone who is not an admin each caller its quota, with nothing to tick', async () => {
     const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
     const { calls } = await renderSettled({ routes: [reader, ...routes()], hash: '#/keys' });
-    expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000 a month$/);
-    expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5 a monthBlocked$/);
+    expect(value('checkout-web', 'Quota')).toMatch(/^\$[\d,.]+ of \$8,000\.00 a month$/);
+    expect(value('ana@example.com', 'Quota')).toMatch(/ of \$5\.00 a monthBlocked$/);
     expect(within(table()).queryAllByRole('checkbox')).toHaveLength(0);
     expect(calls.some((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas')).toBe(false);
   });
@@ -213,7 +213,7 @@ describe('removing quotas', () => {
     const res = removedResult({ change_set: null, changes: [{ id: 1, project: 'demo', kind: 'budget', name: 'quota.caller.ci-bot', version: 2,
       before: { match: { caller: ['ci-bot'] }, limit: 5, window: 'month', hard: true }, after: null } as unknown as Change] }, [q({})]);
     expect(res.changes[0].name).toBe('ci-bot');
-    expect(describeQuota(res.changes[0])).toEqual(['Quota: $5 a month → none.']);
+    expect(describeQuota(res.changes[0])).toEqual(['Quota: $5.00 a month → none.']);
     const a = removeQuotaAction<{ name: string }>({ field: 'caller', nameOf: (r) => r.name, quotas: [q({})] });
     expect(a.why?.([{ name: 'ci-deploy' }])).toBe('It has no quota');
     expect(a.why?.([{ name: 'ci-deploy' }, { name: 'nightly-job' }])).toBe('None of these has a quota');
@@ -232,7 +232,7 @@ describe('holdWarning', () => {
   const UNTIL = 'while bobr has seen fewer than 5 similar calls. A refused call does not count as one.';
 
   it('names the models whose output alone costs more than the limit', () => {
-    expect(holdWarning([small, large, free], 1)).toBe(`${LEAD} On \`large-1\` that output alone costs more than $1, so its calls are refused ${UNTIL}`);
+    expect(holdWarning([small, large, free], 1)).toBe(`${LEAD} On \`large-1\` that output alone costs more than $1.00, so its calls are refused ${UNTIL}`);
     expect(holdWarning([small, large, free], 0.0001)).toBe(
       `${LEAD} On every model with a price that output alone costs more than $0.00010, so every call is refused ${UNTIL}`);
     expect(holdWarning([small, large, free], 5)).toBeUndefined();

@@ -79,14 +79,14 @@ describe('Passing', () => {
   it("says the project's run cap, and $5 when it sets none", async () => {
     show({}, { tests: { run_cap_usd: 25 } });
     const s = section('Passing');
-    expect(await within(s).findByText("A run stops when it has spent this. Empty: the project's $25.")).toBeTruthy();
+    expect(await within(s).findByText("A run stops when it has spent this. Empty: the project's $25.00.")).toBeTruthy();
     expect(num(s, 'Spend cap for one run').placeholder).toBe('25');
   });
 
   it.each([{}, { tests: {} }, { tests: { run_cap_usd: 0 } }, { tests: { run_cap_usd: -1 } }])('reads the cap as $5 from %j', async (settings) => {
     show({}, settings);
     const s = section('Passing');
-    expect(await within(s).findByText("A run stops when it has spent this. Empty: the project's $5.")).toBeTruthy();
+    expect(await within(s).findByText("A run stops when it has spent this. Empty: the project's $5.00.")).toBeTruthy();
     expect(num(s, 'Spend cap for one run').placeholder).toBe('5');
   });
 

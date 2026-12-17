@@ -7,7 +7,7 @@
 // is on two vendors' rows, so the count comes from the total.
 import { type ReactNode, useRef, useState } from 'react';
 import type { SpendReport } from '../../api/types';
-import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/format';
+import { count, dateShort, delta, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
@@ -202,7 +202,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         {isCurrent ? (
           <div className="stat">
             <div className="lb">Projected for {month.name}</div>
-            <div className="mid">{moneyShort(total / ((now.getTime() - month.start.getTime()) / (month.end.getTime() - month.start.getTime())))}</div>
+            <div className="mid">{money(total / ((now.getTime() - month.start.getTime()) / (month.end.getTime() - month.start.getTime())))}</div>
             <div className="dl">{prevMonth.name} closed at {money(prevTotal)}</div>
           </div>
         ) : (
