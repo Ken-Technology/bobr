@@ -36,6 +36,7 @@ describe('change rows stylesheet', () => {
     expect(css).toMatch(/\.rg \.rg-changes \.chg > \.why,\.rg \.rg-changes \.chg > \.rg-route-after,\.rg \.rg-changes \.chg > \.rg-revert\{grid-column:2 \/ -1\}/);
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.rg \.rg-changes \.chg > \.rg-chg-acts\{order:1;margin-top:12px\}/);
+    expect(phone).toMatch(/\.rg \.rg-changes \.rg-chg-acts > \.btn\.gh:first-child\{margin-left:-9px\}/);
   });
 
   it("sets the catalog's link in the meta line's size", () => {

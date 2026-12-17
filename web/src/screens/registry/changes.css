@@ -28,4 +28,6 @@
 @media (max-width:767px){
   /* the buttons stay last, under the note */
   .rg .rg-changes .chg > .rg-chg-acts{order:1;margin-top:12px}
+  /* a quiet first button (Revert, Cancel) starts at the text's left edge, not 9px in, as on History */
+  .rg .rg-changes .rg-chg-acts > .btn.gh:first-child{margin-left:-9px}
 }
