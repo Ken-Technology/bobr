@@ -3283,10 +3283,19 @@ export interface paths {
          *     scores, comments, label items and eval results on its sessions,
          *     when no other tenant's call, trace or span carries the session;
          *     the imported eval runs that name it, the runs made from them, and
-         *     their results; and the A/B outcomes, prompt archive versions,
+         *     their results; the A/B outcomes, prompt archive versions,
          *     archived A/B experiments, stored picks, tenant keys and response
-         *     cache entries that name it. The tenant's keys and picks go first,
-         *     so its keys stop on every process before any data goes.
+         *     cache entries that name it; and its rows of batch jobs, with their
+         *     request and result: those that have ended, and those still queued,
+         *     which it cancels first so the job never sends them. A row still
+         *     running stays until it ends. So does every row of the tenant in a
+         *     job with a vendor batch that has not ended, since a billed answer
+         *     that comes late is recorded against its row: until that batch
+         *     ends, and at most 7 days and 6 hours after it was sent. Of those,
+         *     the rows that have ended lose their request and result at once.
+         *     `remaining.batch_rows` counts the rows that stay. The tenant's keys
+         *     and picks go first, so its keys stop on every process before any
+         *     data goes.
          *
          *     It runs in batches of their own transactions, so a large tenant
          *     cannot time it out, and runs to its end once started. Running it
@@ -3300,6 +3309,28 @@ export interface paths {
          *     dry run only reads: it counts what a delete would remove, takes
          *     none of its locks and writes nothing. Keys bound to the tenant are
          *     not revoked: revoke them with `DELETE /admin/v1/keys/{id}`.
+         *
+         *     With `keep=usage` the tenant's ledger rows stay as usage records:
+         *     the time, operation, model, vendor, route and tier, outcome,
+         *     tokens, cost and price fields stay, with the caller, payer and run
+         *     tag, and every column that can hold or point at the tenant's
+         *     content is cleared: the session, the trace and span link, the
+         *     entity and A/B unit, the external id, the tenant key id, the
+         *     error message, the capture flag, the vendor's raw usage object,
+         *     `cache_hit_of` unless it holds a call id, and the adapter facts
+         *     but for whether `bridge` and `declined` are there. The rows also
+         *     leave the A/B reads, as deleted rows do: `experiment` is cleared
+         *     and `variant_forced` set, so no A/B report or plan counts them.
+         *     Everything that hangs on the rows still goes, as does everything
+         *     else above. No hour is marked dirty for the kept rows, so spend,
+         *     budgets, quotas, the hourly rollups and the ledger's list and sums
+         *     read the same totals for the tenant after the delete as before
+         *     it; spend by experiment moves the rows to no experiment, with the
+         *     same totals. The answer then says `"keep": "usage"`, on a dry run
+         *     too, and `counts.kept_calls` counts the kept rows (`counts.calls`
+         *     is 0). Running it again keeps the same rows and deletes nothing
+         *     else. An older bobr ignores `keep`: check that a dry run echoes it
+         *     first.
          *
          *     Needs admin, or a key with the `tenant_data` grant; never a key
          *     bound to a tenant. The delete removes the tenant's own vendor keys
@@ -10120,7 +10151,7 @@ export interface components {
             job_id?: string;
             /** @description The `X-Bobr-Run` the call came with - the eval run or climb it belongs to. */
             run?: string;
-            /** @description The caller named the variant instead of drawing one. */
+            /** @description The caller named the variant instead of drawing one. True on rows a tenant delete kept as usage (`keep=usage`), so A/B reads leave them out. */
             variant_forced?: boolean;
             /** @description The A/B experiment the variant was drawn for. */
             experiment?: string;
@@ -11988,13 +12019,18 @@ export interface components {
             credential?: string;
             reason: string;
         };
-        /** @description What a tenant data delete removed, or on a dry run would remove, by kind. Every count is present. */
+        /** @description What a tenant data delete removed, or on a dry run would remove, by kind, and the usage rows a `keep=usage` delete kept. Every count is present. */
         TenantDeletion: {
             /**
              * Format: int64
-             * @description Ledger rows, every attempt.
+             * @description Ledger rows, every attempt. 0 with `keep=usage`, which keeps them.
              */
             calls: number;
+            /**
+             * Format: int64
+             * @description Ledger rows kept as usage records with their content cleared, with `keep=usage`; 0 without it.
+             */
+            kept_calls: number;
             /**
              * Format: int64
              * @description Stored text of its calls and of its traces' spans.
@@ -12080,9 +12116,19 @@ export interface components {
              * @description Response cache entries, as a cache purge of the tenant selects them.
              */
             cache_entries: number;
+            /**
+             * Format: int64
+             * @description Its rows of batch jobs deleted, with their request and result. Those that had ended (succeeded, failed or canceled), and those still queued, which the delete canceled first; each job's counts move those to canceled, and its total and totals stay.
+             */
+            batch_rows: number;
         };
         TenantDeleteResult: {
             tenant: string;
+            /**
+             * @description What the delete kept, as `keep` asked, on a dry run too; absent when it kept nothing.
+             * @enum {string}
+             */
+            keep?: "usage";
             dry_run: boolean;
             counts: components["schemas"]["TenantDeletion"];
             /**
@@ -12090,7 +12136,7 @@ export interface components {
              * @description The run's last `tenant_deletion` change, with stage `done`; absent on a dry run.
              */
             change_id?: number;
-            /** @description True when the run's last step found none of the kinds `remaining` counts; false when rows of those kinds came in while it ran, which `remaining` counts. It does not look at captures or trace summaries, so stop the tenant's traffic and revoke the keys bound to it, and wait a minute so queued captures and span exports land, before the delete. When it is false, run the delete again. Absent on a dry run. */
+            /** @description True when the run's last step found none of the kinds `remaining` counts (with `keep=usage`, nothing of the tenant but its kept usage rows); false when rows of those kinds came in while it ran, which `remaining` counts. It does not look at captures or trace summaries, so stop the tenant's traffic and revoke the keys bound to it, and wait a minute so queued captures and span exports land, before the delete. When it is false, run the delete again. Absent on a dry run. */
             complete?: boolean;
             remaining?: components["schemas"]["TenantRemaining"];
             warnings?: components["schemas"]["ReloadWarnings"];
@@ -12099,7 +12145,7 @@ export interface components {
         TenantRemaining: {
             /**
              * Format: int64
-             * @description Ledger rows.
+             * @description Ledger rows. With `keep=usage`, the kept rows that still hold content, such as a call written after the delete passed its time.
              */
             calls: number;
             /**
@@ -12127,6 +12173,11 @@ export interface components {
              * @description Response cache entries.
              */
             cache_entries: number;
+            /**
+             * Format: int64
+             * @description Its batch rows left, such as rows still running, and every row of a job with a vendor batch that has not ended, until that batch ends, and at most 7 days and 6 hours after it was sent; the request and result of those rows that have ended are already gone. A delete takes them only once those have ended; run it again then.
+             */
+            batch_rows: number;
         };
         SessionScoreDeleteResult: {
             tenant: string;
@@ -24030,6 +24081,8 @@ export interface operations {
             query?: {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
+                /** @description `usage` keeps the tenant's ledger rows as usage records, their content cleared. Any other value is refused with 400; without it the ledger rows go too. */
+                keep?: "usage";
             };
             header?: {
                 /**

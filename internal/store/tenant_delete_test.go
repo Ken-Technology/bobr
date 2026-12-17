@@ -294,7 +294,7 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 	want := tdWorld(t, st, "demo", "acme")
 	both := tdCounts(t, st)
 
-	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, core.Audit{Actor: "admin", ActorKind: "key"})
+	dry, err := st.DeleteTenantData(ctx, "demo", "acme", "", true, core.Audit{Actor: "admin", ActorKind: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 		t.Fatalf("the dry run wrote %d changes", n)
 	}
 
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 		t.Errorf("the change's counts %v", ch[1]["counts"])
 	}
 	// The done change names the started one, and holds what it found left: nothing.
-	if left, _ := ch[1]["remaining"].(map[string]any); ch[1]["started_change"] != ch[0]["id"] || len(left) != 6 || left["calls"] != 0.0 {
+	if left, _ := ch[1]["remaining"].(map[string]any); ch[1]["started_change"] != ch[0]["id"] || len(left) != 7 || left["calls"] != 0.0 {
 		t.Errorf("the done change's started_change %v (started %v), remaining %v", ch[1]["started_change"], ch[0]["id"], left)
 	}
 	if _, ok := ch[0]["started_change"]; ok {
@@ -368,7 +368,7 @@ func TestDeleteTenantDataLeavesOtherTenant(t *testing.T) {
 		t.Error("no hour marked dirty")
 	}
 
-	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	again, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,11 +448,11 @@ func TestDeleteTenantDataStrictScope(t *testing.T) {
 		VALUES ($1, 'demo', 'tone', $2, $3, 'sampled', 'pending')`, core.NewID(), "result:"+betaResults[0], betaResults[0])
 	tdScore(t, st, "demo", "", "", "", collided, "")
 
-	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, tdAudit)
+	dry, err := st.DeleteTenantData(ctx, "demo", "acme", "", true, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,11 +532,11 @@ func TestDeleteTenantDataBatches(t *testing.T) {
 		tdExec(t, st, `CREATE TRIGGER td_deleted AFTER DELETE ON `+table+` FOR EACH ROW EXECUTE FUNCTION td_deleted()`)
 	}
 
-	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, tdAudit)
+	dry, err := st.DeleteTenantData(ctx, "demo", "acme", "", true, tdAudit)
 	if err != nil || dry.Counts != want {
 		t.Fatalf("dry run %+v %v, want %+v", dry.Counts, err, want)
 	}
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil || res.Counts != want {
 		t.Fatalf("delete %+v %v, want %+v", res.Counts, err, want)
 	}
@@ -559,7 +559,7 @@ func TestDeleteTenantDataBatches(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil || res.Counts != (core.TenantDeletion{}) {
+	if res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit); err != nil || res.Counts != (core.TenantDeletion{}) {
 		t.Errorf("second run %+v %v, want nothing", res.Counts, err)
 	}
 }
@@ -588,14 +588,14 @@ func TestDeleteTenantDataDryRunTakesNoLocks(t *testing.T) {
 	}
 	dryCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	dry, err := st.DeleteTenantData(dryCtx, "demo", "acme", true, tdAudit)
+	dry, err := st.DeleteTenantData(dryCtx, "demo", "acme", "", true, tdAudit)
 	if err != nil || dry.Counts != want {
 		t.Fatalf("dry run under the locks: %+v %v, want %+v", dry.Counts, err, want)
 	}
 	if err := tx.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil || res.Counts != dry.Counts {
 		t.Fatalf("delete %+v %v, want the dry run's %+v", res.Counts, err, dry.Counts)
 	}
@@ -613,7 +613,7 @@ func TestDeleteTenantDataAuditFirst(t *testing.T) {
 		BEGIN RAISE EXCEPTION 'ledger rows are held'; END $$`)
 	tdExec(t, st, `CREATE TRIGGER td_refuse BEFORE DELETE ON calls FOR EACH STATEMENT EXECUTE FUNCTION td_refuse()`)
 
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err == nil {
 		t.Fatal("the delete went through a refused ledger delete")
 	}
@@ -642,7 +642,7 @@ func TestDeleteTenantDataAuditFirst(t *testing.T) {
 	}
 
 	tdExec(t, st, `DROP TRIGGER td_refuse ON calls`)
-	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	again, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -674,7 +674,7 @@ func TestDeleteTenantDataRefuses(t *testing.T) {
 		{"no actor", "acme", true, core.Audit{Reason: "x", ActorKind: "key"}},
 		{"no reason", "acme", false, core.Audit{Actor: "admin", ActorKind: "key"}},
 	} {
-		if _, err := st.DeleteTenantData(ctx, "demo", c.tenant, c.dry, c.a); !errors.Is(err, core.ErrInvalid) {
+		if _, err := st.DeleteTenantData(ctx, "demo", c.tenant, "", c.dry, c.a); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("%s: %v, want invalid", c.name, err)
 		}
 		if _, err := st.DeleteSessionScores(ctx, "demo", c.tenant, "s1", c.dry, c.a); !errors.Is(err, core.ErrInvalid) {
@@ -684,7 +684,7 @@ func TestDeleteTenantDataRefuses(t *testing.T) {
 	if _, err := st.DeleteSessionScores(ctx, "demo", "acme", "", true, tdAudit); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("no session: %v, want invalid", err)
 	}
-	if _, err := st.DeleteTenantData(ctx, "demo", "acme", true, core.Audit{Actor: "admin", ActorKind: "key"}); err != nil {
+	if _, err := st.DeleteTenantData(ctx, "demo", "acme", "", true, core.Audit{Actor: "admin", ActorKind: "key"}); err != nil {
 		t.Errorf("a dry run without a reason: %v", err)
 	}
 }
@@ -882,11 +882,11 @@ func TestDeleteTenantDataImportedSessionCollision(t *testing.T) {
 		VALUES ($1, 'demo', 'tone', $2, $3, 'sampled', 'pending')`, core.NewID(), "result:"+betaResults[0], betaResults[0])
 	tdScore(t, st, "demo", "", "", "", "conv-1", "") // the session's own score: beta's too
 
-	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, tdAudit)
+	dry, err := st.DeleteTenantData(ctx, "demo", "acme", "", true, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -926,7 +926,7 @@ func TestDeleteTenantDataSessionOwnershipRace(t *testing.T) {
 		  RETURN NULL;
 		END $$`)
 	tdExec(t, st, `CREATE TRIGGER td_join AFTER DELETE ON eval_runs FOR EACH STATEMENT EXECUTE FUNCTION td_join()`)
-	if _, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil {
+	if _, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit); err != nil {
 		t.Fatal(err)
 	}
 	if n := delCount(t, st, `calls WHERE tenant = 'beta' AND session_id = 'chat-acme'`); n != 1 {
@@ -967,7 +967,7 @@ func TestDeleteTenantDataForeignImportAfterPlan(t *testing.T) {
 		  RETURN OLD;
 		END $$`)
 	tdExec(t, st, `CREATE TRIGGER td_import AFTER DELETE ON eval_runs FOR EACH ROW EXECUTE FUNCTION td_import()`)
-	if _, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil {
+	if _, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit); err != nil {
 		t.Fatal(err)
 	}
 	for q, n := range map[string]int{
@@ -1000,7 +1000,7 @@ func TestDeleteTenantDataLateCallNotComplete(t *testing.T) {
 		  RETURN NULL;
 		END $$`)
 	tdExec(t, st, `CREATE TRIGGER td_late AFTER DELETE ON ab_archive_experiments FOR EACH STATEMENT EXECUTE FUNCTION td_late()`)
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1015,7 +1015,7 @@ func TestDeleteTenantDataLateCallNotComplete(t *testing.T) {
 		t.Errorf("done change %v, want complete false with the late call and span remaining", last)
 	}
 	tdExec(t, st, `DROP TRIGGER td_late ON ab_archive_experiments`)
-	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	again, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1048,7 +1048,7 @@ func TestDeleteTenantDataLateSpanNotComplete(t *testing.T) {
 		  RETURN NULL;
 		END $$`)
 	tdExec(t, st, `CREATE TRIGGER td_late_span AFTER DELETE ON ab_archive_experiments FOR EACH STATEMENT EXECUTE FUNCTION td_late_span()`)
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1056,7 +1056,7 @@ func TestDeleteTenantDataLateSpanNotComplete(t *testing.T) {
 		t.Errorf("answered complete %v, remaining %+v, want false with %+v", res.Complete, res.Remaining, want)
 	}
 	tdExec(t, st, `DROP TRIGGER td_late_span ON ab_archive_experiments`)
-	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	again, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1077,11 +1077,11 @@ func TestDeleteTenantDataCaptureAfterItsCallStays(t *testing.T) {
 	newProject(t, st, "demo")
 	call := core.NewID()
 	tdCall(t, st, "demo", "acme", call, call, 1, "s-late", "")
-	if _, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit); err != nil {
+	if _, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit); err != nil {
 		t.Fatal(err)
 	}
 	putCapture(t, st, "demo", call) // the queued capture lands
-	again, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	again, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1104,11 +1104,11 @@ func TestDeleteTenantDataOwnSpanMedia(t *testing.T) {
 	tdSpan(t, st, "demo", "beta", mixed, tdHex("beta-span", 16), "")
 	putMedia(t, st, "demo", mixed, tdHex("acme-span", 16), time.Now(), time.Now().Add(24*time.Hour))
 	putMedia(t, st, "demo", mixed, tdHex("beta-span", 16), time.Now(), time.Now().Add(24*time.Hour))
-	dry, err := st.DeleteTenantData(ctx, "demo", "acme", true, tdAudit)
+	dry, err := st.DeleteTenantData(ctx, "demo", "acme", "", true, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+	res, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1176,7 +1176,7 @@ func TestDeleteTenantDataCapturesNotBusy(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() {
-				_, err := st.DeleteTenantData(ctx, "demo", "acme", false, tdAudit)
+				_, err := st.DeleteTenantData(ctx, "demo", "acme", "", false, tdAudit)
 				done <- err
 			}()
 			for start := time.Now(); ; time.Sleep(10 * time.Millisecond) {

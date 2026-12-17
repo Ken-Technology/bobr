@@ -25,7 +25,22 @@ var TenantDeleteSQL = map[string]string{
 	"run results batch":  `DELETE FROM eval_results WHERE project = $1 AND ` + runResultsBatchSQL + ` RETURNING id::text`,
 	"calls batch":        callsBatchSQL,
 	"session score ids":  sessionScoreIDs,
+	"usage batch":        usageBatchSQL,
+	"usage clear":        usageClearSQL,
+	"usage content left": usageContentLeftSQL,
 }
 
 // TenantDeleteRuns is the run tree of the eval runs that name the tenant ($2), as evalRuns reads it.
 var TenantDeleteRuns = runTree(`tenant = $2`)
+
+// TenantRemainingSQL is the count of what of the tenant is left that a tenant delete's last transaction runs.
+var TenantRemainingSQL = remainingSQL
+
+// TenantClearedColumns answers the ledger columns a keep usage delete clears.
+func TenantClearedColumns() []string {
+	cols := make([]string, len(usageCleared))
+	for i, c := range usageCleared {
+		cols[i] = c.col
+	}
+	return cols
+}

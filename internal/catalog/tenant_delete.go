@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -23,9 +24,11 @@ func init() {
 	register(Command{
 		Path: []string{"tenant", "delete"},
 		Summary: "Delete everything one tenant owns: its ledger rows, traces, sessions' scores, imported runs and prompts, " +
-			"A/B outcomes, tenant keys, picks and cache entries; --dry-run counts them",
+			"A/B outcomes, tenant keys, picks and cache entries; --dry-run counts them, --keep-usage keeps its ledger rows as usage",
 		Args: []Arg{
 			{Name: "tenant", Kind: ArgString, Positional: true, Required: true, Help: "the tenant, as calls send it in X-Bobr-Tenant"},
+			{Name: "keep-usage", Kind: ArgBool, Help: "keep the tenant's ledger rows as usage records (time, operation, model, " +
+				"vendor, tokens, cost) with their content cleared, so spend, budgets and limits read the same totals; the rest goes"},
 		},
 		Write:    true,
 		CLIOnly:  true,
@@ -35,7 +38,11 @@ func init() {
 			if err != nil {
 				return Request{}, err
 			}
-			return Request{Method: "DELETE", Path: "/admin/v1/tenants/" + tenant + "/data", Timeout: tenantDeleteTimeout}, nil
+			req := Request{Method: "DELETE", Path: "/admin/v1/tenants/" + tenant + "/data", Timeout: tenantDeleteTimeout}
+			if v.Bool("keep-usage") {
+				req.Query = url.Values{"keep": {core.TenantKeepUsage}}
+			}
+			return req, nil
 		},
 		Print: printTenantDelete,
 	})
@@ -74,31 +81,44 @@ func tenantDeleteRows(d core.TenantDeletion) []struct {
 		name string
 		n    int64
 	}{
-		{"calls", d.Calls}, {"captures", d.Captures}, {"call_prefixes", d.CallPrefixes}, {"call_verdicts", d.CallVerdicts},
-		{"scores", d.Scores}, {"label_items", d.LabelItems}, {"outcomes", d.Outcomes}, {"eval_runs", d.EvalRuns},
-		{"eval_results", d.EvalResults}, {"traces", d.Traces}, {"spans", d.Spans}, {"comments", d.Comments}, {"media", d.Media},
-		{"prompt_versions", d.PromptVersions}, {"ab_archive", d.ABArchive}, {"tenant_keys", d.TenantKeys}, {"picks", d.Picks},
-		{"cache_entries", d.CacheEntries},
+		{"calls", d.Calls}, {"kept_calls", d.KeptCalls}, {"captures", d.Captures}, {"call_prefixes", d.CallPrefixes},
+		{"call_verdicts", d.CallVerdicts}, {"scores", d.Scores}, {"label_items", d.LabelItems}, {"outcomes", d.Outcomes},
+		{"eval_runs", d.EvalRuns}, {"eval_results", d.EvalResults}, {"traces", d.Traces}, {"spans", d.Spans},
+		{"comments", d.Comments}, {"media", d.Media}, {"prompt_versions", d.PromptVersions}, {"ab_archive", d.ABArchive},
+		{"tenant_keys", d.TenantKeys}, {"picks", d.Picks}, {"cache_entries", d.CacheEntries}, {"batch_rows", d.BatchRows},
 	}
 }
 
-// printTenantDelete prints a line that says what happened, then each kind with a count above 0, one per line.
+// printTenantDelete prints a line that says what happened, then each kind with a count above 0, one per line. A
+// delete that keeps usage says so, and counts the usage rows it kept as kept_calls.
 func printTenantDelete(w io.Writer, body []byte) error {
 	var res core.TenantDeleteResult
 	if err := json.Unmarshal(body, &res); err != nil {
 		return err
 	}
-	head := fmt.Sprintf("Deleted the data of tenant %s (change %d):", res.Tenant, res.ChangeID)
-	if res.DryRun {
-		head = fmt.Sprintf("Would delete the data of tenant %s:", res.Tenant)
+	keeping := ""
+	if res.Keep == core.TenantKeepUsage {
+		keeping = ", keeping its usage rows"
 	}
+	deleted := res.Counts
+	deleted.KeptCalls = 0
+	var head string
+	switch {
+	case deleted == (core.TenantDeletion{}) && res.DryRun:
+		head = fmt.Sprintf("Tenant %s holds no data to delete%s", res.Tenant, keeping)
+	case deleted == (core.TenantDeletion{}):
+		head = fmt.Sprintf("Tenant %s held no data to delete%s (change %d)", res.Tenant, keeping, res.ChangeID)
+	case res.DryRun:
+		head = fmt.Sprintf("Would delete the data of tenant %s%s", res.Tenant, keeping)
+	default:
+		head = fmt.Sprintf("Deleted the data of tenant %s%s (change %d)", res.Tenant, keeping, res.ChangeID)
+	}
+	// A colon when count lines follow, a full stop when none does.
+	end := ":"
 	if res.Counts == (core.TenantDeletion{}) {
-		head = fmt.Sprintf("Tenant %s holds no data to delete.", res.Tenant)
-		if !res.DryRun {
-			head = fmt.Sprintf("Tenant %s held no data to delete (change %d).", res.Tenant, res.ChangeID)
-		}
+		end = "."
 	}
-	if _, err := fmt.Fprintln(w, head); err != nil {
+	if _, err := fmt.Fprintln(w, head+end); err != nil {
 		return err
 	}
 	for _, r := range tenantDeleteRows(res.Counts) {
@@ -121,7 +141,7 @@ func printTenantDelete(w io.Writer, body []byte) error {
 		name string
 		n    int64
 	}{{"calls", left.Calls}, {"spans", left.Spans}, {"eval_runs", left.EvalRuns}, {"tenant_keys", left.TenantKeys},
-		{"picks", left.Picks}, {"cache_entries", left.CacheEntries}} {
+		{"picks", left.Picks}, {"cache_entries", left.CacheEntries}, {"batch_rows", left.BatchRows}} {
 		if r.n == 0 {
 			continue
 		}
@@ -129,7 +149,12 @@ func printTenantDelete(w io.Writer, body []byte) error {
 			return err
 		}
 	}
-	_, err := fmt.Fprintln(w, "Stop its traffic and revoke the keys bound to it, wait a minute so queued captures and span "+
+	wait := "wait a minute"
+	if left.BatchRows > 0 {
+		// A batch row goes once it has ended, and once its job's vendor batches have ended.
+		wait = "wait until its batch jobs and their vendor batches end and a minute more"
+	}
+	_, err := fmt.Fprintln(w, "Stop its traffic and revoke the keys bound to it, "+wait+" so queued captures and span "+
 		"exports land, then run the delete again.")
 	return err
 }

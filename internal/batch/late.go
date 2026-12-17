@@ -25,8 +25,8 @@ const eventSuperseded = "superseded"
 
 const (
 	lateChunksPerRound = 20
-	lateGrace          = 6 * time.Hour              // how long after its window a vendor batch is still polled
-	lateHorizon        = 168*time.Hour + lateGrace  // the longest window, plus the grace
+	lateGrace          = core.BatchLateGrace        // how long after its window a vendor batch is still polled
+	lateHorizon        = core.BatchLateHorizon      // the longest window, plus the grace
 	latePollMax        = 15 * time.Minute           // the longest wait between two late polls
 	lateStop           = lateHorizon + 24*time.Hour // a chunk past its window is next due here: never taken again
 )

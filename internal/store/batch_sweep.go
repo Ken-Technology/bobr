@@ -26,18 +26,39 @@ func (s *PG) SetBatchResultsExpiry(ctx context.Context, project string, days int
 
 // DeleteExpiredBatchRows also sets bytes to 0 on the jobs it deleted rows of: their stored text is going, and
 // BatchUsage sums that counter. An ended job with no results_expire_at (its project had no snapshot when the
-// sweep set expiries) expires 30 days after it ended, the most results_days allows.
+// sweep set expiries) expires 30 days after it ended, the most results_days allows. It picks the rows first, then
+// takes their jobs' row locks in id order before it deletes any row: the order the scheduler and a tenant delete
+// take them in, a job before its rows, so it never waits on a job while holding a row another of them waits on.
 func (s *PG) DeleteExpiredBatchRows(ctx context.Context, now time.Time, limit int) (int64, error) {
 	var n int64
-	err := s.pool.QueryRow(ctx, `WITH gone AS (
-			DELETE FROM batch_rows WHERE (job_id, seq) IN (
-				SELECT r.job_id, r.seq FROM batch_rows r JOIN batch_jobs j ON j.id = r.job_id
-				WHERE j.ended_at IS NOT NULL AND coalesce(j.results_expire_at, j.ended_at + interval '30 days') <= $1
-				LIMIT $2)
-			RETURNING job_id),
-		emptied AS (
-			UPDATE batch_jobs SET bytes = 0 WHERE id IN (SELECT job_id FROM gone) AND bytes <> 0)
-		SELECT count(*) FROM gone`, now, limit).Scan(&n)
+	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		n = 0
+		var jobs []string
+		var seqs []int64
+		rows, _ := tx.Query(ctx, `SELECT r.job_id::text, r.seq FROM batch_rows r JOIN batch_jobs j ON j.id = r.job_id
+			WHERE j.ended_at IS NOT NULL AND coalesce(j.results_expire_at, j.ended_at + interval '30 days') <= $1
+			LIMIT $2`, now, limit)
+		var job string
+		var seq int64
+		if _, err := pgx.ForEachRow(rows, []any{&job, &seq}, func() error {
+			jobs, seqs = append(jobs, job), append(seqs, seq)
+			return nil
+		}); err != nil || len(jobs) == 0 {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM batch_jobs WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`, jobs); err != nil {
+			return err
+		}
+		// Each job's expiry is read again under its lock, and a row another sweep deleted since is not counted.
+		return tx.QueryRow(ctx, `WITH gone AS (
+				DELETE FROM batch_rows r USING unnest($1::uuid[], $2::bigint[]) AS u(job_id, seq), batch_jobs j
+				WHERE r.job_id = u.job_id AND r.seq = u.seq AND j.id = r.job_id
+					AND j.ended_at IS NOT NULL AND coalesce(j.results_expire_at, j.ended_at + interval '30 days') <= $3
+				RETURNING r.job_id),
+			emptied AS (
+				UPDATE batch_jobs SET bytes = 0 WHERE id IN (SELECT job_id FROM gone) AND bytes <> 0)
+			SELECT count(*) FROM gone`, jobs, seqs, now).Scan(&n)
+	})
 	return n, err
 }
 

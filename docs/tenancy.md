@@ -983,7 +983,7 @@ Deleted the data of tenant acme (change 52):
   picks            1
 ```
 
-The delete is `DELETE /admin/v1/tenants/{tenant}/data`, and `--json` prints its answer: the tenant, `dry_run`, the `change_id`, `counts`, which holds every kind below with its count, 0 included, and on a real run `complete` and `remaining` (below). What a tenant owns, every query held to the project and the tenant:
+The delete is `DELETE /admin/v1/tenants/{tenant}/data`, and `--json` prints its answer: the tenant, `dry_run`, the `change_id`, `counts`, which holds every kind below with its count, 0 included, and on a real run `complete` and `remaining` (below). To keep the tenant's ledger rows as usage records, add `--keep-usage` ([Keeping the usage](#keeping-the-usage)). What a tenant owns, every query held to the project and the tenant:
 
 | Kind | What goes |
 | -- | -- |
@@ -992,16 +992,17 @@ The delete is `DELETE /admin/v1/tenants/{tenant}/data`, and `--json` prints its 
 | Sessions | the scores, comments, label items and eval results on a session one of its calls or traces carries, when nothing of another tenant carries it: no call, trace or span, and no result of an eval run another tenant's import named. Session ids are the app's own strings, so two tenants can share one; such a session stays, and a result of another tenant's import never goes with a session. Each batch decides it again, so a session another tenant joins while the delete runs stays |
 | Imported feedback | the eval runs an import tagged with the tenant (`bobr eval import --tenant`), the runs made from them, their results, and the scores and label items on those results |
 | Rows that name it | A/B outcomes, prompt archive versions, archived A/B experiments with their readouts and assignments, stored picks, tenant keys (live and revoked) and response cache entries |
+| Batch rows | its rows of [batch jobs](cli.md#batch-jobs) (`batch_rows.tenant`), with their request and result: those that have ended (succeeded, failed or canceled), and those still queued, which it cancels first so the job never sends them, as a job's cancel does. Their bytes come off the job's stored bytes, and the job's counts move the queued ones to canceled; its other counts, its total and its totals stay, since they hold no one's content. A row still running stays until it ends: its vendor batch may still answer it. So does every row of the tenant in a job with a vendor batch that has not ended (one still running, cancelled early or abandoned), until that batch ends, and at most 7 days and 6 hours after it was sent: a billed answer that comes late is recorded against its row. Of those rows, the ones that have ended lose their request and result at once, and their bytes come off the job's; a later run of the delete takes the rest of each. A queued row of such a job is still canceled |
 
-The tenant's keys and picks go first, before any data: its next call runs on the operator's key, or is refused if its operation needs the tenant's own key, on every process at once. Some things stay, since no column ties them to one tenant: batch rows (they expire on their own), eval cases made from its calls, eval runs that name no tenant (only their results on the tenant's calls, traces and sessions go), keys bound to the tenant (revoke them with `bobr key revoke`), and A/B reports already stored. A call that comes in after the delete starts the tenant's data again.
+The tenant's keys and picks go first, before any data: its next call runs on the operator's key, or is refused if its operation needs the tenant's own key, on every process at once. Some things stay, since no column ties them to one tenant: eval cases made from its calls, eval runs that name no tenant (only their results on the tenant's calls, traces and sessions go), keys bound to the tenant (revoke them with `bobr key revoke`), and A/B reports already stored. A call that comes in after the delete starts the tenant's data again.
 
-To finish a tenant, stop its traffic and revoke the keys bound to it, wait a minute so queued captures and SDK span exports land, then delete. The order matters: a capture is written off the call path, up to 30 seconds after its call, and one that lands after the delete removed its call has nothing left that ties it to the tenant, so no later delete finds it. The delete's last step looks for what of the tenant is left: ledger rows, its spans in traces not summed up yet, eval runs that name it, its tenant keys, picks and cache entries. `complete` is true when it found none of those. It does not look at captures, trace summaries, or spans of traces summed up since they came. When it is false, `remaining` counts what came in while the delete ran, and the CLI prints it: stop what still sends and run the delete again until it answers `complete`. An eval result or label item written on the tenant's calls after the delete started can stay.
+To finish a tenant, stop its traffic and revoke the keys bound to it, wait a minute so queued captures and SDK span exports land, then delete. The order matters: a capture is written off the call path, up to 30 seconds after its call, and one that lands after the delete removed its call has nothing left that ties it to the tenant, so no later delete finds it. The delete's last step looks for what of the tenant is left: ledger rows, its spans in traces not summed up yet, eval runs that name it, its tenant keys, picks, cache entries and batch rows. `complete` is true when it found none of those. A batch row still running, or a row of a job with a vendor batch that has not ended, keeps it false: run the delete again once those have ended. It does not look at captures, trace summaries, or spans of traces summed up since they came. When it is false, `remaining` counts what came in while the delete ran, and the CLI prints it: stop what still sends and run the delete again until it answers `complete`. An eval result or label item written on the tenant's calls after the delete started can stay.
 
 Budgets count a call when it is written, so the deleted spend stays in a budget's counter until a recount: the daily check finds the counter above the ledger and recounts, and `bobr budget recount` does it now ([Budgets](budgets.md)). The hourly rollups are computed again without the deleted rows, so spend and analytics drop for those hours.
 
 It runs in batches, each its own short transaction that reads and deletes its rows by an index or by id: a large tenant cannot time it out. The batches that delete data take no project lock, so captures and cache fills of other tenants never wait for them; a batch of traces locks only those traces. Only the first transaction (the started change, the keys and picks) and the last (the cache purge and the done change) take the project's change lock, as every change does, for one short transaction each. Once started it runs to its end, even if the client goes away. Run it again and it deletes nothing and counts 0; after an error it deletes what is left. A dry run only reads: it counts each kind by the rules the delete deletes by, each count in a read-only transaction of its own, takes none of the delete's locks and writes nothing. Its counts are what a delete started then would remove. It still reads every kind of a large tenant, for seconds, so run it off-peak.
 
-Each delete writes `tenant_deletion` changes named by the tenant, with who ran it, for whom and why: one with `"stage": "started"` before anything is deleted, and one with `"stage": "done"`, the counts, `"remaining"` and `"complete"` (true when nothing of the tenant was left) at the end. A delete that stops on an error writes one with `"stage": "stopped"`, `"complete": false` and what it deleted. The done and stopped changes name their run's started change in `"started_change"`, so overlapping runs and reruns pair up. A started change with neither after it means the process stopped mid-run: run the delete again. `bobr audit list --kind tenant_deletion` lists them. The cache purge also writes a `cache` change named `tenant:<tenant>`. None can be reverted.
+Each delete writes `tenant_deletion` changes named by the tenant, with who ran it, for whom and why: one with `"stage": "started"` before anything is deleted, and one with `"stage": "done"`, the counts, `"remaining"` and `"complete"` (true when nothing of the tenant was left) at the end. A delete that keeps usage says `"keep": "usage"` on each. A delete that stops on an error writes one with `"stage": "stopped"`, `"complete": false` and what it deleted. The done and stopped changes name their run's started change in `"started_change"`, so overlapping runs and reruns pair up. A started change with neither after it means the process stopped mid-run: run the delete again. `bobr audit list --kind tenant_deletion` lists them. The cache purge also writes a `cache` change named `tenant:<tenant>`. None can be reverted.
 
 To delete only the feedback of one conversation, delete a session's scores. It deletes the scores on the session itself (when nothing of another tenant carries it, as above), on the tenant's calls in the session, and on the session's traces that are the tenant's alone; a trace whose summary puts it in another session is that session's, so its scores stay. It also deletes the session's results in the runs an import tagged with the tenant, and in the runs made from them, with their scores and label items: a result's output is the conversation's text. Calls and traces stay:
 
@@ -1016,6 +1017,66 @@ Deleted 2 scores of session chat-42 of tenant acme (change 53).
 It is `DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores`, in one transaction, and writes a `tenant_deletion` change that names the session. Its dry run only reads. An import names each result's session with a json mapping's `session_id` ([Evals](evals.md)); the results of an import without one carry no session, so they go only with the whole tenant.
 
 Both need an `admin` key, or a `call` or `change` key with the grant `tenant_data`, and a note, unless `--dry-run`. The grant lets the backend that erases a customer on request do it without an admin key. The delete removes the tenant's own vendor keys too, so a key with the grant can also remove those. A key bound to a tenant cannot carry the grant (`bobr key create` refuses it with 400) and reaches neither route, whatever grant it has, so a tenant cannot delete its own or another tenant's data. Both are CLI only, never MCP tools: deleting a customer's data cannot be undone, so it is a step a person or a backend takes, never an agent.
+
+### Keeping the usage
+
+A deployment that bills or limits by the ledger needs the tenant's spend to stay after its data is erased: its month-to-date usage, the budgets and quotas that counted it, and the cost history. `--keep-usage` (`keep=usage` on the route) keeps the tenant's ledger rows as usage records, with only the numbers, and deletes everything else as above:
+
+```sh
+bobr tenant delete acme --keep-usage --dry-run
+bobr tenant delete acme --keep-usage --note "acme asked to be erased; keep its usage for billing"
+```
+
+```text
+Would delete the data of tenant acme, keeping its usage rows:
+  kept_calls       3
+  captures         4
+  scores           5
+  traces           1
+  spans            2
+  tenant_keys      1
+  picks            1
+```
+
+Every row of the tenant stays, and every column that can hold the tenant's content or point at it is cleared. What hangs on the rows still goes: their captured text, prompt-prefix records, verdicts, and the scores, label items and eval results on them. No hour is marked dirty for the kept rows and no column the hourly rollups group by is cleared, so the spend report, budgets, quotas, capacity, the usage sums, the hourly rollups and the ledger's list and sums answer the same totals for the tenant after the delete as before it, now or computed again later.
+
+| Columns | Kept or cleared | Why |
+| -- | -- | -- |
+| `id`, `call_id`, `attempt` | kept | bobr's own ids: the row's key, which keeps a replayed write from storing the row twice, and the call that spend and budgets count once |
+| `project`, `tenant`, `started_at` | kept | whose usage it is and when: every spend, budget, quota and limit read selects by them |
+| `operation`, `grp`, `variant`, `type`, `model`, `model_version`, `family`, `catalog_model`, `vendor`, `vendor_model`, `tier`, `fell_back`, `lane`, `job_id` | kept | what ran and on which route: the keys of spend, budgets, capacity, the rollups and the usage sums. `job_id` is bobr's id of a batch job |
+| `status`, `error_kind`, `http_status`, `finish_reason` | kept | the outcome, as fixed values: failed attempts, rate limits and wasted cost |
+| `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `reasoning_tokens`, `output_tokens`, `audio_input_tokens`, `image_input_tokens`, `audio_output_tokens`, `image_output_tokens`, `units`, `unit_kind`, `units_counted`, `dimensions` | kept | the usage that is billed and limited |
+| `cost_usd`, `vendor_cost_usd`, `cost_source`, `saved_usd` | kept | the cost, where it came from, and what a cache hit saved |
+| `latency_ms`, `ttft_ms`, `stream` | kept | numbers the rollups and capacity read |
+| `cache_status`, `cache_reason`, `cache_plan_id` | kept | what the response and prompt caches did, as bobr's values and ids; the cache stats read them |
+| `cache_hit_of` | kept when it holds a call id, else cleared to `''` | on a cache hit, bobr's id of the call whose answer was served, from which the cache stats sum the time saved; any other text, which only an app's posted row can hold, goes |
+| `thinking_asked`, `thinking_sent`, `thinking_caller`, `schema_mode` | kept | fixed levels and modes the request asked for |
+| `prompt_name`, `prompt_version`, `config_hash`, `picked`, `budget_action`, `budget_name`, `left_out` | kept | the registry's names of a prompt, a model and a budget, and bobr's own text, which prompt stats and budgets read |
+| `caller`, `payer`, `trusted`, `source` | kept | who made and paid for the call: budgets and quotas match on `caller` and `payer`, and `trusted` and `source` decide what counts |
+| `run` | kept | the eval run or climb the call belongs to, as the operator tags it in `X-Bobr-Run`: spend by run, the rollups' tagged split and the usage sums, which count production traffic (an empty `run`) only, read it |
+| `privacy`, `privacy_met`, `sensitive` | kept | the call's privacy requirement and flags, which still guard what is shown of the row |
+| `session_id` | cleared to `''` | the app's session: an end user's conversation |
+| `trace_id`, `parent_span_id` | cleared to `''` | the link to the trace and the caller's span, whose text goes |
+| `entity`, `unit_key` | cleared to `''` | the app's ids of an end user or account (`X-Bobr-Entity`, `X-Bobr-Unit`) |
+| `external_id` | cleared to null | the app's own id of a row it posted, or an exported span's trace and span ids |
+| `error_message` | cleared to `''` | the vendor's message, which can echo the request |
+| `has_capture` | cleared to false | the call's text goes |
+| `tenant_key_id` | cleared to `''` | the tenant key the attempt went out with, which the delete removes, or any text an app posted; only the key health check reads it, by the ids of live keys, and no spend, budget or quota groups by it |
+| `usage_raw` | cleared to null | the vendor's usage object as sent, or any object an app posted; the tokens are in their own columns and no read sums it |
+| `facts` | cleared, but for the keys `bridge` and `declined`, with no value | the adapter's facts, such as a voice or a language, or any an app posted; the usage sums read only whether those two keys are there |
+| `experiment` | cleared to `''` | the A/B experiment the call was drawn for. With its unit and its outcomes gone, a kept call would count in its arm as a unit of its own with no outcome, and skew the arm's rates; with no experiment it leaves the A/B reports, as a deleted row does |
+| `variant_forced` | set to true | marks the call as one whose variant was not drawn, which no A/B read counts, so it also leaves the A/B planner's baseline, which reads calls in any experiment or none. `variant` stays, so spend by variant is unchanged |
+
+The answer says `"keep": "usage"`, on a dry run too, and `counts.kept_calls` counts the kept rows; `counts.calls` is 0. An older bobr ignores `keep` and deletes the rows, so a client that must keep usage checks that a dry run echoes `"keep": "usage"` before it deletes. Any other value of `keep` is refused with 400. `complete` is true when nothing of the tenant is left but its kept usage rows: `remaining.calls` counts the tenant's rows that still hold content, such as a call written after the delete passed its time. Each run reads every one of the tenant's rows, so a rerun deletes what landed on them since, such as a capture that was queued, keeps the same rows, deletes nothing else, and rewrites no row.
+
+What changes is only what read the cleared columns: the tenant's rows no longer show in a session, a trace or a text search, and the A/B reports and the A/B planner no longer count them, exactly as after a delete without `keep`. Spend by experiment moves those rows to no experiment (the `''` key), while every total, spend by any other key and the spend total included, stays the same. Another tenant's trace that held the tenant's spans or calls is summed again without them. A row an app posts again after the delete, with a kept row's old `external_id`, is stored as a second row, since that id is gone, and spend then counts both: an app that posts rows should not post a deleted tenant's rows again.
+
+On a row an app posts (`POST /v1/ledger/calls`, or an admin import), `caller`, `run`, `prompt_name`, `job_id`, `budget_name`, `picked`, `family`, `catalog_model`, `vendor_model`, `config_hash`, `cache_reason` and `privacy` are text the app chose. `keep=usage` keeps them, since spend, budgets and quotas group by them, so an app should never put an end user's text in them.
+
+The clearing update writes columns that `calls` indexes (`session_id`, `trace_id`, `external_id`, `tenant_key_id`, `experiment`), so each kept row writes new entries in every index of `calls` and leaves a dead row version for vacuum to remove. For a tenant with millions of rows, run the delete off-peak.
+
+With or without `--keep-usage`, the delete also reads every batch row of the project's jobs to find the tenant's, since `batch_rows` has no index on the tenant: once to delete them, one job at a time so it holds one job's row keys at most, and once more to count what is left (a dry run reads them once). It takes no lock while it reads, but in a project with millions of batch rows each read takes seconds to minutes of I/O, so run the delete off-peak there. The fix is an index on `batch_rows (tenant, job_id, seq)`, which bobr does not have yet.
 
 ## Roles
 

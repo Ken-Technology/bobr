@@ -209,6 +209,8 @@ The project's `batch` settings, written with `bobr set settings` (role `admin`):
 bobr set settings --patch '{"batch": {"notify": ["ops"], "results_days": 3}}' --note "tell ops when a job ends"
 ```
 
+A row that names a tenant (`tenant` in the row) also goes, with its request and result, when that tenant's data is deleted ([Deleting a tenant's data](tenancy.md#deleting-a-tenants-data)). A row still queued is canceled first, so its job never sends it. A row still running, and every row of a job with a vendor batch that has not ended, stays until a later run of the delete after they have ended; of those, the rows that have ended lose their request and result at once.
+
 ## Limits
 
 | Limit | Value |
@@ -246,6 +248,7 @@ batch = client.batches.create(input_file_id=upload.id, endpoint="/v1/chat/comple
 - `completion_window` is the deadline: `24h`, or any `<n>m` or `<n>h` from 5 minutes to 168 hours. The job may use every lane.
 - The batch id is the job id, so `bobr batch show <id>` and the other job commands work on it too.
 - The status maps from the job: draft is `validating`, running is `in_progress` (`finalizing` once every row has ended), completed is `completed` (or `expired` when a row failed with kind `expired`), canceling is `cancelling`, canceled is `cancelled`. `request_counts` are `total`, `completed` and `failed`.
+- A tenant delete removes that tenant's rows from the batch. When they were the only rows that failed with kind `expired`, a completed batch then reads `completed` instead of `expired`. The output and error files no longer hold those rows, and `request_counts` stay as they were.
 - The output and error files are built from the rows when read. Reading a sensitive job's output file deletes the text it returns; a later read has `response` null and the error code `text_deleted`.
 - The batch object carries a `bobr` object, which the OpenAI client ignores: the job id, `by_lane`, `cost_usd`, `savings_usd` and `superseded_usd`.
 

@@ -353,3 +353,70 @@ func TestLateAnswerRowMovedFirst(t *testing.T) {
 		t.Fatalf("escalated events %+v", es)
 	}
 }
+
+// A tenant delete keeps the tenant's rows of a job whose vendor batch the late poller still polls, with keep usage and
+// without: the job completed on sync with its vendor batch abandoned, so every row has ended, but each billed answer
+// that batch gives later needs its row to be recorded. The delete deletes none of them and answers not complete,
+// with the 50 rows in remaining.batch_rows, but takes their request and result at once, with their bytes: recording a
+// late answer reads only a row's metadata. The late answers then come and are recorded as they are with no delete
+// (10 ledger rows ending :late, their cost in superseded_usd), and write no text back. Once the batch has ended, a
+// rerun deletes the rows and answers complete. A money rule: a billed answer is never dropped.
+func TestLateAnswersAfterTenantDelete(t *testing.T) {
+	for _, keep := range []string{"", core.TenantKeepUsage} {
+		t.Run("keep="+keep, func(t *testing.T) {
+			ctx := context.Background()
+			h := newEsc(t, answerExecutor{})
+			job, c := abandonedAt279(t, h)
+			sqlExec(t, h.srv, `UPDATE batch_rows SET tenant = 'acme' WHERE job_id = $1`, job.ID)
+			audit := core.Audit{Reason: "acme left", Actor: "admin", ActorKind: "key"}
+			const withText = `SELECT count(*) FROM batch_rows WHERE job_id = $1 AND (request IS NOT NULL OR result IS NOT NULL)`
+			if n := sqlInt(t, h.srv, withText, job.ID); n != 50 || h.getJob(t, job.ID).Bytes <= 0 {
+				t.Fatalf("%d rows hold text before the delete, want 50, and the job's bytes above 0", n)
+			}
+
+			res, err := h.srv.Store.DeleteTenantData(ctx, job.Project, "acme", keep, false, audit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Counts.BatchRows != 0 || res.Complete == nil || *res.Complete || res.Remaining == nil || res.Remaining.BatchRows != 50 {
+				t.Errorf("delete %+v complete %v remaining %+v: want no batch row deleted, the 50 rows remaining", res.Counts,
+					res.Complete, res.Remaining)
+			}
+			if n := sqlInt(t, h.srv, `SELECT count(*) FROM batch_rows WHERE job_id = $1`, job.ID); n != 50 {
+				t.Errorf("the job has %d rows after the delete, want 50", n)
+			}
+			if n := sqlInt(t, h.srv, withText, job.ID); n != 0 {
+				t.Errorf("%d rows keep their request or result after the delete, want none", n)
+			}
+			if b := h.getJob(t, job.ID).Bytes; b != 0 {
+				t.Errorf("the job holds %d bytes after the delete, want 0", b)
+			}
+
+			tenLate(h)
+			h.clock.at(c.NextPollAt.Add(time.Second))
+			h.round(t)
+			h.srv.Settle(t)
+			if n := sqlInt(t, h.srv, `SELECT count(*) FROM calls WHERE job_id = $1 AND external_id LIKE '%:late'`, job.ID); n != 10 {
+				t.Fatalf("%d late ledger rows, want 10", n)
+			}
+			if j := h.getJob(t, job.ID); !near(j.SupersededUSD, 10*batchCost) {
+				t.Fatalf("superseded %v, want %v", j.SupersededUSD, 10*batchCost)
+			}
+			if got := h.chunkOf(t, job.ID, c.ID); got.State != core.ChunkEnded {
+				t.Fatalf("chunk %+v, want ended", got)
+			}
+			if n := sqlInt(t, h.srv, withText, job.ID); n != 0 {
+				t.Errorf("%d rows hold text after the late answers, want none", n)
+			}
+
+			again, err := h.srv.Store.DeleteTenantData(ctx, job.Project, "acme", keep, false, audit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if again.Counts.BatchRows != 50 || again.Complete == nil || !*again.Complete {
+				t.Fatalf("the rerun %+v complete %v remaining %+v: want the 50 rows deleted, and complete", again.Counts,
+					again.Complete, again.Remaining)
+			}
+		})
+	}
+}
