@@ -21,6 +21,11 @@ describe('history stylesheet', () => {
     expect(css).not.toMatch(/violet/);
   });
 
+  it("lines a block's Reverts up with a lone change's: its body takes the buttons' column", () => {
+    expect(css).toMatch(/\.hs \.hs-block > div\{grid-column:2 \/ -1\}/);
+    expect(css).toMatch(/\.hs \.hs-sub\{display:grid;grid-template-columns:minmax\(0,1fr\) auto;gap:12px;align-items:start;margin-top:10px;padding-top:10px;border-top:1px solid var\(--line\)\}/);
+  });
+
   it("sets no color on the object's link, so the app's link look reaches it", () => {
     expect(css).toMatch(/\.hs \.hs-obj\{margin-bottom:2px;font-size:12\.5px;color:var\(--text\)\}/);
     expect(css).toMatch(/\.hs \.hs-obj \.hs-kind\{color:var\(--muted\)\}/);

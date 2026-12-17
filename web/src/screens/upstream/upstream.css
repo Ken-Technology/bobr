@@ -58,6 +58,9 @@
 /* a vendor whose list failed links its page, under the failure, in line with its words */
 .up .up-src .up-fix{display:block;margin:2px 0 0 14px;font-size:12.5px}
 @media (min-width:768px){.up .up-src .dtbl{table-layout:fixed}}
+/* Check now is wider than its 96px column's padded box: it keeps to the column's right edge and takes the room it
+   lacks from the padding on its left, so it lines up with the heading's (.up-ends) and the table never scrolls sideways. */
+@media (min-width:768px){.up .up-src .dtbl td.r > .dtbl-v{display:flex;justify-content:flex-end}}
 /* The rules table's head names the count column; a phone hides that head, so each cell names it. */
 .up .up-rules .up-lbl{display:none}
 @media (max-width:640px){

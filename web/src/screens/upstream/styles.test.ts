@@ -34,6 +34,8 @@ describe('upstream stylesheet', () => {
 
   it('fixes the column widths of "Where bobr looks" on a wide screen, so both tables share one grid', () => {
     expect(css).toMatch(/@media \(min-width:768px\)\{\.up \.up-src \.dtbl\{table-layout:fixed\}\}/);
+    // Check now is wider than its column's padded box: it keeps to the right edge, as the heading's does.
+    expect(css).toMatch(/@media \(min-width:768px\)\{\.up \.up-src \.dtbl td\.r > \.dtbl-v\{display:flex;justify-content:flex-end\}\}/);
   });
 
   it("sets a vendor's own rule in the text color, heavier than one that follows the project", () => {
