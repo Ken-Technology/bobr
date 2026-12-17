@@ -6654,11 +6654,15 @@ paths:
         the imported eval runs that name it, the runs made from them, and
         their results; the A/B outcomes, prompt archive versions,
         archived A/B experiments, stored picks, tenant keys and response
-        cache entries that name it; and its rows of batch jobs that have
-        ended, with their request and result (a row still queued or
-        running stays until its job ends, and `remaining.batch_rows`
-        counts it). The tenant's keys and picks go first, so its keys
-        stop on every process before any data goes.
+        cache entries that name it; and its rows of batch jobs, with their
+        request and result: those that have ended, and those still queued,
+        which it cancels first so the job never sends them. A row still
+        running stays until it ends, and so does every row of the tenant
+        in a job with a vendor batch that bobr still polls for late
+        answers, since a billed answer that comes late is recorded against
+        its row; `remaining.batch_rows` counts them. The tenant's keys and
+        picks go first, so its keys stop on every process before any data
+        goes.
 
         It runs in batches of their own transactions, so a large tenant
         cannot time it out, and runs to its end once started. Running it
@@ -6681,15 +6685,19 @@ paths:
         entity and A/B unit, the external id, the tenant key id, the
         error message, the capture flag, the vendor's raw usage object,
         `cache_hit_of` unless it holds a call id, and the adapter facts
-        but for whether `bridge` and `declined` are there. Everything that
-        hangs on the rows still goes, as does everything else above. No
-        hour is marked dirty for the kept rows, so spend, budgets, quotas,
-        the hourly rollups and the ledger's list and sums read the same
-        totals for the tenant after the delete as before it. The answer
-        then says `"keep": "usage"`, on a dry run too, and
-        `counts.kept_calls` counts the kept rows (`counts.calls` is 0).
-        Running it again keeps the same rows and deletes nothing else. An
-        older bobr ignores `keep`: check that a dry run echoes it first.
+        but for whether `bridge` and `declined` are there. The rows also
+        leave the A/B reads, as deleted rows do: `experiment` is cleared
+        and `variant_forced` set, so no A/B report or plan counts them.
+        Everything that hangs on the rows still goes, as does everything
+        else above. No hour is marked dirty for the kept rows, so spend,
+        budgets, quotas, the hourly rollups and the ledger's list and sums
+        read the same totals for the tenant after the delete as before
+        it; spend by experiment moves the rows to no experiment, with the
+        same totals. The answer then says `"keep": "usage"`, on a dry run
+        too, and `counts.kept_calls` counts the kept rows (`counts.calls`
+        is 0). Running it again keeps the same rows and deletes nothing
+        else. An older bobr ignores `keep`: check that a dry run echoes it
+        first.
 
         Needs admin, or a key with the `tenant_data` grant; never a key
         bound to a tenant. The delete removes the tenant's own vendor keys
@@ -22588,7 +22596,7 @@ components:
         batch_rows:
           type: integer
           format: int64
-          description: Its rows of batch jobs that have ended (succeeded, failed or canceled), with their request and result. The jobs' counts stay.
+          description: Its rows of batch jobs deleted, with their request and result. Those that had ended (succeeded, failed or canceled), and those still queued, which the delete canceled first; each job's counts move those to canceled, and its total and totals stay.
     TenantDeleteResult:
       type: object
       required: [tenant, dry_run, counts]
@@ -22647,7 +22655,7 @@ components:
         batch_rows:
           type: integer
           format: int64
-          description: Its batch rows, such as rows still queued or running, which a delete takes only once they have ended. Run the delete again after their jobs end.
+          description: Its batch rows left, such as rows still running, and every row of a job whose vendor batch bobr still polls for late answers (for up to the batch's window plus 6 hours). A delete takes them only once those have ended; run it again then.
     SessionScoreDeleteResult:
       type: object
       required: [tenant, session, dry_run, counts]

@@ -26,8 +26,8 @@ func TestPrintTenantDeleteRemaining(t *testing.T) {
 			"remaining":{"calls":0,"spans":0,"eval_runs":0,"tenant_keys":0,"picks":0,"cache_entries":0,"batch_rows":2}}`,
 			"Deleted the data of tenant acme (change 54):\n  calls            3\n  batch_rows       4\nNot complete: tenant acme still has\n" +
 				"  batch_rows       2\n" +
-				"Stop its traffic and revoke the keys bound to it, wait until its batch jobs end and a minute more so queued " +
-				"captures and span exports land, then run the delete again.\n"},
+				"Stop its traffic and revoke the keys bound to it, wait until its batch jobs and their vendor batches end " +
+				"and a minute more so queued captures and span exports land, then run the delete again.\n"},
 		{"dry run", `{"tenant":"acme","dry_run":true,"counts":{"calls":3}}`, "Would delete the data of tenant acme:\n  calls            3\n"},
 		{"nothing", `{"tenant":"acme","dry_run":true,"counts":{}}`, "Tenant acme holds no data to delete.\n"},
 		{"keep usage, dry run", `{"tenant":"acme","keep":"usage","dry_run":true,"counts":{"kept_calls":3,"captures":2}}`,

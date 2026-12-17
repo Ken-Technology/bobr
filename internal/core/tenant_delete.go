@@ -46,7 +46,7 @@ type TenantDeletion struct {
 	TenantKeys     int64 `json:"tenant_keys"`     // its own vendor keys, live and revoked
 	Picks          int64 `json:"picks"`           // its stored picks
 	CacheEntries   int64 `json:"cache_entries"`   // response cache entries, as bobr cache purge --tenant selects them
-	BatchRows      int64 `json:"batch_rows"`      // its rows of batch jobs that have ended, with their request and result
+	BatchRows      int64 `json:"batch_rows"`      // its batch rows deleted, with their request and result: ended, or queued and canceled first
 }
 
 // Add adds d's counts to t.
@@ -92,7 +92,7 @@ type TenantRemaining struct {
 	TenantKeys   int64 `json:"tenant_keys"`   // its own vendor keys
 	Picks        int64 `json:"picks"`         // its stored picks
 	CacheEntries int64 `json:"cache_entries"` // response cache entries
-	BatchRows    int64 `json:"batch_rows"`    // its batch rows, such as rows still queued or running, which go once they end
+	BatchRows    int64 `json:"batch_rows"`    // its batch rows left: still running, or of a job whose vendor batch is still polled late
 }
 
 // TenantDeleteResult is what a tenant data delete answers. ForgottenKeys are the ids of the live tenant keys it
