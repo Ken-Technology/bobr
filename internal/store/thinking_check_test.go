@@ -69,6 +69,16 @@ func TestThinkingRefused(t *testing.T) {
 			`"variants":[{"name":"default","weight":100},{"name":"c","weight":0,"settings":{"thinking":"max"}},{"name":"b","weight":0,"settings":{"thinking":"medium"}}]}`),
 			"operation support.reply variant b asks for thinking medium, but model small-1 has only low and high; " +
 				"operation support.reply variant c asks for thinking max, but model small-1 has only low and high"},
+		{"variants that take the operation's level", putSpec(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"},`+
+			`"variants":[{"name":"default","weight":100},{"name":"concise","weight":0}]}`),
+			"operation support.reply asks for thinking max, but model small-1 has only low and high"},
+		{"some variants take it", putSpec(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"},`+
+			`"variants":[{"name":"default","weight":100},{"name":"b","weight":0},{"name":"c","weight":0,"settings":{"model":"small-2"}}]}`),
+			"operation support.reply (variants b and default) asks for thinking max, but model small-1 has only low and high"},
+		{"variants that ask apart", putSpec(core.KindOperation, "support.reply", `{"group":"support","type":"chat","settings":{"model":"small-1","thinking":"max"},`+
+			`"variants":[{"name":"default","weight":100},{"name":"b","weight":0},{"name":"c","weight":0,"settings":{"thinking":"medium"}}]}`),
+			"operation support.reply (variants b and default) asks for thinking max, but model small-1 has only low and high; " +
+				"operation support.reply variant c asks for thinking medium, but model small-1 has only low and high"},
 	} {
 		for _, dry := range []bool{true, false} {
 			st := thinkingStore(t)
