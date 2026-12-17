@@ -75,7 +75,7 @@ export function JudgeWhatCard({ overview, onChanged }: { overview: JudgeOverview
               : <span className="muted">No suite uses it yet</span>}
           </dd>
           <dt>Version</dt>
-          <dd>{`v${overview.version}`}<small>Rubric <span className="mono">{what.rubric}</span>{` v${what.rubric_version}`}</small></dd>
+          <dd>{`v${overview.version}`}<small>Rubric <EntityLink kind="label" name={what.rubric} preview={false} />{` v${what.rubric_version}`}</small></dd>
         </dl>
       </div>
     </Card>

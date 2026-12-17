@@ -17,14 +17,20 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
+// Cell is one side's value in a row: each vendor a link, a model or prompt a link (with its hover card), any other
+// name in mono with its whole value on hover, for the phone, where it is cut with an ellipsis.
 function Cell({ c }: { c?: SideCell }) {
   if (!c) return <span className="faint">{NONE}</span>;
+  let name: ReactNode;
+  if (c.vendors) name = c.vendors.map((v, i) => <Fragment key={v}>{i > 0 && ', then '}<EntityLink kind="vendor" name={v} preview={false} /></Fragment>);
+  else if (c.link) name = <EntityLink kind={c.link} name={c.value} title={c.value} />;
+  else name = <span className={c.mono ? 'mono' : undefined} title={c.mono ? c.value : undefined}>{c.value}</span>;
   return (
-    <>
-      {c.link ? <EntityLink kind={c.link} name={c.value} /> : <span className={c.mono ? 'mono' : undefined}>{c.value}</span>}
+    <span className="rt-val">
+      {name}
       {c.version && <span className="rt-ver">{` ${c.version}`}</span>}
       {c.note && <small>{c.note}</small>}
-    </>
+    </span>
   );
 }
 
@@ -51,8 +57,9 @@ function Breakable({ name }: { name: string }) {
 }
 
 // Sides is "What each side ran": one column per side, headed by its role (when there are two or more) and its
-// name; one row per fact a side set, marked "differs" when the sides that show facts disagree. A side that shows
-// a note has one cell spanning the rows.
+// name; one row per fact a side set, marked with a grey "differs" pill when the sides that show facts disagree. A
+// side that shows a note has one cell spanning the rows. Each cell carries its side's name (data-side), which a
+// phone, where the table becomes blocks, draws on the cell's left.
 function Sides({ sides }: { sides: RunSide[] }) {
   if (!sides.length) return <p className="rt-none">No candidates.</p>;
   const rows = sideRows(sides);
@@ -71,19 +78,19 @@ function Sides({ sides }: { sides: RunSide[] }) {
             <td />
             {sides.map((s, j) => {
               const n = notes[j];
-              return <td key={s.candidate} className="rt-note">{n ? <Note n={n} /> : <span className="faint">{NONE}</span>}</td>;
+              return <td key={s.candidate} data-side={s.candidate} className="rt-note">{n ? <Note n={n} /> : <span className="faint">{NONE}</span>}</td>;
             })}
           </tr>
         ) : rows.map((row, i) => (
           <tr key={row.key} className={row.differs ? 'dif' : undefined}>
             <th scope="row">
               {row.label}
-              {row.differs && <span className="rt-dif"><span className="rt-dot" aria-hidden="true" />differs</span>}
+              {row.differs && <Pill tone="neutral" className="rt-dif">differs</Pill>}
             </th>
             {sides.map((s, j) => {
               const n = notes[j];
-              if (n) return i === 0 ? <td key={s.candidate} rowSpan={rows.length} className="rt-note"><Note n={n} /></td> : null;
-              return <td key={s.candidate}><Cell c={row.cells[j]} /></td>;
+              if (n) return i === 0 ? <td key={s.candidate} data-side={s.candidate} rowSpan={rows.length} className="rt-note"><Note n={n} /></td> : null;
+              return <td key={s.candidate} data-side={s.candidate}><Cell c={row.cells[j]} /></td>;
             })}
           </tr>
         ))}
@@ -109,7 +116,7 @@ function Checks({ checks }: { checks: RunCheck[] }) {
               <small className="rt-judge">
                 {'Judge '}<EntityLink kind="judge" name={w.judge.name} />
                 {w.judge.version ? ` v${w.judge.version}` : ''}
-                {w.judge.models.length > 0 && <>{' on '}{w.judge.models.map((m, i) => <Fragment key={m}>{i > 0 && ' and '}<span className="mono">{m}</span></Fragment>)}</>}
+                {w.judge.models.length > 0 && <>{' on '}{w.judge.models.map((m, i) => <Fragment key={m}>{i > 0 && ' and '}<EntityLink kind="model" name={m} preview={false} /></Fragment>)}</>}
                 {`, ${w.judge.status}`}
               </small>
             )}

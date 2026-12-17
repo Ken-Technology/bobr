@@ -52,7 +52,7 @@ describe('sideRows and sideNote', () => {
     expect(rows[1].cells).toEqual([{ value: 'Low' }, { value: 'Max', note: 'sent as High' }]);
     expect(rows[2].cells[0]).toEqual({ value: 'support/reply-system', mono: true, link: 'prompt', version: 'v4', note: 'the production label' });
     expect(rows[3].cells[0]).toEqual({ value: '400' });
-    expect(rows[4].cells[0]).toEqual({ value: 'fake-a, then fake-b', mono: true });
+    expect(rows[4].cells[0]).toEqual({ value: 'fake-a, then fake-b', mono: true, vendors: ['fake-a', 'fake-b'] });
   });
 
   it('says a level that was not sent: the model has no thinking control', () => {

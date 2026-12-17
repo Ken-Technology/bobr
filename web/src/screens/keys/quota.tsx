@@ -9,6 +9,7 @@ import { type ReactElement, type ReactNode, useCallback } from 'react';
 import type { Quota, QuotaList } from '../../api/types';
 import { count, money, moneyShort, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { EntityLink } from '../../ui/EntityLink';
 import './quota.css';
 
 export type { Quota } from '../../api/types';
@@ -49,9 +50,9 @@ export function overWords(q: Pick<Quota, 'at_limit' | 'switch_to'>): ReactNode {
 }
 
 // QuotaCell is a row's quota: amber from the quota's alert on, red past the limit with what that does to the
-// calls. Its text keeps to one line where the table has room, else wraps after "of", so the column takes
-// little of a full table.
-export function QuotaCell({ q }: { q?: Quota }): ReactElement {
+// calls. With linkBudget, a quota that blocks names its budget as a link: "Blocked by quota.caller.ci-bot". Its text
+// keeps to one line where the table has room, else wraps after "of", so the column takes little of a full table.
+export function QuotaCell({ q, linkBudget = false }: { q?: Quota; linkBudget?: boolean }): ReactElement {
   if (!q) return <span className="qt-none">No quota</span>;
   const over = q.share >= 1;
   const warn = !over && q.share >= q.alert_at;
@@ -62,7 +63,9 @@ export function QuotaCell({ q }: { q?: Quota }): ReactElement {
         <span className="qt-fill" style={{ width: `${Math.min(100, Math.max(0, q.share * 100))}%` }} />
       </span>
       <span className="qt-t"><span className="qt-nw">{spent}</span> <span className="qt-nw">{limit}</span></span>
-      {over && <span className="qt-over">{overWords(q)}</span>}
+      {over && (linkBudget && q.at_limit === 'block'
+        ? <span className="qt-over">{'Blocked by '}<EntityLink kind="budget" name={q.budget} preview={false} className="qt-bud" title={q.budget} /></span>
+        : <span className="qt-over">{overWords(q)}</span>)}
     </span>
   );
 }

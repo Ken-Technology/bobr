@@ -58,13 +58,13 @@ export function heldOutWords(n: number, min?: number): string {
   return n < min ? `${count(n)} of ${count(min)} held-out labels` : `${labels} (${count(min)} needed)`;
 }
 
-// kappaWords says a judge's agreement against the bar as bobr judge status does: the kappa, then the low end of its
-// interval, which is the number the bar checks, then the bar: "kappa 0.93, low end 0.76, the bar is 0.60". With no
-// point estimate, "kappa low end 0.76, the bar is 0.60"; with no low end, "No kappa yet, the bar is 0.60".
+// kappaWords says a judge's agreement against the bar in words: the kappa, then the low end of its interval,
+// which is the number the bar checks, then the bar: "Agreement (kappa) 0.93, low end 0.76, needs 0.60". With no
+// point estimate, "Agreement (kappa) low end 0.76, needs 0.60"; with no low end, "No agreement (kappa) yet, needs 0.60".
 export function kappaWords(estimate: number | null | undefined, lower: number | null | undefined, bar: number): string {
-  if (lower === null || lower === undefined) return `No kappa yet, the bar is ${fmtKappa(bar)}`;
-  const low = `low end ${fmtKappa(lower)}, the bar is ${fmtKappa(bar)}`;
-  return estimate === null || estimate === undefined ? `kappa ${low}` : `kappa ${fmtKappa(estimate)}, ${low}`;
+  if (lower === null || lower === undefined) return `No agreement (kappa) yet, needs ${fmtKappa(bar)}`;
+  const low = `low end ${fmtKappa(lower)}, needs ${fmtKappa(bar)}`;
+  return estimate === null || estimate === undefined ? `Agreement (kappa) ${low}` : `Agreement (kappa) ${fmtKappa(estimate)}, ${low}`;
 }
 
 // TrustWords is what a judge's page leads with: a title whose part up to its first colon carries the tone,
@@ -107,7 +107,7 @@ export function trustWords(t: JudgeTrust, what: JudgeWhat): TrustWords {
   if (t.counts) {
     return {
       title: 'Trusted: its scores count',
-      detail: `It agrees with people on ${count(t.agreed)} of ${heldOut(t.labels)} (${kappaWords(t.kappa_estimate, t.kappa, t.min_kappa)}).`,
+      detail: `It agrees with people on ${count(t.agreed)} of ${heldOut(t.labels)}. ${kappaWords(t.kappa_estimate, t.kappa, t.min_kappa)}.`,
       tone: 'ok',
     };
   }
@@ -138,8 +138,8 @@ export function trustWords(t: JudgeTrust, what: JudgeWhat): TrustWords {
     return {
       title: 'Not trusted: it agrees with people too seldom',
       detail: t.kappa === null
-        ? `Its agreement could not be measured on these answers; the bar is a kappa of ${bar}.`
-        : `${firstUpper(agrees)}: a kappa of ${fmtKappa(t.kappa)} at the low end, and the bar is ${bar}.`,
+        ? `Its agreement (kappa) could not be measured on these answers. It needs ${bar}.`
+        : `${firstUpper(agrees)}. ${kappaWords(t.kappa_estimate, t.kappa, t.min_kappa)}.`,
       tone: 'warn',
     };
   }

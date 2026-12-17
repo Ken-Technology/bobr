@@ -6,6 +6,7 @@
 // the page now.
 import type { ReactElement } from 'react';
 import { count, duration, money, percent } from '../../lib/format';
+import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader, ErrorState, Status } from '../../ui/kit';
 import {
   type CandidateSummary,
@@ -165,7 +166,7 @@ function DiffBlock({ run, d, code, onCode }: { run: EvalRun; d: PairedDiff; code
 function PairwiseLine({ p }: { p: PairwiseSummary }) {
   return (
     <div className="ev-pw">
-      <span className="mono">{p.judge}</span>
+      <EntityLink kind="judge" name={p.judge} preview={false} />
       <span className="mono">{`${p.candidate} vs ${p.baseline}`}</span>
       <span>{plural(p.wins, 'win')}</span>
       <span>{plural(p.losses, 'loss', 'losses')}</span>

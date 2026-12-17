@@ -171,7 +171,7 @@ describe('trustWords', () => {
   it('says a judge at gate counts, with its numbers', () => {
     expect(trustWords(trust({ counts: true, status: 'gate', labels: 34, agreed: 32, kappa: 0.81, kappa_estimate: 0.9, to_go: 0 }), what())).toEqual({
       title: 'Trusted: its scores count',
-      detail: 'It agrees with people on 32 of 34 held-out answers (kappa 0.90, low end 0.81, the bar is 0.60).',
+      detail: 'It agrees with people on 32 of 34 held-out answers. Agreement (kappa) 0.90, low end 0.81, needs 0.60.',
       tone: 'ok',
     });
   });
@@ -194,11 +194,11 @@ describe('trustWords', () => {
   it('says a judge that agrees too seldom, or whose kappa could not be measured', () => {
     expect(trustWords(trust({ labels: 34, agreed: 25, kappa: 0.42, to_go: 0 }), what())).toEqual({
       title: 'Not trusted: it agrees with people too seldom',
-      detail: 'It agrees with people on 25 of 34 held-out answers: a kappa of 0.42 at the low end, and the bar is 0.60.',
+      detail: 'It agrees with people on 25 of 34 held-out answers. Agreement (kappa) 1.00, low end 0.42, needs 0.60.',
       tone: 'warn',
     });
     expect(trustWords(trust({ labels: 34, agreed: 30, kappa: null, to_go: 0 }), what()).detail)
-      .toBe('Its agreement could not be measured on these answers; the bar is a kappa of 0.60.');
+      .toBe('Its agreement (kappa) could not be measured on these answers. It needs 0.60.');
   });
 
   it('says a judge never calibrated', () => {
@@ -264,9 +264,9 @@ describe('heldOutWords', () => {
 
 describe('kappaWords', () => {
   it('gives the kappa, the low end the bar checks, and the bar', () => {
-    expect(kappaWords(0.93, 0.76, 0.6)).toBe('kappa 0.93, low end 0.76, the bar is 0.60');
-    expect(kappaWords(null, 0.76, 0.6)).toBe('kappa low end 0.76, the bar is 0.60');
-    expect(kappaWords(0.93, null, 0.6)).toBe('No kappa yet, the bar is 0.60');
+    expect(kappaWords(0.93, 0.76, 0.6)).toBe('Agreement (kappa) 0.93, low end 0.76, needs 0.60');
+    expect(kappaWords(null, 0.76, 0.6)).toBe('Agreement (kappa) low end 0.76, needs 0.60');
+    expect(kappaWords(0.93, null, 0.6)).toBe('No agreement (kappa) yet, needs 0.60');
   });
 });
 

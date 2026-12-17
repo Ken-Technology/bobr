@@ -12,6 +12,14 @@ import { runTested } from './fixtures.tested';
 import { TestedCard } from './RunTested';
 import { casesWords, NOT_RECORDED, passWords } from './tested';
 
+// cssOf is a stylesheet of this screen, with its comments removed.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
 const card = () => screen.findByRole('region', { name: 'What was tested' });
 
@@ -44,6 +52,20 @@ describe('a run: what was tested', () => {
     expect(within(rowOf('Prompt')).getByText('the production label')).toBeTruthy();
     expect(within(rowOf('Max output tokens')).queryByText('differs')).toBeNull();
     expect(within(table).queryByRole('rowheader', { name: /^Temperature/ })).toBeNull();
+  });
+
+  it('marks a row that differs with a grey pill and no band, and names each side in its cell for a phone', async () => {
+    at('#/evals/runs/run-q3');
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    const thinking = within(table).getByRole('rowheader', { name: /^Thinking/ }).closest('tr') as HTMLElement;
+    expect(within(thinking).getByText('differs').className).toBe('pill nt rt-dif');
+    expect([...thinking.querySelectorAll('td')].map((td) => td.getAttribute('data-side'))).toEqual(['variant:default', 'variant:concise']);
+    const css = await cssOf('run-tested.css');
+    expect(css).not.toMatch(/tr\.dif > \*\{background/);
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toMatch(/\.rt-cmp thead\{display:none\}/);
+    expect(phone).toMatch(/\.rt-cmp tbody td::before\{content:attr\(data-side\)/);
+    expect(phone).toMatch(/\.rt-cmp \.rt-val \.mono\{[^}]*text-overflow:ellipsis/);
   });
 
   it('says a side the run did not record is not recorded', async () => {
@@ -138,5 +160,16 @@ describe('a run: what was tested', () => {
     expect(screen.queryByText('split dev')).toBeNull();
     expect(screen.queryByRole('region', { name: 'What was tested' })).toBeNull();
     expect(screen.queryByText('From the answers recorded on each case')).toBeNull();
+  });
+
+  it('links each vendor a side ran on and each model a judge runs on', async () => {
+    at('#/evals/runs/run-q3');
+    const table = await screen.findByRole('table', { name: 'What each side ran' });
+    const vendors = within(table).getByRole('rowheader', { name: /^Vendors/ }).closest('tr') as HTMLElement;
+    const first = vendors.querySelector('td') as HTMLElement;
+    expect(first.textContent).toBe('fake-a, then fake-b');
+    expect(within(first).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
+    const checks = screen.getByRole('list', { name: 'Checks on every case' });
+    expect(within(checks).getByRole('link', { name: 'small-2' }).getAttribute('href')).toBe('#/models/small-2');
   });
 });

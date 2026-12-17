@@ -23,10 +23,8 @@
 .rt-cmp tbody tr:last-child > *{border-bottom:0}
 .rt-cmp td small{display:block;font-size:12px;color:var(--muted)}
 .rt-ver{color:var(--muted)}
-.rt-cmp tr.dif > *{background:var(--sel)}
 .rt-cmp tr.dif th{color:var(--text);font-weight:500}
-.rt-dif{display:inline-flex;align-items:center;gap:4px;margin-left:6px;font-size:11px;font-weight:500;color:var(--text-2)}
-.rt-dot{width:6px;height:6px;border-radius:9px;background:currentColor}
+.rt-dif{margin-left:6px}
 .rt-note{color:var(--text-2)}
 .rt-err{color:var(--red)}
 .rt-checks{margin:0;padding:0;list-style:none}
@@ -41,6 +39,15 @@
 @media (max-width:767px){
   .rt-two{grid-template-columns:minmax(0,1fr)}
   .rt-two > div + div{border-left:0;border-top:1px solid var(--line)}
-  .rt-cmp th,.rt-cmp td{padding:7px 6px}
-  .rt-cmp tbody th{width:auto;white-space:normal}
+  /* the table becomes blocks: the row's label, then one line per side, its name in grey on the left */
+  .rt-cmp,.rt-cmp tbody,.rt-cmp tr{display:block}
+  .rt-cmp thead{display:none}
+  .rt-cmp tbody tr{padding:8px 0;border-bottom:1px solid var(--line)}
+  .rt-cmp tbody tr:last-child{border-bottom:0}
+  .rt-cmp tbody th{display:block;width:auto;margin-bottom:4px;padding:0;border-bottom:0;font-size:12px;white-space:normal}
+  .rt-cmp tbody td{display:grid;grid-template-columns:112px minmax(0,1fr);column-gap:10px;align-items:baseline;padding:2px 0;border-bottom:0}
+  .rt-cmp tbody td:not([data-side]){display:none}
+  .rt-cmp tbody td::before{content:attr(data-side);font-family:var(--mono);font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rt-cmp .rt-val{min-width:0}
+  .rt-cmp .rt-val .mono{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 }

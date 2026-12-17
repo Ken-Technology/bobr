@@ -17,6 +17,10 @@
 .jg .jgv-choice{display:flex;flex-direction:column;gap:2px}
 .jg .jgv-q{font-size:12px;color:var(--muted)}
 .jg .jgv-why{font-size:13px;color:var(--text-2)}
+/* Show verdicts, above the table: a line under it, and one over it when the not-counted line comes first */
+.jg .jgv-filter{padding:10px 16px;border-bottom:1px solid var(--line)}
+.jg .jgv-p + .jgv-filter{border-top:1px solid var(--line)}
+.jg .jgv-filter + .jgv-p{border-top:0}
 .jg .jgv-more{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line)}
 .jg .jgv-err{font-size:13px;color:var(--red)}
 .jg .jgv-none{margin:0;font-size:13.5px;color:var(--muted)}

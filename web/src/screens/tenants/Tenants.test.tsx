@@ -582,4 +582,16 @@ describe('tenants', () => {
     expect(await screen.findByText('No tenants in the last 30 days.')).toBeTruthy();
     expect(screen.getByText('A call names its tenant in the X-Bobr-Tenant header.')).toBeTruthy();
   });
+
+  it('says a tenant quota that blocks is Blocked with no budget link: only Keys and agents names the budget', async () => {
+    const blocked: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => ({ body: { quotas: [{
+        budget: 'quota.tenant.acme', tenant: 'acme', limit_usd: 5, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 9, share: 1.8,
+      }] } }),
+    };
+    renderWithApp({ routes: [blocked, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(listRow('acme').querySelector('.qt-over')?.textContent).toBe('Blocked'));
+    expect(within(listRow('acme')).queryByRole('link', { name: 'quota.tenant.acme' })).toBeNull();
+  });
 });
