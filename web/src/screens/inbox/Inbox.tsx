@@ -66,7 +66,7 @@ function Unrouted({ ids, prices }: { ids: number; prices: number }) {
   if (prices === 1) parts.push('1 price a catalog source held back is for an offer no model of yours uses');
   else if (prices > 1) parts.push(`${count(prices)} prices catalog sources held back are for offers no model of yours uses`);
   const wait = ids + prices === 1 ? 'It waits in the' : 'They wait in the';
-  return <p className="ib-unrouted">{parts.join('; ')}. {wait} <a href={reviewQueueHref()}>review queue</a>.</p>;
+  return <p className="ib-unrouted">{parts.join('; ')}. {wait} <a className="link" href={reviewQueueHref()}>review queue</a>.</p>;
 }
 
 function Empty({ state }: { state: InboxState }) {

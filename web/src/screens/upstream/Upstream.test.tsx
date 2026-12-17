@@ -94,6 +94,7 @@ describe('upstream rules', () => {
     expect(screen.getByText('A price you set by hand is never changed without asking.')).toBeTruthy();
     expect(screen.getByText('Always in the inbox')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Applied automatically' }).getAttribute('href')).toBe('#/inbox?state=auto_applied');
+    expect(screen.getByRole('link', { name: 'Applied automatically' }).className).toBe('link');
   });
 
   it('writes the project rule with the note, after a confirm', async () => {
@@ -350,6 +351,7 @@ describe('whether any vendor follows catalog prices', () => {
     expect(note.textContent).toBe(
       'No vendor follows catalog prices: none is bound to the catalog. To follow them, give a vendor a catalog provider in its form on Vendors.');
     expect(within(note).getByRole('link', { name: 'Vendors' }).getAttribute('href')).toBe('#/vendors');
+    expect(within(await line()).getByRole('link', { name: 'Vendors' }).className).toBe('link');
   });
 
   it('says each bound vendor is set by hand or ignores price changes, and names Price setting', async () => {
@@ -363,6 +365,7 @@ describe('whether any vendor follows catalog prices', () => {
     expect(note.textContent).toBe(
       'No vendor follows catalog prices: each vendor bound to the catalog has its prices set by hand or ignores price changes. To follow them, tick vendors on Vendors and pick Price setting.');
     expect(within(note).getByRole('link', { name: 'Vendors' }).getAttribute('href')).toBe('#/vendors');
+    expect(within(await line()).getByRole('link', { name: 'Vendors' }).className).toBe('link');
   });
 
   it('says nothing when a vendor follows, or when there are no vendors', async () => {

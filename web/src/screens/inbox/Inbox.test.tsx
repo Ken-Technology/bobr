@@ -517,6 +517,7 @@ describe('inbox', () => {
       '3 model ids at your vendors match no catalog model, and nothing routes to them; ' +
         '2 prices catalog sources held back are for offers no model of yours uses. They wait in the review queue.');
     expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).getAttribute('href')).toBe('#/review');
+    expect(within(line as HTMLElement).getByRole('link', { name: 'review queue' }).className).toBe('link');
     expect(table().compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The heading's count and the chips leave them out.
     expect(screen.getByText('13 things need a decision, newest first. Nothing changes until you pick an action.')).toBeTruthy();

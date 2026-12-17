@@ -153,19 +153,19 @@ export function UpstreamPage() {
                 {anyBound ? (
                   <>
                     No vendor follows catalog prices: each vendor bound to the catalog has its prices set by hand or ignores price
-                    changes. To follow them, tick vendors on <a href={href('vendors')}>Vendors</a> and pick Price setting.
+                    changes. To follow them, tick vendors on <a className="link" href={href('vendors')}>Vendors</a> and pick Price setting.
                   </>
                 ) : (
                   <>
                     No vendor follows catalog prices: none is bound to the catalog. To follow them, give a vendor a catalog provider
-                    in its form on <a href={href('vendors')}>Vendors</a>.
+                    in its form on <a className="link" href={href('vendors')}>Vendors</a>.
                   </>
                 )}
               </div>
             )}
             <div className="up-foot">
               Everything bobr applies by itself is listed in the inbox under{' '}
-              <a href={`${href('inbox')}?state=auto_applied`}>Applied automatically</a>, with an undo.
+              <a className="link" href={`${href('inbox')}?state=auto_applied`}>Applied automatically</a>, with an undo.
             </div>
           </Card>
           <Card>

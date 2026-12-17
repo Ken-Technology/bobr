@@ -34,4 +34,9 @@ describe('inbox stylesheet', () => {
     expect(phone).toMatch(/\.ib \.ib-acts\{flex-wrap:wrap;justify-content:flex-start;gap:8px\}/);
     expect(phone).toMatch(/\.ib \.ib-card \.dtbl-hd::after\{content:"Select all";font-size:12\.5px;color:var\(--muted\)\}/);
   });
+
+  it('leaves inline links to the kit', () => {
+    expect(css).not.toMatch(/\.ib-unrouted a\{/);
+    expect(css).toMatch(/\.ib \.ib-unrouted \.link\{font-size:inherit\}/);
+  });
 });
