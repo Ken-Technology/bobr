@@ -23,3 +23,8 @@
 .qt-intro{margin:0;font-size:13px;color:var(--muted)}
 /* Set quota's warning that a quota that blocks is below one call's hold: amber, as a quota past its alert. */
 .qt-hold{margin:0;font-size:13px;color:var(--amber)}
+
+/* on a phone, which has no hover for the title, the blocking budget's name wraps instead of being cut */
+@media (max-width:767px){
+  .qt .qt-bud{width:auto;min-width:0;overflow:visible;white-space:normal;overflow-wrap:anywhere}
+}

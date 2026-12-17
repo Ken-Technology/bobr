@@ -96,7 +96,7 @@ describe('keys and agents in bulk', () => {
     const done = await screen.findByRole('status');
     expect(done.textContent).toContain('Revoked 2 keys. One entry in history.');
     expect(within(done).queryByRole('button', { name: /undo/i })).toBeNull();
-    expect(await screen.findByText('4 revoked keys are under Revoked.')).toBeTruthy();
+    expect(await screen.findByText(/(^| )4 revoked keys are under Revoked\.$/)).toBeTruthy();
     expect(names()).not.toContain('ci-deploy');
     expect(names()).not.toContain('support-bot');
     const last = posts(calls, '/admin/v1/keys/revoke').at(-1)!;

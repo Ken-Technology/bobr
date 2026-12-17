@@ -14,7 +14,6 @@ import { ago, count, dateShort, money, timeOfDay, utcStamp } from '../../lib/for
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
 import { useBulk } from '../../ui/BulkBar';
 import type { Column } from '../../ui/DataTable';
 import { DataTable } from '../../ui/DataTable';
@@ -85,6 +84,11 @@ const USED_HINT = 'The last request the key authenticated, to about a minute. Pe
 // A value not known (undefined) sorts under every known one.
 const num = (v: number | undefined) => v ?? -1;
 
+// local and domain split an email at its @ for "by": the part before it shows, the rest only on a phone. A key's
+// name has no @ and shows whole.
+const local = (s: string) => (s.includes('@') ? s.slice(0, s.indexOf('@')) : s);
+const domain = (s: string) => (s.includes('@') ? s.slice(s.indexOf('@')) : '');
+
 // SPENDER_COLUMNS are the table's columns, in order. The Quota column follows "Spend this month"; it shows
 // no value while the quotas load or when they could not be read. quotas are the callers' quotas by name.
 // Last used stays for someone who is not an admin, who sees no keys, so the table is the same for
@@ -136,7 +140,7 @@ export const SPENDER_COLUMNS = (opts: {
         return (
           <span className="ky-when" title={when(r.key.created_at, by).title}>
             <span className="ky-ell">{stamp(r.key.created_at)}</span>
-            {by && <> <span className="ky-ell ky-by">by {by}</span></>}
+            {by && <> <span className="ky-ell ky-by">by {local(by)}{domain(by) && <span className="ky-at">{domain(by)}</span>}</span></>}
           </span>
         );
       },
@@ -182,9 +186,9 @@ const TOP = 1000; // the callers one spend answer names; the rest sum into its o
 
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
 
-// spendLine says how many callers spent how much this month: the named callers with spend, and more
-// when callers past the top 1,000 are summed into the others row and spent too.
-function spendLine(r: SpendReport): string {
+// spendLine says how many of the callers listed under All spent how much this month: "3 of 7 callers spent $9.00
+// this month.", or "More than 3 callers" when callers past the top 1,000 spent too.
+function spendLine(r: SpendReport, listed: number): string {
   let named = 0;
   let total = 0;
   let rest = 0;
@@ -193,7 +197,7 @@ function spendLine(r: SpendReport): string {
     if (row.others) rest += row.cost_usd;
     else if (row.key && row.cost_usd > 0) named++;
   }
-  const who = rest > 0 ? `More than ${plural(named, 'caller', 'callers')}` : plural(named, 'caller', 'callers');
+  const who = rest > 0 ? `More than ${plural(named, 'caller', 'callers')}` : `${count(named)} of ${plural(listed, 'caller', 'callers')}`;
   return `${who} spent ${money(total)} this month.`;
 }
 
@@ -224,10 +228,14 @@ function Table({ admin, keys, who, month, week, quotas, mine, reload }: {
   const callers = show === 'all' || show === 'person';
   const reading = callers && (month.loading || week.loading);
 
+  // One line of figures (who spent how much, the revoked keys), then what a quota counts.
   const lines: ReactNode[] = [];
-  if (month.data) lines.push(spendLine(month.data));
+  const figures = [
+    month.data ? spendLine(month.data, live.length) : '',
+    revoked.length > 0 && show !== 'revoked' ? `${plural(revoked.length, 'revoked key is', 'revoked keys are')} under Revoked.` : '',
+  ].filter(Boolean).join(' ');
+  if (figures) lines.push(figures);
   if (folded) lines.push(`Spend of callers past the top ${count(TOP)} is summed into one row.`);
-  if (revoked.length > 0 && show !== 'revoked') lines.push(`${plural(revoked.length, 'revoked key is', 'revoked keys are')} under Revoked.`);
   if (byCaller && byCaller.size > 0) lines.push(QUOTA_LINE);
   if (!admin) lines.push('Only an admin sees which callers are keys.');
 
@@ -287,15 +295,7 @@ function AdminTable({ month, week, quotas, round }: { month: Spend; week: Spend;
 
   if (keys.error !== undefined) return <ErrorState error={keys.error} onRetry={keys.reload} />;
   if (!keys.data) return <p className="ky-hint">Loading the keys...</p>;
-  return (
-    <>
-      <Table admin keys={Array.isArray(keys.data) ? keys.data : []} who={who} month={month} week={week} quotas={quotas} mine={mine} reload={reload} />
-      <p className="ky-hint">
-        Create a <span className="mono">change</span> key for an agent on <a className="link" href={href('keys', 'connect')}>Connect an agent</a>,
-        and a key of any role with New key.
-      </p>
-    </>
-  );
+  return <Table admin keys={Array.isArray(keys.data) ? keys.data : []} who={who} month={month} week={week} quotas={quotas} mine={mine} reload={reload} />;
 }
 
 const NO_AUTHORS = new Map<string, Authors>();
