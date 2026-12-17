@@ -512,4 +512,13 @@ describe('namesIn', () => {
   it("leaves out a catalog identity and a vendor's own id", () => {
     expect([...namesIn({ model: 'acme/swift-4' }, { vendor_model: 'b-large' })]).toEqual([]);
   });
+
+  it('reads no name out of a map whose keys are free, so a query parameter named model links nothing', () => {
+    const before = { adapter: 'openai', query: { model: 'v2' }, headers: { vendor: 'team-a' } };
+    const after = { adapter: 'openai', query: { model: 'v3' }, headers: { vendor: 'team-b' } };
+    expect(describeChange('vendor', before, after)).toContain('Changed the query parameter `model` to `v3` (was `v2`).');
+    expect([...namesIn(before, after)]).toEqual([]);
+    const members = { members: { vendor: 'admin' }, labels: { model: 3 } };
+    expect([...namesIn(members, members)]).toEqual([]);
+  });
 });
