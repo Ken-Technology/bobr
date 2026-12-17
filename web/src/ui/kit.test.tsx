@@ -179,13 +179,11 @@ describe('kit', () => {
 
   it('gives the focus back to what opened a loading panel when the form drawn in its place closes', async () => {
     const user = userEvent.setup();
+    // The test says when the loading ends, so no timer races its checks.
+    let loaded = () => {};
     function Page() {
       const [state, setState] = useState<'closed' | 'loading' | 'form'>('closed');
-      useEffect(() => {
-        if (state !== 'loading') return;
-        const t = setTimeout(() => setState('form'), 20);
-        return () => clearTimeout(t);
-      }, [state]);
+      loaded = () => setState('form');
       return (
         <main>
           <button type="button" onClick={() => setState('loading')}>Edit</button>
@@ -198,9 +196,8 @@ describe('kit', () => {
     const edit = screen.getByRole('button', { name: 'Edit' });
     await user.click(edit);
     expect(document.activeElement?.textContent).toBe('Loading');
-    const name = await screen.findByLabelText('Name');
-    // The panel moves the focus in an effect, which can run a moment after the field is on the page.
-    await waitFor(() => expect(document.activeElement).toBe(name));
+    act(() => loaded());
+    expect(document.activeElement).toBe(screen.getByLabelText('Name'));
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.querySelector('[inert]')).toBeNull();
