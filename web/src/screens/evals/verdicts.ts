@@ -6,7 +6,8 @@
 // page words the lines under it from their code and fields, and shows the gate's own text for a code it
 // does not know or a line without a field its sentence needs. A name is in backticks; the page draws it
 // in mono.
-import { count, duration, money, percent, utcStamp } from '../../lib/format';
+import { count, duration, percent, utcStamp } from '../../lib/format';
+import { priceUsd } from '../../lib/objects';
 import { fmtScore, type RunVerdict, type VerdictReason } from './evals';
 
 export const RESULT_WORDS: Record<RunVerdict['result'], string> = { passed: 'Passed', failed: 'Failed', undecided: 'Undecided' };
@@ -98,9 +99,11 @@ const WORDS: Record<VerdictReason['code'], (r: VerdictReason) => string | undefi
       : `The score is ${fmtScore(r.value)}; the suite's minimum is ${fmtScore(r.limit)}.`;
   },
   limits_not_measured: () => 'Cost and latency were not measured: the run generated no answers.',
+  // A cost per answer and its limit keep their decimals (priceUsd): to the cent, $0.0123 over a $0.01 limit would
+  // read "$0.01 per answer, above the $0.01 limit".
   cost_over: (r) =>
     r.value !== undefined && r.limit !== undefined
-      ? `${name(r.candidate)} costs ${money(r.value)} per answer, above the ${money(r.limit)} limit.`
+      ? `${name(r.candidate)} costs ${priceUsd(r.value)} per answer, above the ${priceUsd(r.limit)} limit.`
       : undefined,
   latency_over: (r) =>
     r.value !== undefined && r.limit !== undefined
