@@ -4,7 +4,6 @@
 /* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. */
 .bud{display:flex;flex-direction:column;flex:1;min-height:0}
 .bud > .empty{padding-bottom:64px}
-.bud .content{max-width:1200px}
 .bud .muted{color:var(--muted)}
 
 /* the state filter */

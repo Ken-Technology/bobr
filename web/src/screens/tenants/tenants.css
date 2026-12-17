@@ -3,7 +3,6 @@
 
 /* The tenants screens. Every rule sits under .tn, the screens' root, so nothing reaches the other screens. */
 .tn{display:flex;flex:1;min-height:0;flex-direction:column}
-.tn .content{max-width:1240px}
 .tn .tn-stack{display:flex;flex-direction:column;gap:16px}
 .tn .tn-note{margin:0 0 12px;font-size:13.5px;color:var(--muted)}
 .tn .tn-note.tn-in{margin:0;padding:4px 16px 16px}

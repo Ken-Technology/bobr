@@ -5,8 +5,6 @@
    nothing reaches another screen.
    The table itself is the shared DataTable (styles/datatable.css). */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
-/* wide as the other screens with a wide table (Tenants, Catalog): nine columns with Quota */
-.ky .content{max-width:1240px}
 .ky .ky-filter{display:flex;gap:12px;align-items:center;margin-bottom:12px}
 .ky .ky-foot{color:var(--muted);font-size:12.5px;margin:8px 0 0}
 .ky .ky-failed{display:flex;align-items:center;gap:8px;color:var(--text-2)}
