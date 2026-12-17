@@ -25,7 +25,7 @@ describe('where a judge disagreed with people', () => {
   it('lists each disagreement with both choices, the reason and a link to the case', async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
     const card = await section();
-    expect(card.textContent).toContain('Compared on 22 labelled answers, dev and held out, it agreed on 16.');
+    expect(card.textContent).toContain('On the 22 answers people labelled (12 held out, 10 dev), it agreed on 16. Of the 6 it missed, 3 are held out and count against trust, and 3 are dev answers.');
     within(card).getByRole('table', { name: 'Where it disagreed with people' });
     const all = rows(card);
     expect(all).toHaveLength(6);
@@ -122,7 +122,7 @@ describe('where a judge disagreed with people', () => {
     await screen.findByRole('heading', { name: 'The numbers' });
     expect(screen.queryByRole('heading', { name: 'Where it disagreed with people' })).toBeNull();
     answer({ body: disagreements.tone });
-    expect((await section()).textContent).toContain('Compared on 22 labelled answers, dev and held out, it agreed on 16.');
+    expect((await section()).textContent).toContain('On the 22 answers people labelled (12 held out, 10 dev), it agreed on 16. Of the 6 it missed, 3 are held out and count against trust, and 3 are dev answers.');
   });
 
   it('keeps the rest of the page when its read fails', async () => {
@@ -153,7 +153,7 @@ describe('where a judge disagreed with people', () => {
     expect(await within(card).findByText('the store is down')).toBeTruthy();
     fail = false;
     await user.click(within(card).getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Compared on 22 labelled answers, dev and held out, it agreed on 16.')).toBeTruthy();
+    expect(await screen.findByText('On the 22 answers people labelled (12 held out, 10 dev), it agreed on 16. Of the 6 it missed, 3 are held out and count against trust, and 3 are dev answers.')).toBeTruthy();
     expect(screen.queryByText('the store is down')).toBeNull();
   });
 });
@@ -171,6 +171,27 @@ describe('the words around the table', () => {
       'Compared on 22 labelled answers, dev and held out, it agreed on 16.',
       'These are from version 1, its newest calibration: version 2 has not been calibrated yet.',
     ]);
+  });
+
+  it('ties the compared answers to the trust card when both read one calibration of one question', () => {
+    const trust = overviews.tone.trust;
+    expect(disagreementLines(base, 1, trust)).toEqual([
+      'On the 22 answers people labelled (12 held out, 10 dev), it agreed on 16. Of the 6 it missed, 3 are held out and count against trust, and 3 are dev answers.',
+    ]);
+    expect(disagreementLines(disagreements.helpful, 2, overviews.helpful.trust)).toEqual([
+      'On the 34 answers people labelled (19 held out, 15 dev), it agreed on 33. The one it missed is a dev answer, so it does not count against trust.',
+    ]);
+    expect(disagreementLines({ ...base, compared: 15, agreed: 12 }, 1, trust)).toEqual([
+      'On the 15 answers people labelled (12 held out, 3 dev), it agreed on 12. The 3 it missed are held out, so they count against trust.',
+    ]);
+    expect(disagreementLines({ ...base, compared: 22, agreed: 18 }, 1, { ...trust, agreed: 11 })).toEqual([
+      'On the 22 answers people labelled (12 held out, 10 dev), it agreed on 18. Of the 4 it missed, 1 is held out and counts against trust, and 3 are dev answers.',
+    ]);
+    // Several questions, another calibration, or numbers that do not fit: the line as before.
+    const before = 'Compared on 22 labelled answers, dev and held out, it agreed on 16.';
+    expect(disagreementLines(base, 1, trust, 2)).toEqual([before]);
+    expect(disagreementLines({ ...base, run: 'run-cal-t3' }, 1, trust)).toEqual([before]);
+    expect(disagreementLines({ ...base, compared: 10, agreed: 8 }, 1, trust)).toEqual(['Compared on 10 labelled answers, dev and held out, it agreed on 8.']);
   });
 
   it('writes what is left out, singular and plural', () => {

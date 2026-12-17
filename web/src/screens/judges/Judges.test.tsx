@@ -92,11 +92,11 @@ describe('judges list', () => {
     expect(await within(helpful).findByText('advisory')).toBeTruthy();
     expect(within(helpful).getByText('too few held-out labels')).toBeTruthy();
     expect(within(helpful).getByText('19 of 30 held-out labels')).toBeTruthy();
-    expect(within(helpful).getByText('kappa 1.00, low end 1.00, the bar is 0.60')).toBeTruthy();
+    expect(within(helpful).getByText('Agreement (kappa) 1.00, low end 1.00, needs 0.60')).toBeTruthy();
     const tone = await row('tone');
     expect(within(tone).getByText('advisory')).toBeTruthy();
     expect(within(tone).getByText('12 of 30 held-out labels')).toBeTruthy();
-    expect(within(tone).getByText('kappa 0.71, low end 0.42, the bar is 0.60')).toBeTruthy();
+    expect(within(tone).getByText('Agreement (kappa) 0.71, low end 0.42, needs 0.60')).toBeTruthy();
     const pair = await row('helpful-pair');
     expect(within(pair).getByText('pairwise')).toBeTruthy();
     expect(within(pair).getByText('uncalibrated').className).toContain('ol');
@@ -562,7 +562,7 @@ describe('judge page', () => {
     expect((document.querySelector('.scroll > .content') as HTMLElement).firstElementChild).toBe(trust);
     expect(within(trust).getByRole('link', { name: 'Label 11 more' }).getAttribute('href')).toBe('#/labels/helpful');
     expect(within(trust).getByRole('progressbar', { name: 'Held-out labels' }).getAttribute('aria-valuenow')).toBe('19');
-    for (const text of ['19 of 30 held-out labels', '11 to go', 'kappa 1.00, low end 1.00, the bar is 0.60', `Calibrated ${dateShort(calibrations.helpful.calibration.created_at)} in run run-cal-h3`]) {
+    for (const text of ['19 of 30 held-out labels', '11 to go', 'Agreement (kappa) 1.00, low end 1.00, needs 0.60', `Calibrated ${dateShort(calibrations.helpful.calibration.created_at)} in run run-cal-h3`]) {
       expect(trust.textContent).toContain(text);
     }
     expect(within(trust).getByRole('link', { name: 'run-cal-h3' }).getAttribute('href')).toBe('#/evals/runs/run-cal-h3');
@@ -602,7 +602,7 @@ describe('judge page', () => {
   it('at gate, offers labelling but not as the next step, and keeps the bar in range', async () => {
     renderWithApp({ routes: [overviewRoute('helpful', { body: gateOverview }), ...fixtures], hash: '#/judges/helpful' });
     const trust = (await screen.findByRole('heading', { name: 'Trusted: its scores count' })).closest('section') as HTMLElement;
-    expect(trust.textContent).toContain('It agrees with people on 34 of 34 held-out answers (kappa 1.00, low end 1.00, the bar is 0.60).');
+    expect(trust.textContent).toContain('It agrees with people on 34 of 34 held-out answers. Agreement (kappa) 1.00, low end 1.00, needs 0.60.');
     expect(within(trust).getByRole('link', { name: 'Label answers' }).className).toContain('out');
     for (const text of ['34 held-out labels (30 needed)', 'Enough labels']) expect(trust.textContent).toContain(text);
     // 34 labels against a bar of 30: the bar is full, and its value stays within its range.
