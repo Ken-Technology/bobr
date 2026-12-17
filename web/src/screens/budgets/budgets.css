@@ -4,7 +4,6 @@
 /* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. */
 .bud{display:flex;flex-direction:column;flex:1;min-height:0}
 .bud > .empty{padding-bottom:64px}
-.bud .content{max-width:1200px}
 .bud .muted{color:var(--muted)}
 
 /* the state filter */
@@ -17,18 +16,23 @@
    dots (the screen puts a break point after each), never cut */
 .bud .bud-list{overflow:hidden}
 .bud .bud-link{display:inline-block;max-width:200px;overflow-wrap:break-word;vertical-align:top}
-.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px}
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:140px}
+.bud .bud-out{font-size:12px;color:var(--muted)}
 .bud .bud-amt{font-size:12px;color:var(--muted)}
 
 /* the scope: each kind in grey words, each name in mono (a link when it has a page), the window on a line under it */
-.bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:220px}
+.bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:180px}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
 .bud .bud-win{font-size:12px;color:var(--muted)}
 
-/* whose calls a spent hard budget on callers blocks, under its amount; the lines under the table say what each
-   state shown means and what a tick is. Only a budget that blocks has red words */
+/* whose calls a spent hard budget on callers blocks, and when a budget runs out, under its amount. Under the table,
+   What the states mean opens one sentence per state shown, then one line says what a tick is. Only a budget that
+   blocks has red words */
 .bud .bud-blocks{font-size:12px;color:var(--muted)}
-.bud .bud-foot{display:flex;flex-direction:column;gap:2px;margin:8px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--muted)}
+.bud .bud-states{margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+.bud .bud-states > summary{width:max-content;cursor:pointer}
+.bud .bud-states ul{display:flex;flex-direction:column;gap:2px;margin:6px 0 0;padding:0 0 0 16px}
+.bud .bud-foot{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
 .bud .st.bud-block{color:var(--red)}
 
 /* the bar: a track, its fill, and a tick at each alert_at */
@@ -58,10 +62,9 @@
   .bud .bud-filter{border-radius:14px}
   .bud .bud-link{max-width:100%}
   .bud .bud-scope{min-width:0}
-  /* the header row says what its box does; the state needs no "state" after it; no line for a run-out date there is not */
+  /* the header row says what its box does; the state needs no "state" after it */
   .bud .dtbl.can-sel .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
   .bud .dtbl-aside .dtbl-lbl{display:none}
-  .bud .dtbl-row > td:has(.bud-noout){display:none}
   /* Edit sits on the card's first line, right of the state, not under Type. Its cell is a block, not the card's
      label and value grid, so it is as wide as its button and leaves the name its room */
   .bud .dtbl .dtbl-row:has(> .dtbl-aside):has(.bud-edit){grid-template-columns:minmax(0,1fr) auto auto}

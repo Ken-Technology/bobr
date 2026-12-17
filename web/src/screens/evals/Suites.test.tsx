@@ -17,6 +17,14 @@ const answer = (method: string, path: string | RegExp, body: unknown, status = 2
 // READER signs in with the read role: the demo's own session has the admin role.
 const READER: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
 
+// cssOf is a stylesheet of this screen, with its comments removed.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const table = () => screen.getByRole('table', { name: 'Suites' });
 const headers = () => within(table()).getAllByRole('columnheader').map((h) => h.textContent ?? '');
 // names are the suites in the order the table draws them.
@@ -142,6 +150,17 @@ describe('suites tab', () => {
     expect(quality.querySelector('svg.ev-trend')!.getAttribute('aria-label')).toBe('Trend of 3 runs, on the code checks');
     const xs = [...quality.querySelectorAll('svg.ev-trend circle')].map((c) => Number(c.getAttribute('cx')));
     expect(xs).toEqual([...xs].sort((a, b) => a - b));
+  });
+
+  it('drops the latest score under the trend when the table is short of room, so it fits the page width at 1280', async () => {
+    // The page body is the app's width (1000 px), not a wider one: the Trend column gives up the latest score's
+    // width beside the line, as a judge chip drops its state, so Start a run stays inside the card.
+    const wide = (await cssOf('suites.css')).split('@media (min-width:768px)')[1].split('@media')[0];
+    expect(wide).toMatch(/\.ev-page \.su-card \.ev-tr\{flex-wrap:wrap;row-gap:2px\}/);
+    at('#/suites');
+    const cell = value(await findSuite('support-quality'), 'Trend');
+    await waitFor(() => expect(cell.querySelector('.ev-tr svg.ev-trend')).toBeTruthy());
+    expect(cell.querySelector('.ev-tr')!.lastElementChild!.className).toBe('ev-tv');
   });
 
   it('prints the latest score by the trend, the range over its runs in the title', async () => {

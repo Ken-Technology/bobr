@@ -6,7 +6,7 @@
 // keeps it. The rows are the shared table; an admin ticks rows to edit, rename or delete them together.
 // The state filter is the selection's scope: a new filter starts the selection from nothing.
 import { Fragment, useState } from 'react';
-import { count, dateShort, NONE, percent } from '../../lib/format';
+import { count, dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
@@ -18,8 +18,9 @@ import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Pill, Segmented, Status } from '../../ui/kit';
 import {
   badge, blockedCallers, blocks, type BudgetLevel, type BudgetList, type BudgetScope, type BudgetSpec, type BudgetStatus, fillTone, scopeParts, SHOWN, type ShownState,
-  shownState, shownTone, sortBudgets, STATE_LABEL, STATE_SENTENCE, STATE_WORDS, ticks, usedText, windowLine,
+  shownState, shownTone, sortBudgets, STATE_LABEL, STATE_SENTENCE, STATE_WORDS, stateFilter, ticks, usedText, windowLine,
 } from './budgets';
+import { callerLink } from '../spend/data';
 import { BudgetEditor } from './BudgetForm';
 import { budgetActions } from './BudgetsBulk';
 
@@ -35,8 +36,8 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const list = useApi<BudgetList>('/admin/v1/budgets');
   const [editing, setEditing] = useState<Editing | null>(null);
 
-  const param = query.get('state');
-  const filter: Filter = FILTERS.includes(param as Filter) ? (param as Filter) : 'all';
+  const all = sortBudgets(list.data?.budgets ?? []);
+  const filter: Filter = stateFilter(query.get('state'), all);
   const setFilter = (f: Filter) => {
     const q = new URLSearchParams(query);
     if (f === 'all') q.delete('state');
@@ -45,7 +46,6 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     navigate('#/budgets' + (s ? `?${s}` : ''));
   };
 
-  const all = sortBudgets(list.data?.budgets ?? []);
   const shown = filter === 'all' ? all : all.filter((b) => shownState(b.spec, b.state) === filter);
   const n = (f: Filter) => (f === 'all' ? all.length : all.filter((b) => shownState(b.spec, b.state) === f).length);
   const newButton = admin && <Button size="sm" variant="primary" onClick={() => setEditing({})}>New budget</Button>;
@@ -53,12 +53,11 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const picked = shown.filter((b) => sel.selected.has(b.name));
   const bulk = useBulk({ noun: 'budgets', actions: budgetActions(), picked, onClear: sel.clear, reload: list.reload });
   const columns: Column<BudgetStatus>[] = [
-    { key: 'name', header: 'Name', cell: (b) => <a className="ent mono bud-link" href={href('budget', b.name)} title={b.name}>{atDots(b.name)}</a> },
+    { key: 'name', header: 'Name', width: '230px', cell: (b) => <a className="ent mono bud-link" href={href('budget', b.name)} title={b.name}>{atDots(b.name)}</a> },
     { key: 'scope', header: 'Scope', cell: (b) => <Scope spec={b.spec} /> },
     { key: 'used', header: 'Used', cell: (b) => <Used b={b} /> },
     { key: 'state', header: 'State', phoneAside: true, cell: (b) => <BudgetState spec={b.spec} state={b.state} /> },
     { key: 'type', header: 'Type', cell: (b) => <Pill tone="neutral">{badge(b.spec)}</Pill> },
-    { key: 'out', header: 'Runs out', align: 'right', cell: (b) => (b.forecast?.runs_out_at ? dateShort(b.forecast.runs_out_at) : <span className="none bud-noout">{NONE}</span>) },
     ...(admin ? [{
       key: 'edit', header: '', align: 'right' as const,
       cell: (b: BudgetStatus) => <Button size="xs" className="bud-edit" aria-label={`Edit ${b.name}`} onClick={() => setEditing({ name: b.name })}>Edit</Button>,
@@ -96,10 +95,13 @@ export function Budgets({ query }: { query: URLSearchParams }) {
                 <DataTable rows={shown} columns={columns} rowKey={(b) => b.name} label="Budgets"
                   {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
               </Card>
-              <ul className="bud-foot">
-                {SHOWN.filter((s) => shown.some((b) => shownState(b.spec, b.state) === s)).map((s) => <li key={s}>{STATE_SENTENCE[s]}</li>)}
-                <li>A tick on a bar marks where the budget alerts.</li>
-              </ul>
+              <details className="bud-states">
+                <summary>What the states mean</summary>
+                <ul>
+                  {SHOWN.filter((s) => shown.some((b) => shownState(b.spec, b.state) === s)).map((s) => <li key={s}>{STATE_SENTENCE[s]}</li>)}
+                </ul>
+              </details>
+              <p className="bud-foot">A tick on a bar marks where the budget alerts.</p>
             </>
           ) : (
             <EmptyState className="bud-none" title="No budgets in this state." />
@@ -136,13 +138,16 @@ export function BudgetState({ spec, state }: { spec: BudgetSpec; state: BudgetLe
 // atDots lets a name wrap after each dot: quota.caller.ana-example-com breaks as "quota." "caller." "ana-example-com".
 const atDots = (name: string) => name.split('.').flatMap((p, i, all) => (i < all.length - 1 ? [p, '.', <wbr key={i} />] : [p]));
 
-// Used is a budget's bar and amount, and for a spent hard budget on callers, whose calls it blocks.
+// Used is a budget's bar and amount, when it runs out if the forecast says it does, and for a spent hard budget on
+// callers, whose calls it blocks.
 function Used({ b }: { b: BudgetStatus }) {
   const who = blockedCallers(b);
+  const out = b.forecast?.runs_out_at;
   return (
     <span className="bud-used">
       <Meter b={b} />
       <span className="bud-amt">{usedText(b)}</span>
+      {out && <span className="bud-out">Runs out {dateShort(out)}</span>}
       {who.length > 0 && (
         <span className="bud-blocks">
           {'Blocks calls from '}
@@ -155,7 +160,7 @@ function Used({ b }: { b: BudgetStatus }) {
 }
 
 // Meter is the used share as a bar, with a tick at each alert_at, whose title says what it is.
-function Meter({ b }: { b: BudgetStatus }) {
+export function Meter({ b }: { b: BudgetStatus }) {
   const at = ticks(b.spec);
   const pct = Math.round(b.used * 100);
   return (
@@ -174,7 +179,7 @@ function Meter({ b }: { b: BudgetStatus }) {
   );
 }
 
-// SCOPE_PAGE is the kind of page a scope's names open: a caller and a payer have none.
+// SCOPE_PAGE is the kind of page a scope's names open. A caller has none and opens its calls this month instead; a payer opens nothing.
 const SCOPE_PAGE: Partial<Record<keyof BudgetScope, EntityKind>> = { vendor: 'vendor', model: 'model', group: 'group', operation: 'operation', tenant: 'tenant' };
 
 // Scope is what a budget counts, each kind in grey words and each name in mono, a link when it has a page,
@@ -192,7 +197,9 @@ function Scope({ spec }: { spec: BudgetSpec }) {
               return (
                 <Fragment key={n}>
                   {j === 0 ? ' ' : ' or '}
-                  {kind ? <EntityLink kind={kind} name={n} preview={false} /> : <span className="mono">{n}</span>}
+                  {kind ? <EntityLink kind={kind} name={n} preview={false} />
+                    : p.field === 'caller' ? <a className="ent mono" href={callerLink(n, new Date())}>{n}</a>
+                    : <span className="mono">{n}</span>}
                 </Fragment>
               );
             })}

@@ -50,7 +50,7 @@ describe('Prompts > Variables', () => {
     await screen.findByText('invoice_id');
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'name', 'plan', 'product', 'tone']);
     expect(cellsOf('tone')).toEqual(['tone', 'optional', 'plain', 'billing/invoice-note v1', NONE]);
-    expect(cellsOf('product')).toEqual(['product', 'required', NONE, 'onboarding/welcome v3, support/reply-system v3', 'The product the customer uses']);
+    expect(cellsOf('product')).toEqual(['product', NONE, NONE, 'onboarding/welcome v3, support/reply-system v3', 'The product the customer uses']);
     const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
     const link = within(product).getByRole('link', { name: 'onboarding/welcome v3' });
     expect(link.getAttribute('href')).toBe('#/prompts/onboarding%2Fwelcome?version=3');
@@ -62,7 +62,7 @@ describe('Prompts > Variables', () => {
     expect([sub.querySelector('.seg') !== null, sub.querySelector('.tabs') === null]).toEqual([true, true]);
     const on = within(sub).getByRole('link', { name: 'Variables' });
     expect([on.getAttribute('aria-current'), on.className]).toEqual(['page', 'on']);
-    expect(within(sub).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
+    expect(within(sub).getByRole('link', { name: 'All prompts' }).getAttribute('href')).toBe('#/prompts');
     expect(document.querySelector('.tabs.subnav')).toBeNull();
     // The page lights Operations > Prompts.
     const tabs = screen.getByRole('navigation', { name: 'Operations' });
@@ -110,7 +110,7 @@ describe('Prompts > Variables', () => {
     });
     renderWithApp({ routes, hash: '#/prompt-variables' });
     await screen.findByText('tone', { selector: 'th' });
-    expect(cellsOf('tone').slice(1, 3)).toEqual(['required in 1 of 3', 'Differs']);
+    expect(cellsOf('tone').slice(1, 3)).toEqual(['optional in 2 of 3', 'Differs']);
     expect(screen.getByText('Differs').getAttribute('title')).toBe('plain in billing/invoice-note v1; formal in billing/letter v2');
     expect(screen.getByText('bobr cannot read the variables of 1 prompt, so calls to it are refused:')).toBeTruthy();
     const broken = screen.getByRole('link', { name: 'support/broken v2' });
@@ -180,9 +180,9 @@ describe('Prompts > Variables', () => {
   it('sorts by whether the prompts require a variable', async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
-    await user.click(screen.getByRole('button', { name: 'Needed' }));
+    await user.click(screen.getByRole('button', { name: 'Optional' }));
     expect(namesShown().at(0)).toBe('tone');
-    await user.click(screen.getByRole('button', { name: 'Needed' }));
+    await user.click(screen.getByRole('button', { name: 'Optional' }));
     expect(namesShown().at(-1)).toBe('tone');
     await user.click(screen.getByRole('button', { name: 'Variable' }));
     expect(namesShown()).toEqual(['customer_name', 'invoice_id', 'message', 'name', 'plan', 'product', 'tone']);
@@ -237,8 +237,8 @@ describe('Prompts > Variables', () => {
   it('has the Prompts tabs on the prompt list too', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const sub = await screen.findByRole('navigation', { name: 'Prompts' });
-    expect(within(sub).getAllByRole('link').map((a) => a.textContent)).toEqual(['Prompts', 'Variables']);
-    expect(within(sub).getByRole('link', { name: 'Prompts' }).getAttribute('aria-current')).toBe('page');
+    expect(within(sub).getAllByRole('link').map((a) => a.textContent)).toEqual(['All prompts', 'Variables']);
+    expect(within(sub).getByRole('link', { name: 'All prompts' }).getAttribute('aria-current')).toBe('page');
     expect(within(sub).getByRole('link', { name: 'Variables' }).getAttribute('href')).toBe('#/prompt-variables');
   });
 
@@ -254,7 +254,7 @@ describe('Prompts > Variables', () => {
     expect(cellsOf('customer_name')[3]).toBe('support/reply-system v3, support/survey v1');
   });
 
-  it('keeps Used by and Description on a phone, and puts the Needed pill beside the name there', async () => {
+  it('keeps Used by and Description on a phone, puts the Optional pill beside the name there, and leaves out a dash', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
     const header = (name: RegExp) => screen.getByRole('columnheader', { name });
@@ -262,14 +262,18 @@ describe('Prompts > Variables', () => {
     expect(header(/Description/).classList.contains('hide-phone')).toBe(false);
     const product = screen.getByText('product', { selector: 'th' }).closest('tr') as HTMLElement;
     expect(within(product).getByRole('link', { name: 'onboarding/welcome v3' }).closest('td')!.classList.contains('hide-phone')).toBe(false);
-    const pill = within(product).getByText('required');
+    // product is required by every prompt that uses it: a faint dash, left out of a phone card.
+    expect(product.querySelector('.pv-req')!.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
+    expect(within(product).queryByText('required')).toBeNull();
+    const tone = screen.getByText('tone', { selector: 'th' }).closest('tr') as HTMLElement;
+    const pill = within(tone).getByText('optional');
     expect(pill.className).toBe('pill nt');
     expect(pill.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
-    const tone = screen.getByText('tone', { selector: 'th' }).closest('tr') as HTMLElement;
-    expect(within(tone).getByText(NONE).classList.contains('pv-nodesc')).toBe(true);
+    expect(within(tone).getByText(NONE, { selector: '.pv-nodesc' })).toBeTruthy();
     const css = await cssOf('variables.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.pv \.dtbl-aside \.dtbl-lbl\{display:none\}/);
     expect(phone).toMatch(/\.pv \.dtbl-row > td:has\(\.pv-nodesc\)\{display:none\}/);
+    expect(phone).toMatch(/\.pv \.dtbl-row > td:has\(\.pv-req\)\{display:none\}/);
   });
 });

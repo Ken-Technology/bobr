@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   afterLimitText, amount, badge, blockedCallers, blocks, budgetProblem, type BudgetSpec, type BudgetStatus, dateTimeYear, dayKeyIn, exemptState, fillTone, inWords, recounts,
-  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, switchAllowed, ticks, usedText, windowLine,
+  recountWhy, sameMoment, scopeParts, scopeWords, setWhenSpent, SHOWN, shownState, shownTone, soFar, sortBudgets, STATE_WORDS, stateFilter, switchAllowed, ticks, usedText, windowLine,
   windowTitle, windowWords, zoneMidnight,
 } from './budgets';
 import * as days from '../../lib/days';
@@ -109,12 +109,27 @@ describe('budgets: words', () => {
     expect(fillTone(1, [0.5], false)).toBe('warn');
   });
 
-  it('says what a budget spent, per bucket when it splits', () => {
+  it('says what a budget spent in its unit, and across what its buckets are', () => {
     const byName = (n: string) => budgetList().find((b) => b.name === n)!;
     expect(usedText(byName('fake-a-monthly'))).toBe('$4.10 of $5.00');
-    expect(usedText(byName('tenant-cap'))).toBe('$9.60 in 5 buckets, $3.00 each');
-    expect(usedText(byName('metered-op'))).toBe('9 of 7 calls');
-    expect(usedText(byName('watch'))).toBe('2M of 2M tokens');
+    expect(usedText(byName('tenant-cap'))).toBe('$9.60 across 5 tenants, $3.00 each');
+    expect(usedText(byName('metered-op'))).toBe('9 calls of 7');
+    expect(usedText(byName('watch'))).toBe('2,000,000 of 2,000,000 tokens');
+    const cap = byName('tenant-cap');
+    expect(usedText({ ...cap, bucket_counts: { ok: 1 } })).toBe('$9.60 across 1 tenant, $3.00 each');
+    expect(usedText({ ...cap, spec: { ...cap.spec, split_by: ['tenant', 'model'] } })).toBe('$9.60 across 5 buckets, $3.00 each');
+    expect(usedText({ ...cap, spec: { ...cap.spec, metric: 'calls' }, spent: 1, limit: 7 })).toBe('1 call across 5 tenants, 7 each');
+  });
+
+  it('opens an old exhausted address on the filter that now holds those budgets', () => {
+    const list = budgetList();
+    expect(stateFilter('over', list)).toBe('over');
+    expect(stateFilter('nope', list)).toBe('all');
+    expect(stateFilter(null, list)).toBe('all');
+    // tenant-cap (hard, switches model) and watch (observe) are exhausted; neither blocks.
+    expect(stateFilter('exhausted', list)).toBe('over');
+    const blocking = list.map((b) => (b.name === 'fake-a-monthly' ? { ...b, spec: { ...b.spec, hard: true }, state: 'exhausted' as const } : b));
+    expect(stateFilter('exhausted', blocking)).toBe('blocking');
   });
 
   it('gives each demo budget the state its bar shows', () => {

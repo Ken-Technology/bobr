@@ -212,10 +212,10 @@ describe('prompts list', () => {
     expect(await screen.findByText('No prompts match this search.')).toBeTruthy();
   });
 
-  it('lights Prompts in the grey switch under the header', async () => {
+  it('lights All prompts in the grey switch under the header', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts' });
     const sub = await screen.findByRole('navigation', { name: 'Prompts' });
-    expect(within(sub).getByRole('link', { name: 'Prompts' }).className).toBe('on');
+    expect(within(sub).getByRole('link', { name: 'All prompts' }).className).toBe('on');
     expect(within(sub).getByRole('link', { name: 'Variables' }).getAttribute('aria-current')).toBeNull();
   });
 });

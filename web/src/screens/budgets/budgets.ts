@@ -135,6 +135,15 @@ export function shownState(spec: BudgetSpec, state: BudgetLevel): ShownState {
   return state;
 }
 
+// stateFilter is the filter an address asks for: a shown state, or all. An address from before the shown states,
+// ?state=exhausted, opens the filter that now holds the budgets the server calls exhausted: Blocking when one of them
+// blocks, else Over.
+export function stateFilter(param: string | null, list: BudgetStatus[]): 'all' | ShownState {
+  if ((SHOWN as string[]).includes(param ?? '')) return param as ShownState;
+  if (param === 'exhausted') return list.some((b) => b.state === 'exhausted' && blocks(b.spec)) ? 'blocking' : 'over';
+  return 'all';
+}
+
 // STATE_WORDS is a state in the State column, STATE_LABEL the same in the filter, and STATE_SENTENCE what it means,
 // one sentence under the list for each state the list shows.
 export const STATE_WORDS: Record<ShownState, string> = {
@@ -166,13 +175,35 @@ export function bucketTotal(counts: Record<string, number>): number {
   return Object.values(counts).reduce((s, n) => s + n, 0);
 }
 
-// usedText says what a budget spent: "$4.10 of $5.00", or for a split budget, whose spent is the
-// sum of its buckets, "$4.60 in 3 buckets, $3.00 each".
+// spentIn is n in the metric's unit with its word: "$4.10", "9 calls", "1 call", "2,000,000 tokens". A count is written
+// in full, never "2M", so the amounts on a list read alike.
+function spentIn(metric: BudgetMetric | undefined, n: number): string {
+  if (metric === 'calls') return `${count(n)} ${n === 1 ? 'call' : 'calls'}`;
+  if (metric === 'tokens') return `${count(n)} ${n === 1 ? 'token' : 'tokens'}`;
+  return money(n);
+}
+
+// limitIn is a limit after "of" or before "each": "$5.00", "7", "2,000,000".
+const limitIn = (metric: BudgetMetric | undefined, n: number) => (metric === 'calls' || metric === 'tokens' ? count(n) : money(n));
+
+// bucketsWord names a split budget's buckets by what it splits by when that is one thing ("tenant", "tenants"), and
+// "bucket" or "buckets" when it splits by two.
+function bucketsWord(split: string[], n: number): string {
+  const one = split.length === 1 ? split[0] : 'bucket';
+  return n === 1 ? one : `${one}s`;
+}
+
+// usedText says what a budget spent: "$4.10 of $5.00", "9 calls of 7", "2,000,000 of 2,000,000 tokens", or for a split
+// budget, whose spent is the sum of its buckets, "$9.60 across 5 tenants, $3.00 each".
 export function usedText(b: BudgetStatus): string {
   const m = b.spec.metric;
-  if (!b.spec.split_by?.length) return `${amount(m, b.spent)} of ${amount(m, b.limit)}${unit(m)}`;
-  const n = bucketTotal(b.bucket_counts);
-  return `${amount(m, b.spent)}${unit(m)} in ${count(n)} ${n === 1 ? 'bucket' : 'buckets'}, ${amount(m, b.limit)} each`;
+  const split = b.spec.split_by ?? [];
+  if (split.length) {
+    const n = bucketTotal(b.bucket_counts);
+    return `${spentIn(m, b.spent)} across ${count(n)} ${bucketsWord(split, n)}, ${limitIn(m, b.limit)} each`;
+  }
+  if (m === 'tokens') return `${count(b.spent)} of ${count(b.limit)} tokens`;
+  return `${spentIn(m, b.spent)} of ${limitIn(m, b.limit)}`;
 }
 
 // afterLimitText says what the calls after the limit would have done under spec.

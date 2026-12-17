@@ -16,13 +16,6 @@ import './judge-trust.css';
 
 const ICON = { ok: 'check', warn: 'info', none: 'info' } as const;
 
-// splitLead splits "Not trusted yet: it agrees ..." into the part the tone colours, up to and with its
-// first colon, and the rest. A title with no colon is all lead.
-export function splitLead(title: string): [string, string] {
-  const i = title.indexOf(': ');
-  return i < 0 ? [title, ''] : [title.slice(0, i + 1), title.slice(i + 2)];
-}
-
 function TrustStrip({ overview }: { overview: JudgeOverview }): ReactElement {
   const t = overview.trust;
   const share = t.min_labels > 0 ? Math.min(1, t.labels / t.min_labels) : 1;
@@ -58,7 +51,6 @@ function TrustStrip({ overview }: { overview: JudgeOverview }): ReactElement {
 export function JudgeTrustCard({ overview, onChanged }: { overview: JudgeOverview; onChanged(): void }): ReactElement {
   const { trust: t, what } = overview;
   const words = trustWords(t, what);
-  const [lead, rest] = splitLead(words.title);
   const calibrates = !what.runner && what.kind !== 'pairwise';
   // Labelling is the next step while held-out labels are short (to_go counts the ones people already gave, before
   // the first calibration too). Otherwise calibrating is, unless the scores already count.
@@ -68,16 +60,18 @@ export function JudgeTrustCard({ overview, onChanged }: { overview: JudgeOvervie
       <div className="jt-hl">
         <span className={`jt-ic ${words.tone}`} aria-hidden="true"><Icon name={ICON[words.tone]} size={18} /></span>
         <div className="jt-text">
-          <h2 className="jt-title"><span className={`jt-lead ${words.tone}`}>{lead}</span>{rest && ` ${rest}`}</h2>
+          <h2 className="jt-title">{words.title}</h2>
           <p className="jt-detail">{words.detail}</p>
         </div>
       </div>
       {calibrates && (
         <div className="jt-go">
+          {/* The outline button first, the primary one last. */}
+          {labelFirst && <CalibrateButton overview={overview} primary={false} onDone={onChanged} />}
           <a className={`btn ${labelFirst ? 'pri' : 'out'}`} href={href('labels', what.rubric)}>
             {t.calibrated_at && t.to_go > 0 ? `Label ${count(t.to_go)} more` : 'Label answers'}
           </a>
-          <CalibrateButton overview={overview} primary={!t.counts && !labelFirst} onDone={onChanged} />
+          {!labelFirst && <CalibrateButton overview={overview} primary={!t.counts} onDone={onChanged} />}
         </div>
       )}
       {calibrates && <TrustStrip overview={overview} />}

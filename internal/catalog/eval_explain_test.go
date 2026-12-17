@@ -76,7 +76,9 @@ func TestEvalExplainAndDiffCommands(t *testing.T) {
 			t.Fatalf("eval diff with a change key printed:\n%s\nwant it to hold %q", out, want)
 		}
 	}
-	if strings.Contains(out, "c09") || !strings.HasSuffix(out, "next: bobr eval show "+held.ID+"\n") {
+	// The run's id is random hex and can hold "c09" itself, so look for the case above the next step.
+	next := "next: bobr eval show " + held.ID + "\n"
+	if !strings.HasSuffix(out, next) || strings.Contains(strings.TrimSuffix(out, next), "c09") {
 		t.Fatalf("eval diff with a change key printed:\n%s\nwant no held-out case and the next step eval show", out)
 	}
 	if !strings.Contains(out, "\n  code score: diff -0.667 [") || strings.Count(out, "4 held-out flips not shown\n") != 2 {
