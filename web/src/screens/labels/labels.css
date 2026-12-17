@@ -9,8 +9,7 @@
 .lb-queues{list-style:none;margin:0;padding:0}
 .lb-qrow{display:flex;align-items:center;gap:16px;min-height:44px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
 .lb-qrow:first-child{border-top:0}
-.lb-qname{font-weight:500;color:var(--text);min-width:0;overflow-wrap:anywhere}
-.lb-qname:hover{color:var(--violet)}
+.lb-qname{font-weight:500;min-width:0;overflow-wrap:anywhere}
 .lb-qwho{display:flex;flex-direction:column;gap:2px;min-width:0;padding:8px 0}
 /* the counts keep one line each; on a phone the name and its judges' line wrap instead */
 .lb-qrow > :not(.lb-qwho){white-space:nowrap}

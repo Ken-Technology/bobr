@@ -7,11 +7,12 @@
 // is on two vendors' rows, so the count comes from the total.
 import { type ReactNode, useRef, useState } from 'react';
 import type { SpendReport } from '../../api/types';
-import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/format';
+import { count, dateShort, delta, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Segmented } from '../../ui/kit';
@@ -166,6 +167,10 @@ interface ViewProps {
   onKey(k: string): void;
 }
 
+// PAGE is the kind of page a breakdown key opens, for the dimensions whose names have one: a caller and a variant
+// have none.
+const PAGE: Partial<Record<By, EntityKind>> = { group: 'group', operation: 'operation', model: 'model', vendor: 'vendor', tenant: 'tenant' };
+
 function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, curTotal, prev, clearHref, onBy, onKey }: ViewProps) {
   const phone = usePhone();
   const today = isCurrent ? now.getUTCDate() : undefined;
@@ -188,6 +193,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const unpriced = curTotal ? curTotal.unpriced_calls : sum(cur, (r) => r.unpriced_calls ?? 0);
 
   const key = selected;
+  const page = key === undefined ? undefined : PAGE[by];
   const curDays = dailyCost(cur, month, key);
   const prevDays = dailyCost(prev, prevMonth, key);
 
@@ -202,7 +208,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         {isCurrent ? (
           <div className="stat">
             <div className="lb">Projected for {month.name}</div>
-            <div className="mid">{moneyShort(total / ((now.getTime() - month.start.getTime()) / (month.end.getTime() - month.start.getTime())))}</div>
+            <div className="mid">{money(total / ((now.getTime() - month.start.getTime()) / (month.end.getTime() - month.start.getTime())))}</div>
             <div className="dl">{prevMonth.name} closed at {money(prevTotal)}</div>
           </div>
         ) : (
@@ -219,7 +225,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         {hasWasted && (
           <div className="stat">
             <div className="lb">Spent on failed attempts</div>
-            <div className="mid">{money(wasted)}</div>
+            <div className="mid"><a className="spend-num" href={callsLink(month.start, month.end, { ...filters, status: 'error' })}>{money(wasted)}</a></div>
             {total > 0 && <div className="dl">{percent(wasted / total)} of spend</div>}
           </div>
         )}
@@ -232,7 +238,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
       )}
 
       <Card>
-        <CardHeader title={key === undefined ? 'Daily spend' : <>Daily spend: <span className="mono">{key}</span></>}>
+        <CardHeader title={key === undefined ? 'Daily spend' : <>Daily spend: {page ? <EntityLink kind={page} name={key} preview={false} /> : <span className="mono">{key}</span>}</>}>
           <div className="spend-legend">
             <span><i />{month.name}</span>
             <span><i className="prev" />{prevMonth.name}</span>

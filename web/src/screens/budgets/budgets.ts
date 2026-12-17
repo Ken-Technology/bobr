@@ -24,20 +24,29 @@ export type BudgetRecountResult = S['BudgetRecountResult'];
 
 const SCOPE_FIELDS: (keyof BudgetScope)[] = ['vendor', 'model', 'group', 'operation', 'tenant', 'caller', 'payer'];
 
-// scopeWords is what a budget counts, in words: "vendor fake-a, not tenant t-9, each tenant";
-// "everything" when it names nothing.
-export function scopeWords(spec: BudgetSpec): string {
-  const parts: string[] = [];
+// ScopePart is one part of what a budget counts: its kind in words ("vendor", "not tenant", "each tenant",
+// "everything") and the names it lists, with the field they name.
+export interface ScopePart { kind: string; names: string[]; field?: keyof BudgetScope }
+
+// scopeParts is what a budget counts, part by part: what it matches, what it leaves out, how it splits.
+export function scopeParts(spec: BudgetSpec): ScopePart[] {
+  const parts: ScopePart[] = [];
   for (const f of SCOPE_FIELDS) {
     const v = spec.match?.[f];
-    if (v?.length) parts.push(`${f} ${v.join(' or ')}`);
+    if (v?.length) parts.push({ kind: f, names: v, field: f });
   }
   for (const f of SCOPE_FIELDS) {
     const v = spec.exclude?.[f];
-    if (v?.length) parts.push(`not ${f} ${v.join(' or ')}`);
+    if (v?.length) parts.push({ kind: `not ${f}`, names: v, field: f });
   }
-  if (spec.split_by?.length) parts.push(`each ${spec.split_by.join(' and ')}`);
-  return parts.length ? parts.join(', ') : 'everything';
+  if (spec.split_by?.length) parts.push({ kind: `each ${spec.split_by.join(' and ')}`, names: [] });
+  return parts.length ? parts : [{ kind: 'everything', names: [] }];
+}
+
+// scopeWords is what a budget counts, in words: "vendor fake-a, not tenant t-9, each tenant";
+// "everything" when it names nothing.
+export function scopeWords(spec: BudgetSpec): string {
+  return scopeParts(spec).map((p) => (p.names.length ? `${p.kind} ${p.names.join(' or ')}` : p.kind)).join(', ');
 }
 
 // dayIn is the date iso falls on in timeZone, "Nov 1". A budget's windows start at 00:00 in its own
@@ -61,6 +70,13 @@ export function windowWords(spec: BudgetSpec): string {
   return spec.timezone && spec.timezone !== 'UTC' ? `${words}, ${spec.timezone}` : words;
 }
 
+// windowLine is the window under a budget's scope on the list: "Each month", "Total since Nov 1", with the
+// time zone when it is not UTC: "Each day, Europe/Berlin".
+export function windowLine(spec: BudgetSpec): string {
+  const w = windowWords(spec);
+  return (spec.window || 'month') === 'total' ? w.charAt(0).toUpperCase() + w.slice(1) : `Each ${w}`;
+}
+
 // amount is n in the metric's unit: dollars (the default), tokens or calls.
 export function amount(metric: BudgetMetric | undefined, n: number): string {
   if (metric === 'tokens') return tokens(n);
@@ -79,6 +95,15 @@ export type Badge = 'hard' | 'soft' | 'observe';
 export function badge(spec: BudgetSpec): Badge {
   if (spec.mode === 'observe') return 'observe';
   return spec.hard ? 'hard' : 'soft';
+}
+
+// blockedCallers are the callers a spent hard budget that counts only their calls blocks now: a quota on a key,
+// an agent or a person. None for any other budget, and the line under its bar is then left out.
+export function blockedCallers(b: BudgetStatus): string[] {
+  const s = b.spec;
+  if (badge(s) !== 'hard' || s.switch_to || (b.state !== 'exhausted' && b.state !== 'over')) return [];
+  const others = SCOPE_FIELDS.some((f) => (f !== 'caller' && s.match?.[f]?.length) || s.exclude?.[f]?.length);
+  return others || s.split_by?.length ? [] : (s.match?.caller ?? []);
 }
 
 // ticks are the shares of the limit that alert; an empty list means [0.8].

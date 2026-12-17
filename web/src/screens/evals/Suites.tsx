@@ -159,7 +159,7 @@ function SuiteName({ obj }: { obj: ApiObject }) {
   const op = specOf(obj).operation;
   return (
     <span className="su-name">
-      <a className="mono su-link" href={suiteRunsHref(obj.name)} title={obj.name}>{obj.name}</a>
+      <a className="ent mono su-link" href={suiteRunsHref(obj.name)} title={obj.name}>{obj.name}</a>
       {op && <span className="muted su-op"><EntityLink kind="operation" name={op} /></span>}
     </span>
   );

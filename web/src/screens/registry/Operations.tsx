@@ -54,7 +54,7 @@ export function Sensitive() {
 // model an operation runs, for the thinking cell.
 function columns(levels: LevelSource['levels']): Column<OpView>[] {
   return [
-    { key: 'name', header: 'Operation', cell: (v) => <a className="mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
+    { key: 'name', header: 'Operation', cell: (v) => <a className="ent mono rg-name" href={href('operations', v.name)}>{v.name}</a> },
     { key: 'type', header: 'Type', width: '120px', cell: (v) => <span className="muted">{v.spec.type}</span> },
     {
       key: 'model', header: 'Model', width: '34%',

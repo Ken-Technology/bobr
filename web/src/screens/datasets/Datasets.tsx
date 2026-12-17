@@ -29,7 +29,7 @@ const COLUMNS: Column<Dataset>[] = [
   {
     key: 'dataset', header: 'Dataset', cell: (d) => (
       <span className="ds-first">
-        <span className="mono ds-name"><a href={href('datasets', d.name)}>{d.name}</a></span>
+        <span className="mono ds-name"><a className="ent" href={href('datasets', d.name)}>{d.name}</a></span>
         <span className="ds-sub muted">{`${count(d.dev)} dev · ${count(d.holdout)} held out`}</span>
       </span>
     ),

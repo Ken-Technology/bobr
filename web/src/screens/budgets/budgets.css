@@ -8,7 +8,7 @@
 .bud .muted{color:var(--muted)}
 
 /* the state filter */
-.bud .bud-filter{margin-bottom:16px;max-width:100%;flex-wrap:wrap}
+.bud .bud-filter{margin-bottom:16px;max-width:100%}
 .bud .bud-n{color:var(--faint);font-variant-numeric:tabular-nums}
 .bud .seg button.on .bud-n{color:var(--muted)}
 .bud .bud-none{min-height:160px}
@@ -16,10 +16,18 @@
 /* the list: the shared table in a card, the bulk bar above it. A name stays on one line; one too long for
    its column ends in an ellipsis, the whole name in its title */
 .bud .bud-list{overflow:hidden}
-.bud .bud-link{display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;color:var(--text);text-decoration:none}
-.bud .bud-link:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.bud .bud-link{display:inline-block;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px}
 .bud .bud-amt{font-size:12px;color:var(--muted)}
+
+/* the scope: each kind in grey words, each name in mono (a link when it has a page), the window on a line under it */
+.bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:220px}
+.bud .bud-k{font-size:12.5px;color:var(--muted)}
+.bud .bud-win{font-size:12px;color:var(--muted)}
+
+/* whose calls a spent hard budget on callers blocks, under its amount; the line under the table says what a tick is */
+.bud .bud-blocks{font-size:12px;color:var(--muted)}
+.bud .bud-foot{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
 
 /* the bar: a track, its fill, and a tick at each alert_at */
 .bud .bud-bar{position:relative;display:block;height:6px;border-radius:4px;background:var(--track)}
@@ -47,4 +55,9 @@
 @media (max-width:767px){
   .bud .bud-filter{border-radius:14px}
   .bud .bud-link{max-width:100%}
+  .bud .bud-scope{min-width:0}
+  /* the header row says what its box does; the state needs no "state" after it; no line for a run-out date there is not */
+  .bud .dtbl.can-sel .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
+  .bud .dtbl-aside .dtbl-lbl{display:none}
+  .bud .dtbl-row > td:has(.bud-noout){display:none}
 }

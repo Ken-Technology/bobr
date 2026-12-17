@@ -53,7 +53,7 @@
 .pg .pg-res-m{margin:0;font-size:13px;overflow-wrap:anywhere}
 .pg .pg-answer{margin:0;font-family:var(--sans);font-size:13.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .pg .pg-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.pg .pg-call{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--violet)}
+.pg .pg-call{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .pg .pg-req{display:flex;flex-direction:column;gap:8px}
 .pg .pg-req pre{margin:0;padding:8px 10px;border-radius:8px;background:var(--well);font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 

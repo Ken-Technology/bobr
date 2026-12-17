@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { RunVerdict, VerdictReason } from './evals';
-import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, sentenceReason, whyLines } from './verdicts';
+import { headlineVerdict, reasonWords, RESULT_TONE, RESULT_WORDS, sentenceReason, soFarWords, whyLines } from './verdicts';
 
 // ALL is every reason code the API names. It is typed by the API's enum, so typecheck fails here when
 // the API adds a code or drops one.
@@ -77,6 +77,9 @@ describe('reasonWords', () => {
       .toBe("The score is 0.850; the suite's minimum is 0.800.");
     expect(reasonWords(full('cost_over', { effect: 'fails', value: 0.0031, limit: 0.0025 })))
       .toBe('`model:small-2` costs $0.0031 per answer, above the $0.0025 limit.');
+    // A cost per answer and its limit keep their decimals: to the cent this would read "$0.01 ... above the $0.01 limit".
+    expect(reasonWords(full('cost_over', { effect: 'fails', value: 0.0123, limit: 0.01 })))
+      .toBe('`model:small-2` costs $0.0123 per answer, above the $0.01 limit.');
     expect(reasonWords(full('latency_over', { effect: 'fails', value: 2400, limit: 2000 })))
       .toBe('`model:small-2` takes 2.4 s at p95, above the 2.0 s limit.');
     expect(reasonWords(full('run_paused_daily_cap'))).toBe('The run is paused by the daily test cap until Nov 27, 00:00 UTC.');
@@ -102,6 +105,14 @@ describe('reasonWords', () => {
     expect(reasonWords(noSplit)).toBe(noSplit.text);
     const proto = { ...full('run_running'), code: 'constructor', text: 'a line named like a built-in' } as unknown as VerdictReason;
     expect(reasonWords(proto)).toBe(proto.text);
+  });
+});
+
+describe('soFarWords', () => {
+  it('says how many cases have a result so far', () => {
+    expect(soFarWords(0)).toBe('No case has a result yet.');
+    expect(soFarWords(1)).toBe('So far 1 case has a result.');
+    expect(soFarWords(1200)).toBe('So far 1,200 cases have a result.');
   });
 });
 

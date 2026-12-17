@@ -102,11 +102,11 @@ function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: ()
           <div className="model">
             {run.family ? (
               <span>
-                Family <a className="mono rg-mlink" href={href('families', run.family)}>{run.family}</a>, on{' '}
-                <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
+                Family <a className="ent mono" href={href('families', run.family)}>{run.family}</a>, on{' '}
+                <a className="ent mono" href={href('models', name)}>{name}</a>
               </span>
             ) : (
-              <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
+              <a className="ent mono" href={href('models', name)}>{name}</a>
             )}
             {m && m.source !== 'operation' && <span className="muted">{FROM_LABEL[m.source]}</span>}
           </div>

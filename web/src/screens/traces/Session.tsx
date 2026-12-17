@@ -44,7 +44,7 @@ export function Session({ id }: { id: string }) {
             {traces.map((t) => (
               <li key={t.trace_id} className="card tl-trace">
                 <div className="tl-card-h">
-                  <a href={href('traces', 't', t.trace_id)}>{t.name || t.trace_id}</a>
+                  <a className="ent" href={href('traces', 't', t.trace_id)}>{t.name || t.trace_id}</a>
                   <Status tone={t.status === 'error' ? 'fail' : 'ok'}>{t.status}</Status>
                 </div>
                 <div className="tl-card-m"><span>{at(t.started_at)}</span><span>{duration(t.duration_ms)}</span><span>{money(t.cost_usd)}</span></div>

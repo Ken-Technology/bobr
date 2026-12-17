@@ -21,7 +21,6 @@ import {
 } from './budget';
 import { BurnChart } from './BurnChart';
 
-const BADGE_TONE = { hard: 'amber', soft: 'outline', observe: 'neutral' } as const;
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 const missing = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found' && !isNotBuilt(e);
 
@@ -98,7 +97,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
       crumbs={[{ label: 'Budgets', href: '#/budgets' }]}
       tabs={st && kind && (
         <span className="bdt-badges">
-          <Pill tone={BADGE_TONE[kind]}>{kind}</Pill>
+          <Pill tone="neutral">{kind}</Pill>
           <Status tone={stateTone((all ?? st).state)}>{(all ?? st).state}</Status>
         </span>
       )}
@@ -353,7 +352,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
       </div>
       {list.map((b) => (
         <div key={b.bucket} className={b.bucket === asked ? 'bdt-tr on' : 'bdt-tr'} role="row">
-          <span className="bdt-b" role="cell"><a href={bucketHref(name, b.bucket)}><BucketName bucket={b.bucket} /></a></span>
+          <span className="bdt-b" role="cell"><a className="ent" href={bucketHref(name, b.bucket)}><BucketName bucket={b.bucket} /></a></span>
           <span className="bdt-n" role="cell">{amount(spec.metric, b.spent)}</span>
           <span className="bdt-n bdt-lim" role="cell">{amount(spec.metric, b.limit)}</span>
           <span className="bdt-u" role="cell">

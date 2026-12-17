@@ -10,6 +10,7 @@
 // label_feed.go) and the A/B gate (internal/ab/gate). Names are in backticks, which ChangeLine draws in mono.
 import { andList, code } from '../../lib/describeChange';
 import { count, decimal, duration, money } from '../../lib/format';
+import { priceUsd } from '../../lib/objects';
 import type { SuiteSpec } from './evals';
 import { everyLabel, SUBJECTS, subjectOf, toPercent } from './suite';
 
@@ -54,7 +55,7 @@ export function gateWords(spec: SuiteSpec): string[] {
     out.push(`It also needs its own score: it fails when bobr is sure that is below ${decimal(g.min)}, and passes only when bobr is sure it is at least ${decimal(g.min)}.`);
   }
   const limits: string[] = [];
-  if (isNum(g.max_cost_usd) && g.max_cost_usd > 0) limits.push(`one answer of the candidate costs more than ${money(g.max_cost_usd)} to make (judges not counted)`);
+  if (isNum(g.max_cost_usd) && g.max_cost_usd > 0) limits.push(`one answer of the candidate costs more than ${priceUsd(g.max_cost_usd)} to make (judges not counted)`);
   if (isNum(g.max_latency_ms) && g.max_latency_ms > 0) limits.push(`the candidate's slowest 5% of answers take longer than ${duration(g.max_latency_ms)}`);
   if (limits.length) out.push(`It fails when ${limits.join(', or when ')}.`);
   const minN = isNum(g.min_n) && g.min_n > 0 ? g.min_n : MIN_N;

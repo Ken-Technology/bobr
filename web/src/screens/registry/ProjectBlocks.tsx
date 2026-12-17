@@ -35,7 +35,7 @@ type Unit = 'usd' | 'count' | 'days' | 'minutes' | 'gib' | 'ttl' | 'percent' | '
 const GIB = 2 ** 30;
 // clean drops the float noise a division leaves (0.7 * 100 is 70.00000000000001).
 const clean = (v: number) => Number(v.toPrecision(8));
-const usd = (v: number) => (Number.isInteger(v) ? `$${count(v)}` : money(v));
+const usd = (v: number) => money(v);
 const plural = (v: number, one: string) => `${units(v)} ${v === 1 ? one : `${one}s`}`;
 const same = (v: number) => v;
 // label is the unit beside the field; to and from turn a shown value into the stored one and back.

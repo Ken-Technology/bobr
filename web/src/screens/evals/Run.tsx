@@ -86,6 +86,12 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
     gate.reload();
   });
 
+  // While the run is running or paused, The numbers has nothing to show until a summary or a diff comes: its
+  // candidates would only say "No summary yet", which the result already says in words.
+  const going = run?.status === 'running' || run?.status === 'paused';
+  const diffError = diffData ? undefined : diff.error;
+  const numbers = !going || Boolean(run?.summary?.candidates?.length) || Boolean(diffData?.diffs?.length || diffData?.pairwise?.length) || Boolean(diffError);
+
   let body;
   if (gone) {
     body = <EmptyState title={`No run ${id}`} action={<a className="link" href="#/evals">All evals</a>} />;
@@ -99,8 +105,12 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
         <RunTested run={run} />
         <RunChecks run={run} />
         <RunCases run={run} diffs={diffData?.diffs ?? run.summary?.diffs ?? []} gate={gateData} openCase={openCase} />
-        <h2 className="ev-h2">The numbers</h2>
-        <RunNumbers run={run} gate={gateData} diff={{ data: diffData, error: diffData ? undefined : diff.error, reload: diff.reload }} />
+        {numbers && (
+          <>
+            <h2 className="ev-h2">The numbers</h2>
+            <RunNumbers run={run} gate={gateData} diff={{ data: diffData, error: diffError, reload: diff.reload }} />
+          </>
+        )}
       </div>
     );
   }

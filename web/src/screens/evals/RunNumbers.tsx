@@ -6,6 +6,7 @@
 // the page now.
 import type { ReactElement } from 'react';
 import { count, duration, money, percent } from '../../lib/format';
+import { EntityLink } from '../../ui/EntityLink';
 import { Card, CardHeader, ErrorState, Status } from '../../ui/kit';
 import {
   type CandidateSummary,
@@ -118,7 +119,7 @@ function Flips({ run, d, what }: { run: EvalRun; d: PairedDiff; what: keyof type
           <span className="muted">{w.label}</span>
           {flips.map((f) => (
             <span key={f.case_id} className="ev-fl">
-              <a className="mono" href={runHref(run.id, f.case_id)}>{f.case_id}</a>
+              <a className="ent mono" href={runHref(run.id, f.case_id)}>{f.case_id}</a>
               <span className="muted">{`${f.passes} passes`}</span>
             </span>
           ))}
@@ -165,7 +166,7 @@ function DiffBlock({ run, d, code, onCode }: { run: EvalRun; d: PairedDiff; code
 function PairwiseLine({ p }: { p: PairwiseSummary }) {
   return (
     <div className="ev-pw">
-      <span className="mono">{p.judge}</span>
+      <EntityLink kind="judge" name={p.judge} preview={false} />
       <span className="mono">{`${p.candidate} vs ${p.baseline}`}</span>
       <span>{plural(p.wins, 'win')}</span>
       <span>{plural(p.losses, 'loss', 'losses')}</span>

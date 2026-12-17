@@ -85,6 +85,7 @@ describe('budget detail screen', () => {
     expect(screen.getByText('82% of $5.00 used')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'fake-a-monthly' })).toBeTruthy();
     expect(screen.getByText('soft')).toBeTruthy();
+    expect(screen.getByText('soft').className).toBe('pill nt');
     expect(screen.getByText('alert')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Budgets', current: false }).getAttribute('href')).toBe('#/budgets');
     const current = [...document.querySelectorAll('a[aria-current="page"]')];
@@ -97,6 +98,7 @@ describe('budget detail screen', () => {
     expect(await screen.findByText('When spent, calls run on small-1')).toBeTruthy();
     expect(screen.getByText('Limit $3.00 per bucket')).toBeTruthy();
     expect(screen.getByText('hard')).toBeTruthy();
+    expect(screen.getByText('hard').className).toBe('pill nt');
 
     cleanup();
     renderWithApp({ hash: '#/budget/fc', routes: routesAt(now) });
@@ -163,7 +165,7 @@ describe('budget detail screen', () => {
     expect(location.hash).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-a');
     expect(await screen.findByText('Show all buckets')).toBeTruthy();
     await waitFor(() => expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=t-a')).toBe(true));
-    expect(await screen.findByRole('img', { name: /^Spend \$0\.9000 of \$3\.00 in bucket tenant=t-a so far this month/ })).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /^Spend \$0\.90 of \$3\.00 in bucket tenant=t-a so far this month/ })).toBeTruthy();
   });
 
   it('keeps the page, the loaded buckets and the search while a bucket loads', async () => {
@@ -338,14 +340,14 @@ describe('budget detail screen', () => {
     const fmt = (n: number) => amountOf(fcStatus.spec.metric, n);
     expect(fc.drift).toBe(0.5);
     expect(await screen.findByText(`bobr's running count is ${fmt(fc.counter)}, and a fresh sum of the calls it counts is ${fmt(fc.ledger)}: `
-      + '$0.5000 apart. The daily check recounts it.')).toBeTruthy();
+      + '$0.50 apart. The daily check recounts it.')).toBeTruthy();
     expect(screen.queryByText(/matches a fresh sum/)).toBeNull();
   });
 
   it('shows the bounds for a hard budget only', async () => {
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
-    expect(await screen.findByText('Can go over by about $0.1200 (tries in flight: 4)')).toBeTruthy();
-    expect(screen.getByText("Can refuse up to $0.3000 early (other processes' unused leases)")).toBeTruthy();
+    expect(await screen.findByText('Can go over by about $0.12 (tries in flight: 4)')).toBeTruthy();
+    expect(screen.getByText("Can refuse up to $0.30 early (other processes' unused leases)")).toBeTruthy();
 
     cleanup();
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
@@ -356,7 +358,7 @@ describe('budget detail screen', () => {
 
   it('shows the untrusted spend, muted when it is 0', async () => {
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
-    const line = await screen.findByText('$0.2000 in rows other apps posted. They never count toward this budget.');
+    const line = await screen.findByText('$0.20 in rows other apps posted. They never count toward this budget.');
     expect(line.className).toBe('bdt-line');
 
     cleanup();

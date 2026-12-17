@@ -169,7 +169,7 @@ describe('codeDiffOf', () => {
 describe('runStatus', () => {
   it('colors each status and adds the stop reason', () => {
     expect(runStatus({ status: 'done' })).toEqual({ tone: 'green', text: 'done' });
-    expect(runStatus({ status: 'running' })).toEqual({ tone: 'violet', text: 'running' });
+    expect(runStatus({ status: 'running' })).toEqual({ tone: 'neutral', text: 'running' });
     expect(runStatus({ status: 'paused', stop_reason: 'budget' })).toEqual({ tone: 'amber', text: 'paused: budget' });
     expect(runStatus({ status: 'stopped', stop_reason: 'budget' })).toEqual({ tone: 'amber', text: 'stopped: budget' });
     expect(runStatus({ status: 'failed' })).toEqual({ tone: 'fail', text: 'failed' });

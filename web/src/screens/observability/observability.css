@@ -52,8 +52,7 @@
 .obs .obs-ops{list-style:none;margin:0;padding:0 16px 8px}
 .obs .obs-ops li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
 .obs .obs-ops li:first-child{border-top:0}
-.obs .obs-ops a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--violet)}
-.obs .obs-ops a:hover{text-decoration:underline;text-underline-offset:3px}
+.obs .obs-ops a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .obs .obs-ops .muted{flex:none;margin-left:auto;font-size:12.5px}
 .obs .obs-ops .obs-reg{flex:none}
 .obs .obs-kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0}

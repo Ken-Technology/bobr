@@ -3,7 +3,8 @@
 
 // The words of "What was tested": the data a run read, what each side ran, each check and the bar to pass,
 // from the run's `tested`. Pure functions, so every sentence a person reads is tested on its own.
-import { count, dateShort, decimal, duration, money, percent } from '../../lib/format';
+import { count, dateShort, decimal, duration, percent } from '../../lib/format';
+import { priceUsd } from '../../lib/objects';
 import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import { plural, type RunCheck, type RunSide, type RunTested } from './evals';
 
@@ -35,9 +36,9 @@ export function casesWords(t: Pick<RunTested, 'cases' | 'dataset_cases' | 'sampl
 
 export type RowKey = 'model' | 'thinking' | 'prompt' | 'max_tokens' | 'temperature' | 'vendors' | 'variant';
 
-// SideCell is one fact of one side: its value, in mono when it is a name and linked when that name has a page,
-// a version after it, and a muted note under it.
-export interface SideCell { value: string; mono?: boolean; link?: 'model' | 'prompt'; version?: string; note?: string }
+// SideCell is one fact of one side: its value, in mono when it is a name and linked when that name has a page
+// (vendors, each a link, for the vendors a side ran on), a version after it, and a muted note under it.
+export interface SideCell { value: string; mono?: boolean; link?: 'model' | 'prompt'; vendors?: string[]; version?: string; note?: string }
 
 export interface SideRow { key: RowKey; label: string; cells: (SideCell | undefined)[]; differs: boolean }
 
@@ -72,7 +73,7 @@ const ROWS: { key: RowKey; label: string; cell(r: Ran): SideCell | undefined }[]
   },
   { key: 'max_tokens', label: 'Max output tokens', cell: (r) => (r.max_tokens ? { value: count(r.max_tokens) } : undefined) },
   { key: 'temperature', label: 'Temperature', cell: (r) => (typeof r.temperature === 'number' ? { value: decimal(r.temperature) } : undefined) },
-  { key: 'vendors', label: 'Vendors', cell: (r) => (r.vendors?.length ? { value: r.vendors.join(', then '), mono: true } : undefined) },
+  { key: 'vendors', label: 'Vendors', cell: (r) => (r.vendors?.length ? { value: r.vendors.join(', then '), mono: true, vendors: r.vendors } : undefined) },
   { key: 'variant', label: 'Variant', cell: (r) => (r.variant ? { value: r.variant, mono: true } : undefined) },
 ];
 
@@ -171,7 +172,7 @@ export function passWords(t: Pick<RunTested, 'gate' | 'item_pass' | 'sides'>): s
   const scored = paired ? plural(minN, 'case scored by both sides', 'cases scored by both sides') : plural(minN, 'scored case');
   out.push(`The gate reads ${splitWords(g.split ?? 'holdout')} and needs at least ${scored}, with at most ${percent(g.max_grader_errors ?? 0.1)} grader errors and ${percent(g.max_errors ?? 0.1)} generation errors.`);
   const limits: string[] = [];
-  if (g.max_cost_usd) limits.push(`it costs more than ${money(g.max_cost_usd)} a case`);
+  if (g.max_cost_usd) limits.push(`it costs more than ${priceUsd(g.max_cost_usd)} a case`);
   if (g.max_latency_ms) limits.push(`its p95 latency is over ${duration(g.max_latency_ms)}`);
   if (limits.length) out.push(`A candidate fails when ${limits.join(' or ')}.`);
   out.push(caseBar);

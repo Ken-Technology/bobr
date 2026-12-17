@@ -58,8 +58,6 @@
 .bdt .bdt-tr.on,.bdt .bdt-tr.on:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
 .bdt .bdt-tr:last-child{border-radius:0 0 10px 10px}
 .bdt .bdt-b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bdt .bdt-b a{color:var(--text);text-decoration:none}
-.bdt .bdt-b a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .bdt .bdt-n{text-align:right;font-variant-numeric:tabular-nums}
 .bdt .bdt-u{display:flex;align-items:center;gap:10px;min-width:0}
 .bdt .bdt-u .bud-bar{flex:1}

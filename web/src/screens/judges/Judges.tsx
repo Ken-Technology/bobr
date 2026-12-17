@@ -141,7 +141,7 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
       // The space reads "helpful v2" to a screen reader and in the row's checkbox name; the flex row draws the gap.
       key: 'judge', header: 'Judge', cell: (j) => (
         <span className="jg-who">
-          <a className="mono jg-name" href={href('judges', j.name)}>{j.name}</a>{' '}
+          <a className="ent mono jg-name" href={href('judges', j.name)}>{j.name}</a>{' '}
           <span className="muted jg-v">v{j.version}</span>
         </span>
       ),
@@ -576,8 +576,8 @@ function NotCalibrated({ overview }: { overview: JudgeOverview }) {
 }
 
 // JudgePage reads one route, the judge's overview, which carries its calibration answer, its kind and what
-// answers for it, and its rubric's questions and bar.
-export function JudgePage({ name }: { name: string }) {
+// answers for it, and its rubric's questions and bar. show 'disagreements' scrolls to where it disagreed with people.
+export function JudgePage({ name, show }: { name: string; show?: string }) {
   const { data: o, error, reload } = useApi<JudgeOverview>(overviewPath(name));
   // Every state sits in the scroll content, as the other pages', so a missing judge or an error
   // shows at the top.
@@ -599,7 +599,7 @@ export function JudgePage({ name }: { name: string }) {
         <JudgeTrustCard overview={o} onChanged={reload} />
         <JudgeWhatCard overview={o} onChanged={reload} />
         {/* Keyed by the newest calibration, so a new one reads its disagreements again. */}
-        <JudgeDisagreements key={o.trust.calibrated_at ?? 'none'} overview={o} />
+        <JudgeDisagreements key={o.trust.calibrated_at ?? 'none'} overview={o} focus={show === 'disagreements'} />
         <JudgeRecentVerdicts overview={o} />
         <h2 className="jg-h2">The numbers</h2>
         <Versions answer={a} />

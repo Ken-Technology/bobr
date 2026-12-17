@@ -135,7 +135,7 @@ export function CatalogList({ query }: { query: URLSearchParams }) {
         </div>
         {models.map((m) => (
           <div key={m.id} className="ct-tr ct-model">
-            <a className="mono ct-name" href={identityHref(m.id)}>{m.id}</a>
+            <a className="ent mono ct-name" href={identityHref(m.id)}>{m.id}</a>
             <span className="mono muted ct-ell ct-fam">{m.family || '-'}</span>
             <span className="muted ct-rel">{m.release_date || '-'}</span>
             <span className="ct-st"><StatusText status={m.status} /></span>
