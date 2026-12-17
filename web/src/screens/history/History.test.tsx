@@ -305,6 +305,39 @@ describe('Settings > History: badges, names and blocks', () => {
     expect(own.classList.contains('hs-block')).toBe(false);
     expect(within(own).getByText('other note')).toBeTruthy();
   });
+
+  it('starts a new entry on another behalf, in another minute, or after a change set between', async () => {
+    const by = { actor: 'ops-agent', actor_kind: 'key', on_behalf_of: 'TASK-7', reason: 'weekly review' } as const;
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(195, 'model', 'small-1', { price: { input: 0.2 } }, { price: { input: 0.3 } }, { ...by, created_at: '2026-12-15T10:05:10Z' }),
+      change(194, 'model', 'large-1', { price: { input: 1 } }, { price: { input: 2 } }, { ...by, on_behalf_of: 'TASK-8', created_at: '2026-12-15T10:05:05Z' }),
+      change(193, 'model', 'embed-1', { price: { input: 0.1 } }, { price: { input: 0.2 } }, { ...by, on_behalf_of: 'TASK-8', created_at: '2026-12-15T10:04:59Z' }),
+      MOVED[0],
+      // Would join embed-1 but for the set between them.
+      change(191, 'model', 'mid-1', { price: { input: 0.5 } }, { price: { input: 0.6 } }, { ...by, on_behalf_of: 'TASK-8', created_at: '2026-12-15T10:04:58Z' }),
+    ], next_cursor: '', change_sets: [MOVE] } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    expect(document.querySelectorAll('.hs-block')).toHaveLength(0);
+    for (const n of ['small-1', 'large-1', 'embed-1', 'mid-1']) {
+      const row = screen.getByRole('link', { name: n }).closest('.chg') as HTMLElement;
+      expect(within(row).getByText(/^version/)).toBeTruthy();
+      expect(within(row).getByRole('button', { name: 'Revert' })).toBeTruthy();
+    }
+    const set = screen.getByText(MOVE.title).closest('.chg') as HTMLElement;
+    expect(within(set).getByRole('button', { name: 'Show changes' })).toBeTruthy();
+    expect(within(set).queryByRole('button', { name: 'Revert' })).toBeNull();
+  });
+
+  it('keeps Revert on a change that created its object, inside a block', async () => {
+    const page: FixtureRoute = { method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [
+      change(186, 'model', 'tiny-1', { price: { input: 0.1 } }, { price: { input: 0.2 } }),
+      change(185, 'model', 'tiny-1', null, { price: { input: 0.1 } }),
+    ], next_cursor: '' } }) };
+    await renderSettled({ routes: [page, ...routes()], hash: '#/history' });
+    const block = document.querySelector('.hs-block') as HTMLElement;
+    expect(block.querySelectorAll('.hs-sub')).toHaveLength(2);
+    expect(within(block).getAllByRole('button', { name: 'Revert' })).toHaveLength(2);
+  });
 });
 
 describe('Settings > History: the rest of what it says', () => {
