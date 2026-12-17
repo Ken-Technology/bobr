@@ -15,4 +15,8 @@ describe('review stylesheet', () => {
   it('sizes the buttons column to its buttons', () => {
     expect(css).toMatch(/\.rv \.rv-row\{display:grid;grid-template-columns:128px minmax\(0,1fr\) 72px auto;/);
   });
+
+  it('draws failing test calls red, on the kit\'s neutral pill', () => {
+    expect(css).toMatch(/\.rv \.rv-kind\.rv-red\{background:var\(--red-bg\);color:var\(--red\)\}/);
+  });
 });

@@ -70,6 +70,9 @@ describe('review screen', () => {
     expect(within(itemOf('fake-a/Swift-2')).getByText('No catalog match')).toBeTruthy();
     expect(within(itemOf('demo:size')).getByText('Source to check')).toBeTruthy();
     expect(within(itemOf('family:swift:acme/swift-4')).getByText('Family held')).toBeTruthy();
+    expect(within(itemOf('family:cirrus:nimbus/cirrus-1')).getByText('Test calls fail').className).toBe('pill nt rv-kind rv-red');
+    expect(within(itemOf('fake-a/swift-latest')).getByText('No catalog match').className).toBe('pill nt rv-kind');
+    expect(within(itemOf('family:swift:acme/swift-4')).getByText('Family held').className).toBe('pill am rv-kind');
     expect(screen.queryByText('unmatched')).toBeNull();
     expect(within(itemOf('fake-a/swift-latest')).getByText(
       'It is a moving alias: its target changes without notice, so it cannot be mapped. Reject it.',

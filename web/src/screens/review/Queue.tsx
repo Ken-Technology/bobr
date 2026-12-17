@@ -231,10 +231,12 @@ function Item({ item, admin, editor, onDone }: { item: ReviewItem; admin: boolea
   const reopenable = item.status === 'rejected' && item.kind === 'unmatched';
   const buttons = (isOpen && ((admin && acceptable(item)) || editor)) || (reopenable && editor);
   const routed = routedLine(item);
+  // The kit has no red pill: failing test calls are the screen's own red on a neutral one.
+  const tone = kindTone(item.kind);
   return (
     <div className="rv-item">
       <div className="rv-row">
-        <Pill tone={kindTone(item.kind)} className="rv-kind">{kindWords(item.kind)}</Pill>
+        <Pill tone={tone === 'red' ? 'neutral' : tone} className={tone === 'red' ? 'rv-kind rv-red' : 'rv-kind'}>{kindWords(item.kind)}</Pill>
         <div className="rv-main">
           <div className="rv-subj">
             {/* A sentence holds up to two values from outside bobr, so it may run to twice a line. */}
