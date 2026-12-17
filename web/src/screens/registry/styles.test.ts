@@ -19,4 +19,11 @@ describe('registry stylesheets', () => {
   it('keeps an operation\'s thinking level on one line', async () => {
     expect(await sheet('registry.css')).toContain('.rg .rg-think{white-space:nowrap}');
   });
+
+  it("draws no table header box on an Operations card, whose box is in the card's header", async () => {
+    const css = await sheet('registry.css');
+    expect(css).toContain('.rg .rg-ops .dtbl-hd .dtbl-ck input{display:none}');
+    expect(phone(css)).toContain('.rg .rg-ops .dtbl thead{display:none}');
+    expect(css).toContain('.rg .rg-gh h2 .mono{font-size:14px;font-weight:600}');
+  });
 });

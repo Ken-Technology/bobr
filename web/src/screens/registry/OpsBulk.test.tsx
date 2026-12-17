@@ -54,10 +54,33 @@ describe('operations: selecting rows', () => {
     expect(within(row).getByText('A/B').className).toBe('pill nt');
   });
 
+  it("heads each group's card with its box, its name, how many operations it shows, what it sets, and one menu", async () => {
+    const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    const head = cardOf('support').querySelector('.rg-gh') as HTMLElement;
+    expect(head.querySelector('.rg-gcount')?.textContent).toBe('5 operations');
+    expect(head.querySelector('.rg-gset')?.textContent).toBe('Model small-1 · Eval gate Required');
+    expect(cardOf('search').querySelector('.rg-gset')).toBeNull();
+    // The box in the header ticks the card's rows; some ticked shows it mixed.
+    const all = within(head).getByRole('checkbox', { name: 'Select all in support' }) as HTMLInputElement;
+    await user.click(box('lead.fit'));
+    expect(all.indeterminate).toBe(true);
+    await user.click(all);
+    expect(within(bar()!).getByText('5 selected')).toBeTruthy();
+    expect(all.checked).toBe(true);
+    await user.click(all);
+    expect(bar()).toBeNull();
+    // Edit group and Rename group are one menu, so Rename is two clicks away.
+    await user.click(within(head).getByRole('button', { name: 'More for group support' }));
+    expect(within(head).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Edit group', 'Rename group']);
+    await user.click(within(head).getByRole('menuitem', { name: 'Rename group' }));
+    expect(await screen.findByRole('dialog', { name: /Rename · group support/ })).toBeTruthy();
+  });
+
   it('ticks a group from its card, a range with Shift, rows of two cards together, and starts over on a new filter', async () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await user.click(within(cardOf('support')).getByRole('checkbox', { name: 'Select all shown rows' }));
+    await user.click(within(cardOf('support')).getByRole('checkbox', { name: 'Select all in support' }));
     expect(within(bar()!).getByText('5 selected')).toBeTruthy();
     await user.click(within(bar()!).getByRole('button', { name: 'Clear' }));
     expect(bar()).toBeNull();
@@ -101,7 +124,7 @@ describe('operations: selecting rows', () => {
     const { user } = renderWithApp({ routes: ROUTES, hash: '#/operations?type=chat' });
     await screen.findByRole('link', { name: 'support.reply' });
     expect(screen.queryByRole('link', { name: 'lead.fit' })).toBeNull();
-    await user.click(within(cardOf('support')).getByRole('checkbox', { name: 'Select all shown rows' }));
+    await user.click(within(cardOf('support')).getByRole('checkbox', { name: 'Select all in support' }));
     expect(within(bar()!).getByText('4 selected')).toBeTruthy();
     await user.click(within(bar()!).getByRole('button', { name: 'Delete' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete · 4 operations' });

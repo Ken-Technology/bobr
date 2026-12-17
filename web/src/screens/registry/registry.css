@@ -34,7 +34,13 @@
 /* The operations list: the bulk bar above the group cards stays in view while they scroll; a group's own model in
    its card header; a sentence in a bulk drawer. */
 .rg .rg-stack > .bulk-bar{position:sticky;top:0;z-index:3;border:1px solid var(--line);border-radius:10px}
-.rg .rg-gm{font-size:12.5px}
+/* A group card's header on Operations: its box, its name as a section title, how many operations it shows, what
+   it sets, and its More menu. Its table draws no header box: the header's box ticks the card's rows. */
+.rg .rg-gh h2 .mono{font-size:14px;font-weight:600}
+.rg .rg-gbox{flex:none;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
+.rg .rg-gcount{font-size:12.5px}
+.rg .rg-gset{min-width:0;font-size:12px}
+.rg .rg-ops .dtbl-hd .dtbl-ck input{display:none}
 .rg .rg-say{margin:0;font-size:13.5px;line-height:1.5}
 /* The model page's Upstream property: the state, and Open in inbox beside it. */
 .rg .rg-up{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -174,6 +180,7 @@
   .rg .rg-tr{padding:0 14px}
   .rg .rg-ov{grid-template-columns:minmax(0,1fr) auto}
   .rg .rg-ov > :nth-child(2){display:none}
+  .rg .rg-ops .dtbl thead{display:none}
 }
 /* a vendor's Models <vendor> lists card: the header wraps its filter and Add on a narrow screen */
 .rg .rg-lh{flex-wrap:wrap;row-gap:8px}

@@ -5,12 +5,12 @@
 // who may edit operations ticks rows in any of them, one selection for the page: a card's header box ticks its
 // group, Shift+click ticks a run of rows across the cards, and a new filter starts from nothing. The bar above the
 // cards holds the actions (OpsBulk.tsx).
-// A group is added, edited and deleted in GroupEditor, and New operation opens OperationEditor. A group is renamed
-// from its card with Rename (RenameDrawer).
-import { useState } from 'react';
+// A group is added, edited and deleted in GroupEditor, and New operation opens OperationEditor. A group's card has
+// one More menu: Edit group opens GroupEditor, Rename group the RenameDrawer.
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
-import type { BulkResult } from '../../lib/changeSets';
-import { useSelection } from '../../lib/selection';
+import { type BulkResult, howMany } from '../../lib/changeSets';
+import { type Selection, useSelection } from '../../lib/selection';
 import { type LevelSource, levelShown } from '../../lib/thinking';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
@@ -19,15 +19,16 @@ import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Pill } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Icon, Pill } from '../../ui/kit';
+import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { SetApplied } from '../../ui/SetApplied';
 import { GroupEditor } from './GroupForm';
 import { OperationEditor } from './OperationForm';
 import { opsActions } from './OpsBulk';
 import { runModel } from './opsThinking';
-import { byName, editRole, levelSource, modelsRun, type OpView, opView, type Registry, specOf } from './registry';
-import { FROM_LABEL } from './Settings';
+import { byName, editRole, levelSource, modelsRun, type OpView, opView, type Registry, SETTING_KEYS, specOf } from './registry';
+import { FROM_LABEL, SETTING_LABEL, settingWords } from './Settings';
 
 export const TYPES: OperationSpec['type'][] = ['chat', 'embedding', 'rerank', 'transcription', 'speech', 'image', 'video', 'ocr', 'evaluation', 'external', 'realtime'];
 
@@ -48,6 +49,31 @@ export function Sensitive() {
     </span>
   );
 }
+
+// GroupBox is the box in a group card's header: it ticks every row the card shows, or clears them when all are
+// ticked; some ticked shows it mixed. The card's table draws no header box of its own (registry.css).
+function GroupBox({ group, keys, sel }: { group: string; keys: string[]; sel: Selection }) {
+  const box = useRef<HTMLInputElement>(null);
+  const picked = keys.filter((k) => sel.selected.has(k)).length;
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = picked > 0 && picked < keys.length;
+  });
+  const toggle = () => {
+    const next = new Set(sel.selected);
+    for (const k of keys) {
+      if (picked < keys.length) next.add(k);
+      else next.delete(k);
+    }
+    sel.onSelect(next);
+  };
+  return (
+    <input ref={box} type="checkbox" className="rg-gbox" aria-label={`Select all in ${group}`}
+      checked={keys.length > 0 && picked === keys.length} onChange={toggle} />
+  );
+}
+
+// groupSet is what a group sets, in the order the operation page lists settings.
+const groupSet = (g: GroupSpec) => SETTING_KEYS.filter((k) => g.settings?.[k] !== undefined).map((k) => [k, g.settings![k]] as const);
 
 // The columns of every group's table. The first cell is the name link alone: the table names a row's checkbox
 // after it ("Select support.reply"). The flags sit beside the name on a phone. levels reads the levels of the
@@ -168,23 +194,31 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
             <EmptyState title="No operations match." action={<a className="link" href={href('operations')}>Clear the filter</a>} />
           ) : (
             cards.map((c) => {
-              const model = specOf<GroupSpec>(c.object).settings?.model;
+              const set = groupSet(specOf<GroupSpec>(c.object));
+              const items: MoreItem[] = canGroup ? [
+                { key: 'edit', label: 'Edit group', run: () => setGroup(c.object ? { object: c.object } : { name: c.name }) },
+                ...(c.object ? [{ key: 'rename', label: 'Rename group', run: () => setRenaming(c.name) }] : []),
+              ] : [];
               return (
-                <Card key={c.name} className="rg-list">
-                  <CardHeader title={<span className="mono">{c.name}</span>}>
-                    {model && <span className="muted rg-gm">Model <span className="mono">{model}</span></span>}
+                <Card key={c.name} className="rg-list rg-ops">
+                  <div className="card-h rg-gh">
+                    {canEdit && c.ops.length > 0 && <GroupBox group={c.name} keys={c.ops.map(nameOf)} sel={sel} />}
+                    <h2><span className="mono">{c.name}</span></h2>
+                    {c.ops.length > 0 && <span className="muted rg-gcount">{howMany(c.ops.length, 'operation')}</span>}
+                    {set.length > 0 && (
+                      <span className="muted rg-gset">
+                        {set.map(([k, value], i) => (
+                          <Fragment key={k}>
+                            {i > 0 && ' · '}
+                            <span className="rg-gm">{SETTING_LABEL[k]} {settingWords(k, value)}</span>
+                          </Fragment>
+                        ))}
+                      </span>
+                    )}
                     {!c.object && <span className="faint rg-hint">No group object</span>}
-                    {canGroup && (
-                      <IconButton
-                        icon="settings"
-                        label="Edit group"
-                        onClick={() => setGroup(c.object ? { object: c.object } : { name: c.name })}
-                      />
-                    )}
-                    {canGroup && c.object && (
-                      <Button size="xs" aria-label={`Rename group ${c.name}`} onClick={() => setRenaming(c.name)}>Rename</Button>
-                    )}
-                  </CardHeader>
+                    <span className="sp" />
+                    <MoreMenu label={`More for group ${c.name}`} items={items} />
+                  </div>
                   {c.ops.length ? (
                     <DataTable rows={c.ops} columns={cols} rowKey={nameOf} label={`Operations in ${c.name}`}
                       selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined}

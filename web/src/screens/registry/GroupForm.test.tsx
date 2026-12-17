@@ -125,7 +125,8 @@ const expectWords = (lines: string[]) => {
 
 async function editGroup(user: UserEvent, group: string): Promise<HTMLElement> {
   await screen.findByRole('link', { name: 'support.reply' });
-  await user.click(within(cardOf(group)!).getByRole('button', { name: 'Edit group' }));
+  await user.click(within(cardOf(group)!).getByRole('button', { name: `More for group ${group}` }));
+  await user.click(within(cardOf(group)!).getByRole('menuitem', { name: 'Edit group' }));
   return screen.findByRole('dialog', { name: `group ${group}` });
 }
 
@@ -187,7 +188,8 @@ describe('group form', () => {
     await screen.findByRole('link', { name: 'search.embed' });
     const card = cardOf('search')!;
     expect(within(card).getByText('No group object')).toBeTruthy();
-    await user.click(within(card).getByRole('button', { name: 'Edit group' }));
+    await user.click(within(card).getByRole('button', { name: 'More for group search' }));
+    await user.click(within(card).getByRole('menuitem', { name: 'Edit group' }));
     const drawer = await screen.findByRole('dialog', { name: 'New group search' });
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Name')).toBeNull();
@@ -266,7 +268,7 @@ describe('group form', () => {
     const { user, calls } = renderWithApp({ routes: [signedInAs('change'), ...serve(store)], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     expect(screen.getByRole('button', { name: 'New operation' })).toBeTruthy();
-    expect(within(cardOf('support')!).getByRole('button', { name: 'Edit group' })).toBeTruthy();
+    expect(within(cardOf('support')!).getByRole('button', { name: 'More for group support' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'New group' }));
     const drawer = await screen.findByRole('dialog', { name: 'New group' });
     await user.type(within(drawer).getByLabelText('Name'), 'billing');
@@ -308,7 +310,7 @@ describe('group form', () => {
     renderWithApp({ routes: [signedInAs('read'), ...serve(objects())], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     expect(screen.queryByRole('button', { name: 'New group' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit group' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for group/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New operation' })).toBeNull();
   });
 });

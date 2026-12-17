@@ -58,7 +58,16 @@ const PATHS: Path[] = [
   // Operations, groups, overrides, models, routes, vendors and the project settings: web/src/screens/registry.
   { screen: 'registry', name: 'new operation', route: '#/operations', open: (u) => editor(u, 'New operation', /^New operation/) },
   { screen: 'registry', name: 'new group', route: '#/operations', open: (u) => editor(u, 'New group', /^New group/) },
-  { screen: 'registry', name: 'edit a group', route: '#/operations', open: (u) => editor(u, /^Edit group/, /group /) },
+  { screen: 'registry', name: 'edit a group, from its card menu', route: '#/operations',
+    open: async (u) => {
+      await press(u, /^More for group/);
+      await u.click(await screen.findByRole('menuitem', { name: 'Edit group' }));
+      return waitFor(() => {
+        const drawer = screen.getByRole('dialog', { name: /group / });
+        if (!drawer.querySelector('fieldset.oe-fields')) throw new Error('The group editor has not drawn its form yet.');
+        return drawer;
+      });
+    } },
   { screen: 'registry', name: 'edit an operation', route: '#/operations/support.reply', open: (u) => editor(u, 'Edit', OP) },
   { screen: 'registry', name: "change an operation's model", route: '#/operations/support.reply', open: (u) => editor(u, 'Change model', OP) },
   { screen: 'registry', name: "change an operation's thinking", route: '#/operations/support.reply', open: (u) => editor(u, 'Change thinking', OP) },

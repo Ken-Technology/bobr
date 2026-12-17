@@ -794,7 +794,8 @@ describe('registry: screens', () => {
     expect(within(card).getByText('No group object')).toBeTruthy();
     const support = screen.getByRole('link', { name: 'support.reply' }).closest('.card') as HTMLElement;
     expect(within(support).queryByText('No group object')).toBeNull();
-    await user.click(within(card).getByRole('button', { name: 'Edit group' }));
+    await user.click(within(card).getByRole('button', { name: 'More for group search' }));
+    await user.click(within(card).getByRole('menuitem', { name: 'Edit group' }));
     expect(await screen.findByRole('dialog', { name: 'New group search' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New group search' })).toBeNull());
