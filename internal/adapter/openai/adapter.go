@@ -41,7 +41,12 @@ func (a *Adapter) Name() string { return "openai" }
 // Chat posts to t.BaseURL (trailing "/" trimmed) + "/chat/completions". Every failure is a *core.VendorError.
 // A 200 answer the vendor billed but bobr refuses (no text, or a refusal) comes back as the response, which
 // carries the usage, together with the error.
+//
+// On a host whose dialect says upstream stream, the call goes as a stream, read to its end (chatFromStream).
 func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
+	if t.Dialect.Upstream == core.DialectStream {
+		return a.chatFromStream(ctx, t, req)
+	}
 	body, err := EncodeRequest(req, t)
 	if err != nil {
 		return nil, encodeError(err)

@@ -8221,6 +8221,16 @@ export interface components {
              *     mode, and a fast entry on it is refused.
              */
             speed?: string;
+            /**
+             * @description How a chat goes to the host: `as_asked` (the default; a stream
+             *     only when the caller streams) or `stream` (always a stream, for a
+             *     host that wants every chat streamed: a call the caller did not
+             *     stream is read from the stream to its end and answered whole).
+             *     With `stream`, a failure after the host's first output is not
+             *     sent again, and an error event's type names its kind as the
+             *     status it pairs with would.
+             */
+            upstream?: string;
         };
         /** @description Prices the units of a call whose facts match. Every `when` entry must equal the call's fact. */
         UnitRule: {

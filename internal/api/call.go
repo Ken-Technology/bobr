@@ -513,6 +513,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if in.Committed != nil && in.Committed() {
 			att.Committed = true // the caller already has this attempt's answer
 		}
+		if att.Err != nil && att.Err.Committed {
+			att.Committed = true // the vendor's stream failed after its first output: the call is not sent again
+		}
 		// A cut by the route's reserve says so here, not only in the router: a pool reads the attempt before it.
 		att.Err = core.ReserveCut(ctx, att.Err, att.Committed)
 		if att.Err != nil {

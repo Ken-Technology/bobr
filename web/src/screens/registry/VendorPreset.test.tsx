@@ -287,7 +287,7 @@ describe('vendors: add from a preset', () => {
 describe('vendors: buildSpec', () => {
   const form: PresetForm = {
     adapter: 'openai', base_url: 'https://api.example.com/v1', key_header: '', auth: 'header', platform: '', region: '', service: '', project: '', query: '',
-    dialect: { thinking: 'reasoning_effort', stream_usage: 'include_usage', cost_field: '', image_options: 'top_level', image_api: 'images', image_inputs: 'image_url', speed: '' },
+    dialect: { thinking: 'reasoning_effort', stream_usage: 'include_usage', cost_field: '', image_options: 'top_level', image_api: 'images', image_inputs: 'image_url', speed: '', upstream: 'as_asked' },
   };
 
   it('buildSpec leaves out what is not set', () => {

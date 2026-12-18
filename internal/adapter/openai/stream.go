@@ -24,6 +24,16 @@ const maxEvent = 8 << 20
 // "/chat/completions" and returns the stream. A failure before the first event is a *core.VendorError, by the
 // same rules as Chat's.
 func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Request) (core.Stream, error) {
+	s, err := a.openStream(ctx, t, req)
+	if err != nil {
+		return nil, err // never a nil *chatStream inside the interface
+	}
+	return s, nil
+}
+
+// openStream is ChatStream with the stream as its own type, which Chat reads for a host whose dialect says upstream
+// stream (chatFromStream).
+func (a *Adapter) openStream(ctx context.Context, t core.Target, req *core.Request) (*chatStream, error) {
 	body, err := encodeStreamRequest(req, t)
 	if err != nil {
 		return nil, encodeError(err)
@@ -49,7 +59,8 @@ func (a *Adapter) ChatStream(ctx context.Context, t core.Target, req *core.Reque
 	// A line holds at most one event's data, its field name and a \r.
 	sc.Buffer(make([]byte, 0, 64<<10), maxEvent+64)
 	return &chatStream{ctx: ctx, body: resp.Body, sc: sc, costField: t.Dialect.CostField,
-		count: t.Dialect.StreamUsage == core.DialectNone, inBytes: inputBytes(req), fast: t.Route.Speed != ""}, nil
+		count: t.Dialect.StreamUsage == core.DialectNone, inBytes: inputBytes(req), fast: t.Route.Speed != "",
+		typed: t.Dialect.Upstream == core.DialectStream}, nil
 }
 
 // encodeStreamRequest is EncodeRequest with "stream": true set, and stream_options set by setStreamOptions:
@@ -91,6 +102,7 @@ type chatStream struct {
 	inBytes        int    // the request's text, as inputBytes counts it
 	outBytes       int    // the streamed text, and each tool call's name and arguments
 	reasoningBytes int    // the streamed reasoning text
+	typed          bool   // upstream stream: an error event's type names its kind (typedError)
 
 	// fast is set for a fast route entry. Each chunk is read for the speed it says it was served at (servedSpeed),
 	// and speed is the last one said. Every usage the stream returns carries the fact speed it bills at (markSpeed),
@@ -196,6 +208,9 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 	}
 	c, err := DecodeChunk(data)
 	if err != nil {
+		if s.typed {
+			return nil, typedError(data, err)
+		}
 		return nil, err
 	}
 	// A host's reasoning delta, in reasoning_content or reasoning, goes first as a thinking part.
@@ -244,6 +259,32 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 		s.sawFinish = true
 	}
 	return c, nil
+}
+
+// errorTypeStatus is the HTTP status each error type a host names in an error event pairs with, as its error
+// answers with that status name it: a rate limit 429, a billing failure 402, a request the host does not take 400.
+var errorTypeStatus = map[string]int{"rate_limit_exceeded": 429, "billing_error": 402, "invalid_request_error": 400}
+
+// typedError is the error of an error event on a host whose dialect says upstream stream. A host that wants every
+// chat streamed reports in the stream what it answers with a status otherwise, so an event DecodeChunk reads as a
+// server_error, the kind of an event that names neither a content filter nor billing, gets the kind classify gives
+// the status its error.type pairs with (errorTypeStatus): rate_limit_exceeded is a rate limit, billing_error billing,
+// invalid_request_error a bad request, or what its code says, such as context_length_exceeded. Its HTTP status stays
+// 200, the status the vendor answered.
+func typedError(data []byte, err error) error {
+	ve, ok := err.(*core.VendorError)
+	if !ok || ve.Kind != core.ErrServer || ve.HTTPStatus != http.StatusOK {
+		return err
+	}
+	e := readError(data)
+	typ, _ := e.Type.(string)
+	status, ok := errorTypeStatus[typ]
+	if !ok {
+		return err
+	}
+	out := classify(status, nil, data)
+	out.HTTPStatus = http.StatusOK
+	return out
 }
 
 // Close closes the body. It is safe to call twice.

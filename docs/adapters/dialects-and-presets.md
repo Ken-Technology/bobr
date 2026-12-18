@@ -31,6 +31,8 @@ The `openai` adapter serves every host that speaks Chat Completions. A vendor de
 | | `url` | sends the reference images as `{"url": ...}` objects, one as `image` and several as `images`, as xAI's edits endpoint takes them; the `xai` preset sets it. xAI documents no mask, so an edit with a `mask` is `unavailable`, not sent, and the route tries its next vendor |
 | `speed` | none (the default) | the host has no fast mode: a route entry with `speed: fast` on it is refused when written |
 | | `provider_options` | sends a fast entry's call with `providerOptions.gateway: {speed: "fast", allowFallbackFromFast: false}`, as an AI-SDK gateway takes it, so the host fails rather than answer at the standard speed a call bobr bills at the fast rate. The call bills the fast rate only when the answer's `provider_metadata` says `fast` ([Fast mode](../concepts/models-vendors-and-routes.md#fast-mode)). A privacy claim's `providerOptions.gateway` merges with it key by key |
+| `upstream` | `as_asked` (the default) | sends a chat as the caller asks: a stream when the caller streams, else one request and one answer |
+| | `stream` | sends every chat as a stream, with its usage asked for as `stream_usage` says, for a host that wants every chat streamed. A call the caller did not stream is read from the stream to its end and answered whole (Upstream streams, below) |
 
 **The toggle rule.** `thinking_type`, `enable_thinking` and `chat_template_kwargs` are toggles: on or off. So a model on a vendor whose merged dialect is a toggle declares at most `none` and one other level. bobr checks it when the model or the vendor is written:
 
@@ -41,6 +43,14 @@ error: invalid: model small-q: vendor fake-q sends thinking as an on and off tog
 A model that declares no thinking levels never gets a thinking field, whatever the dialect. An OpenAI-format caller's own `reasoning`, `thinking`, `enable_thinking` or `chat_template_kwargs` field is never sent: the dialect writes the call's level in its own form.
 
 **Reasoning text.** The adapter reads a host's reasoning from `reasoning_content`, else from `reasoning`, whichever is a non-empty string, and returns it as thinking parts.
+
+**Upstream streams.** With `upstream: stream`, a chat the caller did not stream goes to the host with `"stream": true`, and bobr reads the stream to its end. The caller gets the answer a host that answers whole would give: the reasoning as thinking parts, the text, the tool calls, the finish reason, `length` included, and the usage of the last chunk that carried one. A stream that carried none is counted by bobr (`units_counted`, cost `estimate`). bobr reads no `system_fingerprint` or `service_tier` from a stream, so an answer read from one carries neither. A caller that streams gets the host's stream as before.
+
+A stream can fail after it opened: an error event, a connection that broke, or an end before a chunk with a finish reason. Before the host's first output (text, reasoning or a tool call), such a failure is an attempt that failed like an error answer, and the route vendor's rules pick what runs next: a retry, the next vendor. After it, the host already made and billed that output, so the attempt is committed, as a streamed attempt is once its first chunk went to the caller: the call fails and is not sent again, and the row carries the usage the host reported, else what bobr counts of the request and the streamed text (`units_counted`, cost `estimate`). A timeout, or a caller that went away, is not the host's failure: the route's rules decide it as before. After the chunk with the finish reason the answer is whole, and nothing that follows it fails the call.
+
+A host that wants every chat streamed reports in the stream what it answers with a status otherwise, so on such a host an error event's `error.type` gives its kind as that status would: `rate_limit_exceeded` a rate limit (429), `billing_error` billing (402), `invalid_request_error` a bad request (400), or what its code says, such as `context_length_exceeded`. Any other error event is a `server_error`, as on every host.
+
+A host may treat a streamed answer differently: some repair the JSON of a `json_schema` answer only when it is not streamed. To send one model's calls whole, set `dialect: {upstream: as_asked}` on its route vendor; removing `upstream` from the vendor sends every call as the caller asks again.
 
 **`max_tokens_field` stays where it was:** on the vendor (`--max-tokens-field max_completion_tokens`), not in the dialect.
 
