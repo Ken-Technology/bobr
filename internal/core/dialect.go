@@ -36,6 +36,10 @@ type Dialect struct {
 	// never answers at its standard speed what bobr bills at the fast rate. "" means the host has no fast mode, and
 	// the store refuses a fast entry on it.
 	Speed string `json:"speed,omitempty"` // "" means none
+	// Upstream is how a chat goes to the host: as_asked (a stream when the caller streams, else one request and one
+	// answer) or stream (always a stream: a call the caller did not stream is read from the stream to its end and
+	// answered whole), for a host that wants every chat streamed.
+	Upstream string `json:"upstream,omitempty"` // "" means as_asked
 }
 
 const (
@@ -54,6 +58,8 @@ const (
 	DialectChat               = "chat"
 	DialectImageURL           = "image_url"
 	DialectURL                = "url"
+	DialectAsAsked            = "as_asked"
+	DialectStream             = "stream"
 )
 
 // MergeDialect merges field by field: the route vendor's field when it is not "", else the vendor's. Either may be nil.
@@ -83,6 +89,9 @@ func MergeDialect(vendor, route *Dialect) Dialect {
 		}
 		if route.Speed != "" {
 			d.Speed = route.Speed
+		}
+		if route.Upstream != "" {
+			d.Upstream = route.Upstream
 		}
 	}
 	return d
@@ -132,5 +141,10 @@ func (d *Dialect) validate(p *problems, field string) {
 	case "", DialectProviderOptions:
 	default:
 		p.add(field+".speed", "must be provider_options, got %q", d.Speed)
+	}
+	switch d.Upstream {
+	case "", DialectAsAsked, DialectStream:
+	default:
+		p.add(field+".upstream", "must be as_asked or stream, got %q", d.Upstream)
 	}
 }

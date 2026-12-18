@@ -31,11 +31,12 @@ export const DIALECT: Record<keyof Dialect, [string, string][]> = {
   image_api: [['images', 'The images endpoint'], ['chat', 'Chat completions with image output']],
   image_inputs: [['image_url', 'As image URL objects'], ['url', 'As URL objects, with no mask']],
   speed: [['', 'None: the host has no fast mode'], ['provider_options', 'In providerOptions.gateway']],
+  upstream: [['as_asked', 'A stream when the caller streams'], ['stream', 'Always a stream, answered whole when not streamed']],
 };
 
 export const DIALECT_LABEL: Record<keyof Dialect, string> = {
   thinking: 'Thinking field', stream_usage: 'Stream usage', cost_field: 'Cost field', image_options: 'Image options', image_api: 'Image API',
-  image_inputs: 'Image inputs', speed: 'Fast mode',
+  image_inputs: 'Image inputs', speed: 'Fast mode', upstream: 'Chat upstream',
 };
 
 export type ClaimLevel = NonNullable<VendorPrivacy['zdr']>;

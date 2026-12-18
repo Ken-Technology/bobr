@@ -31,10 +31,11 @@ const DIALECT: Record<keyof Dialect, [string, string][]> = {
   image_api: ['images', 'chat'].map((v) => [v, v]),
   image_inputs: ['image_url', 'url'].map((v) => [v, v]),
   speed: [['', 'None'], ['provider_options', 'provider_options']],
+  upstream: ['as_asked', 'stream'].map((v) => [v, v]),
 };
 const DIALECT_LABEL: Record<keyof Dialect, string> = {
   thinking: 'Thinking field', stream_usage: 'Stream usage', cost_field: 'Cost field', image_options: 'Image options', image_api: 'Image API',
-  image_inputs: 'Image inputs', speed: 'Fast mode',
+  image_inputs: 'Image inputs', speed: 'Fast mode', upstream: 'Chat upstream',
 };
 const PLATFORMS: Record<string, [string, string][]> = {
   gemini: [['ai_studio', 'ai_studio'], ['vertex', 'vertex']],
@@ -64,7 +65,7 @@ function formOf(p: Preset): PresetForm {
     dialect: {
       thinking: p.dialect?.thinking || 'reasoning_effort', stream_usage: p.dialect?.stream_usage || 'include_usage', cost_field: p.dialect?.cost_field ?? '',
       image_options: p.dialect?.image_options || 'top_level', image_api: p.dialect?.image_api || 'images',
-      image_inputs: p.dialect?.image_inputs || 'image_url', speed: p.dialect?.speed ?? '',
+      image_inputs: p.dialect?.image_inputs || 'image_url', speed: p.dialect?.speed ?? '', upstream: p.dialect?.upstream || 'as_asked',
     },
   };
 }

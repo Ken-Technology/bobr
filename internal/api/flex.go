@@ -192,10 +192,11 @@ func (a *API) syncP95(ctx context.Context, project, model string) time.Duration 
 // open, as the batch lane's busy rule has it, or limited, bobr's own cap on the flex entry, which leaves the sync
 // entries theirs), the run's own deadline ended it (Call answers that as timeout, from the router, the attempt or
 // the adapter), or the lane resolver refused flex with kind privacy: the call has a privacy requirement, or runs
-// on a tenant's own key.
+// on a tenant's own key. A committed error (VendorError.Committed) never goes on: the vendor already made and billed
+// part of the answer.
 func flexFallback(err error) bool {
 	var ve *core.VendorError
-	if !errors.As(err, &ve) {
+	if !errors.As(err, &ve) || ve.Committed {
 		return false
 	}
 	switch ve.Kind {

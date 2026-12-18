@@ -546,6 +546,12 @@ type VendorError struct {
 	// whatever its rule for limited (route.MovesOn), the engine never answers it over another failed try, a session
 	// pin on the entry stays, and a gate gives back the rpm token the try took.
 	EntryRate bool
+
+	// Committed is set by an adapter on a call the caller did not stream that it read from the vendor's stream
+	// (dialect upstream stream), when the stream failed after the vendor's first output: text, reasoning or a tool
+	// call. The vendor already made and billed that output, so the call is not sent again: the attempt is committed
+	// (Attempt.Committed), as a streamed attempt is once its first chunk went to the caller.
+	Committed bool
 }
 
 func (e *VendorError) Error() string {
@@ -601,7 +607,7 @@ type Attempt struct {
 	// MaxTokens is the max tokens sent to this target, after its route entry's cap; 0 when none was sent or the
 	// call sent no chat request.
 	MaxTokens int
-	Committed bool        // a stream already sent its first chunk; the router stops after this attempt whatever Err says
+	Committed bool        // a stream already sent its first chunk, or Err is Committed; the router stops after this attempt whatever Err says
 	Budget    *BudgetMark // how a budget acted on this attempt; nil for none. Set by an admitter or a router wrapper.
 }
 
