@@ -96,3 +96,25 @@ func TestUpstreamStreamFailureAfterOutputStops(t *testing.T) {
 		t.Fatalf("attempt = %+v", r)
 	}
 }
+
+// TestUpstreamStreamFailureAfterOutputOnFlexStaysOnFlex: a flex run whose stream fails after its first text with a
+// rate limit event does not fall back to sync, as a busy flex run would: the vendor already made and billed that
+// text.
+func TestUpstreamStreamFailureAfterOutputOnFlexStaysOnFlex(t *testing.T) {
+	s := newFlexSetup(t)
+	s.putModel(t, "small-1", flexModelWith(`,"dialect":{"upstream":"stream"}`))
+	s.a.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\"," +
+		"\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"}}]}\n\n" +
+		"data: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_exceeded\",\"message\":\"busy\"}}\n\n"}})
+	resp, out := s.call(t, "support.reply", 600000)
+	if resp.StatusCode == http.StatusOK || resp.Header.Get(core.HeaderLane) != core.LaneFlex || resp.Header.Get(core.HeaderFellBack) == "true" {
+		t.Fatalf("answer %d lane %q fell back %q, want a failed flex call: %+v", resp.StatusCode, resp.Header.Get(core.HeaderLane),
+			resp.Header.Get(core.HeaderFellBack), out)
+	}
+	if n, m := len(flexChats(s.a)), len(flexChats(s.b)); n != 1 || m != 0 {
+		t.Fatalf("fake-a got %d chat requests and fake-b %d, want the one flex request", n, m)
+	}
+	if rows := s.rows(t, resp.Header.Get(core.HeaderCallID)); len(rows) != 1 || rows[0].Lane != core.LaneFlex || rows[0].ErrorKind != core.ErrRateLimit {
+		t.Fatalf("rows %+v, want the one rate-limited flex row", rows)
+	}
+}

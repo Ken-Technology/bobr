@@ -421,7 +421,12 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 	attempts := row.Attempts + len(res.Rows) // the row's ledger rows, from which Call numbers the next
 	placed := placements(row, res.Rows...)   // those the planner counts toward core.BatchMaxAttempts (attempts.go)
 	flex := r.c.Lane == core.LaneFlex
+	var ve *core.VendorError
 	switch {
+	case errors.As(res.Err, &ve) && ve.Committed:
+		// The vendor's stream failed after its first output (upstream stream): it made and billed that output, so the
+		// row is not sent again, as the call itself is not.
+		return outcome{to: core.RowFailed, kind: kind, msg: msg}
 	case ctx.Err() != nil: // the server stops: the call was cut off
 		return outcome{to: core.RowQueued, kind: kind, msg: msg}
 	case kind == core.ErrLimited: // back-pressure from bobr's own limits; the entry is held meanwhile (hold)
@@ -439,7 +444,6 @@ func (r *chunkRun) decide(ctx context.Context, row core.BatchRow, res *api.CallR
 	// reached the vendor, so they are not of the row's 4, only of the ledger rows Call numbers.
 	case flex && busyKind(kind) && sentAttempts(row, res) < core.BatchMaxAttempts && attempts < maxRowCalls:
 		wait := flexBusyWait
-		var ve *core.VendorError
 		if errors.As(res.Err, &ve) && ve.RetryAfter > 0 {
 			wait = ve.RetryAfter
 		}

@@ -891,3 +891,20 @@ func TestExecutorStepRegistered(t *testing.T) {
 		t.Fatalf("the Executor step is %s", got)
 	}
 }
+
+// A row whose call fails after the vendor's first output (an upstream stream that breaks) fails at once: the vendor
+// made and billed that output, so the row is not queued for fake-b, as the call itself was not sent on.
+func TestExecutorCommittedStreamFails(t *testing.T) {
+	h := newExec(t, `{"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","dialect":{"upstream":"stream"}}]},`+
+		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`)
+	h.a.Script(fakevendor.Reply{Stream: &fakevendor.StreamReply{BreakAfter: 1}, Path: "/v1/chat/completions"})
+	job := h.start(t, `{"operation":"support.reply","lanes":["sync"]}`, row("a", "", ""))
+	h.round(t)
+	h.settle(t, job.ID)
+	if r := h.rowsByID(t, job.ID)["a"]; r.State != core.RowFailed || r.Error == nil || r.Error.Kind != core.ErrServer || len(r.Attempts) != 1 {
+		t.Fatalf("row %+v, want failed after its one attempt", r)
+	}
+	if n := len(chats(h.a)); n != 1 {
+		t.Fatalf("fake-a got %d chat requests, want one", n)
+	}
+}
