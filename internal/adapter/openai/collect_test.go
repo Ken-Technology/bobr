@@ -62,12 +62,16 @@ func sentBody(t *testing.T, r fakevendor.Request) (stream *bool, includeUsage *b
 	return in.Stream, includeUsage
 }
 
-// sameAnswer fails unless the two responses carry the same answer: everything but the id.
+// sameAnswer fails unless the two responses carry the same answer: everything but the id, and of the extras only
+// the refusal (system_fingerprint and service_tier come only in a whole answer).
 func sameAnswer(t *testing.T, plain, streamed *core.Response) {
 	t.Helper()
 	a, b := *plain, *streamed
+	if string(a.Extra["refusal"]) != string(b.Extra["refusal"]) {
+		t.Fatalf("streamed refusal %s, want %s", b.Extra["refusal"], a.Extra["refusal"])
+	}
 	a.ID, b.ID = "", ""
-	a.Extra = nil // system_fingerprint and service_tier come only in a whole answer
+	a.Extra, b.Extra = nil, nil
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("streamed answer differs:\nplain    %+v\nstreamed %+v", a, b)
 	}
@@ -155,6 +159,66 @@ func TestChatUpstreamStream(t *testing.T) {
 		}
 	})
 
+	t.Run("a refusal", func(t *testing.T) {
+		usage := `{"prompt_tokens":12,"completion_tokens":6,"total_tokens":18}`
+		whole := `{"id":"chatcmpl-7","object":"chat.completion","created":1,"model":"small-1","choices":[{"index":0,"message":{"role":"assistant",` +
+			`"content":null,"refusal":"I can't help with that."},"finish_reason":"stop","logprobs":null}],"usage":` + usage + `}`
+		stream := sse(
+			chunk(`{"role":"assistant","content":null,"refusal":""}`, ""),
+			chunk(`{"refusal":"I can't "}`, ""),
+			chunk(`{"refusal":"help with that."}`, ""),
+			chunk(`{}`, "stop"),
+			`{"id":"chatcmpl-7","object":"chat.completion.chunk","created":1,"model":"small-1","choices":[],"usage":`+usage+`}`,
+			"[DONE]")
+		fv := fakevendor.Start(t)
+		fv.Script(fakevendor.Reply{Body: whole}, fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: stream}})
+		a := openai.New(http.DefaultClient)
+		plain, perr := a.Chat(context.Background(), target(fv), hello())
+		streamed, serr := a.Chat(context.Background(), upstreamTarget(fv), hello())
+		for _, err := range []error{perr, serr} {
+			var ve *core.VendorError
+			if !errors.As(err, &ve) || ve.Kind != core.ErrRefused || ve.Committed {
+				t.Fatalf("error %+v, want refused", err)
+			}
+		}
+		sameAnswer(t, plain, streamed)
+		if got := string(streamed.Extra["refusal"]); got != `"I can't help with that."` {
+			t.Fatalf("refusal %s", got)
+		}
+	})
+
+	t.Run("tool calls that share an index", func(t *testing.T) {
+		whole := `{"id":"chatcmpl-7","object":"chat.completion","created":1,"model":"small-1","choices":[{"index":0,"message":{"role":"assistant",` +
+			`"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Oslo\"}"}},` +
+			`{"id":"call_2","type":"function","function":{"name":"get_time","arguments":"{}"}}]},"finish_reason":"tool_calls","logprobs":null}],` +
+			`"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}}`
+		// A host that numbers no calls: each delta is index 0, and a new id starts the next call.
+		stream := sse(
+			chunk(`{"role":"assistant","content":null}`, ""),
+			chunk(`{"tool_calls":[{"id":"call_1","type":"function","function":{"name":"get_weather","arguments":""}}]}`, ""),
+			chunk(`{"tool_calls":[{"function":{"arguments":"{\"city\":\"Oslo\"}"}}]}`, ""),
+			chunk(`{"tool_calls":[{"id":"call_2","type":"function","function":{"name":"get_time","arguments":"{"}}]}`, ""),
+			chunk(`{"tool_calls":[{"function":{"arguments":"}"}}]}`, ""),
+			chunk(`{}`, "tool_calls"),
+			`{"id":"chatcmpl-7","object":"chat.completion.chunk","created":1,"model":"small-1","choices":[],"usage":{"prompt_tokens":12,"completion_tokens":5,"total_tokens":17}}`,
+			"[DONE]")
+		fv := fakevendor.Start(t)
+		fv.Script(fakevendor.Reply{Body: whole}, fakevendor.Reply{Stream: &fakevendor.StreamReply{Raw: stream}})
+		a := openai.New(http.DefaultClient)
+		plain, err := a.Chat(context.Background(), target(fv), hello())
+		if err != nil {
+			t.Fatal(err)
+		}
+		streamed, err := a.Chat(context.Background(), upstreamTarget(fv), hello())
+		if err != nil {
+			t.Fatal(err)
+		}
+		sameAnswer(t, plain, streamed)
+		if len(streamed.ToolCalls) != 2 || streamed.ToolCalls[1].ID != "call_2" || string(streamed.ToolCalls[1].Arguments) != "{}" {
+			t.Fatalf("tool calls %+v", streamed.ToolCalls)
+		}
+	})
+
 	t.Run("a json_schema call keeps its schema mode", func(t *testing.T) {
 		fv := fakevendor.Start(t)
 		fv.Script(fakevendor.Reply{Text: `{"ok":true}`})
@@ -215,6 +279,25 @@ func TestChatUpstreamStreamFailures(t *testing.T) {
 				t.Fatalf("the vendor got %d requests", len(fv.Requests()))
 			}
 		})
+	}
+}
+
+// TestChatUpstreamStreamBrokenUsage: a stream that breaks after a usage it sent early is billed at least what bobr
+// counts of the request and of what it streamed, as a caller's broken stream is.
+func TestChatUpstreamStreamBrokenUsage(t *testing.T) {
+	early := `{"id":"chatcmpl-7","object":"chat.completion.chunk","created":1,"model":"small-1","choices":[{"index":0,"delta":` +
+		`{"content":"Hello"},"finish_reason":null}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
+	fv := fakevendor.Start(t)
+	fv.Script(raw(early, chunk(`{"content":"`+strings.Repeat("word ", 80)+`"}`, "")))
+	req := hello()
+	req.Messages[0].Content[0].Text = strings.Repeat("question ", 40)
+	resp, err := openai.New(http.DefaultClient).Chat(context.Background(), upstreamTarget(fv), req)
+	var ve *core.VendorError
+	if !errors.As(err, &ve) || !ve.Committed || resp == nil {
+		t.Fatalf("answer %+v, err %+v: want a committed failure with a response", resp, err)
+	}
+	if u := resp.Usage; !u.UnitsCounted || u.InputTokens < 50 || u.OutputTokens < 50 {
+		t.Fatalf("usage %+v, want the 360 bytes of input and the 405 streamed bytes counted", u)
 	}
 }
 

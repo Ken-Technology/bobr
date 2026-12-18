@@ -60,7 +60,7 @@ func (a *Adapter) openStream(ctx context.Context, t core.Target, req *core.Reque
 	sc.Buffer(make([]byte, 0, 64<<10), maxEvent+64)
 	return &chatStream{ctx: ctx, body: resp.Body, sc: sc, costField: t.Dialect.CostField,
 		count: t.Dialect.StreamUsage == core.DialectNone, inBytes: inputBytes(req), fast: t.Route.Speed != "",
-		typed: t.Dialect.Upstream == core.DialectStream}, nil
+		upstream: t.Dialect.Upstream == core.DialectStream}, nil
 }
 
 // encodeStreamRequest is EncodeRequest with "stream": true set, and stream_options set by setStreamOptions:
@@ -102,7 +102,11 @@ type chatStream struct {
 	inBytes        int    // the request's text, as inputBytes counts it
 	outBytes       int    // the streamed text, and each tool call's name and arguments
 	reasoningBytes int    // the streamed reasoning text
-	typed          bool   // upstream stream: an error event's type names its kind (typedError)
+
+	// upstream stream (chatFromStream): an error event's type names its kind (typedError), and the refusal deltas,
+	// which no chunk carries, are kept.
+	upstream bool
+	refusal  strings.Builder
 
 	// fast is set for a fast route entry. Each chunk is read for the speed it says it was served at (servedSpeed),
 	// and speed is the last one said. Every usage the stream returns carries the fact speed it bills at (markSpeed),
@@ -208,17 +212,19 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 	}
 	c, err := DecodeChunk(data)
 	if err != nil {
-		if s.typed {
+		if s.upstream {
 			return nil, typedError(data, err)
 		}
 		return nil, err
 	}
-	// A host's reasoning delta, in reasoning_content or reasoning, goes first as a thinking part.
+	// A host's reasoning delta, in reasoning_content or reasoning, goes first as a thinking part. On upstream stream
+	// a refusal delta is kept for the whole answer (chatFromStream), and counted as output.
 	var d struct {
 		Choices []struct {
 			Delta struct {
 				ReasoningContent json.RawMessage `json:"reasoning_content"`
 				Reasoning        json.RawMessage `json:"reasoning"`
+				Refusal          json.RawMessage `json:"refusal"`
 			} `json:"delta"`
 		} `json:"choices"`
 	}
@@ -226,6 +232,11 @@ func (s *chatStream) event(data []byte) (*core.Chunk, error) {
 		if r := reasoningText(d.Choices[0].Delta.ReasoningContent, d.Choices[0].Delta.Reasoning); r != "" {
 			c.Content = append([]core.ContentPart{{Type: core.PartThinking, Text: r}}, c.Content...)
 			s.reasoningBytes += len(r)
+		}
+		var r string
+		if s.upstream && json.Unmarshal(d.Choices[0].Delta.Refusal, &r) == nil && r != "" {
+			s.refusal.WriteString(r)
+			s.outBytes += len(r)
 		}
 	}
 	for _, p := range c.Content {
