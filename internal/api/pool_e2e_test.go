@@ -19,9 +19,10 @@ import (
 )
 
 // TestPoolSpreadsBySpareCapacity is acceptance step 16 in small: a pool of two fake vendors, one that takes
-// 2 requests at once and one that takes 6 and states its rate limits. 80 calls, 8 at a time, all answer
-// 200, the roomier vendor serves more than 1.5 times the calls of the other, no try meets a 429, and the
-// pool's learned limits show fake-p1 held at 2 and fake-p2 grown past its initial 2.
+// 2 requests at once and one that takes 6 and states its rate limits. 80 calls, 12 at a time, more than the
+// 8 the vendors take together, all answer 200, the roomier vendor serves more than 1.5 times the calls of
+// the other, no try meets a 429, and the pool's learned limits show fake-p1 held at 2 and fake-p2 grown
+// past its initial 2.
 //
 // Each entry states what its vendor takes as its limits.concurrency, so the pool learns no limit past it:
 // both members start at 2, and fake-p2 grows to 6 as its calls succeed. Learning a limit from a vendor's 429
@@ -30,15 +31,16 @@ import (
 // internal/pool). Here the answers don't turn on timing:
 //   - The gate holds each vendor to its stated limit, on the pool's copies and on the route as configured,
 //     so neither fake ever has more in flight than it takes, and none answers a 429.
-//   - The gate may still turn down a try on a full vendor (an error row of kind limited), but the calls in
-//     flight never pass the 8 the vendors take together, so even a call that goes on with the route as
-//     configured finds a free slot: every call answers 200. queue_ms is long, so only a freed slot ends a
-//     wait, never a timer.
+//   - The calls past the 8 slots wait in the pool's queue. queue_ms is long, so a call waits until a slot
+//     frees, never past it. The gate may still turn down a try on a slot the pool freed a moment before the
+//     gate did (an error row of kind limited): the pool then runs the call again on a fresh copy, at the
+//     front of its queue, instead of on the route as configured, which at full load is full too and would
+//     answer 503 limited. So every call answers 200.
 //   - fake-p1 holds at most 2 of the 8 calls in flight, so it serves about a quarter of them, some 24 with
 //     fake-p2 still growing at the start; the spread check fails only from 32, far past what a slow call or
 //     two can move.
-//   - The learned limits are the check only a pool passes: with the same entries and no pool, the gate alone
-//     spreads the calls just as well, but the model has no pool members to list.
+//   - Only a pool passes: with the same entries and no pool, the gate turns down the calls past the 8 slots
+//     with 503 limited, and the model has no pool members to list.
 func TestPoolSpreadsBySpareCapacity(t *testing.T) {
 	srv := servertest.Start(t)
 	p1, p2 := fakevendor.Start(t), fakevendor.Start(t)
@@ -58,9 +60,9 @@ func TestPoolSpreadsBySpareCapacity(t *testing.T) {
 	srv.MustCLI(t, "group", "add", "support")
 	srv.MustCLI(t, "op", "add", "support.pooled", "--group", "support", "--model", "pooled-1")
 
-	// parallel must never pass the sum of the vendors' limits (2 + 6): past it, a call the pool sends on with
-	// the route as configured can find every vendor full and fail.
-	const calls, parallel = 80, 2 + 6
+	// parallel passes the sum of the vendors' limits (2 + 6), so calls wait in the pool's queue and some meet
+	// the gate's limited refusal on a slot the pool just freed.
+	const calls, parallel = 80, 12
 	statuses := make(chan string, calls)
 	sem := make(chan struct{}, parallel)
 	var wg sync.WaitGroup

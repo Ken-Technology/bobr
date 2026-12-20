@@ -121,6 +121,8 @@ For each call, bobr looks at the pool's members:
 
 A pool never makes a call fail that its route would have served without it. A call that fails on a pool tier before anything was sent to a member it skipped runs again, the last time on the route as configured. A call whose try got a vendor 429 with `Retry-After`, after every member got one, waits for the cool-down at the front of the queue and runs again, when the cool-down ends within its `queue_ms` and its deadline. So a pool absorbs a vendor's 429 instead of passing it on.
 
+A pool frees a member's slot as its call ends, a moment before the gate frees its own, so a waiting call can take the slot and still be turned down for bobr's own limit (`limited`). That call runs again at the front of the queue while its `queue_ms` and its deadline last, instead of going on with the route as configured, which is just as full under load. The member sits out the next copies for the refusal's `Retry-After`, 20 ms at most, and then takes its full limit again.
+
 A vendor whose `Retry-After` runs to minutes needs a `queue_ms` and deadlines that long. `queue_ms` goes up to 600000, the longest deadline a call takes. With a single member, a pool is a queue in front of one vendor: `initial` and `min` both at the member's `limits.concurrency` keep its limit where it is configured, and its callers wait out the vendor's cool-down, one trial first, instead of each getting the open circuit.
 
 Load it with 30 calls at a time, three rounds of 120 calls:
