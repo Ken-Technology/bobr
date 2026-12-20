@@ -408,6 +408,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.TraceMedia = mediaBox
 	ingest.SetMediaBox(mediaBox)
+	// observability: the cleanup of capture-off traces a span write had no time to finish, every 5 seconds (locked).
+	p.Jobs = append(p.Jobs, api.Job{Name: "observability.capture_off", Every: 5 * time.Second,
+		Run: func(ctx context.Context, _ *api.API) error { return ingest.CaptureOffRound(ctx) }})
 
 	// observability: the hourly rollups (task 13), recomputed in one process at a time (the job lock).
 	p.Jobs = append(p.Jobs, api.Job{Name: "observability.rollups", Every: time.Minute,
@@ -444,6 +447,9 @@ func Wire(cfg config.Config, st core.Store, log *slog.Logger, version string) (a
 	}
 	p.MediaUploadKey = mediaUploadKey
 	p.PublicURL = cfg.PublicURL
+
+	// keys: when each API key was last used, written once a minute by each process.
+	p.Jobs = append(p.Jobs, api.KeyUseJob())
 
 	// tenancy: the tenants.
 	tkBox, err := secretbox.New(cfg.MasterKey, secretbox.PurposeTenantKeys)

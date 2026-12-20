@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -111,17 +112,29 @@ func toSpanRow(r core.SpanRecord) spanRow {
 
 // PutSpans stores spans, skipping one already stored, and answers how many it stored. It writes them in one
 // transaction, in statements of at most 1,000 spans, in key order, so two posts of the same spans never wait
-// on each other in a cycle.
-func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord) (int, error) {
+// on each other in a cycle. It decides capture off first, under each trace's lock (decideCaptureOff): a span of a
+// trace that is capture off goes through filter (nil keeps no free text) and is stored with capture off and no text.
+// Once the spans are stored, it cleans what each trace it turned capture off, or whose record is pending, stored
+// before (finishCaptureOff), for at most a second (captureOffRequestBudget) and while ctx lasts: a cleanup that runs
+// out of time stays pending for the job observability.capture_off, and the spans stay stored either way.
+func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord, filter func(*core.SpanRecord)) (int, error) {
 	if len(spans) == 0 {
 		return 0, nil
+	}
+	if filter == nil {
+		filter = keepNoFreeText
 	}
 	sorted := slices.Clone(spans)
 	slices.SortStableFunc(sorted, func(a, b core.SpanRecord) int {
 		return cmp.Or(strings.Compare(a.Project, b.Project), strings.Compare(a.TraceID, b.TraceID), strings.Compare(a.SpanID, b.SpanID))
 	})
 	inserted := 0
+	var clean map[string][]string // by project, the traces whose cleanup runs once the spans are stored
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
+		var err error
+		if clean, err = decideCaptureOff(ctx, tx, sorted, filter); err != nil {
+			return err
+		}
 		for chunk := range slices.Chunk(sorted, putSpansChunk) {
 			rows := make([]spanRow, len(chunk))
 			for i, r := range chunk {
@@ -142,8 +155,23 @@ func (s *PG) PutSpans(ctx context.Context, spans []core.SpanRecord) (int, error)
 	if err != nil {
 		return 0, err
 	}
+	cleanCtx, cancel := context.WithTimeout(ctx, captureOffRequestBudget)
+	defer cancel()
+	for _, p := range slices.Sorted(maps.Keys(clean)) {
+		for _, t := range clean[p] {
+			if _, _, err := s.finishCaptureOff(cleanCtx, p, t, filter); err != nil {
+				return inserted, nil // the budget or ctx ended, or a batch failed: the trace stays pending for the job
+			}
+		}
+	}
 	return inserted, nil
 }
+
+// captureOffRequestBudget is the most time PutSpans spends cleaning once its spans are stored, whatever time its
+// request has left: the job observability.capture_off finishes the rest within seconds. A request of a big trace
+// whose cleanup is pending would otherwise spend the rest of its insert timeout cleaning before it answers, as long
+// as an OpenTelemetry SDK's export timeout, and the SDK would send the stored spans again.
+const captureOffRequestBudget = time.Second
 
 // TraceSpans answers the stored spans of one trace by start time, at most 100,000.
 func (s *PG) TraceSpans(ctx context.Context, project, traceID string) ([]core.SpanRecord, error) {

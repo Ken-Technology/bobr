@@ -275,6 +275,8 @@ type imageAnswer struct {
 // billed by its image count, and one with no facts takes the request's size and quality. An edit (reference images
 // or a mask) is not part of the wire protocol, nor are aspect_ratio, resolution and frames: a call with any of them
 // answers unavailable before any call, so the route tries its next vendor and nothing is dropped.
+// output_compression, moderation, style and user are not part of the protocol either; they are left out of the
+// body and the call is served without them, as it always was.
 func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
 	if len(req.Images) > 0 || req.Mask != nil {
 		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: a wire vendor cannot edit images"}
@@ -282,8 +284,10 @@ func (a *Adapter) Image(ctx context.Context, t core.Target, req *core.ImageReque
 	if req.AspectRatio != "" || req.Resolution != "" || req.FrameCount > 0 || req.FrameDurationMs > 0 {
 		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true, Message: "bobr: a wire vendor takes no aspect_ratio, resolution or frames"}
 	}
+	sent := *req
+	sent.OutputCompression, sent.Moderation, sent.Style, sent.User = nil, "", "", ""
 	var ans imageAnswer
-	if err := a.post(ctx, t, Paths[core.TypeImage], imageBody{Model: t.VendorModel, ImageRequest: req}, &ans); err != nil {
+	if err := a.post(ctx, t, Paths[core.TypeImage], imageBody{Model: t.VendorModel, ImageRequest: &sent}, &ans); err != nil {
 		return nil, err
 	}
 	usage, err := readUsage(ans.Usage)

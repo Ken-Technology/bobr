@@ -4,31 +4,36 @@
 /* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. */
 .bud{display:flex;flex-direction:column;flex:1;min-height:0}
 .bud > .empty{padding-bottom:64px}
-.bud .content{max-width:1200px}
 .bud .muted{color:var(--muted)}
 
 /* the state filter */
-.bud .bud-filter{margin-bottom:16px;max-width:100%;flex-wrap:wrap}
+.bud .bud-filter{margin-bottom:16px;max-width:100%}
 .bud .bud-n{color:var(--faint);font-variant-numeric:tabular-nums}
 .bud .seg button.on .bud-n{color:var(--muted)}
 .bud .bud-none{min-height:160px}
 
-/* the table: a grid per row, as the spend breakdown */
-.bud .bud-table{width:100%}
-.bud .bud-tr{display:grid;grid-template-columns:minmax(132px,1.2fr) minmax(0,1.3fr) 150px minmax(170px,1.4fr) 92px 72px 64px;gap:14px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
-.bud .bud-table.admin .bud-tr{grid-template-columns:minmax(132px,1.2fr) minmax(0,1.3fr) 150px minmax(170px,1.4fr) 92px 72px 64px 44px}
-.bud .bud-th{min-height:34px;padding-top:0;padding-bottom:0;font-size:12px;color:var(--muted);border-top:0}
-.bud .bud-tr:not(.bud-th):hover{background:var(--hover)}
-.bud .bud-tr:last-child{border-radius:0 0 10px 10px}
-/* a name stays on one line; one too long for its column ends in an ellipsis, the whole name in its title */
-.bud .bud-name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bud .bud-name a{color:var(--text);text-decoration:none}
-.bud .bud-name a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
-.bud .bud-scope{min-width:0;color:var(--text-2);overflow-wrap:anywhere}
-.bud .bud-window,.bud .bud-out{color:var(--muted)}
-.bud .bud-out,.bud .bud-acts{text-align:right}
-.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:0}
+/* the list: the shared table in a card, the bulk bar above it. A name too long for its column wraps after its
+   dots (the screen puts a break point after each), never cut */
+.bud .bud-list{overflow:hidden}
+.bud .bud-link{display:inline-block;max-width:200px;overflow-wrap:break-word;vertical-align:top}
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:140px}
+.bud .bud-out{font-size:12px;color:var(--muted)}
 .bud .bud-amt{font-size:12px;color:var(--muted)}
+
+/* the scope: each kind in grey words, each name in mono (a link when it has a page), the window on a line under it */
+.bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:180px}
+.bud .bud-k{font-size:12.5px;color:var(--muted)}
+.bud .bud-win{font-size:12px;color:var(--muted)}
+
+/* whose calls a spent hard budget on callers blocks, and when a budget runs out, under its amount. Under the table,
+   What the states mean opens one sentence per state shown, then one line says what a tick is. Only a budget that
+   blocks has red words */
+.bud .bud-blocks{font-size:12px;color:var(--muted)}
+.bud .bud-states{margin:10px 0 0;font-size:12.5px;color:var(--muted)}
+.bud .bud-states > summary{width:max-content;cursor:pointer}
+.bud .bud-states ul{display:flex;flex-direction:column;gap:2px;margin:6px 0 0;padding:0 0 0 16px}
+.bud .bud-foot{margin:4px 0 0;font-size:12.5px;color:var(--muted)}
+.bud .st.bud-block{color:var(--red)}
 
 /* the bar: a track, its fill, and a tick at each alert_at */
 .bud .bud-bar{position:relative;display:block;height:6px;border-radius:4px;background:var(--track)}
@@ -37,44 +42,32 @@
 .bud .bud-fill.fail{background:var(--red-dot)}
 .bud .bud-tick{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}
 
-/* the drawer */
-.bud .bud-form{display:flex;flex-direction:column;gap:14px}
-.bud .bud-acts-row{display:flex;align-items:center;gap:8px}
-.bud textarea.bud-spec{min-height:280px;resize:vertical;font-size:12.5px;line-height:1.55;white-space:pre;tab-size:2}
-.bud .bud-note{margin:0;font-size:13px;color:var(--muted)}
+/* the review's preview (the form's rules are in budget-form.css, the side-by-side table's in preview.css) */
 .bud .bud-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
 .bud .bud-answer.stale{opacity:.6}
 .bud .bud-answer-h{margin-bottom:6px;font-size:12.5px;color:var(--muted)}
-.bud .bud-lines{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
 .bud .bud-answer.bud-err{background:var(--red-bg);box-shadow:none;color:var(--red)}
 .bud .bud-pw + .bud-pw{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .bud .bud-pw h3{margin:0 0 6px;font-size:13px;font-weight:500}
 .bud .bud-pw ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 .bud .bud-pw p{margin:6px 0 0}
-.bud .bud-exempt h3{margin:0 0 6px;font-size:13px;font-weight:500}
-.bud .bud-exempt-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.bud .bud-exempt-table th{text-align:left;font-weight:500;color:var(--muted)}
-.bud .bud-exempt-table th,.bud .bud-exempt-table td{padding:4px 8px 4px 0;border-bottom:1px solid var(--line)}
 .bud .bud-pl{display:flex;justify-content:space-between;gap:10px;overflow-wrap:anywhere}
 
-/* a phone: one card per budget, with its name, state, scope, window, bar, badge and run-out date */
+/* the bulk drawer (the drawer renders inside the screen's root) */
+.bud .bud-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
+.bud .bud-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
+
+/* a phone: the table draws one card per budget */
 @media (max-width:767px){
   .bud .bud-filter{border-radius:14px}
-  .bud textarea.bud-spec{white-space:pre-wrap}
-  .bud .bud-table{background:transparent;box-shadow:none}
-  .bud .bud-th{display:none}
-  .bud .bud-tr,.bud .bud-table.admin .bud-tr{
-    grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"name name state" "scope scope scope" "window window window" "used used used" "kind out acts";
-    gap:8px 12px;margin-bottom:10px;padding:12px 14px;border-top:0;border-radius:10px;box-shadow:var(--sh-card);background:var(--surface)}
-  .bud .bud-tr:last-child{border-radius:10px}
-  .bud .bud-name{grid-area:name;font-weight:500}
-  .bud .bud-state{grid-area:state}
-  .bud .bud-scope{grid-area:scope;margin-bottom:-6px}
-  .bud .bud-window{grid-area:window;font-size:12.5px}
-  .bud .bud-used{grid-area:used}
-  .bud .bud-kind{grid-area:kind}
-  .bud .bud-out{grid-area:out;font-size:12.5px}
-  .bud .bud-out:not([data-k]){visibility:hidden}
-  .bud .bud-out[data-k]::before{content:attr(data-k) ' '}
-  .bud .bud-acts{grid-area:acts}
+  .bud .bud-link{max-width:100%}
+  .bud .bud-scope{min-width:0}
+  /* the header row says what its box does; the state needs no "state" after it */
+  .bud .dtbl.can-sel .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}
+  .bud .dtbl-aside .dtbl-lbl{display:none}
+  /* Edit sits on the card's first line, right of the state, not under Type. Its cell is a block, not the card's
+     label and value grid, so it is as wide as its button and leaves the name its room */
+  .bud .dtbl .dtbl-row:has(> .dtbl-aside):has(.bud-edit){grid-template-columns:minmax(0,1fr) auto auto}
+  .bud .dtbl-row > td:has(.bud-edit){display:block;grid-column:3;grid-row:1;align-self:center}
+  .bud .dtbl-row > td:has(.bud-edit) .dtbl-lbl{display:none}
 }

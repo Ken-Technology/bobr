@@ -8,6 +8,7 @@ import { useEffect, useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { can, useSession } from '../../session/session';
 import { Button, Field, Panel, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { reasonProblem } from './shared/reason';
 import { validLabel } from './shared/template';
 import type { CheckRequest, CheckResult, LabelMove, LabelRequest, PromptCheck } from './shared/types';
@@ -79,7 +80,7 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
     if (p) return;
     setBusy(true);
     try {
-      const res = await api.send<LabelMove>('PUT', `${path}/labels/${encodeURIComponent(label)}`, { version, force } satisfies LabelRequest, { reason: reason.trim() });
+      const res = await api.send<LabelMove>('PUT', `${path}/labels/${encodeURIComponent(label)}`, { version, force } satisfies LabelRequest, { reason: reason.trim() || undefined });
       if ('changed' in res && res.changed === false) setAnswer(`${label} already names v${version}.`);
       else onMoved();
     } catch (e) {
@@ -118,9 +119,7 @@ export function Promote({ name, version: initialVersion, label: initialLabel, la
           )}
           {goodLabel && !current?.result && !current?.error && <p className="muted pr-plain">Running the checks...</p>}
         </section>
-        <Field label="Reason" error={problem}>
-          <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={problem} />
         {blocked && !admin && <p className="pr-warn">A check failed. Only an admin can move this label anyway.</p>}
         <div className="pr-acts">
           {blocked && admin ? (

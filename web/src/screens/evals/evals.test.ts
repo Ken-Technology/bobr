@@ -3,10 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  caseRows,
   codeDiffOf,
   diffTone,
-  type EvalResult,
   type EvalRun,
   fmtDiff,
   fmtInterval,
@@ -17,20 +15,14 @@ import {
   judgesOf,
   lastDone,
   type PairedDiff,
+  plural,
   recorded,
   runStatus,
   seesHoldout,
   trendPoints,
+  trendText,
 } from './evals';
 import { runs as fixtureRuns } from './fixtures';
-
-function res(case_id: string, candidate: string, over: Partial<EvalResult> = {}): EvalResult {
-  return {
-    id: `${case_id}-${candidate}-${over.repeat ?? 0}`, run_id: 'r', case_id, candidate, repeat: 0, split: 'dev', status: 'ok',
-    score: 1, code_score: 1, state: 'scored', cost_usd: 0, gen_cost_usd: 0, latency_ms: 0, created_at: '2026-11-20T00:00:00Z',
-    ...over,
-  };
-}
 
 function run(id: string, over: Partial<EvalRun> = {}): EvalRun {
   return {
@@ -45,40 +37,6 @@ const summaryWith = (score: number | null) => ({
 });
 
 const diff = (over: Partial<PairedDiff>): PairedDiff => ({ candidate: 'a', baseline: 'b', n: 10, diff: 0, low: -0.1, high: 0.1, ...over });
-
-describe('caseRows', () => {
-  const flips: PairedDiff[] = [diff({ flips: [{ case_id: 'c30', split: 'dev', passes: 'a' }, { case_id: 'c02', split: 'dev', passes: 'b' }] })];
-
-  it('puts flips first in flip order, then grader errors and errors, then the rest by case id', () => {
-    const rs = [
-      res('c01', 'a'), res('c04', 'a', { status: 'error', state: '', score: null }), res('c02', 'a', { score: 0 }),
-      res('c03', 'a', { state: 'grader_error', score: null }), res('c30', 'a'), res('c00', 'a'),
-    ];
-    expect(caseRows(rs, flips).map((r) => r.id)).toEqual(['c30', 'c02', 'c03', 'c04', 'c00', 'c01']);
-    expect(caseRows(rs).map((r) => r.id)).toEqual(['c03', 'c04', 'c00', 'c01', 'c02', 'c30']);
-  });
-
-  it('takes the mean of scored repeats, and names a case without a score', () => {
-    const rs = [
-      res('c01', 'a', { repeat: 0, score: 1 }), res('c01', 'a', { repeat: 1, score: 0 }),
-      res('c01', 'a', { repeat: 2, state: 'grader_error', score: null }),
-      res('c01', 'b', { state: 'grader_error', score: null }),
-      res('c02', 'a', { status: 'error', state: '', score: null }),
-      res('c02', 'b', { status: 'skipped', state: '', score: null }),
-    ];
-    const [one, two] = caseRows(rs);
-    expect(one.cells.a).toEqual({ kind: 'score', value: 0.5 });
-    expect(one.cells.b).toEqual({ kind: 'grader_error' });
-    expect(one.graderError).toBe(true);
-    expect(two.cells.a).toEqual({ kind: 'error' });
-    expect(two.cells.b).toEqual({ kind: 'unscored' });
-    expect(two.error).toBe(true);
-  });
-
-  it('marks held-out cases', () => {
-    expect(caseRows([res('c09', 'a', { split: 'holdout' })])[0].holdout).toBe(true);
-  });
-});
 
 describe('trendPoints', () => {
   it('keeps done runs of kind run and rescore with a score, oldest first', () => {
@@ -99,12 +57,34 @@ describe('trendPoints', () => {
     expect(trendPoints([q2]).map((p) => [p.id, p.score, p.low, p.high])).toEqual([['run-q2', 0.97, 0.847, 0.995]]);
   });
 
+  it("reads the run's verdict when the list carries one, and marks a code checks score", () => {
+    const withVerdict = { ...run('v', { summary: summaryWith(0.9) }), verdict: { score: 1, low: 0.898, high: 1, measure: 'code_score' as const } };
+    const fullScore = { ...run('f', { summary: summaryWith(0.9) }), verdict: { score: 0.8, low: 0.7, high: 0.9, measure: 'score' as const } };
+    const noScore = { ...run('n', { summary: summaryWith(0.6) }), verdict: { score: null, low: null, high: null, measure: 'code_score' as const } };
+    expect(trendPoints([withVerdict, fullScore, noScore]).map((p) => [p.id, p.score, p.low, p.high, p.codeChecks])).toEqual([
+      ['n', 0.6, 0.6, 0.6, false],
+      ['f', 0.8, 0.7, 0.9, false],
+      ['v', 1, 0.898, 1, true],
+    ]);
+  });
+
   it('keeps at most the newest 20', () => {
     const rs = Array.from({ length: 25 }, (_, i) => run(`r${i}`, { summary: summaryWith(0.5) }));
     const ids = trendPoints(rs).map((p) => p.id);
     expect(ids).toHaveLength(20);
     expect(ids[0]).toBe('r19');
     expect(ids[19]).toBe('r0');
+  });
+});
+
+describe('trendText', () => {
+  const pt = (score: number, codeChecks: boolean) => ({ score, codeChecks });
+  it('says when the scores are on the code checks', () => {
+    expect(trendText([pt(0.9, false), pt(0.97, false)])).toBe('0.970, 0.900-0.970 over 2 runs');
+    expect(trendText([pt(1, true), pt(1, true), pt(1, true)])).toBe('1.000, 1.000-1.000 over 3 runs, on the code checks');
+    expect(trendText([pt(0.9, false), pt(1, true), pt(1, true)])).toBe('1.000, 0.900-1.000 over 3 runs, 2 of them on the code checks');
+    expect(trendText([pt(1, true)])).toBe('1.000, on the code checks');
+    expect(trendText([pt(1, false)])).toBe('1.000');
   });
 });
 
@@ -189,7 +169,7 @@ describe('codeDiffOf', () => {
 describe('runStatus', () => {
   it('colors each status and adds the stop reason', () => {
     expect(runStatus({ status: 'done' })).toEqual({ tone: 'green', text: 'done' });
-    expect(runStatus({ status: 'running' })).toEqual({ tone: 'violet', text: 'running' });
+    expect(runStatus({ status: 'running' })).toEqual({ tone: 'neutral', text: 'running' });
     expect(runStatus({ status: 'paused', stop_reason: 'budget' })).toEqual({ tone: 'amber', text: 'paused: budget' });
     expect(runStatus({ status: 'stopped', stop_reason: 'budget' })).toEqual({ tone: 'amber', text: 'stopped: budget' });
     expect(runStatus({ status: 'failed' })).toEqual({ tone: 'fail', text: 'failed' });
@@ -232,5 +212,14 @@ describe('the gate and the numbers a run recorded', () => {
     expect(recorded(0, false)).toBe(true);
     expect(recorded(0.2, true)).toBe(true);
     expect(recorded(null, false)).toBe(false);
+  });
+});
+
+describe('plural', () => {
+  it('writes a count and its noun', () => {
+    expect(plural(1, 'repeat')).toBe('1 repeat');
+    expect(plural(34, 'case')).toBe('34 cases');
+    expect(plural(2, 'loss', 'losses')).toBe('2 losses');
+    expect(plural(1200, 'case')).toBe('1,200 cases');
   });
 });

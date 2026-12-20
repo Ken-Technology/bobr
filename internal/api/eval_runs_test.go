@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -93,6 +95,58 @@ func TestRunRoutes(t *testing.T) {
 	dsWant(t, "stop a done run", resp, body, http.StatusConflict, "is already done")
 }
 
+// TestGetRunDetail: GET /admin/v1/eval/runs/{id} answers the run's fields at the top level, as an EvalRunDetail.
+func TestGetRunDetail(t *testing.T) {
+	e := rtEnv(t, 2)
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+	dsWant(t, "get", resp, body, http.StatusOK, `"id":"`+run.ID+`"`, `"status":"done"`)
+	d := dsDecode[core.EvalRunDetail](t, body)
+	if d.ID != run.ID || d.Summary == nil || len(d.Candidates) != 1 {
+		t.Fatalf("get answered %+v", d)
+	}
+}
+
+// TestGetRunRan: GET /admin/v1/eval/runs/{id} answers what each side ran.
+func TestGetRunRan(t *testing.T) {
+	e := rtEnv(t, 1)
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"stable"}})
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+	dsWant(t, "get", resp, body, http.StatusOK,
+		`"ran":{"source":"gateway","operation":"support.reply","variant":"default","model":"small-1"`)
+	d := dsDecode[core.EvalRunDetail](t, body)
+	if ran := d.Candidates[0].Ran; ran == nil || ran.ConfigHash == "" || !slices.Equal(ran.Vendors, []string{"fake-a"}) {
+		t.Fatalf("ran %+v", ran)
+	}
+}
+
+// TestGetRunVerdicts: GET /admin/v1/eval/runs/{id} answers a verdict for each candidate, the baseline first.
+func TestGetRunVerdicts(t *testing.T) {
+	e := rtEnv(t, 3)
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"stable", "variant:default"}})
+	resp, body := e.Srv.Do(t, "GET", "/admin/v1/eval/runs/"+run.ID, "")
+	dsWant(t, "get", resp, body, http.StatusOK, `"verdicts":[`, `"reasons":[`,
+		`"sentence":"stable is the baseline the other candidates are compared with."`)
+	d := dsDecode[core.EvalRunDetail](t, body)
+	if len(d.Verdicts) != 2 {
+		t.Fatalf("%d verdicts, want 2: %s", len(d.Verdicts), body)
+	}
+	b, c := d.Verdicts[0], d.Verdicts[1]
+	if b.Candidate != "stable" || b.Role != core.SideBaseline || b.Against != core.AgainstNone {
+		t.Errorf("baseline verdict %+v", b)
+	}
+	// smoke has no gate block: the gate reads holdout with min_n 20 and no min, so a run of 3 cases on split all
+	// leaves the candidate undecided.
+	if c.Candidate != "variant:default" || c.Role != core.SideCandidate || c.Against != core.AgainstBaseline || c.Baseline != "stable" ||
+		c.Result != core.RunResultUndecided || c.MinN != 20 {
+		t.Errorf("candidate verdict %+v", c)
+	}
+	if b.Sentence != "stable is the baseline the other candidates are compared with." ||
+		!strings.HasPrefix(c.Sentence, "variant:default is undecided: ") {
+		t.Errorf("sentences %q and %q", b.Sentence, c.Sentence)
+	}
+}
+
 // TestListRunsEveryContractKind lists runs by each kind the contract's listRuns offers, the trace kinds
 // included: each answers 200, and only kind run finds the one run started here.
 func TestListRunsEveryContractKind(t *testing.T) {
@@ -143,7 +197,7 @@ func TestListResultsHoldout(t *testing.T) {
 	if holdout == 0 {
 		t.Fatal("no held-out case among c01..c20")
 	}
-	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}})
+	run := e.Run(t, core.StartRun{Suite: "smoke", Candidates: []string{"variant:default"}, Split: core.SplitAll})
 	path := "/admin/v1/eval/runs/" + run.ID + "/results"
 	change := []string{"Authorization", "Bearer " + created.Key}
 

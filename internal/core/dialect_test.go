@@ -26,10 +26,18 @@ func TestAdaptersDialect(t *testing.T) {
 		{"a vendor's image_api when the route vendor sets none", &Dialect{ImageAPI: DialectChat}, &Dialect{Thinking: DialectNone},
 			Dialect{Thinking: DialectNone, ImageAPI: DialectChat}},
 		{"an empty route dialect keeps the vendor's", vendor, &Dialect{}, *vendor},
+		{"a route vendor's image_inputs over the vendor's", &Dialect{ImageInputs: DialectImageURL}, &Dialect{ImageInputs: DialectURL},
+			Dialect{ImageInputs: DialectURL}},
+		{"a vendor's image_inputs when the route vendor sets none", &Dialect{ImageInputs: DialectURL}, &Dialect{Thinking: DialectNone},
+			Dialect{Thinking: DialectNone, ImageInputs: DialectURL}},
 		{"a route vendor's speed over a vendor with none", &Dialect{Thinking: DialectReasoning}, &Dialect{Speed: DialectProviderOptions},
 			Dialect{Thinking: DialectReasoning, Speed: DialectProviderOptions}},
 		{"a vendor's speed when the route vendor sets none", &Dialect{Speed: DialectProviderOptions}, &Dialect{Thinking: DialectNone},
 			Dialect{Thinking: DialectNone, Speed: DialectProviderOptions}},
+		{"a vendor's upstream when the route vendor sets none", &Dialect{Upstream: DialectStream}, &Dialect{Thinking: DialectNone},
+			Dialect{Thinking: DialectNone, Upstream: DialectStream}},
+		{"a route vendor's as_asked over a vendor's stream", &Dialect{Upstream: DialectStream}, &Dialect{Upstream: DialectAsAsked},
+			Dialect{Upstream: DialectAsAsked}},
 	} {
 		if got := MergeDialect(c.vendor, c.route); got != c.want {
 			t.Errorf("%s: MergeDialect = %+v, want %+v", c.name, got, c.want)
@@ -61,8 +69,14 @@ func TestAdaptersDialect(t *testing.T) {
 		`{"image_api":""}`,
 		`{"image_api":"images"}`,
 		`{"image_api":"chat","image_options":"provider_options"}`,
+		`{"image_inputs":""}`,
+		`{"image_inputs":"image_url"}`,
+		`{"image_inputs":"url"}`,
 		`{"speed":"provider_options"}`,
 		`{"speed":""}`,
+		`{"upstream":"stream"}`,
+		`{"upstream":"as_asked"}`,
+		`{"upstream":""}`,
 		`{}`,
 	}
 	invalid := map[string]string{
@@ -71,7 +85,9 @@ func TestAdaptersDialect(t *testing.T) {
 		`{"cost_field":"litellm"}`:         `.cost_field: must be openrouter, got "litellm"`,
 		`{"image_options":"nested"}`:       `.image_options: must be top_level or provider_options, got "nested"`,
 		`{"image_api":"chat_completions"}`: `.image_api: must be images or chat, got "chat_completions"`,
+		`{"image_inputs":"file_id"}`:       `.image_inputs: must be image_url or url, got "file_id"`,
 		`{"speed":"top_level"}`:            `.speed: must be provider_options, got "top_level"`,
+		`{"upstream":"batch"}`:             `.upstream: must be as_asked or stream, got "batch"`,
 	}
 	vendorSpec := func(d string) string {
 		return `{"adapter":"openai","base_url":"https://api.example.com/v1","dialect":` + d + `}`

@@ -10,6 +10,7 @@ import { duration, utcStamp, utcTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { ErrorState, Icon, Kbd, Panel, Status } from '../../ui/kit';
+import { ValueRows } from '../../ui/ValueRows';
 import { LIMIT, type Parsed, parseRequest, parseResponse } from '../calls/capture';
 import { Feedback } from './Feedback';
 import { fetchMedia, type SpanDetail, type TraceDetail, type TraceSpan } from './traces';
@@ -46,7 +47,7 @@ function Facts({ s }: { s: SpanDetail['span'] }) {
   for (const [label, v] of [['Service', s.service], ['Operation', s.operation], ['Tool', s.tool], ['Agent', s.agent], ['Model', s.model]]) {
     if (v) rows.push([label as string, v]);
   }
-  if (s.call_id) rows.push(['Call', <a className="mono" href={href('calls', s.call_id)}>{s.call_id}</a>]);
+  if (s.call_id) rows.push(['Call', <a className="ent mono" href={href('calls', s.call_id)}>{s.call_id}</a>]);
   return <Pairs className="tv-facts" rows={rows} />;
 }
 
@@ -73,9 +74,10 @@ function Turns({ label, parsed }: { label: string; parsed: Parsed }) {
   );
 }
 
-function Json({ label, value }: { label: string; value: unknown }) {
+// Fields is a span's own input or output, in rows of its keys and values.
+function Fields({ label, value }: { label: string; value: unknown }) {
   if (value === null || value === undefined) return null;
-  return <section><h3>{label}</h3><pre className="tv-pre mono">{JSON.stringify(value, null, 2)}</pre></section>;
+  return <section><h3>{label}</h3><div className="tv-rows"><ValueRows value={value} /></div></section>;
 }
 
 type Item = { url: string; type: string } | { error: string };
@@ -115,7 +117,7 @@ function Media({ ids }: { ids: string[] }) {
     if (IMAGES.includes(it.type)) return <img src={it.url} alt={`Media ${id}`} />;
     if (it.type.startsWith('audio/')) return <audio controls src={it.url} />;
     if (it.type.startsWith('video/')) return <video controls src={it.url} />;
-    return <a href={it.url} download={`media-${id}`}>Download ({it.type || 'unknown type'})</a>;
+    return <a className="link" href={it.url} download={`media-${id}`}>Download ({it.type || 'unknown type'})</a>;
   };
   return (
     <section>
@@ -141,7 +143,7 @@ function Body({ d }: { d: SpanDetail }) {
       )}
       {d.text_format === 'call' && typeof d.input === 'string' && <Turns label="Input" parsed={parseRequest(d.input)} />}
       {d.text_format === 'call' && typeof d.output === 'string' && <Turns label="Output" parsed={parseResponse(d.output)} />}
-      {d.text_format === 'span' && <><Json label="Input" value={d.input} /><Json label="Output" value={d.output} /></>}
+      {d.text_format === 'span' && <><Fields label="Input" value={d.input} /><Fields label="Output" value={d.output} /></>}
       {d.truncated && <p className="tv-note">Cut to fit 1 MiB</p>}
       <Media ids={d.media ?? NO_MEDIA} />
       {Object.keys(s.attributes ?? {}).length > 0 && <section><h3>Attributes</h3><Pairs className="tv-attrs" rows={attrRows(s.attributes)} /></section>}

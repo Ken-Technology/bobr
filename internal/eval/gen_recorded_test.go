@@ -61,7 +61,7 @@ func TestRecordedRunCandidate(t *testing.T) {
 		t.Fatalf("add c11: %d %s", resp.StatusCode, out)
 	}
 	cand := "recorded:" + src.ID + "/variant:default"
-	run := doneRun(t, e, core.StartRun{Suite: "smoke", Candidates: []string{cand}})
+	run := doneRun(t, e, core.StartRun{Suite: "smoke", Candidates: []string{cand}, Split: core.SplitAll})
 	sources := resultsByCase(t, e, src.ID)
 	got := resultsByCase(t, e, run.ID)
 	if len(got) != 11 {

@@ -26,7 +26,7 @@ const pill = () => screen.getByTitle(/marks so far|No marks yet/);
 const queueList = (queues: Partial<Queue>[]): FixtureRoute => ({
   method: 'GET',
   path: LIST,
-  reply: () => ({ body: { queues: queues.map((q) => ({ rubric: '', pending: 0, done: 0, skipped: 0, locked: 0, ...q })) } }),
+  reply: () => ({ body: { queues: queues.map((q) => ({ rubric: '', pending: 0, done: 0, skipped: 0, locked: 0, judges: [], ...q })) } }),
 });
 
 const refuse = (method: string, path: string, status: number, code: string): FixtureRoute => ({
@@ -429,9 +429,37 @@ describe('labels', () => {
     expect(within(helpful.closest('li')!).getByText('0 done')).toBeTruthy();
     const tone = screen.getByRole('link', { name: 'tone' });
     expect(tone.getAttribute('href')).toBe('#/labels/tone');
-    expect(within(tone.closest('li')!).getByText('3 to label')).toBeTruthy();
+    expect(within(tone.closest('li')!).getByText('18 to label')).toBeTruthy();
     expect(window.location.hash).toBe('#/labels');
-    expect(screen.getByRole('heading', { name: 'Labels' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('says under each queue how many more held-out labels each judge of its rubric needs', async () => {
+    renderWithApp({ routes: labelRoutes(), hash: '#/labels' });
+    const tone = await screen.findByRole('link', { name: 'tone' });
+    expect(tone.closest('li')!.querySelector('.lb-needs')!.textContent).toBe('Judge tone needs 18 more held-out labels.');
+    const helpful = screen.getByRole('link', { name: 'helpful' });
+    expect(helpful.closest('li')!.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+  });
+
+  it("says a judge's need above the item, one label in the singular", async () => {
+    await open('helpful', [queueList([{ rubric: 'helpful', pending: 34, judges: [{ judge: 'helpful', to_go: 1 }] }]), ...labelRoutes()]);
+    expect(document.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 1 more held-out label.');
+  });
+
+  it("says a judge's need under the done queue's message too", async () => {
+    const { user } = await open();
+    await user.keyboard('s');
+    await screen.findByText(SECOND);
+    await user.keyboard('s');
+    const done = (await screen.findByText('Nothing left to label in helpful.')).closest('.empty') as HTMLElement;
+    expect(done.querySelector('.lb-needs')!.textContent).toBe('Judge helpful needs 11 more held-out labels.');
+  });
+
+  it('names no judge when none needs labels', async () => {
+    await open('helpful', [queueList([{ rubric: 'helpful', pending: 34 }]), ...labelRoutes()]);
+    expect(document.querySelector('.lb-needs')).toBeNull();
   });
 
   it('lists the queues: opens the only queue with items to label', async () => {
@@ -443,15 +471,18 @@ describe('labels', () => {
   it('lists the queues: says when nothing is left to label anywhere', async () => {
     renderWithApp({ routes: [queueList([{ rubric: 'helpful', done: 34 }, { rubric: 'tone', done: 3 }]), ...labelRoutes()], hash: '#/labels' });
     expect(await screen.findByText('Nothing to label')).toBeTruthy();
-    expect(screen.getByText('bobr label enqueue --rubric <rubric> --from-run <run>')).toBeTruthy();
+    const empty = screen.getByText('Nothing to label').closest('.empty') as HTMLElement;
+    expect(empty.textContent).toContain('Outputs reach a queue from an eval run: tick its cases, then Ask people to label. A trace can be sent too, with Send to labels.');
+    expect(within(empty).getByRole('link', { name: 'eval run' }).getAttribute('href')).toBe('#/evals');
+    expect(empty.textContent).not.toContain('bobr label');
     expect(window.location.hash).toBe('#/labels');
   });
 
-  it('keeps the sidebar entry', async () => {
+  it('lights Evals in the sidebar', async () => {
     for (const hash of ['#/labels', '#/labels/helpful']) {
       renderWithApp({ routes: labelRoutes(), hash });
       const nav = await screen.findByRole('navigation', { name: 'Sections' });
-      expect(within(nav).getByRole('link', { name: 'Labels' }).getAttribute('aria-current')).toBe('page');
+      expect(within(nav).getByRole('link', { name: 'Evals' }).getAttribute('aria-current')).toBe('page');
       cleanup();
     }
   });

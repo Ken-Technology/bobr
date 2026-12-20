@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The prompt editor: #/prompt-edit/<name> edits a draft of a prompt's newest version and
-// #/prompt-edit starts a new prompt. It highlights Prompts and adds no line to the sidebar.
+// #/prompt-edit starts a new prompt. It lights Operations > Prompts and is not a tab of its own.
 // The editor hosts and the save dialog take their look from the prompts folder's styles.
 import '../prompts/prompts.css';
 import './prompt-editor.css';

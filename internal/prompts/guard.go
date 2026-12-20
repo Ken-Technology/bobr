@@ -40,7 +40,13 @@ type checkRun struct {
 // by a caller below admin that is not a revert, and pins every put. A write that lands between the check and the
 // write then fails with a version conflict instead of slipping past the check.
 func (w *store) guard(ctx context.Context, puts []core.PutObject) (*dryAnswer, error) {
-	dry, err := w.dryRun(ctx, puts)
+	dryCtx := ctx
+	if !dryRunOnly(puts) {
+		// The write that follows runs the store's checks again and answers their warnings, so the dry run's go
+		// nowhere: each warning is answered once.
+		dryCtx = core.CollectWarnings(ctx, new([]core.CheckResult))
+	}
+	dry, err := w.dryRun(dryCtx, puts)
 	if err != nil {
 		return nil, err
 	}
@@ -61,12 +67,16 @@ func (w *store) guard(ctx context.Context, puts []core.PutObject) (*dryAnswer, e
 				b.puts = append(b.puts, p)
 			}
 		}
+		history := renamedHistory{Store: w.Store, from: map[string]string{}}
 		for _, c := range dry.changes {
 			if c.Project == project {
 				b.changes = append(b.changes, c)
+				if c.Kind == core.KindPrompt && c.RenamedFrom != "" {
+					history.from[c.Name] = c.RenamedFrom
+				}
 			}
 		}
-		b.after, err = loadState(ctx, w.Store, project, func(objs map[core.Kind]map[string]core.Object) {
+		b.after, err = loadState(ctx, history, project, func(objs map[core.Kind]map[string]core.Object) {
 			b.before = make(map[core.Kind]map[string]core.Object, len(objs))
 			for kind, m := range objs {
 				b.before[kind] = maps.Clone(m)
@@ -78,6 +88,7 @@ func (w *store) guard(ctx context.Context, puts []core.PutObject) (*dryAnswer, e
 				case absent(c.After):
 					delete(m, c.Name)
 				default:
+					delete(m, c.RenamedFrom) // a rename leaves its old name; "" when it is none
 					m[c.Name] = core.Object{Project: project, Kind: c.Kind, Name: c.Name, Version: c.Version, Spec: c.After}
 				}
 			}
@@ -103,6 +114,35 @@ func (w *store) guard(ctx context.Context, puts []core.PutObject) (*dryAnswer, e
 		}
 	}
 	return dry, nil
+}
+
+// renamedHistory is the store the guard reads a batch's state through. A prompt the batch renames keeps its versions
+// under its old name until the store writes the rename and relabels them, so a read of a version of its new name
+// reads the old name's.
+type renamedHistory struct {
+	core.Store
+	from map[string]string // the new name of each prompt the batch renames -> its name before the batch
+}
+
+// GetObjectVersions reads refs, each version of a renamed prompt under its old name, and answers them under the
+// names they were asked by.
+func (h renamedHistory) GetObjectVersions(ctx context.Context, project string, kind core.Kind, refs []core.ObjectVersionRef) ([]core.Change, error) {
+	if kind != core.KindPrompt || len(h.from) == 0 {
+		return h.Store.GetObjectVersions(ctx, project, kind, refs)
+	}
+	asked, to := slices.Clone(refs), map[string]string{}
+	for i, r := range asked {
+		if old, ok := h.from[r.Name]; ok {
+			asked[i].Name, to[old] = old, r.Name
+		}
+	}
+	changes, err := h.Store.GetObjectVersions(ctx, project, kind, asked)
+	for i := range changes {
+		if cur, ok := to[changes[i].Name]; ok {
+			changes[i].Name = cur
+		}
+	}
+	return changes, err
 }
 
 // dryAnswer is the store beneath's answer to the guard's dry run.

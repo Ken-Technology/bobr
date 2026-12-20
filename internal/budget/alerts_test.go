@@ -353,8 +353,8 @@ func TestVendorBillingChannels(t *testing.T) {
 	var channels []string
 	for _, s := range sent {
 		channels = append(channels, s.channel)
-		if s.note.Link != "#/capacity" || s.note.Severity != "critical" || s.note.Title != "Vendor fake-d is out of money" {
-			t.Errorf("sent %+v, want critical with link #/capacity", s)
+		if s.note.Link != "#/vendors/fake-d" || s.note.Severity != "critical" || s.note.Title != "Vendor fake-d is out of money" {
+			t.Errorf("sent %+v, want critical with link #/vendors/fake-d", s)
 		}
 	}
 	if !slices.Equal(channels, []string{"a", "b", "c"}) {
@@ -469,6 +469,11 @@ func TestNotificationText(t *testing.T) {
 			"Budget b: all matching calls is over its limit",
 			"Budget b has spent $2.50 of $2.00 for all matching calls, in the month starting 2026-03-11 00:00 UTC. Calls went ahead past the limit because no other vendor was left.",
 			"warning"},
+		{core.BudgetAlert{Budget: "tiny", WindowStart: window, Kind: core.BudgetAlertThreshold, Fraction: 0.8, Spent: 0.000088, Limit: 0.0001,
+			Metric: core.BudgetUSD}, core.BudgetSpec{Window: core.BudgetMonth},
+			"Budget tiny: all matching calls at 80%",
+			"Budget tiny has spent $0.000088 of $0.00010 for all matching calls, in the month starting 2026-03-11 00:00 UTC. Open the budget to see which operations spend it.",
+			"warning"},
 		{core.BudgetAlert{Budget: "b", Bucket: "tenant=t1", WindowStart: window, Kind: core.BudgetAlertForecast, Limit: 10, RunsOutAt: &runsOut}, core.BudgetSpec{},
 			"Budget b: tenant=t1 runs out 2026-03-20",
 			"At the rate of the last days, tenant=t1 reaches its limit of $10.00 on 2026-03-20, before the window ends.",
@@ -487,6 +492,30 @@ func TestNotificationText(t *testing.T) {
 		n := notification(c.a, c.spec)
 		if n.Title != c.title || n.Text != c.text || n.Severity != c.severity {
 			t.Errorf("%s:\n got %q / %q / %s\nwant %q / %q / %s", c.a.Kind, n.Title, n.Text, n.Severity, c.title, c.text, c.severity)
+		}
+	}
+}
+
+// TestNotificationLink pins where each notice opens in the app: a vendor billing notice opens its vendor's
+// page, its name one escaped path segment, and every budget alert keeps opening its budget.
+func TestNotificationLink(t *testing.T) {
+	window := time.Date(2026, 3, 11, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		a    core.BudgetAlert
+		link string
+	}{
+		{core.BudgetAlert{Kind: core.BudgetAlertVendorBilling, Vendor: "fake-c", KeyID: "tk_1", WindowStart: window}, "#/vendors/fake-c"},
+		{core.BudgetAlert{Kind: core.BudgetAlertVendorBilling, Vendor: "fake c/eu", WindowStart: window}, "#/vendors/fake%20c%2Feu"},
+		{core.BudgetAlert{Budget: "support-tenants", Kind: core.BudgetAlertThreshold, Fraction: 0.8, WindowStart: window}, "#/budget/support-tenants"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertExhausted, WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertOver, WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertBlocked, WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertSwitched, Model: "small-1", WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertForecast, WindowStart: window}, "#/budget/b"},
+		{core.BudgetAlert{Budget: "b", Kind: core.BudgetAlertUnbucketed, WindowStart: window}, "#/budget/b"},
+	} {
+		if got := notification(c.a, core.BudgetSpec{}).Link; got != c.link {
+			t.Errorf("%s %s%s: link %q, want %q", c.a.Kind, c.a.Budget, c.a.Vendor, got, c.link)
 		}
 	}
 }

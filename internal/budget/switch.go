@@ -35,7 +35,7 @@ func (s *Service) switchFor(snap *core.Snapshot, res *core.Resolved, in core.Res
 	if in.Override != nil || res.BudgetSwitch != nil || !hasEnforced(snap) {
 		return "", nil, false
 	}
-	plan, err := s.planRoute(snap, res, in.Tenant, now)
+	plan, err := s.planRoute(snap, res, in.Tenant, in.Caller, now)
 	if err != nil || plan.Mark == nil || (plan.Mark.Action != core.BudgetOver && plan.Mark.Action != core.BudgetBlocked) || len(plan.Cover) == 0 {
 		return "", nil, false
 	}
@@ -125,7 +125,7 @@ func (r *resolver) switchCall(ctx context.Context, snap *core.Snapshot, in core.
 	cp.NoDirectFallback = res.NoDirectFallback || hardBudgetCanMatch(snap, &cp)
 	// A switch never turns a call into a block: when another budget blocks the cheaper model's route,
 	// the call keeps its model, and goes over a soft budget or is blocked by a hard one as before.
-	if after, err := s.planRoute(snap, &cp, in.Tenant, now); err != nil || after.Block != nil {
+	if after, err := s.planRoute(snap, &cp, in.Tenant, in.Caller, now); err != nil || after.Block != nil {
 		return first
 	}
 	return &cp

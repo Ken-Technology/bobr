@@ -112,7 +112,8 @@ type BudgetScope struct {
 	Group     []string `json:"group,omitempty"`
 	Operation []string `json:"operation,omitempty"`
 	Tenant    []string `json:"tenant,omitempty"`
-	Payer     []string `json:"payer,omitempty"` // "operator" or "tenant", the values of CallRow.Payer
+	Payer     []string `json:"payer,omitempty"`  // "operator" or "tenant", the values of CallRow.Payer
+	Caller    []string `json:"caller,omitempty"` // the key or person that made the call, the values of CallRow.Caller
 }
 
 // BudgetSpec is the spec of a budget object: a cap on what one slice of traffic spends.
@@ -129,10 +130,11 @@ type BudgetSpec struct {
 	AlertAt      []float64          `json:"alert_at,omitempty"`      // empty means [0.8]
 	Notify       []string           `json:"notify,omitempty"`        // channel names
 	Hard         bool               `json:"hard,omitempty"`
-	Mode         BudgetMode         `json:"mode,omitempty"`      // default enforce
-	Fail         BudgetFail         `json:"fail,omitempty"`      // "" means open for soft, closed for hard
-	SwitchTo     string             `json:"switch_to,omitempty"` // a model: spent with no vendor left, calls run on it
-	Exempt       []BudgetExemption  `json:"exempt,omitempty"`    // models that do not count until a date
+	Mode         BudgetMode         `json:"mode,omitempty"`         // default enforce
+	Fail         BudgetFail         `json:"fail,omitempty"`         // "" means open for soft, closed for hard
+	SwitchTo     string             `json:"switch_to,omitempty"`    // a model: spent with no vendor left, calls run on it
+	Exempt       []BudgetExemption  `json:"exempt,omitempty"`       // models that do not count until a date
+	FormerNames  BudgetFormerNames  `json:"former_names,omitempty"` // renames: rows under a former name count as the current one
 	Note         string             `json:"note,omitempty"`
 }
 
@@ -172,7 +174,7 @@ func (s BudgetSpec) Defaults() BudgetSpec {
 }
 
 // CallScope is what the call path knows about a call when it asks which budgets apply.
-type CallScope struct{ Project, Group, Operation, Variant, Model, Tenant string }
+type CallScope struct{ Project, Group, Operation, Variant, Model, Tenant, Caller string }
 
 // BudgetSwitch says the resolver moved a call to a cheaper model: the budgets named were spent
 // and no vendor was left. Those budgets count the call and never act on it.
@@ -324,6 +326,7 @@ func (s *BudgetSpec) validate(p *problems) {
 		}
 	}
 	s.validateExempt(p)
+	s.FormerNames.validate(p)
 }
 
 // zones holds the time zone names time.LoadLocation has loaded, so decoding a project's budgets does not read
@@ -356,7 +359,7 @@ type scopeField struct {
 func (s *BudgetScope) fields() []scopeField {
 	return []scopeField{
 		{"vendor", s.Vendor}, {"model", s.Model}, {"group", s.Group},
-		{"operation", s.Operation}, {"tenant", s.Tenant}, {"payer", s.Payer},
+		{"operation", s.Operation}, {"tenant", s.Tenant}, {"payer", s.Payer}, {"caller", s.Caller},
 	}
 }
 
@@ -375,7 +378,7 @@ func (s *BudgetScope) validate(p *problems, field string) {
 		name := field + "." + f.name
 		for _, v := range f.values {
 			switch f.name {
-			case "tenant":
+			case "tenant", "caller":
 				if !ValidBucketValue(v) {
 					p.add(name, "%q must be at most %d printable characters with no comma", v, MaxBucketValue)
 				}

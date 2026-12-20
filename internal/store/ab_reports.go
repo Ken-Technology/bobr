@@ -19,7 +19,7 @@ import (
 
 // SaveReport upserts r for its hour, the hour of r.ComputedAt in UTC. It first merges the alerts already stored
 // for r's phase into r.Alerts, so an alert is recorded once even when two writers race. When the hour's stored
-// report was computed after r, that one stays, with the merged alerts. Stale is never stored.
+// report was computed after r, that one stays, with the merged alerts. Stale and Result are never stored.
 func (s *PG) SaveReport(ctx context.Context, project string, r *core.Report) error {
 	switch {
 	case r == nil:
@@ -104,6 +104,7 @@ func (s *PG) SaveReport(ctx context.Context, project string, r *core.Report) err
 		out.Alerts = merged
 	}
 	out.Stale = false
+	out.Result = nil // the report route works it out at each read
 	raw, err := json.Marshal(&out)
 	if err != nil {
 		return err

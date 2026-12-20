@@ -3,31 +3,40 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, count, dateShort, delta, duration, money, moneyShort, percent, sig4, timeOfDay, tokens, units, utcStamp, utcTime, utcWhen,
+  ago, count, dateShort, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, units, utcStamp, utcTime, utcWhen,
 } from './format';
 
 // The tests run in Node, which reads TZ; the app's types leave Node's out.
 declare const process: { env: Record<string, string | undefined> };
 
 describe('format', () => {
-  it('writes money', () => {
+  it('writes money: a dollar sign, thousands separators and two decimals; under a cent two significant digits', () => {
     expect(money(18426.4)).toBe('$18,426.40');
+    expect(money(4172.82)).toBe('$4,172.82');
+    expect(money(8000)).toBe('$8,000.00');
+    expect(money(19095.3)).toBe('$19,095.30');
+    expect(money(3000)).toBe('$3,000.00');
+    expect(money(1.6)).toBe('$1.60');
+    expect(money(0.5)).toBe('$0.50');
+    expect(money(0.1234)).toBe('$0.12');
+    expect(money(0.01)).toBe('$0.01');
+    // Under a cent a cost still shows: two significant digits, never $0.00.
     expect(money(0.0042)).toBe('$0.0042');
     expect(money(0.000022)).toBe('$0.000022');
     expect(money(0.00001)).toBe('$0.000010');
     expect(money(-0.000022)).toBe('-$0.000022');
-    expect(money(0.5)).toBe('$0.5000');
-    // The format follows the value as it rounds: a cost that rounds up to $0.01 or $1 reads as those do.
-    expect(money(0.01)).toBe('$0.0100');
-    expect(money(0.009999)).toBe('$0.0100');
-    expect(money(-0.009999)).toBe('-$0.0100');
     expect(money(0.0099)).toBe('$0.0099');
+    // The bound follows the value as it rounds: a cost that rounds up to a cent or a dollar reads as those do.
+    expect(money(0.009999)).toBe('$0.01');
+    expect(money(-0.009999)).toBe('-$0.01');
     expect(money(0.99999)).toBe('$1.00');
-    expect(money(0.9999)).toBe('$0.9999');
+    expect(money(0.9999)).toBe('$1.00');
     expect(money(0)).toBe('$0.00');
     expect(money(-3.5)).toBe('-$3.50');
-    expect(moneyShort(24180.2)).toBe('$24,180');
-    expect(moneyShort(999.5)).toBe('$999.50');
+  });
+
+  it('has one helper for amounts', async () => {
+    expect(Object.keys(await import('./format')).filter((k) => /money/i.test(k))).toEqual(['money']);
   });
 
   it('writes 4 significant digits, with the sign of a change when asked', () => {
@@ -62,6 +71,7 @@ describe('format', () => {
     expect(percent(0.6)).toBe('60%');
     expect(percent(0.075)).toBe('7.5%');
     expect(percent(0)).toBe('0%');
+    expect(percent(808.348)).toBe('80,835%');
   });
 
   it('writes durations', () => {
@@ -100,5 +110,20 @@ describe('format', () => {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
     }
+  });
+});
+
+describe('decimal', () => {
+  it('writes a number as a plain decimal, never with an exponent', () => {
+    expect(decimal(1e-7)).toBe('0.0000001');
+    expect(decimal(1.5e-7)).toBe('0.00000015');
+    expect(decimal(-2.5e-8)).toBe('-0.000000025');
+    expect(decimal(1e21)).toBe('1000000000000000000000');
+    expect(decimal(0.25)).toBe('0.25');
+    expect(decimal(1200)).toBe('1200');
+  });
+
+  it('has an en dash for an empty cell', () => {
+    expect(NONE).toBe('–');
   });
 });

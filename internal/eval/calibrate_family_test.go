@@ -86,7 +86,7 @@ func TestCurrentStatus(t *testing.T) {
 		t.Fatalf("after: version %d, calibration %+v, %s %q, %v; want version %d, the new calibration and gate",
 			version, cal, status, reason, err, made.Version)
 	}
-	ce.Model(t, "judge-1", 4, 8, core.Capabilities{JSONSchema: true})
+	putJudgeModel(t, ce.Env, "judge-1", thinkHigh)
 	if _, cal, status, _, err := eval.CurrentStatusForTest(ctx, svc, project, "helpful"); err != nil || cal == nil ||
 		cal.ID != made.Calibration.ID || status != core.JudgeUncalibrated {
 		t.Fatalf("after a model change: %+v %s %v, want the same calibration, uncalibrated", cal, status, err)

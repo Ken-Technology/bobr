@@ -187,7 +187,8 @@ func TestFamilyRunsFlex(t *testing.T) {
 
 func TestModelWithoutFlexRunsSync(t *testing.T) {
 	s := newFlexSetup(t)
-	s.srv.MustCLI(t, "model", "add", "plain-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2")
+	// plain-1 has the low support.reply asks for: a switch to a model without the operation's level is refused.
+	s.srv.MustCLI(t, "model", "add", "plain-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2", "--thinking-levels", "low")
 	s.srv.MustCLI(t, "set", "operation", "support.reply", "--patch", `{"settings":{"model":"plain-1"}}`, "--reason", "test: no flex entry")
 	resp, out := s.call(t, "support.reply", 600000)
 	wantLane(t, resp, out, http.StatusOK, core.LaneSync)

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { type BudgetStatus, dateTime } from '../budgets/budgets';
 import {
   alertWords, type BudgetAlert, type BudgetPreview, burnPoints, chartLabel, dayEnd, dayStart, DAY, delivery, focusOn, forecastLine, lookupBucket,
-  windowEnd, windowText,
+  windowEnd, windowText, bucketMatches, bucketParts, bucketText,
 } from './budget';
 
 const T = (iso: string) => Date.parse(iso);
@@ -171,6 +171,22 @@ describe('budget detail rules', () => {
     expect(lookupBucket('t-1', { limit: 3, split_by: ['tenant', 'vendor'] })).toBeNull();
   });
 
+  it('reads a bucket written as the table writes it', () => {
+    const spec = { limit: 3, split_by: ['tenant' as const] };
+    expect(lookupBucket('tenant t-zzz', spec)).toBe('tenant=t-zzz');
+    expect(lookupBucket('no tenant', spec)).toBe('tenant=');
+    expect(lookupBucket('acme corp', spec)).toBe('tenant=acme corp'); // no dimension named: the text is the value
+    const two = { limit: 3, split_by: ['tenant' as const, 'vendor' as const] };
+    expect(lookupBucket('tenant t-1, vendor fake-a', two)).toBe('tenant=t-1,vendor=fake-a');
+    expect(lookupBucket('tenant t-1, no vendor', two)).toBe('tenant=t-1,vendor=');
+    expect(lookupBucket('tenant t-1', two)).toBeNull(); // a value for each dimension, or nothing to look up
+    // The pairs in any order, in the table's words or the API's: the bucket names them in split_by order.
+    expect(lookupBucket('vendor fake-a, tenant t-1', two)).toBe('tenant=t-1,vendor=fake-a');
+    expect(lookupBucket('vendor=fake-a,tenant=t-1', two)).toBe('tenant=t-1,vendor=fake-a');
+    expect(lookupBucket('no vendor, tenant t-1', two)).toBe('tenant=t-1,vendor=');
+    expect(lookupBucket('tenant t-1, tenant t-2', two)).toBeNull(); // one dimension twice names no bucket
+  });
+
   it('says each alert kind and where it went', () => {
     const a = (over: Partial<BudgetAlert>): BudgetAlert => ({
       id: 1, project: 'demo', budget: 'b', def_hash: 'h', bucket: '', window_start: '2026-11-01T00:00:00Z', kind: 'threshold',
@@ -187,5 +203,25 @@ describe('budget detail rules', () => {
     expect(delivery(a({ delivery_error: 'channel hook does not exist' }), []).text).toBe('channel hook does not exist');
     expect(delivery(a({}), [])).toEqual({ text: 'Kept, no channel named', tone: 'muted' });
     expect(delivery(a({}), ['hook']).text).toBe('Not delivered yet');
+  });
+});
+
+describe('bucket names', () => {
+  it('says a bucket in words, each dimension then its value, and an empty value as none', () => {
+    expect(bucketParts('tenant=t1,vendor=fake-a')).toEqual([['tenant', 't1'], ['vendor', 'fake-a']]);
+    expect(bucketText('tenant=t-new')).toBe('tenant t-new');
+    expect(bucketText('tenant=t1,vendor=fake-a')).toBe('tenant t1, vendor fake-a');
+    expect(bucketText('tenant=')).toBe('no tenant');
+    expect(bucketText('')).toBe('');
+  });
+});
+
+describe('bucketMatches', () => {
+  it('matches each comma-separated part of a search, in any order, as the API or the table writes it', () => {
+    expect(bucketMatches('tenant=t1,vendor=fake-a', 'vendor fake-a, tenant t1')).toBe(true);
+    expect(bucketMatches('tenant=t1,vendor=fake-a', 'vendor=fake-a,tenant=t1')).toBe(true);
+    expect(bucketMatches('tenant=t1,vendor=fake-a', 'T1')).toBe(true);
+    expect(bucketMatches('tenant=t1,vendor=fake-a', 'vendor fake-b, tenant t1')).toBe(false);
+    expect(bucketMatches('tenant=,vendor=fake-a', 'no tenant')).toBe(true);
   });
 });

@@ -30,7 +30,14 @@ bobr status --json
   "version": "<any>",
   "project": "demo",
   "last_change_id": <any>,
-  "skipped_objects": []
+  "skipped_objects": [],
+  "breaker": {
+    "failures": 5,
+    "cool_down_ms": 30000,
+    "vendor_cool_down_ms": 300000,
+    "max_open_ms": 3600000,
+    "slow_timeout_ms": 5000
+  }
 }
 ```
 
@@ -44,6 +51,8 @@ Read the two together:
 | answers | `"ready": true` | bobr is fine; look at the call itself |
 
 `skipped_objects` lists the registry objects bobr stored but cannot read, because they do not decode. bobr serves the rest of the registry without them, and its log names each one.
+
+`breaker` gives the circuit breaker's thresholds: how many failures in a row open a vendor's circuit and for how long, in milliseconds ([Models, vendors and routes](../concepts/models-vendors-and-routes.md#retry-a-vendor-through-a-short-outage)).
 
 ## Exit codes
 
@@ -91,7 +100,7 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, no key at all, `HOME` |
 | `unreachable` | 4 | no answer from bobr |
 | `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
-| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8; upgrade the server |
+| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8, or `bobr eval list --operation` against a server older than the operation filter; upgrade the server |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON, usually from a proxy in front of bobr or a `BOBR_URL` that points at another server |
 
 Every other code comes from bobr: `unauthorized` (401, exit 3); `forbidden` (403), `not_found` (404), `invalid` (400, 413), `conflict` (409) and `check_failed` (409), exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0). The [CLI page](../cli.md) has the full output contract.
@@ -210,7 +219,7 @@ NAME            VERSION  UPDATED_AT            UPDATED_BY
 support.triage  1        <any>  admin
 ```
 
-Fix the name in the app, then delete the stray operation with `bobr delete operation <name> --reason ...`.
+Fix the name in the app, then delete the stray operation with `bobr delete operation <name> --note ...`.
 
 ### A vendor failing
 

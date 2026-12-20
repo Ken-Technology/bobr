@@ -9,9 +9,9 @@ import { ago } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
 import {
-  byMove, CATALOG_TABS, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, objectPath,
+  byMove, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, objectPath,
 } from './families';
 import { FollowPanel, FollowSwitch, MovePanel, RevertPanel } from './Forms';
 import type { ApiObject, FamilyStatus, Follow, Move, MoveList, Notice, NoticeList } from './types';
@@ -61,11 +61,26 @@ function useNotices(): { pages: Pages | null; busy: boolean; more(): void; reloa
   return { pages, busy, more: () => void more(), reload };
 }
 
-// Message is one notice: its type, when, and its plain text as it was sent.
+// FAMILY_EVENTS names each notice type the server sends of a family (internal/modelcat, addText("family.")) in words.
+const FAMILY_EVENTS: Record<string, string> = {
+  'family.moved': 'Moved to another model',
+  'family.measured': 'Measured after the move',
+  'family.reverted': 'Moved back',
+  'family.waiting': 'Waiting to move',
+  'family.held': 'Held back by a check',
+  'family.eval_reported': 'Eval finished',
+};
+
+// Message is one notice: what it is, when, and its plain text as it was sent. A type this build does not know
+// shows as written, in mono.
 function Message({ n }: { n: Notice }) {
+  const known = Object.hasOwn(FAMILY_EVENTS, n.type);
   return (
     <div className="fm-m">
-      <div className="fm-meta"><span className="mono">{n.type}</span><span>{ago(n.created_at)}</span></div>
+      <div className="fm-meta">
+        {known ? <span title={n.type}>{FAMILY_EVENTS[n.type]}</span> : <span className="mono">{n.type}</span>}
+        <span>{ago(n.created_at)}</span>
+      </div>
       <pre className="fm-msg">{n.text}</pre>
     </div>
   );
@@ -80,7 +95,7 @@ function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices
       <div className="fm-move-b">
         <div className="fm-move-h">
           <span className="mono fm-move-t">{`${m.from_model} -> ${m.to_model}`}</span>
-          <a className="mono fm-a" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
+          <a className="ent mono" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
           <Pill tone={m.status === 'moved' ? 'green' : 'amber'}>{m.status}</Pill>
         </div>
         <div className="fm-meta">
@@ -135,7 +150,6 @@ export function FamilyPage({ name }: { name: string }) {
       className="fm-page-hdr"
       crumbs={[{ label: 'Families', href: href('families') }]}
       title={<span className="mono">{name}</span>}
-      tabs={<Tabs value="families" tabs={CATALOG_TABS} />}
       actions={!failed && editor && (
         <>
           <Button size="sm" onClick={() => setOpen({ what: 'move' })}>Move</Button>
@@ -168,8 +182,8 @@ export function FamilyPage({ name }: { name: string }) {
           <Card>
             <CardHeader title="Now" />
             <dl className="fm-kv">
-              <div><dt>Current model</dt><dd><a className="mono fm-a" href={href('models', spec.current)}>{spec.current}</a></dd></div>
-              <div><dt>Catalog family</dt><dd><a className="fm-a" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a></dd></div>
+              <div><dt>Current model</dt><dd><a className="ent mono" href={href('models', spec.current)}>{spec.current}</a></dd></div>
+              <div><dt>Catalog family</dt><dd><a className="ent" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a></dd></div>
               <div>
                 <dt>Follow</dt>
                 <dd>
@@ -179,14 +193,14 @@ export function FamilyPage({ name }: { name: string }) {
               </div>
               <div>
                 <dt>Newest served</dt>
-                <dd>{s.newest_served ? <a className="mono fm-a" href={catalogHref(s.newest_served)}>{s.newest_served}</a> : <span className="muted">None</span>}</dd>
+                <dd>{s.newest_served ? <a className="ent mono" href={catalogHref(s.newest_served)}>{s.newest_served}</a> : <span className="muted">None</span>}</dd>
               </div>
               <div>
                 <dt>Waiting</dt>
                 <dd>
                   {s.waiting ? (
                     <>
-                      <Status tone="warn"><a className="mono fm-a" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a></Status>
+                      <Status tone="warn"><a className="ent mono" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a></Status>
                       <p className="fm-sub">{s.waiting.reason}</p>
                     </>
                   ) : <span className="muted">Nothing waits</span>}
@@ -198,7 +212,7 @@ export function FamilyPage({ name }: { name: string }) {
                   {s.skipped?.length ? (
                     <>
                       <span className="fm-ids">
-                        {s.skipped.map((id) => <a key={id} className="mono fm-a" href={catalogHref(id)}>{id}</a>)}
+                        {s.skipped.map((id) => <a key={id} className="ent mono" href={catalogHref(id)}>{id}</a>)}
                       </span>
                       <p className="fm-sub">The catalog never moves back to these by itself.</p>
                     </>

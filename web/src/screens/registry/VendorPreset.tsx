@@ -1,16 +1,16 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Add a vendor from a preset: the preset fills the form, the person edits it, and SaveBar writes the spec with
-// a reason. The form has no key field: a key is set from the CLI only.
+// Add a vendor from a preset: the preset fills the panel, the person edits it, and Continue opens the vendor
+// form (VendorEditor) with the spec built from it and the name fixed. Nothing is written until the person
+// reviews it there.
 import './vendor-forms.css';
 import { useState } from 'react';
 import type { paths } from '../../api/schema';
 import type { VendorSpec } from '../../api/types';
 import { useApi } from '../../lib/useApi';
-import { EmptyState, ErrorState, Field, Panel } from '../../ui/kit';
+import { Button, EmptyState, ErrorState, Field, Panel } from '../../ui/kit';
 import { NAME } from './registry';
-import { SaveBar } from './VendorSave';
 
 type Json<P extends keyof paths, M extends 'get' | 'post'> = paths[P][M] extends {
   responses: { 200: { content: { 'application/json': infer T } } };
@@ -29,11 +29,13 @@ const DIALECT: Record<keyof Dialect, [string, string][]> = {
   cost_field: [['', 'None'], ['openrouter', 'openrouter']],
   image_options: ['top_level', 'provider_options'].map((v) => [v, v]),
   image_api: ['images', 'chat'].map((v) => [v, v]),
+  image_inputs: ['image_url', 'url'].map((v) => [v, v]),
   speed: [['', 'None'], ['provider_options', 'provider_options']],
+  upstream: ['as_asked', 'stream'].map((v) => [v, v]),
 };
 const DIALECT_LABEL: Record<keyof Dialect, string> = {
   thinking: 'Thinking field', stream_usage: 'Stream usage', cost_field: 'Cost field', image_options: 'Image options', image_api: 'Image API',
-  speed: 'Fast mode',
+  image_inputs: 'Image inputs', speed: 'Fast mode', upstream: 'Chat upstream',
 };
 const PLATFORMS: Record<string, [string, string][]> = {
   gemini: [['ai_studio', 'ai_studio'], ['vertex', 'vertex']],
@@ -62,7 +64,8 @@ function formOf(p: Preset): PresetForm {
     query: Object.entries(p.query ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'),
     dialect: {
       thinking: p.dialect?.thinking || 'reasoning_effort', stream_usage: p.dialect?.stream_usage || 'include_usage', cost_field: p.dialect?.cost_field ?? '',
-      image_options: p.dialect?.image_options || 'top_level', image_api: p.dialect?.image_api || 'images', speed: p.dialect?.speed ?? '',
+      image_options: p.dialect?.image_options || 'top_level', image_api: p.dialect?.image_api || 'images',
+      image_inputs: p.dialect?.image_inputs || 'image_url', speed: p.dialect?.speed ?? '', upstream: p.dialect?.upstream || 'as_asked',
     },
   };
 }
@@ -117,8 +120,9 @@ export function buildSpec(name: string, f: PresetForm, preset: Dialect = {}): { 
   return { spec };
 }
 
-// VendorPresetPanel adds a vendor from one of the presets the server ships.
-export function VendorPresetPanel({ onClose, onSaved }: { onClose(): void; onSaved(): void }) {
+// VendorPresetPanel starts a vendor from one of the presets the server ships. Continue hands the vendor's name
+// and its spec to onContinue, which opens the vendor form on them.
+export function VendorPresetPanel({ onClose, onContinue }: { onClose(): void; onContinue(name: string, spec: VendorSpec): void }) {
   const presets = useApi<Json<'/admin/v1/presets', 'get'>>('/admin/v1/presets');
   const adapters = useApi<Json<'/admin/v1/adapters', 'get'>>('/admin/v1/adapters');
   const error = presets.error ?? adapters.error;
@@ -126,18 +130,26 @@ export function VendorPresetPanel({ onClose, onSaved }: { onClose(): void; onSav
     <Panel title="Add a vendor from a preset" onClose={onClose} className="rg-editor">
       {error ? <ErrorState error={error} onRetry={() => { presets.reload(); adapters.reload(); }} />
         : presets.data?.length === 0 ? <EmptyState title="The server lists no presets." />
-        : presets.data && adapters.data && <PresetFields presets={presets.data} adapters={adapters.data} onSaved={() => { onSaved(); onClose(); }} />}
+        : presets.data && adapters.data && <PresetFields presets={presets.data} adapters={adapters.data} onContinue={onContinue} />}
     </Panel>
   );
 }
 
-function PresetFields({ presets, adapters, onSaved }: { presets: Preset[]; adapters: AdapterInfo[]; onSaved(): void }) {
+function PresetFields({ presets, adapters, onContinue }: { presets: Preset[]; adapters: AdapterInfo[]; onContinue(name: string, spec: VendorSpec): void }) {
   const [chosen, setChosen] = useState(presets[0]?.name ?? '');
   const [name, setName] = useState('');
   const [form, setForm] = useState<PresetForm>(() => formOf(presets[0]));
+  // problem is what stopped the last Continue, shown only while the name and the form are as they were then.
+  const [problem, setProblem] = useState<{ message: string; at: string } | null>(null);
   const preset = presets.find((p) => p.name === chosen);
   if (!preset) return null;
   const info = adapters.find((a) => a.name === form.adapter);
+  const now = JSON.stringify([name, form]);
+  const go = () => {
+    const built = buildSpec(name, { ...form, dialect: info?.dialects ? form.dialect : undefined }, preset.dialect);
+    if ('problem' in built) setProblem({ message: built.problem, at: now });
+    else onContinue(name, built.spec);
+  };
   const shown = shownOf(form);
   const auths = [...new Set([preset.auth || 'header', ...(info?.auth ?? [])])];
   const edit = (patch: Partial<PresetForm>) => setForm((f) => ({ ...f, ...patch }));
@@ -193,11 +205,11 @@ function PresetFields({ presets, adapters, onSaved }: { presets: Preset[]; adapt
           ))}
         </div>
       )}
-      <p className="vf-note">
-        The key is set from the CLI only: <span className="mono">bobr vendor key set {name || '<name>'} --value -</span>. The vendor's key_ref
-        is its name, as <span className="mono">bobr vendor add</span> sets it.
-      </p>
-      <SaveBar name={name} version={0} before={null} built={buildSpec(name, { ...form, dialect: info?.dialects ? form.dialect : undefined }, preset.dialect)} onSaved={onSaved} />
+      <p className="vf-note">The vendor's key is a stored secret: pick it or store a new one in the Key field of the next step.</p>
+      {problem?.at === now && <p className="field-err" role="alert">{problem.message}</p>}
+      <div className="rg-acts">
+        <Button variant="primary" onClick={go}>Continue</Button>
+      </div>
     </div>
   );
 }

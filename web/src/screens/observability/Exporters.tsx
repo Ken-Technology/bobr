@@ -7,11 +7,13 @@ import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { Button, Card, CardHeader, EmptyState, Field, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
+import { SecretField } from '../../ui/pickers';
 import {
   BAD_NAME, exporterForm, type ExporterForm, type ExporterSpec, exporterSpec, healthTone, type MergedHealth, mergeHealth, messageOf, NAME, type Obs,
   reasonProblem, TONE_LABEL, traceUrlProblem,
 } from './observability';
-import { DeletePanel, FormPanel, ReasonField, TestLine, useSendTest, useWrite } from './parts';
+import { DeletePanel, FormPanel, TestLine, useSendTest, useWrite } from './parts';
 
 const CONTENT: [string, string][] = [['ref', 'a link to the stored text'], ['none', 'no text'], ['full', 'the text itself']];
 const CONTENT_LINE: Record<string, string> = Object.fromEntries(CONTENT);
@@ -166,8 +168,8 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
       <Field label="Operations" hint="Only these operations, comma separated. Empty means all.">
         <input className="input mono" value={f.operations} autoComplete="off" spellCheck={false} onChange={(e) => up('operations', e.target.value)} />
       </Field>
-      <Field label="Headers secret" hint="A secret holding k=v,k=v, by name; store it with bobr secret set NAME --value -">
-        <input className="input mono" value={f.headers_ref} autoComplete="off" spellCheck={false} onChange={(e) => up('headers_ref', e.target.value)} />
+      <Field label="Headers secret" hint="The secret that holds the headers, as k=v,k=v. Pick a stored one, or store a new one.">
+        <SecretField value={f.headers_ref || null} suggestedName={`${editing ?? (name || 'exporter')}-headers`} onChange={(v) => up('headers_ref', v ?? '')} />
       </Field>
       <Field label="Service name">
         <input className="input mono" value={f.service_name} placeholder="bobr" autoComplete="off" spellCheck={false} onChange={(e) => up('service_name', e.target.value)} />
@@ -210,7 +212,7 @@ function TraceLink({ o, admin }: { o: Obs; admin: boolean }) {
           <Field label="Trace link" hint={hint} error={errors.url}>
             <input className="input mono" value={url} autoComplete="off" spellCheck={false} onChange={(e) => setUrl(e.target.value)} />
           </Field>
-          <ReasonField value={reason} error={errors.reason} onChange={setReason} />
+          <NoteField value={reason} error={errors.reason} onChange={setReason} />
           <div className="obs-acts">
             <Button type="submit" variant="primary" disabled={w.busy}>Save link</Button>
           </div>

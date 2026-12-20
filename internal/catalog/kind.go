@@ -69,8 +69,7 @@ func init() {
 				"give this or --patch"},
 			expectedVersionArg,
 		},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			kind, name, err := kindAndName(v, "set")
 			if err != nil {
@@ -96,11 +95,10 @@ func init() {
 		Print: printWrite,
 	})
 	register(Command{
-		Path:        []string{"delete"},
-		Summary:     "Delete a registry object of any kind; revert brings it back",
-		Args:        []Arg{kindArg, nameArg, expectedVersionArg},
-		Write:       true,
-		NeedsReason: true,
+		Path:    []string{"delete"},
+		Summary: "Delete a registry object of any kind; revert brings it back",
+		Args:    []Arg{kindArg, nameArg, expectedVersionArg},
+		Write:   true,
 		Build: func(v Values) (Request, error) {
 			kind, name, err := kindAndName(v, "delete")
 			if err != nil {

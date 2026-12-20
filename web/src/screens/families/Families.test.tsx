@@ -5,10 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { findScreen, navEntries } from '../../shell/screens';
+import { findScreen } from '../../shell/screens';
+import { sectionOf } from '../../shell/sections';
+import { expectFormFirst } from '../../test/formFirst';
 import { renderSettled, renderWithApp } from '../../test/render';
 import {
-  familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
+  familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, notice, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
 } from './fixtures';
 import type { Move } from './types';
 
@@ -26,11 +28,20 @@ const rowOf = (name: string) => screen.getByRole('link', { name }).closest('.fm-
 const panelOf = (title: string) => screen.getByRole('complementary', { name: title });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
 const messages = (el: ParentNode) => [...el.querySelectorAll('pre.fm-msg')].map((p) => p.textContent);
+// events is what each message is, as its line above the text names it.
+const events = (el: ParentNode) => [...el.querySelectorAll('.fm-m .fm-meta > :first-child')].map((e) => e.textContent);
+
+// models answers the model list the family form's picker reads.
+const modelObject = (name: string) => ({
+  project: 'demo', kind: 'model', name, version: 1, spec: { types: ['chat'] }, updated_at: '2026-11-20T15:10:00Z', updated_by: 'ana@example.com',
+});
+const models: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [modelObject('large-1'), modelObject('small-1')] }) };
+const reviewLines = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent);
 
 describe('families', () => {
-  it('highlights Catalog and adds no sidebar entry', () => {
+  it('lights Models > Catalog and is not a tab of its own', () => {
     expect(findScreen('families')?.nav).toBe('catalog');
-    expect(navEntries.some((e) => e.path === 'families')).toBe(false);
+    expect(sectionOf('families')).toBeUndefined();
   });
 
   it('lists each family with its current model, follow and next step', async () => {
@@ -58,23 +69,102 @@ describe('families', () => {
     expect(within(rowOf('swift')).getByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
   });
 
-  it('says how to create a family when there is none', async () => {
-    renderWithApp({ routes: familyRoutes({ ...familyData(), objects: [] }), hash: '#/families' });
-    expect(await screen.findByText('No families yet.')).toBeTruthy();
-    expect(screen.getByText(/^bobr set family <name> --spec/).className).toContain('mono');
+  it('offers New family when there is none, and names the button to a reader', async () => {
+    renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes({ ...familyData(), objects: [] })], hash: '#/families' });
+    const empty = (await screen.findByText('No families yet.')).closest('.empty') as HTMLElement;
+    expect(empty.textContent).toContain(
+      'A family follows a catalog family, such as acme/swift, and can move its model to each newer release that passes the checks. Add one with New family.',
+    );
+    expect(within(empty).getByRole('button', { name: 'New family' })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/bobr set|--spec|\{"/);
+    cleanup();
+    renderWithApp({ routes: [signedInAs('read'), ...familyRoutes({ ...familyData(), objects: [] })], hash: '#/families' });
+    const read = (await screen.findByText('No families yet.')).closest('.empty') as HTMLElement;
+    expect(read.textContent).toContain('A person with the change role adds one with New family.');
+    expect(screen.queryByRole('button', { name: 'New family' })).toBeNull();
   });
 
-  it('turns following off with a reason', async () => {
+  it('creates a family in a form: a dry run, then the write with version 0', async () => {
+    const data = { ...familyData(), objects: [] };
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes(data, writes)], hash: '#/families' });
+    await user.click((await screen.findAllByRole('button', { name: 'New family' }))[0]);
+    const drawer = await screen.findByRole('dialog', { name: 'New family' });
+    expectFormFirst(drawer);
+    await user.type(within(drawer).getByLabelText('Name'), 'swift-2');
+    await user.type(within(drawer).getByLabelText('Catalog family'), 'acme/swift');
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model it runs' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^small-1/ }));
+    expect((within(drawer).getByLabelText('Follow') as HTMLSelectElement).value).toBe('latest');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByText(/dry run/);
+    expect(reviewLines(drawer)).toEqual([
+      'Created the family.',
+      'Set the catalog family to acme/swift.',
+      'Set the model it runs to small-1.',
+      'Now follows each new release that passes the checks.',
+    ]);
+    const spec = { catalog_family: 'acme/swift', current: 'small-1', follow: 'latest' };
+    expect(writes.map((w) => [w.path, w.query.get('dry_run'), JSON.parse(w.body!)])).toEqual([
+      ['/admin/v1/objects/family/swift-2', 'true', { spec, expected_version: 0 }],
+    ]);
+    expect(data.objects).toHaveLength(0);
+    await user.click(within(drawer).getByRole('button', { name: 'Create family' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes).toHaveLength(2);
+    expect(writes[1].query.get('dry_run')).toBeNull();
+    expect(await screen.findByRole('link', { name: 'swift-2' })).toBeTruthy();
+    expect(within(rowOf('swift-2')).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+  });
+
+  it('checks the catalog family and the model before the dry run', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes(familyData(), writes)], hash: '#/families' });
+    await user.click(await screen.findByRole('button', { name: 'New family' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New family' });
+    await user.type(within(drawer).getByLabelText('Name'), 'bad');
+    await user.type(within(drawer).getByLabelText('Catalog family'), 'swift');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    expect((await within(drawer).findAllByText('Write the catalog family as lab/line, like acme/swift.')).length).toBeGreaterThan(0);
+    expect(within(drawer).getAllByText('Pick the model the family runs now.').length).toBeGreaterThan(0);
+    expect(writes).toHaveLength(0);
+  });
+
+  it('offers New family in the header to the change role only, beside the stored families', async () => {
+    renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes()], hash: '#/families' });
+    await screen.findByRole('link', { name: 'swift' });
+    expect(screen.getAllByRole('button', { name: 'New family' })).toHaveLength(1);
+    cleanup();
+    renderWithApp({ routes: [signedInAs('read'), ...familyRoutes()], hash: '#/families' });
+    await screen.findByRole('link', { name: 'swift' });
+    expect(screen.queryByRole('button', { name: 'New family' })).toBeNull();
+  });
+
+  it('a new family named as a stored one is refused and stores nothing', async () => {
+    const data = familyData();
+    const before = JSON.stringify(data.objects);
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes(data, writes)], hash: '#/families' });
+    await user.click(await screen.findByRole('button', { name: 'New family' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New family' });
+    await user.type(within(drawer).getByLabelText('Name'), 'swift');
+    await user.type(within(drawer).getByLabelText('Catalog family'), 'acme/swift');
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model it runs' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^small-1/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect((await within(drawer).findAllByText('family swift is at version 4, not 0')).length).toBeGreaterThan(0);
+    expect(within(drawer).queryByRole('button', { name: 'Create family' })).toBeNull();
+    expect(JSON.stringify(data.objects)).toBe(before);
+  });
+
+  it('turns following off with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families' });
     const sw = await screen.findByRole('group', { name: 'Follow swift' });
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
-    await user.click(within(panel).getByRole('button', { name: 'Save' }));
-    expect(within(panel).getByText('Say why you make this change.')).toBeTruthy();
-    expect(writes).toHaveLength(0);
-
-    await user.type(within(panel).getByLabelText('Reason'), 'hold swift while the refund eval is fixed');
+    expect(within(panel).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     const lists = gets(calls, '/admin/v1/objects/family');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Stop following for swift' })).toBeNull());
@@ -84,7 +174,7 @@ describe('families', () => {
     expect(JSON.parse(writes[0].body!)).toEqual({
       spec: { catalog_family: 'acme/swift', current: 'large-1', follow: 'off' }, expected_version: 4,
     });
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('hold swift while the refund eval is fixed');
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
     await waitFor(() => expect(gets(calls, '/admin/v1/objects/family')).toBe(lists + 1));
     const after = await screen.findByRole('group', { name: 'Follow swift' });
     await waitFor(() => expect(within(after).getByRole('button', { name: 'Off' }).getAttribute('aria-pressed')).toBe('true'));
@@ -96,7 +186,7 @@ describe('families', () => {
     const sw = await screen.findByRole('group', { name: 'Follow swift' });
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'pause swift');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     expect(await within(panel).findByText('This family changed since you opened it. Close this and open it again to see the new version.')).toBeTruthy();
     expect(panelOf('Stop following for swift')).toBeTruthy();
@@ -111,7 +201,7 @@ describe('families', () => {
     const sw = await screen.findByRole('group', { name: 'Follow swift' });
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'pause swift');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     expect(await within(panel).findByText('Nothing to change: the family already does this.')).toBeTruthy();
   });
@@ -166,8 +256,8 @@ describe('families', () => {
     expect(within(three).getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
     expect(within(three).getByText('Moved by a person')).toBeTruthy();
     expect(within(three).getByText('moved')).toBeTruthy();
-    expect(within(three).getByText('Predicted: +$0.0192 a month')).toBeTruthy();
-    expect(within(three).getByText('Measured: +$0.0210 a month')).toBeTruthy();
+    expect(within(three).getByText('Predicted: +$0.02 a month')).toBeTruthy();
+    expect(within(three).getByText('Measured: +$0.02 a month')).toBeTruthy();
     expect(within(three).getByText('Evals: none started')).toBeTruthy();
     expect(messages(three)).toEqual([MEASURED_TEXT, MANUAL_TEXT]);
 
@@ -179,8 +269,22 @@ describe('families', () => {
 
     const before = screen.getByRole('heading', { name: 'Before any move' }).closest('.card') as HTMLElement;
     expect(messages(before)).toEqual([WAITING_TEXT]);
+    // Each message is named in words, not by its type.
+    expect(events(three)).toEqual(['Measured after the move', 'Moved to another model']);
+    expect(events(two)).toEqual(['Moved back', 'Moved to another model']);
+    expect(events(before)).toEqual(['Waiting to move']);
+    expect(document.querySelector('.fm-m .fm-meta .mono')).toBeNull();
     expect(document.body.textContent).not.toContain(PRICE_TEXT);
     expect(document.body.textContent).not.toContain(OTHER_TEXT);
+  });
+
+  it('names a message of a type this build does not know as written, in mono', async () => {
+    const data = familyData();
+    data.notices.unshift(notice(109, 'family.renamed', 'family:swift', '2026-11-28T09:00:00Z', 'swift is now swifty.'));
+    await renderSettled({ routes: familyRoutes(data), hash: '#/families/swift' });
+    const name = screen.getByText('family.renamed');
+    expect(name.classList.contains('mono')).toBe(true);
+    expect(screen.getByText('Measured after the move').classList.contains('mono')).toBe(false);
   });
 
   it('loads more messages', async () => {
@@ -201,47 +305,102 @@ describe('families', () => {
     expect(screen.queryByRole('button', { name: 'Load more messages' })).toBeNull();
   });
 
-  it('reverts with a reason', async () => {
+  it('reverts with a note', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Revert' }));
     const panel = panelOf('Revert the last move of swift');
     expect(within(panel).getByText('swift goes back from large-1 to swift-2.')).toBeTruthy();
-    await user.click(within(panel).getByRole('button', { name: 'Revert' }));
-    expect(within(panel).getByText('Say why you make this change.')).toBeTruthy();
-    expect(writes).toHaveLength(0);
-
-    await user.type(within(panel).getByLabelText('Reason'), 'swift-3 answers refunds worse');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'swift-3 answers refunds worse');
     const moves = gets(calls, '/admin/v1/families/swift/moves');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Revert the last move of swift' })).toBeNull());
-    expect(writes).toHaveLength(1);
-    expect([writes[0].method, writes[0].path, writes[0].body]).toEqual(['POST', '/admin/v1/families/swift/revert', '{"expected_move":3}']);
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('swift-3 answers refunds worse');
+    // The panel sent the revert as a dry run when it opened, then the revert itself.
+    const real = () => writes.filter((w) => w.query.get('dry_run') !== 'true');
+    expect(writes[0].query.get('dry_run')).toBe('true');
+    expect(real()).toHaveLength(1);
+    expect([real()[0].method, real()[0].path, real()[0].body]).toEqual(['POST', '/admin/v1/families/swift/revert', '{"expected_move":3}']);
+    expect(real()[0].headers['X-Bobr-Reason']).toBe('swift-3 answers refunds worse');
     // The panel reads the moves once before it reverts, and the page reads them again after.
     await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/moves')).toBe(moves + 2));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull());
   });
 
-  it('moves by hand', async () => {
+  it('lists what a revert leaves asking for a thinking level when the panel opens', async () => {
+    const data = familyData();
+    data.moves.swift[0].from_model = 'small-1';
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(data, writes)], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Revert' }));
+    const panel = panelOf('Revert the last move of swift');
+    expect(await within(panel).findByText(
+      'operation support.reply asks for thinking medium, but family swift (now model small-1) has no thinking control: no level is sent')).toBeTruthy();
+    expect(writes.map((w) => [w.path, w.query.get('dry_run')])).toEqual([['/admin/v1/families/swift/revert', 'true']]);
+    expect(data.moves.swift[0].status).toBe('moved');
+  });
+
+  it('moves by hand, after a review', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'try swift-3 again');
-    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'try swift-3 again');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
     expect(within(panel).getByText('Name the model to move to.')).toBeTruthy();
     expect(writes).toHaveLength(0);
 
     await user.type(within(panel).getByLabelText('To'), 'swift-3');
     await user.type(within(panel).getByLabelText('On behalf of'), 'TICKET-12');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
+    expect(await within(panel).findByText('Checked: no setting asks swift-3 for a thinking level it lacks. Press Move to move swift.')).toBeTruthy();
+    expect(writes).toHaveLength(1);
+    expect(writes[0].query.get('dry_run')).toBe('true');
     await user.click(within(panel).getByRole('button', { name: 'Move' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move swift' })).toBeNull());
-    expect(writes).toHaveLength(1);
-    expect([writes[0].method, writes[0].path]).toEqual(['POST', '/admin/v1/families/swift/move']);
-    expect(JSON.parse(writes[0].body!)).toEqual({ to: 'swift-3' });
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('try swift-3 again');
-    expect(writes[0].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
+    expect(writes).toHaveLength(2);
+    expect([writes[1].method, writes[1].path, writes[1].query.has('dry_run')]).toEqual(['POST', '/admin/v1/families/swift/move', false]);
+    expect(JSON.parse(writes[1].body!)).toEqual({ to: 'swift-3' });
+    expect(writes[1].headers['X-Bobr-Reason']).toBe('try swift-3 again');
+    expect(writes[1].headers['X-Bobr-On-Behalf-Of']).toBe('TICKET-12');
+  });
+
+  it('lists the settings a move leaves asking for a thinking level the new model lacks, and asks again when To changes', async () => {
+    const writes: ApiRequest[] = [];
+    const data = familyData();
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes(data, writes)], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Move' }));
+    const panel = panelOf('Move swift');
+    await user.type(within(panel).getByLabelText('To'), 'small-1');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
+    expect(await within(panel).findByText(
+      'operation support.reply asks for thinking medium, but family swift (now model small-1) has no thinking control: no level is sent')).toBeTruthy();
+    expect(within(panel).getByText('Checked: the settings above ask for a thinking level small-1 lacks. Press Move to move swift anyway.')).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Move' })).toBeTruthy();
+    // The dry run wrote nothing.
+    expect(data.objects.find((o) => o.name === 'swift')?.version).toBe(4);
+    expect(data.moves.swift).toHaveLength(2);
+
+    await user.type(within(panel).getByLabelText('To'), '0');
+    expect(within(panel).getByRole('button', { name: 'Review move' })).toBeTruthy();
+    expect(within(panel).queryByText(/support\.reply asks for thinking medium/)).toBeNull();
+    expect(within(panel).queryByText(/^Checked:/)).toBeNull();
+  });
+
+  it('moves to a model the move must build, which cannot be previewed', async () => {
+    const built: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/families/swift/move',
+      reply: (req) => (req.query.get('dry_run') === 'true'
+        ? { status: 409, body: { error: { code: 'conflict', message: 'a dry run cannot show a move to acme/swift-3 before its model is built; run it without --dry-run' } } }
+        : { body: { move: { id: 9, family: 'swift', from_model: 'large-1', to_model: 'swift-3', to_catalog: 'acme/swift-3' }, change: { id: 99 }, notice: null, would_hold: [], warnings: [] } }),
+    };
+    const { user } = renderWithApp({ routes: [signedInAs('change'), built, ...familyRoutes()], hash: '#/families/swift' });
+    await user.click(await screen.findByRole('button', { name: 'Move' }));
+    const panel = panelOf('Move swift');
+    await user.type(within(panel).getByLabelText('To'), 'acme/swift-3');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
+    expect(await within(panel).findByText('acme/swift-3 is built by the move itself, so it cannot be checked first. Press Move to build it and move swift.')).toBeTruthy();
+    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move swift' })).toBeNull());
   });
 
   it("shows the server's answer while moves are not built", async () => {
@@ -250,8 +409,8 @@ describe('families', () => {
     await user.click(await screen.findByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'acme/swift-3');
-    await user.type(within(panel).getByLabelText('Reason'), 'try swift-3 again');
-    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'try swift-3 again');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
     expect(await within(panel).findByText('POST /admin/v1/families/{name}/move is not built yet')).toBeTruthy();
     expect(panelOf('Move swift')).toBeTruthy();
   });
@@ -261,7 +420,7 @@ describe('families', () => {
     const { user } = renderWithApp({ routes: [refused, ...familyRoutes()], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Revert' }));
     const panel = panelOf('Revert the last move of swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'go back');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText('reverting a locked family needs the admin role')).toBeTruthy();
   });
@@ -302,7 +461,7 @@ describe('families', () => {
     await user.click(within(sw).getByRole('button', { name: 'Off' }));
     const panel = panelOf('Stop following for swift');
     expect(within(panel).getByText('swift stays on large-1 until someone moves it.')).toBeTruthy();
-    await user.type(within(panel).getByLabelText('Reason'), 'pause swift');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     const statuses = gets(calls, '/admin/v1/families/swift/status');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(gets(calls, '/admin/v1/families/swift/status')).toBe(statuses + 1));
@@ -326,11 +485,12 @@ describe('families', () => {
     await user.click(await screen.findByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'swift-2');
-    await user.type(within(panel).getByLabelText('Reason'), 'back to swift-2');
-    const button = within(panel).getByRole('button', { name: 'Move' }) as HTMLButtonElement;
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'back to swift-2');
+    const button = within(panel).getByRole('button', { name: 'Review move' }) as HTMLButtonElement;
     await user.click(button);
     await waitFor(() => expect(button.disabled).toBe(true));
     release();
+    await user.click(await within(panel).findByRole('button', { name: 'Move' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move swift' })).toBeNull());
   });
 
@@ -373,8 +533,9 @@ describe('families', () => {
     await user.click(screen.getByRole('button', { name: 'Move' }));
     const panel = panelOf('Move swift');
     await user.type(within(panel).getByLabelText('To'), 'swift-2');
-    await user.type(within(panel).getByLabelText('Reason'), 'back to swift-2');
-    await user.click(within(panel).getByRole('button', { name: 'Move' }));
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'back to swift-2');
+    await user.click(within(panel).getByRole('button', { name: 'Review move' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Move' }));
     expect(await screen.findByText('swift moved from large-1 to swift-2 (acme/swift-2).')).toBeTruthy();
     release();
 
@@ -398,10 +559,11 @@ describe('families', () => {
     expect(within(panel).getByText('swift goes back from large-1 to swift-2.')).toBeTruthy();
     // Meanwhile the catalog moves swift on to swift-4.
     data.moves.swift.unshift(move({ id: 4, from_model: 'large-1', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
-    await user.type(within(panel).getByLabelText('Reason'), 'go back');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText('This family moved since you opened this. Close this and open Revert again to see its last move.')).toBeTruthy();
-    expect(writes).toHaveLength(0);
+    // Only the dry run the panel sent when it opened.
+    expect(writes.map((w) => w.query.get('dry_run'))).toEqual(['true']);
     expect(await screen.findByText('large-1 -> swift-4')).toBeTruthy();
   });
 
@@ -414,17 +576,19 @@ describe('families', () => {
     const racing: FixtureRoute = {
       ...revert,
       reply: (req, m) => {
-        data.moves.swift.unshift(move({ id: 4, from_model: 'swift-3', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
+        if (req.query.get('dry_run') !== 'true') {
+          data.moves.swift.unshift(move({ id: 4, from_model: 'swift-3', to_model: 'swift-4', to_catalog: 'acme/swift-4', created_at: '2026-11-25T09:00:00Z' }));
+        }
         return revert.reply(req, m);
       },
     };
     const { user } = renderWithApp({ routes: [racing, ...routes], hash: '#/families/swift' });
     await user.click(await screen.findByRole('button', { name: 'Revert' }));
     const panel = panelOf('Revert the last move of swift');
-    await user.type(within(panel).getByLabelText('Reason'), 'go back');
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'go back');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     expect(await within(panel).findByText("family swift's last move to revert is move 4, not move 3; read its moves again")).toBeTruthy();
-    expect(writes.map((w) => w.body)).toEqual(['{"expected_move":3}']);
+    expect(writes.filter((w) => w.query.get('dry_run') !== 'true').map((w) => w.body)).toEqual(['{"expected_move":3}']);
     expect(data.moves.swift.map((m) => [m.id, m.status])).toEqual([[4, 'moved'], [3, 'moved'], [2, 'reverted']]);
   });
 

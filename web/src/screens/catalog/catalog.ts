@@ -4,11 +4,13 @@
 // Pure helpers of the catalog screen. Every catalog string is data from outside: the screen shows
 // it as React text, never as HTML.
 import { ApiError } from '../../api/client';
-import { money } from '../../lib/format';
+import { priceUsd } from '../../lib/objects';
+import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
 import type { CatalogChange } from './types';
 
-// CATALOG_TABS are the links every catalog screen shows in its header.
+// CATALOG_TABS are the parts of Models > Catalog, the row under its header on the catalog, families
+// and review lists.
 export const CATALOG_TABS: { value: 'catalog' | 'families' | 'review'; label: string; href: string }[] = [
   { value: 'catalog', label: 'Identities', href: '#/catalog' },
   { value: 'families', label: 'Families', href: '#/families' },
@@ -28,28 +30,24 @@ export function subjectText(subject: string): { text: string; identity?: string 
 
 const MAX_VALUE = 60;
 
-// valueText is a history value as text: a string as it is, anything else as compact JSON, cut to
-// 60 characters, the last three of them "...".
-function valueText(v: unknown): string {
-  const s = typeof v === 'string' ? v : (JSON.stringify(v) ?? 'null');
-  return s.length > MAX_VALUE ? s.slice(0, MAX_VALUE - 3) + '...' : s;
-}
+// valueText is a history value in words (valueLine), cut to 60 characters, the last three of them "...".
+const valueText = (v: unknown): string => valueLine(v, MAX_VALUE);
 
 // changeText is one line of the catalog diff: "acme/swift-4 added" for a row a run created, and for a
-// field it changed the field in words, "_" and "." as spaces: "acme/swift-3 context window: 128000 to
-// 200000". A price with a number is "<name> price" in dollars: "demo-a/swift-3 input price: $3.00 to $2.40".
+// field it changed the field in words, "_" and "." as spaces: "acme/swift-3 context window: 128,000 to
+// 200,000". A price with a number is "<name> price" in dollars: "demo-a/swift-3 input price: $3.00 to $2.40".
 export function changeText(c: Pick<CatalogChange, 'subject' | 'field' | 'before' | 'after'>): string {
   const { text } = subjectText(c.subject);
   if (c.field === '*') return `${text} added`;
   const price = c.field.startsWith('price.') && (typeof c.before === 'number' || typeof c.after === 'number');
   const field = price ? `${c.field.slice(6)} price` : c.field;
-  const value = (v: unknown) => (price && typeof v === 'number' ? money(v) : valueText(v));
+  const value = (v: unknown) => (price && typeof v === 'number' ? priceUsd(v) : valueText(v));
   return `${text} ${field.replace(/[._]/g, ' ')}: ${value(c.before)} to ${value(c.after)}`;
 }
 
-// priceCell is a price per million tokens, or "-" when there is none.
+// priceCell is a price per million tokens, as priceUsd writes it, or "-" when there is none.
 export function priceCell(n?: number): string {
-  return n !== undefined && n > 0 ? money(n) : '-';
+  return n !== undefined && n > 0 ? priceUsd(n) : '-';
 }
 
 // identityHref is the link to an identity's page: acme/swift-3 is #/catalog/acme/swift-3.
@@ -73,4 +71,24 @@ export function retryable(e: unknown): boolean {
 export function statusTone(status: string | undefined): 'ok' | 'warn' | 'none' {
   if (!status) return 'none';
   return status === 'ga' ? 'ok' : 'warn';
+}
+
+// STATUS_WORDS are the catalog's statuses in words.
+const STATUS_WORDS: Record<string, string> = { ga: 'Available', preview: 'Preview', deprecated: 'Deprecated', retired: 'Retired' };
+
+// statusWord is a catalog status in words, "Available" for ga; a status bobr does not know reads as given.
+export function statusWord(status: string): string {
+  return STATUS_WORDS[status] ?? status;
+}
+
+// FROM_WORDS name what wrote an identity (its source) or linked an offer to one (its linked_by), as the upstream
+// page names the sources.
+const FROM_WORDS: Record<string, string> = {
+  file: 'A catalog file', modelsdev: 'models.dev', seed: 'Built-in snapshot', litellm: 'LiteLLM', openrouter: 'OpenRouter',
+  person: 'A person', vendor: "The vendor's list",
+};
+
+// fromWord is an identity's source or an offer's linked_by in words; anything else reads as given.
+export function fromWord(from: string): string {
+  return FROM_WORDS[from] ?? from;
 }

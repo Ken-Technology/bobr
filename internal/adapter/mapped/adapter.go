@@ -63,9 +63,10 @@ func init() {
 		Served: served,
 		// The modes auth.Apply signs today. The aws_sigv4 and google_service_account modes add themselves to the
 		// adapters that take them with core.AddAdapterAuth when they are built.
-		Auth:      []string{core.AuthHeader},
-		KeyHeader: "Authorization",
-		Check:     check,
+		Auth:       []string{core.AuthHeader},
+		KeyHeader:  "Authorization",
+		BodyFields: true,
+		Check:      check,
 	})
 }
 
@@ -103,6 +104,15 @@ func (a *Adapter) Rerank(ctx context.Context, t core.Target, req *core.RerankReq
 // Evaluate serves an evaluation call through the evaluation mapping. The probabilities are the vendor's.
 func (a *Adapter) Evaluate(ctx context.Context, t core.Target, req *core.EvalRequest) (*core.EvalResponse, error) {
 	return call[core.EvalResponse](ctx, a, t, core.TypeEvaluation, req)
+}
+
+var _ core.EvalEncoder = (*Adapter)(nil)
+
+// EncodeEval is the body Evaluate would send at t, built by the evaluation mapping's request as do builds it: only
+// what the mapping reads of req, without a met privacy claim's body fields. It sends nothing.
+func (a *Adapter) EncodeEval(ctx context.Context, t core.Target, req *core.EvalRequest) ([]byte, error) {
+	_, _, body, err := encode(ctx, t, core.TypeEvaluation, req)
+	return body, err
 }
 
 // OCR serves an OCR call through the ocr mapping.
@@ -156,26 +166,11 @@ func call[T any](ctx context.Context, a *Adapter, t core.Target, typ core.Operat
 // answer bobr refuses comes back as the answer it has (a zero one when none decoded), carrying the usage, beside the
 // error, so the attempt's row keeps what the vendor billed.
 func (a *Adapter) do(ctx context.Context, t core.Target, typ core.OperationType, req any) (any, error) {
-	m, ok := t.VendorSpec.Mapping[typ]
-	k, served := kinds[typ]
-	if !ok || !served {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: fmt.Sprintf("bobr: vendor %s has no mapping for %s", t.Vendor, typ)}
-	}
-	p, err := compileMapping(m)
-	if err != nil {
-		return nil, &core.VendorError{Kind: core.ErrServer, Message: fmt.Sprintf("bobr: mapping.%s: %v", typ, err)}
-	}
-	rv, err := k.reqVar(ctx, req)
+	m := t.VendorSpec.Mapping[typ]
+	k := kinds[typ]
+	p, vars, body, err := encode(ctx, t, typ, req)
 	if err != nil {
 		return nil, err
-	}
-	vars := map[string]any{"req": rv, "model": t.VendorModel}
-	body, err := mapRequest(ctx, p, vars)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, transportError(ctx, ctx.Err(), false)
-		}
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: fmt.Sprintf("bobr: mapping.%s.request: %v", typ, err)}
 	}
 	// tenancy: a met privacy claim's body fields. A field the mapping contradicts fails closed: nothing is sent, so
 	// the attempt's row is refused (NotSent).
@@ -239,6 +234,34 @@ func (a *Adapter) do(ctx context.Context, t core.Target, typ core.OperationType,
 			Message: fmt.Sprintf("bobr: mapping.%s.%s: %s", typ, field, cleanText(message(err), 500))}
 	}
 	return out, nil
+}
+
+// encode builds the body of a call through the mapping of typ, before a privacy claim's body fields: the compiled
+// mapping, the variables its programs read (req and model), and the body. Its error is a *core.VendorError. It sends
+// nothing.
+func encode(ctx context.Context, t core.Target, typ core.OperationType, req any) (*programs, map[string]any, []byte, error) {
+	m, ok := t.VendorSpec.Mapping[typ]
+	k, served := kinds[typ]
+	if !ok || !served {
+		return nil, nil, nil, &core.VendorError{Kind: core.ErrBadRequest, Message: fmt.Sprintf("bobr: vendor %s has no mapping for %s", t.Vendor, typ)}
+	}
+	p, err := compileMapping(m)
+	if err != nil {
+		return nil, nil, nil, &core.VendorError{Kind: core.ErrServer, Message: fmt.Sprintf("bobr: mapping.%s: %v", typ, err)}
+	}
+	rv, err := k.reqVar(ctx, req)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	vars := map[string]any{"req": rv, "model": t.VendorModel}
+	body, err := mapRequest(ctx, p, vars)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, nil, transportError(ctx, ctx.Err(), false)
+		}
+		return nil, nil, nil, &core.VendorError{Kind: core.ErrBadRequest, Message: fmt.Sprintf("bobr: mapping.%s.request: %v", typ, err)}
+	}
+	return p, vars, body, nil
 }
 
 // newRequest builds the request to the base URL plus the mapping's path, with the vendor's static query. In the

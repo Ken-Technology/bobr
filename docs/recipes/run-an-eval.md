@@ -24,7 +24,7 @@ The demo runs `support.triage` on `small-1` with thinking `low`. It answers each
 The demo's admin key makes one `change` key, and every step after this one runs with it, as an agent would. An eval needs no more: a `change` key writes suites, judges and datasets and starts runs, and it cannot raise a spend cap or touch vendors and secrets.
 
 ```sh test
-export BOBR_KEY=$(bobr key create eval-agent --role change --reason "eval recipe" --json | jq -r .key)
+export BOBR_KEY=$(bobr key create eval-agent --role change --note "eval recipe" --json | jq -r .key)
 bobr whoami --json | jq -r .role
 ```
 
@@ -44,7 +44,7 @@ bobr whoami --json > "$R/whoami.json"
 `examples/demo/triage-suite.yaml` holds four objects: the suite `triage`, which scores label accuracy, and for calls with no gold label, the rubric and judge `triage-label` and the suite `triage-judged`. A dry run shows what it would write, then the real write keeps each change id with the command that reverts it:
 
 ```sh test
-bobr apply examples/demo/triage-suite.yaml --reason "triage eval" --on-behalf-of "recipe reader" --dry-run --json |
+bobr apply examples/demo/triage-suite.yaml --note "triage eval" --on-behalf-of "recipe reader" --dry-run --json |
   jq -r '.[] | "\(.kind) \(.name)"'
 ```
 
@@ -56,7 +56,7 @@ suite triage-judged
 ```
 
 ```sh test
-bobr apply examples/demo/triage-suite.yaml --reason "triage eval" --on-behalf-of "recipe reader" --json > "$R/apply.json"
+bobr apply examples/demo/triage-suite.yaml --note "triage eval" --on-behalf-of "recipe reader" --json > "$R/apply.json"
 jq -r '.[] | "\(.kind) \(.name): bobr audit revert \(.id)"' "$R/apply.json"
 bobr list suite --json | jq -r '.[].name'
 ```
@@ -88,8 +88,8 @@ The answer is a label, so the right scorer is an exact match with the case's exp
 A dataset belongs to one operation. Its cases come from `examples/demo/triage.jsonl`, one ticket per line, each with an `id`, the request as `input` and the label as `expected`:
 
 ```sh test
-bobr dataset create triage --op support.triage --reason "triage eval" --on-behalf-of "recipe reader" --json > "$R/dataset-create.json"
-bobr dataset add triage --file examples/demo/triage.jsonl --reason "triage eval" --on-behalf-of "recipe reader" --json | jq -c .
+bobr dataset create triage --op support.triage --note "triage eval" --on-behalf-of "recipe reader" --json > "$R/dataset-create.json"
+bobr dataset add triage --file examples/demo/triage.jsonl --note "triage eval" --on-behalf-of "recipe reader" --json | jq -c .
 ```
 
 ```text output
@@ -130,7 +130,7 @@ jq -c '{status, score: (.summary.candidates[0].score * 100 | round / 100), noise
 {"status":"done","score":0.6<any>,"noise":0.<any>}
 ```
 
-The score is about 0.66 and the noise about 0.08. `--cap 1` keeps the run under 1 USD, below the project's own run cap. The demo's fake vendor flips 3% of its answers by a seeded draw, so repeats differ, and the run answers its items in parallel, so which answer flips, and the last digit, can change from one fresh stack to the next.
+The score is 0.69 and the noise 0.05. `--cap 1` keeps the run under 1 USD, below the project's own run cap. The demo's fake vendor flips 3% of its answers by a seeded draw, so repeats differ. Each draw reads the seed and the request, not the order in which the run's parallel items arrive, so a fresh stack gives the same score and noise.
 
 Then a red candidate that must be worse: the much smaller `tiny-1`.
 
@@ -148,7 +148,7 @@ jq -nc --slurpfile aa "$R/aa.json" --slurpfile red "$R/red.json" '
 {"drop":0.<any>,"noise":<any>,"sees_it":true}
 ```
 
-`tiny-1` scores about 0.17, about 0.5 below the baseline, several times the noise floor, so this eval can see a worse model. When a red candidate lands inside the noise, the eval cannot see the difference you care about: fix the dataset or the scorers before you trust it.
+`tiny-1` scores 0.17, about 0.5 below the baseline, about ten times the noise floor, so this eval can see a worse model. When a red candidate lands inside the noise, the eval cannot see the difference you care about: fix the dataset or the scorers before you trust it.
 
 ## 6. Compare a candidate
 
@@ -178,7 +178,7 @@ jq -r '.diffs[0] | "thinking high is ahead on dev: \(.diff > 0)"' "$R/high-diff.
 thinking high is ahead on dev: true
 ```
 
-On the dev cases thinking `high` labels more tickets right: the difference is about +0.15, its interval about [0.02, 0.28], with about 11 flipped cases. Two or three flipped answers move an interval on 47 cases, so it can touch 0 on another run: the gate on the held-out cases settles it. To see why one case flipped, explain it by its id. The answer holds the ticket's text, so pick the fields you report and never copy the text:
+On the dev cases thinking `high` labels more tickets right: the difference is about +0.19, its interval about [0.06, 0.32], with about 11 flipped cases. The interval is a bootstrap seeded by the run's id, so its ends move a little from one run to the next, and on 47 cases two or three flipped answers move it further: the gate on the held-out cases settles it. To see why one case flipped, explain it by its id. The answer holds the ticket's text, so pick the fields you report and never copy the text:
 
 ```sh test
 export CASE=$(jq -r '[.diffs[0].flips[] | select(.split == "dev" and .passes == "model:small-1,thinking=high")][0].case_id' "$R/high-diff.json")
@@ -193,6 +193,15 @@ case t<any>
 ```
 
 `decided_by` names the scorer that settled the item: here `label`, the exact match, after `one-label` passed.
+
+### The same in the app
+
+A person with the role `change` can start this comparison from the app:
+
+1. Open Evals > Suites and click Start a run on the `triage` row.
+2. Under What to test, set the candidate's Kind to A model, its Model to `small-1` and its Thinking to High. Leave Compare with on the stable setup, and pick Dev under Which cases.
+3. Click Preview. Under What will be tested it shows `support.triage` on the dev cases of the dataset `triage`, what each side runs and the suite's checks, with how many answers the run makes and the cap it stops at.
+4. Click Start run. The run's page opens; once the run is done, it leads with the result for `model:small-1,thinking=high` against `stable`. Under Cases, Changed keeps the flipped cases, and a case's row opens in place with each side's answer and its checks marked passed or failed.
 
 ## 7. What it cost
 

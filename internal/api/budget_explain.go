@@ -119,19 +119,19 @@ func (a *API) explainStoreError(w http.ResponseWriter, r *http.Request, err erro
 }
 
 // explainSentence says in words which ledger rows the budget counts in the window starting at start:
-// "dollars of trusted attempts sent to vendor fake-a, month of November 2026, UTC".
+// "dollars of calls through bobr sent to vendor fake-a, month of November 2026, UTC". The rows are the trusted
+// ones, of the calls bobr's gateway made; "calls through bobr" says so to a person.
 func explainSentence(spec core.BudgetSpec, start time.Time) string {
 	spec = spec.Defaults()
 	var b strings.Builder
 	switch spec.Metric {
 	case core.BudgetTokens:
-		b.WriteString("tokens")
+		b.WriteString("tokens of calls through bobr")
 	case core.BudgetCalls:
-		b.WriteString("calls sent to a vendor")
+		b.WriteString("calls through bobr to a vendor")
 	default:
-		b.WriteString("dollars")
+		b.WriteString("dollars of calls through bobr")
 	}
-	b.WriteString(" of trusted attempts")
 	for _, part := range scopeWords(spec.Match, true) {
 		b.WriteString(" " + part)
 	}
@@ -140,7 +140,7 @@ func explainSentence(spec core.BudgetSpec, start time.Time) string {
 	case 1:
 		b.WriteString(" except " + ex[0])
 	default:
-		b.WriteString(" except attempts with " + strings.Join(ex, " and "))
+		b.WriteString(" except calls with " + strings.Join(ex, " and "))
 	}
 	var dims []string
 	for _, d := range core.BudgetDims {
@@ -182,7 +182,7 @@ func scopeWords(s core.BudgetScope, match bool) []string {
 		values                   []string
 	}{
 		{"sent to vendor", "vendor", s.Vendor}, {"on model", "model", s.Model}, {"in group", "group", s.Group},
-		{"of operation", "operation", s.Operation}, {"for tenant", "tenant", s.Tenant},
+		{"of operation", "operation", s.Operation}, {"for tenant", "tenant", s.Tenant}, {"made by", "caller", s.Caller},
 	} {
 		if len(f.values) == 0 {
 			continue

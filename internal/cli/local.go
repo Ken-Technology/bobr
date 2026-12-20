@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Ken-Technology/bobr/internal/catalog"
 )
 
 // localCommand is a command the CLI runs itself, outside the catalog, because it makes
@@ -142,6 +144,15 @@ func localGiven(fs *flag.FlagSet) map[string]bool {
 	return given
 }
 
+// localNote defines --note, with help, and --reason, its older name, on fs. The function it returns is the note
+// they give after parsing, as catalog.NoteOf reads it: --note, else --reason, trimmed; "" when neither, and then
+// the write sends no X-Bobr-Reason and its change has no note.
+func localNote(fs *flag.FlagSet, help string) func() string {
+	note := fs.String("note", "", help)
+	reason := fs.String("reason", "", "the older name of --note")
+	return func() string { return catalog.NoteOf(catalog.Values{"note": *note, "reason": *reason}) }
+}
+
 // localRequest is one request a local command sends.
 type localRequest struct {
 	Method      string
@@ -167,7 +178,7 @@ func localSend(ctx context.Context, env Env, r localRequest) (status int, body [
 	// A header HTTP cannot carry is the command's fault, never a reason to retry. Its message names the flags,
 	// as a catalog command's does.
 	if p := headerProblem(r.Header); p != "" {
-		p += ": check --reason, --on-behalf-of, and the name, which a default reason repeats"
+		p += ": check --note, --on-behalf-of and the name"
 		if lc, _, ok := findLocal(env.Args); ok {
 			p = "bobr " + strings.Join(lc.path, " ") + ": " + p
 		}

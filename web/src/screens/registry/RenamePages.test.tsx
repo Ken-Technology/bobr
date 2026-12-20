@@ -1,0 +1,174 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
+import { api, setTransport } from '../../api/client';
+import type { Change, ChangeSet } from '../../api/types';
+import { changeSetFixtures } from '../../fixtures/changeSets';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import { fixtures as capacity } from '../capacity/fixtures';
+import { fixtures as catalog } from '../catalog/fixtures';
+import { vendorModelRoutes } from '../inbox/fixtures';
+import { fixtures as spend } from '../spend/fixtures';
+import { fixtures } from './fixtures';
+
+const demo = [...changeSetFixtures, ...fixtures];
+const vendorDemo = [...changeSetFixtures, ...vendorModelRoutes(), ...fixtures, ...capacity, ...catalog, ...spend];
+
+// rename picks the page's Rename (a button on an operation's or a vendor's page, an item of the More menu on a
+// model's), types the new name, asks for the review and applies it.
+async function rename(user: UserEvent, dialogName: string, to: string, apply: string) {
+  const more = screen.queryByRole('button', { name: /^More for model / });
+  if (more) {
+    await user.click(more);
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+  } else {
+    await user.click(await screen.findByRole('button', { name: 'Rename' }));
+  }
+  const d = screen.getByRole('dialog', { name: dialogName });
+  const input = within(d).getByLabelText('New name');
+  await user.clear(input);
+  await user.type(input, to);
+  await user.click(within(d).getByRole('button', { name: 'Review changes' }));
+  await within(d).findByRole('list', { name: 'What changes' });
+  await user.click(within(d).getByRole('button', { name: apply }));
+}
+
+// notice is the text of the line over the page whose words match words (SetApplied's .set-done-t).
+const notice = async (words: RegExp) => (await screen.findByText(words)).closest('.set-done-t')?.textContent;
+
+// entryOf is the history entry whose first sentence is text.
+const entryOf = async (text: string) =>
+  (await screen.findByText((_, el) => el?.className === 'what' && el.textContent === text)).closest('.chg') as HTMLElement;
+
+describe("an object's history and the sets of its changes", () => {
+  const at = '2026-12-15T10:00:00Z';
+  const set = (id: number, more: Partial<ChangeSet>): ChangeSet => ({
+    id, project: 'demo', title: `Set ${id}`, note: '', actor: 'ana@example.com', actor_kind: 'user', size: 2, created_at: at, ...more,
+  });
+  const change = (id: number, of: number): Change => ({
+    id, project: 'demo', kind: 'operation', name: 'agents.plan', version: id, before: { group: 'agents' } as never, after: { group: 'search' } as never,
+    reason: '', actor: 'ana@example.com', actor_kind: 'user', created_at: at, change_set: of,
+  }) as Change;
+  // One answer for the card's list and for each set's summary (change_set=<id>&limit=1): both read change_sets.
+  const history: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/changes',
+    reply: () => ({ body: { changes: [change(62, 32), change(61, 31)], next_cursor: '', change_sets: [
+      set(31, { title: 'Edit 2 objects', no_undo: true }), set(32, { title: 'Move 2 operations to search', undone_by: 40 }),
+    ] } }),
+  };
+
+  it('offers Undo all for neither a set bobr never undoes nor a set already undone, and links the undo', async () => {
+    await renderSettled({ routes: [history, ...demo], hash: '#/operations/agents.plan/changes' });
+    const undone = (await screen.findByText('Move 2 operations to search')).closest('.chg') as HTMLElement;
+    expect(undone.querySelector('.rg-set')?.textContent).toBe('Part of Move 2 operations to search, 2 changes, undone by change set 40');
+    expect(within(undone).getByRole('link', { name: 'change set 40' }).getAttribute('href')).toBe('#/history?set=40');
+    expect(within(undone).queryByRole('button', { name: /^Undo all/ })).toBeNull();
+    const never = screen.getByText('Edit 2 objects').closest('.chg') as HTMLElement;
+    expect(within(never).queryByRole('button', { name: /^Undo all/ })).toBeNull();
+  });
+});
+
+describe('a page that renames its object', () => {
+  it('says what a rename made alone did, and where to undo it', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/operations/search.rerank' });
+    await rename(user, 'Rename · operation search.rerank', 'search.rank', 'Apply 1 change');
+    await waitFor(() => expect(location.hash).toBe('#/operations/search.rank'));
+    expect(await notice(/^Renamed operation/))
+      .toBe('Renamed operation search.rerank to search.rank. Calls to search.rerank still run here. To undo it, revert the rename on the Changes tab.');
+    expect(screen.queryByRole('button', { name: /^Undo all/ })).toBeNull();
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('search.rerank');
+  });
+
+  it('offers Undo all for a rename made in a set, and follows the name back after it', async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
+    await rename(user, 'Rename · model embed-1', 'embed-3', 'Apply 2 changes');
+    await waitFor(() => expect(location.hash).toBe('#/models/embed-3'));
+    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-1 to embed-3. Calls to embed-1 still run here. One entry in history.');
+    const line = (await screen.findByText(/^Renamed model/)).closest('[role="status"]') as HTMLElement;
+    await user.click(within(line).getByRole('button', { name: 'Undo all 2' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Undo · Rename model embed-1 to embed-3' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Undo 2 changes' }));
+    await waitFor(() => expect(location.hash).toBe('#/models/embed-1'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'embed-1' })).toBeTruthy();
+    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-3 back to embed-1. One entry in history.');
+    expect(screen.queryByText(/No model named/)).toBeNull();
+  });
+
+  it("follows the name back after Undo all on the rename's own entry", async () => {
+    const { user } = await renderSettled({ routes: demo, hash: '#/operations/support.reply/changes' });
+    await rename(user, 'Rename · operation support.reply', 'support.answer', 'Apply 3 changes');
+    await waitFor(() => expect(location.hash).toBe('#/operations/support.answer/changes'));
+    const entry = await entryOf('Renamed from support.reply.');
+    await user.click(await within(entry).findByRole('button', { name: 'Undo all 3' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Undo · Rename operation support.reply to support.answer' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Undo 3 changes' }));
+    await waitFor(() => expect(location.hash).toBe('#/operations/support.reply/changes'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'support.reply' })).toBeTruthy();
+    expect(await notice(/^Renamed operation/)).toBe('Renamed operation support.answer back to support.reply.');
+  });
+
+  it("follows a vendor back after the revert of its rename", async () => {
+    const { user } = await renderSettled({ routes: vendorDemo, hash: '#/vendors/fake-j' });
+    await rename(user, 'Rename · vendor fake-j', 'fake-k', 'Apply 1 change');
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-k'));
+    expect(await notice(/^Renamed vendor/)).toBe('Renamed vendor fake-j to fake-k. To undo it, revert the rename under History.');
+    const entry = await entryOf('Renamed from fake-j.');
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    await user.click(within(entry).getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-j'));
+    expect(await notice(/^Renamed vendor/)).toBe('Renamed vendor fake-k back to fake-j.');
+    expect(screen.queryByText(/No vendor named/)).toBeNull();
+  });
+});
+
+describe('an address that names a former name', () => {
+  it('opens the operation under its name now, on the same tab, and says so', async () => {
+    setTransport(fixtureTransport(demo));
+    await api.send('POST', '/admin/v1/objects/operation/lead.fit/rename', { to: 'lead.score' }, { reason: 'clearer name' });
+    await renderSettled({ routes: demo, hash: '#/operations/lead.fit/route' });
+    await waitFor(() => expect(location.hash).toBe('#/operations/lead.score/route'));
+    expect(await notice(/is now called/)).toBe('Operation lead.fit is now called lead.score. Calls to lead.fit still run here.');
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('lead.fit');
+    expect(screen.queryByText(/No operation named/)).toBeNull();
+  });
+
+  it('keeps the empty page for a name no object ever had', async () => {
+    await renderSettled({ routes: demo, hash: '#/operations/never.was' });
+    expect(await screen.findByText('No operation named never.was.')).toBeTruthy();
+    expect(location.hash).toBe('#/operations/never.was');
+  });
+});
+
+describe('an address that names a former name of a model or a vendor', () => {
+  it('opens the model under its name now, and says calls to the old name still run there', async () => {
+    setTransport(fixtureTransport(demo));
+    await api.send('POST', '/admin/v1/objects/model/mid-1/rename', { to: 'mid-2' }, { reason: 'clearer name' });
+    await renderSettled({ routes: demo, hash: '#/models/mid-1' });
+    await waitFor(() => expect(location.hash).toBe('#/models/mid-2'));
+    expect(await notice(/is now called/)).toBe('Model mid-1 is now called mid-2. Calls to mid-1 still run here.');
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('mid-1');
+    expect(screen.queryByText(/No model named/)).toBeNull();
+  });
+
+  it('opens the vendor under its name now, with no word about calls', async () => {
+    setTransport(fixtureTransport(vendorDemo));
+    await api.send('POST', '/admin/v1/objects/vendor/fake-c/rename', { to: 'fake-d' }, { reason: 'clearer name' });
+    await renderSettled({ routes: vendorDemo, hash: '#/vendors/fake-c' });
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-d'));
+    expect(await notice(/is now called/)).toBe('Vendor fake-c is now called fake-d.');
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('fake-c');
+    expect(screen.queryByText(/No vendor named/)).toBeNull();
+  });
+
+  it('shows no Formerly row and no line for an object never renamed', async () => {
+    await renderSettled({ routes: vendorDemo, hash: '#/vendors/fake-a' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'fake-a' })).toBeTruthy();
+    expect(location.hash).toBe('#/vendors/fake-a');
+    expect(screen.queryByText('Formerly')).toBeNull();
+    expect(screen.queryByText(/is now called/)).toBeNull();
+  });
+});

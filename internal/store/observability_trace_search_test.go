@@ -232,7 +232,7 @@ func TestMarkTextBackfill(t *testing.T) {
 		s.Sensitive = i >= 1500
 		spans = append(spans, s)
 	}
-	if _, err := st.PutSpans(ctx, spans); err != nil {
+	if _, err := st.PutSpans(ctx, spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, st, `INSERT INTO captures (call_id, project, expires_at, request, response)
@@ -273,7 +273,7 @@ func TestMarkTextBackfillTies(t *testing.T) {
 		}
 		spans = append(spans, sumSpan("demo", 0x3000+i, fmt.Sprintf("%016x", 0x3000+i), "", "step", start, start+1))
 	}
-	if _, err := st.PutSpans(ctx, spans); err != nil {
+	if _, err := st.PutSpans(ctx, spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, st, `INSERT INTO captures (call_id, project, expires_at, request, response)
@@ -315,7 +315,7 @@ func TestTraceTextMatchesCap(t *testing.T) {
 		spans = append(spans, s)
 		rows = append(rows, core.TraceTextRow{CaptureID: s.ID, Project: "demo", TraceID: traceT, SpanID: s.SpanID, Output: "shipped"})
 	}
-	if _, err := st.PutSpans(ctx, spans); err != nil {
+	if _, err := st.PutSpans(ctx, spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range spans {

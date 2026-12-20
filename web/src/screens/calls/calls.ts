@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The call list's pure parts: grouping ledger rows into calls, the filter text and the list
-// request's query, the trace link, and the words for an error kind and a finish reason.
+// request's query, the trace link, the words for an error kind and a finish reason, and an attempt's
+// thinking level in words.
 import type { Query } from '../../api/client';
-import type { CallRow } from '../../api/types';
+import type { CallRow, ModelThinking } from '../../api/types';
 import { type Facet, parseFilter } from '../../ui/filter';
+import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 
 // CallGroup is one call in the list. latest is the call's first row in the list, which is its
 // latest attempt since the ledger answers newest first, and first its last row, the earliest attempt
@@ -200,6 +202,10 @@ export function errorWords(kind: string): string {
   return Object.hasOwn(ERROR_WORDS, kind) ? ERROR_WORDS[kind] : kind;
 }
 
+// zeroRetention reports whether a row's privacy requirement, as the ledger writes it, holds zdr: such a call
+// keeps no text though its operation may not be sensitive.
+export const zeroRetention = (r: CallRow) => (r.privacy ?? '').split(', ').includes('zdr');
+
 // statusOf is how a row's status shows: its tone and its words.
 export function statusOf(r: CallRow): { tone: 'ok' | 'fail' | 'warn'; text: string } {
   if (r.status === 'ok') return { tone: 'ok', text: 'Success' };
@@ -217,4 +223,26 @@ export function finishNote(reason?: string): string | undefined {
   if (reason === 'length') return 'Cut off at the token limit.';
   if (reason === 'content_filter') return "Stopped by the vendor's content filter.";
   return undefined;
+}
+
+// levelWord is a thinking level in bobr's words, the ones the forms use; a level it does not know reads as itself.
+const levelWord = (l: string) => (Object.hasOwn(LEVEL_WORDS, l) ? LEVEL_WORDS[l] : l);
+
+// thinkingLine is an attempt's thinking in words: the level it ran with, what its vendor was sent in the
+// vendor's word (from the levels route's entry for the attempt's model and route entry), and the request's
+// own level when the registry replaced it. wire is the request fields, '' when not known. null when the
+// attempt asked no level and was sent none.
+export function thinkingLine(a: CallRow, model?: ModelThinking): { text: string; wire: string } | null {
+  const asked = a.thinking_asked ?? '';
+  const sent = a.thinking_sent ?? '';
+  if (!asked && !sent) return null;
+  const entry = model?.vendors.find((v) => v.vendor === a.vendor && v.vendor_model === a.vendor_model);
+  const send = sent ? entry?.sends.find((s) => s.sent === sent && s.word) : undefined;
+  const word = send?.word ?? levelWord(sent);
+  let text: string;
+  if (!sent) text = `Thinking: asked ${levelWord(asked)}, nothing sent`;
+  else if (sent === asked) text = word === levelWord(asked) ? `Thinking: ${word}` : `Thinking: ${levelWord(asked)}, sent as ${word}`;
+  else text = `Thinking: asked ${levelWord(asked)}, sent ${word}`;
+  if (a.thinking_caller && a.thinking_caller !== asked) text += ` (the request asked ${levelWord(a.thinking_caller)})`;
+  return { text, wire: send?.wire ?? '' };
 }

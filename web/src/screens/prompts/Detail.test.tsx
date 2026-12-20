@@ -7,6 +7,7 @@ import { EditorView } from '@codemirror/view';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen } from '../../shell/screens';
+import { fixtures as registry } from '../registry/fixtures';
 import { promptFixtures } from './fixtures';
 import { NOT_LOADED } from './shared/CodeEditor';
 
@@ -154,13 +155,12 @@ describe('prompt detail', () => {
     expect([...within(stats).getByText('Cost per call').closest('tr')!.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['Cost per call', '$0.0030', '-']);
   });
 
-  it('lists the bindings, each operation linked', async () => {
-    const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
-    await user.click(await screen.findByRole('link', { name: 'Bindings' }));
-    const table = await screen.findByRole('table', { name: 'Bindings' });
-    const rows = [...table.querySelectorAll('tbody tr')].map((r) => r.textContent);
-    expect(rows).toEqual(['support.reply-production']);
-    expect(within(table).getAllByRole('link', { name: 'support.reply' })[0].getAttribute('href')).toBe('#/operations/support.reply');
+  it('lists what uses the prompt, each operation linked', async () => {
+    const { user } = renderWithApp({ routes: [...promptFixtures(), ...registry], hash: REPLY });
+    await user.click(await screen.findByRole('link', { name: 'Used by' }));
+    const card = (await screen.findByRole('heading', { name: 'Used by' })).closest('.card') as HTMLElement;
+    const ops = await within(card).findByRole('list', { name: 'Operations' });
+    expect(within(ops).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
   });
 
   it('shows the label chips and the tabs under the header on a phone, the way back once', async () => {
@@ -169,7 +169,7 @@ describe('prompt detail', () => {
       const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
       const nav = await screen.findByRole('navigation', { name: 'support/reply-system' });
       // The header's crumb is the way back on a phone: the screen adds no second one.
-      expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Versions', 'Diff', 'Labels', 'Bindings']);
+      expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Versions', 'Diff', 'Labels', 'Used by']);
       const back = within(nav.closest<HTMLElement>('.pr')!).getAllByRole('link', { name: 'Prompts' });
       expect(back).toHaveLength(1);
       expect(back[0].closest('.hdr')).toBeTruthy();
@@ -178,9 +178,9 @@ describe('prompt detail', () => {
       // The header keeps the name and the type; it has no room for the chips.
       expect(document.querySelector('.pr-title')!.textContent).toBe('support/reply-systemtext');
       expect(document.querySelector('.hdr')!.querySelector('.tabs')).toBeNull();
-      await user.click(within(nav).getByRole('link', { name: 'Bindings' }));
+      await user.click(within(nav).getByRole('link', { name: 'Used by' }));
       expect(window.location.hash).toBe(`${REPLY}?tab=bindings`);
-      expect(await screen.findByRole('table', { name: 'Bindings' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { name: 'Used by' })).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -219,24 +219,23 @@ describe('prompt detail', () => {
     expect(await screen.findByText('prompt support/nope does not exist')).toBeTruthy();
   });
 
-  it('removes a label with a reason, and shows why the server refused one', async () => {
+  it('removes a label with an empty note, sent as no header', async () => {
     const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts/onboarding%2Fwelcome?tab=labels' });
     await user.click(await screen.findByRole('button', { name: 'Remove staging' }));
-    await user.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(await screen.findByText('Say why you make this change.')).toBeTruthy();
-    await user.type(screen.getByLabelText('Reason'), 'Not sent yet');
+    expect(screen.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove staging' })).toBeNull());
     const del = calls.find((c) => c.method === 'DELETE')!;
     expect(del.path).toBe('/admin/v1/prompts/onboarding%2Fwelcome/labels/staging');
-    expect(del.headers['X-Bobr-Reason']).toBe('Not sent yet');
+    expect(del.headers).not.toHaveProperty('X-Bobr-Reason');
   });
 
-  it('shows the server\'s refusal to remove a label a binding uses', async () => {
-    const { user } = renderWithApp({ routes: promptFixtures(), hash: `${REPLY}?tab=labels` });
+  it('sends a note that is given, and shows the server\'s refusal to remove a label a binding uses', async () => {
+    const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: `${REPLY}?tab=labels` });
     await user.click(await screen.findByRole('button', { name: 'Remove production' }));
-    await user.type(screen.getByLabelText('Reason'), 'Clean up');
+    await user.type(screen.getByLabelText('Note (optional)'), 'Clean up');
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('operation support.reply binds support/reply-system@production')).toBeTruthy();
+    expect(calls.find((c) => c.method === 'DELETE')!.headers['X-Bobr-Reason']).toBe('Clean up');
   });
 });

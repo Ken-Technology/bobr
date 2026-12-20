@@ -19,6 +19,7 @@ import (
 	"github.com/Ken-Technology/bobr/internal/changehook"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/eval"
+	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 	"github.com/Ken-Technology/bobr/internal/eval/evaltest"
 	"github.com/Ken-Technology/bobr/internal/fakevendor"
 )
@@ -504,8 +505,8 @@ func TestGetCalibration(t *testing.T) {
 		t.Fatalf("after: %d %s", status, out)
 	}
 
-	// A new version of the judge's model makes the calibration stale: the judge reads uncalibrated.
-	ce.Model(t, "judge-1", 4, 8, core.Capabilities{JSONSchema: true})
+	// A change of what the judge's model is sent makes the calibration stale: the judge reads uncalibrated.
+	putJudgeModel(t, ce.Env, "judge-1", thinkHigh)
 	status, out, ans = get("helpful")
 	if status != http.StatusOK || ans.Status != core.JudgeUncalibrated || ans.Calibration == nil || ans.Calibration.ID != made.Calibration.ID {
 		t.Fatalf("after a model change: %d %s", status, out)
@@ -538,6 +539,133 @@ func TestCalibrateAnswersTheRunWithoutACalibration(t *testing.T) {
 	if !strings.HasPrefix(printed, "calibration run ") || !strings.HasSuffix(printed, " is stopped\n  stop reason: budget\nnext: bobr judge status helpful\n") {
 		t.Fatalf("judge calibrate printed %q", printed)
 	}
+}
+
+// TestCalibrateFollowsACalibrationGoing: while a calibration of judge helpful is running or paused, Calibrate answers
+// 202 with that run and starts no second one, so the judge's calls are not paid for twice.
+func TestCalibrateFollowsACalibrationGoing(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	ce.putLabels(t)
+	ctx, st := context.Background(), ce.Srv.Store
+	// A client run: the server's executor never picks it up, so it stays as written.
+	going := &core.EvalRun{ID: core.NewID(), Project: ce.Srv.Project, Kind: core.RunKindCalibration, Split: core.SplitDev, Repeats: 1,
+		Executor: core.ExecutorClient, Status: core.RunRunning, CapUSD: 1, CreatedBy: "admin", CreatedByKind: "key",
+		Specs: core.RunSpecs{Judges: map[string]core.RunJudge{"helpful": {Version: 1}}}}
+	if err := st.CreateRun(ctx, going); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{core.RunRunning, core.RunPaused} {
+		if status != going.Status {
+			from := going.Status
+			going.Status = status
+			if err := st.UpdateRun(ctx, going, from); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code, out := ce.calibrate(t, "helpful")
+		var run core.EvalRun
+		if code != http.StatusAccepted || json.Unmarshal(out, &run) != nil || run.ID != going.ID || run.Status != status {
+			t.Fatalf("calibrate while a calibration is %s: %d %s, want 202 with run %s", status, code, out, going.ID)
+		}
+		runs, _, err := st.ListEvalRuns(ctx, ce.Srv.Project, core.RunFilter{Kind: core.RunKindCalibration})
+		if err != nil || len(runs) != 1 {
+			t.Fatalf("calibration runs while one is %s: %d %v, want 1", status, len(runs), err)
+		}
+	}
+}
+
+// TestCalibrateStartsPastAnotherVersionsCalibration: a calibration paused on an older version of judge helpful, or
+// running on another judge, does not stop Calibrate: it measures the judge as it is now, and the new version gets
+// its own calibration.
+func TestCalibrateStartsPastAnotherVersionsCalibration(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	ce.putLabels(t)
+	ctx, st := context.Background(), ce.Srv.Store
+	// Client runs: the server's executor never picks them up, so they stay as written.
+	client := func(judge string, version int64, status string) *core.EvalRun {
+		t.Helper()
+		r := &core.EvalRun{ID: core.NewID(), Project: ce.Srv.Project, Kind: core.RunKindCalibration, Split: core.SplitDev, Repeats: 1,
+			Executor: core.ExecutorClient, Status: core.RunRunning, CapUSD: 1, CreatedBy: "admin", CreatedByKind: "key",
+			Specs: core.RunSpecs{Judges: map[string]core.RunJudge{judge: {Version: version}}}}
+		if err := st.CreateRun(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+		if status != r.Status {
+			r.Status = status
+			if err := st.UpdateRun(ctx, r, core.RunRunning); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r
+	}
+	old := client("helpful", 1, core.RunPaused)
+	other := client("tone", 2, core.RunRunning)
+	j := helpfulJudge()
+	j.MaxTokens = 500
+	ce.Put(t, core.KindJudge, "helpful", j)
+
+	ans := ce.calibrated(t)
+	if ans.Version != 2 || ans.Calibration.JudgeVersion != 2 || ans.Calibration.RunID == old.ID || ans.Calibration.RunID == other.ID {
+		t.Errorf("calibrate helpful v2 past a paused v1 calibration and another judge's: %+v, want a calibration of v2 from a new run",
+			ans.Calibration)
+	}
+}
+
+// TestFinishedRunKeepsItsJudgeAcrossARename: a finished run of suite judged that read judge helpful at gate still
+// reads it at gate, and counts its score, after helpful is renamed to kind-judge and after it is renamed back. The
+// same run read as one still going reads the renamed judge as uncalibrated, as before.
+func TestFinishedRunKeepsItsJudgeAcrossARename(t *testing.T) {
+	ce := newCalEnv(t, 10)
+	ce.putLabels(t)
+	if ans := ce.calibrated(t); ans.Status != core.JudgeGate {
+		t.Fatalf("calibrated helpful: %s %q, want gate", ans.Status, ans.Reason)
+	}
+	run := ce.judgeRun(t)
+	if run.FinishedAt == nil {
+		t.Fatalf("judge run %s has no finish time", run.ID)
+	}
+	going := *run
+	going.FinishedAt = nil
+	ctx, st, project := context.Background(), ce.Srv.Store, ce.Srv.Project
+	read := func(when string, r *core.EvalRun, want string) {
+		t.Helper()
+		status, _, err := evalgate.JudgeStatus(ctx, st, r, "helpful")
+		count, _, cerr := evalgate.JudgesCount(ctx, st, r)
+		if err != nil || cerr != nil || status != want || count != (want == core.JudgeGate) {
+			t.Errorf("%s: judge %s, its score counts %v (%v %v), want %s", when, status, count, err, cerr, want)
+		}
+	}
+	rename := func(from, to string) {
+		t.Helper()
+		judge, err := st.GetObject(ctx, project, core.KindJudge, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		suite, err := st.GetObject(ctx, project, core.KindSuite, "judged")
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := json.RawMessage(strings.Replace(string(suite.Spec), `"judge":"`+from+`"`, `"judge":"`+to+`"`, 1))
+		if string(spec) == string(suite.Spec) {
+			t.Fatalf("suite judged names no judge %s: %s", from, suite.Spec)
+		}
+		audit := func(kind core.Kind, name, renameFrom string, spec json.RawMessage) core.PutObject {
+			return core.PutObject{Project: project, Kind: kind, Name: name, RenameFrom: renameFrom, Spec: spec, Reason: "test",
+				Actor: "admin", ActorKind: "key"}
+		}
+		if _, _, err := st.PutMany(ctx, []core.PutObject{audit(core.KindJudge, to, from, judge.Spec),
+			audit(core.KindSuite, "judged", "", spec)}); err != nil {
+			t.Fatalf("rename judge %s to %s: %v", from, to, err)
+		}
+	}
+
+	read("before the rename", run, core.JudgeGate)
+	read("before the rename, still going", &going, core.JudgeGate)
+	rename("helpful", "kind-judge")
+	read("after the rename", run, core.JudgeGate)
+	read("after the rename, still going", &going, core.JudgeUncalibrated)
+	rename("kind-judge", "helpful")
+	read("after renaming back", run, core.JudgeGate)
 }
 
 // raceStore writes the calibration other, with its change row, right before the first calibration written

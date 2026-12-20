@@ -1,43 +1,58 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The API keys. Every rule sits under .ky, the screen's root, or .ky-dialog, its revoke panel, so nothing reaches another screen. */
+/* Keys and agents. Every rule sits under .ky, the screen's root, or .nk-form, the New key dialog's form, so
+   nothing reaches another screen.
+   The table itself is the shared DataTable (styles/datatable.css). */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
-.ky .ky-stack{display:flex;flex-direction:column;gap:16px}
-.ky .ky-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
-.ky .ky-hint{margin:0;font-size:12.5px;color:var(--muted)}
-.ky .ky-hint .link{font-size:inherit}
+.ky .ky-filter{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.ky .ky-foot{color:var(--muted);font-size:12.5px;margin:8px 0 0}
+.ky .ky-failed{display:flex;align-items:center;gap:8px;color:var(--text-2)}
+.ky .ky-hint{margin:16px 0 0;font-size:12.5px;color:var(--muted)}
 
-/* list rows, edge to edge. Each row is its own grid, so every width is fixed or a share, never the content's,
-   and the header lines up. */
-.ky .ky-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
-.ky .ky-tr:not(.th):hover{background:var(--hover)}
-.ky .ky-tr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
-.ky .ky-list > .ky-tr:last-child{border-radius:0 0 10px 10px}
-.ky .ky-row{grid-template-columns:minmax(0,1.3fr) 112px 64px minmax(0,1.2fr) minmax(0,1.3fr) 64px}
-/* A revoked key has two dates with a name each, and is rarely bound: the dates get the room. */
-.ky .ky-row.rv{grid-template-columns:minmax(0,1fr) 112px 64px minmax(0,.7fr) minmax(0,1.3fr) minmax(0,1.3fr)}
-.ky .ky-row.rv:not(.th) > :not(.ky-sub){color:var(--muted)}
-.ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0;font-weight:500}
+/* a row's cells: the name and the you pill, the role and what the key is bound to, a date. The created date
+   and its "by" each keep to one line (ky-ell), the "by" under the date with only the part of an email before
+   its @ (its hover has it all) and cut at 108 px, so the table and its Last used column fit the card at
+   1280 px; the revoked one wraps, or the Revoked filter's two dates a row widen the table past its card. A name
+   is mono at the text's weight, a link (ent) to the caller's calls this month */
+.ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0}
+.ky .ky-nw{white-space:nowrap}
 .ky .ky-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ky .ky-bound{display:flex;flex-wrap:wrap;gap:4px;padding:6px 0;min-width:0}
-.ky .ky-act{display:flex;justify-content:flex-end}
-.ky .ky-sub{display:none}
+.ky .ky-when{display:block;max-width:260px}
+.ky .ky-when > .ky-ell{display:block}
+.ky .ky-by{font-size:12px;color:var(--muted)}
+.ky .ky-at{display:none}
+@media (min-width:768px){.ky .ky-when > .ky-by{max-width:108px}}
+.ky .ky-bound{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 
-/* the revoke panel */
-.ky-dialog .ky-form{display:flex;flex-direction:column;gap:14px}
-.ky-dialog .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
-.ky-dialog .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
-.ky-dialog .ky-acts{display:flex;gap:8px}
+/* the revoke drawer's words; the drawer draws in place, under .ky */
+.ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
+.ky .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
+
+/* a grant wraps inside its pill rather than widen the Role column, so the table keeps to its card at 1280 px with
+   every header on one line: its words and name flow as one line of text (a pill is a flex box, whose parts would
+   wrap apart), and a name breaks only when it alone is wider than the pill. One line is still 20px high */
+.ky .pill.ky-grant{display:inline-block;height:auto;max-width:100%;padding:3px 8px;border-radius:10px;line-height:14px;white-space:normal;overflow-wrap:anywhere;flex:0 1 auto}
 
 @media (max-width:767px){
-  .ky .ky-note{padding:4px 14px 14px}
-  .ky .ky-tr{padding:0 14px}
-  /* A key is two lines: the name, and a muted line under it with what the desktop columns show. Revoke stays on the right. */
-  .ky .ky-row.th{display:none}
-  .ky .ky-row,.ky .ky-row.rv{grid-template-columns:minmax(0,1fr) auto;row-gap:2px;padding-top:8px;padding-bottom:8px}
-  .ky .ky-row > *{display:none}
-  .ky .ky-row > .ky-name{display:flex;grid-column:1;grid-row:1}
-  .ky .ky-row > .ky-act{display:flex;grid-column:2;grid-row:1 / span 2}
-  .ky .ky-row > .ky-sub{display:block;grid-column:1;grid-row:2;min-width:0;font-size:12.5px;overflow-wrap:anywhere}
+  /* who made a key shows whole, the domain of an email too, as a phone has no hover */
+  .ky .ky-at{display:inline}
+  /* a phone card's lines wrap: a date line is not cut, nor who made the key under it, as a phone has no hover */
+  .ky .ky-when{max-width:none;white-space:normal}
+  .ky .ky-when > .ky-ell{white-space:normal;overflow-wrap:anywhere}
+  .ky .ky-filter .seg{overflow-x:auto;max-width:100%}
+  /* the quota's amount over its bar, so the Quota label lines up with the amount */
+  .ky .qt .qt-t{order:-1}
 }
+
+/* the New key dialog: the roles are choices with their line, the chosen one outlined in violet */
+.nk-form{display:flex;flex-direction:column;gap:16px}
+.nk-form .nk-roles{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:0;border:0}
+.nk-form .nk-roles legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.nk-form .nk-role{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.nk-form .nk-role:has(input:checked){border-color:var(--violet)}
+.nk-form .nk-role input{margin:3px 0 0;flex:none;accent-color:var(--violet)}
+.nk-form .nk-role-b{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nk-form .nk-role-t{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500}
+.nk-form .nk-role-d{font-size:12.5px;color:var(--muted)}
+.nk-form .nk-err{margin:0;font-size:12.5px;color:var(--red)}

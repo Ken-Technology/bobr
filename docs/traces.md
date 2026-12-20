@@ -70,13 +70,20 @@ An app on a Langfuse SDK can send its traces to bobr instead. Set `LANGFUSE_HOST
 | `GET /api/public/projects` | the project, for the SDK's auth check |
 | `POST /api/public/ingestion` | a batch of events: each score-create event becomes a score, and every other event is refused on its own, since traces come over OTLP. It always answers 207. |
 | `POST /api/public/scores` | a score, stored with source `feedback` |
-| `POST /api/public/media`, `PUT /api/public/media/{id}/upload`, `PATCH /api/public/media/{id}` | a media upload. The first answers `{mediaId, uploadUrl}`, with `uploadUrl` null when bobr already holds the bytes. The upload link is signed, so the `PUT` takes no key. |
+| `POST /api/public/media`, `PUT /api/public/media/{id}/upload`, `PATCH /api/public/media/{id}` | a media upload. The first answers `{mediaId, uploadUrl}`, with `uploadUrl` null when bobr already holds the bytes, and 400 when the trace is capture off. The upload link is signed, so the `PUT` takes no key. |
 
 ## Privacy
 
 - **Text follows capture.** A span's text is kept only when capture is on for the span's trace (see the next point). It is stored encrypted, as a capture under the span's id, for the project's `capture_days` (0 means 30). See [Capture, sensitive and zero-retention calls](concepts/capture-and-sensitive-calls.md). Text never goes to a log line, and goes to a column only as search words when `search_text` is on. A model-call span's text is its ledger row's capture.
 - **Capture is decided for the whole trace.** Capture is resolved for each span as for a call: a model call's span by its ledger row, any other span by its own operation (the project's `observability.ingest.operation_attributes` when set, else `bobr.operation`, then `ai.telemetry.functionId`, made a name as a row's is) and its tenant. When capture is off for any span of a trace, it is off for every span of that trace in the request, model calls included, and for every span of the trace that comes in a later request. So capture off on an operation or a tenant also covers the agent and tool spans around its calls, which SDKs send without `bobr.operation` or `bobr.tenant`.
-- **Capture off reaches what was stored before.** An SDK sends a span when it ends, so the span that turns capture off, such as the agent span that names the tenant, often comes after the spans inside it, and a gateway call of the trace stores its text when it is made. When that span comes in, what bobr already stored of the trace goes through capture off in the same request, one transaction per trace: each span stored earlier keeps only the attributes, names, tags and events it would keep had it come later, and loses its text; the text of every call of the trace goes, gateway calls included, with its search words; the trace's media and its imported scores' reasons go; and its summary drops its names, tags and metadata until it is rebuilt. A stored span no longer says which attribute its trace metadata came from, so it keeps a metadata entry only when `keep_attributes` holds every attribute the entry could have come from, and it drops a tool or agent that repeats a span name that is not a name. A span's text still waiting to be written then, a model call span's included, is not written. When two requests of one trace arrive at the same moment, or a gateway call's text is written after the trace's last span came in, what they stored goes when the next span of the trace comes in.
+- **Capture off reaches what was stored before.** An SDK sends a span when it ends, so the span that turns capture off, such as the agent span that names the tenant, often comes after the spans inside it, and a gateway call of the trace stores its text when it is made. When that span comes in, bobr records the trace as capture off in the transaction that stores the span, and what it already stored of the trace goes through capture off: each span stored earlier keeps only the attributes, names, tags and events it would keep had it come later, and loses its text; the text of every call of the trace goes, gateway calls included, with its search words; the trace's media goes; the scores on the trace, on a call of it or on a session of it lose their reasons and comments, and the eval results on them their outputs, since a judge's reason or a recorded answer may quote the user; and the trace's summary drops its names, tags and metadata until it is rebuilt. A stored span no longer says which attribute its trace metadata came from, so it keeps a metadata entry only when `keep_attributes` holds every attribute the entry could have come from, and it drops a tool or agent that repeats a span name that is not a name.
+- **Capture off holds at every later write.** Once a span of a trace is stored capture off, every write of the trace's text checks for it and keeps nothing. A span's or a gateway call's text still waiting to be written, a model call span's included, is not written, and a gateway call's ledger row written later deletes the text its call stored before it. A media upload is refused: `POST /api/public/media` answers 400, and the upload of an item started before is refused. A score on the trace, on a call of it or on a session of it, an online eval's or a posted one, is stored with no reason and no comment, and an eval result with no output. Each check is one read of a small table that lists each project's capture-off traces. The writes of a trace hold a lock on it until their transaction ends, a span write that decides capture on its own and the text writes together, so two requests of one trace at the same moment see each other's capture off, and writes of different traces never wait on each other. The capture writer waits at most 200 ms for its trace's lock and its project's lock. A write that holds one longer, such as a span write of a big trace or a batch of a trace deletion, has the capture set aside and tried again after the captures queued behind it, for up to 30 seconds, with the other captures of its trace waiting behind it, so one trace never holds back the text of other traces. A capture that waits gets the lock as soon as that write ends, so writes that come back to back cannot keep it out.
+- **A big trace is cleaned in steps.** The cleanup of what a trace stored before it turned capture off runs in transactions of at most 1,000 spans and 1,000 call texts each, under the trace's lock, after the request's spans are stored. A request cleans for at most a second once its spans are stored, then answers: the job `observability.capture_off` finishes a cleanup that needs longer within seconds, a step at a time, and each step goes on from the spans not yet cleaned. So a request of a big trace answers well within an SDK's export timeout, and the SDK does not send its spans again. Every write of the trace's text finds it capture off from the first step on. A trace that is capture off from its first span has nothing stored to clean, so its later requests rewrite nothing.
+- **What capture off does not reach.**
+  - A score or an eval result on a session, rather than on a trace, finds the session's capture-off traces through their summaries, which are built a moment after the spans come in, and takes no lock on them. One written in that moment keeps its text.
+  - A project that keeps no spans (`disabled` below) stores no span to mark a trace capture off. The request that turns a trace capture off still clears what was stored of it before, but the text of a gateway call made after that request is kept.
+  - Until a big trace's cleanup is done, a reader can still see what is not cleaned yet, as before the span that turned it off came in.
+  - What a reader or an export took before capture turned off has left bobr already, and the search words of deleted text stay in database backups (see search below).
 - **Capture off keeps only known attributes.** An app can put user text into any attribute: a session title that starts with the user's first message, a tool's argument, `gen_ai.prompt`. So with capture off for a span, bobr keeps an attribute, a trace metadata entry or an event attribute only when its name is on the [capture-off allowlist](#the-capture-off-allowlist). It drops every other one, and the span's `dropped_attributes` counts them. The count is a number only: bobr keeps no name or value of a dropped attribute. An evaluation event's explanation is not kept as the score's reason.
 - **Capture off keeps only name-shaped names.** An app can also name a span, a trace, a tag or an event after the user's first message. So with capture off, the span's name, its trace name, each tag, each event name, and the tool or agent a span's name stands for are kept only when they are a name: 1 to 128 letters (in any case), digits, `.`, `_` and `-`, starting with a letter or digit, or the GenAI shape `<gen_ai.operation.name> <name>`, such as `chat gpt-4o` or `execute_tool lookup_order`, where the first word is the span's own `gen_ai.operation.name` and the rest is a name or the span's own model, tool or agent. A span name that is not a name becomes the span's type, such as `agent`. A trace name, tag, event name, tool or agent that is not a name is left out. Each counts in `dropped_attributes`. The other fields stay as they are: type, status, times, operation, model, user, session, tenant, environment, release, version, and a tool or agent read from its own attribute. So the trace filters work the same for them. With capture on, attributes and names are kept as sent, apart from text and cost attributes, which never become attributes.
 - **Sensitive spans keep no text.** A span is sensitive when any of these holds:
@@ -88,9 +95,9 @@ An app on a Langfuse SDK can send its traces to bobr instead. Set `LANGFUSE_HOST
 
   A sensitive span keeps its name, ids, type, status and times. Its text, attributes, trace metadata and event attributes are dropped, and each span whose text is dropped counts `span_text_dropped_sensitive`. The SDKs' `sensitive` option sets `bobr.sensitive` and records no input or output on that span or any span under it. `sensitive:true` in the trace filter finds such traces.
 - **Secrets are masked.** Attribute values pass bobr's secret redactor: a bobr key, an `sk-` vendor key, a Bearer token, or the value after an Authorization or api-key name is masked.
-- **Media.** A base64 data URI in a span's text that is longer than 1 KiB becomes a media item. The text keeps a token in its place, `@@@bobrMedia:type=…|id=…|source=base64_data_uri@@@`. Each item is at most 10 MiB, with at most 20 per span. Items are encrypted, and a project keeps one copy per SHA-256. A URI that is not kept becomes `[media not kept]`. Media lasts the project's `capture_days` (0 means 30). `GET /admin/v1/media/{id}` reads an item with a `read` key.
+- **Media.** A base64 data URI in a span's text that is longer than 1 KiB becomes a media item. The text keeps a token in its place, `@@@bobrMedia:type=…|id=…|source=base64_data_uri@@@`. Each item is at most 10 MiB, with at most 20 per span. Items are encrypted, and a project keeps one copy per SHA-256. A URI that is not kept becomes `[media not kept]`. Media lasts the project's `capture_days` (0 means 30). A trace with capture off keeps no media. `GET /admin/v1/media/{id}` reads an item with a `read` key.
 - **Search keeps words in the clear.** With `search_text` on, the words of indexed text sit unsealed in the database, and so in its WAL, replicas and backups. They stay in backups after the text expires, and a secret the redactor missed is kept as a plain word. Sensitive text and the calls outside a trace are never indexed. It is off by default.
-- **Comments and scores.** A comment on a sensitive trace or session is refused. A score's comment is dropped when the target may be sensitive. Comments are encrypted at rest.
+- **Comments and scores.** A comment on a sensitive trace or session is refused. A score's comment is dropped when the target may be sensitive. A score on a capture-off trace, or on a session with one, keeps no reason and no comment, whoever writes it. Comments are encrypted at rest.
 
 ## Limits and retention
 
@@ -106,7 +113,7 @@ The trace store has its own settings, `observability.traces`, and `bobr traces s
 | `keep_attributes` | `--keep-attribute <name>` (repeat it), `--no-keep-attributes` | none | attribute names that spans keep while capture is off, beside the [capture-off allowlist](#the-capture-off-allowlist). Each entry is an exact name, or a prefix that ends in `.`, at most 200 entries of 1 to 256 bytes, with no spaces and no `*`. `--keep-attribute` replaces the list. No effect while capture is on. |
 
 ```sh
-bobr traces settings --keep-days 30 --sample 0.5 --reason "smaller store"
+bobr traces settings --keep-days 30 --sample 0.5 --note "smaller store"
 ```
 
 A span the store does not keep is counted, in this order:
@@ -133,7 +140,7 @@ So with capture off, `bobr.metadata.<key>`, `langfuse.trace.metadata.<key>`, `tr
 To keep more, name the attributes you know hold no user text:
 
 ```sh
-bobr traces settings --keep-attribute app.step --keep-attribute langfuse.trace.metadata. --reason "keep the step and the metadata with capture off"
+bobr traces settings --keep-attribute app.step --keep-attribute langfuse.trace.metadata. --note "keep the step and the metadata with capture off"
 ```
 
 Set `keep_attributes` only once every bobr process on the database runs v0.2.10 or later, and remove it before you go back to an older version: an older process cannot read a settings object that holds it ([Upgrades and migrations](run/upgrades-and-migrations.md#keep_attributes-and-older-processes)).
@@ -181,7 +188,7 @@ The Langfuse read routes answer in Langfuse's shapes with the same key: `GET /ap
 
 ### Search the text
 
-`bobr traces settings --search-text on --reason <why>` turns on full-text search for the project. It is an admin write. A job then indexes the words of each span's and each call's text, the first 256 KiB of each side, and backfills the text already stored. `--search-text off` empties the index again. Read the warning under [Privacy](#privacy) before turning it on.
+`bobr traces settings --search-text on --note <why>` turns on full-text search for the project. It is an admin write. A job then indexes the words of each span's and each call's text, the first 256 KiB of each side, and backfills the text already stored. `--search-text off` empties the index again. Read the warning under [Privacy](#privacy) before turning it on.
 
 ```sh
 bobr traces list --where 'input:"refund policy" -output:sorry' --since 7d
@@ -216,7 +223,7 @@ Three presets read the trace store: `cost-per-trace-by-name`, `tool-errors-by-to
 An alert can watch a trace measure, with the [spec](observability.md#the-spec) of any alert. Its `where` is the grain's filter. Its `min_calls` counts traces at the `traces` grain and spans at the `spans` grain.
 
 ```sh
-bobr set alert refund-errors --spec '{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},"min_calls":5,"notify":["ops"]}' --reason "refund tool"
+bobr set alert refund-errors --spec '{"measure":"tool_error_rate","where":"tool:refund","window":"5m","condition":{"op":">","value":0.5},"min_calls":5,"notify":["ops"]}' --note "refund tool"
 ```
 
 ## Scores, comments and datasets
@@ -263,21 +270,24 @@ bobr traces export --since 7d --where 'name:support-bot' --content none > traces
 
 `bobr traces send <exporter> --since <time>` sends stored traces again to one exporter, at most 100 a second. Use it after a trace backend was down, or to fill a new one. The window is at most 31 days, and `--where` filters it. bobr answers 202 and sends in the background. `--dry-run` counts the traces and spans and sends nothing. It is an admin command.
 
-`bobr traces delete <trace-id> --reason <why>` deletes one trace. `--where` with `--since` and `--until` deletes the traces a filter selects, at most 100,000. Deletion removes:
+`bobr traces delete <trace-id> --note <why>` deletes one trace. `--where` with `--since` and `--until` deletes the traces a filter selects, at most 100,000. Deletion removes:
 - the spans and the summary;
 - the comments and scores;
 - the text, including the captures of the trace's calls;
-- the media.
+- the media;
+- the record that the trace is capture off, so a span that comes later with the same trace id decides capture again.
 
-The ledger rows and their costs stay. Each deletion writes an audit change of kind `trace_deletion`. It is an admin command, and `--dry-run` shows what it would delete.
+A deletion holds the lock of each trace it deletes, as a span write does, until it ends, so a span of the trace that comes in meanwhile waits and then decides capture again; retention deletes the same way. A trace never reads capture on while a span of it stored capture off is kept. The ledger rows and their costs stay. Each deletion writes an audit change of kind `trace_deletion`. It is an admin command, and `--dry-run` shows what it would delete.
 
 ```sh
-bobr traces delete --where 'user:user-7' --since 90d --reason "user asked for deletion"
+bobr traces delete --where 'user:user-7' --since 90d --note "user asked for deletion"
 ```
+
+To delete a whole tenant's traces with the rest of its data, ledger rows included, use `bobr tenant delete` ([Deleting a tenant's data](tenancy.md#deleting-a-tenants-data)). It deletes a trace whole only when no other tenant's span or call is in it. With `--keep-usage` its ledger rows stay as usage records, no longer linked to any trace.
 
 ## The app
 
-The web app's **Traces** page lists traces with a filter box that takes the trace filter. A text search shows each trace's matches as chips that open the trace at that step. It has tabs for Traces (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
+The web app's **Traces** page, a tab of Calls, lists traces with a filter box that takes the trace filter. A text search shows each trace's matches as chips that open the trace at that step. It has three parts: All (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
 - A session (`#/traces/sessions/<id>`) shows its traces in order, with their input and output, then its calls outside traces.
 - A user (`#/traces/users/<id>`) shows their totals and sessions.
 - A trace (`#/traces/t/<trace_id>`) has its failed steps marked, and four tabs:
@@ -320,7 +330,7 @@ In the app, a trace's **Graph** tab draws the same graph, Aggregated or Expanded
 
 ## Full-text search
 
-Search over span and call text is off by default. `bobr traces settings --search-text on --reason <why>` turns it on for the project, and `--search-text off` turns it off. It is an admin write of the setting `observability.traces.search_text`. While it is off, `text`, `input` and `output` in a trace filter answer 400, `full-text search is off for project <project>`.
+Search over span and call text is off by default. `bobr traces settings --search-text on --note <why>` turns it on for the project, and `--search-text off` turns it off. It is an admin write of the setting `observability.traces.search_text`. While it is off, `text`, `input` and `output` in a trace filter answer 400, `full-text search is off for project <project>`.
 
 ### What is indexed, and when a row goes
 
@@ -350,7 +360,7 @@ A filter takes at most 5 text values, each 1 to 200 characters. A search that ta
 Each trace in the answer of `bobr traces list` lists its `matches`, at most 20: the step that matched (`span_id`, or `call_id` for a gateway call), its `name`, and the `side`. A match never holds text.
 
 ```sh
-bobr traces settings --search-text on --reason "find traces by their text"
+bobr traces settings --search-text on --note "find traces by their text"
 bobr traces list --where 'text:5678,1234 -output:shipped' --since 24h --json
 ```
 

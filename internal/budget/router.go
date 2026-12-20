@@ -87,8 +87,8 @@ var testPlanHook func(budget string, unreadable bool) error
 // Do plans the call's route with the budgets, then either reports one refused attempt and returns its
 // error (a block), or runs inner on the planned copy of the route, with each attempt marked. When every
 // attempt failed, and the last one's failure lets the call try another vendor (its rule is not stop, or it
-// declined a field the caller set, which moves on whatever the rule), it runs inner again on each route the
-// plan held back (Later), in turn, marked over.
+// moves on whatever the rule: a declined field the caller set, a full rate limit at entry, route.MovesOn), it runs
+// inner again on each route the plan held back (Later), in turn, marked over.
 //
 // When the plan held an entry back or dropped one, the error's Declined is ruled on by every attempt of the
 // call (route.Declines), not by the last run's alone: an entry a hard budget dropped counts as open, and so does
@@ -136,7 +136,7 @@ func (rt *router) Do(ctx context.Context, snap *core.Snapshot, r *core.Resolved,
 	err := run(cp, mark)
 	for _, l := range later {
 		if err == nil || ctx.Err() != nil || last == nil || last.Committed || last.Err == nil ||
-			last.Err.Declined == "" && route.ActionFor(last.Target.Route, last.Err.Kind) == core.ActionStop {
+			!route.MovesOn(last.Err) && route.ActionFor(last.Target.Route, last.Err.Kind) == core.ActionStop {
 			break
 		}
 		rt.s.fire(*l.alert, l.alertEnd)
@@ -174,13 +174,13 @@ func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHin
 		}
 	}()
 	now := s.clock.Now()
-	plan, err := s.planRoute(snap, r, h.Tenant, now)
+	plan, err := s.planRoute(snap, r, h.Tenant, h.Caller, now)
 	if err != nil {
 		if s.logs.ok("plan-panic", now) {
 			s.log.Error("budget: planning the route panicked; every budget's state counts as unavailable for this call",
 				"project", snap.Project, "call_id", h.CallID)
 		}
-		if plan, err = s.planUnreadable(snap, r, h.Tenant, now); err != nil {
+		if plan, err = s.planUnreadable(snap, r, h.Tenant, h.Caller, now); err != nil {
 			return nil, nil, nil, false, nil, false
 		}
 	}
@@ -195,7 +195,7 @@ func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHin
 	}
 	mark = plan.Mark
 	if r.BudgetSwitch != nil && (mark == nil || mark.Action == core.BudgetRerouted) {
-		mark = s.switched(snap, r, h.Tenant, now)
+		mark = s.switched(snap, r, h.Tenant, h.Caller, now)
 	}
 	if mark == nil && plan.exempt != nil {
 		mark = s.exemptMark(snap.Project, *plan.exempt, now)
@@ -208,24 +208,24 @@ func (s *Service) prepare(snap *core.Snapshot, r *core.Resolved, h core.RouteHin
 // planRoute is what the budgets do to one call's route, with no side effect: it fires nothing,
 // reports no attempt, and logs only the once-a-minute Warn of a soft budget whose state is
 // unavailable. A panic answers errUnreadable.
-func (s *Service) planRoute(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time) (p routePlan, err error) {
+func (s *Service) planRoute(snap *core.Snapshot, r *core.Resolved, tenant, caller string, now time.Time) (p routePlan, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			p, err = routePlan{}, errUnreadable
 		}
 	}()
-	return s.plan(snap, r, tenant, now, false), nil
+	return s.plan(snap, r, tenant, caller, now, false), nil
 }
 
 // planUnreadable is planRoute with every budget's state unavailable: soft budgets pass, and a hard one
 // follows its fail setting.
-func (s *Service) planUnreadable(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time) (p routePlan, err error) {
+func (s *Service) planUnreadable(snap *core.Snapshot, r *core.Resolved, tenant, caller string, now time.Time) (p routePlan, err error) {
 	defer func() {
 		if v := recover(); v != nil {
 			p, err = routePlan{}, errUnreadable
 		}
 	}()
-	return s.plan(snap, r, tenant, now, true), nil
+	return s.plan(snap, r, tenant, caller, now, true), nil
 }
 
 // planBudget is one budget the plan reads.
@@ -268,10 +268,10 @@ type planEntry struct {
 }
 
 // plan is planRoute's body; unreadable treats every budget's state as unavailable.
-func (s *Service) plan(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time, unreadable bool) routePlan {
+func (s *Service) plan(snap *core.Snapshot, r *core.Resolved, tenant, caller string, now time.Time, unreadable bool) routePlan {
 	route := r.Model.Route
 	budgets, exempt := s.actingBudgets(snap, r, now)
-	scope := core.CallScope{Project: snap.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: tenant}
+	scope := core.CallScope{Project: snap.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: tenant, Caller: caller}
 	exemptNames, firstExempt := exemptOf(exempt, route, scope)
 	var entries []planEntry
 	var unbucketed []bucketState
@@ -560,9 +560,9 @@ func alertOf(project string, kind core.BudgetAlertKind, st bucketState) *core.Bu
 
 // switched is the mark of a call the resolver switched to a cheaper model: it names the first budget
 // switched for, with its bucket for the route's first entry. It fires one switched alert per budget.
-func (s *Service) switched(snap *core.Snapshot, r *core.Resolved, tenant string, now time.Time) *core.BudgetMark {
+func (s *Service) switched(snap *core.Snapshot, r *core.Resolved, tenant, caller string, now time.Time) *core.BudgetMark {
 	sw := r.BudgetSwitch
-	scope := core.CallScope{Project: snap.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: tenant}
+	scope := core.CallScope{Project: snap.Project, Group: r.Group, Operation: r.Operation, Variant: r.Variant, Model: r.ModelName, Tenant: tenant, Caller: caller}
 	vendor := ""
 	for _, tr := range r.Model.Route {
 		if len(tr.Vendors) > 0 {

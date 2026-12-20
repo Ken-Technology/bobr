@@ -42,7 +42,8 @@ type Reply struct {
 	// Speed is the speed a built chat answer says it was served at. "" answers at the speed the request asked
 	// for (servedSpeed), as a vendor with a fast mode does; "standard" answers at the standard speed whatever was
 	// asked, as for a model with no fast tier. Anthropic's answer says it in usage.speed; an OpenAI-format answer
-	// sets provider_metadata.gateway.routing.speed only when it is fast, as an AI-SDK gateway does.
+	// sets provider_metadata.gateway.routing.speed, inside the choice, only when it is fast (gatewayMetadata). An
+	// answer that says standard is GatewayChat's, scripted as a Body or a Stream's Raw.
 	Speed string
 }
 
@@ -68,7 +69,8 @@ func servedSpeed(body []byte, r Reply) string {
 }
 
 // gatewayMetadata is the provider_metadata an AI-SDK gateway answers for a call served at speed: the routing speed
-// when it is fast, else nil (none).
+// when it is fast, else nil (none), as a host may answer. The gateway puts it inside the choice: in
+// choices[].message of an answer, and in choices[].delta of a stream's last chunk.
 func gatewayMetadata(speed string) any {
 	if speed != "fast" {
 		return nil
@@ -122,8 +124,8 @@ type Vendor struct {
 	// Keys are more keys a request may carry instead of Key. With Key and Keys both empty, no key is checked.
 	// Set them before the first request; PUT /_fake/keys replaces the set until POST /_fake/reset.
 	Keys []string
-	// Seed seeds the random source that picks which answers of a rule with a Flip use its text; 0 means 1. Set
-	// it before the first request; POST /_fake/reset seeds the source again.
+	// Seed seeds the draw that picks which answers of a rule with a Flip use its text, and the cache's replica
+	// draw; 0 means 1. Set it before the first request; POST /_fake/reset starts the draws again.
 	Seed int64
 	// MaxInFlight above 0 caps the requests a format path answers at once: a request that would make more
 	// answers 429 in the format's error shape with Retry-After: 1, is recorded and takes no reply. Set it before

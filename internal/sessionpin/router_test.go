@@ -37,9 +37,10 @@ func (c *fakeClock) add(d time.Duration) {
 // circuit_open one is refused, with no send), every other entry succeeds, and during runs inside the call,
 // before its first attempt is reported. An entry is named as routeNames names it.
 type script struct {
-	fail    map[string]core.ErrorKind
-	reserve map[string]bool // entries the route's reserve skips: reported, never sent
-	during  func()
+	fail      map[string]core.ErrorKind
+	reserve   map[string]bool // entries the route's reserve skips: reported, never sent
+	entryRate map[string]bool // entries whose rate limit at entry refuses the try: reported, never sent
+	during    func()
 }
 
 // seen is what the fake inner router got in one call.
@@ -81,6 +82,12 @@ func (f *fakeInner) Do(ctx context.Context, snap *core.Snapshot, res *core.Resol
 			kind := sc.fail[entryName(rv)]
 			if sc.reserve[entryName(rv)] {
 				ve := &core.VendorError{Kind: core.ErrTimeout, Reserve: true}
+				report(core.Attempt{Target: t, Err: ve})
+				last = ve
+				continue
+			}
+			if sc.entryRate[entryName(rv)] {
+				ve := &core.VendorError{Kind: core.ErrLimited, NotSent: true, EntryRate: true}
 				report(core.Attempt{Target: t, Err: ve})
 				last = ve
 				continue
@@ -404,6 +411,38 @@ func TestPinStaysWhenTheReserveSkipsIt(t *testing.T) {
 	}
 	if _, err := run(t, r, resolvedWith(route), h); err == nil {
 		t.Fatal("a failed call returned nil")
+	}
+	wantPin(t, r, "s-1", "v1", 0)
+}
+
+// TestPinStaysWhenItsEntryRateIsFull: the pinned entry's rate limit at entry refused the try (EntryRate). That is the
+// call's bucket, not the entry's state: the pin stays, the entry that served the call is not pinned, and the next
+// call tries the pinned entry first again, even when the pin would have expired in between.
+func TestPinStaysWhenItsEntryRateIsFull(t *testing.T) {
+	r, inner, clock := pinTest(
+		script{},
+		script{entryRate: map[string]bool{"v1": true}},
+		script{entryRate: map[string]bool{"v1": true}, during: func() {}},
+	)
+	h := core.RouteHints{SessionID: "s-1"}
+	route := routeOf([]string{"v1"}, []string{"v2"})
+	if _, err := run(t, r, resolvedWith(route), h); err != nil {
+		t.Fatal(err)
+	}
+	got, err := run(t, r, resolvedWith(route), h)
+	if err != nil || len(got) != 2 || got[0].Target.Vendor != "v1" || got[1].Target.Vendor != "v2" {
+		t.Fatalf("full: attempts %+v, err %v", got, err)
+	}
+	wantPin(t, r, "s-1", "v1", 0)
+
+	// The pin expires while the call runs: the entry that serves it is still not pinned.
+	inner.scripts[0].during = func() { clock.add(ShortTTL) }
+	if _, err := run(t, r, resolvedWith(route), h); err != nil {
+		t.Fatal(err)
+	}
+	wantNoPin(t, r, "s-1")
+	if got, err := run(t, r, resolvedWith(route), h); err != nil || got[0].Target.Vendor != "v1" {
+		t.Fatalf("back: attempts %+v, err %v", got, err)
 	}
 	wantPin(t, r, "s-1", "v1", 0)
 }

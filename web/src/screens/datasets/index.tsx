@@ -3,12 +3,10 @@
 
 // The datasets screen at #/datasets: the project's datasets with their counts of cases by side, and
 // at #/datasets/<name> one dataset's page.
-import type { NavEntry, ScreenDef } from '../../shell/screens';
+import type { ScreenDef } from '../../shell/screens';
 import { DatasetPage } from './Dataset';
 import { Datasets } from './Datasets';
 import './datasets.css';
-
-export const nav: NavEntry[] = [{ path: 'datasets', label: 'Datasets', icon: 'table', order: 29 }];
 
 export const screens: ScreenDef[] = [{
   path: 'datasets',

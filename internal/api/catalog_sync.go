@@ -48,16 +48,34 @@ func (a *API) catalogSync(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// catalogSources lists the sources: GET /admin/v1/catalog/sources.
+// catalogSources lists the sources: GET /admin/v1/catalog/sources. editable says whether the caller may change each one.
 func (a *API) catalogSources(w http.ResponseWriter, r *http.Request) {
 	cat := a.catalogService(w, r)
 	if cat == nil {
 		return
 	}
-	sources, err := cat.Sources(r.Context(), principal(r).Project)
+	p := principal(r)
+	sources, err := cat.Sources(r.Context(), p.Project)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
+	}
+	// editable: the write needs the admin role in the catalog admin project, so only its admins get a switch.
+	admin, err := cat.AdminProject(r.Context())
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	editable := p.Project == admin && RoleAtLeast(p.Role, core.RoleAdmin)
+	for i := range sources {
+		sources[i].Editable = editable
+		if sources[i].Kind != "vendors" {
+			continue
+		}
+		if sources[i].Vendors, err = cat.VendorStates(r.Context(), p.Project); err != nil {
+			a.writeStoreError(w, FormatAdmin, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Sources []modelcat.SourceInfo `json:"sources"`

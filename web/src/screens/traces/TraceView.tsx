@@ -83,8 +83,8 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
         <span>{count(t.spans)} {t.spans === 1 ? 'span' : 'spans'}</span>
         <span>{money(t.cost_usd)}</span>
         <span>{`${tokens(traceTokens(t))} tokens`}</span>
-        {t.user_id && <span>User <a href={href('traces', 'users', t.user_id)}>{t.user_id}</a></span>}
-        {t.session_id && <span>Session <a href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a></span>}
+        {t.user_id && <span>User <a className="ent" href={href('traces', 'users', t.user_id)}>{t.user_id}</a></span>}
+        {t.session_id && <span>Session <a className="ent" href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a></span>}
         {t.tags?.map((tag) => <Pill key={tag}>{tag}</Pill>)}
       </div>
       {(t.stale || t.truncated) && (

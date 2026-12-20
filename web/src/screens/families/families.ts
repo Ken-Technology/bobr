@@ -4,10 +4,11 @@
 // The families screens' rules: which notices are a family's, which move each belongs to, and
 // how a change of the monthly cost and an eval run read.
 import { money } from '../../lib/format';
+import { valueLine } from '../../lib/valueWords';
 import { href } from '../../shell/route';
 import type { ApiObject, FamilySpec, Follow, Move, Notice } from './types';
 
-// CATALOG_TABS are the header tabs every catalog screen shows, kept with the catalog screen.
+// CATALOG_TABS are the parts of Models > Catalog, kept with the catalog screen.
 export { CATALOG_TABS } from '../catalog/catalog';
 
 // newestFirst orders by created_at, newest first, and by id between rows of the same time.
@@ -45,7 +46,7 @@ export function byMove(moves: Move[], notices: Notice[]): { before: Notice[]; of
   return { before, of };
 }
 
-// signedMoney is money with a "+" before a rise: "+$0.0192"; money already writes "-".
+// signedMoney is money with a "+" before a rise: "+$1.20"; money already writes "-".
 export function signedMoney(n: number): string {
   return n > 0 ? `+${money(n)}` : money(n);
 }
@@ -83,7 +84,7 @@ export function followOf(spec: FamilySpec): Follow {
 }
 
 // evalText is one line for an eval run a move started: "support.reply: done" from its operation
-// and its state, else the run as compact JSON, cut to 80 characters. The state is status when the
+// and its state, else the run in words (valueLine), cut to 80 characters. The state is status when the
 // run has one as a string; else failed, done (with the gate's answer) or running.
 export function evalText(e: unknown): string {
   if (e && typeof e === 'object') {
@@ -95,7 +96,7 @@ export function evalText(e: unknown): string {
     else if (r.done === false) state = 'running';
     if (typeof r.operation === 'string' && state) return `${r.operation}: ${state}`;
   }
-  return (JSON.stringify(e) ?? String(e)).slice(0, 80);
+  return valueLine(e, 80);
 }
 
 // catalogHref is the catalog page of an identity: acme/swift-3 is #/catalog/acme/swift-3.

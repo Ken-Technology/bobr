@@ -130,15 +130,13 @@ type Command struct {
 	Summary string   // one line: the CLI help and the MCP tool description
 	Args    []Arg
 	// Write marks a command whose API call is an audited write (a registry object, a key or a secret).
-	// It gets the arguments reason, on-behalf-of and dry-run: every audited route has a dry run.
+	// It gets the arguments note, reason (note's older name), on-behalf-of and dry-run: every audited route has
+	// a dry run. Neither note nor reason is required: a write with none stores an empty note on its change.
 	Write bool
-	// NeedsReason makes reason required. Otherwise a Write command's reason defaults to its command line,
-	// "bobr " + the words + " " + the positional value ("bobr vendor add fake-a").
-	NeedsReason bool
-	// ReasonHelp, when set, is the reason argument's help in place of the default, for a Write whose reason is
+	// NoteHelp, when set, is the note argument's help in place of the default NoteHelp, for a Write whose note is
 	// stored elsewhere than on an audit change.
-	ReasonHelp string
-	Build      func(v Values) (Request, error)
+	NoteHelp string
+	Build    func(v Values) (Request, error)
 	// Print writes the human form of a successful response body. Nil prints the body as indented JSON.
 	Print func(w io.Writer, body []byte) error
 	// PrintArgs, when set, is Print with the command's arguments too, for a command whose answer alone cannot tell
@@ -195,19 +193,28 @@ func (c Command) Usage() string {
 // person who leaves it out acts for themselves, and an admin key needs none.
 const OnBehalfHelp = "the issue or person this change is made for; required with a key of the change role"
 
-// AllArgs is c.Args, plus reason and on-behalf-of (strings) and dry-run (bool) when c.Write.
+// NoteHelp is the help of every note argument.
+const NoteHelp = "an optional note on the change, kept in its history: why it is made"
+
+// NoteOf is the note a write gives: --note, else --reason (its older name), trimmed; "" when neither.
+func NoteOf(v Values) string {
+	if n := strings.TrimSpace(v.String("note")); n != "" {
+		return n
+	}
+	return strings.TrimSpace(v.String("reason"))
+}
+
+// AllArgs is c.Args, plus note, reason and on-behalf-of (strings) and dry-run (bool) when c.Write.
 func (c Command) AllArgs() []Arg {
 	args := slices.Clone(c.Args)
 	if c.Write {
-		reason := "why this change is made; it is stored on the change (default: the command line)"
-		if c.NeedsReason {
-			reason = "why this change is made; it is stored on the change"
-		}
-		if c.ReasonHelp != "" {
-			reason = c.ReasonHelp
+		note := NoteHelp
+		if c.NoteHelp != "" {
+			note = c.NoteHelp
 		}
 		args = append(args,
-			Arg{Name: "reason", Kind: ArgString, Required: c.NeedsReason, Help: reason},
+			Arg{Name: "note", Kind: ArgString, Help: note},
+			Arg{Name: "reason", Kind: ArgString, Help: "the older name of --note"},
 			Arg{Name: "on-behalf-of", Kind: ArgString, Help: OnBehalfHelp},
 			Arg{Name: "dry-run", Kind: ArgBool, Help: "check the change and show it, without writing anything"},
 		)
@@ -216,7 +223,8 @@ func (c Command) AllArgs() []Arg {
 }
 
 // Prepare checks that every Required argument is present, calls Build, and for a Write command sets
-// the X-Bobr-Reason and X-Bobr-On-Behalf-Of headers and, when dry-run is true, the query dry_run=true.
+// the X-Bobr-Reason header when a note is given, the X-Bobr-On-Behalf-Of header and, when dry-run is true,
+// the query dry_run=true.
 // An argument the caller left out takes its Default first.
 func (c Command) Prepare(v Values) (Request, error) {
 	v, err := c.withDefaults(v)
@@ -238,14 +246,12 @@ func (c Command) Prepare(v Values) (Request, error) {
 	if !c.Write {
 		return req, nil
 	}
-	reason := strings.TrimSpace(v.String("reason"))
-	if reason == "" {
-		reason = c.defaultReason(v)
-	}
 	if req.Header == nil {
 		req.Header = map[string]string{}
 	}
-	req.Header[core.HeaderReason] = reason
+	if note := NoteOf(v); note != "" {
+		req.Header[core.HeaderReason] = note
+	}
 	if o := strings.TrimSpace(v.String("on-behalf-of")); o != "" {
 		req.Header[core.HeaderOnBehalf] = o
 	}
@@ -256,17 +262,6 @@ func (c Command) Prepare(v Values) (Request, error) {
 		req.Query.Set("dry_run", "true")
 	}
 	return req, nil
-}
-
-// defaultReason is the command line: "bobr vendor add fake-a". A File argument's value is the file's content, so it is left out.
-func (c Command) defaultReason(v Values) string {
-	words := append([]string{"bobr"}, c.Path...)
-	for _, a := range c.Args {
-		if a.Positional && !a.File && v.String(a.Name) != "" {
-			words = append(words, v.String(a.Name))
-		}
-	}
-	return strings.Join(words, " ")
 }
 
 // withDefaults returns v with the Default of every argument it lacks.

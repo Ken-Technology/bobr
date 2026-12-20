@@ -22,7 +22,7 @@ scripts/demo.sh up &&
 Posting rows needs only a `call` key, the same kind of key an app makes calls with:
 
 ```sh test
-export APP_KEY=$(bobr key create app-2 --role call --reason "app-2 reports its calls" --json | jq -r .key)
+export APP_KEY=$(bobr key create app-2 --role call --note "app-2 reports its calls" --json | jq -r .key)
 ```
 
 ## 2. Post a row
@@ -113,7 +113,7 @@ Any app with a `call` key can post rows, and bobr cannot check what an app says 
 Ledger rows are records of calls, not config: they are not changes you revert, and the CLI has no command that deletes them. On the demo, revoke the app's key and remove the file:
 
 ```sh test
-bobr key revoke "$(bobr key list --json | jq -r '.[] | select(.name == "app-2") | .id')" --reason "app-2 is done"
+bobr key revoke "$(bobr key list --json | jq -r '.[] | select(.name == "app-2") | .id')" --note "app-2 is done"
 rm "$rows"
 ```
 

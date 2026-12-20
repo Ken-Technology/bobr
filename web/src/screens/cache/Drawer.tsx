@@ -8,8 +8,9 @@ import { api, ApiError } from '../../api/client';
 import { count, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { Button, Field, Icon, Panel } from '../../ui/kit';
-import { type CrDay, crDays, type CrRow, entries, type Mix, mixOf } from './data';
+import { Button, Icon, Panel } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
+import { type CrDay, crDays, type CrRow, entries, knownReason, type Mix, mixOf, reasonWords } from './data';
 import type { CachePurgeRequest, CachePurgeResult, CacheStats, Resolved } from './types';
 
 const SHARED = 'Every tenant of this project shares these answers: a hit tells one tenant that another sent the same text.';
@@ -48,7 +49,7 @@ export function Drawer({ operation, range, row, loaded, onClose, onPurged }: {
         <ul className="cr-reasons" aria-label="Bypass reasons">
           {row.reasons.map(([reason, n]) => (
             <li key={reason}>
-              <span className="mono">{reason}</span>
+              <span className={knownReason(reason) ? undefined : 'mono'} title={reason}>{reasonWords(reason)}</span>
               <span>{count(n)}</span>
             </li>
           ))}
@@ -138,14 +139,14 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
   const [would, setWould] = useState<number>();
   const [done, setDone] = useState<CachePurgeResult>();
   const [error, setError] = useState('');
-  const ok = reason.trim() !== '' && !busy;
+  const ok = !busy;
 
   const run = async (dryRun: boolean) => {
     setBusy(true);
     setError('');
     try {
       const body: CachePurgeRequest = { operation };
-      const r = await api.send<CachePurgeResult>('POST', '/admin/v1/cache/purge', body, { reason: reason.trim(), dryRun });
+      const r = await api.send<CachePurgeResult>('POST', '/admin/v1/cache/purge', body, { reason: reason.trim() || undefined, dryRun });
       if (dryRun) {
         setWould(r.deleted);
         setDone(undefined);
@@ -170,9 +171,7 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
   return (
     <form className="cr-purge" onSubmit={check}>
       <p className="cr-muted">Deletes every stored answer of this operation, for every tenant. The next calls are misses.</p>
-      <Field label="Reason" hint="Stored on the change row.">
-        <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} autoComplete="off" />
-      </Field>
+      <NoteField value={reason} onChange={setReason} />
       <div className="cr-acts">
         <Button size="sm" type="submit" disabled={!ok}>Check</Button>
         {would !== undefined && would > 0 && (

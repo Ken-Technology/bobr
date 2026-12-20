@@ -12,7 +12,8 @@ import { count, duration, money, tokens, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
-import { Button, EmptyState, ErrorState, Icon, PageHeader, Pill, Segmented, Status, Tabs } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { Button, EmptyState, ErrorState, Icon, Pill, Segmented, Status } from '../../ui/kit';
 import { type ViewList, words } from '../analytics/analytics';
 import '../analytics/analytics.css';
 import { SaveView, ViewsMenu } from '../analytics/ViewsMenu';
@@ -26,7 +27,12 @@ const TABS = [
 ];
 
 export function TracesHeader({ tab, actions }: { tab: string; actions?: ReactNode }) {
-  return <PageHeader icon="hist" title="Traces" tabs={<Tabs value={tab} tabs={TABS} />} actions={actions} />;
+  return (
+    <>
+      <SectionHeader tab="traces" actions={actions} />
+      <SubTabs label="Traces" value={tab} tabs={TABS} />
+    </>
+  );
 }
 
 // useNow is the time a page's range ends: it moves only with key, the address, so a re-render asks nothing new.
@@ -41,7 +47,7 @@ export function RangePick({ value, onChange }: { value: string; onChange(range: 
 }
 
 export function IdLink({ kind, id }: { kind: 'users' | 'sessions'; id?: string }) {
-  return id ? <a className="mono" href={href('traces', kind, id)}>{id}</a> : null;
+  return id ? <a className="ent mono" href={href('traces', kind, id)}>{id}</a> : null;
 }
 
 export const Errors = ({ n }: { n: number }) => (n > 0 ? <Status tone="fail">{count(n)}</Status> : count(n));
@@ -224,7 +230,7 @@ export function TraceList({ query }: { query: URLSearchParams }) {
       <Paged list={{ ...list, error: refused ? undefined : list.error }} empty={p.q ? 'No traces match this filter.' : 'No traces in this range'}
         emptyAction={p.q && <a className="link" href={listHref({ ...p, q: undefined, view: undefined })}>Clear filter</a>}>
         <Table label="Traces" rows={list.rows} to={traceHref} cols={[
-          ['Time (UTC)', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
+          ['Time (UTC)', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a className="ent" href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
           ['User', (t) => <IdLink kind="users" id={t.user_id} />], ['Session', (t) => <IdLink kind="sessions" id={t.session_id} />],
           ['Duration', (t) => duration(t.duration_ms), 'r'], ['Steps', (t) => count(t.spans), 'r'], ['Calls', (t) => count(t.calls), 'r'],
           ['Cost', (t) => money(t.cost_usd), 'r'], ['Tokens', (t) => tokens(traceTokens(t)), 'r'], ['Errors', (t) => <Errors n={t.errors} />, 'r'],

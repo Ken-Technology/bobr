@@ -50,11 +50,25 @@
 .btn.pri:hover{background:var(--fill-hover)}
 .btn.gh{background:transparent;color:var(--muted)}
 .btn.gh:hover{background:var(--hover);color:var(--text)}
-.btn:disabled{opacity:.5;cursor:default}
+/* A disabled button keeps its shape. An outline or ghost button keeps its fill and ring and fades its label and icon,
+   grey whatever their color, so it neither melts into a tinted bar nor reads as a pink red; a primary fades as a whole.
+   aria-disabled: a button that waits for the server, or one held while another does; it keeps the focus, which a
+   disabled one drops. */
+.btn:disabled,.btn[aria-disabled="true"]{cursor:default}
+.btn.pri:disabled,.btn.pri[aria-disabled="true"]{opacity:.5}
+.btn.out:disabled,.btn.out[aria-disabled="true"],.btn.gh:disabled,.btn.gh[aria-disabled="true"]{color:color-mix(in srgb,var(--text) 40%,transparent)}
+.btn.out:disabled:hover,.btn.out[aria-disabled="true"]:hover{background:var(--surface)}
+.btn.gh:disabled:hover,.btn.gh[aria-disabled="true"]:hover{background:transparent}
 .ibtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:0;border-radius:7px;background:transparent;color:var(--muted);flex:none}
 .ibtn:hover{background:var(--hover);color:var(--text)}
 .link{color:var(--violet);font-weight:500;font-size:13px}
 .link:hover{text-decoration:underline;text-underline-offset:3px}
+/* A linked name (EntityLink, or an <a> with the class ent): the name or id of a stored thing that opens its page. It
+   keeps the color and face of the text around it, with a dotted grey underline at rest, and turns violet with a solid
+   underline on hover, on keyboard focus and while its preview card is open. a.ent outranks a screen's own two-class
+   rule. A text link in a sentence is .link. */
+.ent{color:inherit;text-decoration:underline dotted var(--faint);text-decoration-thickness:1px;text-underline-offset:3px;transition:color 150ms var(--ease),text-decoration-color 150ms var(--ease)}
+a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text-decoration-style:solid;text-decoration-color:currentColor}
 .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;flex:none}
 .pill.ol{box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
 .pill.vi{background:var(--violet-tint);color:var(--violet)}
@@ -78,10 +92,28 @@
 .tab{display:inline-flex;align-items:center;padding:2px 0 0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:500;white-space:nowrap}
 .tab:hover{color:var(--text)}
 .tab.on{color:var(--violet);border-bottom-color:var(--violet)}
+/* A row that scrolls sideways (Tabs, Segmented: ui/sideScroll.ts sets data-more) fades out over 32px at an edge with
+   more of it past it: the outer 8px are clear, the 24px inside them fade. */
+[data-more="end"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent calc(100% - 8px))}
+[data-more="start"]{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to left,#000 calc(100% - 32px),transparent calc(100% - 8px))}
+[data-more="both"]{-webkit-mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px));mask-image:linear-gradient(to right,transparent 8px,#000 32px,#000 calc(100% - 32px),transparent calc(100% - 8px))}
 .input{height:32px;width:100%;border:0;border-radius:8px;padding:0 10px;font-size:13px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-strong);outline:none}
 textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 .input:focus{box-shadow:inset 0 0 0 1px var(--text-2)}
 .panel{position:absolute;top:10px;right:10px;bottom:10px;width:452px;max-width:calc(100% - 20px);background:var(--surface);border-radius:16px;box-shadow:var(--sh-panel);display:flex;flex-direction:column;z-index:10;overflow:hidden;animation:pin 280ms var(--ease) backwards}
+.panel.wide{width:760px}
+/* a modal panel (Panel modal): its scrim dims the whole app, the sidebar too, which is inert behind it;
+   the wrapper takes no box */
+.panel-modal{display:contents}
+.panel-scrim{position:fixed;inset:0;z-index:9;background:rgba(20,18,16,.24);animation:pfade 200ms var(--ease) backwards}
+@keyframes pfade{from{opacity:0}to{opacity:1}}
+.dark .panel-scrim{background:rgba(0,0,0,.35)}
+/* a drawer (Panel modal) never scrolls as a box: its body does. overflow:hidden would still let a script or the
+   browser scroll it (scrollIntoView of a field near the end, a focus), which slides the header out of view and
+   leaves a blank band under the footer; clip does not */
+.panel.modal{overflow:clip}
+.ph-t:focus-visible{border-radius:4px;outline-offset:2px}
+.ph-t:focus:not(:focus-visible){outline:none}
 .dark .panel{background:#221d19}
 @keyframes pin{from{opacity:0;transform:translateX(32px)}to{opacity:1;transform:none}}
 .ph{display:flex;align-items:center;gap:10px;height:52px;padding:0 10px 0 18px;border-bottom:1px solid var(--line);flex:none}
@@ -94,14 +126,20 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .main{margin:8px 8px 0;border-radius:12px}
   .only-phone{display:inline-flex !important}
   .hide-phone{display:none !important}
-  /* the header wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right */
+  /* the header wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right, and wrap there */
   .hdr{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
   .hdr .tabs{height:auto;align-self:stretch;margin-top:-9px;margin-bottom:-9px}
-  .hdr .acts{margin-left:auto}
+  .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
   .hdr .crumb.back{display:inline-flex;align-items:center;gap:2px;height:30px;margin-left:-4px}
   .hdr .crumb.back svg{transform:rotate(180deg)}
   .content{padding:18px 16px 32px}
-  .panel{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
+  /* a row of tabs or chips scrolls sideways, with no scrollbar, rather than wrap or run off the screen */
+  .tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+  .tabs::-webkit-scrollbar,.seg::-webkit-scrollbar{display:none}
+  .panel,.panel.wide{top:0;right:0;bottom:0;left:0;width:auto;max-width:none;border-radius:12px}
+  /* a modal panel covers the whole screen, the tab bar too */
+  .panel.modal{position:fixed;z-index:50;border-radius:0}
+  .panel-scrim{display:none}
   .tabbar{display:flex;flex:none;height:calc(60px + env(safe-area-inset-bottom));padding:4px 6px env(safe-area-inset-bottom)}
   .tabbar a,.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:500;border-radius:10px}
   .tabbar .on{color:var(--text)}

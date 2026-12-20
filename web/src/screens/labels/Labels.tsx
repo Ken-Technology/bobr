@@ -8,13 +8,15 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { useApi } from '../../lib/useApi';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Kbd, PageHeader, Pill, Status } from '../../ui/kit';
 import { Transcript } from '../../ui/Transcript';
 import { parseRequest } from '../calls/capture';
+import { EditRubricLink, NewRubricButton } from '../judges/RubricEditor';
 import {
-  agreement, blind, choiceForKey, type Criterion, isTyping, type Item, judgeChoice, type Marks, NO_TALLY, type NextAnswer, type NextBody,
-  progress, type Queue, type Queues, reasonText, rubricSpec, scoreTone, type SubmitAnswer, type SubmitBody, tally, type Tally,
+  agreement, blind, choiceForKey, type Criterion, isTyping, type Item, judgeChoice, judgeNeeds, type Marks, NO_TALLY, type NextAnswer,
+  type NextBody, progress, type Queue, type Queues, reasonText, rubricSpec, scoreTone, type SubmitAnswer, type SubmitBody, tally, type Tally,
 } from './labels';
 
 const QUEUES = '/admin/v1/eval/labels';
@@ -26,6 +28,18 @@ const cx = (...names: (string | false | undefined)[]) => names.filter(Boolean).j
 // A submit or skip answering 404 or 409 means the item's lock ran out: the queue moves on.
 const lostLock = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409);
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
+
+// JudgeNeeds names each judge of the queue's rubric that still needs held-out labels, with the count its page shows.
+function JudgeNeeds({ queue }: { queue: Queue }) {
+  if (queue.judges.length === 0) return null;
+  return (
+    <span className="lb-needs muted">
+      {queue.judges.map((j, i) => (
+        <span key={j.judge}>{i > 0 && ' '}Judge <span className="mono">{j.judge}</span> {judgeNeeds(j)}.</span>
+      ))}
+    </span>
+  );
+}
 
 export function LabelQueues() {
   const { data, error, reload } = useApi<Queues>(QUEUES);
@@ -45,7 +59,7 @@ export function LabelQueues() {
   } else if (data && open.length === 0) {
     body = (
       <EmptyState title="Nothing to label">
-        Put outputs in a queue with <code className="mono">bobr label enqueue --rubric &lt;rubric&gt; --from-run &lt;run&gt;</code>
+        Outputs reach a queue from an <a className="link" href={href('evals')}>eval run</a>: tick its cases, then Ask people to label. A trace can be sent too, with Send to labels.
       </EmptyState>
     );
   } else if (data && !only) {
@@ -54,7 +68,10 @@ export function LabelQueues() {
         <ul className="lb-queues">
           {queues.map((q) => (
             <li key={q.rubric} className="lb-qrow">
-              <a className="lb-qname" href={href('labels', q.rubric)}>{q.rubric}</a>
+              <span className="lb-qwho">
+                <a className="ent lb-qname" href={href('labels', q.rubric)}>{q.rubric}</a>
+                <JudgeNeeds queue={q} />
+              </span>
               <span className="lb-sp" />
               <span>{`${q.pending} to label`}</span>
               <span className="muted">{`${q.done} done`}</span>
@@ -66,7 +83,7 @@ export function LabelQueues() {
   }
   return (
     <>
-      <PageHeader icon="label" title="Labels" />
+      <SectionHeader tab="labels" actions={<NewRubricButton />} />
       <div className="scroll">
         <div className="content lb-col">{body}</div>
       </div>
@@ -215,10 +232,14 @@ export function LabelSession({ rubric }: { rubric: string }) {
     setWork((w) => w && !w.answer ? { ...w, codes: w.codes.includes(key) ? w.codes.filter((c) => c !== key) : [...w.codes, key] } : w);
   }
 
-  // The keys listen on the document; the latest render's handler answers, so it sees current state.
+  // The keys listen on the document; the latest render's handler answers, so it sees current state. While a
+  // dialog is open over the queue (the rubric drawer), the queue behind it takes no key, even one pressed
+  // with nothing focused after a click on the dialog's text.
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
+    if (e.target instanceof Element && e.target.closest('[role="dialog"]')) return;
+    if (document.querySelector('[aria-modal="true"]')) return;
     if (view !== 'item' || !work || !rub || busyRef.current) return;
     if (e.key === 'Enter') {
       // A focused link or button (the sidebar, Skip, Show all) takes its own Enter. A choice or a
@@ -268,7 +289,9 @@ export function LabelSession({ rubric }: { rubric: string }) {
       <EmptyState
         title={`Nothing left to label in ${rubric}.`}
         action={<a className="link" href={href('labels')}>Back to Labels</a>}
-      />
+      >
+        {queue && queue.judges.length > 0 ? <JudgeNeeds queue={queue} /> : undefined}
+      </EmptyState>
     );
   } else if (spec.error) {
     body = <ErrorState error={spec.error} onRetry={spec.reload} />;
@@ -276,7 +299,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
     const done = !!work.answer;
     body = (
       <>
-        {queue && <Progress queue={queue} n={work.n} />}
+        {queue && <><JudgeNeeds queue={queue} /><Progress queue={queue} n={work.n} /></>}
         {work.item.trace ? (
           <Card className="lb-in">
             <CardHeader title="Run" />
@@ -342,6 +365,8 @@ export function LabelSession({ rubric }: { rubric: string }) {
             <span className="muted hide-phone">Judge agrees with you</span>
             <span className="muted only-phone">Judge agrees</span>
             <Pill tone="violet" title={agree.title}>{agree.text}</Pill>
+            <EditRubricLink name={rubric} onSaved={spec.reload} onDeleted={() => navigate(href('labels'))} />
+            <NewRubricButton />
           </span>
         )}
       />
@@ -421,7 +446,7 @@ function OutputCard({ item }: { item: Item }) {
       <CardHeader title="Output" />
       <div className="lb-text lb-output">{item.output}</div>
       <div className="lb-meta">
-        {item.call_id && <span>call <a className="mono" href={href('calls', item.call_id)}>{item.call_id}</a></span>}
+        {item.call_id && <span>call <a className="ent mono" href={href('calls', item.call_id)}>{item.call_id}</a></span>}
         {!item.call_id && item.run_id && (
           <span>run <span className="mono">{item.run_id}</span>{item.case_id && <>, case <span className="mono">{item.case_id}</span></>}</span>
         )}

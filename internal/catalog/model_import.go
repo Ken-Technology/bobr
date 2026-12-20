@@ -14,8 +14,7 @@ func init() {
 		Path: []string{"model", "import"},
 		Summary: "Add a model from a catalog identity: each vendor's id, the prices and the capabilities come from the catalog " +
 			"and the vendors' listings",
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Args: []Arg{
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "the new model's name, like swift-1"},
 			{Name: "identity", Kind: ArgString, Positional: true, Required: true, Help: "the catalog identity, <lab>/<model>, like acme/swift-1"},

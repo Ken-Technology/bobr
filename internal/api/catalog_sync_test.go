@@ -294,8 +294,8 @@ func TestCatalogSyncLimited(t *testing.T) {
 	if n, err := strconv.Atoi(resp.Header.Get("Retry-After")); err != nil || n < 1 || n > 60 {
 		t.Fatalf("Retry-After %q, want 1 to 60", resp.Header.Get("Retry-After"))
 	}
-	resp, body = srv.Do(t, "POST", "/admin/v1/catalog/sync?source=demo", "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+	resp, body = srv.Do(t, "POST", "/admin/v1/catalog/sync?source=demo", "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 }
 
 func TestCatalogSyncRoles(t *testing.T) {
@@ -354,6 +354,119 @@ func TestCatalogSourcesAdminProject(t *testing.T) {
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "a catalog source that is not built in has kind file")
 	resp, body = srv.Do(t, "PUT", "/admin/v1/catalog/sources/demo", `{"kind": "file", "location": "demo.yaml", "colour": 1}`, core.HeaderReason, "r")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
+}
+
+// editable says whether the caller may turn a source on or off: an admin of the catalog admin project, no one else.
+func TestCatalogSourcesEditable(t *testing.T) {
+	srv := startCatalog(t, config.Config{}, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	resp, body := srv.Do(t, "POST", "/admin/v1/projects", `{"name":"other"}`, "Authorization", "Bearer tok")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("project other: %d %s", resp.StatusCode, body)
+	}
+	otherKey, _ := decode(t, body)["key"].(string)
+	change := registryChangeKey(t, srv.Server)
+	reader, _ := rolesNewKey(t, srv.Server, "reader", core.RoleRead)
+
+	editable := func(who string, header ...string) map[string]bool {
+		t.Helper()
+		resp, body := srv.Do(t, "GET", "/admin/v1/catalog/sources", "", header...)
+		var list struct {
+			Sources []modelcat.SourceInfo `json:"sources"`
+		}
+		if err := json.Unmarshal(body, &list); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: sources %d %s", who, resp.StatusCode, body)
+		}
+		out := map[string]bool{}
+		for _, s := range list.Sources {
+			out[s.Name] = s.Editable
+		}
+		return out
+	}
+	if got := editable("admin of demo"); !got["modelsdev"] || !got["openrouter"] || !got["vendors"] {
+		t.Errorf("admin of demo: %v, want every source editable", got)
+	}
+	for who, header := range map[string][]string{
+		"change key of demo": rolesAs(change),
+		"read key of demo":   rolesAs(reader),
+		"admin of other":     {"Authorization", "Bearer " + otherKey},
+	} {
+		for name, ok := range editable(who, header...) {
+			if ok {
+				t.Errorf("%s: source %s is editable", who, name)
+			}
+		}
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/catalog/status", "")
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"editable":true`) {
+		t.Errorf("catalog status: %d %s, want editable false on every source", resp.StatusCode, body)
+	}
+}
+
+// catalogSourceList is the answer of GET /admin/v1/catalog/sources for the caller header names, by source name.
+func catalogSourceList(t *testing.T, srv *catalogServer, header ...string) map[string]modelcat.SourceInfo {
+	t.Helper()
+	resp, body := srv.Do(t, "GET", "/admin/v1/catalog/sources", "", header...)
+	var list struct {
+		Sources []modelcat.SourceInfo `json:"sources"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("sources: %d %s", resp.StatusCode, body)
+	}
+	out := map[string]modelcat.SourceInfo{}
+	for _, s := range list.Sources {
+		out[s.Name] = s
+	}
+	return out
+}
+
+// editable follows the project BOBR_CATALOG_ADMIN_PROJECT names, not the oldest one: there the oldest project's
+// admin gets no switch, and the named project's admin gets one on every source, file sources included.
+func TestCatalogSourcesEditableNamedAdminProject(t *testing.T) {
+	srv := startCatalog(t, config.Config{CatalogAdminProject: "other"}, func(p *api.Parts) { p.BootstrapToken = "tok" })
+	resp, body := srv.Do(t, "POST", "/admin/v1/projects", `{"name":"other"}`, "Authorization", "Bearer tok")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("project other: %d %s", resp.StatusCode, body)
+	}
+	otherKey, _ := decode(t, body)["key"].(string)
+	asOther := []string{"Authorization", "Bearer " + otherKey}
+	resp, body = srv.Do(t, "PUT", "/admin/v1/catalog/sources/mine", `{"kind": "file", "location": "demo.yaml"}`,
+		append(asOther, core.HeaderReason, "a file source")...)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("file source mine: %d %s", resp.StatusCode, body)
+	}
+
+	for name, s := range catalogSourceList(t, srv) {
+		if s.Editable {
+			t.Errorf("admin of demo: source %s is editable, want none: other is the catalog admin project", name)
+		}
+	}
+	got := catalogSourceList(t, srv, asOther...)
+	for _, name := range []string{"seed", "modelsdev", "litellm", "openrouter", "vercel", "vendors", "mine"} {
+		if s, ok := got[name]; !ok || !s.Editable {
+			t.Errorf("admin of other: source %s = %+v (listed %v), want it editable", name, s, ok)
+		}
+	}
+}
+
+// The switch writes enabled alone. That turns the source off and on again and leaves its other settings as
+// they were, and the answer to GET /admin/v1/catalog/sources keeps saying the admin may change it.
+func TestCatalogSourceSwitchKeepsSettings(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	srv.MustCLI(t, "set", "catalog_source", "demo", "--spec", `{"kind": "file", "location": "demo.yaml", "every_seconds": 3600}`, "--reason", "demo")
+	for _, on := range []bool{false, true} {
+		resp, body := srv.Do(t, "PUT", "/admin/v1/catalog/sources/demo", `{"enabled": `+strconv.FormatBool(on)+`}`, core.HeaderReason, "switch")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("enabled %v: %d %s", on, resp.StatusCode, body)
+		}
+		s := catalogSourceList(t, srv)["demo"]
+		wantSkipped := ""
+		if !on {
+			wantSkipped = "disabled"
+		}
+		if s.Enabled != on || s.Kind != "file" || s.Location != "demo.yaml" || s.EverySeconds != 3600 || s.Skipped != wantSkipped || !s.Editable {
+			t.Errorf("after enabled %v: demo %+v, want the file source as it was, enabled %v", on, s, on)
+		}
+	}
 }
 
 func TestCatalogSyncOfflinePublic(t *testing.T) {

@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { api } from '../api/client';
+import type { FixtureRoute } from '../fixtures/transport';
 import { renderWithApp } from '../test/render';
 import { initials } from './Shell';
-import { navEntries } from './screens';
+import { SECTIONS } from './sections';
 
-// The shell's own tests use the real nav entries but render no screen, so they hold however many
+// The shell's own tests use the real sections but render no screen, so they hold however many
 // screen folders exist.
 vi.mock('./screens', async (importOriginal) => ({ ...(await importOriginal<typeof import('./screens')>()), findScreen: () => undefined }));
 
 const names = (el: HTMLElement, role: 'link' | 'button') => within(el).getAllByRole(role).map((x) => x.textContent);
-const labels = (bar: boolean) => navEntries.filter((e) => !!e.bar === bar).map((e) => e.label);
+const labels = (bar: boolean) => SECTIONS.filter((x) => !!x.bar === bar).map((x) => x.label);
 
 describe('shell', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -22,8 +23,7 @@ describe('shell', () => {
     renderWithApp();
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     const links = names(nav, 'link');
-    expect(links).toEqual(navEntries.map((e) => e.label));
-    expect(links.filter((l) => ['Spend', 'Operations', 'Models', 'Vendors', 'Calls'].includes(l!))).toEqual(['Spend', 'Operations', 'Models', 'Vendors', 'Calls']);
+    expect(links).toEqual(['Inbox', 'Spend', 'Operations', 'Models', 'Evals', 'Calls']);
     expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
     const side = screen.getByRole('complementary');
     expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('#/settings');
@@ -89,16 +89,65 @@ describe('shell', () => {
     expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('shows "Nothing here" for an unknown path, with a link to Spend', async () => {
-    renderWithApp({ hash: '#/nope' });
-    expect(await screen.findByText('Nothing here')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to Spend' }).getAttribute('href')).toBe('#/spend');
+  it('lights the section of a tab, and the tab', async () => {
+    renderWithApp({ hash: '#/vendors' });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('heading', { name: 'Models' })).toBeTruthy();
+    expect(within(header).getByRole('link', { name: 'Vendors' }).getAttribute('aria-current')).toBe('page');
+    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog']);
   });
 
-  it('shows Spend for an empty hash', async () => {
+  it('lights Settings for Notifications', async () => {
+    renderWithApp({ hash: '#/alerts' });
+    const side = await screen.findByRole('complementary');
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('sends an old address to its new place', async () => {
+    renderWithApp({ hash: '#/agents?from=mail' });
+    await screen.findByRole('navigation', { name: 'Sections' });
+    await waitFor(() => expect(window.location.hash).toBe('#/keys/connect?from=mail'));
+    const nav = screen.getByRole('navigation', { name: 'Sections' });
+    expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('puts the new address in place of the old one, so Back goes to the page before', async () => {
+    renderWithApp({ hash: '#/models' });
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    act(() => {
+      location.hash = '#/agents';
+    });
+    await waitFor(() => expect(location.hash).toBe('#/keys/connect'));
+    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page'));
+    act(() => history.back());
+    await waitFor(() => expect(location.hash).toBe('#/models'));
+    await waitFor(() => expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page'));
+    // Forward comes back to the new address, never to the old one.
+    act(() => history.forward());
+    await waitFor(() => expect(location.hash).toBe('#/keys/connect'));
+  });
+
+  it('leaves an address that has not moved where it is', async () => {
+    renderWithApp({ hash: '#/observability/ingest?x=1' });
+    const side = await screen.findByRole('complementary');
+    expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Integrations' }).getAttribute('aria-current')).toBe('page');
+    expect(location.hash).toBe('#/observability/ingest?x=1');
+  });
+
+  it('shows "Nothing here" for an unknown path, with a link to Inbox', async () => {
+    renderWithApp({ hash: '#/nope' });
+    expect(await screen.findByText('Nothing here')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Inbox' }).getAttribute('href')).toBe('#/inbox');
+  });
+
+  it('shows Inbox for an empty hash', async () => {
     renderWithApp({ hash: '#' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Inbox' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('switches the theme and remembers it', async () => {
@@ -148,5 +197,45 @@ describe('shell', () => {
 
   it('writes initials', () => {
     expect([initials('Ana Moss'), initials('ana@example.com'), initials('API key'), initials('admin')]).toEqual(['AM', 'AN', 'AK', 'AD']);
+  });
+
+  // inboxOpen answers the Inbox count's read with n open items.
+  const inboxOpen = (n: number): FixtureRoute => ({
+    method: 'GET', path: '/admin/v1/inbox', reply: () => ({ body: { items: [], counts: { open: n, auto_applied: 0, dismissed: 0, by_kind: {}, by_group: {} }, next_cursor: '', unavailable: [] } }),
+  });
+
+  it('shows the Inbox count on a phone as a dot on the Inbox bar link, and none on More', async () => {
+    renderWithApp({ routes: [inboxOpen(13)] });
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    const inbox = within(bar).getByRole('link', { name: 'Inbox' });
+    await waitFor(() => expect(inbox.querySelector('.tb-dot')).not.toBeNull());
+    expect(inbox.querySelector('.tb-dot')!.getAttribute('aria-hidden')).toBe('true');
+    expect(within(bar).getByRole('button', { name: 'More' }).querySelector('.tb-dot')).toBeNull();
+  });
+
+  it('reads the Inbox count once a minute, however many places draw it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { calls } = renderWithApp({ routes: [inboxOpen(13)] });
+      const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+      // The sidebar link and the dot on the Inbox bar link both draw it now.
+      await waitFor(() => expect(within(bar).getByRole('link', { name: 'Inbox' }).querySelector('.tb-dot')).not.toBeNull());
+      const reads = () => calls.filter((c) => c.path === '/admin/v1/inbox').length;
+      expect(reads()).toBe(1);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      await waitFor(() => expect(reads()).toBe(2));
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('draws no dot on the Inbox bar link while nothing is open', async () => {
+    const { calls } = renderWithApp({ routes: [inboxOpen(0)] });
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/inbox')).toBe(true));
+    expect(within(bar).getByRole('link', { name: 'Inbox' }).querySelector('.tb-dot')).toBeNull();
+    expect(within(bar).getByRole('button', { name: 'More' }).querySelector('.tb-dot')).toBeNull();
   });
 });

@@ -181,7 +181,7 @@ func bulkTraces(t *testing.T, srv *servertest.Server, first, n int) {
 			EndedAt: start.Add(time.Millisecond), LatencyMS: 1, Status: core.SpanStatusOK, Level: core.SpanLevelDefault,
 			ReceivedAt: start}
 	}
-	if _, err := srv.Store.PutSpans(context.Background(), spans); err != nil {
+	if _, err := srv.Store.PutSpans(context.Background(), spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	ftRefresh(t, srv)

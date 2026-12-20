@@ -173,11 +173,11 @@ func sfToken(s string) bool {
 
 // AdmitInput is one attempt about to be sent, as an admitter sees it. Target holds no key.
 type AdmitInput struct {
-	CallID, Project, Tenant, Entity, UnitKey, Run string
-	Resolved                                      *Resolved
-	Target                                        Target
-	Request                                       *Request // as it will be sent to this target; nil for a call that is not a chat
-	InputTokens, MaxTokens                        int      // as in RouteHints; MaxTokens is Request's when set: the route entry's max_tokens caps it
+	CallID, Project, Tenant, Caller, Entity, UnitKey, Run string
+	Resolved                                              *Resolved
+	Target                                                Target
+	Request                                               *Request // as it will be sent to this target; nil for a call that is not a chat
+	InputTokens, MaxTokens                                int      // as in RouteHints; MaxTokens is Request's when set: the route entry's max_tokens caps it
 
 	HoldFor time.Duration // how long this attempt's money in flight may wait for its ledger row: 0 means 10 minutes, above 25 hours counts as 25 hours
 }
@@ -299,6 +299,12 @@ type CallEnd struct {
 	// MaxTokens is the max tokens each attempt sent, after its route entry's cap, by row id; a row that sent
 	// none, or no chat request, is absent. nil when not known, as on a replay.
 	MaxTokens map[string]int
+	// LeftOut is each route entry the call left out before routing because its input estimate was over the entry's
+	// max_input_tokens (RouteVendor.OverInput); nil for none.
+	LeftOut []RouteVendor
+	// RateLeftOut is each route entry the call left out because the bucket of the rate limit at entry it names
+	// (RouteVendor.RateLimit) held no request for the call, at its start or at the entry's try; nil for none.
+	RateLeftOut []RouteVendor
 }
 
 // CallObserver hears about every call once, after its last row. CallEnded must return at once:

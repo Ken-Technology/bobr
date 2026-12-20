@@ -55,7 +55,8 @@ func TestDatasetCommands(t *testing.T) {
 	for _, args := range [][]string{
 		{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", "http://127.0.0.1:9901/v1"},
 		{"vendor", "add", "fake-b", "--adapter", "anthropic", "--base-url", "http://127.0.0.1:9902"},
-		{"model", "add", "small-1", "--tier", "fake-a", "--tier", "fake-b", "--price-input", "1", "--price-output", "2"},
+		{"model", "add", "small-1", "--tier", "fake-a", "--tier", "fake-b", "--price-input", "1", "--price-output", "2",
+			"--thinking-levels", "low,medium,high"},
 		{"group", "add", "support"},
 		{"op", "add", "support.reply", "--group", "support", "--model", "small-1", "--thinking", "low", "--max-tokens", "512"},
 	} {
@@ -321,6 +322,49 @@ func TestDatasetRevertCommand(t *testing.T) {
 	out = srv.MustCLI(t, "dataset", "revert", "support-gold", "--to", before.UTC().Format(time.RFC3339Nano), "--dry-run")
 	if out != "added 0, changed 0, removed 0, unchanged 40\nnext: bobr dataset show <name>\n" {
 		t.Fatalf("dataset revert --to before, again:\n%s", out)
+	}
+}
+
+func TestDatasetRenameCommand(t *testing.T) {
+	srv := servertest.Start(t)
+	for _, args := range [][]string{
+		{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", "http://127.0.0.1:9901/v1"},
+		{"model", "add", "small-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2"},
+		{"group", "add", "support"},
+		{"op", "add", "support.reply", "--group", "support", "--model", "small-1"},
+		{"dataset", "create", "support-gold", "--op", "support.reply"},
+		{"dataset", "create", "support-silver", "--op", "support.reply"},
+	} {
+		srv.MustCLI(t, args...)
+	}
+	// Only the dataset changes: one change, no set.
+	dry := srv.MustCLI(t, "dataset", "rename", "support-silver", "support-bronze", "--dry-run")
+	if dry != "would rename dataset support-silver to support-bronze at version 2\n"+
+		"dry run: renaming dataset support-silver to support-bronze would write 1 change; nothing was written\n" {
+		t.Fatalf("dry run printed:\n%s", dry)
+	}
+	out := srv.MustCLI(t, "dataset", "rename", "support-silver", "support-bronze", "--reason", "clearer name")
+	if !regexp.MustCompile(`^renamed dataset support-silver to support-bronze \(change \d+\)\n`).MatchString(out) {
+		t.Fatalf("rename printed:\n%s", out)
+	}
+
+	// A suite names support-gold: it follows, in one change set.
+	srv.MustCLI(t, "set", "suite", "gold-quality", "--spec",
+		`{"operation":"support.reply","dataset":"support-gold","scorers":[{"name":"non-empty","type":"regex","pattern":"\\S"}]}`)
+	dry = srv.MustCLI(t, "dataset", "rename", "support-gold", "support-gold-v2", "--dry-run")
+	if !strings.HasSuffix(dry, "dry run: renaming dataset support-gold to support-gold-v2 would write 2 changes; nothing was written\n") {
+		t.Fatalf("dry run printed:\n%s", dry)
+	}
+	out = srv.MustCLI(t, "dataset", "rename", "support-gold", "support-gold-v2", "--reason", "split by product")
+	if !regexp.MustCompile(`^renamed dataset support-gold to support-gold-v2 \(change set \d+, 2 changes\)\n`).MatchString(out) ||
+		!strings.Contains(out, "updated suite gold-quality to version 2") {
+		t.Fatalf("rename printed:\n%s", out)
+	}
+	if out := srv.MustCLI(t, "dataset", "show", "support-gold-v2"); !strings.Contains(out, "support-gold-v2") {
+		t.Fatalf("dataset show:\n%s", out)
+	}
+	if _, errOut, code := srv.CLI(t, "dataset", "show", "support-gold"); code == 0 || !strings.Contains(errOut, "support-gold") {
+		t.Fatalf("the old name: exit %d %s", code, errOut)
 	}
 }
 

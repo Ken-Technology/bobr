@@ -39,6 +39,14 @@ func TestLabelEnqueueBuild(t *testing.T) {
 	if len(body) != 2 || body["rubric"] != "helpful" || body["run"] != run {
 		t.Fatalf("--from-run sends %v", body)
 	}
+	body = labelBody(t, Values{"rubric": "helpful", "from-run": run, "case": []string{"c01", "c02"}})
+	if cs, _ := body["cases"].([]any); len(cs) != 2 || cs[0] != "c01" || cs[1] != "c02" || body["run"] != run {
+		t.Fatalf("--from-run --case sends %v", body)
+	}
+	if _, err := mustFind(t, "label", "enqueue").Prepare(Values{"rubric": "helpful", "from-calls": true, "op": "support.reply",
+		"since": "7d", "case": []string{"c01"}}); err == nil || err.Error() != "--case goes with --from-run" {
+		t.Errorf("--case with --from-calls: %v, want --case goes with --from-run", err)
+	}
 
 	body = labelBody(t, Values{"rubric": "helpful", "from-calls": true, "op": "support.reply", "since": "7d", "n": 10})
 	calls, _ := body["calls"].(map[string]any)
@@ -109,6 +117,9 @@ func TestLabelPrint(t *testing.T) {
 			"helpful: 0 pending, 34 done\nnext: bobr judge calibrate <judge>\n"},
 		{`{"queues":[{"rubric":"accurate","pending":3,"done":1,"skipped":2,"locked":1},{"rubric":"helpful","pending":2,"done":0,"skipped":0,"locked":0}]}`,
 			"accurate: 3 pending, 1 done, 2 skipped, 1 locked\nhelpful: 2 pending, 0 done\nnext: open Labels in the app to label 5 pending items\n"},
+		{`{"queues":[{"rubric":"tone","pending":3,"done":0,"skipped":0,"locked":0,"judges":[{"judge":"tone","to_go":18},{"judge":"warm","to_go":1}]}]}`,
+			"tone: 3 pending, 0 done\n  judge tone needs 18 more held-out labels\n  judge warm needs 1 more held-out label\n" +
+				"next: open Labels in the app to label 3 pending items\n"},
 		{`{"queues":[]}`, "no label queues\nnext: bobr label enqueue --rubric <rubric> --from-run <run>\n"},
 	} {
 		b.Reset()

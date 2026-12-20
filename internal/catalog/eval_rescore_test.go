@@ -28,6 +28,13 @@ func TestRescoreCommand(t *testing.T) {
 	if req.Method != "POST" || req.Path != "/admin/v1/eval/runs/"+id+"/rescore" || string(body) != `{"fresh":true}` {
 		t.Fatalf("rescore --fresh: %s %s %s", req.Method, req.Path, body)
 	}
+	req, err = c.Prepare(catalog.Values{"run": id, "dry-run": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Query.Get("dry_run") != "true" || req.Path != "/admin/v1/eval/runs/"+id+"/rescore" {
+		t.Fatalf("rescore --dry-run: %s %s?%s", req.Method, req.Path, req.Query.Encode())
+	}
 
 	e := evaltest.Start(t)
 	e.Rules(fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})
@@ -46,6 +53,11 @@ func TestRescoreCommand(t *testing.T) {
 		t.Fatalf("eval rescore printed %q, want the new run %s on both lines", out, newID)
 	}
 	e.Wait(t, newID)
+	dry := e.Srv.MustCLI(t, "eval", "rescore", parent.ID, "--dry-run")
+	if !strings.HasPrefix(dry, "would run ") || !strings.Contains(dry, "x 1 candidate x 1 repeat") ||
+		!strings.HasSuffix(strings.TrimSpace(dry), "nothing was started") {
+		t.Fatalf("eval rescore --dry-run printed %q", dry)
+	}
 
 	var run core.EvalRun
 	if err := json.Unmarshal([]byte(e.Srv.MustCLI(t, "eval", "rescore", parent.ID, "--fresh", "--json")), &run); err != nil {

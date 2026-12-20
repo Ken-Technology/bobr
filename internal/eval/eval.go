@@ -20,6 +20,7 @@ import (
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 	"github.com/Ken-Technology/bobr/internal/registry"
 )
 
@@ -102,9 +103,26 @@ func (s *Service) Jobs() []api.Job {
 var errNotBound = errors.New("the eval service is not bound")
 
 // Start checks the request, copies the suite's spec and every judge and rubric its scorers name into
-// the run, pins the dataset at now, sets the cap, runs the start checks, writes the run and hands a
-// server run to the executor. Every refusal wraps core.ErrInvalid and names what is wrong.
+// the run, pins the dataset at now, sets the cap, runs the start checks, keeps what each candidate runs
+// (describeCandidates), writes the run and hands a server run to the executor. Every refusal wraps
+// core.ErrInvalid and names what is wrong.
 func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun) (*core.EvalRun, error) {
+	run, err := s.prepare(ctx, p, in, false)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.CreateRun(ctx, run); err != nil {
+		return nil, err
+	}
+	if run.Executor == core.ExecutorServer && run.Status == core.RunRunning {
+		s.exec.add(run.Project, run.ID)
+	}
+	return run, nil
+}
+
+// prepare builds the run Start writes for in: every check, the start checks and what each candidate runs. With
+// dryRun the start checks write nothing (Exec.DryRun). Every refusal is Start's.
+func (s *Service) prepare(ctx context.Context, p core.Principal, in core.StartRun, dryRun bool) (*core.EvalRun, error) {
 	a := s.API()
 	if a == nil {
 		return nil, errNotBound
@@ -185,11 +203,9 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 		return nil, core.Errorf(core.ErrInvalid, "at least one candidate is required")
 	}
 
-	split := cmp.Or(in.Split, core.SplitAll)
-	switch split {
-	case core.SplitDev, core.SplitHoldout, core.SplitAll:
-	default:
-		return nil, core.Errorf(core.ErrInvalid, "split must be dev, holdout or all")
+	split, err := s.startSplit(ctx, project, kind, suite, dataset, in.Split)
+	if err != nil {
+		return nil, err
 	}
 	repeats := in.Repeats
 	if repeats == 0 && suite != nil {
@@ -268,20 +284,43 @@ func (s *Service) Start(ctx context.Context, p core.Principal, in core.StartRun)
 	if suite != nil {
 		run.Dataset = dataset
 	}
-	x := &Exec{Run: run, Svc: s, Caller: a, Files: in.Files}
+	x := &Exec{Run: run, Svc: s, Caller: a, Files: in.Files, DryRun: dryRun}
 	for _, check := range startChecks {
 		if err := check(ctx, x, p); err != nil {
 			return nil, err
 		}
 	}
 	x.Files = nil
-	if err := s.store.CreateRun(ctx, run); err != nil {
-		return nil, err
-	}
-	if run.Executor == core.ExecutorServer && run.Status == core.RunRunning {
-		s.exec.add(run.Project, run.ID)
-	}
+	s.describeCandidates(ctx, x)
 	return run, nil
+}
+
+// startSplit answers the split a run starts on: the one the request names, as it is. A run of kind run that names
+// none starts on the split its suite's gate reads, so its result can be decided, unless its dataset holds no case
+// on that split: then it runs on all, rather than on no case. Every other kind that names none runs on all.
+func (s *Service) startSplit(ctx context.Context, project, kind string, suite *core.SuiteSpec, dataset, asked string) (string, error) {
+	switch asked {
+	case core.SplitDev, core.SplitHoldout, core.SplitAll:
+		return asked, nil
+	case "":
+	default:
+		return "", core.Errorf(core.ErrInvalid, "split must be dev, holdout or all")
+	}
+	if kind != core.RunKindRun || suite == nil {
+		return core.SplitAll, nil
+	}
+	gate := evalgate.GateOf(suite.Gate).Split
+	if gate == core.SplitAll {
+		return gate, nil
+	}
+	n, err := s.store.CountDatasetCases(ctx, project, dataset, gate, nil)
+	if err != nil {
+		return "", missing(err, "dataset %s does not exist", dataset)
+	}
+	if n == 0 {
+		return core.SplitAll, nil
+	}
+	return gate, nil
 }
 
 // missing answers a lookup's error: one wrapping core.ErrNotFound becomes core.ErrInvalid with the
@@ -507,6 +546,9 @@ type Exec struct {
 	Svc    *Service
 	Caller Caller
 	Files  map[string]string // the text of the files the start request sent, by name; nil after Start
+	DryRun bool              // a preview (Service.Preview): the start checks write nothing
+
+	parent *core.EvalRun // a rescore's parent, which its start check read; nil for any other run
 
 	mu       sync.Mutex
 	finished []Outcome

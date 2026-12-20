@@ -35,7 +35,9 @@ type imageChatAnswer struct {
 // imageChat serves an image call through Chat Completions with image output, for a target whose dialect says
 // image_api chat: the prompt and each reference image as one user message, modalities image and text, and the
 // aspect ratio and resolution in image_config (top_level) or providerOptions.<maker>.imageConfig (provider_options).
-// The images come back in choices[].message.images. What chat cannot carry is refused before any request.
+// The images come back in choices[].message.images. What chat cannot carry is refused before any request, but for
+// output_compression, moderation and style, which chat has no field for and bobr drops, as it always did. user is
+// chat's own field, sent where the host takes it (imagePostOptional).
 func (a *Adapter) imageChat(ctx context.Context, t core.Target, req *core.ImageRequest) (*core.ImageResponse, error) {
 	if field := imageChatRefused(req); field != "" {
 		return nil, &core.VendorError{Kind: core.ErrUnavailable, NotSent: true,
@@ -52,14 +54,17 @@ func (a *Adapter) imageChat(ctx context.Context, t core.Target, req *core.ImageR
 		return nil, err
 	}
 	writeCostField(out, t.Dialect)
-	body, err := json.Marshal(out)
-	if err != nil {
-		return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+	if req.User != "" {
+		out["user"] = req.User
 	}
-	if body, err = withClaimDeep(body, t); err != nil { // a "request" privacy claim's fields
-		return nil, err
-	}
-	status, h, raw, err := a.imagePost(ctx, t, "/chat/completions", body)
+	user := imageOptional{"user", []string{"user"}, func() bool { return out["user"] != nil }, func() { delete(out, "user") }}
+	status, h, raw, err := a.imagePostOptional(ctx, t, "/chat/completions", []imageOptional{user}, func() ([]byte, error) {
+		body, err := json.Marshal(out)
+		if err != nil {
+			return nil, &core.VendorError{Kind: core.ErrBadRequest, Message: "bobr: the request could not be encoded"}
+		}
+		return withClaimDeep(body, t) // a "request" privacy claim's fields
+	})
 	if err != nil {
 		return nil, err
 	}

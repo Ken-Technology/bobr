@@ -34,14 +34,26 @@ var routes = []struct{ method, path, role string }{
 	{"DELETE", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"PATCH", "/admin/v1/objects/{kind}/{name}", "change"},
 	{"POST", "/admin/v1/objects/{kind}/{name}/revert", "change"},
+	{"POST", "/admin/v1/objects/{kind}/{name}/rename", "change"},
+	{"POST", "/admin/v1/models/{name}/duplicate", "change"},
+	{"POST", "/admin/v1/models/replace", "change"},
+	{"POST", "/admin/v1/renames", "change"},
+	{"GET", "/admin/v1/objects/{kind}/{name}/references", "read"},
 	{"GET", "/admin/v1/changes", "read"},
 	{"POST", "/admin/v1/changes/{id}/revert", "change"},
+	{"GET", "/admin/v1/change-sets", "read"},
+	{"POST", "/admin/v1/change-sets/{id}/revert", "change"},
 	{"PATCH", "/admin/v1/changes/{id}/origin", "admin"},
 	{"GET", "/admin/v1/export", "read"},
 	{"POST", "/admin/v1/apply", "change"},
+	{"POST", "/admin/v1/change-sets", "change"},
+	{"GET", "/admin/v1/change-sets/{id}", "read"},
 	{"GET", "/admin/v1/keys", "admin"},
 	{"POST", "/admin/v1/keys", "admin"},
 	{"DELETE", "/admin/v1/keys/{id}", "admin"},
+	{"POST", "/admin/v1/keys/{id}/rename", "admin"},
+	{"POST", "/admin/v1/keys/revoke", "admin"},
+	{"POST", "/admin/v1/keys/update", "admin"},
 	{"PUT", "/admin/v1/secrets/{name}", "admin"},
 	{"GET", "/admin/v1/secrets", "admin"},
 	{"DELETE", "/admin/v1/secrets/{name}", "admin"},
@@ -91,6 +103,8 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/budget-preview", "read"},
 	{"GET", "/admin/v1/budget-check", "call"},
 	{"GET", "/admin/v1/budget-alerts", "read"},
+	{"GET", "/admin/v1/quotas", "read"},
+	{"PUT", "/admin/v1/quotas", "admin"},
 	{"GET", "/admin/v1/capacity", "read"},
 	{"POST", "/admin/v1/capacity/reset", "admin"},
 	{"POST", "/admin/v1/capacity/release", "admin"},
@@ -123,6 +137,7 @@ var routes = []struct{ method, path, role string }{
 
 	// prompts:
 	{"GET", "/admin/v1/prompts", "read"},
+	{"GET", "/admin/v1/prompt-variables", "read"},
 	{"GET", "/admin/v1/prompts/{name}", "read"},
 	{"GET", "/admin/v1/prompts/{name}/versions", "read"},
 	{"GET", "/admin/v1/prompts/{name}/diff", "read"},
@@ -152,14 +167,19 @@ var routes = []struct{ method, path, role string }{
 	{"DELETE", "/admin/v1/eval/datasets/{name}/cases/{case}", "change"},
 	{"POST", "/admin/v1/eval/datasets/{name}/from-calls", "change"},
 	{"POST", "/admin/v1/eval/datasets/{name}/revert", "change"},
+	{"POST", "/admin/v1/eval/datasets/{name}/rename", "change"},
+	{"POST", "/admin/v1/eval/datasets/delete", "change"},
+	{"POST", "/admin/v1/eval/datasets/update", "change"},
 	{"GET", "/admin/v1/eval/runs", "read"},
 	{"POST", "/admin/v1/eval/runs", "change"},
 	{"GET", "/admin/v1/eval/runs/{id}", "read"},
 	{"POST", "/admin/v1/eval/runs/{id}/stop", "change"},
 	{"GET", "/admin/v1/eval/runs/{id}/results", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/results/{case}", "read"},
+	{"GET", "/admin/v1/eval/runs/{id}/cases", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/diff", "read"},
 	{"GET", "/admin/v1/eval/runs/{id}/gate", "read"},
+	{"GET", "/admin/v1/eval/runs/{id}/checks", "read"},
 	{"POST", "/admin/v1/eval/runs/{id}/rescore", "change"},
 	{"POST", "/admin/v1/eval/runs/{id}/results", "change"},
 	{"POST", "/admin/v1/eval/runs/{id}/finish", "change"},
@@ -167,8 +187,11 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/admin/v1/eval/import", "change"},
 	{"POST", "/admin/v1/eval/labels/import", "admin"},
 	{"POST", "/admin/v1/eval/import/langfuse", "admin"},
+	{"GET", "/admin/v1/eval/judges/{name}", "read"},
 	{"GET", "/admin/v1/eval/judges/{name}/calibration", "read"},
+	{"GET", "/admin/v1/eval/judges/{name}/verdicts", "read"},
 	{"POST", "/admin/v1/eval/judges/{name}/calibrate", "change"},
+	{"GET", "/admin/v1/eval/judges/{name}/disagreements", "read"},
 	{"GET", "/admin/v1/eval/labels", "read"},
 	{"POST", "/admin/v1/eval/labels/enqueue", "change"},
 	{"POST", "/admin/v1/eval/labels/next", "change"},
@@ -225,6 +248,22 @@ var routes = []struct{ method, path, role string }{
 	{"GET", "/admin/v1/catalog/drift", "read"},
 	{"POST", "/admin/v1/catalog/models/{lab}/{model}/import", "change"},
 
+	// upstream:
+	{"GET", "/admin/v1/upstream/vendors/{name}/models", "read"},
+	{"POST", "/admin/v1/upstream/vendors/{name}/models", "change"},
+	{"GET", "/admin/v1/upstream/models", "read"},
+	{"GET", "/admin/v1/upstream/stats", "read"},
+	{"GET", "/admin/v1/upstream/vendors", "read"},
+
+	// inbox:
+	{"GET", "/admin/v1/inbox", "read"},
+	{"POST", "/admin/v1/inbox/dismiss", "change"},
+	{"POST", "/admin/v1/inbox/act", "change"},
+	{"POST", "/admin/v1/inbox/act-many", "change"},
+
+	// thinking:
+	{"GET", "/admin/v1/thinking/mismatches", "read"},
+
 	// adapters:
 	{"POST", "/v1/evaluations", "call"},
 	{"POST", "/v1/audio/transcriptions", "call"},
@@ -235,7 +274,9 @@ var routes = []struct{ method, path, role string }{
 	{"POST", "/v1/images/edits", "call"},
 	{"GET", "/admin/v1/calls/{id}/verdicts", "read"},
 	{"POST", "/admin/v1/vendors/{name}/test", "admin"},
+	{"POST", "/admin/v1/vendors/{name}/key", "admin"},
 	{"GET", "/admin/v1/adapters", "read"},
+	{"GET", "/admin/v1/thinking/levels", "read"},
 	{"GET", "/admin/v1/presets", "read"},
 	{"GET", "/admin/v1/verdicts/drift", "read"},
 
@@ -297,6 +338,8 @@ var routes = []struct{ method, path, role string }{
 	{"DELETE", "/admin/v1/tenants/{tenant}/keys/{vendor}", "call"},
 	{"GET", "/admin/v1/tenants/{tenant}/keys", "call"},
 	{"GET", "/admin/v1/tenant-keys", "read"},
+	{"DELETE", "/admin/v1/tenants/{tenant}/data", "call"},
+	{"DELETE", "/admin/v1/tenants/{tenant}/sessions/{session}/scores", "call"},
 	{"PUT", "/admin/v1/picks", "call"},
 	{"DELETE", "/admin/v1/picks", "call"},
 	{"GET", "/admin/v1/picks", "call"},
@@ -311,7 +354,7 @@ var routes = []struct{ method, path, role string }{
 
 // coreSchemas maps each component schema named after a core struct to that struct.
 var coreSchemas = map[string]any{
-	"Object": core.Object{}, "Change": core.Change{},
+	"Object": core.Object{}, "Change": core.Change{}, "ChangeSet": core.ChangeSet{},
 	"VendorSpec": core.VendorSpec{}, "Price": core.Price{}, "Capabilities": core.Capabilities{},
 	"Limits": core.Limits{}, "RouteVendor": core.RouteVendor{}, "Tier": core.Tier{}, "ModelSpec": core.ModelSpec{},
 	"CachePolicy": core.CachePolicy{}, "PromptRef": core.PromptRef{}, "Settings": core.Settings{},
@@ -345,6 +388,8 @@ var coreSchemas = map[string]any{
 	"BudgetSpec":          core.BudgetSpec{},
 	"BudgetExemption":     core.BudgetExemption{},
 	"BudgetSwitch":        core.BudgetSwitch{},
+	"Quota":               core.Quota{},
+	"QuotaRequest":        core.QuotaRequest{},
 	"BudgetBucket":        core.BudgetBucket{},
 	"BudgetStatus":        core.BudgetStatus{},
 	"BudgetBounds":        core.BudgetBounds{},
@@ -361,6 +406,7 @@ var coreSchemas = map[string]any{
 	"PoolSpec":            core.PoolSpec{},
 	"CapacityMember":      core.CapacityMember{},
 	"CapacityList":        core.CapacityList{},
+	"OpenCircuit":         core.OpenCircuit{},
 	"CapacityReset":       core.CapacityReset{},
 	"VendorHold":          core.VendorHold{},
 	"HoldRelease":         core.HoldRelease{},
@@ -401,11 +447,17 @@ var coreSchemas = map[string]any{
 	"CaseCounts": core.CaseCounts{}, "Candidate": core.Candidate{}, "StartRun": core.StartRun{}, "RunCalls": core.RunCalls{},
 	"EvalRun": core.EvalRun{}, "RunSpecs": core.RunSpecs{}, "RunJudge": core.RunJudge{}, "EvalResult": core.EvalResult{},
 	"Score": core.Score{}, "RunSummary": core.RunSummary{}, "CandidateSummary": core.CandidateSummary{},
+	"CandidateRan": core.CandidateRan{}, "RunVerdict": core.RunVerdict{}, "VerdictReason": core.VerdictReason{},
+	"RunTested": core.RunTested{}, "RunCheck": core.RunCheck{}, "RunSide": core.RunSide{}, "EvalRunPreview": core.EvalRunPreview{},
 	"PairedDiff": core.PairedDiff{}, "Flip": core.Flip{}, "PairwiseSummary": core.PairwiseSummary{}, "Funnel": core.Funnel{},
+	"RunCheckResults": core.RunCheckResults{}, "RunCheckRow": core.RunCheckRow{}, "RunCheckSide": core.RunCheckSide{},
+	"RunCasePage": core.RunCasePage{}, "RunCaseCounts": core.RunCaseCounts{}, "RunCaseRow": core.RunCaseRow{},
+	"CaseAnswer": core.CaseAnswer{}, "JudgeReason": core.JudgeReason{},
 	"GateDecision": core.GateDecision{}, "LabelItem": core.LabelItem{}, "LabelQueue": core.LabelQueue{},
-	"LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
+	"LabelQueueJudge": core.LabelQueueJudge{}, "LabelTask": core.LabelTask{}, "Calibration": core.Calibration{}, "CalibrationMetrics": core.CalibrationMetrics{},
 	"CriterionMetrics": core.CriterionMetrics{}, "CalibrationBias": core.CalibrationBias{},
 	"CalibrationDev": core.CalibrationDev{},
+	"JudgeVerdicts":  core.JudgeVerdicts{}, "JudgeVerdict": core.JudgeVerdict{},
 
 	// ab:
 	"ExperimentSpec": core.ExperimentSpec{}, "MetricRef": core.MetricRef{}, "Guardrail": core.Guardrail{},
@@ -415,6 +467,7 @@ var coreSchemas = map[string]any{
 	"ScoreDetail": core.ScoreDetail{}, "ScoreGroup": core.ScoreGroup{},
 	"Verdict": core.Verdict{}, "AlertDelivery": core.AlertDelivery{}, "ReportAlert": core.ReportAlert{},
 	"ReplaySummary": core.ReplaySummary{}, "Report": core.Report{}, "ReportPoint": core.ReportPoint{},
+	"ExperimentResult": core.ExperimentResult{}, "ArmSent": core.ArmSent{},
 	"ExperimentSummary": core.ExperimentSummary{}, "ExperimentDetail": core.ExperimentDetail{},
 	"PlanCounts": core.PlanCounts{}, "Plan": core.Plan{},
 	"ABArchiveImportResult": core.ABArchiveResult{}, "ABArchiveRowCounts": core.ABArchiveRowCounts{},
@@ -426,6 +479,7 @@ var coreSchemas = map[string]any{
 	"VendorCatalog":     core.VendorCatalog{},
 	"IDTemplate":        core.IDTemplate{},
 	"CatalogSettings":   core.CatalogSettings{},
+	"UpstreamRules":     core.UpstreamRules{},
 	"CatalogModel":      core.CatalogModel{},
 	"Offer":             core.Offer{},
 	"CatalogFamily":     core.CatalogFamily{},
@@ -446,6 +500,13 @@ var coreSchemas = map[string]any{
 	"FamilyWait":        core.FamilyWait{},
 	"CompareResult":     core.CompareResult{},
 	"CompareSide":       core.CompareSide{},
+
+	// inbox:
+	"InboxItem":          core.InboxItem{},
+	"InboxRef":           core.InboxRef{},
+	"InboxChange":        core.InboxChange{},
+	"InboxImpact":        core.InboxImpact{},
+	"UpstreamVendorSeen": core.UpstreamVendorSeen{},
 
 	// adapters:
 	"Dialect": core.Dialect{}, "UnitRule": core.UnitRule{}, "Mapping": core.Mapping{}, "Sample": core.Sample{},
@@ -482,8 +543,14 @@ var coreSchemas = map[string]any{
 	"KeyHealth":     core.KeyHealth{},
 	"Pick":          core.Pick{},
 	"RouteDrop":     core.RouteDrop{},
+	// the tenant data delete; TenantDeleteResult is the API's, with its warnings
+	"TenantDeletion": core.TenantDeletion{}, "SessionScoreDeleteResult": core.SessionScoreDeleteResult{},
+	"TenantRemaining": core.TenantRemaining{},
 
 	// surfaces:
+
+	// where used:
+	"Reference": core.Reference{},
 }
 
 // coreEnums maps each component schema named after a core string type to its values.
@@ -526,6 +593,7 @@ var coreEnums = map[string][]string{
 	// rate limits:
 	"RateLimitMode":     strs([]core.RateLimitMode{core.RateLimitEnforce, core.RateLimitObserve}),
 	"RateLimitNoTenant": strs([]core.RateLimitNoTenant{core.RateLimitSkip, core.RateLimitCount}),
+	"RateLimitAt":       strs([]core.RateLimitAt{core.RateLimitAtCall, core.RateLimitAtEntry}),
 
 	// batch:
 	"BatchJobState": strs([]core.BatchJobState{core.JobDraft, core.JobRunning, core.JobCanceling, core.JobCompleted, core.JobCanceled}),
@@ -559,6 +627,10 @@ var coreEnums = map[string][]string{
 	"UnitKind":        strs([]core.UnitKind{core.UnitUnit, core.UnitTenant, core.UnitEntity, core.UnitCall}),
 
 	// catalog:
+
+	// inbox:
+	"InboxKind":  core.InboxKinds,
+	"InboxState": core.InboxStates,
 
 	// adapters:
 
@@ -606,6 +678,17 @@ func TestOpenAPIIsValid31(t *testing.T) {
 	}
 	if err := doc.Validate(context.Background(), openapi3.EnableSchemaPatternValidation()); err != nil {
 		t.Errorf("validate with patterns: %v", err)
+	}
+}
+
+// TestOpenAPIExportNamesEveryKind: GET /admin/v1/export's description lists the kinds in the order the export writes
+// them (core.AllKinds), so it does not fall behind when a kind is added.
+func TestOpenAPIExportNamesEveryKind(t *testing.T) {
+	doc := loadDoc(t)
+	desc := strings.Join(strings.Fields(doc.Paths.Find("/admin/v1/export").Get.Description), " ")
+	want := "the kinds " + strings.Join(strs(core.AllKinds), ", ") + ", then by name"
+	if !strings.Contains(desc, want) {
+		t.Errorf("the export description does not say %q:\n%s", want, desc)
 	}
 }
 
@@ -746,11 +829,21 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 		"DELETE /admin/v1/objects/{kind}/{name}":      {core.HeaderReason, core.HeaderOnBehalf},
 		"PATCH /admin/v1/objects/{kind}/{name}":       {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/objects/{kind}/{name}/revert": {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/objects/{kind}/{name}/rename": {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/models/{name}/duplicate":      {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/models/replace":               {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/renames":                      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/changes/{id}/revert":          {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/change-sets/{id}/revert":      {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/apply":                        {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/change-sets":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"POST /admin/v1/keys":                         {core.HeaderReason, core.HeaderOnBehalf},
 		"DELETE /admin/v1/keys/{id}":                  {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/keys/{id}/rename":             {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/keys/revoke":                  {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/keys/update":                  {core.HeaderReason, core.HeaderOnBehalf},
 		"PUT /admin/v1/secrets/{name}":                {core.HeaderReason, core.HeaderOnBehalf},
+		"POST /admin/v1/vendors/{name}/key":           {core.HeaderReason, core.HeaderOnBehalf},
 	}
 	// A call route is one whose success answer carries X-Bobr-Call-Id: it reads X-Bobr-Attempts, and each of its
 	// answers that carries the call id lists both attempts headers, but a 499, which nobody reads. A call route
@@ -794,8 +887,8 @@ func TestOpenAPIRouteHeaders(t *testing.T) {
 			switch {
 			case !ok:
 				t.Errorf("route %s does not list header %s", key, h)
-			case h == core.HeaderReason && !p.Required:
-				t.Errorf("route %s does not require %s", key, h)
+			case h == core.HeaderReason && p.Required:
+				t.Errorf("route %s requires %s; the note is optional", key, h)
 			}
 		}
 	}
@@ -813,8 +906,8 @@ func callRoute(op *openapi3.Operation) bool {
 
 // TestOpenAPIDryRun checks that every audited write (a route that takes
 // X-Bobr-Reason) has a dry run, that no other route but the A/B and prompt
-// archive imports has one, and that the writes that are not config changes take
-// neither.
+// archive imports, the eval run start and the rescore has one, and that the
+// writes that are not config changes take neither.
 func TestOpenAPIDryRun(t *testing.T) {
 	doc := loadDoc(t)
 	// Writes that take a reason but change no config, so they have no dry run.
@@ -828,6 +921,10 @@ func TestOpenAPIDryRun(t *testing.T) {
 		"POST /admin/v1/ab/archive/import": true,
 		// the prompt archive: it appends to the archive, which is not the registry.
 		"POST /admin/v1/prompts/archive/import": true,
+		// an eval run: not config; a preview shows what the run would test and run before it spends anything.
+		"POST /admin/v1/eval/runs": true,
+		// a rescore: a run, not config; its preview shows what it would score before it spends anything.
+		"POST /admin/v1/eval/runs/{id}/rescore": true,
 	}
 	audited := 0
 	for path, item := range doc.Paths.Map() {
@@ -845,18 +942,24 @@ func TestOpenAPIDryRun(t *testing.T) {
 			}
 		}
 	}
-	// Object put, patch, delete and revert, change revert, apply, key create and revoke, secret put and delete.
+	// Object put, patch, delete, revert and rename, the bulk rename, model duplicate and replace, change revert, change set undo, apply, the
+	// change set write, key create, revoke and rename, the key batches (revoke many, set the role of many), secret put
+	// and delete, and the vendor key rotate.
 	// The catalog's: sync, the source write, import, review accept and reject, family move and revert.
 	// The cache's: purge and calibrate.
-	// The budgets': recount, capacity reset, hold release, bills import.
+	// The budgets': recount, capacity reset, hold release, bills import, the quotas put.
 	// The A/B workstream's: experiment start, ramp, stop, conclude and replay, variant add, set and remove.
 	// The prompts': label put and delete, push, and the operation prompt bind.
-	// The tenancy's: the tenant key put, patch and delete, the pick put and delete.
+	// The tenancy's: the tenant key put, patch and delete, the pick put and delete, the tenant data delete and the
+	// session scores delete.
 	// The batch workstream's: chunk repoll.
-	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert.
+	// The evals': dataset put and delete, cases put and delete, cases from calls, dataset revert and rename, and the
+	// dataset batches (delete many, set the description of many).
 	// The observability workstream's: the trace delete, cases from traces.
-	if audited != 49 {
-		t.Errorf("%d routes take %s, want 49", audited, core.HeaderReason)
+	// The upstream workstream's: models added from a vendor's list (its note is optional, but the header is listed).
+	// The inbox's: act and act-many (their note is optional, but the header is listed).
+	if audited != 68 {
+		t.Errorf("%d routes take %s, want 68", audited, core.HeaderReason)
 	}
 	for _, key := range []string{"POST /admin/v1/projects", "POST /v1/ledger/calls", "POST /admin/v1/ledger/import",
 		"POST /admin/v1/budgets/{name}/recount"} {
@@ -879,7 +982,9 @@ func TestOpenAPIResolveQueryMatchesResolveInput(t *testing.T) {
 	typ := reflect.TypeOf(core.ResolveInput{})
 	for i := 0; i < typ.NumField(); i++ {
 		name := typ.Field(i).Name
-		if name == "Project" || name == "Lane" || name == "Override" { // a live call always resolves the sync lane; settings come only in a native call's body
+		// The project and the caller come from the key that asks, never the query; a live call always resolves
+		// the sync lane; settings come only in a native call's body.
+		if name == "Project" || name == "Caller" || name == "Lane" || name == "Override" {
 			continue
 		}
 		param, ok := byField[name]

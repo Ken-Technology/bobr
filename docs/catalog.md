@@ -10,7 +10,7 @@ This page is for the operator who sets up bobr's model catalog and wants to trus
 
 This section says in one paragraph what the catalog and families are.
 
-The catalog is bobr's record of the public facts about AI models: who made each one, when it came out, its limits, and what each vendor charges for it, plus the ids your own vendors serve today, each matched exactly to one of those models. A family names a model line, such as `acme/swift`, and the model of your project that runs it now. When a newer release of that line is out and a vendor already in the route serves it, a family that follows moves the operations that name it to the new release. Nothing moves without a change row, a reason, a message that prices the move, and a one-command revert.
+The catalog is bobr's record of the public facts about AI models: who made each one, when it came out, its limits, and what each vendor charges for it, plus the ids your own vendors serve today, each matched exactly to one of those models. A family names a model line, such as `acme/swift`, and the model of your project that runs it now. When a newer release of that line is out and a vendor already in the route serves it, a family that follows moves the operations that name it to the new release. Nothing moves without a change row, a message that prices the move, and a one-command revert; a move bobr makes by itself says why in the change's note, and a person's move carries the note they give.
 
 ## Two layers
 
@@ -72,21 +72,23 @@ This section lists where the catalog's facts come from, how often each source ru
 | `seed` | A snapshot of models.dev and LiteLLM embedded in the binary at release | yes (models.dev part) | on | only into an empty catalog (`bobr catalog source list` shows `1h`, which the seed does not use) | MIT, kept in [NOTICE](../NOTICE) |
 | `modelsdev` | `https://models.dev/api.json`: identities, families, offers per host, prices with cache, reasoning levels, status | yes | on | 6 h | MIT |
 | `litellm` | `https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`: deprecation date, successor, limits, cross-checks | no | on | 6 h | MIT (never anything under `litellm/enterprise/`) |
-| `openrouter` | `https://openrouter.ai/api/v1/models`: expiry dates, prices, cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
+| `openrouter` | `https://openrouter.ai/api/v1/models`: expiry dates, the prices of its own offers (provider `openrouter`), cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
 | `vercel` | `https://ai-gateway.vercel.sh/v1/models`: release dates, prices, cross-checks | no | off | 6 h | Their terms: fetched, never shipped |
 | `file` | YAML under `BOBR_CATALOG_DIR`: your own identities and offers (a private vendor, a fine-tune, a negotiated price list) | yes | when added | 6 h | Yours |
 | `vendors` | Each project vendor's list endpoint, with its key, through its lister | no | on | 1 h, per project | - |
 
-OpenRouter and Vercel are off. An admin turns them on per instance after reading their terms, as cross-checks only. A `catalog_source` object in the catalog admin project changes a built-in source (`enabled`, `every_seconds`, at least 60, or a mirror URL in `location`) or adds a `file` source. `bobr catalog source enable <name>` and `bobr catalog source disable <name>` write that object through `PUT /admin/v1/catalog/sources/{name}`, so they work on a built-in source that has no object yet:
+OpenRouter and Vercel are off. An admin turns them on per instance after reading their terms. Vercel is a cross-check only; OpenRouter also prices its own offers (see [Prices and limits kept current](#prices-and-limits-kept-current)). A `catalog_source` object in the catalog admin project changes a built-in source (`enabled`, `every_seconds`, at least 60, or a mirror URL in `location`) or adds a `file` source. `bobr catalog source enable <name>` and `bobr catalog source disable <name>` write that object through `PUT /admin/v1/catalog/sources/{name}`, so they work on a built-in source that has no object yet:
 
 ```sh
-bobr catalog source enable openrouter --reason "cross-check prices, terms read"
+bobr catalog source enable openrouter --note "cross-check prices, terms read"
 bobr catalog source list
 ```
 
+In the app, the switch on a source's row under Settings > Upstream changes writes the same object; only an admin of the catalog admin project sees it.
+
 `bobr catalog source list` shows how each source's last run ended under `LAST RUN` (`last_status` in the API). `bobr catalog status` shows a source whose last run was `guarded` as `guarded`, even when an earlier run was good.
 
-**How a run works.** The job `catalog.fetch` looks every minute, in one process at a time, for sources that are due. Each source keeps a fixed slot: its interval plus a small wait below a tenth of it. Fetch state (ETag, Last-Modified, the last good run, failures in a row, the last error) lives in a table, not in the object, so a fetch writes no change row. A run fetches with `If-None-Match` and `If-Modified-Since`, stores the SHA-256 of what it got, and writes its batch in one transaction or not at all. Only one run of a source happens at a time, across all bobr processes. A sync that meets a running source lists it under `running`. A run ends `ok`, `failed`, `guarded`, `dry_run` or `not_modified` (it is `running` until then).
+**How a run works.** The job `catalog.fetch` looks every minute, in one process at a time, for sources that are due. Each source keeps a fixed slot: its interval plus a small wait below a tenth of it. Fetch state (ETag, Last-Modified, the last good run, failures in a row, the last error) lives in a table, not in the object, so a fetch writes no change row. A run fetches with `If-None-Match` and `If-Modified-Since`, stores the SHA-256 of what it got, and writes its batch in one transaction or not at all. Only one run of a source happens at a time, across all bobr processes. A sync that meets a running source lists it under `running`. A run ends `ok`, `failed`, `guarded`, `dry_run` or `not_modified` (it is `running` until then). An `ok` run may have held some prices one by one (see [Guards](#guards)): `counts.prices_held` says how many. After a run that ends `ok`, its follow-up steps (the planner, newer versions, new models at a vendor) run for each project it touched, one pass per project at a time across all bobr processes: a pass waits up to 10 minutes for another to end, then goes on.
 
 **Manual sync.** `bobr catalog sync` runs every source that is on, the project's `vendors` last, never `seed`. `--source` names one source, and repeats for several. A source that ran less than a minute ago answers 429 `limited` with `Retry-After`:
 
@@ -119,7 +121,7 @@ Mount a folder at `BOBR_CATALOG_DIR` (an absolute path; `compose.yaml` mounts `.
 
 ```sh
 cp testdata/catalog/demo-v1.yaml catalog/demo.yaml
-bobr set catalog_source demo --spec '{"kind": "file", "location": "demo.yaml"}' --reason "our negotiated price list"
+bobr set catalog_source demo --spec '{"kind": "file", "location": "demo.yaml"}' --note "our negotiated price list"
 bobr catalog sync --source demo
 ```
 
@@ -140,7 +142,7 @@ A vendor's `catalog` block:
 | Field | What it is |
 | -- | -- |
 | `provider` | The catalog provider whose offers this vendor serves, such as `demo-a` |
-| `list` | The lister: `""` the one named like the vendor's adapter, `off` none, any other value a registered lister. `openai` (`GET <base_url>/models`) and `anthropic` (`GET <base_url>/v1/models`, page by page) ship |
+| `list` | The lister: `""` the one named like the vendor's adapter, `off` none, any other value a registered lister. `openai` (`GET <base_url>/models`) and `anthropic` (`GET <base_url>/v1/models`, page by page) ship. A write that names another is refused: `catalog.list names opnai, which is not a lister; the listers are anthropic, openai, or off` |
 | `prices` | `""` or `catalog`: its prices may come from the catalog. `manual`: they are never written |
 | `templates` | Id rules, each `labs` and a `template` that holds `{model}` once, such as `acme-{model}` |
 | `map` | Listed id to identity, set by a person; it wins over every other rule. At most 1,000 entries |
@@ -148,8 +150,8 @@ A vendor's `catalog` block:
 Writing it needs `admin`, as every vendor write does: it sets prices and what a vendor serves. Use the generic commands:
 
 ```sh
-bobr set vendor fake-a --patch '{"catalog": {"provider": "demo-a", "prices": "catalog"}}' --reason "bind fake-a to the catalog"
-bobr set vendor fake-a --patch '{"catalog": {"map": {"Swift-2": "acme/swift-2"}}}' --reason "Swift-2 is acme/swift-2"
+bobr set vendor fake-a --patch '{"catalog": {"provider": "demo-a", "prices": "catalog"}}' --note "bind fake-a to the catalog"
+bobr set vendor fake-a --patch '{"catalog": {"map": {"Swift-2": "acme/swift-2"}}}' --note "Swift-2 is acme/swift-2"
 ```
 
 The second is a JSON merge patch: it adds one map entry and keeps the others. `bobr catalog listings` shows what matched, `--vendor` narrows it to one vendor and `--unmatched` to the ids no rule matched:
@@ -160,22 +162,80 @@ fake-a  swift-1  acme/swift-1  offer       -
 fake-a  swift-2  acme/swift-2  offer       -
 ```
 
+In the app, a vendor's page (`#/vendors/<name>`) shows the vendor's ids as [What a vendor lists](upstream.md#what-a-vendor-lists) says, and adds models from them; the identity each id matched is in `bobr catalog listings`. Its Prices card says the `catalog` block in words.
+
 A vendor key goes only to that vendor's base URL, the way its calls send it, and no error text holds it. A vendor whose secret is not a header key (another auth mode, a service account), or that is on a platform, is not listed: its secret is never sent as a key. A vendor whose list fails is counted in the run's `failed_vendors`, and its listings stay as they were.
+
+**Vendors with no catalog block.** The `vendors` source also lists each vendor on the `openai` adapter that has no `catalog` block, when its key goes in a header, so its own list says which ids it serves. A vendor's list gives ids only. They are stored as listings matched to no identity: `bobr catalog listings --vendor fake-a` shows them, `--unmatched` includes them, and they open no review item. So a vendor on the `openai` adapter whose `catalog` block is taken away keeps its listings, matched to no identity from its next list on: the family planner no longer counts it as serving them. Like any listing, one whose calls keep failing `unavailable` is marked gone and sends `model.gone` (see [Retirement, gone and drift](#retirement-gone-and-drift)). A vendor on another adapter is listed only when it has a `catalog` block and a lister serves it: the one named like its adapter (`anthropic`), or the one its `list` names, so `{"catalog": {"list": "openai"}}` lists it with the `openai` lister. A vendor whose adapter no lister serves and whose block names no `list`, such as one that only sets prices, is not listed: it never counts in `failed_vendors` and opens no inbox item, and an item its list opened before goes away. `{"catalog": {"list": "off"}}` stops the listing of any vendor. When a vendor with no catalog block fails, the run counts it in `failed_vendors` but does not fail: only a run in which a bound vendor failed and none listed does.
+
+**Each vendor's status.** Each vendor the source lists keeps its own state: when its list was last tried, when it last listed, its failures in a row, its last error, and how many ids it lists now. `GET /admin/v1/catalog/sources` (`bobr catalog source list --json`) shows them under the `vendors` source's `vendors`:
+
+```json
+"vendors": [
+  {"vendor": "fake-a", "last_run": "2026-11-20T09:30:00Z", "last_ok_at": "2026-11-20T09:30:00Z", "failures": 0, "last_error": "", "listed": 2},
+  {"vendor": "fake-c", "last_run": "2026-11-20T09:30:00Z", "failures": 1, "last_error": "GET https://fake-c.example.com/v1/models: HTTP 401", "listed": 0}
+]
+```
+
+To check every vendor now, run `bobr catalog sync --source vendors`: it lists all of the project's vendors at once.
+
+**New models at a vendor.** After each check of the vendors' lists that ends `ok`, an id a vendor listed for the first time since the last such check gets a `new_model` inbox item (an id first listed during a check that failed is new at the next good one), unless a route already sends it at that vendor or a `new_version` item names it (a newer version of a model in use is one item, not two). A vendor's first list is its baseline: nothing on it counts as new, so adding a vendor or binding one to the catalog floods nothing. The rule `new_model` (on the settings' `catalog.upstream`, or on the vendor's `upstream`) decides what happens: `ask`, the default, opens the item with Add model; `auto` adds the id as a model built from the catalog (one route entry at that vendor, the catalog's price, else the price the vendor's list gives, else none) and lists it as applied with an undo; `ignore` does nothing. A gateway that lists hundreds of ids is best set to ignore new models on the vendor, so its new ids stay out of the inbox:
+
+```sh
+bobr set vendor fake-c --patch '{"upstream": {"new_model": "ignore"}}' --note "a gateway lists every model"
+```
+
+## Upstream rules
+
+This section says what bobr does with each kind of change it finds upstream, and where you set it.
+
+Four kinds of change take a rule:
+
+| Kind | What changed |
+| -- | -- |
+| `price_change` | A vendor's price for a model in use |
+| `new_version` | A vendor lists a newer version of a model in use |
+| `new_model` | A vendor lists a model it did not list before |
+| `limits_change` | A model's context window or max output, or a feature such as tool use |
+
+Each rule is one of:
+
+- `ask`: the change waits in the inbox, and nothing changes until a person applies it.
+- `auto`: bobr applies it as an audited change, and lists it with an undo.
+- `ignore`: bobr does nothing.
+
+The project's rules are `catalog.upstream` in its settings. A vendor's own `upstream` block overrides any of them for changes at that vendor. A kind the vendor leaves unset takes the project's rule, and a kind neither sets is `ask`, in a new project and an old one alike. Retirements and ids a vendor no longer lists have no rule: they always show. A price set by hand always asks, whatever the rule. A change of a feature always asks too, since applying it could change what a saved call does. An automatic rule never moves an operation to another model.
+
+```sh
+bobr set settings --patch '{"catalog": {"upstream": {"price_change": "auto"}}}' --note "prices follow the vendors"
+bobr set vendor fake-b --patch '{"upstream": {"price_change": "ask"}}' --note "ask before fake-b's prices change"
+```
+
+Writing either needs `admin`, as every settings and vendor write does.
+
+Which rules the catalog reads today:
+
+- `price_change`: yes, after every catalog run: see [Prices and limits kept current](#prices-and-limits-kept-current).
+- `limits_change`: yes, after every catalog run: see [Prices and limits kept current](#prices-and-limits-kept-current).
+- `new_version`: yes, after every catalog run: see [Retirement, gone and drift](#retirement-gone-and-drift).
+- `new_model`: yes, after every check of the vendors' lists: see [Vendor bindings and listings](#vendor-bindings-and-listings).
+
+[Upstream changes](upstream.md) shows each model's state, the last 30 days and the commands that read and set these rules: `bobr upstream rules` and `bobr upstream set`.
 
 ## Guards
 
 This section says what stops a bad batch before it is written.
 
-Guards check a shared source's batch before anything is written. Vendor lists have no guards. A run that trips one writes nothing, keeps the last good data and ends `guarded`. It opens one `guard` review item per problem, and a `catalog.guarded` notice goes to the catalog admin project.
+Guards check a shared source's batch before anything is written. Vendor lists have no guards. A price the Price unit or the Disagreement guard refuses holds that offer's price, not the run: the run writes the rest of its batch and ends `ok` with `counts.prices_held`, the offer keeps its stored price (an offer the run creates gets none), and one `guard` item per held offer says so. Any other problem holds the whole run, and so do refused prices that are more than a tenth of the offer prices the run writes: a unit mix-up or a broken column moves most prices at once, while an honest run moves a few. A run held whole writes nothing, keeps the last good data and ends `guarded`. It opens one `guard` review item per problem, and a `catalog.guarded` notice goes to the catalog admin project.
 
-| Guard | Trips when |
-| -- | -- |
-| Empty or shrunk | The batch is empty, or has fewer than 80% of the source's last good count of models or offers |
-| Churn | More than 10 models created, 10 models gone, or 15 models and offers changed in one run of a public source (not its first run). The cap on changes is 1% of the batch's offers when that is more than 15. A price whose `as_of` alone moved is no change |
-| Price unit | A token price outside 0.001 to 1,000 USD per million, or more than 3x up or down from the value the source last wrote. A price equal to the stored one is no change. Only a price the run writes is checked: a higher-ranked link (a catalog file's) keeps its price. A source's first good run checks the range only, so a price is never measured against the seed's |
-| Disagreement | Two sources differ by more than 25% on the same offer's price |
+| Guard | Trips when | Holds |
+| -- | -- | -- |
+| Empty or shrunk | The batch is empty, or has fewer than 80% of the source's last good count of models or offers | The run |
+| Churn | More than 10 models created, 10 models gone, or 15 models and offers changed in one run of a public source (not its first run). The cap on changes is 1% of the batch's offers when that is more than 15. A price whose `as_of` alone moved is no change, and neither is a held price, as it is not written | The run |
+| Price unit | A token price outside 0.001 to 1,000 USD per million, or more than 3x up or down from the value the source last wrote. A price equal to the stored one is no change. Only a price the run writes is checked: a higher-ranked link (a catalog file's) keeps its price. A source's first good run checks the range only, so a price is never measured against the seed's | That price; the run when more than a tenth of its prices |
+| Disagreement | Two sources differ by more than 25% on the same offer's price | That price; the run when more than a tenth of its prices |
 
-A disagreement on a price the run does not write, such as LiteLLM's (an attach-only source writes no price) or models.dev's on an offer a catalog file linked, does not stop the run: the stored price stays, and the run opens a `guard` item that says so.
+A disagreement on a price the run does not write, such as LiteLLM's (an attach-only source writes no price), OpenRouter's on an offer a catalog file linked, or models.dev's on an offer a catalog file linked or OpenRouter priced, does not stop the run: the stored price stays, and the run opens a `guard` item that says so.
 
 The notice reads like this:
 
@@ -185,17 +245,29 @@ Catalog source demo was guarded: run 41 wrote nothing, and the catalog keeps its
 Each problem is an open guard item (bobr catalog review list). Accepting one, as admin in the catalog admin project, runs the source again without its guards.
 ```
 
-Accepting a `guard` item runs its source again with the guards skipped, then accepts every open guard item of that source. It needs `admin` in the catalog admin project. The items are accepted when that run ends `ok` or `not_modified`; any other end, `failed` say, leaves them open.
+A run that held prices one by one sends `catalog.guarded` when it opened a new item, such as:
+
+```text
+Catalog source demo held 1 price: run 42 wrote the rest of its batch, and each held offer keeps its stored price.
+- offer demo-a/swift-3 price.input would change from 2.4 to 24: more than 3x
+Each held price is an open guard item (bobr catalog review list). Accepting one, as admin in the catalog admin project, writes that price.
+```
+
+When refused prices hold the whole run, its notice says so before its last line, such as `The price guards refused 3 of the 20 offer prices this run writes, more than a tenth, so they hold the whole run.`
+
+Accepting a `guard` item runs its source again with the guards skipped, then accepts every open guard item of that source. It needs `admin` in the catalog admin project. The items are accepted when that run ends `ok` or `not_modified`; any other end, `failed` say, leaves them open. That run settles the source's open held prices (details `scope` `price`) while it still holds the source. A held price counts as read again when the run read the same price for its offer (its `as_of` aside), or ended `not_modified` and so read what held it. Read again, its item is accepted once the offer has that price: the run's own write usually gave it that price, and then nothing more is written; otherwise the price is written as accepting the item alone writes it, one catalog change recorded under the run that held it. Any other held price is not written, and its item is closed (`closed`, by `catalog`) with the reason, such as `run 41 of source demo read another price for offer fake-a/small-1, so its held price was not written`. The other reasons say that the run does not read the offer, that the offer's stored price changed since the run that held it, or that the offer no longer exists. Accepting a held price's item (details `scope` `price`) runs nothing: it writes that one price to its offer as one catalog change, recorded under the run that held it, and accepts the item. When the offer's stored price changed since (its `as_of` aside), nothing is written, it answers `conflict` and the item stays open: reject it. A later run that ends `ok` and reads the same value leaves the held price's open item as it is (the day a price was read, `as_of`, aside); one that reads another refused value closes it (`closed`, by `catalog`) and opens a new one; one that no longer refuses the price closes its item. A run held whole changes no held item. A run with its guards on that ends `ok` closes every open guard item of its source it no longer finds. Models that follow the catalog's price take an accepted price after the next good catalog run.
 
 ## The review queue
 
 This section lists what bobr will not decide alone, and how a person decides it.
 
+Each open item also shows in [the inbox](inbox.md) as a `catalog_review` item, except that the inbox lists only the `unmatched` ids a route of the project sends and counts the rest in one line. Dismissing an item there hides it from the inbox only; the item stays open here. A shared source a guard holds shows there as one item in place of its guard items, with Release for an admin of the catalog admin project; its Open lists only that source's guard items here (`#/review?source=demo`; the list takes `source`).
+
 | Kind | Opens when | Scope |
 | -- | -- | -- |
 | `unmatched` | A vendor lists an id no rule matched, or a moving alias | Project |
 | `conflict` | Two sources link one offer to two identities | Server |
-| `guard` | A run tripped a guard, or a source disagreed on a price the run kept | Server |
+| `guard` | A run tripped a guard, a guard held one offer's price, or a source disagreed on a price the run kept | Server |
 | `hold` | A family's newer member would break a call through the family, or its model name is taken | Project |
 | `tie` | Two newer members of a family share a release date, or one shares the current model's | Project |
 | `probe` | Three probes of a family's candidate failed in a row | Project |
@@ -203,18 +275,19 @@ This section lists what bobr will not decide alone, and how a person decides it.
 There is at most one open item per kind and subject. An item is `open`, `accepted`, `rejected` or `closed` (bobr closed it).
 
 - `bobr catalog review list` lists open items. `--status` takes `open` (the default), `accepted`, `rejected`, `closed` or `all`, and `--kind` one kind.
-- `bobr catalog review accept <id> --identity acme/swift-2` (`admin`) does what an item proposes. An `unmatched` item takes the identity and writes the vendor's `map` in one audited vendor write. A `guard` item runs its source again. Any other kind is only closed. A moving alias cannot be mapped: reject it.
+- The list (`GET /admin/v1/catalog/review`) gives each item `sentence`, the sentence the inbox shows for it, and each `unmatched` item `routed`: true when a route of the caller's project sends the id at that vendor, false when none does.
+- `bobr catalog review accept <id> --identity acme/swift-2` (`admin`) does what an item proposes. An `unmatched` item takes the identity and writes the vendor's `map` in one audited vendor write. A `guard` item runs its source again; a held price's writes that price. Any other kind is only closed. A moving alias cannot be mapped: reject it.
 - `bobr catalog review reject <id>` (`change`) closes an item and changes nothing else.
 - An item about shared data (`conflict`, `guard`) needs `admin` in the catalog admin project to accept or reject.
 
-A run that opened items sends one `review.opened` notice per project, never one per item: a vendors run's to its project; a shared source's to each project whose items it opened (the family planner opens `hold`, `tie` and `probe` items in every project), and the catalog admin project's also counts the server's items. A guarded run sends `catalog.guarded` instead.
+A run that opened items sends one `review.opened` notice per project, never one per item: a vendors run's to its project; a shared source's to each project whose items it opened (the family planner opens `hold`, `tie` and `probe` items in every project), and the catalog admin project's also counts the server's items. A guarded run sends `catalog.guarded` instead. A run that held a price under a new item sends both: `review.opened` counts the item, `catalog.guarded` says what was held.
 
 ```text
 Run 3 of source vendors opened 3 review items: 3 unmatched.
 See them: bobr catalog review list
 ```
 
-A rejected `unmatched` item stays rejected. A later sync that meets the same project, vendor and id opens no item and sends no `review.opened`, so a person does not reject the same id every hour. `bobr catalog review reject <id> --undo` (`change`) reopens it, and it is then an open item like any other. A rejected item of any other kind, such as `guard`, `hold` or `probe`, opens again as a new item when its cause is seen again, because it reports a state that can come back. A new listed id is a new subject and opens its own item.
+A rejected `unmatched` item stays rejected. A later sync that meets the same project, vendor and id opens no item and sends no `review.opened`, so a person does not reject the same id every hour. `bobr catalog review reject <id> --undo` (`change`) reopens it, and it is then an open item like any other. In the app, Reopen on the rejected item does the same, for the `change` role. A rejected item of any other kind, such as `guard`, `hold` or `probe`, opens again as a new item when its cause is seen again, because it reports a state that can come back. A new listed id is a new subject and opens its own item.
 
 ## Families and following
 
@@ -249,13 +322,13 @@ error: invalid: operation emb.search: embedding operations name a model, not a f
 Write a family with the generic commands:
 
 ```sh
-bobr set family swift --spec '{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}' --reason "follow the swift line"
-bobr set family swift --patch '{"follow": "off"}' --reason "hold swift on swift-2 for the launch"
+bobr set family swift --spec '{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}' --note "follow the swift line"
+bobr set family swift --patch '{"follow": "off"}' --note "hold swift on swift-2 for the launch"
 bobr list family
 bobr get family swift
 ```
 
-Why a family object and not a moving alias: a move is one write with a reason and one revert, and one operation can pin while another follows.
+Why a family object and not a moving alias: a move is one write with a note and one revert, and one operation can pin while another follows.
 
 ## Moves
 
@@ -279,7 +352,7 @@ swift waits for acme/swift-3: no vendor in swift-2's route serves it.
 ```text
 swift stays on swift-2: <reason>.
 Calls through swift would fail on acme/swift-3, so bobr holds the move. The hold is open in the review queue: bobr catalog review list --kind hold
-To move anyway: bobr family move swift --to acme/swift-3 --reason "<why>"
+To move anyway: bobr family move swift --to acme/swift-3 --note "<why>"
 ```
 
 **Building the model.** If a model whose `catalog` is the candidate exists, it is used as it is: a person's config wins. Otherwise bobr writes one named after the identity's model id. A name taken by another model or by a family is a `hold`. The new model copies the types and the route of the current model, tier by tier, with each vendor's listed id, and keeps each entry's weight, limits, failure rules, service tier, lane and request caps (`max_tokens`, which the new model's max output lowers when it is smaller, and `reasoning`, which the new model's thinking levels map; a `reasoning` whose thinking budget on the new model is at or above the entry's `max_tokens` is left out, as a write would refuse it). An entry's own `capabilities` and `no_temperature` are not copied, so the new model's capabilities decide whether a call at it sends a temperature. A vendor that does not serve it yet is left out. Its thinking levels are those every route vendor's offer accepts. Tools, JSON schema, streaming and prompt cache come from the catalog, else from the current model. The context window and max output are the smallest the route's offers give, else the identity's, else the current model's.
@@ -288,11 +361,11 @@ Prices per vendor:
 
 - the offer's price when the vendor's prices may come from the catalog (`source: catalog`, with `source_url` and `as_of`);
 - else the vendor's listed price (`source: listing`);
-- else, and always for a vendor whose `catalog.prices` is `manual`, the current model's price marked `source: carried`. The message calls it unknown, and the facts pass never changes it.
+- else, and always for a vendor whose `catalog.prices` is `manual`, the current model's price marked `source: carried`. The message calls it unknown. Once a catalog lists a price for it, the vendor's `price_change` rule decides whether it is applied.
 
 The catalog's price is the standard one, so a flex, batch or service-tier entry with a price of its own carries that price (`source: carried`). A [fast](concepts/models-vendors-and-routes.md#fast-mode) entry is copied as a standard one, with no `speed` and no price of its own: the new model's fast mode and its rate are not known, so neither is carried.
 
-**The move.** One write of the family's `current` with actor `catalog`, actor kind `system`, and a reason such as `follow latest: acme/swift-3 served by fake-a since 2026-11-26 10:13 UTC`. The built model is its own audited write before it, with a reason such as `build acme/swift-3 for family swift: served by fake-a`. Calls switch within seconds. A move record keeps the predicted change, and a `family.moved` notice goes out.
+**The move.** One write of the family's `current` with actor `catalog`, actor kind `system`, and a note such as `follow latest: acme/swift-3 served by fake-a since 2026-11-26 10:13 UTC`. The built model is its own audited write before it, with a note such as `build acme/swift-3 for family swift: served by fake-a`. Calls switch within seconds. A move record keeps the predicted change, and a `family.moved` notice goes out.
 
 **Catch-up.** When a vendor of the old route starts serving the new model, bobr puts it back where the old route had it, in one model write by actor `catalog`, with no new move and no notice. A build leaves out the old model's `reserve_ms` when the new route has only one sync tier, since a reserve needs two; when catch-up gives the route a second sync tier back, the same write puts that `reserve_ms` back too. It does this only for a model the planner built, and only while no person has edited it since.
 
@@ -300,12 +373,13 @@ The catalog's price is the standard one, so a flex, batch or service-tier entry 
 
 - `bobr family revert <name>` sets `current` back to the model before the last move, marks the move `reverted` and sends `family.reverted`. The model it leaves is kept. With `--expected-move <id>` (an id `bobr family moves` lists), a family whose last move is another one, because a newer move landed or that one is reverted already, answers `conflict` and nothing changes. The app's Revert panel sends the move it shows.
 - `bobr family move <name> --to <model>` moves now, to a model of the project or a catalog identity. It skips gates 2 to 5 and prints what they would have held. Gate 1 still refuses a member that is not `ga`, and a move whose new model's route lacks a vendor that a vendor order on the family names is refused, because the store refuses that write. It builds the model when needed, keeps the probe, and sends the same message, with trigger `person`.
-- Both need `change`, or `admin` on a locked family, and `--reason`.
+- Both need `change`, or `admin` on a locked family, and take an optional `--note`.
+- Both answer, a dry run too, each setting the write leaves asking for a thinking level the family's new model lacks, under `warnings` (`thinking_level`, as any write's warnings: [Thinking levels](concepts/thinking-levels.md)); the CLI prints each as a `warn:` line. The app's Move panel shows them first: **Review move** runs the move as a dry run, then **Move** moves. A catalog identity whose model is not built yet cannot be dry-run, so the panel says so and **Move** builds it and moves. The Revert panel lists them when it opens.
 - `bobr revert family <name>` (the generic revert of the last change row) also works, and gate 4 keeps the planner from moving back.
 - A direct write of the family object records no move and sends no notice.
 
 ```text
-$ bobr family move swift --to swift-3 --reason "try it" --dry-run
+$ bobr family move swift --to swift-3 --note "try it" --dry-run
 Dry run: swift would move to swift-3.
 The catalog would have held it:
   swift moved to acme/swift-3 before
@@ -339,7 +413,7 @@ Price per million tokens on fake-a: input $2 -> $3, output $8 -> $12.
 Expected monthly change: +$0.0192 (+50%), from 20 calls over 1 day on 1 operation, assuming the same tokens per call.
 Moved: support.reply. Pinned, not moved: support.pinned (swift-2).
 Eval: support.reply has no test set.
-Undo: bobr family revert swift --reason "<why>"
+Undo: bobr family revert swift --note "<why>"
 ```
 
 **Seven days later.** The job `catalog.measure` runs each hour. For each move made 7 days ago or more and not reverted, it sends `family.measured`: the new model's real cost and tokens per call over those 7 days against the old model's 30 days before the move, measured against the prediction.
@@ -361,12 +435,14 @@ swift eval on support.reply ended: swift-2 against swift-3 (run 41).
 swift-2: score 0.82 (0.71 to 0.90), $0.0012 per call, p50 840 ms.
 swift-3: score 0.86 (0.76 to 0.93), $0.0018 per call, p50 910 ms.
 Spend: $0.0123. Gate: pass.
-This report does not move or revert swift. Undo the move: bobr family revert swift --reason "<why>"
+This report does not move or revert swift. Undo the move: bobr family revert swift --note "<why>"
 ```
 
 ## Notices
 
 This section lists the notices, how to read them, and how they reach a person.
+
+A family the catalog moved on its own also shows in [the inbox](inbox.md) as a `family_move` item, applied automatically, with undo, while that move can still be undone: no newer move replaced it and the family is still on what it moved to.
 
 The types:
 
@@ -382,7 +458,7 @@ The types:
 | `price.drift` | A vendor billed off its listed price |
 | `model.retiring` | A model retires in 30, 7 or 1 days |
 | `model.gone` | A vendor stopped serving a model |
-| `catalog.guarded` | A run tripped a guard |
+| `catalog.guarded` | A run tripped a guard and wrote nothing, or held prices one by one and wrote the rest |
 | `catalog.stale` | A source has failed or gone without a good run |
 | `review.opened` | A run opened review items |
 
@@ -398,7 +474,7 @@ ID  WHEN                  TYPE            SUBJECT                    DELIVERY
 The project setting `catalog.notify` names the channels a notice goes to, at most 20. With none, the notice is only kept (delivery `off`). Notices about shared data go to the catalog admin project.
 
 ```sh
-bobr set settings --patch '{"catalog": {"notify": ["ops"]}}' --reason "catalog notices to the ops channel"
+bobr set settings --patch '{"catalog": {"notify": ["ops"]}}' --note "catalog notices to the ops channel"
 ```
 
 The job `catalog.notices` runs every 10 seconds and sends each channel one notification:
@@ -416,21 +492,49 @@ Each channel's delivery is kept on the row: `pending`, `sent` or `failed`, with 
 
 ## Prices and limits kept current
 
-This section says which registry prices the catalog may change, and which it never touches.
+This section says which registry prices the catalog may change, when it asks first, and which it never touches.
 
-After a run that ends `ok` (not a dry run), the facts pass looks at each registry model with `catalog` set and at least one price whose `source` is `catalog` or `listing`. Its price, and each route vendor's own price, follows that vendor's offer when that price's `source` is `catalog` or `listing`. Never written:
+After a run that ends `ok` (not a dry run), the facts pass looks at each registry model with `catalog` set. For each route entry whose vendor's offer, or listing, has a price, it compares that price with what the entry bills at: the entry's own price, else the model's. When an amount or the unit kind differs, the project's [upstream rule](#upstream-rules) `price_change` for that vendor decides:
 
-- a price with no source or `source: manual`, which is a person's;
-- a `carried` price, until a person changes it;
-- any price of a vendor whose `catalog.prices` is `manual`.
+- `auto`: the price is written, in one audited model write per model, and the inbox lists it as applied automatically, with an undo.
+- `ask`: nothing is written. The inbox shows the change with Use this price and Dismiss, and the price changes only when a person applies it. A newer price at the same vendor replaces the older item, so only the newest can be applied.
+- `ignore`: nothing happens.
 
-Models made before the catalog have no source and stay as they are, until they are imported or a person sets a price's `source` to `catalog`. `context_window` and `max_output_tokens` follow the same way, for the same models: the smallest the route's offers give, else the identity's.
+When only the `source` differs, as for a `carried` price that a catalog now lists at the same amounts, the bill stays the same, so nothing asks: under `auto` and `ask` alike, one audited model write marks the price with its new source, with no inbox item and no notice. Under `ignore` the price stays as it is.
 
-Each change is one audited model write (actor `catalog`, actor kind `system`, a reason such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount sends a `price.changed` notice; a change of limits alone sends none.
+An unset rule is `ask`, in every project. A project whose prices followed the catalog on their own before sees each change in the inbox until it sets the rule to `auto`:
+
+```sh
+bobr set settings project --patch '{"catalog": {"upstream": {"price_change": "auto"}}}' --note "prices follow the catalog"
+```
+
+What becomes of each kind of price:
+
+- A price whose `source` is `catalog` or `listing` follows the rule.
+- A `carried` price, copied from another model and not confirmed, follows the rule once a catalog lists a price for it. Its item says a catalog now lists the price.
+- A price with no source or `source: manual` is a person's and is never written. When a run changes its offer's price, the inbox asks, whatever the rule, with Use this price, Dismiss and Always follow.
+- A price of a vendor whose `catalog.prices` is `manual` is never written and asks nothing.
+- A route entry's own price on the batch or flex lane, at a service tier or at [fast](concepts/models-vendors-and-routes.md#fast-mode) speed is a rate of its own. The catalog gives one standard price, so that price is never written and asks nothing, and Use this price leaves it as it is.
+
+A price change at one vendor changes only that vendor's bill: another vendor that was billed at the model's price keeps its old price as its own. Each entry's price is read from its own vendor's offer or listing. A change is stored once: the same price fetched again changes nothing, a price a person dismissed or undid does not come back while no other price is applied for that model and vendor, and a different price is a new item. A price that comes back after another price was applied, or after bobr dismissed its item because a newer price replaced it or the entry came to bill it, counts as a new change: it gets an item of its own, applied or waiting as the rule says, and the earlier item stays as it was. Setting a rule to `auto` does not apply the items already waiting: apply them in the inbox.
+
+`context_window` and `max_output_tokens` follow the [upstream rule](#upstream-rules) `limits_change`, for models with a price whose `source` is `catalog` or `listing`. The new value is the smallest the route's offers give, else the identity's, and the rule is that of the vendor whose offer gives it (the project's when the identity gives it): `auto` writes it and the inbox lists it as applied automatically, with an undo; `ask` writes nothing and the inbox shows it with Apply limits and Dismiss; `ignore` does nothing. One item holds every limit of the model that changed, such as "fake-a raised the context window of small-1 from 128,000 to 200,000 tokens." Unset is `ask` here too. A project that wants limits to follow on their own, as they did before, sets:
+
+```sh
+bobr set settings project --patch '{"catalog": {"upstream": {"limits_change": "auto"}}}' --note "limits follow the catalog"
+```
+
+Tool use and structured output are never changed on their own. When a run changes what an offer of the route lists and the model no longer matches its offers, the inbox asks with Apply limits and Dismiss, whatever the rule but `ignore`, for example "fake-a no longer lists tool use for small-1." Thinking levels are not changed. A change is stored once: the same change fetched again adds nothing, and a change a person dismissed or undid does not come back while no other change of that limit or feature is applied. A change that comes back after another one was applied, such as a context window that went back and then out again, is a new change with an item of its own. An item waiting in the inbox stays until a person applies or dismisses it, even when the catalog changes again: applying it writes its own values.
+
+Models made before the catalog have no source and keep their prices and limits, until they are imported or a person sets a price's `source` to `catalog`.
+
+Each write is one audited model write (actor `catalog`, actor kind `system`, a note such as `catalog facts from <source URL>: ...` that names what changed). Later call rows carry the new model version, `bobr price history` shows it and a revert undoes it. A change of an amount that is written sends a `price.changed` notice; a change of limits alone, and a change that waits in the inbox, send none.
+
+**OpenRouter's prices.** With the `openrouter` source on, each run writes OpenRouter's price onto every offer of provider `openrouter` that exists, marked `source: listing` and stamped with where and when it was read (`source_url` is the list's location without its query, `as_of` the run's day), unless a catalog file or a person linked that offer. It never prices an offer of another provider. So only a route entry at a vendor whose `catalog.provider` is `openrouter` follows it, as that vendor's `price_change` rule says: a model that `fake-a` also serves keeps `fake-a`'s price. Once OpenRouter has priced an offer, models.dev no longer changes that offer's price, so the two never flip it back and forth; a catalog file still does. Turning the source off keeps the last price it wrote. The guards check these prices like any price a run writes: the first time, a price more than 25% off the one models.dev stored holds that price with a `guard` item to accept; after that, a move of more than 3x up or down does. Where the source already ran before it wrote prices, its first run that writes them changes every offer it prices, so with many `openrouter` offers that run also trips the churn guard, once.
 
 Two commands bind a model on purpose:
 
-- `bobr model import <name> <lab/model> --tier V[,V]... --reason "..."` creates a model from an identity. Each vendor must list it. Each vendor's id, price and capabilities come from the catalog and its listing.
+- `bobr model import <name> <lab/model> --tier V[,V]... --note "..."` creates a model from an identity. Each vendor must list it. Each vendor's id, price and capabilities come from the catalog and its listing. In the app, an identity's page has an Add to project button that does the same: a name, which of the project's vendors that list it serve it first and which are fallbacks, and an optional note. It then opens the new model's page.
 - `bobr model add <name> --tier <tier> --catalog <lab/model>` binds one by hand. Its prices stay the person's.
 
 Tiered prices a source gives (such as long context, or audio) are kept in the catalog's facts. A registry price stays one flat price per vendor.
@@ -448,6 +552,8 @@ no model retires within 90 days
 ```
 
 **Gone.** Within the last 24 hours, five attempts in a row with error kind `unavailable` on one vendor and vendor model, across at least two calls and ten minutes, mark the listing gone (reason `ledger`) and send `model.gone`. Only rows bobr wrote count. An attempt bobr never sent, such as an adapter's refusal of a call it cannot serve as asked (status `refused`) or an open circuit, neither counts nor breaks the run. Nor does a vendor's 400 that it does not take a field the caller set, such as an image call's `aspect_ratio` (the fact `declined`): the caller's request chose it. Nothing else changes: a followed family whose current model is gone everywhere moves at the next run if a newer member is served. A call bobr makes on that vendor and vendor model that ends `ok` after the mark clears it at the next run. When the vendor's list leaves the id out twice in a row, reason `listing` replaces `ledger`, and only a list that has the id again clears it.
+
+**Newer versions.** After each catalog run, bobr looks at every route entry of a model in use (one an operation, variant, override, group, the project's defaults or a family names). When the vendor lists a newer version of the entry's id, the inbox gets a `new_version` item. The newer id is the successor the vendor's own list names, else the successor the catalog names for that offer, when the vendor lists it; else a guess from the name: the same id with a greater stamp of the same form, such as `small-1-1214` next to `small-1-1017`, or `embed-1-v10` next to `embed-1-v2`. A guess is marked as one: a four-digit stamp such as `1214` may be a month and day, and those cannot be ordered across a year end. The rule `new_version` (on the settings' `catalog.upstream`, or on the vendor's `upstream`) decides what happens: `ask`, the default, opens the item with Review switch and Add model; `auto` adds the newer version as a model of its own, copied from the one in use with the new id at that vendor, and lists it as applied with an undo; `ignore` does nothing. Its price is the catalog's when the catalog lists one, else the old model's, marked not confirmed. Each vendor, newer id and model gets one item, ever: a dismissed item does not come back, and once the newer version was added, bobr does not add or offer it again at any vendor of the model's route after a person undoes the add or deletes the model. Nothing that uses the old model moves: switching is always a person's decision.
 
 **Drift.** `bobr catalog drift` (`--days N`, 1 to 90, default 7) compares the cost a vendor reported with the cost at the row's price, per vendor, model and model version, over production rows. A ratio outside 0.9 to 1.1 over at least 10 calls sends `price.drift`, at most weekly per vendor and model. Drift reads costs and token sums only and never writes a price.
 
@@ -479,6 +585,12 @@ This section lists every catalog, family and notice command, with the role it ne
 | `bobr catalog retiring` | The retirement map (`--within-days`) | `read` |
 | `bobr catalog estimate --from <model> --to <model>` | The expected monthly change of a switch (`--family`) | `read` |
 | `bobr catalog drift` | Vendor-reported cost against bobr's price (`--days`) | `read` |
+| `bobr upstream models` | Each model's upstream state and how its price is kept | `read` |
+| `bobr upstream stats` | The last 30 days of upstream changes per kind | `read` |
+| `bobr upstream rules` | The project's upstream rules and each vendor's overrides | `read` |
+| `bobr upstream set <kind> <rule>` | Set one upstream rule, for the project or one vendor (`--vendor`) | `admin` |
+| `bobr vendor models <vendor>` | The ids a vendor lists, their status, price and context window | `read` |
+| `bobr vendor add-models <vendor> --id <id>` | Models from ids a vendor lists (`--from`, `--name`) | `change` |
 | `bobr family status <name>` | Where a family stands | `read` |
 | `bobr family moves <name>` | A family's moves, newest first | `read` |
 | `bobr family move <name> --to <model>` | Move a family now | `change`, `admin` when locked |
@@ -492,16 +604,16 @@ The generic commands work on families, catalog source objects and vendor binding
 ```sh
 bobr get family swift
 bobr list catalog_source
-bobr set family swift --patch '{"follow": "off"}' --reason "hold swift on swift-2"
-bobr delete family swift --reason "no longer used"
-bobr revert family swift --reason "undo the last write"
+bobr set family swift --patch '{"follow": "off"}' --note "hold swift on swift-2"
+bobr delete family swift --note "no longer used"
+bobr revert family swift --note "undo the last write"
 ```
 
 `bobr revert family swift` reverts the last change row of the family, whatever wrote it. `bobr family revert swift` reverts the last move.
 
 A built-in source has no `catalog_source` object until a write makes one, so `bobr set catalog_source openrouter --patch ...` answers `not_found` for it. Turn it on or off with `bobr catalog source enable` or `disable`, which write the object (see [Sources](#sources)).
 
-Every write takes `--reason`, `--on-behalf-of` and `--dry-run`. Every command takes `--json` and `--curl`. Each is also an MCP tool, named by its words joined with `_`: `catalog_sync`, `family_move`, `notice_list`. See [cli.md](cli.md) and [mcp.md](mcp.md).
+Every write takes `--note`, `--on-behalf-of` and `--dry-run`. Every command takes `--json` and `--curl`. Each is also an MCP tool, named by its words joined with `_`: `catalog_sync`, `family_move`, `notice_list`. See [cli.md](cli.md) and [mcp.md](mcp.md).
 
 Roles, in short:
 
@@ -517,7 +629,7 @@ This section is addressed to you, an agent about to act on a family.
 - Read `bobr family status <name>` and `bobr catalog estimate --from <model> --to <model>` before you act.
 - Ask a person before you move or revert a family that serves production traffic, unless this instance's own instructions say otherwise. The server's role and lock checks decide either way.
 - Never accept a guard or a review item without a person.
-- To stop an operation from moving, pin it to a model: `bobr op set <operation> --model <model> --reason "<why>"`.
+- To stop an operation from moving, pin it to a model: `bobr op set <operation> --model <model> --note "<why>"`.
 
 The tool summaries, as `bobr schema` gives them:
 
@@ -540,6 +652,7 @@ This section lists the environment variables and project settings the catalog re
 | `catalog.probe` | unset, which is true | false: a move sends no probe |
 | `catalog.notify` | none: notices are only kept | The channels notices go to, at most 20 |
 | `catalog.eval_monthly_cap_usd` | 0, which means 100 USD a month | The most the project's move evals spend in one UTC calendar month. Two moves at the same moment can each start evals for the room left, so the month can end up to that room over |
+| `catalog.upstream` | unset: every kind is `ask` | The project's [upstream rules](#upstream-rules): `price_change`, `new_version`, `new_model` and `limits_change`, each `ask`, `auto` or `ignore`. A vendor's `upstream` block overrides them for its own changes |
 
 A settings write needs `admin`.
 
@@ -583,12 +696,12 @@ Then a project, the two vendors, a group, an operation and a key for the app. Ea
 
 ```sh
 bobr init --project demo
-bobr vendor add fake-a --adapter openai --base-url "$FAKE_A/v1" --reason demo
+bobr vendor add fake-a --adapter openai --base-url "$FAKE_A/v1" --note demo
 printf sk-fake-a | bobr vendor key set fake-a --value -
-bobr vendor add fake-b --adapter anthropic --base-url "$FAKE_B" --reason demo
+bobr vendor add fake-b --adapter anthropic --base-url "$FAKE_B" --note demo
 printf sk-fake-b | bobr vendor key set fake-b --value -
-bobr group add support --reason demo
-bobr op add support.reply --group support --reason demo
+bobr group add support --note demo
+bobr op add support.reply --group support --note demo
 bobr key create app --role call
 ```
 
@@ -611,7 +724,7 @@ That is `bobr catalog status` before step 1. The file in step 1 fills the catalo
 
 ```sh
 cp testdata/catalog/demo-v1.yaml catalog/demo.yaml
-bobr set catalog_source demo --spec '{"kind": "file", "location": "demo.yaml"}' --reason demo
+bobr set catalog_source demo --spec '{"kind": "file", "location": "demo.yaml"}' --note demo
 bobr catalog sync --source demo --json
 bobr catalog show acme/swift-2 --json
 ```
@@ -652,8 +765,8 @@ bobr catalog show acme/swift-2 --json
 **2. Bind the vendors.** fake-a lists two ids; fake-b lists none yet.
 
 ```sh
-bobr set vendor fake-a --patch '{"catalog": {"provider": "demo-a"}}' --reason demo
-bobr set vendor fake-b --patch '{"catalog": {"provider": "demo-b"}}' --reason demo
+bobr set vendor fake-a --patch '{"catalog": {"provider": "demo-a"}}' --note demo
+bobr set vendor fake-b --patch '{"catalog": {"provider": "demo-b"}}' --note demo
 curl -X PUT "$FAKE_A/_fake/models" -d '[{"id":"swift-1"},{"id":"swift-2"}]'
 bobr catalog sync --source vendors --json
 bobr catalog listings --vendor fake-a --json
@@ -690,10 +803,10 @@ ID  KIND       SUBJECT              STATUS  NOTE
 
 ```sh
 bobr model add swift-2 --tier fake-a=swift-2 --tier fake-b=swift-2 --catalog acme/swift-2 \
-  --price-input 2 --price-output 8 --thinking-levels low,medium,high --reason demo
-bobr set family swift --spec '{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}' --reason demo
-bobr op set support.reply --model swift --reason "follow swift"
-bobr op add support.pinned --group support --model swift-2 --reason demo
+  --price-input 2 --price-output 8 --thinking-levels low,medium,high --note demo
+bobr set family swift --spec '{"catalog_family": "acme/swift", "current": "swift-2", "follow": "latest"}' --note demo
+bobr op set support.reply --model swift --note "follow swift"
+bobr op add support.pinned --group support --model swift-2 --note demo
 ```
 
 Then 20 calls to `support.reply` and 5 to `support.pinned` with the app key, each like this:
@@ -747,7 +860,7 @@ The sync answers one move, with `"predicted": {"delta_monthly_usd": 0.0192, "del
 STARTED               OPERATION   MODEL    VENDOR  STATUS  IN  OUT  COST
 2026-11-26T10:13:42Z  bobr.probe  swift-3  fake-a  ok      12  5    0.000096
 
-ID  WHEN                  KIND       NAME            VERSION  ACTOR    REASON
+ID  WHEN                  KIND       NAME            VERSION  ACTOR    NOTE
 17  2026-11-26T10:13:42Z  family     swift           2        catalog  follow latest: acme/swift-3 served by fake-a since 2026-11-26 10:13 UTC
 16  2026-11-26T10:13:42Z  model      swift-3         1        catalog  build acme/swift-3 for family swift: served by fake-a
 ```
@@ -757,7 +870,7 @@ The built `swift-3` routes to fake-a only (fake-b does not list it yet), at the 
 **7. Revert.**
 
 ```sh
-bobr family revert swift --reason "test revert"
+bobr family revert swift --note "test revert"
 bobr notice show 4
 ```
 
@@ -766,7 +879,7 @@ swift moved back from swift-3 to swift-2 (move 1 reverted).
 
 swift moved back from swift-3 to swift-2.
 Reverted by admin: test revert
-The catalog will not move swift to acme/swift-3 again by itself. To move it there: bobr family move swift --to swift-3 --reason "<why>"
+The catalog will not move swift to acme/swift-3 again by itself. To move it there: bobr family move swift --to swift-3 --note "<why>"
 ```
 
 After another vendors sync, `bobr family status swift` still reads:
@@ -784,6 +897,7 @@ That sync also marks the three ids from step 3 gone (`gone 3`): fake-a has left 
 
 This section says what the catalog's screens show. [web.md](web.md) lists every screen.
 
-- **`#/catalog`** (Catalog, in the sidebar): what changed in the last week, then every identity, searched and filtered by lab, family, provider and status. One identity's page shows its facts, every vendor's offer side by side (USD per 1M tokens), its family's timeline in release order, and the project's models that are it.
-- **`#/families`**: each family with its catalog family, the model it runs, the follow switch, and what comes next (its newest served member, or why a newer one waits). One family's page (`#/families/<name>`) shows where it stands, the timeline of its moves with the message each sent, and panels to follow, move and revert, each asking for a reason.
-- **`#/review`**: the review queue, open items first, where an admin accepts and an editor rejects, and the retirement map. Every value of an item came from outside bobr, so it is shown as plain text.
+- **`#/catalog`** (Models > Catalog, Identities): what changed in the last week, then every identity, searched and filtered by lab, family, provider and status. One identity's page shows its facts, every vendor's offer side by side (USD per 1M tokens), its family's timeline in release order, and the project's models that are it. Someone with the `change` role adds it to the project from there with Add to project: a name (the identity's model part to start), each project vendor that lists it now as first choice, fallback or not used, and an optional note. The button is off when no vendor of the project lists it.
+- **`#/families`**: each family with its catalog family, the model it runs, the follow switch, and what comes next (its newest served member, or why a newer one waits). Someone with the `change` role adds one with New family: a name, the catalog family it follows (`lab/line`), the model it runs now, and whether it follows each new release; the review says the change in words before it is saved. One family's page (`#/families/<name>`) shows where it stands, the timeline of its moves with the message each sent, and panels to follow, move and revert, each with an optional note.
+- **`#/upstream`** (Settings > Upstream changes), under Where bobr looks: each vendor's list and each source with its last check. Someone with the `change` role runs a sync there with Check now, as `bobr catalog sync` does, on one source, on `vendors`, or on everything.
+- **`#/review`**: the review queue and the retirement map. Each item reads as one sentence, the inbox's words for it, with what it is about under it, such as Family swift or Source demo, size check (the stored key is its tooltip); each item's first button says what accepting it does: Map this id, Write this price, Run without guards, or Keep as is for any other kind, which closes the item and changes nothing else; Reject, a quiet grey button, comes last. One switch at the top shows the Open items, All items, or Retiring, the retirement map (`#/review?status=all`, `#/review?view=retiring`). An admin accepts and an editor rejects; a moving alias offers only Reject; an editor reopens a rejected unmatched id with Reopen. An unmatched id says whether a route of the project sends it. Every value of an item came from outside bobr, so it is shown as text: a vendor, model, family, source or id the item holds is set in mono, and links to its page when it has one. `#/review?source=<name>` shows only that source's guard items, with Show all to go back.

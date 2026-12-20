@@ -53,7 +53,7 @@ const (
 	HeaderFellBack = "X-Bobr-Fell-Back" // "true" when an earlier attempt failed
 	// HeaderShouldRetry is on every error answer of a call route. The official
 	// OpenAI and Anthropic SDKs read it before their own retry rules: "false"
-	// when bobr already walked the route, waited out an entry's retry_ms, or
+	// when bobr already walked the route, ran out an entry's retry_ms, or
 	// the request itself is wrong,
 	// "true" only for limited, circuit_open and rate_limited, which come with Retry-After.
 	HeaderShouldRetry = "x-should-retry"
@@ -72,6 +72,10 @@ const (
 	// HeaderThinkingOverride is on every answer of a call whose registry's thinking level replaced a
 	// different level the request asked for: "caller=<the request's level>, registry=<the registry's level>".
 	HeaderThinkingOverride = "X-Bobr-Thinking-Override"
+	// HeaderRenamed is on the answer of a call or a prompt read that named an operation, a model or a prompt by a
+	// former name, and of a picks route that named an operation or a group by one, one value each: "<kind> <old> is
+	// now <new>" (RenamedNote).
+	HeaderRenamed = "X-Bobr-Renamed"
 
 	// Webhook headers.
 	HeaderSignature = "X-Bobr-Signature" // change webhooks: "sha256=" and the hex HMAC-SHA256 of the raw body, when the settings name a webhook_secret_ref

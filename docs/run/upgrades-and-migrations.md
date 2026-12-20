@@ -24,6 +24,10 @@ A stored value a release narrows can be set within range at upgrade instead, so 
 
 - **`tests.output_days` below 0 or above 36500** (v0.2.8). It is now 0 to 36500 days, as `tests.imported_output_days` is: a value past the database's time range made every eval result write of the project fail. Migration 0504 sets a stored value out of range to what it meant: below 0 meant the default, 90 days, so it removes the key, which means the same; above 36500 becomes 36500, since both keep an output more than 100 years. Each project it changes gets a new settings version, with a change by actor `migration` in its history, and its settings keep loading, defaults and members included. From then on a write that sets a value out of range answers 400, and the database refuses one from a process of v0.2.7 or older during a rolling upgrade: that write fails and stores nothing. The migration fixes the database, not a registry file you keep in git ([The registry in git](../recipes/the-registry-in-git.md)), and `bobr apply` writes a file in one transaction, so a file that still holds the old value is refused whole, with every other change in it. After upgrading, run `bobr export`, or set `tests.output_days` within 0-36500 in a registry file kept in git, before the next `bobr apply`.
 
+A bound a release lowers for writes only leaves a stored value as it is:
+
+- **A route entry's `retry_ms` above 240000, or from 1 to 5000.** v0.2.10 took 0 to one hour. A write now takes 0, or 5001 to 240000 ([retries](../concepts/models-vendors-and-routes.md#retry-a-vendor-through-a-short-outage)): no retry starts with 5 seconds or less of the budget left, so a smaller one makes no retry, and the 4 minutes keep a call with no deadline from retrying into a proxy's common 300-second timeout. The bounds refuse only a value a write changes: a model stored with such a value keeps loading, and every write that carries the entry's stored value unchanged goes through, the catalog's price updates, a person's edit and `bobr apply` alike. A call runs the stored value as this release reads it: 4 minutes at most of retries in all, since they now bound every retry of a call, and no retry for 5000 or less, where v0.2.10 made a few short ones. To keep those retries, set the entry's `retry_ms` to 0 (two short retries) or within 5001-240000.
+
 ## Upgrade with Docker Compose
 
 Download the new release's `compose.yaml` over the old one, in the folder that holds your `.env`, and start it again:
@@ -67,7 +71,23 @@ v0.2.10 adds `observability.traces.keep_attributes` to a project's settings ([Tr
 - During a rolling upgrade, set `keep_attributes` only once every process on the database runs v0.2.10 or later.
 - Before you go back to v0.2.9 or older, remove it first, with `bobr traces settings --no-keep-attributes`, while a v0.2.10 process still runs.
 
-v0.2.10 also adds migration 1103, a `capture_off` column on `spans`, and decides capture for a whole trace. A process of v0.2.9 or older keeps working on the migrated database, but neither reads nor writes the column: it decides capture for each span on its own, as v0.2.9 does, and a span it stores reads as not capture off. So finish a rolling upgrade before you rely on capture off reaching every span of a trace.
+v0.2.10 also adds migration 1103, a `capture_off` column on `spans`, and decides capture for a whole trace. A process of v0.2.9 or older keeps working on the migrated database, but neither reads nor writes the column: it decides capture for each span on its own, as v0.2.9 does, a span it stores reads as not capture off, and it writes a trace's text without checking whether the trace is capture off. So finish a rolling upgrade before you rely on capture off reaching every span and every text of a trace.
+
+## Capture off at every write, after v0.2.10
+
+The release after v0.2.10 checks capture off at every write of a trace's text ([Traces](../traces.md#privacy)). Migration 1105 adds the small table that check reads, `capture_off_traces`, one row per capture-off trace. It reads no row of `spans`, so it starts as fast on a large trace store as on an empty one:
+
+- It adds two triggers on `spans` that record the capture-off traces of every span written from then on, the spans an older process writes included. Adding them locks `spans` against writes, not reads, until 1105 commits, a moment later. That lock waits for a write of `spans` already in progress, such as a long trace deletion, and the span writes that come after it wait behind it, so 1105 waits at most 5 seconds for it. When it times out, 1105 rolls back and `bobr serve` exits with an error that names `1105_capture_off_traces.sql` and says `lock timeout`. Start bobr again; under Docker Compose the container restarts by itself. Nothing of 1105 stays, and the next start applies it.
+- The traces of the spans stored before the upgrade are recorded in the background. The job `observability.capture_off` reads the `spans` table in key order, 5,000 rows at a time, for up to 5 seconds every 5 seconds. Until it is done, a check also reads the trace's own spans, through their primary key, so capture off holds from the first start.
+
+Migration 1104 does nothing. A build from the source between v0.2.10 and the next release ran its first form, which built an index on `spans` and read the whole table to do it. That index stays where it was built: it holds only the capture-off spans, and it makes the checks cheap until the job has read the earlier spans.
+
+During a rolling upgrade, a process of v0.2.10 keeps working on a database migrated to 1105, and the triggers record the capture-off traces of the spans it writes, so the new processes find them and the job cleans what those traces stored before. The triggers also take the lock of each trace a v0.2.10 process writes a span of, a lock it does not take itself, so that write and a cleanup or a [deletion](../traces.md#export-and-deletion) of the trace wait for each other, as the new processes' writes do:
+
+- When a v0.2.10 process stores a span with capture on in a trace recorded capture off, or in one a new process is turning capture off at that moment, the trigger makes the trace's cleanup pending again, or the cleanup waits for that span. Either way the span is cleaned, with the text of the trace's spans and calls, including what that process stored of them.
+- A capture-off span it stores while the trace is deleted records the trace again once the deletion ends, so the trace stays capture off.
+
+But a v0.2.10 process writes a trace's text, a gateway call's, a media upload or a score's reason, without checking whether the trace is capture off, and two of its requests of one trace can miss each other's capture off. Such text is cleaned only when a later span with capture on makes the trace's cleanup pending again; otherwise it stays. A process of v0.2.9 or older does neither, as above. So finish a rolling upgrade before you rely on capture off holding at every write of a trace.
 
 ## Migrations
 

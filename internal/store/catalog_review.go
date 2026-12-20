@@ -15,18 +15,22 @@ import (
 
 // The review queue: listing review items, and closing or reopening one.
 
-// ListReview lists the project's review items and the server's (project ""), newest first, at most 500.
-// Status "" means open, "all" any status.
+// ListReview lists the project's review items and the server's (project ""), newest first, at most 500 unless
+// q.All. Status "" means open, "all" any status.
 func (s *PG) ListReview(ctx context.Context, q core.ReviewQuery) ([]core.ReviewItem, error) {
 	status := q.Status
 	if status == "" {
 		status = "open"
 	}
+	var limit *int64 // NULL: no limit
+	if !q.All {
+		limit = new(int64(500))
+	}
 	rows, _ := s.pool.Query(ctx, `SELECT `+reviewColumns+` FROM review_items
 		WHERE project IN ($1, '')
 		  AND ($2 = 'all' OR status = $2) AND ($3 = '' OR kind = $3) AND ($4::bigint = 0 OR id = $4::bigint)
 		ORDER BY id DESC
-		LIMIT 500`, q.Project, status, q.Kind, q.ID)
+		LIMIT $5::bigint`, q.Project, status, q.Kind, q.ID, limit)
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.ReviewItem, error) { return scanReview(row) })
 	if err != nil {
 		return nil, err

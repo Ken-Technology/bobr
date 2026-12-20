@@ -48,24 +48,13 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
-	value := []byte(body.Value)
-	vendors := []string{}
-	for _, vendor := range slices.Sorted(maps.Keys(snap.Vendors)) {
-		if spec := snap.Vendors[vendor]; spec.KeyRef == name {
-			if value, err = core.CheckSecret(spec, value); err != nil {
-				writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "vendor "+vendor+": "+err.Error())
-				return
-			}
-			vendors = append(vendors, vendor)
-		}
-	}
-	body.Value = string(value)
-	answer := putSecretAnswer{Vendors: vendors, Warning: keyRefWarning(snap.Vendors, name, vendors)}
-	// A key goes into a request header: a line break in it would let it add headers of its own.
-	if strings.ContainsFunc(body.Value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "value must not hold control characters, such as a line break at its end")
+	value, vendors, err := secretValue(snap.Vendors, name, body.Value)
+	if err != nil {
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
+	body.Value = value
+	answer := putSecretAnswer{Vendors: vendors, Warning: keyRefWarning(snap.Vendors, name, vendors)}
 	p := principal(r)
 	audit := core.Audit{Reason: reason, Actor: p.Name, ActorKind: p.Kind, OnBehalfOf: onBehalfOf}
 
@@ -90,6 +79,28 @@ func (a *API) putSecret(w http.ResponseWriter, r *http.Request) {
 	a.p.Log.Info("secret stored", "project", p.Project, "secret", name)
 	answer.Warnings = a.refresh(r, p.Project)
 	writeJSON(w, http.StatusOK, answer)
+}
+
+// secretValue is value as secret stores it, and the vendors whose key_ref is secret, sorted ([] when none).
+// Each of those vendors checks the value for its auth mode; a JSON mode stores it compact, so a pretty-printed
+// file passes the control-character rule. A key goes into a request header: a control character in it, such
+// as a line break, would let it add headers of its own, so it is refused. The value never goes in a message.
+func secretValue(vendors map[string]core.VendorSpec, secret, value string) (string, []string, error) {
+	v := []byte(value)
+	users := []string{}
+	for _, vendor := range slices.Sorted(maps.Keys(vendors)) {
+		if spec := vendors[vendor]; spec.KeyRef == secret {
+			var err error
+			if v, err = core.CheckSecret(spec, v); err != nil {
+				return "", nil, errors.New("vendor " + vendor + ": " + err.Error())
+			}
+			users = append(users, vendor)
+		}
+	}
+	if strings.ContainsFunc(string(v), func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", nil, errors.New("value must not hold control characters, such as a line break at its end")
+	}
+	return string(v), users, nil
 }
 
 // putSecretAnswer is the answer of a secret write: the vendors whose key_ref names the secret, a warning when a

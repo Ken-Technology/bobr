@@ -120,7 +120,9 @@ func buildSpecFrom(snap *core.Snapshot, from core.ModelSpec, m core.CatalogModel
 			}
 			seen[rv.Vendor] = true
 			// The entry's request caps stay: max_tokens bounds what a call asks, and the new capabilities map
-			// reasoning to a level the new model accepts (one whose budget no longer fits goes, below).
+			// reasoning to a level the new model accepts (one whose budget no longer fits goes, below). Its
+			// max_input_tokens stays too: a vendor's input limit is the operator's measure, and a stale one only
+			// leaves the entry out sooner than needed, never sends it an input it refuses.
 			nv := rv
 			// The new model's capabilities decide what the entry accepts: its own capabilities and no_temperature go.
 			nv.VendorModel, nv.Capabilities, nv.NoTemperature, nv.Price = l.VendorModel, nil, nil, nil
@@ -171,10 +173,11 @@ func standardEntry(rv core.RouteVendor) core.RouteVendor {
 // buildPrice is one kept route entry's price: the offer's (source catalog) when the vendor's prices may come from
 // the catalog and the offer has one; else a price the listing carries (source listing); else, and always for a
 // vendor whose prices are manual, the old entry's own price or the old model's (source carried). The catalog and
-// a listing give one standard price, so a flex, batch or service-tier entry with a price of its own carries it; one
-// with no price billed at the model's price and so takes the standard price, like the vendor's sync entry.
+// a listing give one standard price, so a flex, batch, service-tier or fast entry with a price of its own (OwnRate)
+// carries it; one with no price billed at the model's price and so takes the standard price, like the vendor's sync
+// entry.
 func buildPrice(vc *core.VendorCatalog, offer core.Offer, hasOffer bool, l core.Listing, from core.ModelSpec, rv core.RouteVendor) core.Price {
-	carry := vc != nil && vc.Prices == "manual" || rv.Price != nil && (rv.LaneOf() != core.LaneSync || rv.ServiceTier != "")
+	carry := vc != nil && vc.Prices == "manual" || OwnRate(rv)
 	if !carry && hasOffer && priced(offer.Price) {
 		p := offer.Price
 		p.Source = "catalog"

@@ -129,6 +129,12 @@ type CallRow struct {
 	// replaced it; ThinkingAsked is the level the attempt ran with: its route entry's reasoning when set, else the
 	// call's. "" when the request asked none.
 	ThinkingCaller ThinkingLevel `json:"thinking_caller,omitempty"`
+	// LeftOut names each route entry the call left out before routing because its input estimate was over the
+	// entry's max_input_tokens, with the estimate and the limit, which every row of the call's run carries, or because
+	// the bucket of the rate limit at entry it names was full for the call, at its start or at the entry's try, with
+	// the limit and the bucket, which the rows written from then on carry: bobr's own text, which holds no request
+	// text, so a sensitive row keeps it. "" when no entry was left out.
+	LeftOut string `json:"left_out,omitempty"`
 }
 
 // Sent reports whether the row made a vendor request: every row except a refused one, and one bobr stopped
@@ -172,12 +178,16 @@ type CallFilter struct {
 	Payer string // tenancy: only rows of this payer, PayerOperator or PayerTenant
 
 	Where []Filter // the parsed filter grammar, ANDed with the fields above; nil does not filter
+
+	// FormerNames are the project's former names: Operation, Group, Model and Vendor also match the rows
+	// written under a former name of theirs. Not JSON: the API fills it from the snapshot.
+	FormerNames FormerNames
 }
 
 // SpendFilter selects and groups ledger rows for a spend report. It mirrors
 // the query of GET /admin/v1/spend. A zero field does not filter.
 type SpendFilter struct {
-	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant" | "variant"; "" means "group"
+	By        string // "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "payer" | "tenant" | "variant" | "caller"; "" means "group"
 	Interval  string // "" | "day": "day" splits every row by UTC day and sets SpendRow.Day; not allowed with By "day"
 	Since     time.Time
 	Until     time.Time
@@ -193,6 +203,13 @@ type SpendFilter struct {
 	// tenancy: only rows of this payer and of this tenant.
 	Payer  string
 	Tenant string
+	Caller string // only rows of this caller: the key or person that made the call
+
+	// FormerNames are former names to count under their current names; the API fills it from the snapshot.
+	// By group, operation, model, vendor or caller (a key's former names), a former name's rows are summed into its
+	// current name's row, and Group, Operation and Caller also match the rows written under a former name of theirs.
+	// Not JSON.
+	FormerNames FormerNames
 }
 
 // SpendRow is one line of a spend report: the sums of the ledger rows with one
@@ -226,6 +243,7 @@ type Capture struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Request   []byte    `json:"request"` // plaintext in memory, encrypted at rest
 	Response  []byte    `json:"response"`
+	TraceID   string    `json:"-"` // the call's or span's, on writes only: the store skips the capture when the trace is capture off
 }
 
 // Role4Key is the role of an API key or a signed-in user.
@@ -247,10 +265,23 @@ type APIKey struct {
 	Prefix    string     `json:"prefix"` // first 12 chars, shown in lists
 	CreatedAt time.Time  `json:"created_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+	// LastUsedAt is the last request the key authenticated, to about a minute; nil when never seen. Only ListKeys
+	// reads it.
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 
 	// tenancy: the tenant the key is bound to ("" for none), and its grants, such as "tenant_keys".
 	Tenant string   `json:"tenant,omitempty"`
 	Grants []string `json:"grants,omitempty"`
+}
+
+// KeyNameRule is what a key's name must be (ValidName), on a create and on a rename. A name in the rule is a caller
+// value too, and never an email, so a key's calls are never counted as a person's.
+const KeyNameRule = "a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"
+
+// FormerKeyNameError refuses name for a key: it is a former name of key current, whose budgets count the calls made
+// under it. ErrConflict.
+func FormerKeyNameError(name, current string) error {
+	return Errorf(ErrConflict, "key %s is a former name of key %s, and its calls count there; pick another name", name, current)
 }
 
 // KeyPrefix starts every key. Key format: "bobr_" + 40 chars of base62. Only its SHA-256 is stored.

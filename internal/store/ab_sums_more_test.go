@@ -68,6 +68,95 @@ func TestArmModels(t *testing.T) {
 	}
 }
 
+// TestArmSent: a call counts once, under the model, thinking level and prompt version of its last attempt; an
+// arm's groups come most calls first; ArmModels answers their sums by model; rows a report never reads count
+// nowhere.
+func TestArmSent(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	sent := func(r core.CallRow, model string, thinking core.ThinkingLevel, prompt string, version int64) core.CallRow {
+		r.Model, r.ThinkingSent, r.PromptName, r.PromptVersion = model, thinking, prompt, version
+		return r
+	}
+	call := core.NewID()
+	first := sent(sumsRow(call, 1, "default", "a1", 1, 0.001), "m-a", "", "support-reply", 3)
+	first.Status = "error"
+	second := sent(sumsRow(call, 2, "default", "a1", 1.5, 0.002), "m-b", core.ThinkingLow, "support-reply", 4)
+	same := sent(sumsRow(core.NewID(), 1, "default", "a2", 2, 0.003), "m-b", core.ThinkingLow, "support-reply", 4)
+	plain := sent(sumsRow(core.NewID(), 1, "default", "a3", 2.5, 0.003), "m-a", "", "", 0)
+	c1 := sent(sumsRow(core.NewID(), 1, "concise", "b1", 3, 0.0005), "m-c", core.ThinkingHigh, "support-reply", 5)
+	c2 := sent(sumsRow(core.NewID(), 1, "concise", "b2", 4, 0.0005), "m-c", core.ThinkingHigh, "support-reply", 5)
+	insertRows(t, st, append([]core.CallRow{first, second, same, plain, c1, c2}, excludedRows()...)...)
+
+	got, err := st.ArmSent(ctx, "demo", sumsQuery(core.UnitUnit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]core.ArmSent{
+		"default": {{Model: "m-b", Thinking: core.ThinkingLow, Prompt: "support-reply", PromptVersion: version(4), Calls: 2}, {Model: "m-a", Calls: 1}},
+		"concise": {{Model: "m-c", Thinking: core.ThinkingHigh, Prompt: "support-reply", PromptVersion: version(5), Calls: 2}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("sent = %+v, want %+v: the two-attempt call under its last attempt only", got, want)
+	}
+	models, err := st.ArmModels(ctx, "demo", sumsQuery(core.UnitUnit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantModels := map[string]map[string]int64{"default": {"m-a": 1, "m-b": 2}, "concise": {"m-c": 2}}; !reflect.DeepEqual(models, wantModels) {
+		t.Errorf("models = %v, want %v: the sums of sent by model", models, wantModels)
+	}
+
+	// An unknown unit answers invalid before any query.
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := st.ArmSent(cancelled, "demo", sumsQuery("household")); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("an unknown unit: %v, want invalid", err)
+	}
+}
+
+// version is a prompt version as ArmSent answers it.
+func version(v int64) *int64 { return &v }
+
+// TestArmSentOrder: groups with as many calls come by model, then thinking level, prompt and version; a draft
+// (version 0) is a group of its own beside a released version of the same prompt, and keeps its 0, while a group
+// with no prompt has no version at all; a call's group is its last attempt's even when an earlier attempt sent
+// another prompt version.
+func TestArmSentOrder(t *testing.T) {
+	ctx := context.Background()
+	st := testdb.Store(t)
+	sent := func(r core.CallRow, model string, thinking core.ThinkingLevel, prompt string, version int64) core.CallRow {
+		r.Model, r.ThinkingSent, r.PromptName, r.PromptVersion = model, thinking, prompt, version
+		return r
+	}
+	retried := core.NewID()
+	first := sent(sumsRow(retried, 1, "default", "a5", 5, 0.001), "m-b", core.ThinkingHigh, "support-reply", 2)
+	first.Status = "error"
+	rows := []core.CallRow{
+		sent(sumsRow(core.NewID(), 1, "default", "a1", 1, 0.001), "m-b", "", "support-reply", 0),
+		sent(sumsRow(core.NewID(), 1, "default", "a2", 2, 0.001), "m-b", "", "support-reply", 1),
+		sent(sumsRow(core.NewID(), 1, "default", "a3", 3, 0.001), "m-a", core.ThinkingLow, "", 0),
+		sent(sumsRow(core.NewID(), 1, "default", "a4", 4, 0.001), "m-b", core.ThinkingLow, "", 0),
+		first,
+		sent(sumsRow(retried, 2, "default", "a5", 5.5, 0.001), "m-a", core.ThinkingLow, "", 0),
+	}
+	insertRows(t, st, rows...)
+
+	got, err := st.ArmSent(ctx, "demo", sumsQuery(core.UnitUnit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]core.ArmSent{"default": {
+		{Model: "m-a", Thinking: core.ThinkingLow, Calls: 2},
+		{Model: "m-b", Prompt: "support-reply", PromptVersion: version(0), Calls: 1},
+		{Model: "m-b", Prompt: "support-reply", PromptVersion: version(1), Calls: 1},
+		{Model: "m-b", Thinking: core.ThinkingLow, Calls: 1},
+	}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("sent = %+v,\nwant %+v", got, want)
+	}
+}
+
 // TestLatencySample: per unit, the call latencies (first start to last end) and the ttft of streamed ok calls
 // only; with a cap, the units of smallest SHA-256, the same ones every time, sorted by name.
 func TestLatencySample(t *testing.T) {

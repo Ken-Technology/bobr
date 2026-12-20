@@ -10,11 +10,6 @@
 .fm .fm-note.fm-bad{color:var(--red)}
 .fm .fm-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fm .fm-plain{margin:0}
-.fm .fm-cmd{font-size:12.5px;overflow-wrap:anywhere;color:var(--text-2)}
-.fm a.fm-a:hover,.fm a.fm-name:hover{color:var(--violet)}
-/* on a family's page its links read as links at rest, as the kit's .link */
-.fm .fm-kv a.fm-a,.fm .fm-move a.fm-a{color:var(--violet)}
-.fm .fm-kv a.fm-a:hover,.fm .fm-move a.fm-a:hover{text-decoration:underline;text-underline-offset:3px}
 .fm .card-h h2 .mono{font-weight:500}
 
 /* list rows, edge to edge */
@@ -59,6 +54,9 @@
 .fm .fm-form{display:flex;flex-direction:column;gap:14px}
 .fm .fm-lead{margin:0;font-size:13.5px}
 .fm .fm-lead.muted{font-size:12.5px}
+.fm .fm-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+.fm .fm-warn p{margin:0}
+.fm .fm-warn ul{margin:6px 0 0;padding-left:18px}
 .fm .fm-acts{display:flex;align-items:center;gap:8px}
 .fm .fm-answer{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
 .fm .fm-answer.fm-bad{background:var(--red-bg);box-shadow:none}

@@ -98,11 +98,16 @@ func (s *Store) Put(ctx context.Context, in core.PutObject) (*core.Object, *core
 	return obj, ch, err
 }
 
-func (s *Store) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object, []core.Change, error) {
-	objs, changes, err := s.Store.PutMany(ctx, puts)
+// wroteAll wakes Run after a write when any of its changes was written.
+func (s *Store) wroteAll(changes []core.Change, err error) {
 	for i := range changes {
 		s.wrote(&changes[i], err)
 	}
+}
+
+func (s *Store) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Object, []core.Change, error) {
+	objs, changes, err := s.Store.PutMany(ctx, puts)
+	s.wroteAll(changes, err)
 	return objs, changes, err
 }
 
@@ -122,6 +127,24 @@ func (s *Store) RevokeKey(ctx context.Context, project, id string, a core.Audit)
 	key, ch, err := s.Store.RevokeKey(ctx, project, id, a)
 	s.wrote(ch, err)
 	return key, ch, err
+}
+
+func (s *Store) RenameKey(ctx context.Context, project, id, to string, a core.Audit, dryRun bool) (*core.ChangeSet, *core.APIKey, []core.Change, error) {
+	set, key, changes, err := s.Store.RenameKey(ctx, project, id, to, a, dryRun)
+	s.wroteAll(changes, err)
+	return set, key, changes, err
+}
+
+func (s *Store) RevokeKeys(ctx context.Context, project string, ids []string, a core.Audit, dryRun bool) (*core.ChangeSet, []core.APIKey, []core.Change, error) {
+	set, keys, changes, err := s.Store.RevokeKeys(ctx, project, ids, a, dryRun)
+	s.wroteAll(changes, err)
+	return set, keys, changes, err
+}
+
+func (s *Store) UpdateKeyRoles(ctx context.Context, project string, ids []string, role core.Role4Key, a core.Audit, dryRun bool) (*core.ChangeSet, []core.APIKey, []core.Change, error) {
+	set, keys, changes, err := s.Store.UpdateKeyRoles(ctx, project, ids, role, a, dryRun)
+	s.wroteAll(changes, err)
+	return set, keys, changes, err
 }
 
 func (s *Store) PutSecret(ctx context.Context, project, name string, ciphertext []byte, a core.Audit) (*core.Change, error) {

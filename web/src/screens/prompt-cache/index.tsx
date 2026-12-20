@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The prompt cache screen: #/prompt-cache lists operations by tier, #/prompt-cache/<operation> opens one.
-// It has no sidebar entry of its own: nav highlights the Cache entry.
+// It is not a tab of its own: nav lights Calls > Cache.
 import type { ScreenDef } from '../../shell/screens';
 import { PromptCache } from './PromptCache';
 import './prompt-cache.css';

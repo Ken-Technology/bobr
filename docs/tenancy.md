@@ -58,8 +58,8 @@ bobr group add support --model small-1
 Give `fake-z` and `fake-r` their privacy claims, which the next sections explain:
 
 ```sh
-bobr set vendor fake-z --patch '{"privacy":{"zdr":"account","no_training":"account","regions":["eu-west-1"],"evidence":"DPA of 2026-01-10, section 4"}}' --reason "signed DPA"
-bobr set vendor fake-r --patch '{"privacy":{"zdr":"request","no_training":"request","regions":["us"],"request":{"body":{"zdr":true,"data_collection":"deny"}}}}' --reason "zero retention on request"
+bobr set vendor fake-z --patch '{"privacy":{"zdr":"account","no_training":"account","regions":["eu-west-1"],"evidence":"DPA of 2026-01-10, section 4"}}' --note "signed DPA"
+bobr set vendor fake-r --patch '{"privacy":{"zdr":"request","no_training":"request","regions":["us"],"request":{"body":{"zdr":true,"data_collection":"deny"}}}}' --note "zero retention on request"
 ```
 
 Add four operations, a key for apps (role `call`), a key for an agent (role `change`), and a shell function `ask` that makes one chat call and prints its status line, the headers this page reads and any error:
@@ -126,7 +126,7 @@ A vendor declares what it offers in `privacy`: `zdr`, `no_training`, `regions`, 
 **An `account` claim needs `evidence`:** free text that names the source and the date it was checked (a contract and its section, the vendor's published terms, a console setting), or says the claim is assumed and not proven. Anyone with an admin key may make the claim, an agent that researched the vendor included, and the change row records who did. bobr cannot check a vendor's claim. It records who claimed what, when and why, and it never infers a claim from a name, a URL or a catalog. A claim without evidence is refused:
 
 ```sh
-bobr set vendor fake-a --patch '{"privacy": {"zdr": "account"}}' --reason "zero retention"
+bobr set vendor fake-a --patch '{"privacy": {"zdr": "account"}}' --note "zero retention"
 ```
 
 ```text
@@ -138,7 +138,7 @@ It exits 5, and nothing is written.
 **A `request` claim needs `request.headers` or `request.body`.** bobr adds those headers and top-level body fields to the vendor request only on a call that needs that property and that this vendor serves. `fake-r` claims `zdr` on request, so a `zdr` call it serves carries `"zdr": true` and `"data_collection": "deny"` in its body, and other calls do not ([What happens on a call](#what-happens-on-a-call) shows both). It works only on a vendor whose adapter sends request fields: `openai`, `anthropic`, `mapped`, `wire` and `deepgram` do, and no other adapter does yet. `deepgram` sends the body fields as query parameters, since Deepgram takes its options in the query: a Deepgram vendor whose operator has their own evidence that Deepgram's `mip_opt_out` option keeps a request out of its model training can declare it as a claim, and `mip_opt_out=true` then goes only on the calls that need `no-training`, while a static `query` of `mip_opt_out=true` sends it on every call. A static `query` that sets the same parameter to another value fails such a call closed:
 
 ```sh
-bobr set vendor dg --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --reason "mip_opt_out on request"
+bobr set vendor dg --patch '{"privacy":{"no_training":"request","request":{"body":{"mip_opt_out":true}}}}' --note "mip_opt_out on request"
 ```
 
 **A field the request already writes.** A claim's body field that the body bobr built also holds must hold the same JSON value; another fails the call closed, with error kind `privacy`: nothing is sent, the attempt's row is `refused`, and the route tries its next vendor. An image call through `openai` merges one level deeper: where the body and the claim both hold an object under the same key, the two merge key by key, recursively, so a gateway's no-training switch and a model maker's image options can share one `providerOptions` object (the `image_options` [dialect](adapters/dialects-and-presets.md#dialects)). A vendor whose claim is
@@ -157,14 +157,16 @@ sends an animated GIF call with `"providerOptions": {"gateway": {"disallowPrompt
 bobr: the request writes providerOptions.openai.outputFormat, which a privacy claim sets to another value: the call was not sent
 ```
 
-Every other call type compares a top-level field whole.
+On `openai`, an image call's optional fields, `output_compression`, `moderation` and `style` (or `providerOptions.<maker>.outputCompression`, `.moderation` and `.style`) and `user`, are the exception: when a claim sets one, the claim's value is sent and the caller's is left out, so the call is neither refused nor sent the caller's value ([Images](adapters/types.md#image-output-options)). That rule is `openai`'s alone: `mapped` compares those fields as it does every other, so a mapping that writes `req.user` to a `user` the claim sets to another value is refused. Every other call type compares a top-level field whole.
+
+A route entry's own `body` fields merge with a claim's in the same way, key by key, before the request is built: a value both set differently refuses the attempt with kind `privacy`, and nothing is sent ([Send a host's own options at one entry](concepts/models-vendors-and-routes.md#send-a-hosts-own-options-at-one-entry)).
 
 On a [realtime socket](realtime.md#privacy), bobr sends a `request` claim's body fields as query parameters, or at the top level of the voice agent's first message, its `Settings`, and refuses or closes the socket rather than relay it without them.
 
 A `request` claim on a vendor of another adapter is refused when it is written:
 
 ```sh
-bobr set vendor fake-g --spec "{\"adapter\": \"gemini\", \"base_url\": \"$FAKE_A/v1beta\", \"privacy\": {\"zdr\": \"request\", \"request\": {\"headers\": {\"X-Zero-Retention\": \"on\"}}}}" --reason "try a request claim" --dry-run
+bobr set vendor fake-g --spec "{\"adapter\": \"gemini\", \"base_url\": \"$FAKE_A/v1beta\", \"privacy\": {\"zdr\": \"request\", \"request\": {\"headers\": {\"X-Zero-Retention\": \"on\"}}}}" --note "try a request claim" --dry-run
 ```
 
 ```text
@@ -180,7 +182,7 @@ bobr audit list --kind vendor --limit 2
 ```
 
 ```text
-ID  WHEN                  KIND    NAME    VERSION  ACTOR  REASON
+ID  WHEN                  KIND    NAME    VERSION  ACTOR  NOTE
 18  2026-11-25T23:47:10Z  vendor  fake-r  2        admin  zero retention on request
 17  2026-11-25T23:47:10Z  vendor  fake-z  2        admin  signed DPA
 next page: --cursor 17
@@ -191,8 +193,8 @@ next page: --cursor 17
 ```sh
 bobr get model mixed-1 --json | jq -c .spec.route
 P='{"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "mixed-1", "privacy": {"regions": ["eu-central-1"]}}]}, {"vendors": [{"vendor": "fake-r", "vendor_model": "mixed-1"}]}]}'
-BOBR_KEY=$CHANGE_KEY bobr set model mixed-1 --patch "$P" --reason "fake-a serves mixed-1 from its EU deployment" --on-behalf-of OPS-4
-bobr set model mixed-1 --patch "$P" --reason "fake-a serves mixed-1 from its EU deployment"
+BOBR_KEY=$CHANGE_KEY bobr set model mixed-1 --patch "$P" --note "fake-a serves mixed-1 from its EU deployment" --on-behalf-of OPS-4
+bobr set model mixed-1 --patch "$P" --note "fake-a serves mixed-1 from its EU deployment"
 bobr resolve --op support.mixed --privacy region=eu | tail -2
 ```
 
@@ -207,7 +209,7 @@ dropped fake-r: region: us is not in eu
 Like any registry write, it can be undone. Undo it now, since the next sections expect `mixed-1` as it was:
 
 ```sh
-bobr revert model mixed-1 --reason "back to the vendors' own claims"
+bobr revert model mixed-1 --note "back to the vendors' own claims"
 ```
 
 In a registry file (`bobr export`, `bobr apply`), a vendor with every claim looks like this:
@@ -240,13 +242,13 @@ A requirement comes from three sources, merged so that each can only narrow it.
 **Project, group, operation and variant.** `privacy` in their settings. The flag `--privacy` takes the header form and `none` clears it. It works on `bobr op set`, `bobr op add`, `bobr group add` and `bobr override add`:
 
 ```sh
-bobr op set support.private --privacy zdr --reason "support.private keeps no data at the vendor"
+bobr op set support.private --privacy zdr --note "support.private keeps no data at the vendor"
 ```
 
 The project's default goes in its settings. In this world the [write-time check](#checked-when-written) refuses one that requires `zdr`, because `support.byok` and `support.pickable` have no vendor that keeps no data:
 
 ```sh
-bobr set settings project --patch '{"defaults": {"privacy": {"zdr": true}}}' --reason "every call keeps no data"
+bobr set settings project --patch '{"defaults": {"privacy": {"zdr": true}}}' --note "every call keeps no data"
 ```
 
 ```text
@@ -256,7 +258,7 @@ error: invalid: operation support.byok requires zdr; model byok-1 has no vendor 
 **A tenant or an entity.** An override with `privacy`. An override may name no operation and no group, so it applies to the tenant across the project:
 
 ```sh
-bobr override add eu-tenant --tenant t-eu --privacy region=eu --reason "t-eu stays in the EU"
+bobr override add eu-tenant --tenant t-eu --privacy region=eu --note "t-eu stays in the EU"
 ```
 
 **One call.** The header `X-Bobr-Privacy: zdr, no-training, region=eu`, or `privacy` in the native body (`POST /v1/calls`), as `{"zdr": true, "no_training": true, "regions": ["eu"]}`. The header is a comma-separated list of `zdr`, `no-training` and `region=<label>`, at most 16 items. Repeat `region=` for several allowed regions. An unknown item is 400 `invalid`, never ignored: a typo must not turn a requirement off.
@@ -290,7 +292,7 @@ So an override cannot drop an operation's `zdr`. To loosen a requirement, an adm
 **Who may.** A `change` key may add or narrow a requirement. Removing or widening one needs `admin`; below it, the write is 403 `forbidden` (CLI exit 5):
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy none --reason "drop zdr" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy none --note "drop zdr" --on-behalf-of OPS-4
 ```
 
 ```text
@@ -406,7 +408,7 @@ bobr resolve --op support.mixed --privacy no-training --json | jq -c '{sensitive
 A write to a vendor, a model, a group, an operation or the project's settings that would leave a project, group, operation or variant requirement with no vendor in the operation's route that meets it is refused: 400 `invalid`, CLI exit 5, and nothing is written.
 
 ```sh
-bobr op set support.private --model alt-1 --reason "try alt-1"
+bobr op set support.private --model alt-1 --note "try alt-1"
 bobr get operation support.private --json | jq -c .spec.settings
 ```
 
@@ -468,7 +470,7 @@ if [ $? -eq 7 ]; then echo "stop: a privacy requirement has no vendor that meets
 Delete the override, and the check passes:
 
 ```sh
-bobr delete override eu-tenant --reason "t-eu leaves the EU-only plan"
+bobr delete override eu-tenant --note "t-eu leaves the EU-only plan"
 bobr privacy check; echo "exit $?"
 ```
 
@@ -490,7 +492,7 @@ An object stored in a form the server cannot read, such as one a newer bobr wrot
 The flags on `bobr op add`, `bobr op set`, `bobr group add` and `bobr override add` are `--pick MODEL` or `--pick MODEL=own-key` (repeat it; it replaces the list) and `--no-picks`. Editing an allow-list needs `change`, like any model switch.
 
 ```sh
-bobr op set support.pickable --pick alt-1 --pick no-such-1 --reason "add no-such-1" --dry-run
+bobr op set support.pickable --pick alt-1 --pick no-such-1 --note "add no-such-1" --dry-run
 ```
 
 ```text
@@ -559,7 +561,7 @@ A pick also keeps a vendor out of some calls. Add a second model whose route lea
 
 ### Stored picks
 
-A stored pick remembers a choice for a tenant, an entity or both, on an operation or a group. It names exactly one of `operation` and `group`, at least one of `tenant` and `entity`, and a `model` that is in the effective allow-list when written. The commands are `bobr pick set`, `bobr pick list` and `bobr pick delete`, each with `--op` or `--group`, `--tenant` and `--entity`; their routes are `PUT`, `GET` and `DELETE /admin/v1/picks`. They need only `call`: a stored pick gives no more power than a per-call pick.
+A stored pick remembers a choice for a tenant, an entity or both, on an operation or a group. It names exactly one of `operation` and `group`, at least one of `tenant` and `entity`, and a `model` that is in the effective allow-list when written. The commands are `bobr pick set`, `bobr pick list` and `bobr pick delete`, each with `--op` or `--group`, `--tenant` and `--entity`; their routes are `PUT`, `GET` and `DELETE /admin/v1/picks`. They need only `call`: a stored pick gives no more power than a per-call pick. After an operation or a group is [renamed](concepts/renames.md), the three routes take its old name as a call does: they act on the current name, and the answer says so in `X-Bobr-Renamed`.
 
 ```sh
 BOBR_KEY=$CALL_KEY bobr pick set --op support.pickable --tenant t2 --model alt-1
@@ -579,7 +581,7 @@ X-Bobr-Vendor: fake-a
 Which pick wins: the per-call pick, else the narrowest stored pick (tenant and entity, then entity, then tenant; at each, an operation over a group). Picks apply after overrides. When the list drops the stored model, the pick goes stale: the operation's model serves, the call never fails, and the row shows `picked` different from `model`:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick own-1=own-key --reason "alt-1 leaves the list" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick own-1=own-key --note "alt-1 leaves the list" --on-behalf-of OPS-4
 ask -H 'X-Bobr-Operation: support.pickable' -H 'X-Bobr-Tenant: t2'
 sleep 1
 bobr calls list --op support.pickable --tenant t2 --limit 1 --json | jq -c '.calls[0] | {model, picked}'
@@ -598,19 +600,19 @@ A project holds at most 10,000 stored picks (409 `conflict` past that). Each wri
 
 ```sh
 bobr audit list --kind pick
-bobr audit revert "$(bobr audit list --kind pick --limit 1 --json | jq '.changes[0].id')" --reason "undo"
+bobr audit revert "$(bobr audit list --kind pick --limit 1 --json | jq '.changes[0].id')" --note "undo"
 ```
 
 ```text
-ID  WHEN                  KIND  NAME                                  VERSION  ACTOR  REASON
-30  2026-11-25T23:47:39Z  pick  operation=support.pickable tenant=t2  1        app    bobr pick set
+ID  WHEN                  KIND  NAME                                  VERSION  ACTOR  NOTE
+30  2026-11-25T23:47:39Z  pick  operation=support.pickable tenant=t2  1        app    -
 error: invalid: a pick change cannot be reverted
 ```
 
 Put `alt-1` back on the list, and `t2`'s pick serves again:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick alt-1 --pick own-1=own-key --reason "alt-1 is back" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick alt-1 --pick own-1=own-key --note "alt-1 is back" --on-behalf-of OPS-4
 ```
 
 ### Forcing a model
@@ -618,7 +620,7 @@ BOBR_KEY=$CHANGE_KEY bobr op set support.pickable --pick alt-1 --pick own-1=own-
 An override that must set a model whatever the tenant picked also turns picks off with `--no-picks`. Then `t2`'s stored pick is stale, and a per-call pick is refused:
 
 ```sh
-bobr override add t2-pinned --tenant t2 --op support.pickable --model small-1 --no-picks --reason "t2 stays on small-1 during its trial"
+bobr override add t2-pinned --tenant t2 --op support.pickable --model small-1 --no-picks --note "t2 stays on small-1 during its trial"
 ask -H 'X-Bobr-Operation: support.pickable' -H 'X-Bobr-Tenant: t2'
 ask -H 'X-Bobr-Operation: support.pickable' -H 'X-Bobr-Tenant: t2' -H 'X-Bobr-Pick: alt-1'
 BOBR_KEY=$CALL_KEY bobr pick delete --op support.pickable --tenant t2
@@ -760,8 +762,8 @@ acme    fake-k  tk_s2ls377gixfbfwtmeykezrzlsq  dead  unverified  exclusive  2026
 The mode is the tenant's choice, so a `change` key cannot switch it. As admin, switch it to `fallback`: the next call skips the open circuit and runs on the operator's key, marked as fallen back:
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr tenant-key mode acme fake-k fallback --reason "acme turned fallback on" --on-behalf-of OPS-4
-bobr tenant-key mode acme fake-k fallback --reason "acme turned fallback on"
+BOBR_KEY=$CHANGE_KEY bobr tenant-key mode acme fake-k fallback --note "acme turned fallback on" --on-behalf-of OPS-4
+bobr tenant-key mode acme fake-k fallback --note "acme turned fallback on"
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: acme'
 sleep 1
 bobr calls list --op support.byok --tenant acme --limit 2 --json | jq -c '.calls[] | {attempt, status, error_kind, payer, fell_back}'
@@ -792,7 +794,7 @@ Setting `tenant_keys` needs `change`. To require a customer's own key on every c
 A tenant key never changes a call's config hash: bobr hashes the route as it would run on the operator's keys, so a key, its rotation or its claims never split a config. In a [batch job](cli.md#batch-jobs), a vendor batch runs on the operator's key. So a row whose call runs only on the tenant's own key (an `exclusive` key, or `required`) never goes to a vendor batch: the plan puts it on sync with the note `privacy_unmet`. With every key in the route in `fallback` mode, the row may go to a vendor batch, which the operator pays for.
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.byok --tenant-keys required --reason "support.byok runs only on customer keys" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr op set support.byok --tenant-keys required --note "support.byok runs only on customer keys" --on-behalf-of OPS-4
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: t1'
 bobr resolve --op support.byok --tenant acme | tail -3
 ```
@@ -863,7 +865,7 @@ What the revoke cannot stop, and what an outage changes:
 Here `support.byok` requires a tenant key, so `acme`'s next call is refused:
 
 ```sh
-bobr tenant-key revoke acme fake-k --reason "acme closed its fake-k account"
+bobr tenant-key revoke acme fake-k --note "acme closed its fake-k account"
 bobr tenant-key list acme
 ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: acme'
 bobr audit list --kind tenant_key --limit 2
@@ -874,9 +876,9 @@ Revoked tenant key tk_6t6baf2zw7vsrz6ldo35yxljni for acme on fake-k.
 no tenant keys
 HTTP/1.1 400 Bad Request
 {"error":{"message":"operation support.byok requires the tenant's own key, and the tenant has none for fake-k, fake-a","type":"invalid_request_error","param":null,"code":"tenant_key_required"}}
-ID  WHEN                  KIND        NAME         VERSION  ACTOR  REASON
+ID  WHEN                  KIND        NAME         VERSION  ACTOR  NOTE
 41  2026-11-25T23:47:58Z  tenant_key  acme/fake-k  6        admin  acme closed its fake-k account
-40  2026-11-25T23:47:56Z  tenant_key  acme/fake-k  5        admin  bobr tenant-key set acme fake-k
+40  2026-11-25T23:47:56Z  tenant_key  acme/fake-k  5        admin  -
 next page: --cursor 40
 ```
 
@@ -885,15 +887,15 @@ next page: --cursor 40
 A product that lets each customer call bobr from its own servers hands out one key per customer, bound to that customer's tenant:
 
 ```sh
-ACME_APP_KEY=$(bobr key create acme-app --role call --tenant acme --grant tenant_keys --reason "acme calls bobr from its own servers" --json | jq -r .key)
+ACME_APP_KEY=$(bobr key create acme-app --role call --tenant acme --grant tenant_keys --note "acme calls bobr from its own servers" --json | jq -r .key)
 ```
 
 This key calls only as tenant `acme`: a call with no tenant gets `acme`, and a call for another tenant is 403 `forbidden`. It sets keys and picks only for `acme`. It reaches only the call routes, `GET /v1/models`, `GET /admin/v1/resolve`, the budget check (`GET /admin/v1/budget-check`, for its own tenant), the picks routes and its own tenant's key routes; every other route is 403, `/mcp` and `POST /v1/ledger/calls` included. Grants go only on `call` and `change` keys, and only an admin creates keys.
 
 ```sh
 printf '%s' "$TENANT_VENDOR_KEY" | BOBR_KEY=$ACME_APP_KEY bobr tenant-key set beta fake-k --value -
-printf '%s' "$TENANT_VENDOR_KEY" | BOBR_KEY=$ACME_APP_KEY bobr tenant-key set acme fake-k --value - --mode exclusive --reason "acme connected fake-k"
-BOBR_KEY=$ACME_APP_KEY bobr pick set --op support.pickable --model alt-1 --reason "acme prefers alt-1"
+printf '%s' "$TENANT_VENDOR_KEY" | BOBR_KEY=$ACME_APP_KEY bobr tenant-key set acme fake-k --value - --mode exclusive --note "acme connected fake-k"
+BOBR_KEY=$ACME_APP_KEY bobr pick set --op support.pickable --model alt-1 --note "acme prefers alt-1"
 CALL_KEY=$ACME_APP_KEY ask -H 'X-Bobr-Operation: support.byok'
 CALL_KEY=$ACME_APP_KEY ask -H 'X-Bobr-Operation: support.byok' -H 'X-Bobr-Tenant: other'
 curl -sS -X POST "$BOBR_URL/v1/ledger/calls" -H "Authorization: Bearer $ACME_APP_KEY" -d '{}'
@@ -923,7 +925,7 @@ The refused call is recorded for `acme`, the key's tenant, never for the tenant 
 The project setting `admin_only` lists operation and group names, each a valid object name, at most 200. A name that matches nothing is allowed, so an operation can be locked before it exists. Every settings write needs `admin`. Set it with a patch, and clear it with `{"admin_only": null}`:
 
 ```sh
-bobr set settings project --patch '{"admin_only": ["support.private"]}' --reason "only admins change support.private"
+bobr set settings project --patch '{"admin_only": ["support.private"]}' --note "only admins change support.private"
 ```
 
 Below `admin`, a write (put, patch, delete, revert, and each object of `bobr apply`) answers 403 `forbidden`, with a message that names the object and the setting, when it touches:
@@ -934,10 +936,10 @@ Below `admin`, a write (put, patch, delete, revert, and each object of `bobr app
 - while the list is not empty, any override that names no operation and no group, since it applies to every operation.
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy zdr,no-training --reason "add no-training" --on-behalf-of OPS-4
-BOBR_KEY=$CHANGE_KEY bobr override add t3-small --tenant t3 --model small-1 --reason "t3 runs small-1" --on-behalf-of OPS-4
-BOBR_KEY=$CHANGE_KEY bobr override add t3-support --tenant t3 --group support --model small-1 --reason "t3 runs small-1" --on-behalf-of OPS-4
-BOBR_KEY=$CHANGE_KEY bobr op set support.mixed --privacy no-training --reason "support.mixed never trains" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr op set support.private --privacy zdr,no-training --note "add no-training" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr override add t3-small --tenant t3 --model small-1 --note "t3 runs small-1" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr override add t3-support --tenant t3 --group support --model small-1 --note "t3 runs small-1" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr op set support.mixed --privacy no-training --note "support.mixed never trains" --on-behalf-of OPS-4
 ```
 
 ```text
@@ -950,8 +952,131 @@ operation support.mixed is now version 2 (change 46)
 It does not lock the model and vendor objects an operation names: vendor writes already need `admin`, and a model write is the model's owner's call. Nor does it lock a group because it holds a listed operation: a `change` key may still edit group `support`, and `support.private` inherits each setting it does not set itself. To lock what an operation inherits, list its group too, or set those fields on the operation. Clear it when you are done:
 
 ```sh
-bobr set settings project --patch '{"admin_only": null}' --reason "unlock support.private"
+bobr set settings project --patch '{"admin_only": null}' --note "unlock support.private"
 ```
+
+## Deleting a tenant's data
+
+When a customer leaves, or asks for its data to be erased, an admin deletes everything its tenant owns in the project. Count it first with `--dry-run`, then delete it with a note that says why:
+
+```sh
+bobr tenant delete acme --dry-run
+bobr tenant delete acme --note "acme closed its account" --on-behalf-of OPS-9
+```
+
+```text
+Would delete the data of tenant acme:
+  calls            3
+  captures         4
+  scores           5
+  traces           1
+  spans            2
+  tenant_keys      1
+  picks            1
+Deleted the data of tenant acme (change 52):
+  calls            3
+  captures         4
+  scores           5
+  traces           1
+  spans            2
+  tenant_keys      1
+  picks            1
+```
+
+The delete is `DELETE /admin/v1/tenants/{tenant}/data`, and `--json` prints its answer: the tenant, `dry_run`, the `change_id`, `counts`, which holds every kind below with its count, 0 included, and on a real run `complete` and `remaining` (below). To keep the tenant's ledger rows as usage records, add `--keep-usage` ([Keeping the usage](#keeping-the-usage)). What a tenant owns, every query held to the project and the tenant:
+
+| Kind | What goes |
+| -- | -- |
+| Ledger rows | every attempt of its calls (`calls.tenant`), with their captured text, prompt-prefix records and eval verdicts, and the scores, label items and eval results on them. The hourly rollups and trace summaries they were summed in are computed again without them |
+| Traces | a trace whose summary, a span or a call names the tenant, and none of which names another tenant, goes whole, as `bobr traces delete` deletes one: spans, comments, media, scores, label items, eval results and text. Of a trace that also holds another tenant's spans or calls, only the tenant's own spans (with their text, media, scores and comments) and calls go |
+| Sessions | the scores, comments, label items and eval results on a session one of its calls or traces carries, when nothing of another tenant carries it: no call, trace or span, and no result of an eval run another tenant's import named. Session ids are the app's own strings, so two tenants can share one; such a session stays, and a result of another tenant's import never goes with a session. Each batch decides it again, so a session another tenant joins while the delete runs stays |
+| Imported feedback | the eval runs an import tagged with the tenant (`bobr eval import --tenant`), the runs made from them, their results, and the scores and label items on those results |
+| Rows that name it | A/B outcomes, prompt archive versions, archived A/B experiments with their readouts and assignments, stored picks, tenant keys (live and revoked) and response cache entries |
+| Batch rows | its rows of [batch jobs](cli.md#batch-jobs) (`batch_rows.tenant`), with their request and result: those that have ended (succeeded, failed or canceled), and those still queued, which it cancels first so the job never sends them, as a job's cancel does. Their bytes come off the job's stored bytes, and the job's counts move the queued ones to canceled; its other counts, its total and its totals stay, since they hold no one's content. A row still running stays until it ends: its vendor batch may still answer it. So does every row of the tenant in a job with a vendor batch that has not ended (one still running, cancelled early or abandoned), until that batch ends, and at most 7 days and 6 hours after it was sent: a billed answer that comes late is recorded against its row. Of those rows, the ones that have ended lose their request and result at once, and their bytes come off the job's; a later run of the delete takes the rest of each. A queued row of such a job is still canceled |
+
+The tenant's keys and picks go first, before any data: its next call runs on the operator's key, or is refused if its operation needs the tenant's own key, on every process at once. Some things stay, since no column ties them to one tenant: eval cases made from its calls, eval runs that name no tenant (only their results on the tenant's calls, traces and sessions go), keys bound to the tenant (revoke them with `bobr key revoke`), and A/B reports already stored. A call that comes in after the delete starts the tenant's data again.
+
+To finish a tenant, stop its traffic and revoke the keys bound to it, wait a minute so queued captures and SDK span exports land, then delete. The order matters: a capture is written off the call path, up to 30 seconds after its call, and one that lands after the delete removed its call has nothing left that ties it to the tenant, so no later delete finds it. The delete's last step looks for what of the tenant is left: ledger rows, its spans in traces not summed up yet, eval runs that name it, its tenant keys, picks, cache entries and batch rows. `complete` is true when it found none of those. A batch row still running, or a row of a job with a vendor batch that has not ended, keeps it false: run the delete again once those have ended. It does not look at captures, trace summaries, or spans of traces summed up since they came. When it is false, `remaining` counts what came in while the delete ran, and the CLI prints it: stop what still sends and run the delete again until it answers `complete`. An eval result or label item written on the tenant's calls after the delete started can stay.
+
+Budgets count a call when it is written, so the deleted spend stays in a budget's counter until a recount: the daily check finds the counter above the ledger and recounts, and `bobr budget recount` does it now ([Budgets](budgets.md)). The hourly rollups are computed again without the deleted rows, so spend and analytics drop for those hours.
+
+It runs in batches, each its own short transaction that reads and deletes its rows by an index or by id: a large tenant cannot time it out. The batches that delete data take no project lock, so captures and cache fills of other tenants never wait for them; a batch of traces locks only those traces. Only the first transaction (the started change, the keys and picks) and the last (the cache purge and the done change) take the project's change lock, as every change does, for one short transaction each. Once started it runs to its end, even if the client goes away. Run it again and it deletes nothing and counts 0; after an error it deletes what is left. A dry run only reads: it counts each kind by the rules the delete deletes by, each count in a read-only transaction of its own, takes none of the delete's locks and writes nothing. Its counts are what a delete started then would remove. It still reads every kind of a large tenant, for seconds, so run it off-peak.
+
+Each delete writes `tenant_deletion` changes named by the tenant, with who ran it, for whom and why: one with `"stage": "started"` before anything is deleted, and one with `"stage": "done"`, the counts, `"remaining"` and `"complete"` (true when nothing of the tenant was left) at the end. A delete that keeps usage says `"keep": "usage"` on each. A delete that stops on an error writes one with `"stage": "stopped"`, `"complete": false` and what it deleted. The done and stopped changes name their run's started change in `"started_change"`, so overlapping runs and reruns pair up. A started change with neither after it means the process stopped mid-run: run the delete again. `bobr audit list --kind tenant_deletion` lists them. The cache purge also writes a `cache` change named `tenant:<tenant>`. None can be reverted.
+
+To delete only the feedback of one conversation, delete a session's scores. It deletes the scores on the session itself (when nothing of another tenant carries it, as above), on the tenant's calls in the session, and on the session's traces that are the tenant's alone; a trace whose summary puts it in another session is that session's, so its scores stay. It also deletes the session's results in the runs an import tagged with the tenant, and in the runs made from them, with their scores and label items: a result's output is the conversation's text. Calls and traces stay:
+
+```sh
+bobr tenant delete-session-scores acme chat-42 --note "acme user asked to remove their ratings"
+```
+
+```text
+Deleted 2 scores of session chat-42 of tenant acme (change 53).
+```
+
+It is `DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores`, in one transaction, and writes a `tenant_deletion` change that names the session. Its dry run only reads. An import names each result's session with a json mapping's `session_id` ([Evals](evals.md)); the results of an import without one carry no session, so they go only with the whole tenant.
+
+Both need an `admin` key, or a `call` or `change` key with the grant `tenant_data`, and a note, unless `--dry-run`. The grant lets the backend that erases a customer on request do it without an admin key. The delete removes the tenant's own vendor keys too, so a key with the grant can also remove those. A key bound to a tenant cannot carry the grant (`bobr key create` refuses it with 400) and reaches neither route, whatever grant it has, so a tenant cannot delete its own or another tenant's data. Both are CLI only, never MCP tools: deleting a customer's data cannot be undone, so it is a step a person or a backend takes, never an agent.
+
+### Keeping the usage
+
+A deployment that bills or limits by the ledger needs the tenant's spend to stay after its data is erased: its month-to-date usage, the budgets and quotas that counted it, and the cost history. `--keep-usage` (`keep=usage` on the route) keeps the tenant's ledger rows as usage records, with only the numbers, and deletes everything else as above:
+
+```sh
+bobr tenant delete acme --keep-usage --dry-run
+bobr tenant delete acme --keep-usage --note "acme asked to be erased; keep its usage for billing"
+```
+
+```text
+Would delete the data of tenant acme, keeping its usage rows:
+  kept_calls       3
+  captures         4
+  scores           5
+  traces           1
+  spans            2
+  tenant_keys      1
+  picks            1
+```
+
+Every row of the tenant stays, and every column that can hold the tenant's content or point at it is cleared. What hangs on the rows still goes: their captured text, prompt-prefix records, verdicts, and the scores, label items and eval results on them. No hour is marked dirty for the kept rows and no column the hourly rollups group by is cleared, so the spend report, budgets, quotas, capacity, the usage sums, the hourly rollups and the ledger's list and sums answer the same totals for the tenant after the delete as before it, now or computed again later.
+
+| Columns | Kept or cleared | Why |
+| -- | -- | -- |
+| `id`, `call_id`, `attempt` | kept | bobr's own ids: the row's key, which keeps a replayed write from storing the row twice, and the call that spend and budgets count once |
+| `project`, `tenant`, `started_at` | kept | whose usage it is and when: every spend, budget, quota and limit read selects by them |
+| `operation`, `grp`, `variant`, `type`, `model`, `model_version`, `family`, `catalog_model`, `vendor`, `vendor_model`, `tier`, `fell_back`, `lane`, `job_id` | kept | what ran and on which route: the keys of spend, budgets, capacity, the rollups and the usage sums. `job_id` is bobr's id of a batch job |
+| `status`, `error_kind`, `http_status`, `finish_reason` | kept | the outcome, as fixed values: failed attempts, rate limits and wasted cost |
+| `input_tokens`, `cache_read_tokens`, `cache_write_tokens`, `cache_write_long_tokens`, `reasoning_tokens`, `output_tokens`, `audio_input_tokens`, `image_input_tokens`, `audio_output_tokens`, `image_output_tokens`, `units`, `unit_kind`, `units_counted`, `dimensions` | kept | the usage that is billed and limited |
+| `cost_usd`, `vendor_cost_usd`, `cost_source`, `saved_usd` | kept | the cost, where it came from, and what a cache hit saved |
+| `latency_ms`, `ttft_ms`, `stream` | kept | numbers the rollups and capacity read |
+| `cache_status`, `cache_reason`, `cache_plan_id` | kept | what the response and prompt caches did, as bobr's values and ids; the cache stats read them |
+| `cache_hit_of` | kept when it holds a call id, else cleared to `''` | on a cache hit, bobr's id of the call whose answer was served, from which the cache stats sum the time saved; any other text, which only an app's posted row can hold, goes |
+| `thinking_asked`, `thinking_sent`, `thinking_caller`, `schema_mode` | kept | fixed levels and modes the request asked for |
+| `prompt_name`, `prompt_version`, `config_hash`, `picked`, `budget_action`, `budget_name`, `left_out` | kept | the registry's names of a prompt, a model and a budget, and bobr's own text, which prompt stats and budgets read |
+| `caller`, `payer`, `trusted`, `source` | kept | who made and paid for the call: budgets and quotas match on `caller` and `payer`, and `trusted` and `source` decide what counts |
+| `run` | kept | the eval run or climb the call belongs to, as the operator tags it in `X-Bobr-Run`: spend by run, the rollups' tagged split and the usage sums, which count production traffic (an empty `run`) only, read it |
+| `privacy`, `privacy_met`, `sensitive` | kept | the call's privacy requirement and flags, which still guard what is shown of the row |
+| `session_id` | cleared to `''` | the app's session: an end user's conversation |
+| `trace_id`, `parent_span_id` | cleared to `''` | the link to the trace and the caller's span, whose text goes |
+| `entity`, `unit_key` | cleared to `''` | the app's ids of an end user or account (`X-Bobr-Entity`, `X-Bobr-Unit`) |
+| `external_id` | cleared to null | the app's own id of a row it posted, or an exported span's trace and span ids |
+| `error_message` | cleared to `''` | the vendor's message, which can echo the request |
+| `has_capture` | cleared to false | the call's text goes |
+| `tenant_key_id` | cleared to `''` | the tenant key the attempt went out with, which the delete removes, or any text an app posted; only the key health check reads it, by the ids of live keys, and no spend, budget or quota groups by it |
+| `usage_raw` | cleared to null | the vendor's usage object as sent, or any object an app posted; the tokens are in their own columns and no read sums it |
+| `facts` | cleared, but for the keys `bridge` and `declined`, with no value | the adapter's facts, such as a voice or a language, or any an app posted; the usage sums read only whether those two keys are there |
+| `experiment` | cleared to `''` | the A/B experiment the call was drawn for. With its unit and its outcomes gone, a kept call would count in its arm as a unit of its own with no outcome, and skew the arm's rates; with no experiment it leaves the A/B reports, as a deleted row does |
+| `variant_forced` | set to true | marks the call as one whose variant was not drawn, which no A/B read counts, so it also leaves the A/B planner's baseline, which reads calls in any experiment or none. `variant` stays, so spend by variant is unchanged |
+
+The answer says `"keep": "usage"`, on a dry run too, and `counts.kept_calls` counts the kept rows; `counts.calls` is 0. An older bobr ignores `keep` and deletes the rows, so a client that must keep usage checks that a dry run echoes `"keep": "usage"` before it deletes. Any other value of `keep` is refused with 400. `complete` is true when nothing of the tenant is left but its kept usage rows: `remaining.calls` counts the tenant's rows that still hold content, such as a call written after the delete passed its time. Each run reads every one of the tenant's rows, so a rerun deletes what landed on them since, such as a capture that was queued, keeps the same rows, deletes nothing else, and rewrites no row.
+
+What changes is only what read the cleared columns: the tenant's rows no longer show in a session, a trace or a text search, and the A/B reports and the A/B planner no longer count them, exactly as after a delete without `keep`. Spend by experiment moves those rows to no experiment (the `''` key), while every total, spend by any other key and the spend total included, stays the same. Another tenant's trace that held the tenant's spans or calls is summed again without them. A row an app posts again after the delete, with a kept row's old `external_id`, is stored as a second row, since that id is gone, and spend then counts both: an app that posts rows should not post a deleted tenant's rows again.
+
+On a row an app posts (`POST /v1/ledger/calls`, or an admin import), `caller`, `run`, `prompt_name`, `job_id`, `budget_name`, `picked`, `family`, `catalog_model`, `vendor_model`, `config_hash`, `cache_reason` and `privacy` are text the app chose. `keep=usage` keeps them, since spend, budgets and quotas group by them, so an app should never put an end user's text in them.
+
+The clearing update writes columns that `calls` indexes (`session_id`, `trace_id`, `external_id`, `tenant_key_id`, `experiment`), so each kept row writes new entries in every index of `calls` and leaves a dead row version for vacuum to remove. For a tenant with millions of rows, run the delete off-peak.
+
+With or without `--keep-usage`, the delete also reads every batch row of the project's jobs to find the tenant's, since `batch_rows` has no index on the tenant: once to delete them, one job at a time so it holds one job's row keys at most, and once more to count what is left (a dry run reads them once). It takes no lock while it reads, but in a project with millions of batch rows each read takes seconds to minutes of I/O, so run the delete off-peak there. The fix is an index on `batch_rows (tenant, job_id, seq)`, which bobr does not have yet.
 
 ## Roles
 
@@ -962,21 +1087,20 @@ bobr set settings project --patch '{"admin_only": null}' --reason "unlock suppor
 | Add or narrow a requirement, edit an allow-list (agents included), set `tenant_keys` | `change` |
 | Remove or widen a requirement, any route-entry claim, a vendor's claims, `admin_only` and what it locks | `admin` |
 | Set or revoke a tenant key, or change its mode | `admin`, or a key with the grant `tenant_keys` |
+| Delete a tenant's data, or the scores of one of its sessions | `admin`, or a key with the grant `tenant_data`; never a key bound to a tenant |
 | List tenant keys | `read`, or a key bound to that tenant |
 
-An agent over MCP goes through the same server checks ([MCP server](mcp.md)): the client decides nothing. Every write tool also needs a `reason`, which the CLI fills in by itself: without one the tool answers `usage` and sends nothing. Here the `change` key stores a pick for `t4` over MCP, on standard input:
+An agent over MCP goes through the same server checks ([MCP server](mcp.md)): the client decides nothing. Every write tool also takes an optional `note` that says why, as `--note` does on the CLI. Here the `change` key stores a pick for `t4` over MCP, on standard input:
 
 ```sh
 pick_over_mcp() {
   echo '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "pick_set", "arguments": '"$1"', "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}}' |
     BOBR_KEY=$CHANGE_KEY bobr mcp | jq -c '.result.content[0].text | fromjson | .error // {kind: .change.kind, name: .change.name}'
 }
-pick_over_mcp '{"op": "support.pickable", "tenant": "t4", "model": "small-1"}'
-pick_over_mcp '{"op": "support.pickable", "tenant": "t4", "model": "small-1", "reason": "t4 asked for small-1"}'
+pick_over_mcp '{"op": "support.pickable", "tenant": "t4", "model": "small-1", "note": "t4 asked for small-1"}'
 ```
 
 ```text
-{"code":"usage","message":"reason is required: say why this change is made; it is stored on the change"}
 {"kind":"pick","name":"operation=support.pickable tenant=t4"}
 ```
 
@@ -1000,4 +1124,4 @@ The TypeScript and C# SDKs send `pick` and `privacy` as call options and read `p
 
 ## In the app
 
-The Tenants screen (`#/tenants`) lists every tenant seen in the last 30 days or holding a key or a stored pick, with its spend split by who paid, its keys (and how many fail) and its picks (and how many are stale). A tenant's page shows its keys with their claims and health, and lets an admin or a user with the grant `tenant_keys` revoke a key or switch its mode; it never sets a key. The Vendors screen shows each vendor's privacy claims as badges, and an admin edits them. An operation's page has a "Privacy and picks" card with the merged requirement, the allow-list, the `tenant_keys` setting and the privacy check, which a `change` user edits. In Calls, a row paid by a tenant's key, a stale pick and a row's privacy requirement (met or not) are marked.
+The Tenants screen (`#/tenants`) lists every tenant seen in the last 30 days or holding a key or a stored pick, with its spend split by who paid, its keys (and how many fail) and its picks (and how many are stale). A tenant's page shows its quota, which an admin sets or removes there, and its keys with their claims and health, and lets an admin or a user with the grant `tenant_keys` revoke a key or switch its mode; it never sets a key. The Vendors screen shows each vendor's privacy claims as badges, and an admin edits them. An operation's page has a "Privacy and picks" card with the requirement in words and the level that sets each part, the allow-list, the `tenant_keys` setting and the vendors that qualify (the privacy check), which a `change` user edits. In Calls, a row paid by a tenant's key, a stale pick and a row's privacy requirement (met or not) are marked.

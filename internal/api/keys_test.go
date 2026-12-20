@@ -114,8 +114,8 @@ func TestKeysCreate(t *testing.T) {
 		"a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
 	resp, body = srv.Do(t, "POST", "/admin/v1/keys", `{"name":"boss","role":"owner"}`, core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "role must be call, read, change or admin")
-	resp, body = srv.Do(t, "POST", "/admin/v1/keys", `{"name":"boss","role":"read"}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body = srv.Do(t, "POST", "/admin/v1/keys", `{"name":"boss","role":"read"}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	// A key cannot mint a higher one.
 	resp, body = srv.Do(t, "POST", "/admin/v1/keys", `{"name":"boss","role":"admin"}`, rolesAs(key, core.HeaderReason, "test")...)
@@ -291,8 +291,8 @@ func TestKeysRevoke(t *testing.T) {
 
 	resp, body = srv.Do(t, "DELETE", "/admin/v1/keys/nope", "", core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusNotFound, "not_found", "key nope does not exist")
-	resp, body = srv.Do(t, "DELETE", "/admin/v1/keys/"+row.ID, "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body = srv.Do(t, "DELETE", "/admin/v1/keys/"+row.ID, "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	// A key of another project is not found.
 	other := core.APIKey{ID: core.NewID(), Project: "other", Name: "admin", Role: core.RoleAdmin, Prefix: "bobr_bbbbbbb"}
@@ -452,12 +452,12 @@ func TestKeysCLI(t *testing.T) {
 	srv.Env["BOBR_KEY"] = srv.AdminKey
 
 	out = srv.MustCLI(t, "key", "list")
-	if strings.Join(strings.Fields(strings.Split(out, "\n")[0]), " ") != "ID NAME ROLE PREFIX CREATED REVOKED TENANT GRANTS" {
+	if strings.Join(strings.Fields(strings.Split(out, "\n")[0]), " ") != "ID NAME ROLE PREFIX CREATED REVOKED TENANT GRANTS LAST USED" {
 		t.Fatalf("key list header:\n%s", out)
 	}
 	row := func(out, name string) []string {
 		for _, l := range strings.Split(out, "\n") {
-			if f := strings.Fields(l); len(f) == 8 && f[1] == name {
+			if f := strings.Fields(l); len(f) == 9 && f[1] == name {
 				return f
 			}
 		}

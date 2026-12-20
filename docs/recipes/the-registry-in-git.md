@@ -19,7 +19,7 @@ scripts/demo.sh up &&
 
 ## 1. Export the registry
 
-`bobr export` prints the whole registry as YAML, one document per object, each with its `kind`, `name` and `spec`. Vendor keys are not in it: a vendor names its key by `key_ref`, so the file is safe to commit. In your repo you would write it to `registry.yaml`; here it goes to a temp folder, so the checkout stays clean:
+`bobr export` prints the whole registry as YAML, one document per object, each with its `kind`, `name` and `spec`. The app's Settings > Export downloads the same file. Vendor keys are not in it: a vendor names its key by `key_ref`, so the file is safe to commit. In your repo you would write it to `registry.yaml`; here it goes to a temp folder, so the checkout stays clean:
 
 ```sh test
 export REGISTRY="$(mktemp -d)/registry.yaml"
@@ -41,10 +41,10 @@ kind: operation	name: support.triage
 
 ## 2. Apply it back: no change
 
-Applying a file writes each object whose spec differs, one change per object, all in one transaction. The file is what bobr has, so the dry run finds nothing to write:
+Applying a file writes each object whose spec differs, one change per object, all in one transaction. When two or more objects change, their changes form one change set, so history shows the file as one entry ([Change sets](../concepts/roles-and-the-audit-trail.md#change-sets)). The file is what bobr has, so the dry run finds nothing to write:
 
 ```sh test
-bobr apply "$REGISTRY" --dry-run --reason "check the export"
+bobr apply "$REGISTRY" --dry-run --note "check the export"
 ```
 
 ```text output
@@ -73,7 +73,7 @@ spec:
 The dry run shows the diff, which is what a reviewer reads in the pull request:
 
 ```sh test
-bobr apply examples/demo/the-registry-in-git-high.yaml --dry-run --reason "triage thinks harder"
+bobr apply examples/demo/the-registry-in-git-high.yaml --dry-run --note "triage thinks harder"
 ```
 
 ```text output
@@ -85,7 +85,7 @@ dry run: nothing was written
 Then apply it for real:
 
 ```sh test
-bobr apply examples/demo/the-registry-in-git-high.yaml --reason "triage thinks harder" --on-behalf-of OPS-5
+bobr apply examples/demo/the-registry-in-git-high.yaml --note "triage thinks harder" --on-behalf-of OPS-5
 ```
 
 ```text output
@@ -121,7 +121,7 @@ support.triage<any>
 `set` merges a JSON patch into an object. With `--dry-run` it shows what it would write and writes nothing:
 
 ```sh test
-bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --reason "shorter answers" --dry-run
+bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --note "shorter answers" --dry-run
 ```
 
 ```text output
@@ -131,7 +131,7 @@ dry run: operation support.triage would be version <any>; nothing was written
 `revert` undoes an object's newest change, here the apply of step 3:
 
 ```sh test
-bobr revert operation support.triage --reason "back to thinking low"
+bobr revert operation support.triage --note "back to thinking low"
 bobr get operation support.triage --json | jq -r .spec.settings.thinking
 ```
 
@@ -170,7 +170,7 @@ jobs:
           tar -xzf bobr.tar.gz bobr
           echo "$PWD" >> "$GITHUB_PATH"
       - name: Check
-        run: bobr apply registry.yaml --dry-run --reason "CI: check $GITHUB_SHA"
+        run: bobr apply registry.yaml --dry-run --note "CI: check $GITHUB_SHA"
   apply:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -187,7 +187,7 @@ jobs:
           tar -xzf bobr.tar.gz bobr
           echo "$PWD" >> "$GITHUB_PATH"
       - name: Apply
-        run: bobr apply registry.yaml --reason "deploy $GITHUB_SHA"
+        run: bobr apply registry.yaml --note "deploy $GITHUB_SHA"
 ```
 
 ## Undo

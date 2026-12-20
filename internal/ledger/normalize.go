@@ -41,8 +41,8 @@ const MaxUSD = 1e9
 // answer as a 400 invalid message.
 func Normalize(row *core.CallRow, ops map[string]core.OperationSpec, models map[string]core.ModelSpec,
 	pricer core.Pricer, project, caller string, trusted bool, source string, now time.Time) error {
-	// The server owns these, whatever the row says.
-	row.Project, row.Trusted, row.Source, row.HasCapture = project, trusted, source, false
+	// The server owns these, whatever the row says. left_out is the gateway's own note on a call it routed.
+	row.Project, row.Trusted, row.Source, row.HasCapture, row.LeftOut = project, trusted, source, false, ""
 	// An app cannot claim another caller; an import keeps the caller of each row it carries.
 	if !trusted || row.Caller == "" {
 		row.Caller = caller

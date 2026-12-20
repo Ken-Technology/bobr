@@ -172,6 +172,115 @@ func TestReviewStep3NeverANearMatch(t *testing.T) {
 	}
 }
 
+// The list says each item in the inbox's sentence, and of an unmatched id whether a route of the project sends it.
+func TestReviewListSaysEachItem(t *testing.T) {
+	srv, _, _ := step3(t)
+	put(t, srv.Server, "model", "near-2", `{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"Swift-2"}]}]}`)
+	if _, _, err := srv.Store.AddReview(context.Background(), core.ReviewItem{Project: "demo", Kind: "hold", Subject: "family:swift",
+		OpenedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	routed := func(b *bool) string {
+		if b == nil {
+			return "unset"
+		}
+		return strconv.FormatBool(*b)
+	}
+	items := reviewList(t, srv, "?status=open", "")
+	for _, c := range []struct{ subject, sentence, routed string }{
+		{"fake-a/Swift-2", "fake-a lists Swift-2, and no catalog model matches it.", "true"},
+		{"fake-a/swift-2-0611", "fake-a lists swift-2-0611, and no catalog model matches it.", "false"},
+		{"family:swift", "The catalog review queue has a hold item about family:swift.", "unset"},
+	} {
+		it := bySubject(t, items, c.subject)
+		if it.Sentence != c.sentence || routed(it.Routed) != c.routed {
+			t.Errorf("%s: %q routed %s, want %q routed %s", c.subject, it.Sentence, routed(it.Routed), c.sentence, c.routed)
+		}
+	}
+}
+
+// A price guard's sentence says dollars, and the inbox says the same sentence, but the stored text does not change:
+// the list's details and the CLI's table still read the guard's own words.
+func TestReviewListKeepsTheGuardText(t *testing.T) {
+	srv, _ := vendorSlice(t)
+	text := "offer fake-a/swift-3 price.input would change from 3 to 3000: more than 3x"
+	raw, _ := json.Marshal(map[string]any{"run_id": 7, "source": "demo", "guard": "price", "text": text})
+	if _, _, err := srv.Store.AddReview(context.Background(), core.ReviewItem{Project: "demo", Kind: "guard",
+		Subject: "demo:offer:fake-a/swift-3 price.input", Details: raw, OpenedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	it := bySubject(t, reviewList(t, srv, "?status=open", ""), "demo:offer:fake-a/swift-3 price.input")
+	want := "The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x."
+	if it.Sentence != want || it.Routed != nil {
+		t.Errorf("list: %q routed %v, want %q and no routed", it.Sentence, it.Routed, want)
+	}
+	if got := details(t, it)["text"]; got != text {
+		t.Errorf("details text %q, want %q", got, text)
+	}
+	if out := srv.MustCLI(t, "catalog", "review", "list"); !strings.Contains(out, text) || strings.Contains(out, "$") {
+		t.Errorf("the CLI's table changed:\n%s", out)
+	}
+	p := inboxList(t, srv.Server, "?kind=catalog_review")
+	if i := slices.IndexFunc(p.Items, func(x core.InboxItem) bool { return x.ID == fmt.Sprintf("catalog_review:%d", it.ID) }); i < 0 ||
+		p.Items[i].Title != want {
+		t.Errorf("the inbox does not say %q: %+v", want, p.Items)
+	}
+}
+
+// The list takes source: only that source's guard items, whatever kind is asked for.
+func TestReviewListBySource(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	ctx := context.Background()
+	for _, it := range []core.ReviewItem{
+		{Kind: "guard", Subject: "demo:size", Details: json.RawMessage(`{"run_id": 1, "source": "demo", "guard": "shrink", "text": "the batch is empty: it has no models and no offers"}`)},
+		{Kind: "guard", Subject: "mirror:size", Details: json.RawMessage(`{"run_id": 2, "source": "mirror", "guard": "shrink", "text": "the batch is empty: it has no models and no offers"}`)},
+		{Project: "demo", Kind: "hold", Subject: "family:swift", Details: json.RawMessage(`{"source": "demo"}`)},
+	} {
+		it.OpenedAt = time.Now()
+		if _, _, err := srv.Store.AddReview(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{"?source=demo", "?status=open&kind=guard&source=demo"} {
+		if got := reviewList(t, srv, q, ""); len(got) != 1 || got[0].Subject != "demo:size" {
+			t.Errorf("%s: %+v, want demo:size alone", q, got)
+		}
+	}
+	if got := reviewList(t, srv, "?kind=hold&source=demo", ""); len(got) != 0 {
+		t.Errorf("a hold item has no source: %+v", got)
+	}
+}
+
+// With source the list has no cap: every guard item of that source, past the 500 a list without it reads, and none
+// of the unmatched ids or other sources' items around them.
+func TestReviewListBySourceListsEveryOne(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	ctx := context.Background()
+	add := func(it core.ReviewItem) {
+		t.Helper()
+		it.OpenedAt = time.Now()
+		if _, _, err := srv.Store.AddReview(ctx, it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 501 {
+		add(core.ReviewItem{Kind: "guard", Subject: fmt.Sprintf("demo:offer:demo-a/m-%d price.input", i),
+			Details: json.RawMessage(`{"run_id": 1, "source": "demo", "guard": "price", "text": "a price moved more than 3x"}`)})
+		if i%100 == 0 {
+			add(core.ReviewItem{Project: "demo", Kind: "unmatched", Subject: fmt.Sprintf("fake-a/odd-%d", i),
+				Details: json.RawMessage(`{"vendor": "fake-a", "id": "odd", "source": "demo"}`)})
+			add(core.ReviewItem{Kind: "guard", Subject: fmt.Sprintf("mirror:offer:demo-a/m-%d price.input", i),
+				Details: json.RawMessage(`{"run_id": 2, "source": "mirror", "guard": "price", "text": "a price moved more than 3x"}`)})
+		}
+	}
+	for _, q := range []string{"?source=demo", "?status=open&source=demo"} {
+		got := reviewList(t, srv, q, "")
+		if len(got) != 501 || slices.ContainsFunc(got, func(it core.ReviewItem) bool { return it.Kind != "guard" || !strings.HasPrefix(it.Subject, "demo:") }) {
+			t.Errorf("%s: %d items, want demo's 501 guard items alone", q, len(got))
+		}
+	}
+}
+
 func TestReviewAcceptUnmatchedWritesTheMap(t *testing.T) {
 	srv, _, items := step3(t)
 	it := bySubject(t, items, "fake-a/Swift-2")
@@ -280,8 +389,8 @@ func TestReviewAcceptRefusals(t *testing.T) {
 	}
 	resp, body := reviewPost(t, srv, near.ID, "accept", "", `{"identity": "acme/swift-2", "colour": 1}`)
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
-	resp, body = srv.Do(t, "POST", fmt.Sprintf("/admin/v1/catalog/review/%d/accept", near.ID), `{"identity": "acme/swift-2"}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", "X-Bobr-Reason is required")
+	resp, body = reviewPost(t, srv, near.ID, "accept", "", `{"identity": "acme/swift-2"}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
 	resp, body = reviewPost(t, srv, gone.ID, "accept", "", `{"identity": "acme/swift-2"}`)
 	wantError(t, resp, body, http.StatusConflict, "conflict", "vendor fake-z no longer exists; reject the item instead")
@@ -566,5 +675,55 @@ func TestReviewAcceptGuardSkipsTheGuards(t *testing.T) {
 	}
 	if open := reviewList(t, srv, "?status=open&kind=guard", ""); len(open) != 0 {
 		t.Errorf("guards still open after the accept: %+v", open)
+	}
+}
+
+// heldCatalog writes demo.yaml with twelve models acme/swift-h0 to acme/swift-h11, one offer each at demo-a, priced
+// input 1, output 4 except swift-h3 at input h3.
+func heldCatalog(t *testing.T, srv *catalogServer, h3 float64) {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("version: 1\nsource_url: https://example.com/acme/catalog\nmodels:\n")
+	for i := range 12 {
+		input := 1.0
+		if i == 3 {
+			input = h3
+		}
+		fmt.Fprintf(&b, "  - id: acme/swift-h%d\n    release_date: \"2026-01-15\"\n    status: ga\n    input_modalities: [text]\n"+
+			"    output_modalities: [text]\n    offers:\n      - provider: demo-a\n        id: swift-h%d\n"+
+			"        price: {input: %s, output: 4}\n        context_window: 128000\n        max_output: 8192\n", i, i, strconv.FormatFloat(input, 'f', -1, 64))
+	}
+	if err := os.WriteFile(filepath.Join(srv.dir, "demo.yaml"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One refused price of twelve holds that price, the run ends ok, and accepting its item writes that price, runs
+// nothing and answers run null.
+func TestReviewAcceptHeldPrice(t *testing.T) {
+	srv := startCatalog(t, config.Config{})
+	heldCatalog(t, srv, 1)
+	if res := srv.demoSource(t); len(res.Runs) != 1 || res.Runs[0].Status != "ok" {
+		t.Fatalf("the first run: %+v", res.Runs)
+	}
+	heldCatalog(t, srv, 10) // from 1 to 10: more than 3x
+	srv.clock.Add(time.Minute)
+	res := srv.syncCLI(t, "demo")
+	if len(res.Runs) != 1 || res.Runs[0].Status != "ok" || res.Runs[0].Counts["prices_held"] != 1 {
+		t.Fatalf("the held price: %+v, want ok with 1 price held", res.Runs)
+	}
+	held := bySubject(t, reviewList(t, srv, "?status=open&kind=guard", ""), "demo:offer:demo-a/swift-h3 price")
+	resp, raw := reviewPost(t, srv, held.ID, "accept", "", "", core.HeaderReason, "the new price is right")
+	var ans map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &ans); err != nil || resp.StatusCode != http.StatusOK || string(ans["run"]) != "null" {
+		t.Fatalf("accept: %d %s, want 200 with run null", resp.StatusCode, raw)
+	}
+	d := srv.show(t, "acme/swift-h3")
+	if len(d.Offers) != 1 || d.Offers[0].Price.Input != 10 {
+		t.Fatalf("acme/swift-h3 offers %+v, want demo-a at input 10", d.Offers)
+	}
+	srv.clock.Add(time.Minute)
+	if runs := srv.syncCLI(t, "demo").Runs; len(runs) != 1 || runs[0].ID != res.Runs[0].ID+1 {
+		t.Errorf("the next run %+v, want the one after the held run: the accept ran nothing", runs)
 	}
 }

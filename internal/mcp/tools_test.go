@@ -229,3 +229,102 @@ func TestEvalListRefusesAnotherTenantsRuns(t *testing.T) {
 		}
 	}
 }
+
+// TestEvalStartDryRun checks that eval_start takes dry-run, a boolean, and sends it as the start route's dry_run, so an
+// agent can see what a run would test and run before it spends anything.
+func TestEvalStartDryRun(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	byName := map[string]mcp.Tool{}
+	for _, tool := range s.Tools() {
+		byName[tool.Name] = tool
+	}
+	tool, ok := byName["eval_start"]
+	if !ok {
+		t.Fatal("no tool eval_start")
+	}
+	raw, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Type string `json:"type"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil || schema.Properties["dry-run"].Type != "boolean" {
+		t.Fatalf("eval_start's dry-run: %s (%v), want a boolean", raw, err)
+	}
+	d := &mcpFakeDoer{status: 200, body: `{"run":{"id":""},"tested":{},"items":0}`}
+	if isErr, text := toolCall(t, s, d, "eval_start", map[string]any{"suite": "smoke", "candidate": []any{"stable"}, "dry-run": true}); isErr {
+		t.Fatalf("eval_start with dry-run: %s", text)
+	}
+	if len(d.got) != 1 || d.got[0].Method != "POST" || d.got[0].Path != "/admin/v1/eval/runs" || d.got[0].Query.Get("dry_run") != "true" {
+		t.Fatalf("eval_start with dry-run sent %+v, want POST /admin/v1/eval/runs?dry_run=true", d.got)
+	}
+}
+
+// TestEvalStartArgs checks that eval_start takes dataset, a string, and sends it in the start body.
+func TestEvalStartArgs(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	d := &mcpFakeDoer{status: 201, body: `{"id":"r1","status":"running"}`}
+	if isErr, text := toolCall(t, s, d, "eval_start", map[string]any{"suite": "smoke", "candidate": []any{"stable"}, "dataset": "gold-2"}); isErr {
+		t.Fatalf("eval_start with dataset: %s", text)
+	}
+	body, err := json.Marshal(d.got[0].Body)
+	if err != nil || !strings.Contains(string(body), `"dataset":"gold-2"`) {
+		t.Fatalf("eval_start sent %s (%v)", body, err)
+	}
+}
+
+// TestEvalRescoreDryRun checks that eval_rescore takes dry-run, a boolean, and sends it as the rescore route's dry_run,
+// and that without it the tool still starts the rescore with no dry_run.
+func TestEvalRescoreDryRun(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	byName := map[string]mcp.Tool{}
+	for _, tool := range s.Tools() {
+		byName[tool.Name] = tool
+	}
+	tool, ok := byName["eval_rescore"]
+	if !ok {
+		t.Fatal("no tool eval_rescore")
+	}
+	raw, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Type string `json:"type"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil || schema.Properties["dry-run"].Type != "boolean" {
+		t.Fatalf("eval_rescore's dry-run: %s (%v), want a boolean", raw, err)
+	}
+	d := &mcpFakeDoer{status: 200, body: `{"run":{"id":"","kind":"rescore"},"tested":{},"items":0}`}
+	if isErr, text := toolCall(t, s, d, "eval_rescore", map[string]any{"run": "r1", "dry-run": true}); isErr {
+		t.Fatalf("eval_rescore with dry-run: %s", text)
+	}
+	if len(d.got) != 1 || d.got[0].Method != "POST" || d.got[0].Path != "/admin/v1/eval/runs/r1/rescore" || d.got[0].Query.Get("dry_run") != "true" {
+		t.Fatalf("eval_rescore with dry-run sent %+v, want POST /admin/v1/eval/runs/r1/rescore?dry_run=true", d.got)
+	}
+	d = &mcpFakeDoer{status: 201, body: `{"id":"r2","kind":"rescore","parent_run":"r1"}`}
+	if isErr, text := toolCall(t, s, d, "eval_rescore", map[string]any{"run": "r1"}); isErr {
+		t.Fatalf("eval_rescore: %s", text)
+	}
+	if len(d.got) != 1 || d.got[0].Path != "/admin/v1/eval/runs/r1/rescore" || d.got[0].Query.Has("dry_run") {
+		t.Fatalf("eval_rescore sent %+v, want POST /admin/v1/eval/runs/r1/rescore with no dry_run", d.got)
+	}
+}
+
+// TestLabelEnqueueCases checks that label_enqueue takes case, a list, and sends it as the route's cases.
+func TestLabelEnqueueCases(t *testing.T) {
+	s := mcp.New(catalog.All(), "test")
+	d := &mcpFakeDoer{status: 200, body: `{"added":2,"duplicates":0,"skipped":0}`}
+	if isErr, text := toolCall(t, s, d, "label_enqueue", map[string]any{"rubric": "helpful", "from-run": "r1", "case": []any{"c01", "c02"}}); isErr {
+		t.Fatalf("label_enqueue with case: %s", text)
+	}
+	body, err := json.Marshal(d.got[0].Body)
+	if err != nil || string(body) != `{"cases":["c01","c02"],"rubric":"helpful","run":"r1"}` {
+		t.Fatalf("label_enqueue sent %s (%v)", body, err)
+	}
+}

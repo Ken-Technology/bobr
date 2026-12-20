@@ -1,0 +1,219 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// BulkDrawer is every bulk action's drawer: the action's fields, then a review of what the server's own
+// dry run says each object becomes, then one button that applies them all as one change set. The review
+// lists each object under its name in sentences (describeChange), what was already as asked, and the
+// write's warnings: a thinking level a model lacks under its own heading, the rest under "bobr warns".
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ApiCheck, ApiError } from '../api/client';
+import type { Change } from '../api/types';
+import type { BulkResult, SendOptions } from '../lib/changeSets';
+import { describeChange } from '../lib/describeChange';
+import { count } from '../lib/format';
+import { mismatchText } from '../lib/mismatchText';
+import { headerProblem } from '../lib/objects';
+import { renameLine } from '../lib/renames';
+import { ChangeLine } from './ChangeLine';
+import { Button, Icon, Panel } from './kit';
+import { NoteField } from './NoteField';
+import { useBehalf } from './ObjectEditor';
+import '../styles/form.css';
+import '../styles/bulk.css';
+
+export interface BulkDrawerProps {
+  title: string; noun: string; children: ReactNode; problem?: string;
+  send(o: SendOptions): Promise<BulkResult>;
+  describe?(c: Change): string[] | undefined;
+  applyLabel?(n: number): string;
+  footnote?: string;
+  danger?: boolean;
+  onClose(): void; onApplied(res: BulkResult): void;
+}
+
+const FOOTNOTE = 'One entry in history, undone in one step';
+const SHOWN = 50; // the review shows this many objects, then "Show N more"
+const SAME_SHOWN = 10; // and names this many of the objects already as asked
+const FIELD = 'input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)';
+
+const applyText = (n: number) => (n === 1 ? 'Apply 1 change' : `Apply ${count(n)} changes`);
+
+// A refused write in words: the server's message, and the checks that refused it.
+interface Refusal { text: string; checks: string[] }
+
+// stale tells a write refused because an object changed after the list read it. The server answers that
+// 409 conflict, worded "... is at version 6; the write expected version 5".
+const stale = (e: ApiError) => e.code === 'version_conflict' || (e.status === 409 && /the write expected version \d+$/.test(e.message));
+
+// refusal says why the server refused the set. Its message names a refusing check by its id ("checks failed:
+// eval_gate: ..."), so with checks the note leads with a sentence and lists each check's own message.
+function refusal(e: unknown): Refusal {
+  if (!(e instanceof ApiError)) return { text: 'The server did not answer. Try again.', checks: [] };
+  const checks = (e.checks ?? []).filter((c) => !c.ok).map(checkText);
+  if (checks.length) return { text: 'Nothing was written: a check refused it.', checks };
+  if (stale(e)) return { text: `${e.message}. Someone changed it after this page read it. Close this to read the list again, then start over.`, checks };
+  return { text: e.message, checks };
+}
+
+// checkText is a check's message, else its name in words.
+const checkText = (c: ApiCheck) => c.message || c.name.replace(/_/g, ' ');
+
+export interface ReviewItem { key: string; kind: string; name: string; lines: string[] }
+
+// reviewItems is each changed object with what changed, in sentences: describe's for a kind it knows (a key,
+// a quota), else describeChange's. A rename comes first.
+export function reviewItems(r: BulkResult, describe?: (c: Change) => string[] | undefined): ReviewItem[] {
+  return r.changes.map((c, i) => {
+    let lines = describe?.(c) ?? describeChange(c.kind, c.before, c.after);
+    const renamed = renameLine(c);
+    if (renamed) lines = [renamed, ...lines];
+    if (lines.length === 0) lines = [c.after === null || c.after === undefined ? 'Deleted.' : c.before === null || c.before === undefined ? 'Created.' : 'Changed.'];
+    return { key: `${c.kind}/${c.name}/${i}`, kind: c.kind, name: c.name, lines };
+  });
+}
+
+// ReviewList is the review: each object that changes, then the ones already as asked. A list of more than
+// one kind names each object's kind.
+export function ReviewList({ result, describe }: { result: BulkResult; describe?: (c: Change) => string[] | undefined }): ReactElement {
+  const [all, setAll] = useState(false);
+  const id = useId();
+  const items = reviewItems(result, describe);
+  const shown = all ? items : items.slice(0, SHOWN);
+  const mixed = new Set(items.map((it) => it.kind)).size > 1;
+  const same = (result.unchanged ?? []).map((s) => s.slice(s.indexOf(' ') + 1));
+  return (
+    <div className="bulk-rv">
+      <p className="bulk-lbl" id={id}>What changes</p>
+      {items.length === 0
+        ? <p className="bulk-none">Nothing to change: each one is already as asked.</p>
+        : (
+          <ul className="bulk-items" aria-labelledby={id}>
+            {shown.map((it) => (
+              <li key={it.key}>
+                <div className="bulk-obj"><span className="mono">{it.name}</span>{mixed && <span className="bulk-kind">{it.kind.replace(/_/g, ' ')}</span>}</div>
+                <ul className="bulk-lines">{it.lines.map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}</ul>
+              </li>
+            ))}
+          </ul>
+        )}
+      {items.length > shown.length && (
+        <Button size="sm" variant="ghost" onClick={() => setAll(true)}>Show {count(items.length - shown.length)} more</Button>
+      )}
+      {items.length > 0 && same.length > 0 && (
+        <p className="bulk-same">
+          Already as asked, left as is: {same.slice(0, SAME_SHOWN).map((s, i) => <span key={s}>{i > 0 && ', '}<span className="mono">{s}</span></span>)}
+          {same.length > SAME_SHOWN && ` and ${count(same.length - SAME_SHOWN)} more`}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// Warnings are the write's failed checks: the writes still apply. A thinking level a model lacks has its own
+// heading, as a setting that reaches several models can ask some of them for a level they do not have.
+function Warnings({ warnings }: { warnings: ApiCheck[] }) {
+  const failed = warnings.filter((w) => !w.ok);
+  const groups: [string, ApiCheck[]][] = [
+    ['Thinking levels the model lacks', failed.filter((w) => w.name === 'thinking_level')],
+    ['bobr warns', failed.filter((w) => w.name !== 'thinking_level')],
+  ];
+  return (
+    <>
+      {groups.filter(([, ws]) => ws.length > 0).map(([title, ws]) => (
+        <section key={title} className="bulk-warn">
+          <h3>{title}</h3>
+          <ul>{ws.map((w, i) => <li key={i}><ChangeLine text={w.name === 'thinking_level' ? mismatchText(checkText(w)) : checkText(w)} /></li>)}</ul>
+        </section>
+      ))}
+    </>
+  );
+}
+
+function RefusalNote({ r }: { r: Refusal }) {
+  return (
+    <div className="bulk-err" role="alert">
+      <p>{r.text}</p>
+      {r.checks.length > 0 && <ul>{r.checks.map((c, i) => <li key={i}>{c}</li>)}</ul>}
+    </div>
+  );
+}
+
+export function BulkDrawer(p: BulkDrawerProps): ReactElement {
+  const [review, setReview] = useState<BulkResult>();
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<Refusal>();
+  // A change key names on whose behalf it writes: the dry run sends the app's word, the apply the name.
+  const behalf = useBehalf();
+  const step = useRef<HTMLDivElement>(null);
+  // refocus moves the focus into the step drawn after a step change: the review's top, or the first field.
+  const refocus = useRef(false);
+  const noteProblem = note.trim() ? headerProblem(note.trim()) : undefined;
+
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    const el = step.current;
+    (review ? el : el?.querySelector<HTMLElement>(`.bulk-fields :is(${FIELD})`) ?? el)?.focus();
+  }, [review]);
+
+  async function run(o: SendOptions, then: (r: BulkResult) => void) {
+    setBusy(true);
+    setError(undefined);
+    try {
+      then(await p.send(o));
+    } catch (e) {
+      if (!behalf.failed(e)) setError(refusal(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const n = review?.changes.length ?? 0;
+  const ready = !busy && n > 0 && noteProblem === undefined;
+  function apply() {
+    if (ready && behalf.check()) void run({ dryRun: false, reason: note.trim() || undefined, onBehalfOf: behalf.value, changes: n }, p.onApplied);
+  }
+
+  // The fields stay mounted under the review, hidden, so a field that keeps its own state has it after Back.
+  return (
+    <Panel modal size="wide" title={`${p.title} · ${p.noun}`} onClose={p.onClose} className="bulk-dr" aria-busy={busy || undefined}>
+      <div ref={step} className="bulk-step" tabIndex={-1}>
+        <div className="bulk-fields" hidden={review !== undefined}>{p.children}</div>
+        {!review ? (
+          <>
+            {p.problem && <p className="bulk-problem">{p.problem}</p>}
+            {behalf.field}
+            {error && <RefusalNote r={error} />}
+            <div className="bulk-ft">
+              <Button onClick={p.onClose}>Cancel</Button>
+              <Button variant="primary" disabled={Boolean(p.problem)} held={busy}
+                onClick={() => void run({ dryRun: true, onBehalfOf: behalf.value ?? behalf.dry }, (r) => {
+                  refocus.current = true;
+                  setReview(r);
+                })}>Review changes</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <ReviewList result={review} describe={p.describe} />
+            <Warnings warnings={review.warnings ?? []} />
+            {n > 0 && <NoteField value={note} onChange={setNote} error={noteProblem} onEnter={apply} />}
+            {behalf.field}
+            {error && <RefusalNote r={error} />}
+            <div className="bulk-ft">
+              {n > 0 && <span className="bulk-foot"><Icon name="hist" size={14} />{p.footnote ?? FOOTNOTE}</span>}
+              <Button held={busy} onClick={() => {
+                refocus.current = true;
+                setReview(undefined);
+                setError(undefined);
+              }}>Back</Button>
+              <Button variant="primary" className={p.danger ? 'danger' : undefined} disabled={!n || noteProblem !== undefined} held={busy}
+                onClick={apply}>{n ? (p.applyLabel ?? applyText)(n) : 'Nothing to apply'}</Button>
+            </div>
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}

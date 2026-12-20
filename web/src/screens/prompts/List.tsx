@@ -1,42 +1,34 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// #/prompts: every prompt in folders by name, with its labels, newest version, last change, the
-// operations that bind it and its calls in the last 7 days. The search takes label:, type: and
-// tag: filters and free text. A row's calls come from its prompt's stats route, asked for once the
-// row comes into view.
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+// #/prompts: the Prompts part of Operations > Prompts, every prompt by name, with its folder, its labels,
+// newest version, last change, the operations that bind it and its calls in the last 7 days. The search
+// takes label:, type: and tag: filters and free text. A row's calls come from its prompt's stats route,
+// asked for once the row comes into view. A person who may change prompts ticks rows to move a label,
+// rename or delete them together.
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
+import { editRole } from '../../lib/objects';
+import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
+import { findScreen } from '../../shell/screens';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { useBulk } from '../../ui/BulkBar';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, filtersFrom } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, Icon, PageHeader } from '../../ui/kit';
+import { Card, EmptyState, ErrorState, Icon } from '../../ui/kit';
 import { bindingText, LabelPills } from './Detail';
+import { PromptParts } from './PromptParts';
+import { promptActions } from './PromptsBulk';
 import type { PromptStats, PromptSummary, Summaries } from './shared/types';
 
-interface Folder { name: string; path: string; folders: Folder[]; prompts: PromptSummary[] }
-
-// tree groups prompts by every segment of their names but the last: folders first, by name, then prompts.
-function tree(prompts: PromptSummary[]): Folder {
-  const root: Folder = { name: '', path: '', folders: [], prompts: [] };
-  for (const p of prompts) {
-    let f = root;
-    for (const seg of p.name.split('/').slice(0, -1)) {
-      let next = f.folders.find((x) => x.name === seg);
-      if (!next) f.folders.push((next = { name: seg, path: f.path + seg + '/', folders: [], prompts: [] }));
-      f = next;
-    }
-    f.prompts.push(p);
-  }
-  const sort = (f: Folder) => {
-    f.folders.sort((a, b) => a.name.localeCompare(b.name)).forEach(sort);
-    f.prompts.sort((a, b) => a.name.localeCompare(b.name));
-  };
-  sort(root);
-  return root;
-}
+// folderOf is the path before a prompt's last segment: "support/billing" for support/billing/refund.
+const folderOf = (name: string) => name.split('/').slice(0, -1).join('/');
+const nameOf = (p: PromptSummary) => p.name;
 
 // callsOf sums a prompt's calls over its versions in the stats' default window, the last 7 days;
 // null when the request fails.
@@ -103,65 +95,6 @@ function useSeen(scroller: HTMLElement | null, rows: string): ReadonlySet<string
   return watching ? seen : undefined;
 }
 
-// visibleNames are the prompts in open folders.
-function visibleNames(f: Folder, closed: Set<string>): string[] {
-  if (f.path && closed.has(f.path)) return [];
-  return [...f.folders.flatMap((x) => visibleNames(x, closed)), ...f.prompts.map((p) => p.name)];
-}
-
-function Row({ p, depth, calls }: { p: PromptSummary; depth: number; calls: number | null | undefined }) {
-  const bound = [...new Set(p.bindings.map(bindingText))];
-  return (
-    <div className="pr-tr pr-row" data-prompt={p.name} style={{ '--d': depth } as CSSProperties}>
-      <span className="pr-cell-name">
-        <Icon name="prompt" size={14} className="faint" />
-        <a className="pr-name mono" href={href('prompts', p.name)} title={p.name}>{p.name.split('/').at(-1)}</a>
-      </span>
-      <span className="pr-badges"><LabelPills labels={p.labels} /></span>
-      <span className="mono">v{p.newest_version}</span>
-      <span className="pr-ell">
-        {ago(p.updated_at)} <span className="muted">by {p.updated_by}</span>
-      </span>
-      <span className="pr-ell mono" title={bound.join(', ')}>{bound.length ? bound.join(', ') : <span className="faint">-</span>}</span>
-      <span className="pr-num" title={`Calls of ${p.name} in the last 7 days`}>
-        {calls === undefined ? '' : calls === null ? '-' : count(calls)}
-      </span>
-    </div>
-  );
-}
-
-function FolderRows({ f, depth, closed, toggle, calls }: {
-  f: Folder;
-  depth: number;
-  closed: Set<string>;
-  toggle(path: string): void;
-  calls: Record<string, number | null>;
-}) {
-  return (
-    <>
-      {f.folders.map((x) => {
-        const open = !closed.has(x.path);
-        return (
-          <div key={x.path} role="group" aria-label={`Folder ${x.path.slice(0, -1)}`}>
-            <button
-              type="button"
-              className="pr-tr pr-folder"
-              style={{ '--d': depth } as CSSProperties}
-              aria-expanded={open}
-              onClick={() => toggle(x.path)}
-            >
-              <Icon name={open ? 'chev' : 'chevr'} size={12} />
-              <span className="mono">{x.name}</span>
-            </button>
-            {open && <FolderRows f={x} depth={depth + 1} closed={closed} toggle={toggle} calls={calls} />}
-          </div>
-        );
-      })}
-      {f.prompts.map((p) => <Row key={p.name} p={p} depth={depth} calls={calls[p.name]} />)}
-    </>
-  );
-}
-
 export function List({ query }: { query: URLSearchParams }) {
   // Every label seen so far, which the search offers after "label:".
   const [labels, setLabels] = useState<string[]>([]);
@@ -174,7 +107,6 @@ export function List({ query }: { query: URLSearchParams }) {
   const q = query.get('q') ?? '';
   // The route filters by label, tag and text; the type is filtered here.
   const list = useApi<Summaries>('/admin/v1/prompts', { label: filters.label, tag: filters.tag, q: q || undefined });
-  const [closed, setClosed] = useState<Set<string>>(new Set());
   // While a new search loads, the list shows the last answer.
   const kept = useRef<Summaries | undefined>(undefined);
   const data = list.data ?? kept.current;
@@ -190,17 +122,47 @@ export function List({ query }: { query: URLSearchParams }) {
   }, [list.data]);
 
   const shown = (data?.prompts ?? []).filter((p) => !filters.type || p.type === filters.type);
-  const root = tree(shown);
-  const visible = visibleNames(root, closed);
+  const rows = [...shown].sort((a, b) => a.name.localeCompare(b.name));
+  const names = rows.map((p) => p.name);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
-  const seen = useSeen(scroller, visible.join('\n'));
-  const calls = useCalls(seen ? visible.filter((n) => seen.has(n)) : visible);
-  const toggle = (path: string) =>
-    setClosed((c) => {
-      const next = new Set(c);
-      if (!next.delete(path)) next.add(path);
-      return next;
-    });
+  const seen = useSeen(scroller, names.join('\n'));
+  const calls = useCalls(seen ? names.filter((n) => seen.has(n)) : names);
+  const may = can(useSession(), editRole('prompt'));
+  const newPrompt = may && findScreen('prompt-edit') ? <a className="btn pri sm" href={href('prompt-edit')}>New prompt</a> : null;
+  // The search is the selection's scope: a new search starts from nothing.
+  const sel = useSelection(query.toString(), names);
+  const picked = rows.filter((p) => sel.selected.has(p.name));
+  const bulk = useBulk({ noun: 'prompts', actions: promptActions({ labels }), picked, onClear: sel.clear, reload: list.reload });
+  const columns: Column<PromptSummary>[] = [
+    {
+      key: 'name', header: 'Name', cell: (p) => (
+        <span className="pr-cell-name" data-prompt={p.name}>
+          <Icon name="prompt" size={14} className="faint" />
+          <a className="ent mono pr-name" href={href('prompts', p.name)} title={p.name}>{p.name.split('/').at(-1)}</a>
+        </span>
+      ),
+    },
+    { key: 'folder', header: 'Folder', mono: true, cell: (p) => folderOf(p.name) },
+    { key: 'labels', header: 'Labels', cell: (p) => <span className="pr-badges"><LabelPills labels={p.labels ?? {}} /></span> },
+    { key: 'newest', header: 'Newest', mono: true, cell: (p) => `v${p.newest_version}` },
+    {
+      key: 'changed', header: 'Last change', hidePhone: true, cell: (p) => (
+        <span className="pr-ell">{ago(p.updated_at)} <span className="muted">by {p.updated_by}</span></span>
+      ),
+    },
+    {
+      key: 'bound', header: 'Used by', hidePhone: true, cell: (p) => {
+        const bound = [...new Set(p.bindings.map(bindingText))];
+        return bound.length ? <span className="pr-ell mono" title={bound.join(', ')}>{bound.join(', ')}</span> : '';
+      },
+    },
+    {
+      key: 'calls', header: 'Calls, 7 days', align: 'right', phoneAside: true, cell: (p) => {
+        const c = calls[p.name];
+        return <span className="pr-num" title={`Calls of ${p.name} in the last 7 days`}>{c === undefined ? '' : c === null ? '-' : count(c)}</span>;
+      },
+    },
+  ];
   const searching = Object.keys(filters).length > 0 || q !== '';
 
   let body;
@@ -208,14 +170,15 @@ export function List({ query }: { query: URLSearchParams }) {
   else if (!data) body = null;
   else if (!data.prompts.length && !searching) {
     body = (
-      <EmptyState title="No prompts yet.">
-        Write one with <code className="mono">bobr prompt set</code>, or push a folder with <code className="mono">bobr prompt push</code>.
+      <EmptyState title="No prompts yet." action={newPrompt}>
+        A prompt is a versioned template an operation's calls start from. {may ? 'Write one with New prompt.' : 'A person with the change role writes one with New prompt.'}
       </EmptyState>
     );
   } else {
     body = (
       <div className="scroll" ref={setScroller}>
         <div className="content pr-stack">
+          {may && bulk.banner}
           <FilterBar
             facets={facets}
             value={filters}
@@ -227,15 +190,9 @@ export function List({ query }: { query: URLSearchParams }) {
             <EmptyState title="No prompts match this search." action={<a className="link" href={href('prompts')}>Clear the search</a>} />
           ) : (
             <Card className="pr-list">
-              <div className="pr-tr pr-row th">
-                <span>Name</span>
-                <span>Labels</span>
-                <span>Newest</span>
-                <span>Last change</span>
-                <span>Bound by</span>
-                <span className="pr-num">Calls, 7 days</span>
-              </div>
-              <FolderRows f={root} depth={0} closed={closed} toggle={toggle} calls={calls} />
+              {may && bulk.bar}
+              <DataTable rows={rows} columns={columns} rowKey={nameOf} label="Prompts"
+                {...(may ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
             </Card>
           )}
         </div>
@@ -244,8 +201,10 @@ export function List({ query }: { query: URLSearchParams }) {
   }
   return (
     <>
-      <PageHeader icon="prompt" title="Prompts" />
+      <SectionHeader tab="prompts" actions={newPrompt} />
+      <PromptParts value="prompts" />
       {body}
+      {bulk.drawer}
     </>
   );
 }

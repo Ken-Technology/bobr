@@ -188,8 +188,8 @@ func TestReleaseHold(t *testing.T) {
 	}
 
 	// What ReleaseHold refuses.
-	if _, err := st.ReleaseHold(ctx, "demo", core.HoldRelease{Vendor: "fake-d"}, core.Audit{Actor: "admin", ActorKind: "key"}, false); !errors.Is(err, core.ErrInvalid) {
-		t.Errorf("no reason: want ErrInvalid, got %v", err)
+	if _, err := st.ReleaseHold(ctx, "demo", core.HoldRelease{Vendor: "fake-d"}, core.Audit{Reason: "test", ActorKind: "key"}, false); !errors.Is(err, core.ErrInvalid) {
+		t.Errorf("no actor: want ErrInvalid, got %v", err)
 	}
 	if _, err := st.ReleaseHold(ctx, "demo", core.HoldRelease{}, admin, false); !errors.Is(err, core.ErrInvalid) {
 		t.Errorf("no vendor: want ErrInvalid, got %v", err)

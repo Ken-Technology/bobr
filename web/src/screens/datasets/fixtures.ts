@@ -8,13 +8,15 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { suiteObjects } from '../evals/fixtures.data';
+import { datasetBulkFixtures } from './fixtures.bulk';
 
 type Dataset = components['schemas']['Dataset'];
 type Case = components['schemas']['Case'];
 type CaseList = components['schemas']['CaseList'];
 type CaseCounts = components['schemas']['CaseCounts'];
 
-const datasets: Dataset[] = [
+export const datasets: Dataset[] = [
   {
     name: 'labels.helpful', kind: 'labels', rubric: 'helpful', description: 'Labelled replies of support.reply',
     created_at: '2026-11-02T09:00:00Z', cases: 34, dev: 15, holdout: 19,
@@ -78,7 +80,7 @@ const search: Case[] = SEARCHES.map((q, i) => ({
 }));
 
 // cases is each dataset's live cases, by id; putCases adds to them.
-const cases = new Map<string, Case[]>([['support-gold', gold], ['from-prod', prod], ['labels.helpful', labels], ['search-gold', search]]);
+export const cases = new Map<string, Case[]>([['support-gold', gold], ['from-prod', prod], ['labels.helpful', labels], ['search-gold', search]]);
 
 const notFound = (name: string) => ({ status: 404, body: { error: { code: 'not_found', message: `no dataset named ${name}` } } });
 const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
@@ -98,6 +100,29 @@ async function heldOut(id: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+// captured counts the calls fromCalls took, so each case's id is new.
+let captured = 0x1000;
+
+// fromCalls adds dataset name on operation, filled from captured calls as an experiment's replay fills one: the given
+// number of calls of each variant, each held out by the rule above. A case names no call in its meta: the calls page
+// holds none of these, so a link to one would open nothing. It answers the dataset's cases on each split, which a
+// run on it reads.
+export async function fromCalls(name: string, operation: string, perVariant: number[]): Promise<{ dev: number; holdout: number; all: number }> {
+  const at = new Date().toISOString();
+  const made: Case[] = [];
+  for (const n of perVariant) {
+    for (let i = 0; i < n; i++) {
+      const id = callId(++captured);
+      const split = (await heldOut(id)) ? 'holdout' : 'dev';
+      made.push({ id, split, input: ask(QUESTIONS[made.length % QUESTIONS.length]), valid_from: at });
+    }
+  }
+  const holdout = made.filter((c) => c.split === 'holdout').length;
+  datasets.push({ name, kind: 'cases', operation, created_at: at, cases: made.length, dev: made.length - holdout, holdout });
+  cases.set(name, made);
+  return { dev: made.length - holdout, holdout, all: made.length };
 }
 
 // listCases answers a page of 25 cases by id after cursor; held-out cases only with include_holdout.
@@ -168,6 +193,7 @@ async function putCases(req: ApiRequest, d: Dataset) {
 const named = (m: RegExpMatchArray | null) => datasets.find((d) => d.name === decodeURIComponent(m![1]));
 
 export const fixtures: FixtureRoute[] = [
+  ...datasetBulkFixtures({ datasets, cases, suites: suiteObjects }),
   { method: 'GET', path: '/admin/v1/eval/datasets', reply: () => ({ body: { datasets: datasets.map(info) } }) },
   {
     method: 'GET',

@@ -45,7 +45,7 @@ bobr model add promo-1 --tier fake-a=p-1 --price-input 1000 --price-output 2000
 bobr group add support --model chat-1
 bobr op add support.reply --group support
 bobr op add support.promo --group support --model promo-1
-bobr channel set ops-hook --type webhook --url "$HOOKS/hook/ops-hook" --reason "budget alerts to the ops webhook"
+bobr channel set ops-hook --type webhook --url "$HOOKS/hook/ops-hook" --note "budget alerts to the ops webhook"
 CALL_KEY=$(bobr key create app --role call --json | jq -r .key)
 CHANGE_KEY=$(bobr key create agent --role change --json | jq -r .key)
 ask() {
@@ -65,7 +65,9 @@ A budget counts one **metric** over a **window**:
 - The metric is dollars (`usd`, the default), `tokens` or `calls`.
 - The window is a `day`, a `week` (from Monday), a `month` (the default) or `total`: one period from `starts_at` on, which never resets. `total` requires `starts_at`, and no other window allows it. A window starts at 00:00 in the budget's `timezone`, an IANA name such as `Europe/Berlin` (default `UTC`).
 
-It applies to any mix of vendor, model, group, operation, tenant and payer. `match` selects rows: the values in one field are OR, the fields are AND, and a field left out matches everything. `exclude` takes rows back out, with the same fields.
+It applies to any mix of vendor, model, group, operation, tenant, payer and caller. `match` selects rows: the values in one field are OR, the fields are AND, and a field left out matches everything. `exclude` takes rows back out, with the same fields.
+
+**Caller.** `caller` is the key or the person that made the call: an API key's name, or a person's email when they call from the app (the ledger's `caller`). bobr does not check that a caller exists. A budget cannot split by caller; give each caller its own budget, as a [quota](#quotas) does. When a key is renamed, every budget that names it is rewritten and keeps counting its earlier calls; see [Renaming a key](concepts/projects-and-keys.md#renaming-a-key).
 
 **Buckets.** `split_by` names zero, one or two of `vendor`, `model`, `group`, `operation` and `tenant`. The budget then keeps one bucket per value, named like `tenant=t1`, or `tenant=t1,vendor=fake-a` with two dimensions. A call with no tenant falls in the bucket `tenant=`. With no `split_by` there is one bucket. `limit` is per bucket. `bucket_limits` gives some values their own limit: it needs exactly one `split_by` dimension and holds at most 1,000 values.
 
@@ -86,6 +88,7 @@ name: support-tenants
 spec:
   match: {group: [support]}          # every field optional; values in a field are OR, fields are AND
   exclude: {vendor: [fake-b]}        # rows that match here never count, such as a vendor paid apart
+  # match: {caller: [ci-bot]}        # caller: the key or person that made the call
   split_by: [tenant]                 # zero, one or two of: vendor, model, group, operation, tenant
   metric: usd                        # usd (default) | tokens | calls
   limit: 300                         # per bucket, in the metric's unit; above 0
@@ -101,6 +104,7 @@ spec:
   switch_to: ""                      # a model; when spent with no vendor left, calls run on it
   exempt:                            # models that do not count until a date; at most 20 entries
     - {models: [promo-1], until: "2030-01-01T00:00:00Z"}
+  # former_names: {model: {chat-0: chat-1}}  # renames it counts across; a rename writes it, see Renames
   note: "per-customer cap"           # free text
 ```
 
@@ -109,7 +113,7 @@ spec:
 A budget is a registry object of kind `budget`. You write it with the commands that work on any kind ([CLI](cli.md)). `--spec` writes the whole spec, and `--expected-version 0` refuses when the budget already exists:
 
 ```sh
-bobr set budget support-tenants --expected-version 0 --reason "cap each support customer" \
+bobr set budget support-tenants --expected-version 0 --note "cap each support customer" \
   --spec '{"match": {"group": ["support"]}, "exclude": {"vendor": ["fake-b"]}, "split_by": ["tenant"], "limit": 300, "bucket_limits": {"t-big": 2000}, "alert_at": [0.5, 0.8], "notify": ["ops-hook"], "exempt": [{"models": ["promo-1"], "until": "2030-01-01T00:00:00Z"}], "note": "per-customer cap"}'
 ```
 
@@ -120,11 +124,11 @@ budget support-tenants is now version 1 (change 15)
 `--patch` merges a JSON merge patch into it. A key of `bucket_limits` is the value of the one `split_by` dimension, `t1`, not the bucket name `tenant=t1`, and `null` clears one. bobr cannot catch that mistake for you: it takes `tenant=t1` as the limit of a tenant of that name.
 
 ```sh
-bobr set budget support-tenants --patch '{"limit": 400}' --reason "a bigger plan for everyone"
-bobr set budget support-tenants --patch '{"bucket_limits": {"t1": 2000, "t-big": null}}' --reason "t1 moved to the big plan"
+bobr set budget support-tenants --patch '{"limit": 400}' --note "a bigger plan for everyone"
+bobr set budget support-tenants --patch '{"bucket_limits": {"t1": 2000, "t-big": null}}' --note "t1 moved to the big plan"
 bobr get budget support-tenants
 bobr list budget
-bobr revert budget support-tenants --reason "t1 stays on the plan for now"
+bobr revert budget support-tenants --note "t1 stays on the plan for now"
 ```
 
 `bobr get budget` prints the spec as written, without its defaults. `bobr delete budget <name>` deletes one, and `bobr revert` brings it back. A project holds at most 1,000 budgets.
@@ -132,7 +136,7 @@ bobr revert budget support-tenants --reason "t1 stays on the plan for now"
 **Who may write.** Every write needs the `admin` role. A `change` key, which agents hold, can read, explain, preview, check and list alerts, and is refused on every write with 403 `forbidden` (exit 5):
 
 ```sh
-BOBR_KEY=$CHANGE_KEY bobr set budget support-tenants --patch '{"limit": 1000}' --reason "more room" --on-behalf-of OPS-4
+BOBR_KEY=$CHANGE_KEY bobr set budget support-tenants --patch '{"limit": 1000}' --note "more room" --on-behalf-of OPS-4
 ```
 
 ```text
@@ -144,10 +148,10 @@ Every write is audited. `bobr audit list --kind budget` lists the changes, with 
 **A key that sets one budget's bucket limits.** This is the one exception to "every write needs admin". An admin gives a `call` or `change` key the grant `budget-limits:<budget>`. That key may then set or clear that one budget's `bucket_limits`, and nothing else. With `split_by: [tenant]`, a key in `bucket_limits` is the tenant id as the app sends it in `X-Bobr-Tenant`. Any other field, any other budget, a write of the whole spec, a delete and a revert are refused with 403 `forbidden` (exit 5), and a key bound to a tenant cannot use the grant. The change row names the key: `actor` is its name and `actor_kind` is `key`. Reading the bucket back takes a key with the role `read` or more: `GET /admin/v1/budgets/ai-allowance?bucket=tenant%3Dacme`, which `bobr budget show ai-allowance --bucket tenant=acme` sends. A typical use is an app that sells AI credits per customer and sets each customer's limit when the customer's plan changes:
 
 ```sh
-bobr set budget ai-allowance --spec '{"split_by": ["tenant"], "limit": 50, "note": "AI credits per customer"}' --reason "AI credits per customer"
+bobr set budget ai-allowance --spec '{"split_by": ["tenant"], "limit": 50, "note": "AI credits per customer"}' --note "AI credits per customer"
 LIMITS_KEY=$(bobr key create acme-limits --role call --grant budget-limits:ai-allowance --json | jq -r .key)
-BOBR_KEY=$LIMITS_KEY bobr set budget ai-allowance --patch '{"bucket_limits": {"acme": 80}}' --reason "plan change"
-BOBR_KEY=$LIMITS_KEY bobr set budget ai-allowance --patch '{"limit": 80}' --reason "plan change"
+BOBR_KEY=$LIMITS_KEY bobr set budget ai-allowance --patch '{"bucket_limits": {"acme": 80}}' --note "plan change"
+BOBR_KEY=$LIMITS_KEY bobr set budget ai-allowance --patch '{"limit": 80}' --note "plan change"
 bobr budget show ai-allowance --bucket tenant=acme
 ```
 
@@ -168,7 +172,7 @@ The new budget reads `counting` for its first seconds, until it has counted the 
 
 Rate limits have the same grant for their per-tenant rates, `rate-limits:<name>`: see [Setting limits from your app](rate-limits.md#setting-limits-from-your-app).
 
-**When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count, with no recount. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at` or `exempt` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
+**When a change applies.** A change to `limit`, `bucket_limits`, `alert_at`, `notify`, `hard`, `mode`, `fail`, `switch_to` or `note` applies at once and keeps the count, with no recount. A change to `match`, `exclude`, `split_by`, `metric`, `window`, `timezone`, `starts_at`, `exempt` or `former_names` starts a recount: the budget reads `counting` for a few seconds, then holds the whole window so far. So a budget created mid-month counts the month so far.
 
 ## What counts
 
@@ -208,7 +212,7 @@ The posted row is priced from bobr's own price table ($1.80 for 1,200 input and 
 **Who paid.** A call paid with a tenant's own vendor key ([Tenancy](tenancy.md#tenant-keys)) has the payer `tenant`. It counts only toward a budget whose `match.payer` names `tenant`. A budget with no `payer` counts only the rows the operator paid for (`operator`). To watch what tenants spend on their own keys:
 
 ```sh
-bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by": ["tenant"], "limit": 100, "mode": "observe"}' --reason "watch what tenants spend on their own keys"
+bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by": ["tenant"], "limit": 100, "mode": "observe"}' --note "watch what tenants spend on their own keys"
 ```
 
 **The metric.** What one row adds:
@@ -219,10 +223,10 @@ bobr set budget tenant-paid --spec '{"match": {"payer": ["tenant"]}, "split_by":
 | `tokens` | its input, cache read, cache write, long cache write, reasoning and output tokens |
 | `calls` | 1 for each attempt sent to a vendor; a response-cache hit adds nothing |
 
-**Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant and payer values are not checked against anything that exists (a tenant value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
+**Names that must exist.** Every vendor, model, group and operation a budget names must exist, except the group `unsorted`. So must the model in a budget's `switch_to` and in an operation's `budget_model`. A write that names a missing one is refused, naming it, and deleting an object a budget names is refused, naming the budget. Tenant, payer and caller values are not checked against anything that exists (a tenant or caller value is at most 128 printable characters with no comma, and a payer is `operator` or `tenant`), and neither are the channel names in `notify`.
 
 ```sh
-bobr delete model promo-1 --reason "the promotion is over"
+bobr delete model promo-1 --note "the promotion is over"
 ```
 
 ```text
@@ -246,12 +250,20 @@ Each model of an entry must exist, and `until` must be in the future when the en
 
 Removing an entry, or clearing the list, recounts as well: the window's rows on those models from before `until` count again, which can spend a hard budget at once. An expired entry still keeps those rows out, so when a trial ends, leave its entry in place until the window has reset.
 
+## Renames
+
+When an operation, a model, a vendor, a group or an API key is renamed ([Renames](concepts/renames.md)), each budget that counts it gets a `former_names` entry (a key under `caller`), so the calls made before the rename keep counting: `{"match": {"model": ["small-2"]}, "former_names": {"model": {"small-1": "small-2"}}}` counts the calls of `small-1` and `small-2`, and a budget split by model has one bucket, `model=small-2`. Adding the entry recounts the window once. Spend and the calls list follow renames the same way.
+
+The ledger keeps the name each call was made with, and bobr never rewrites it: a row's vendor, model, group, operation and caller are read as their current names before `match`, `exclude`, `exempt` and `split_by` see them. `former_names` maps a field (`vendor`, `model`, `group`, `operation` or `caller`) to former name -> current name, at most 1,000 names in all. A former name need not exist any more. A name is either former or current within a field, never both: a second rename of `small-2` to `small-3` makes both `small-1` and `small-2` lead to `small-3`. A budget with no `former_names` counts as it always did.
+
+`GET /admin/v1/spend` sums a former name's rows into its current name's row when it groups by operation, model, vendor, group or caller, and its `group`, `operation` and `caller` filters match the former name's rows too. The calls list's `operation`, `group`, `model` and `vendor` filters do the same, and each row still shows the name it was written with. A former name that a live object of the same kind holds again belongs to that object, as a call to it does, so its rows stay its own. The Analytics screen keeps the names as written until its window passes.
+
 ## Pair a split budget with an unsplit one
 
 A split budget caps each value, not the total. 300 per tenant with 50 tenants is up to 15,000. To cap the total too, add a budget with no split over the same calls:
 
 ```sh
-bobr set budget support-all --spec '{"match": {"group": ["support"]}, "limit": 2000, "notify": ["ops-hook"], "note": "the whole group"}' --reason "cap the support group as a whole"
+bobr set budget support-all --spec '{"match": {"group": ["support"]}, "limit": 2000, "notify": ["ops-hook"], "note": "the whole group"}' --note "cap the support group as a whole"
 bobr budget list
 ```
 
@@ -270,7 +282,7 @@ A bucket value is at most 128 printable characters, with no comma, though `X-Bob
 A hard budget refuses a call when its bucket is spent on every vendor the call could use. Here each trial tenant gets two calls a day:
 
 ```sh
-bobr set budget trial-calls --spec '{"match": {"tenant": ["trial-1", "trial-2"]}, "split_by": ["tenant"], "metric": "calls", "limit": 2, "window": "day", "hard": true, "notify": ["ops-hook"]}' --reason "two calls a day per trial tenant"
+bobr set budget trial-calls --spec '{"match": {"tenant": ["trial-1", "trial-2"]}, "split_by": ["tenant"], "metric": "calls", "limit": 2, "window": "day", "hard": true, "notify": ["ops-hook"]}' --note "two calls a day per trial tenant"
 sleep 3   # a new budget reads counting for a moment
 ask trial-1; ask trial-1; ask trial-1
 ```
@@ -308,7 +320,7 @@ X-Bobr-Budget: name="trial-calls", bucket="tenant=trial-1", used=1.0, remaining=
 | `resets` | when the window resets, in Unix seconds; left out for `total` |
 | `action` | `rerouted` (moved to another vendor), `switched` (run on a cheaper model), `over` (went ahead past a soft limit), `blocked` or `exempt` |
 
-**Holds and leases.** Before it sends a try, a hard budget holds what the try is expected to cost: the 95th percentile of what the last similar tries cost or, while fewer than 5 are known, the price table's worst case (the request's input tokens at the input price, plus its max tokens at the output price, 4,096 when nothing sets a maximum). A try whose hold does not fit in what is left is refused. So a hard bucket can refuse a little before it reaches its limit, and a hard dollar budget whose limit is below one call's worst case refuses its first calls. With `metric: calls` each try holds exactly 1. These holds reserve part of a budget; they are not the [billing holds](capacity.md#holds) that take a vendor key out of use when its account runs out of money.
+**Holds and leases.** Before it sends a try, a hard budget holds what the try is expected to cost: the 95th percentile of what the last similar tries cost or, while fewer than 5 are known, the price table's worst case (the request's input tokens at the input price, plus its max tokens at the output price, 4,096 when nothing sets a maximum). A try whose hold does not fit in what is left is refused. So a hard bucket can refuse a little before it reaches its limit, and a hard dollar budget whose limit is below one call's worst case refuses its first calls. Set quota says so when you pick Block calls with such a limit, and names the models it hits. With `metric: calls` each try holds exactly 1. These holds reserve part of a budget; they are not the [billing holds](capacity.md#holds) that take a vendor key out of use when its account runs out of money.
 
 The holds come from leases, so a call rarely waits on the database. Each bobr process holds a lease on each hard bucket it uses: a slice of what is left, which it renews every 10 seconds. Two processes can therefore miss the limit a little either way, and `bobr budget show` prints both bounds for a hard budget:
 
@@ -339,7 +351,7 @@ bobr resolve --op support.reply --json | jq .no_direct_fallback
 true
 ```
 
-**Check before you queue work.** `bobr budget check --op <op> --tenant <tenant>` (the tenant is optional) tells an app how much is left and whether a call would be admitted now. Apps call it with their `call` key at `GET /admin/v1/budget-check?operation=<op>&tenant=<tenant>`. It reads the counted spend, holds nothing and writes nothing:
+**Check before you queue work.** `bobr budget check --op <op> --tenant <tenant>` (the tenant is optional) tells an app how much is left and whether a call would be admitted now. Apps call it with their `call` key at `GET /admin/v1/budget-check?operation=<op>&tenant=<tenant>`. The key that asks is the caller, so a budget on a caller answers for that key's own calls; `GET /admin/v1/resolve` reads the caller the same way. It reads the counted spend, holds nothing and writes nothing:
 
 ```sh
 BOBR_KEY=$CALL_KEY bobr budget check --op support.reply --tenant trial-1
@@ -359,7 +371,7 @@ trial-calls      tenant=trial-1  2      2      0          yes   enforce  no
 A budget's `switch_to`, or else the operation's `budget_model`, names a model that calls run on once the budget is spent and no vendor of the route is left. Setting an operation's `budget_model` needs the `admin` role:
 
 ```sh
-bobr set operation support.promo --patch '{"budget_model": "tiny-1"}' --reason "the cheaper model when a budget is spent"
+bobr set operation support.promo --patch '{"budget_model": "tiny-1"}' --note "the cheaper model when a budget is spent"
 ```
 
 - The model needs no evals unless a suite sets a quality floor on the operation: then the model must clear it first (see [Quality floor](evals.md#quality-floor)). bobr asks about each operation and switch model once a minute, and about a new one within 2 seconds, so a new budget or switch model switches within seconds.
@@ -373,8 +385,8 @@ bobr set operation support.promo --patch '{"budget_model": "tiny-1"}' --reason "
 To cap the cheaper model too, add a hard budget on that model, split by tenant for a per-customer cap. Here each customer gets two calls of the support group on `chat-1`, then up to $1 on `tiny-1`:
 
 ```sh
-bobr set budget support-credits --spec '{"match": {"group": ["support"]}, "split_by": ["tenant"], "metric": "calls", "limit": 2, "hard": true, "switch_to": "tiny-1", "notify": ["ops-hook"]}' --reason "support credits per customer"
-bobr set budget tiny-credits --spec '{"match": {"model": ["tiny-1"]}, "split_by": ["tenant"], "limit": 1, "hard": true}' --reason "cap the cheaper model per customer"
+bobr set budget support-credits --spec '{"match": {"group": ["support"]}, "split_by": ["tenant"], "metric": "calls", "limit": 2, "hard": true, "switch_to": "tiny-1", "notify": ["ops-hook"]}' --note "support credits per customer"
+bobr set budget tiny-credits --spec '{"match": {"model": ["tiny-1"]}, "split_by": ["tenant"], "limit": 1, "hard": true}' --note "cap the cheaper model per customer"
 sleep 3
 ask acme; ask acme
 sleep 3   # the switch reads the counted spend, which trails the calls by a moment
@@ -397,6 +409,43 @@ X-Bobr-Vendor: fake-a
 ```
 
 The switch reads the counted spend: it starts once a bucket's counted spend reaches its limit. The counted spend trails the calls by a second or two, and a hard budget refuses a try whose hold does not fit in what is left ([Hard budgets](#hard-budgets)). So a call in that gap can be blocked rather than switched, and a hard `usd` bucket usually blocks its last calls before its counted spend reaches the limit, so it never switches. Give a hard budget that switches `metric: calls`, as here, or make it soft.
+
+## Quotas
+
+A quota is a budget limited to one caller (the key or the person that made a call) or one tenant. `bobr quota set` writes one budget for each caller and tenant you name, all in one change set, so each has its own limit and its own bar on the budgets page. Either every budget is written or none is, and each budget's change in history carries the change set's id (`change_set`). Here two keys, `ci-bot` and `nightly-job`, get $50 a month each:
+
+```sh
+bobr quota set --caller ci-bot --caller nightly-job --limit-usd 50 --window month --at-limit block --note "a monthly cap per key"
+bobr quota list
+```
+
+```text
+quota.caller.ci-bot: caller ci-bot, 50 usd a month, block at the limit; spent 12.5 so far (25%)
+quota.caller.nightly-job: caller nightly-job, 50 usd a month, block at the limit; spent 0 so far (0%)
+change set 7: Set quota for 2 callers
+BUDGET                    FOR                 LIMIT_USD  WINDOW  AT_LIMIT  SPENT_USD  USED
+quota.caller.ci-bot       caller ci-bot       50         month   block     12.5       25%
+quota.caller.nightly-job  caller nightly-job  50         month   block     0          0%
+```
+
+`--tenant` names a tenant the same way, and one write may name both, up to 1,000 callers and tenants in all. `--window` is `day` or `month` (the default). `--alert-at` is the share of the quota that alerts, above 0 and below 1 (default 0.8). `--at-limit` says what the quota does once spent, and sets these budget fields:
+
+| `--at-limit` | Budget fields | At the limit |
+| -- | -- | -- |
+| `block` | `hard: true` | the call is refused with 429 `budget_exceeded` ([Hard budgets](#hard-budgets)) |
+| `switch` | `switch_to`, the model `--switch-to` names | the call runs on that cheaper model ([The cheaper model at 100%](#the-cheaper-model-at-100)) |
+| `alert` | `mode: observe` | the call goes ahead, and the quota alerts |
+
+Each quota's budget matches its one caller or tenant and nothing else, with no `exclude` or `split_by`, in dollars. Its name is `quota.caller.<slug>` or `quota.tenant.<slug>`: the slug is the name in lowercase, with each run of other characters than `a-z` and `0-9` turned into one `-`, at most 48 characters. When the slug differs from the name, a dot and the first 8 hex characters of the name's SHA-256 follow, so `ops@acme.example` gets `quota.caller.ops-acme-example.<8 hex>` and two names never share a budget.
+
+- `--dry-run` shows what each caller or tenant has spent so far this window, and that share of the new quota, and writes nothing. The spend is the trusted calls the operator paid for, as the budget counts them, with the calls a renamed key made under its old name when its quota moved with it.
+- A quota names a key by its current name: a key's former name is refused, naming the key it is now.
+- bobr's own work calls under two callers of its own, `evals` (online evals, drift checks, calibrations) and `catalog` (catalog probes). A quota on either caps that work, and no key may take either name.
+- Setting a quota again rewrites its limit, window, alert and action, and keeps the budget's `notify`, `note`, `timezone`, `fail` and `exempt`.
+- A quota is a budget: `bobr budget show`, alerts, explain and the budget pages all work on it. A budget whose name starts with `quota.` keeps a quota's shape: a write that gives it a `split_by`, a second caller, a week window, a second alert point, or Block with a cheaper model is refused, and so is any other budget that takes such a name. A budget written under such a name before this rule, already out of that shape, may still be written as it is. Such a budget in a file applied to another project is refused there: rename it in the file first, or give it a quota's shape.
+- To remove a quota, choose Remove quota on Spend > Keys and agents, Spend > Tenants or a tenant's page, or delete its budget: `bobr delete budget quota.caller.ci-bot`. There is no quota delete route.
+- Renaming a key moves its quota: `bobr key rename` deletes `quota.caller.ci-bot` and writes the same quota as `quota.caller.ci-runner`, which keeps counting the calls made as `ci-bot`.
+- Writing a quota needs the `admin` role, as every budget write does. The routes are `GET /admin/v1/quotas` and `PUT /admin/v1/quotas`, and the MCP tools `quota_list` and `quota_set`.
 
 ## Alerts
 
@@ -433,7 +482,7 @@ ID  FIRED                 BUDGET           BUCKET          KIND       FRACTION  
 1   2026-11-26T13:36:57Z  trial-calls      tenant=trial-1  threshold  0.8       2026-11-26T13:36:57Z
 ```
 
-`bobr budget alerts --budget <budget> --kind <kind>` narrows the list. **The payload.** A channel gets a notification with `kind` `budget`, a one-line `title`, a plain `text`, `severity`, `at`, `link` (`#/budget/<name>`, or `#/capacity` for `vendor_billing`) and `data`, the alert as JSON. This is the `blocked` alert the hooks fake vendor got:
+`bobr budget alerts --budget <budget> --kind <kind>` narrows the list. **The payload.** A channel gets a notification with `kind` `budget`, a one-line `title`, a plain `text`, `severity`, `at`, `link` (`#/budget/<name>`, or `#/vendors/<vendor>` for `vendor_billing`) and `data`, the alert as JSON. This is the `blocked` alert the hooks fake vendor got:
 
 ```sh
 curl -s "$HOOKS/_fake/requests?path=/hook/ops-hook" | jq '.requests[].body | select(.data.kind == "blocked")'
@@ -496,7 +545,7 @@ bobr budget explain support-tenants | head -3
 ```
 
 ```text
-dollars of trusted attempts in group support except vendor fake-b, split by tenant, month of November 2026, UTC
+dollars of calls through bobr in group support except vendor fake-b, split by tenant, month of November 2026, UTC
 counter 0.15422  ledger 0.15422  drift 0
 ```
 
@@ -513,10 +562,10 @@ psql "$BOBR_DATABASE_URL" -c "$(bobr budget explain support-tenants --json | jq 
 (1 row)
 ```
 
-A daily check compares each budget's counter with the ledger for the current window and the last closed one, and recounts on any drift. `bobr budget recount <name> --reason <why>` (admin) recounts the current window now:
+A daily check compares each budget's counter with the ledger for the current window and the last closed one, and recounts on any drift. `bobr budget recount <name> --note <why>` (admin) recounts the current window now:
 
 ```sh
-bobr budget recount support-tenants --reason "check after a ledger import"
+bobr budget recount support-tenants --note "check after a ledger import"
 ```
 
 ```text
@@ -547,12 +596,13 @@ A hard budget would have blocked the calls after the limit; a soft one rerouted 
 
 ## Spend by tenant and variant
 
-`bobr spend` sums the ledger by any of its dimensions. For budgets, the useful ones are `--by tenant`, `--by variant` and `--by payer`, and `--tenant <tenant>` keeps one tenant's calls:
+`bobr spend` sums the ledger by any of its dimensions. For budgets, the useful ones are `--by tenant`, `--by variant`, `--by payer` and `--by caller`, and `--tenant <tenant>` keeps one tenant's calls:
 
 ```sh
 bobr spend --by tenant
 bobr spend --by variant
 bobr spend --by payer
+bobr spend --by caller
 bobr spend --by operation --tenant t1
 ```
 
@@ -569,6 +619,8 @@ TOTAL    11     1.976220  0.000000    0         1308  0           0            0
 
 `bobr spend` sums every row, trusted or not: `t1` holds the row the other app posted. `--trusted true` keeps only the rows bobr wrote or an admin imported.
 
+`--by caller` sums by the key or person that made each call; `--caller <name>` keeps one caller's calls.
+
 ## Vendor bills
 
 Import what each vendor billed per day from a CSV file, with the header `vendor,day,amount_usd` and one row per vendor and UTC day. It needs the `admin` role, replaces the bill of the same vendor and day, and is audited as kind `bills`:
@@ -579,7 +631,7 @@ vendor,day,amount_usd
 fake-a,$(date -u +%F),0.40
 fake-b,$(date -u +%F),0.05
 EOF
-bobr bills import bills.csv --reason "this month's invoices"
+bobr bills import bills.csv --note "this month's invoices"
 bobr bills reconcile
 ```
 
@@ -595,4 +647,4 @@ Here the row the other app posted is in `LEDGER` but not in `LEDGER (TRUSTED)`. 
 
 ## In the app
 
-Budgets (`#/budgets`) lists every budget with its state, spend and buckets. Each budget's page (`#/budget/<name>`) shows what it counts, its burn chart, its buckets, its alerts, the explain against the ledger, a hard budget's bounds and the spend that bypassed it. Only admins see the controls to create and edit a budget. The Capacity screen (`#/capacity`) is described in [Capacity](capacity.md).
+Budgets (`#/budgets`) lists every budget with its state, spend and buckets. Each row names what the budget counts, with its window under it ("Each month"). Its state reads blocking, in red, for a spent hard budget with no `switch_to`: a call it counts is refused when no vendor it leaves open and no cheaper model can take it. Any other spent budget reads over, not blocking, in amber; one whose window is being counted again (`counting`) reads catching up. Under the list, What the states mean opens one sentence for each state shown, and a line says that a tick on a bar marks where the budget alerts. A budget the forecast says runs out shows the date under what it spent (Runs out Dec 20), and a spent hard budget that counts only some callers says whose calls it blocks. A caller a budget names opens that caller's calls this month. Each budget's page (`#/budget/<name>`) shows what it counts, its burn chart, its buckets, its alerts, the explain against the ledger, a hard budget's bounds and the spend that bypassed it. An admin creates a budget with New budget and edits one with Edit, on the list or on its page. Both open the budget form: what it counts (with the former names a rename left, see [Renames](#renames)), the limit (and own limits for a budget that counts separately), the window, the alerts, what happens when it is spent, the exemptions and a note. Above the form, the budget reads in a few sentences. Review changes checks the change with a dry run and says it in words, says when saving starts a recount, and shows what the budget would have done in its current and previous window, beside what it does as it is. A note for the change history is optional. Delete budget is in the drawer's More menu, which can also copy the stored budget as JSON for the API. A vendor's holds, and the button that releases one, are on the vendor's page (`#/vendors/<vendor>`), described in [Capacity](capacity.md).

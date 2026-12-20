@@ -468,7 +468,7 @@ var (
 	evMeta  = CaseMeta{Tenant: "t", Entity: "e", Unit: "u", CallID: "c1", SourceCase: "case-0"}
 	evLabel = CaseLabel{Labeler: "ana@example.com", Choices: map[string]string{"helpful": "yes"}, Codes: []string{"invented_fact"}, At: t0}
 	evCand  = Candidate{Kind: CandidateSettings, Raw: "model:small-2", Variant: "concise", Override: &sett, File: "f.yaml", Operation: "support.reply",
-		Runner: "claude", Model: "haiku", RecordedRun: "run-1", RecordedCandidate: "stable"}
+		Runner: "claude", Model: "haiku", RecordedRun: "run-1", RecordedCandidate: "stable", Ran: &evRan}
 	evCalls    = RunCalls{Since: t0, Until: t1, Share: 0.5}
 	evRunJudge = RunJudge{Version: 3, Spec: evJudgeV, Rubric: evRubricV, RubricVersion: 2, ModelVersions: map[string]int64{"judge-1": 4}}
 	evSpecsV   = RunSpecs{Suite: &evSuiteV, Judges: map[string]RunJudge{"helpful": evRunJudge}}
@@ -536,7 +536,7 @@ var evContractCases = []contractCase{
 	{name: "CaseLabel", value: evLabel, keys: "labeler choices codes at", always: "labeler choices at"},
 	{name: "CaseCounts", value: CaseCounts{Added: 1, Changed: 2, Unchanged: 3, Removed: 4}, keys: "added changed unchanged removed", always: "added changed unchanged"},
 	{name: "Candidate", value: evCand,
-		keys: "kind raw variant override file operation runner model recorded_run recorded_candidate", always: "kind raw"},
+		keys: "kind raw variant override file operation runner model recorded_run recorded_candidate ran", always: "kind raw"},
 	{name: "StartRun",
 		value: StartRun{Kind: RunKindRun, Suite: "support-quality", Dataset: "support-gold", Judge: "helpful", Candidates: []string{"stable"}, Baseline: "stable",
 			Split: SplitHoldout, Repeats: 2, CapUSD: 1, Sample: 10, Seed: 3, Precision: 0.05, Fresh: true, Executor: ExecutorClient,
@@ -601,8 +601,10 @@ var evContractCases = []contractCase{
 		keys: "id rubric subject_key result_id call_id trace_id session_id priority reason labels_needed labels_done labelers locked_by locked_until " +
 			"status created_at",
 		always: "id rubric subject_key priority reason labels_needed labels_done status created_at"},
-	{name: "LabelQueue", value: LabelQueue{Rubric: "helpful", Pending: 4, Done: 3, Skipped: 2, Locked: 1},
-		keys: "rubric pending done skipped locked", always: "rubric pending done skipped locked"},
+	{name: "LabelQueue", value: LabelQueue{Rubric: "helpful", Pending: 4, Done: 3, Skipped: 2, Locked: 1,
+		Judges: []LabelQueueJudge{{Judge: "helpful", ToGo: 11}}},
+		keys: "rubric pending done skipped locked judges", always: "rubric pending done skipped locked judges"},
+	{name: "LabelQueueJudge", value: LabelQueueJudge{Judge: "helpful", ToGo: 11}, keys: "judge to_go", always: "judge to_go"},
 	{name: "LabelTask",
 		value: LabelTask{ID: "l1", Rubric: "helpful", Reason: "disagreement", Input: reqVal, Output: "o", Trace: &evTranscript, CallID: "c1", RunID: "run-1",
 			CaseID: "case-1", Operation: "support.reply", Variant: "concise", Model: "small-2", LockedUntil: t1},
@@ -621,4 +623,34 @@ var evContractCases = []contractCase{
 		always: "criterion held_out weighted kappa kappa_lower kappa_upper accuracy choices confusion precision recall"},
 	{name: "CalibrationBias", value: evBias, keys: "length_corr_diff same_family flip_rate", always: "length_corr_diff same_family flip_rate"},
 	{name: "CalibrationDev", value: evDev, keys: "pairs disagreements grader_errors", always: "pairs disagreements grader_errors"},
+}
+
+// TestLabelsToGo: the bar minus the held-out labels of the criterion with the fewest, at least 0; with no
+// calibration, the bar minus the held-out labels people gave so far.
+func TestLabelsToGo(t *testing.T) {
+	cal := func(held ...int) *Calibration {
+		c := &Calibration{}
+		for i, h := range held {
+			c.Metrics.Criteria = append(c.Metrics.Criteria, CriterionMetrics{Criterion: fmt.Sprintf("c%d", i), HeldOut: h})
+		}
+		return c
+	}
+	for _, c := range []struct {
+		name          string
+		min           int
+		cal           *Calibration
+		heldNow, want int
+	}{
+		{"no calibration, no labels", 30, nil, 0, 30},
+		{"no calibration, the labels people gave", 30, nil, 19, 11},
+		{"no calibration, enough", 10, nil, 19, 0},
+		{"the criterion with the fewest, not heldNow", 30, cal(31, 12), 99, 18},
+		{"every criterion at the bar", 30, cal(30, 34), 0, 0},
+		{"one criterion", 20, cal(32), 0, 0},
+		{"a calibration with no criteria", 30, cal(), 19, 30},
+	} {
+		if got := LabelsToGo(c.min, c.cal, c.heldNow); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
 }

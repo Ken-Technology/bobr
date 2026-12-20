@@ -303,8 +303,8 @@ func TestBatchOpenAPIHeaders(t *testing.T) {
 		t.Errorf("POST /v1/batch/jobs does not take %s", core.HeaderIdempotencyKey)
 	}
 	repoll := params(http.MethodPost, "/admin/v1/batch/chunks/{id}/repoll")
-	if p := repoll["header "+core.HeaderReason]; p == nil || !p.Required {
-		t.Errorf("the repoll route does not require %s", core.HeaderReason)
+	if p := repoll["header "+core.HeaderReason]; p == nil || p.Required {
+		t.Errorf("the repoll route does not take %s, or requires it; the note is optional", core.HeaderReason)
 	}
 	for _, key := range []string{"header " + core.HeaderOnBehalf, "query dry_run"} {
 		if repoll[key] == nil {

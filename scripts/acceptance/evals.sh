@@ -422,7 +422,7 @@ ADMIN_KEY=$(j .key)
 as admin
 want_exit "vendor add fake-a" 0 bobr vendor add fake-a --adapter openai --base-url http://127.0.0.1:9901/v1
 want_exit "vendor add fake-b" 0 bobr vendor add fake-b --adapter anthropic --base-url http://127.0.0.1:9902
-want_exit "model add small-1" 0 bobr model add small-1 --tier fake-a --tier fake-b --price-input 1 --price-output 2
+want_exit "model add small-1" 0 bobr model add small-1 --tier fake-a --tier fake-b --price-input 1 --price-output 2 --thinking-levels low,medium,high
 want_exit "group add support" 0 bobr group add support
 want_exit "op add support.reply" 0 bobr op add support.reply --group support --model small-1 --thinking low --max-tokens 512
 want_exit "key create evals-change" 0 bobr key create evals-change --role change --reason "eval demo" --json
@@ -670,13 +670,13 @@ demoted() {
 	local got
 	got=$(bobr judge status helpful --json | jq -r '"\(.status) (\(.reason // ""))"')
 	echo "$got"
-	[ "$got" = "advisory (model judge-1 changed)" ]
+	[ "$got" = "advisory (model judge-1 changed: the vendor model at fake-a is now judge-1-v2)" ]
 }
-wait_for 60 "judge helpful advisory (model judge-1 changed)" demoted
+wait_for 60 "judge helpful advisory (model judge-1 changed: the vendor model at fake-a is now judge-1-v2)" demoted
 gate 0 --suite support-quality --candidate model:small-2 --baseline variant:default
 want_eq "gate model:small-2, the judge advisory" pass "$(j .answer)"
 has_reason "decided on the code checks"
-has_reason "judge helpful v2 is advisory (model judge-1 changed): its scores are shown, not counted"
+has_reason "judge helpful v2 is advisory (model judge-1 changed: the vendor model at fake-a is now judge-1-v2): its scores are shown, not counted"
 want_exit "bobr judge calibrate helpful" 0 bobr judge calibrate helpful --json
 want_eq "status after calibrate" gate "$(j .status)"
 gate 7 --suite support-quality --candidate model:small-2 --baseline variant:default

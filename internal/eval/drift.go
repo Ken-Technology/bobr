@@ -9,23 +9,23 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
 
-// Demotion and drift: a judge at status gate loses it by itself when the evidence behind it no longer
-// holds. The loop "demote", every 15 seconds and one process at a time, demotes a gate judge whose model
-// object has a new version or whose rubric's choice keys changed: it writes an advisory calibration with
-// the same metrics and a judge_status change row, which the change webhook sends. A rubric edit that
-// keeps the choice keys carries the calibration forward to the rubric's new version, with no change row.
-// The loop "drift", every hour and one process at a time, re-scores the held-out labels of each gate
-// judge whose latest calibration is at least 7 days old, in a fresh calibration run, unless a calibration
-// run of the judge is running, paused or started in those 7 days; the calibration end hook then sets its
-// status as it does for any calibration.
+// Demotion and drift: a judge at status gate loses it by itself when the evidence behind it no longer holds. The
+// loop "demote", every 15 seconds and one process at a time, demotes a gate judge whose model answers differently
+// now (judgeModelChange: a change of which vendors and vendor models may answer, or of what a call is sent) or whose
+// rubric's choice keys changed: it writes an advisory calibration with the same metrics and a judge_status change
+// row, which the change webhook sends. A write that keeps both, a rubric edit that keeps the choice keys or a model
+// write that keeps what it answers (its limits, its price), carries the calibration forward to the new versions,
+// with no change row. The loop "drift", every hour and one process at a time, re-scores the held-out labels of each
+// gate judge last measured at least 7 days ago (runCalibration), in a fresh calibration run, unless a calibration
+// run of the judge is running, paused or started in those 7 days; the calibration end hook then sets its status as
+// it does for any calibration.
 
-// driftAge is how old a gate judge's latest calibration is before the drift loop checks it again.
+// driftAge is how long after a gate judge was last measured the drift loop checks it again.
 const driftAge = 7 * 24 * time.Hour
 
 func init() {
@@ -77,11 +77,11 @@ func demoteRound(ctx context.Context, s *Service) error {
 	return eachClassifyJudge(ctx, s, "demote", demoteJudge)
 }
 
-// demoteJudge reads the latest calibration of the judge's current version against the registry now. A
-// gate calibration whose judge model version or choice keys differ is demoted: an advisory copy on the
-// current model version, choice keys and rubric version, with no run, and its change row from gate. A
-// calibration on the current model version and choice keys but an older rubric version is copied to the
-// rubric's version with its status and reason, with no change row.
+// demoteJudge reads the latest calibration of the judge's current version against the registry now. A gate
+// calibration whose model answers differently now (judgeModelChange) or whose choice keys differ is demoted: an
+// advisory copy on the current model version, choice keys and rubric version, with no run, and its change row from
+// gate. A calibration whose model answers as it did and whose choice keys are the same, on an older rubric version or
+// model version, is copied to the versions now with its run, status and reason, with no change row.
 func demoteJudge(ctx context.Context, s *Service, project string, judge core.Object, spec core.JudgeSpec) error {
 	cal, err := s.store.LatestCalibration(ctx, project, judge.Name, judge.Version)
 	if errors.Is(err, core.ErrNotFound) {
@@ -108,20 +108,18 @@ func demoteJudge(ctx context.Context, s *Service, project string, judge core.Obj
 		}
 	}
 	now, keys := judgeModelVersion(spec, snap), choiceKeys(rubric)
-	modelChanged := cal.JudgeModelVersion != now
+	modelChanged, reason, err := judgeModelChange(ctx, s, project, judge.Name, spec, cal, snap)
+	if err != nil {
+		return err
+	}
 	keysChanged := !maps.EqualFunc(cal.Metrics.ChoiceKeys, keys, slices.Equal)
 	next := *cal
 	next.ID, next.RubricVersion = core.NewID(), rubricVersion
 	var change *core.Change
 	switch {
 	case cal.Status == core.JudgeGate && (modelChanged || keysChanged):
-		reason := "rubric " + spec.Rubric + " choices changed"
-		if modelChanged {
-			var copied map[string]int64
-			if spec.Model == "" {
-				copied = copiedVersions(ctx, s, project, judge.Name, cal.RunID)
-			}
-			reason = modelReason(spec, copied, snap.ModelVersion)
+		if !modelChanged {
+			reason = "rubric " + spec.Rubric + " choices changed"
 		}
 		next.RunID, next.JudgeModelVersion, next.Status, next.Reason = "", now, core.JudgeAdvisory, reason
 		next.Metrics.ChoiceKeys = keys
@@ -129,8 +127,11 @@ func demoteJudge(ctx context.Context, s *Service, project string, judge core.Obj
 			return err
 		}
 		change.Reason = "demotion " + next.ID
-	case !modelChanged && !keysChanged && cal.RubricVersion < rubricVersion:
-		// Carried forward: the copy keeps its run, status and reason, with no change row.
+	case !modelChanged && !keysChanged && (cal.RubricVersion < rubricVersion || cal.JudgeModelVersion < now):
+		// Carried forward: the copy keeps its run, status and reason, with no change row. On the model's version now
+		// too, so a run that copies that version reads it (evalgate.JudgeStatus). Versions only grow: a snapshot
+		// older than the calibration carries nothing back.
+		next.JudgeModelVersion = now
 	default:
 		return nil
 	}
@@ -142,8 +143,8 @@ func demoteJudge(ctx context.Context, s *Service, project string, judge core.Obj
 }
 
 // copiedVersions answers the model versions the calibration run copied for the judge; nil when there is
-// no run, or the run cannot be read or holds no copy of the judge. Only the demotion's reason depends on
-// it, so a run that cannot be read is a warning, not a judge's error.
+// no run, or the run cannot be read or holds no copy of the judge. A panel compared on a run that cannot
+// be read counts as changed (modelDiffs), so a read error is a warning, not a judge's error.
 func copiedVersions(ctx context.Context, s *Service, project, judge, runID string) map[string]int64 {
 	if runID == "" {
 		return nil
@@ -151,42 +152,33 @@ func copiedVersions(ctx context.Context, s *Service, project, judge, runID strin
 	run, err := s.store.GetEvalRun(ctx, project, runID)
 	if err != nil {
 		if !errors.Is(err, core.ErrNotFound) {
-			s.log.Warn("eval: a demotion could not read its calibration run", "project", project, "judge", judge, "run", runID, "err", err)
+			s.log.Warn("eval: a calibration's run could not be read", "project", project, "judge", judge, "run", runID, "err", err)
 		}
 		return nil
 	}
 	return run.Specs.Judges[judge].ModelVersions
 }
 
-// modelReason answers the reason of a demotion for a model change: "model <name> changed" for a model
-// judge; for a panel, "models <a>, <b> changed" naming, in panel order, the panel models whose version
-// now differs from the version the calibration's run copied, or "panel models changed" with no copy.
-func modelReason(spec core.JudgeSpec, copied, now map[string]int64) string {
-	if spec.Model != "" {
-		return "model " + spec.Model + " changed"
-	}
-	var changed []string
-	if copied != nil {
-		for _, m := range spec.Panel {
-			if copied[m] != now[m] {
-				changed = append(changed, m)
-			}
-		}
-	}
-	if len(changed) == 0 {
-		return "panel models changed"
-	}
-	return "models " + strings.Join(changed, ", ") + " changed"
-}
-
-// driftRound starts the drift check of each classify judge at gate whose latest calibration is at least
-// driftAge old at now and has no calibration run running, paused or started in the driftAge before now:
-// a fresh calibration run on the held-out labels, as the server itself.
+// driftRound starts the drift check of each classify judge at gate that was last measured at least driftAge before
+// now (runCalibration: when the run of its newest calibration that has one wrote it; a copy carried forward keeps that
+// time) and has no calibration run running, paused or started in the driftAge before now: a fresh calibration run on
+// the held-out labels, as the server itself.
 func driftRound(ctx context.Context, s *Service, now time.Time) error {
 	return eachClassifyJudge(ctx, s, "drift", func(ctx context.Context, s *Service, project string, judge core.Object, _ core.JudgeSpec) error {
-		_, cal, status, _, err := currentStatus(ctx, s, project, judge.Name)
-		if err != nil || status != core.JudgeGate || now.Sub(cal.CreatedAt) < driftAge {
+		version, cal, status, _, err := currentStatus(ctx, s, project, judge.Name)
+		if err != nil || status != core.JudgeGate {
 			return err
+		}
+		measured := cal.CreatedAt
+		ran, err := runCalibration(ctx, s, project, judge.Name, version)
+		if err != nil {
+			return err
+		}
+		if ran != nil && ran.JudgeVersion == version {
+			measured = ran.CreatedAt
+		}
+		if now.Sub(measured) < driftAge {
+			return nil
 		}
 		busy, err := calibrating(ctx, s, project, judge.Name, now.Add(-driftAge))
 		if err != nil || busy {

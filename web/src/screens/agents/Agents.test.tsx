@@ -8,7 +8,6 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { CLIENTS } from './Agents';
 import { agentFixtures, DEMO_KEY } from './fixtures';
-import { nav } from './index';
 
 const me = (role: string): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
@@ -22,18 +21,22 @@ const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' &
 describe('agents', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('registers Agents at order 70, off the phone bar', async () => {
-    expect(nav).toEqual([{ path: 'agents', label: 'Agents', icon: 'bot', order: 70 }]);
-    renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+  it('opens as a panel over Spend > Keys and agents', async () => {
+    renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     const side = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(side).getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
-    // The page title matches the sidebar; the first card says what the page is for.
-    expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 2, name: 'Connect an agent' })).toBeTruthy();
+    expect(within(side).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
+    // The header is the section's, with Keys and agents lit; the panel sits over the table, and its first card
+    // says what it is for.
+    expect(screen.getByRole('heading', { level: 1, name: 'Spend' })).toBeTruthy();
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
+    const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
+    expect(within(panel).getByRole('heading', { level: 2, name: 'Connect an agent' })).toBeTruthy();
+    expect(await screen.findByRole('table', { name: 'Keys and agents' })).toBeTruthy();
   });
 
   it('shows the MCP URL and a setup block per client', async () => {
-    renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+    renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     const url = `${location.origin}/mcp`;
     expect(await screen.findByText(url)).toBeTruthy();
     expect(para('An agent connects with a change key, set as BOBR_KEY where the agent runs and sent as Authorization: Bearer <key>.')).toBeTruthy();
@@ -51,7 +54,7 @@ describe('agents', () => {
   });
 
   it('copies the MCP URL', async () => {
-    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     const url = `${location.origin}/mcp`;
     await screen.findByText(url);
     // user-event puts its own clipboard on navigator; watch its writeText.
@@ -65,7 +68,7 @@ describe('agents', () => {
   });
 
   it('asks the person to copy by hand when the browser refuses', async () => {
-    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     await screen.findByText(`${location.origin}/mcp`);
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
     await user.click(screen.getByRole('button', { name: 'Copy the Codex setup' }));
@@ -74,7 +77,7 @@ describe('agents', () => {
   });
 
   it('lists the skills with the install command', async () => {
-    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+    const { user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     expect(await screen.findByText('bobr-model-switch')).toBeTruthy();
     expect(screen.getByText('bobr-spend-review')).toBeTruthy();
     expect(screen.getByText(/^Move one operation to another model/)).toBeTruthy();
@@ -92,7 +95,7 @@ describe('agents', () => {
 
   it('says when the server carries no skills', async () => {
     const none: FixtureRoute = { method: 'GET', path: '/admin/v1/skills', reply: () => ({ body: { skills: [] } }) };
-    renderWithApp({ routes: [none, ...agentFixtures()], hash: '#/agents' });
+    renderWithApp({ routes: [none, ...agentFixtures()], hash: '#/keys/connect' });
     expect(await screen.findByText('This server carries no skills.')).toBeTruthy();
     expect(screen.getByText('bobr skills install --agent claude')).toBeTruthy();
   });
@@ -106,22 +109,24 @@ describe('agents', () => {
         ? { status: 500, body: { error: { code: 'internal', message: 'the skills did not load' } } }
         : { body: { skills: [{ name: 'bobr-one', description: 'One skill.', version: '1.0.0', sha256: 'ab' }] } }),
     };
-    const { calls, user } = renderWithApp({ routes: [flaky, ...agentFixtures()], hash: '#/agents' });
+    const { calls, user } = renderWithApp({ routes: [flaky, ...agentFixtures()], hash: '#/keys/connect' });
     expect(await screen.findByText('the skills did not load')).toBeTruthy();
     fail = false;
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    // The panel's own Try again: the table under it has its own reads.
+    const panel = screen.getByRole('complementary', { name: 'Connect an agent' });
+    await user.click(within(panel).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('bobr-one')).toBeTruthy();
     expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/skills')).toHaveLength(2);
   });
 
   it('an admin creates a change key and sees it once', async () => {
-    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     await user.type(await screen.findByLabelText('Name'), 'agent-1');
-    await user.type(screen.getByLabelText('Reason'), 'for the release agent');
+    await user.type(screen.getByLabelText('Note (optional)'), 'for the release agent');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
 
     expect(await screen.findByText(DEMO_KEY)).toBeTruthy();
-    expect(screen.getByText('Copy this key now. bobr shows a key only once.')).toBeTruthy();
+    expect(screen.getByText('bobr shows a key once. Copy it now.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy the new key' })).toBeTruthy();
     const sent = posts(calls);
     expect(sent).toHaveLength(1);
@@ -134,7 +139,7 @@ describe('agents', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(DEMO_KEY)).toBeNull();
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('');
-    expect((screen.getByLabelText('Reason') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
     expect(document.body.textContent).not.toContain(DEMO_KEY);
   });
 
@@ -142,9 +147,9 @@ describe('agents', () => {
     // answer is set when the request reaches the route, which can be after the click returns.
     let answer: ((v: { status: number; body: unknown }) => void) | undefined;
     const slow: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: () => new Promise((r) => { answer = r; }) };
-    const { user } = renderWithApp({ routes: [slow, ...agentFixtures()], hash: '#/agents' });
+    const { user } = renderWithApp({ routes: [slow, ...agentFixtures()], hash: '#/keys/connect' });
     await user.type(await screen.findByLabelText('Name'), 'agent-2');
-    await user.type(screen.getByLabelText('Reason'), 'a second agent');
+    await user.type(screen.getByLabelText('Note (optional)'), 'a second agent');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(screen.getByRole('button', { name: 'Creating...' }).hasAttribute('disabled')).toBe(true);
     await waitFor(() => expect(answer).toBeDefined());
@@ -157,40 +162,62 @@ describe('agents', () => {
     const taken: FixtureRoute = {
       method: 'POST', path: '/admin/v1/keys', reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'key "agent-1" exists' } } }),
     };
-    const { user } = renderWithApp({ routes: [taken, ...agentFixtures()], hash: '#/agents' });
+    const { user } = renderWithApp({ routes: [taken, ...agentFixtures()], hash: '#/keys/connect' });
     const name = await screen.findByLabelText('Name');
     await user.type(name, 'agent-1');
-    await user.type(screen.getByLabelText('Reason'), 'for the release agent');
+    await user.type(screen.getByLabelText('Note (optional)'), 'for the release agent');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     const note = await screen.findByText('A key named agent-1 already exists. Choose another name.');
     expect(name.getAttribute('aria-describedby')).toBe(note.id);
     expect(name.getAttribute('aria-invalid')).toBe('true');
   });
 
+  it("a former name of another key says whose it is", async () => {
+    const former: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'key ci is a former name of key ci-2, and its calls count there; pick another name' } } }),
+    };
+    const { user } = renderWithApp({ routes: [former, ...agentFixtures()], hash: '#/keys/connect' });
+    await user.type(await screen.findByLabelText('Name'), 'ci');
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
+    expect(await screen.findByText('Key ci is a former name of key ci-2, and its calls count there. Choose another name.')).toBeTruthy();
+  });
+
   it('shows any other error in the form', async () => {
     const refused: FixtureRoute = {
       method: 'POST', path: '/admin/v1/keys', reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'this key cannot create keys' } } }),
     };
-    const { user } = renderWithApp({ routes: [refused, ...agentFixtures()], hash: '#/agents' });
+    const { user } = renderWithApp({ routes: [refused, ...agentFixtures()], hash: '#/keys/connect' });
     await user.type(await screen.findByLabelText('Name'), 'agent-1');
-    await user.type(screen.getByLabelText('Reason'), 'for the release agent');
+    await user.type(screen.getByLabelText('Note (optional)'), 'for the release agent');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect((await screen.findByRole('alert')).textContent).toBe('this key cannot create keys');
     expect(screen.getByRole('button', { name: 'Create key' }).hasAttribute('disabled')).toBe(false);
   });
 
-  it('a bad name or an empty reason sends nothing', async () => {
-    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+  it('creates a key with an empty note, sent as no header', async () => {
+    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
+    await user.type(await screen.findByLabelText('Name'), 'agent-1');
+    expect(screen.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
+    await user.click(screen.getByRole('button', { name: 'Create key' }));
+    expect(await screen.findByText(DEMO_KEY)).toBeTruthy();
+    const sent = posts(calls);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].headers).not.toHaveProperty('X-Bobr-Reason');
+  });
+
+  it('a bad name or a bad note sends nothing', async () => {
+    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     await user.type(await screen.findByLabelText('Name'), 'Agent 1');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(screen.getByText(/^Use 1 to 128 lowercase letters/)).toBeTruthy();
-    expect(screen.getByText('Say why you create this key.')).toBeTruthy();
+    expect(posts(calls)).toHaveLength(0);
 
     await user.clear(screen.getByLabelText('Name'));
     await user.type(screen.getByLabelText('Name'), 'agent-1');
-    await user.type(screen.getByLabelText('Reason'), 'line one');
+    await user.type(screen.getByLabelText('Note (optional)'), 'line one');
     // A control character cannot travel in the X-Bobr-Reason header.
-    (screen.getByLabelText('Reason') as HTMLInputElement).focus();
+    (screen.getByLabelText('Note (optional)') as HTMLInputElement).focus();
     await user.paste('\u0007');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(screen.queryByText(/^Use 1 to 128 lowercase letters/)).toBeNull();
@@ -198,11 +225,11 @@ describe('agents', () => {
     expect(posts(calls)).toHaveLength(0);
   });
 
-  it('a tab in the reason sends nothing, since the server refuses it', async () => {
-    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/agents' });
+  it('a tab in the note sends nothing, since the server refuses it', async () => {
+    const { calls, user } = renderWithApp({ routes: agentFixtures(), hash: '#/keys/connect' });
     await user.type(await screen.findByLabelText('Name'), 'agent-1');
-    await user.type(screen.getByLabelText('Reason'), 'line one');
-    (screen.getByLabelText('Reason') as HTMLInputElement).focus();
+    await user.type(screen.getByLabelText('Note (optional)'), 'line one');
+    (screen.getByLabelText('Note (optional)') as HTMLInputElement).focus();
     await user.paste('\tline two');
     await user.click(screen.getByRole('button', { name: 'Create key' }));
     expect(screen.getByText(/^A request header cannot carry/)).toBeTruthy();
@@ -210,7 +237,7 @@ describe('agents', () => {
   });
 
   it('a change member sees no key form', async () => {
-    renderWithApp({ routes: [me('change'), ...agentFixtures()], hash: '#/agents' });
+    renderWithApp({ routes: [me('change'), ...agentFixtures()], hash: '#/keys/connect' });
     expect(await screen.findByText(`${location.origin}/mcp`)).toBeTruthy();
     expect(para('Ask an admin for a change key for your agent.')).toBeTruthy();
     expect(screen.queryByText('Create an agent key')).toBeNull();

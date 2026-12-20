@@ -32,6 +32,7 @@ const (
 // factsEnv is a dbEnv whose catalog file is demo-v3, with pass 10 the only pass and the basic gates and the build
 // gate the only gates, so a step another file adds does not change what these tests see. Project demo has vendor
 // fake-a (bound to demo-a), vendor fake-b (bound to demo-b) and vendor fake-m (bound to demo-a, its prices manual).
+// The project's price_change and limits_change rules are auto.
 func factsEnv(t *testing.T) *dbEnv {
 	t.Helper()
 	onlyGates(t, basicAndBuild)
@@ -43,6 +44,9 @@ func factsEnv(t *testing.T) *dbEnv {
 	factsPut(t, e, core.KindVendor, "fake-b", `{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-b","list":"off"}}`)
 	factsPut(t, e, core.KindVendor, "fake-m",
 		`{"adapter":"openai","base_url":"http://127.0.0.1:9/v1","catalog":{"provider":"demo-a","list":"off","prices":"manual"}}`)
+	// The tests written before upstream rules see prices and limits follow on their own: the project's price_change
+	// and limits_change rules are auto. A test of another rule writes its own.
+	factsPut(t, e, core.KindSettings, "project", `{"catalog":{"upstream":{"price_change":"auto","limits_change":"auto"}}}`)
 	return e
 }
 
@@ -179,7 +183,7 @@ func TestFactsFollowCatalogPrice(t *testing.T) {
 		t.Fatalf("swift-3's changes %+v %v, want the build and the price", changes, err)
 	}
 	if c := changes[0]; c.Version != v2 || c.Actor != "catalog" || c.ActorKind != "system" ||
-		c.Reason != "catalog facts from "+factsSourceURL+": model input $3 -> $2.4" {
+		c.Reason != "catalog facts from "+factsSourceURL+": model input $3.00 -> $2.40" {
 		t.Errorf("the price change %+v", c)
 	}
 
@@ -212,7 +216,7 @@ func TestFactsFollowVendorPrice(t *testing.T) {
 		t.Fatalf("swift-3 version %d: %+v, want fake-a's own price at input 2.4 and the model's price kept", v, m)
 	}
 	changes, err := e.st.ListChanges(ctx, "demo", core.KindModel, "swift-3", 0, 1)
-	if err != nil || len(changes) != 1 || changes[0].Reason != "catalog facts from "+factsSourceURL+": fake-a input $3 -> $2.4" {
+	if err != nil || len(changes) != 1 || changes[0].Reason != "catalog facts from "+factsSourceURL+": fake-a input $3.00 -> $2.40" {
 		t.Errorf("the change %+v %v", changes, err)
 	}
 	notices := factsNotices(t, e, "price.changed")
@@ -224,14 +228,13 @@ func TestFactsFollowVendorPrice(t *testing.T) {
 	}
 }
 
-// A price with no source, source manual or source carried, and a price on a vendor whose catalog prices are
+// A price with no source or source manual, and a price on a vendor whose catalog prices are
 // manual, are never written; nor are the limits of a model with none of the catalog's prices.
 func TestFactsLeavePeoplesPrices(t *testing.T) {
 	e := factsEnv(t)
 	people := map[string]string{
-		"plain-3":   factsSwift3(`{"input":3,"output":12}`),
-		"manual-3":  factsSwift3(`{"input":3,"output":12,"source":"manual"}`),
-		"carried-3": factsSwift3(`{"input":3,"output":12,"source":"carried"}`),
+		"plain-3":  factsSwift3(`{"input":3,"output":12}`),
+		"manual-3": factsSwift3(`{"input":3,"output":12,"source":"manual"}`),
 		"bound-3": `{"catalog":"acme/swift-3","types":["chat"],"capabilities":{"context_window":128000,"max_output_tokens":8192},` +
 			`"price":` + factsCatalogPrice + `,"route":[{"vendors":[{"vendor":"fake-m","vendor_model":"swift-3"}]}]}`,
 		"small-3": `{"catalog":"acme/swift-3","types":["chat"],"capabilities":{"context_window":32000,"max_output_tokens":2048},` +
@@ -326,6 +329,14 @@ func TestFactsOnlyAfterOK(t *testing.T) {
 	}
 	if _, v := factsModel(t, e, "swift-3"); v != 3 {
 		t.Fatalf("swift-3 is version %d after passes of runs that were not ok, want 3", v)
+	}
+	// A price applied once is stored and never applied again; forget it, so the pass of an ok run writes again.
+	stored, err := e.st.ListInboxItems(ctx, core.InboxQuery{Project: "demo", Kinds: []string{core.InboxPriceChange}})
+	if err != nil || len(stored) != 1 {
+		t.Fatalf("stored price items %+v %v, want the one the ok run applied", stored, err)
+	}
+	if err := e.st.DeleteInboxItems(ctx, "demo", []string{stored[0].ID}); err != nil {
+		t.Fatal(err)
 	}
 	if err := factsPass(ctx, e.s, "demo", &RunResult{Run: core.CatalogRun{Status: "ok"}}, RunOptions{}); err != nil {
 		t.Fatal(err)
@@ -478,7 +489,7 @@ func TestFactsSharedModelPrice(t *testing.T) {
 	if p := m.Route[1].Vendors[0].Price; p == nil || p.Input != 3 || p.Output != 12 || p.Source != "catalog" || p.SourceURL != factsSourceURL {
 		t.Fatalf("fake-b's price %+v, want demo-b's input 3 as its own", p)
 	}
-	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3 -> $2.4; fake-b keeps its price" {
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3.00 -> $2.40; fake-b keeps its price" {
 		t.Errorf("the reason %q", r)
 	}
 	notices := factsNotices(t, e, "price.changed")
@@ -507,7 +518,7 @@ func TestFactsOtherVendorPrice(t *testing.T) {
 	if p := m.Route[1].Vendors[0].Price; p == nil || p.Input != 3.3 || p.Source != "catalog" {
 		t.Fatalf("fake-b's price %+v, want demo-b's input 3.3", p)
 	}
-	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": fake-b input $3 -> $3.3" {
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": fake-b input $3.00 -> $3.30" {
 		t.Errorf("the reason %q", r)
 	}
 	notices := factsNotices(t, e, "price.changed")
@@ -539,7 +550,7 @@ func TestFactsUnwrittenVendorsKeepTheirBill(t *testing.T) {
 			t.Errorf("%s's price %+v, want the model's old price %+v", rv.Vendor, rv.Price, want)
 		}
 	}
-	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3 -> $2.4; fake-m keeps its price; fake-u keeps its price" {
+	if r := factsLastReason(t, e, "swift-3"); r != "catalog facts from "+factsSourceURL+": model input $3.00 -> $2.40; fake-m keeps its price; fake-u keeps its price" {
 		t.Errorf("the reason %q", r)
 	}
 	notices := factsNotices(t, e, "price.changed")
@@ -566,7 +577,7 @@ func TestFactsListingPrice(t *testing.T) {
 	if want := (core.Price{Input: 2, Output: 9, Source: "listing"}); v != 2 || !reflect.DeepEqual(m.Price, want) {
 		t.Fatalf("listed-3 version %d at %+v, want %+v", v, m.Price, want)
 	}
-	if r := factsLastReason(t, e, "listed-3"); r != "catalog facts from http://127.0.0.1:9/fake-l/v1: model input $2.5 -> $2" {
+	if r := factsLastReason(t, e, "listed-3"); r != "catalog facts from http://127.0.0.1:9/fake-l/v1: model input $2.50 -> $2.00" {
 		t.Errorf("the reason %q", r)
 	}
 	if n := factsNotices(t, e, "price.changed"); len(n) != 1 || n[0].Subject != "model:listed-3" {
@@ -669,8 +680,8 @@ func TestFactsReason(t *testing.T) {
 	w.price("fake-b", "https://example.com/b", core.Price{Output: 12}, core.Price{Output: 10})
 	w.price("fake-c", "https://example.com/c", core.Price{Input: 1, Source: "catalog"}, core.Price{Input: 1, Source: "listing"})
 	w.price("fake-d", "https://example.com/a", core.Price{CacheRead: 0}, core.Price{CacheRead: 0.3})
-	want := "catalog facts from https://example.com/a and 2 more: model input $3 -> $2.4; fake-b output $12 -> $10; " +
-		"fake-c source catalog -> listing; fake-d cache read unset -> $0.3"
+	want := "catalog facts from https://example.com/a and 2 more: model input $3.00 -> $2.40; fake-b output $12.00 -> $10.00; " +
+		"fake-c source catalog -> listing; fake-d cache read unset -> $0.30"
 	if got := w.reason(); got != want {
 		t.Errorf("reason %q\nwant %q", got, want)
 	}
@@ -690,5 +701,26 @@ func TestFactsReason(t *testing.T) {
 	}
 	if !slices.Equal(kind.parts, []string{"fake-a unit kind image -> second"}) {
 		t.Errorf("a unit kind change says %q", kind.parts)
+	}
+}
+
+// A model stored with a retry_ms past the write bound, as an older bobr let a person set, still follows the catalog's
+// price: the facts pass carries the stored value unchanged, which the store takes.
+func TestFactsFollowCatalogPriceWithOldRetryMS(t *testing.T) {
+	e := factsEnv(t)
+	ctx := context.Background()
+	factsPut(t, e, core.KindModel, "swift-3", `{"catalog":"acme/swift-3","types":["chat"],`+
+		`"capabilities":{"context_window":128000,"max_output_tokens":8192},"price":`+factsCatalogPrice+`,`+
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"swift-3","on":{"server_error":"retry"},"retry_ms":200000}]}]}`)
+	if _, err := e.st.Pool().Exec(ctx, `UPDATE registry_objects SET spec = jsonb_set(spec, '{route,0,vendors,0,retry_ms}', '300000')
+		WHERE project = 'demo' AND kind = 'model' AND name = 'swift-3'`); err != nil {
+		t.Fatal(err)
+	}
+	factsFile(t, e, "demo-v4.yaml")
+	factsRunOK(t, e)
+	m, v := factsModel(t, e, "swift-3")
+	if v != 2 || m.Price.Input != 2.4 || m.Route[0].Vendors[0].RetryMS != 300_000 {
+		t.Fatalf("swift-3 version %d: input price %v, retry_ms %d; want version 2, the catalog's 2.4, retry_ms 300000 kept",
+			v, m.Price.Input, m.Route[0].Vendors[0].RetryMS)
 	}
 }

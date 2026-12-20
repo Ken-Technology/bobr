@@ -206,8 +206,8 @@ func TestKeyCreateTenantAndGrants(t *testing.T) {
 	for _, c := range []struct{ body, msg string }{
 		{`{"name":"r","role":"read","tenant":"acme"}`, "tenant and grants are allowed only on call and change keys"},
 		{`{"name":"a","role":"admin","grants":["tenant_keys"]}`, "tenant and grants are allowed only on call and change keys"},
-		{`{"name":"b","role":"call","grants":["bogus"]}`, `grant must be tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not "bogus"`},
-		{`{"name":"p","role":"call","grants":["prompts:Support/"]}`, `grant must be tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not "prompts:Support/"`},
+		{`{"name":"b","role":"call","grants":["bogus"]}`, `grant must be tenant_keys, tenant_data, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not "bogus"`},
+		{`{"name":"p","role":"call","grants":["prompts:Support/"]}`, `grant must be tenant_keys, tenant_data, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not "prompts:Support/"`},
 		{`{"name":"d","role":"call","grants":["tenant_keys","tenant_keys"]}`, "grant tenant_keys is given twice"},
 		{`{"name":"l","role":"call","tenant":"` + strings.Repeat("t", 257) + `"}`, "tenant must be at most 256 bytes of plain text, with no space at either end"},
 		{`{"name":"c","role":"call","tenant":"a\nb"}`, "tenant must be at most 256 bytes of plain text, with no space at either end"},
@@ -289,7 +289,7 @@ func TestTenantBoundKeyCLI(t *testing.T) {
 
 	list := srv.MustCLI(t, "key", "list")
 	lines := strings.Split(strings.TrimSpace(list), "\n")
-	if head := strings.Fields(lines[0]); len(head) < 2 || head[len(head)-2] != "TENANT" || head[len(head)-1] != "GRANTS" {
+	if head := strings.Fields(lines[0]); len(head) < 4 || head[len(head)-4] != "TENANT" || head[len(head)-3] != "GRANTS" {
 		t.Fatalf("key list header: %s", list)
 	}
 	found := false
@@ -297,9 +297,9 @@ func TestTenantBoundKeyCLI(t *testing.T) {
 		f := strings.Fields(line)
 		switch {
 		case len(f) > 1 && f[1] == "acme-app":
-			found = f[len(f)-2] == "acme" && f[len(f)-1] == "tenant_keys"
+			found = f[len(f)-3] == "acme" && f[len(f)-2] == "tenant_keys"
 		case len(f) > 1 && f[1] == "admin":
-			if f[len(f)-2] != "-" || f[len(f)-1] != "-" {
+			if f[len(f)-3] != "-" || f[len(f)-2] != "-" {
 				t.Errorf("the admin key's row: %s", line)
 			}
 		}

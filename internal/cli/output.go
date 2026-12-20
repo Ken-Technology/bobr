@@ -141,7 +141,7 @@ func urlProblem(u string) string {
 }
 
 // headerProblem says which header HTTP cannot carry, or "": a value with a line break or another control
-// character, such as a --reason of two lines. The headers are checked by name, so the answer is stable.
+// character, such as a --note of two lines. The headers are checked by name, so the answer is stable.
 func headerProblem(h map[string]string) string {
 	for _, name := range slices.Sorted(maps.Keys(h)) {
 		if strings.ContainsFunc(h[name], func(r rune) bool { return r < ' ' && r != '\t' || r == 0x7f }) {

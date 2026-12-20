@@ -61,7 +61,7 @@ The keys you had work again after the restore, since they are in the database. T
 
 ## The registry alone, as a file
 
-`bobr export` writes the whole registry of your project as YAML, one document per object: the settings, vendors, models, groups, operations, overrides and the rest. It is the config, not the data: it holds no ledger rows, no keys, no secrets and no captures. A vendor names its key only by the secret's name, `key_ref`. Keep the file in git, or use it to copy a project's config to another bobr.
+`bobr export` writes the whole registry of your project as YAML, one document per object: the settings, vendors, models, groups, operations, overrides and the rest. It is the config, not the data: it holds no ledger rows, no keys, no secrets and no captures. A vendor names its key only by the secret's name, `key_ref`. Keep the file in git, or use it to copy a project's config to another bobr. The app's Settings > Export downloads the same file.
 
 ```sh test
 dir=$(mktemp -d)
@@ -77,10 +77,10 @@ spec:
   key_ref: fake-a
 ```
 
-`bobr apply` writes the file back, in one transaction: each object that differs from the file is written, and each write is an audited change with your reason. Run it with `--dry-run` first, which shows the changes and writes nothing. Right after the export, the file and the registry match:
+`bobr apply` writes the file back, in one transaction: each object that differs from the file is written, and each write is an audited change, with your note when you give one. Run it with `--dry-run` first, which shows the changes and writes nothing. Right after the export, the file and the registry match:
 
 ```sh test
-bobr apply "$dir/registry.yaml" --dry-run --reason "docs: restore check"
+bobr apply "$dir/registry.yaml" --dry-run --note "docs: restore check"
 ```
 
 ```text output
@@ -90,8 +90,8 @@ no changes
 `apply` leaves alone the objects the file does not name. With `--prune`, it deletes them too, so the registry ends up exactly as the file says. Add an operation the file does not name, and a dry run with `--prune` shows it would go:
 
 ```sh test
-bobr op add support.reply --group support --model small-1 --reason "docs: an operation the file does not name"
-bobr apply "$dir/registry.yaml" --prune --dry-run --reason "docs: restore check"
+bobr op add support.reply --group support --model small-1 --note "docs: an operation the file does not name"
+bobr apply "$dir/registry.yaml" --prune --dry-run --note "docs: restore check"
 ```
 
 ```text output

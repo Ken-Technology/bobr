@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Ken-Technology/bobr/internal/api"
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/gate"
 	"github.com/Ken-Technology/bobr/internal/registry"
 	"github.com/Ken-Technology/bobr/internal/secretbox"
 	"github.com/Ken-Technology/bobr/internal/server/servertest"
@@ -139,6 +141,57 @@ func TestKeyCheck(t *testing.T) {
 	wantError(t, resp, body, 401, "unauthorized", "invalid API key")
 }
 
+// The status answers the circuit breaker's thresholds the server's gate runs with.
+func TestStatusBreaker(t *testing.T) {
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "GET", "/admin/v1/status", "")
+	v := decode(t, body)
+	if resp.StatusCode != 200 || !sameJSON(t, v["breaker"],
+		`{"failures":5,"cool_down_ms":30000,"vendor_cool_down_ms":300000,"max_open_ms":3600000,"slow_timeout_ms":5000}`) {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	if v["ready"] != true || v["project"] != "demo" || v["version"] != "test" || v["last_change_id"] == nil || v["skipped_objects"] == nil {
+		t.Fatalf("status lost a field: %s", body)
+	}
+}
+
+// The status reads breaker from the server's gate, not from the defaults, and adds no field but breaker.
+func TestStatusBreakerFollowsTheGate(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) {
+		p.Gate = gate.New(p.Clock, nil, gate.Options{Threshold: 3, CoolDown: 1500 * time.Millisecond, VendorCoolDown: 90 * time.Minute})
+	})
+	resp, body := srv.Do(t, "GET", "/admin/v1/status", "")
+	v := decode(t, body)
+	if resp.StatusCode != 200 || !sameJSON(t, v["breaker"],
+		`{"failures":3,"cool_down_ms":1500,"vendor_cool_down_ms":5400000,"max_open_ms":3600000,"slow_timeout_ms":5000}`) {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	keys := []string{}
+	for k := range v {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if want := []string{"breaker", "last_change_id", "project", "ready", "skipped_objects", "version"}; !slices.Equal(keys, want) {
+		t.Fatalf("status fields = %v, want %v", keys, want)
+	}
+}
+
+// silentGate is a gate that does not tell its thresholds.
+type silentGate struct{ core.Gate }
+
+// A gate with no Rules leaves breaker out, and every other field stays.
+func TestStatusWithoutBreaker(t *testing.T) {
+	srv := servertest.Start(t, func(p *api.Parts) { p.Gate = silentGate{p.Gate} })
+	resp, body := srv.Do(t, "GET", "/admin/v1/status", "")
+	v := decode(t, body)
+	if _, ok := v["breaker"]; resp.StatusCode != 200 || ok {
+		t.Fatalf("status: %d %s", resp.StatusCode, body)
+	}
+	if v["ready"] != true || v["project"] != "demo" || v["version"] != "test" || v["last_change_id"] == nil || v["skipped_objects"] == nil {
+		t.Fatalf("status lost a field: %s", body)
+	}
+}
+
 // downStore is a store that cannot reach its database.
 type downStore struct{ core.Store }
 
@@ -228,10 +281,13 @@ func TestObjects(t *testing.T) {
 		t.Fatalf("empty list: %d %s", resp.StatusCode, body)
 	}
 
-	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`)
-	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
-	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`, "X-Bobr-Reason", "  ")
-	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
+	// A write needs no note: a dry run with none, or with a blank one, answers what it would write.
+	for _, h := range [][]string{nil, {"X-Bobr-Reason", "  "}} {
+		resp, body = srv.Do(t, "PUT", path+"?dry_run=true", `{"spec":{"owners":["a@example.com"]}}`, h...)
+		if resp.StatusCode != 200 || at(decode(t, body), "change", "id") != 0.0 || at(decode(t, body), "change", "reason") != "" {
+			t.Fatalf("dry run with the note header %q: %d %s", h, resp.StatusCode, body)
+		}
+	}
 
 	resp, body = srv.Do(t, "PUT", path, `{"spec":{"owners":["a@example.com"]}}`, "X-Bobr-Reason", "set up support", "X-Bobr-On-Behalf-Of", "OPS-1")
 	if resp.StatusCode != 200 {
@@ -291,9 +347,7 @@ func TestObjects(t *testing.T) {
 	}
 
 	// Delete: a dry run first, then the delete.
-	resp, body = srv.Do(t, "DELETE", path, "")
-	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
-	resp, body = srv.Do(t, "DELETE", path+"?dry_run=true", "", reason...)
+	resp, body = srv.Do(t, "DELETE", path+"?dry_run=true", "")
 	if resp.StatusCode != 200 || at(decode(t, body), "change", "id") != 0.0 {
 		t.Fatalf("dry run delete: %d %s", resp.StatusCode, body)
 	}
@@ -319,8 +373,8 @@ func TestSecrets(t *testing.T) {
 	srv := servertest.Start(t)
 	ctx := context.Background()
 
-	resp, body := srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-test"}`)
-	wantError(t, resp, body, 400, "invalid", "X-Bobr-Reason is required")
+	resp, body := srv.Do(t, "PUT", "/admin/v1/secrets/fake-a", `{"value":"sk-test"}`, "X-Bobr-Reason", longNote)
+	wantError(t, resp, body, 400, "invalid", tooLongNote)
 	if _, err := srv.Store.GetSecret(ctx, "demo", "fake-a"); !errors.Is(err, core.ErrNotFound) {
 		t.Fatalf("a refused write stored the secret: %v", err)
 	}

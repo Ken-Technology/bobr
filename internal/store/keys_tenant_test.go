@@ -98,6 +98,8 @@ func TestCreateKeyBindingRules(t *testing.T) {
 		"tenant with a space": {Role: core.RoleCall, Tenant: " acme"},
 		"tenant with a tab":   {Role: core.RoleCall, Tenant: "acme\t"},
 		"read budget-limits":  {Role: core.RoleRead, Grants: []string{core.BudgetLimitsGrant("ai-allowance")}},
+		"bound tenant_data":   {Role: core.RoleCall, Tenant: "acme", Grants: []string{core.GrantTenantData}},
+		"admin tenant_data":   {Role: core.RoleAdmin, Grants: []string{core.GrantTenantData}},
 	} {
 		k.ID, k.Project, k.Name, k.Prefix = core.NewID(), "demo", "refused", "bobr_refused"
 		if _, err := st.CreateKey(ctx, k, "hash-"+k.ID, audit); !errors.Is(err, core.ErrInvalid) {
@@ -111,9 +113,10 @@ func TestCreateKeyBindingRules(t *testing.T) {
 
 	msgs := map[string]core.APIKey{
 		"tenant must be at most 256 bytes of plain text": {Role: core.RoleCall, Tenant: "a\x7f"},
-		`grant must be tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not "bogus"`: {Role: core.RoleCall, Grants: []string{"bogus"}},
+		`grant must be tenant_keys, tenant_data, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not "bogus"`: {Role: core.RoleCall, Grants: []string{"bogus"}},
 		"grant tenant_keys is given twice":                           {Role: core.RoleChange, Grants: []string{core.GrantTenantKeys, core.GrantTenantKeys}},
 		"tenant and grants are allowed only on call and change keys": {Role: core.RoleRead, Grants: []string{core.GrantTenantKeys}},
+		"a key bound to a tenant cannot carry tenant_data":           {Role: core.RoleChange, Tenant: "acme", Grants: []string{core.GrantTenantKeys, core.GrantTenantData}},
 	}
 	for want, k := range msgs {
 		k.ID, k.Project, k.Name, k.Prefix = core.NewID(), "demo", "refused", "bobr_refused"
@@ -145,6 +148,19 @@ func TestCreateKeyBindingRules(t *testing.T) {
 	found, err = st.FindKey(ctx, "hash-acme-limits")
 	if err != nil || found.Role != core.RoleCall || !slices.Equal(found.Grants, []string{"budget-limits:ai-allowance"}) {
 		t.Fatalf("budget-limits key: %+v %v", found, err)
+	}
+
+	// tenant_data is for an unbound call or change key: the backend that deletes a tenant's data acts for every tenant.
+	for role, prefix := range map[core.Role4Key]string{core.RoleCall: "bobr_erasecl", core.RoleChange: "bobr_erasech"} {
+		k := core.APIKey{ID: core.NewID(), Project: "demo", Name: "erase-" + string(role), Role: role, Prefix: prefix,
+			Grants: []string{core.GrantTenantData}}
+		if _, err := st.CreateKey(ctx, k, "hash-erase-"+string(role), audit); err != nil {
+			t.Fatalf("%s key with tenant_data: %v", role, err)
+		}
+		found, err = st.FindKey(ctx, "hash-erase-"+string(role))
+		if err != nil || found.Role != role || found.Tenant != "" || !slices.Equal(found.Grants, []string{"tenant_data"}) {
+			t.Fatalf("%s key with tenant_data: %+v %v", role, found, err)
+		}
 	}
 }
 

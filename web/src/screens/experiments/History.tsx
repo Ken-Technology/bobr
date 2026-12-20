@@ -332,8 +332,8 @@ function settingText(v: unknown): string {
   return String(v);
 }
 
-// settingsChanges names each setting of each variant that differs from the phase before: "concise model ab-small
-// to ab-flaky".
+// settingsChanges names each setting of each variant that differs from the phase before: "concise model small-1
+// to mid-1".
 function settingsChanges(before: S['Phase'], after: S['Phase']): string[] {
   const out: string[] = [];
   for (const v of after.variants) {

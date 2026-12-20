@@ -1,0 +1,320 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import type { UserEvent } from '@testing-library/user-event';
+import type { ApiRequest } from '../../api/client';
+import type { ModelSpec } from '../../api/types';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderWithApp } from '../../test/render';
+import { priceKeeping, UNCONFIRMED_TEXT, withPriceSource } from './ModelsBulk';
+
+const model = (name: string, version: number, spec: ModelSpec) => ({
+  project: 'demo', kind: 'model', name, version, spec, updated_at: '2026-12-01T10:00:00Z', updated_by: 'ana@example.com',
+});
+
+// large-1: its own price, set by hand, linked to the catalog. mid-1: no price of its own; one entry's price comes
+// from the vendor's list, the other's was typed in. embed-1: no price at all.
+const LARGE: ModelSpec = {
+  types: ['chat'], catalog: 'acme/swift-3', price: { input: 3, output: 15 },
+  route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-large' }, { vendor: 'fake-b', vendor_model: 'b-large' }] }],
+};
+const MID: ModelSpec = {
+  types: ['chat'],
+  route: [
+    { vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid', price: { input: 0.1, output: 0.4, source: 'listing' } }] },
+    { vendors: [{ vendor: 'fake-c', vendor_model: 'c-mid', price: { input: 0.2, output: 0.8 } }] },
+  ],
+};
+const EMBED: ModelSpec = { types: ['embedding'], route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a-embed' }] }] };
+// small-1-1214: added as a copy of small-1, so its price was carried and no catalog has confirmed it.
+const COPIED: ModelSpec = {
+  types: ['chat'], price: { input: 0.2, output: 0.8, source: 'carried' },
+  route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'small-1-1214' }] }],
+};
+const MODELS = [model('embed-1', 7, EMBED), model('large-1', 4, LARGE), model('mid-1', 2, MID)];
+
+interface Refusal { status: number; code: string; message: string }
+
+// routes answers the registry's lists, and POST /admin/v1/change-sets as the server does: one change per write,
+// ids 0 on a dry run, a set when two or more change. posts records each change-set request.
+function routes(posts: ApiRequest[], refuse?: Refusal): FixtureRoute[] {
+  return [
+    { method: 'GET', path: /^\/admin\/v1\/objects\/([a-z_]+)$/, reply: (_req, m) => ({ body: m![1] === 'model' ? MODELS : [] }) },
+    {
+      method: 'POST',
+      path: '/admin/v1/change-sets',
+      reply: (req) => {
+        posts.push(req);
+        if (refuse) return { status: refuse.status, body: { error: { code: refuse.code, message: refuse.message } } };
+        const dry = req.query.get('dry_run') === 'true';
+        const body = JSON.parse(req.body!) as { title?: string; writes: { kind: string; name: string; spec?: unknown; delete?: boolean }[] };
+        const changes = body.writes.map((w, i) => {
+          const was = MODELS.find((o) => o.name === w.name)!;
+          return {
+            id: dry ? 0 : 40 + i, project: 'demo', kind: w.kind, name: w.name, version: was.version + 1, before: was.spec,
+            after: w.delete ? null : w.spec, reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com',
+            actor_kind: 'user', created_at: '2026-12-15T10:00:00Z',
+          };
+        });
+        const set = changes.length > 1
+          ? { id: dry ? 0 : 12, project: 'demo', title: body.title ?? '', note: '', actor: 'ana@example.com', actor_kind: 'user', size: changes.length, created_at: '2026-12-15T10:00:00Z' }
+          : null;
+        return { body: { change_set: set, changes, unchanged: [], warnings: [] } };
+      },
+    },
+  ];
+}
+
+const reader: FixtureRoute = {
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
+};
+const bar = () => screen.getByRole('group', { name: 'Selected models' });
+async function tick(user: UserEvent, ...names: string[]) {
+  for (const n of names) await user.click(await screen.findByRole('checkbox', { name: `Select ${n}` }));
+}
+
+describe('priceKeeping and withPriceSource', () => {
+  it('reads how each model keeps its prices', () => {
+    expect(priceKeeping(LARGE)).toBe('hand');
+    expect(priceKeeping(MID)).toBe('mixed');
+    expect(priceKeeping(EMBED)).toBe('none');
+    expect(priceKeeping(withPriceSource(MID, 'catalog'))).toBe('follow');
+    expect(priceKeeping(COPIED)).toBe('unconfirmed');
+    expect(priceKeeping({ ...MID, route: [...MID.route!, { vendors: [{ vendor: 'fake-b', vendor_model: 'b-mid', price: { input: 1, output: 2, source: 'carried' } }] }] })).toBe('unconfirmed');
+  });
+
+  it('to the catalog: a price set by hand turns to the catalog, one that follows stays, and no price is added', () => {
+    expect(withPriceSource(MID, 'catalog')).toEqual({
+      types: ['chat'],
+      route: [
+        { vendors: [{ vendor: 'fake-a', vendor_model: 'a-mid', price: { input: 0.1, output: 0.4, source: 'listing' } }] },
+        { vendors: [{ vendor: 'fake-c', vendor_model: 'c-mid', price: { input: 0.2, output: 0.8, source: 'catalog' } }] },
+      ],
+    });
+    expect(withPriceSource(LARGE, 'catalog').price).toEqual({ input: 3, output: 15, source: 'catalog' });
+    expect(withPriceSource(LARGE, 'catalog').route).toEqual(LARGE.route);
+    expect(withPriceSource(EMBED, 'catalog')).toEqual(EMBED);
+    // A copied price is one the price pass keeps current already: Follow vendor prices leaves it as it is.
+    expect(withPriceSource(COPIED, 'catalog')).toEqual(COPIED);
+  });
+
+  it("by hand: each price that follows turns manual, and one with no source is a person's already", () => {
+    const tracked: ModelSpec = {
+      types: ['chat'], price: { input: 3, source: 'carried' },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a', lane: 'batch', price: { input: 1, source: 'catalog' } }] }],
+    };
+    expect(withPriceSource(tracked, 'manual')).toEqual({
+      types: ['chat'], price: { input: 3, source: 'manual' },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a', lane: 'batch', price: { input: 1, source: 'manual' } }] }],
+    });
+    expect(withPriceSource(LARGE, 'manual')).toEqual(LARGE);
+  });
+});
+
+describe('models list', () => {
+  it('is a table with a filter: the type chips and the filter field narrow it', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models?type=embedding' });
+    const table = await screen.findByRole('table', { name: 'Models' });
+    expect([...table.querySelectorAll('a.rg-name')].map((a) => a.textContent)).toEqual(['embed-1']);
+    const chips = screen.getByRole('group', { name: 'Types' });
+    expect(chips.classList.contains('seg')).toBe(true);
+    expect(within(chips).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+      ['All 3', 'false'], ['Chat 2', 'false'], ['Embedding 1', 'true'],
+    ]);
+    expect((screen.getByRole('textbox', { name: 'Filter models' }) as HTMLInputElement).value).toBe('type:embedding');
+    await user.click(within(chips).getByRole('button', { name: 'Chat 2' }));
+    await waitFor(() => expect(location.hash).toBe('#/models?type=chat'));
+  });
+
+  it('says under each price how it is kept', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    const keep = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-price small')?.textContent;
+    expect(keep('large-1')).toBe('set by hand');
+    expect(keep('mid-1')).toBe('partly set by hand');
+    expect(keep('embed-1')).toBeUndefined();
+  });
+
+  it('marks a copied price as not confirmed, on the list and in the bulk price drawer', async () => {
+    const withCopied: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ body: [...MODELS, model('small-1-1214', 1, COPIED)] }) };
+    const { user } = renderWithApp({ routes: [withCopied, ...routes([])], hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    const cell = screen.getByRole('link', { name: 'small-1-1214' }).closest('tr')!.querySelector('.mb-price') as HTMLElement;
+    expect(within(cell).getByText('Price not confirmed').getAttribute('title')).toBe(UNCONFIRMED_TEXT);
+    expect(cell.querySelector('small')).toBeNull();
+    await tick(user, 'large-1', 'small-1-1214');
+    await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 2 models' });
+    expect(within(dialog).getByText('Now 1 is set by hand and 1 has a copied price not yet confirmed.')).toBeTruthy();
+  });
+
+  it("ticks rows, and the bar offers the list's actions", async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await tick(user, 'large-1', 'mid-1');
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+    expect(within(bar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Replace with...', 'Change vendors', 'Set limits', 'Follow vendor prices', 'Rename', 'Delete', 'Clear']);
+    const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
+    expect(rename.disabled).toBe(false);
+    expect(rename.title).toBe('');
+    await user.click(within(bar()).getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByRole('group', { name: 'Selected models' })).toBeNull();
+  });
+
+  it('shows no checkboxes to a person who may only read', async () => {
+    renderWithApp({ routes: [reader, ...routes([])], hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    await screen.findByRole('link', { name: 'large-1' });
+    expect(screen.queryAllByRole('checkbox')).toEqual([]);
+  });
+
+  it('follows vendor prices: the review is the dry run, a model with no price says so, one apply writes them all', async () => {
+    const posts: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(posts), hash: '#/models' });
+    await tick(user, 'embed-1', 'large-1', 'mid-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 3 models' });
+    expect((within(dialog).getByRole('radio', { name: 'Follow vendor prices' }) as HTMLInputElement).checked).toBe(true);
+    expect(within(dialog).getByText('Now 1 is set by hand, 1 is partly set by hand and 1 has no price.')).toBeTruthy();
+    expect(dialog.textContent).toContain('mid-1 is not linked to the catalog, so no vendor price reaches it yet.');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(posts[0].query.get('dry_run')).toBe('true');
+    expect(JSON.parse(posts[0].body!)).toEqual({
+      title: 'Follow vendor prices on 2 models',
+      writes: [
+        { kind: 'model', name: 'large-1', expected_version: 4, spec: { ...LARGE, price: { input: 3, output: 15, source: 'catalog' } } },
+        { kind: 'model', name: 'mid-1', expected_version: 2, spec: withPriceSource(MID, 'catalog') },
+      ],
+    });
+    expect(within(dialog).getByRole('heading', { name: 'bobr warns' })).toBeTruthy();
+    expect(dialog.textContent).toContain('model embed-1 has no price, so nothing changes for it.');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts[1].query.get('dry_run')).toBeNull();
+    const done = await screen.findByText(/Set 2 models to follow vendor prices\./);
+    expect(done.closest('[role="status"]')).toBeTruthy();
+  });
+
+  it('sets prices by hand: only the prices that follow change', async () => {
+    const posts: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(posts), hash: '#/models' });
+    await tick(user, 'mid-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 1 model' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Set by hand' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(JSON.parse(posts[0].body!)).toEqual({
+      title: 'Set the prices of 1 model by hand',
+      writes: [{ kind: 'model', name: 'mid-1', expected_version: 2, spec: withPriceSource(MID, 'manual') }],
+    });
+    expect(withPriceSource(MID, 'manual').route[0].vendors[0].price?.source).toBe('manual');
+  });
+
+  it('holds the review when no picked model has a price', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await tick(user, 'embed-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 1 model' });
+    expect(within(dialog).getByText("None of these models has a price. Set one on the model's page first.")).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("refuses to delete a model still used, in the server's words, and says what to do", async () => {
+    const posts: ApiRequest[] = [];
+    const used = { status: 409, code: 'conflict', message: 'model large-1 is still used by operation support.reply' };
+    const { user } = renderWithApp({ routes: routes(posts, used), hash: '#/models' });
+    await tick(user, 'large-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 1 model' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('model large-1 is still used by operation support.reply. Replace it everywhere first.');
+    expect(JSON.parse(posts[0].body!)).toEqual({ title: 'Delete 1 model', writes: [{ kind: 'model', name: 'large-1', delete: true, expected_version: 4 }] });
+  });
+
+  it('says to replace each one when the server names more than one model', async () => {
+    const used = { status: 409, code: 'conflict', message: 'model embed-1 is still used by operation search.embed; model large-1 is still used by operation support.reply' };
+    const { user } = renderWithApp({ routes: routes([], used), hash: '#/models' });
+    await tick(user, 'embed-1', 'large-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 2 models' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/support\.reply\. Replace each one everywhere first\.$/);
+  });
+
+  it('deletes models nothing uses, as one change set', async () => {
+    const posts: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(posts), hash: '#/models' });
+    await tick(user, 'embed-1', 'mid-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete · 2 models' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const apply = await within(dialog).findByRole('button', { name: 'Delete 2 models' });
+    expect(apply.className).toContain('danger');
+    await user.click(apply);
+    expect(await screen.findByText(/Deleted 2 models\./)).toBeTruthy();
+    expect(JSON.parse(posts[1].body!).writes).toEqual([
+      { kind: 'model', name: 'embed-1', delete: true, expected_version: 7 },
+      { kind: 'model', name: 'mid-1', delete: true, expected_version: 2 },
+    ]);
+  });
+});
+
+describe('models list: what the filter shows and ticks', () => {
+  // ALIASED answers one more model, found only by its alias.
+  const ALIASED: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/objects/model',
+    reply: () => ({ body: [...MODELS, model('small-9', 1, { types: ['chat'], aliases: ['acme-fast'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-small' }] }] })] }),
+  };
+  const shown = () => [...screen.getByRole('table', { name: 'Models' }).querySelectorAll('a.rg-name')].map((a) => a.textContent);
+
+  it('matches free text against the name, the catalog id and the aliases, and the vendor facet against the route', async () => {
+    renderWithApp({ routes: [ALIASED, ...routes([])], hash: '#/models?q=swift' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['large-1']);
+    cleanup();
+    renderWithApp({ routes: [ALIASED, ...routes([])], hash: '#/models?q=acme-fast' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['small-9']);
+    cleanup();
+    renderWithApp({ routes: [ALIASED, ...routes([])], hash: '#/models?vendor=fake-c' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['mid-1']);
+  });
+
+  it('forgets the ticks when the filter changes, and the header box ticks only the rows shown', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await tick(user, 'embed-1');
+    expect(within(bar()).getByText('1 selected')).toBeTruthy();
+    await user.click(within(screen.getByRole('group', { name: 'Types' })).getByRole('button', { name: 'Chat 2' }));
+    await waitFor(() => expect(shown()).toEqual(['large-1', 'mid-1']));
+    expect(screen.queryByRole('group', { name: 'Selected models' })).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
+    expect(within(bar()).getByText('2 selected')).toBeTruthy();
+  });
+
+  it('renames one model from the bar', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await tick(user, 'mid-1');
+    const rename = within(bar()).getByRole('button', { name: 'Rename' }) as HTMLButtonElement;
+    expect(rename.disabled).toBe(false);
+    await user.click(rename);
+    expect(screen.getByRole('dialog', { name: 'Rename · model mid-1' })).toBeTruthy();
+  });
+
+  it('keeps a single edit a single entry: one model, one write, no change set', async () => {
+    const posts: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: routes(posts), hash: '#/models' });
+    await tick(user, 'large-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 1 model' });
+    expect(dialog.textContent).not.toContain('not linked to the catalog');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
+    const done = await screen.findByText(/Set 1 model to follow vendor prices\./);
+    expect(done.closest('[role="status"]')!.textContent).not.toContain('One entry in history.');
+    expect(JSON.parse(posts[1].body!).writes).toHaveLength(1);
+  });
+});

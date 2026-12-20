@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,9 +29,9 @@ import (
 
 // evals runs: eval start and eval stop post without being Write commands.
 func init() {
-	contractNotAudited["eval start"] = "an eval run is not registry config: the run routes have no dry run and write no change row"
+	contractNotAudited["eval start"] = "an eval run is not registry config: it writes no change row, takes no reason, and its own --dry-run previews the run"
 	contractNotAudited["eval stop"] = "stops an eval run; a run is not registry config and has no dry run"
-	contractNotAudited["eval rescore"] = "starts a rescore run; a run is not registry config and has no dry run"
+	contractNotAudited["eval rescore"] = "starts a rescore run; a run is not registry config: it writes no change row, takes no reason, and its own --dry-run previews the rescore"
 }
 
 // TestEvalRunCommand runs the evals demo on the foundation's acceptance setup: bobr eval run on the
@@ -43,7 +44,7 @@ func TestEvalRunCommand(t *testing.T) {
 	for _, args := range [][]string{
 		{"vendor", "add", "fake-a", "--adapter", "openai", "--base-url", fake.URL + "/v1"},
 		{"vendor", "add", "fake-b", "--adapter", "anthropic", "--base-url", fake.URL},
-		{"model", "add", "small-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2"},
+		{"model", "add", "small-1", "--tier", "fake-a", "--price-input", "1", "--price-output", "2", "--thinking-levels", "low,medium,high"},
 		{"group", "add", "support"},
 		{"op", "add", "support.reply", "--group", "support", "--model", "small-1", "--thinking", "low", "--max-tokens", "512"},
 		{"apply", filepath.Join("..", "..", "examples", "evals", "demo.yaml"), "--reason", "eval demo"},
@@ -93,13 +94,62 @@ func TestEvalRunCommand(t *testing.T) {
 
 	// The human form, and the next step.
 	human := srv.MustCLI(t, "eval", "show", run.ID)
-	for _, want := range []string{"run " + run.ID, "status done", "variant:default  score 1.000 [", "scored 34/34", "next: bobr eval results " + run.ID} {
+	// The summary line prints the code score beside the score: the gate reads it while a judge does not count.
+	for _, want := range []string{"run " + run.ID, "status done", "variant:default  score 1.000 [", "]  code score 1.000 [", "scored 34/34",
+		"next: bobr eval results " + run.ID} {
 		if !strings.Contains(human, want) {
 			t.Errorf("eval show printed %q, want it to hold %q", human, want)
 		}
 	}
-	if list := srv.MustCLI(t, "eval", "list"); !strings.Contains(list, run.ID) || !strings.Contains(list, "1.000") {
-		t.Errorf("eval list printed %q", list)
+	// The result leads: a lone candidate of a suite with no min has none, and the gate's lines say why.
+	lines := strings.Split(human, "\n")
+	result := []string{
+		"result: variant:default has no result: the run has no other candidate to compare it with, and the suite sets no minimum score.",
+		"  why: the run is on split dev; the gate reads holdout",
+		"  why: the run has no other candidate to compare it with, and the suite sets no minimum score",
+	}
+	if len(lines) <= len(result)+1 || strings.Join(lines[1:len(result)+1], "\n") != strings.Join(result, "\n") ||
+		!strings.HasPrefix(lines[len(result)+1], "tested: ") {
+		t.Errorf("eval show printed\n%s\nwant its first line followed by\n%s\nthen the tested line", human, strings.Join(result, "\n"))
+	}
+	// The list: the run's operation, its result (one candidate and a suite with no min: undecided) and its cost. This
+	// server filters by operation, so the CLI prints its answer to --operation.
+	var shown core.EvalRun
+	mustJSON(t, srv.MustCLI(t, "eval", "show", run.ID, "--json"), &shown)
+	row := strings.Join([]string{run.ID, "run", "support-smoke", "support.reply", "done", "undecided",
+		"$" + strconv.FormatFloat(shown.SpentUSD, 'f', 6, 64)}, " ")
+	for _, args := range [][]string{{"eval", "list"}, {"eval", "list", "--operation", "support.reply"}} {
+		if list := srv.MustCLI(t, args...); !strings.Contains(strings.Join(strings.Fields(list), " "), row) {
+			t.Errorf("bobr %s printed %q, want a row %q", strings.Join(args, " "), list, row)
+		}
+	}
+	if list := strings.TrimSpace(srv.MustCLI(t, "eval", "list", "--operation", "agents.plan")); strings.Contains(list, "\n") ||
+		!strings.HasPrefix(list, "ID") {
+		t.Errorf("eval list --operation agents.plan printed %q, want the header alone", list)
+	}
+}
+
+// TestEvalStartDryRunCommand: bobr eval start --dry-run against a server prints how much the run would run and what it
+// would test, and starts nothing.
+func TestEvalStartDryRunCommand(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(3)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"})
+	out := e.Srv.MustCLI(t, "eval", "start", "--suite", "smoke", "--candidate", "stable", "--dry-run")
+	if !strings.HasPrefix(out, "would run 3 cases x 1 candidate x 1 repeat = 3 items, cap $") ||
+		!strings.Contains(out, "small-1") || !strings.HasSuffix(out, "nothing was started\n") {
+		t.Errorf("eval start --dry-run printed %q", out)
+	}
+	// c01 to c03 are all dev: with no split named, the run is on all, and the preview says what that means.
+	for _, want := range []string{"\nnote: dataset gold has no case on the holdout split, so this run is on the all split\n",
+		"\nnote: this run is on the all split, and the result reads the holdout split: the run will read undecided\n",
+		"\nnote: this run scores 3 cases, fewer than the 20 its gate needs (min_n): the run will read undecided\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("eval start --dry-run printed %q, want %q", out, want)
+		}
+	}
+	if list := e.Srv.MustCLI(t, "eval", "list", "--json"); strings.Contains(list, `"id"`) {
+		t.Errorf("after a dry run, eval list printed %s, want no run", list)
 	}
 }
 
@@ -275,4 +325,38 @@ func evalGoBin() string {
 		return filepath.Join(root, "bin", "go")
 	}
 	return "go"
+}
+
+// TestEvalRunTakesNoDryRun: only bobr eval start previews; bobr eval run always runs, so it refuses --dry-run and starts
+// nothing.
+func TestEvalRunTakesNoDryRun(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(1)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "good", Type: core.ScorerRegex, Pattern: "^GOOD"})
+	out, errOut, code := e.Srv.CLI(t, "eval", "run", "--suite", "smoke", "--candidate", "stable", "--dry-run")
+	if code == 0 || !strings.Contains(errOut, "dry-run") {
+		t.Errorf("eval run --dry-run: exit %d, stdout %q, stderr %q; want a refusal naming dry-run", code, out, errOut)
+	}
+	if list := e.Srv.MustCLI(t, "eval", "list", "--json"); strings.Contains(list, `"id"`) {
+		t.Errorf("after eval run --dry-run, eval list printed %s, want no run", list)
+	}
+}
+
+// TestEvalRunDataset: bobr eval run --dataset runs on that dataset's cases, the run names it, and the usage
+// line lists the flag.
+func TestEvalRunDataset(t *testing.T) {
+	e := evaltest.Start(t)
+	e.Rules(fakevendor.Rule{Model: "small-1", Reply: fakevendor.Reply{Text: "GOOD reply"}})
+	e.Dataset(t, "gold", "support.reply", evaltest.Cases(2)...)
+	e.Dataset(t, "gold-2", "support.reply", evaltest.Cases(5)...)
+	e.Suite(t, "smoke", "gold", core.ScorerSpec{Name: "starts-good", Type: core.ScorerRegex, Pattern: "^GOOD"})
+	out := e.Srv.MustCLI(t, "eval", "run", "--suite", "smoke", "--candidate", "variant:default", "--split", "all", "--dataset", "gold-2", "--json")
+	var run core.EvalRun
+	mustJSON(t, out, &run)
+	if run.Status != "done" || run.Dataset != "gold-2" || run.Summary == nil || len(run.Summary.Candidates) != 1 || run.Summary.Candidates[0].N != 5 {
+		t.Fatalf("eval run --dataset gold-2 printed %s, want a done run on gold-2 with its 5 cases", out)
+	}
+	if help := e.Srv.MustCLI(t, "eval", "run", "--help"); !strings.Contains(strings.SplitN(help, "\n", 2)[0], "[--dataset D]") {
+		t.Errorf("eval run --help's usage line %q does not list --dataset", strings.SplitN(help, "\n", 2)[0])
+	}
 }

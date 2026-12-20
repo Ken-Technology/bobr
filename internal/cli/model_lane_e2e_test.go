@@ -153,8 +153,8 @@ func TestModelLaneDryRun(t *testing.T) {
 	}
 }
 
-// On a 409 the command prints bobr's error, then says the model changed while it ran. The PUT carries the
-// reason and --on-behalf-of as the audit headers.
+// On a 409 the command prints bobr's error, then says the model changed while it ran. The PUT carries
+// --on-behalf-of as an audit header, and no note when none is given.
 func TestModelLaneConflict(t *testing.T) {
 	var mu sync.Mutex
 	var reason, onBehalf string
@@ -186,11 +186,11 @@ func TestModelLaneConflict(t *testing.T) {
 		t.Fatalf("lane add on a 409: exit %d, stderr %q", code, stderr)
 	}
 	mu.Lock()
-	if reason != "bobr model lane add small-1" || onBehalf != "ticket 42" || put.ExpectedVersion != 2 || len(put.Spec.Route) != 1 ||
+	if reason != "" || onBehalf != "ticket 42" || put.ExpectedVersion != 2 || len(put.Spec.Route) != 1 ||
 		len(put.Spec.Route[0].Vendors) != 2 ||
 		!reflect.DeepEqual(put.Spec.Route[0].Vendors[1], core.RouteVendor{Vendor: "fake-a", VendorModel: "m", Lane: core.LaneFlex}) {
-		t.Errorf("the PUT: reason %q, on behalf of %q, expected_version %d, route %+v; want %q, %q, 2 and fake-a flex on m",
-			reason, onBehalf, put.ExpectedVersion, put.Spec.Route, "bobr model lane add small-1", "ticket 42")
+		t.Errorf("the PUT: note %q, on behalf of %q, expected_version %d, route %+v; want no note, %q, 2 and fake-a flex on m",
+			reason, onBehalf, put.ExpectedVersion, put.Spec.Route, "ticket 42")
 	}
 	mu.Unlock()
 

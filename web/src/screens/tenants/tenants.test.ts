@@ -115,6 +115,12 @@ describe('tenants: summarize', () => {
     ]);
   });
 
+  it('lists a tenant with a quota and nothing else', () => {
+    const rows = summarize({ ...input, quotaTenants: ['tenant-9', 'acme'] });
+    expect(rows.map((r) => r.tenant)).toEqual(['acme', 'beta', 'gamma', 't2', 'tenant-9']);
+    expect(rows.find((r) => r.tenant === 'tenant-9')).toMatchObject({ costUSD: 0, calls: 0, keys: 0, picks: 0 });
+  });
+
   it('leaves the money out when spend could not be read', () => {
     const rows = summarize({ ...input, spend: undefined, tenantPaid: undefined });
     expect(rows.map((r) => r.tenant)).toEqual(['acme', 'beta', 'gamma', 't2']);

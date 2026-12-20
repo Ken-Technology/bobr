@@ -69,6 +69,11 @@ const TENANT_PAID = 5;
 const STALE_PICK = 18;
 const CUT_OFF = 6;
 const TRUNCATED = 26;
+// Thinking: the chat calls of support.reply ask large-1 for its registry level, medium (low on the
+// low-thinking arm), and agents.plan's ask for high. large-1's route entries are sent each of these as
+// it is (src/fixtures/thinking.ts). One agents.plan call, which fell back from fake-c to fake-a, asked
+// low itself: its operation's high replaced it.
+const CALLER_LOW = 16;
 const COUNT = 40;
 const NOW = Date.now();
 
@@ -151,6 +156,7 @@ function makeCall(i: number): CallRow[] {
   // support.reply runs the experiment reply-thinking: about one call in five on low-thinking, which thinks less.
   const low = reply && i % 4 === 1;
   const u = low ? { ...usage(o.op, i), reasoning_tokens: 120 + ((i * 41) % 200) } : usage(o.op, i);
+  const thinking = reply ? (low ? 'low' : 'medium') : o.op === 'agents.plan' ? 'high' : undefined;
   const base: CallRow = {
     call_id: id, project: 'demo', operation: o.op, group: o.group, type: o.type, model: o.model, model_version: 3,
     variant: low ? 'low-thinking' : 'default', cache_status: 'off', trusted: true, source: 'gateway', trace_id: traceOf(i),
@@ -161,6 +167,8 @@ function makeCall(i: number): CallRow[] {
       privacy: 'zdr', privacy_met: true, sensitive: true,
     }),
     ...(o.sensitive && { sensitive: true }),
+    ...(thinking && { thinking_asked: thinking, thinking_sent: thinking }),
+    ...(i === CALLER_LOW && { thinking_caller: 'low' }),
     payer: i === TENANT_PAID ? 'tenant' : 'operator',
     ...(i === TENANT_PAID && { tenant_key_id: 'tk_demo00000000000000000000000' }),
     ...(i === STALE_PICK && { picked: 'small-1' }),

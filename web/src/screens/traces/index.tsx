@@ -4,7 +4,7 @@
 // The traces screen: #/traces lists traces, #/traces/sessions and #/traces/users list sessions and
 // users, #/traces/sessions/<id> and #/traces/users/<id> open one, and #/traces/t/<trace_id> draws one
 // trace's spans as a tree.
-import type { NavEntry, ScreenDef } from '../../shell/screens';
+import type { ScreenDef } from '../../shell/screens';
 import { Session } from './Session';
 import { Sessions } from './Sessions';
 import { TraceList } from './TraceList';
@@ -21,5 +21,3 @@ function page(rest: string[], query: URLSearchParams) {
 }
 
 export const screens: ScreenDef[] = [{ path: 'traces', render: page }];
-
-export const nav: NavEntry[] = [{ path: 'traces', label: 'Traces', icon: 'hist', order: 51 }];

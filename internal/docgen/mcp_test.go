@@ -66,10 +66,11 @@ func TestMCPToolsAreTheServersTools(t *testing.T) {
 
 func TestMCPToolSection(t *testing.T) {
 	tools := []mcp.Tool{
-		{Name: "op_set", Title: "bobr op set", Description: "Change an operation. An audited write: give reason (why).",
-			InputSchema: map[string]any{"type": "object", "required": []string{"name", "reason"}, "properties": map[string]any{
+		{Name: "op_set", Title: "bobr op set", Description: "Change an operation. An audited write: note (optional) says why; set dry-run to true to see the change without writing it.",
+			InputSchema: map[string]any{"type": "object", "required": []string{"name"}, "properties": map[string]any{
 				"name":   map[string]any{"type": "string", "description": "the operation"},
-				"reason": map[string]any{"type": "string", "description": "why"},
+				"note":   map[string]any{"type": "string", "description": catalog.NoteHelp},
+				"reason": map[string]any{"type": "string", "description": "the older name of note"},
 				"tags":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "a tag | more"},
 				"limit":  map[string]any{"type": "integer", "default": 10},
 				"model":  map[string]any{"type": "string", "default": "small-1", "description": "<lab>/<model>"},
@@ -96,10 +97,11 @@ func TestMCPToolSection(t *testing.T) {
 	set := section(t, page, "## op_set")
 	for _, s := range []string{
 		"The CLI command `bobr op set`.",
-		"Change an operation. An audited write: give reason (why).",
+		"Change an operation. An audited write: note (optional) says why; set dry-run to true to see the change without writing it.",
 		"\nAn audited write.\n",
 		"| `limit` | integer |  | `10` |  |\n| `model` | string |  | `small-1` | \\<lab>/\\<model> |\n| `name` | string | yes |  | the operation |\n" +
-			"| `reason` | string | yes |  | why |\n| `tags` | list of string |  |  | a tag \\| more |\n",
+			"| `note` | string |  |  | " + catalog.NoteHelp + " |\n| `reason` | string |  |  | the older name of note |\n" +
+			"| `tags` | list of string |  |  | a tag \\| more |\n",
 	} {
 		if !strings.Contains(set, s) {
 			t.Errorf("op_set has no %q:\n%s", s, set)

@@ -73,6 +73,26 @@ func (s *Service) Retiring(ctx context.Context, project string, withinDays int) 
 	return s.retiring(ctx, project, withinDays, nil)
 }
 
+// InUse answers the models of project that something in the registry names (an operation, variant, override, group,
+// the defaults or a family), as the retirement map and the newer-version step count a model in use.
+func (s *Service) InUse(ctx context.Context, project string) (map[string]bool, error) {
+	snap, err := s.registry.Snapshot(project)
+	if err != nil {
+		return nil, err
+	}
+	overrides, err := retiringOverrides(ctx, s.store, project)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for name := range snap.Models {
+		if len(retireNamedBy(snap, overrides, name)) > 0 {
+			out[name] = true
+		}
+	}
+	return out, nil
+}
+
 // retiring is Retiring with only the models keep takes, from their model, date and days left (nil takes every
 // model): the successor and the spend, which cost reads, are found only for those.
 func (s *Service) retiring(ctx context.Context, project string, withinDays int, keep func(RetiringModel) bool) (Retiring, error) {

@@ -38,6 +38,24 @@ func reviewIDs(items []core.ReviewItem) []int64 {
 	return ids
 }
 
+// A list holds the newest 500 items, as the review queue's page lists them; All lists every one, oldest included.
+func TestListReviewCap(t *testing.T) {
+	st := testdb.Store(t)
+	ctx := context.Background()
+	oldest := addReview(t, st, "demo", "unmatched", "fake-a/gw-oldest")
+	for i := range 500 {
+		addReview(t, st, "demo", "unmatched", fmt.Sprintf("fake-a/gw-%d", i))
+	}
+	got, err := st.ListReview(ctx, core.ReviewQuery{Project: "demo"})
+	if err != nil || len(got) != 500 || slices.Contains(reviewIDs(got), oldest.ID) {
+		t.Fatalf("a list: %d items %v, want the newest 500", len(got), err)
+	}
+	got, err = st.ListReview(ctx, core.ReviewQuery{Project: "demo", All: true})
+	if err != nil || len(got) != 501 || got[500].ID != oldest.ID {
+		t.Fatalf("All: %d items %v, want all 501, the oldest last", len(got), err)
+	}
+}
+
 func TestListReviewScope(t *testing.T) {
 	st := testdb.Store(t)
 	ctx := context.Background()

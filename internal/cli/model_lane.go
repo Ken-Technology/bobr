@@ -28,13 +28,13 @@ func init() {
 		path: []string{"model", "lane", "add"},
 		usage: "model lane add MODEL --vendor V --lane flex|batch --tier N [--vendor-model X] [--service-tier S] " +
 			"[--price-input P] [--price-output P] [--price-cache-read P] [--price-cache-write P] [--force] " +
-			"[--reason R] [--on-behalf-of X] [--dry-run] [--json]",
+			"[--note N] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Add a flex or batch entry to a model's route",
 		run:     runModelLaneAdd,
 	})
 	registerLocal(localCommand{
 		path:    []string{"model", "lane", "remove"},
-		usage:   "model lane remove MODEL --vendor V --lane flex|batch [--reason R] [--on-behalf-of X] [--dry-run] [--json]",
+		usage:   "model lane remove MODEL --vendor V --lane flex|batch [--note N] [--on-behalf-of X] [--dry-run] [--json]",
 		summary: "Remove a model's flex or batch entry",
 		run:     runModelLaneRemove,
 	})
@@ -149,16 +149,17 @@ func laneCoversModel(model string, price core.Price, given map[string]bool, vend
 
 // laneFlags are the flags both commands take.
 type laneFlags struct {
-	vendor, lane, reason, onBehalfOf *string
-	dryRun, jsonOut                  *bool
+	vendor, lane, onBehalfOf *string
+	note                     func() string
+	dryRun, jsonOut          *bool
 }
 
-// laneDefine defines the flags both commands take on fs; verb is add or remove, for the default reason.
-func laneDefine(fs *flag.FlagSet, verb string) laneFlags {
+// laneDefine defines the flags both commands take on fs.
+func laneDefine(fs *flag.FlagSet) laneFlags {
 	return laneFlags{
 		vendor:     fs.String("vendor", "", "the entry's vendor; required"),
 		lane:       fs.String("lane", "", "the entry's lane: flex or batch; required"),
-		reason:     fs.String("reason", "", "why this change is made; it is stored on the change (default: bobr model lane "+verb+" <model>)"),
+		note:       localNote(fs, catalog.NoteHelp),
 		onBehalfOf: fs.String("on-behalf-of", "", catalog.OnBehalfHelp),
 		dryRun:     fs.Bool("dry-run", false, "check the change and show it, without writing anything"),
 		jsonOut:    fs.Bool("json", false, "print the answer as JSON"),
@@ -189,7 +190,7 @@ func laneModel(env Env, c localCommand, fs *flag.FlagSet, f laneFlags, pos []str
 func runModelLaneAdd(ctx context.Context, env Env, args []string) int {
 	c, _, _ := findLocal([]string{"model", "lane", "add"})
 	fs := flag.NewFlagSet("bobr model lane add", flag.ContinueOnError)
-	f := laneDefine(fs, "add")
+	f := laneDefine(fs)
 	tier := fs.Int("tier", 0, "the route tier the entry joins, counted from 0; required")
 	vendorModel := fs.String("vendor-model", "", "the vendor's own id for the model (default: that of the vendor's sync entry in the tier)")
 	serviceTier := fs.String("service-tier", "", "the vendor's service tier the entry asks for, such as flex")
@@ -252,7 +253,7 @@ func runModelLaneAdd(ctx context.Context, env Env, args []string) int {
 func runModelLaneRemove(ctx context.Context, env Env, args []string) int {
 	c, _, _ := findLocal([]string{"model", "lane", "remove"})
 	fs := flag.NewFlagSet("bobr model lane remove", flag.ContinueOnError)
-	f := laneDefine(fs, "remove")
+	f := laneDefine(fs)
 	pos, code, ok := localParse(env, c, fs, args)
 	if !ok {
 		return code
@@ -286,11 +287,7 @@ func laneWrite(ctx context.Context, env Env, c localCommand, model string, f lan
 		return priceLocalError(env, *f.jsonOut, err.Error())
 	}
 
-	why := strings.TrimSpace(*f.reason)
-	if why == "" {
-		why = "bobr " + strings.Join(c.path, " ") + " " + model
-	}
-	status, body, err = pricePut(ctx, env, model, spec, version, why, strings.TrimSpace(*f.onBehalfOf), *f.dryRun)
+	status, body, err = pricePut(ctx, env, model, spec, version, f.note(), strings.TrimSpace(*f.onBehalfOf), *f.dryRun)
 	if err != nil {
 		return localUnreachable(env, err)
 	}

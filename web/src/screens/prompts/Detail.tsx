@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// #/prompts/<name>: one prompt's versions, a diff of any two, its labels and its bindings. The
+// #/prompts/<name>: one prompt's versions, a diff of any two, its labels and what uses it. The
 // hash query holds the tab, the version shown (default the newest) and the diff's from and to.
 import { useState, useSyncExternalStore } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -10,7 +10,9 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { findScreen } from '../../shell/screens';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState, PageHeader, Panel, Pill, Tabs } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
+import { WhereUsed } from '../../ui/WhereUsed';
 import { DiffTab } from './Diff';
 import { Promote } from './Promote';
 import { CodeEditor } from './shared/CodeEditor';
@@ -22,7 +24,7 @@ import type {
 
 type Tab = 'versions' | 'diff' | 'labels' | 'bindings';
 const TABS: { value: Tab; label: string }[] = [
-  { value: 'versions', label: 'Versions' }, { value: 'diff', label: 'Diff' }, { value: 'labels', label: 'Labels' }, { value: 'bindings', label: 'Bindings' },
+  { value: 'versions', label: 'Versions' }, { value: 'diff', label: 'Diff' }, { value: 'labels', label: 'Labels' }, { value: 'bindings', label: 'Used by' },
 ];
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -208,7 +210,7 @@ function RemoveLabel({ name, label, onClose, onDone }: { name: string; label: st
     if (p) return;
     setBusy(true);
     try {
-      await api.send<LabelRemove>('DELETE', `/admin/v1/prompts/${encodeURIComponent(name)}/labels/${encodeURIComponent(label)}`, undefined, { reason: reason.trim() });
+      await api.send<LabelRemove>('DELETE', `/admin/v1/prompts/${encodeURIComponent(name)}/labels/${encodeURIComponent(label)}`, undefined, { reason: reason.trim() || undefined });
       onDone();
     } catch (e) {
       setProblem(messageOf(e));
@@ -219,36 +221,13 @@ function RemoveLabel({ name, label, onClose, onDone }: { name: string; label: st
     <Panel title={`Remove ${label} from ${name}`} onClose={onClose} className="pr-dialog">
       <form className="pr-form" onSubmit={(e) => { e.preventDefault(); void remove(); }}>
         <p className="pr-plain">Calls that ask for {name}@{label} will find no version.</p>
-        <Field label="Reason" error={problem}>
-          <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={problem} />
         <div className="pr-acts">
           <Button variant="primary" type="submit" disabled={busy}>Remove</Button>
           <Button onClick={onClose}>Cancel</Button>
         </div>
       </form>
     </Panel>
-  );
-}
-
-function Bindings({ bindings }: { bindings: PromptBinding[] }) {
-  if (!bindings.length) return <EmptyState title="Nothing binds this prompt." />;
-  return (
-    <Card>
-      <table className="pr-table" aria-label="Bindings">
-        <thead><tr><th>Bound by</th><th>Variant</th><th>Binds</th></tr></thead>
-        <tbody>
-          {bindings.map((b, i) => (
-            <tr key={i}>
-              <td>{b.kind === 'operation' ? <a className="link mono" href={href('operations', b.name)}>{b.name}</a> : <span className="mono">{`${b.kind} ${b.name}`}</span>}</td>
-              <td className="mono">{b.variant ?? <span className="faint">-</span>}</td>
-              {/* A binding with no label and no version means production. */}
-              <td className="mono">{b.version ? `v${b.version}` : (b.label ?? 'production')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
   );
 }
 
@@ -343,7 +322,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
         {names.map((l) => (
           <div key={l} className="pr-tr pr-label">
             <span className="mono">{l}</span>
-            <a className="mono link" href={detailHref(name, { version: labels[l] })}>v{labels[l]}</a>
+            <a className="ent mono" href={detailHref(name, { version: labels[l] })}>v{labels[l]}</a>
             <span className="pr-acts">
               {canChange && <Button size="xs" aria-label={`Promote ${l}`} onClick={() => setPromote({ version: version ?? newest, label: l })}>Promote</Button>}
               {canChange && <Button size="xs" aria-label={`Remove ${l}`} onClick={() => setRemoving(l)}>Remove</Button>}
@@ -353,7 +332,7 @@ export function Detail({ name, query }: { name: string; query: URLSearchParams }
       </Card>
     );
   } else {
-    body = summaries.error ? <ErrorState error={summaries.error} onRetry={summaries.reload} /> : summary ? <Bindings bindings={summary.bindings} /> : null;
+    body = summaries.error ? <ErrorState error={summaries.error} onRetry={summaries.reload} /> : summary ? <WhereUsed kind="prompt" name={name} /> : null;
   }
 
   return (

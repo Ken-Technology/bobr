@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -56,15 +58,15 @@ func keyJSON(k core.APIKey) []byte {
 }
 
 // checkKeyBinding refuses a tenant or grants the key may not carry: a tenant no call can carry (core.ValidTenant);
-// a grant that is not core.ValidGrant, or one given twice; either on a role other than call or change. The API
-// checks the same rules with the same messages.
+// a grant that is not core.ValidGrant, or one given twice; either on a role other than call or change; tenant_data
+// on a key bound to a tenant. The API checks the same rules with the same messages.
 func checkKeyBinding(key core.APIKey) error {
 	if !core.ValidTenant(key.Tenant) {
 		return core.Errorf(core.ErrInvalid, "tenant must be at most 256 bytes of plain text, with no space at either end")
 	}
 	for i, g := range key.Grants {
 		if !core.ValidGrant(g) {
-			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not %q", g)
+			return core.Errorf(core.ErrInvalid, "grant must be tenant_keys, tenant_data, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not %q", g)
 		}
 		if slices.Contains(key.Grants[:i], g) {
 			return core.Errorf(core.ErrInvalid, "grant %s is given twice", g)
@@ -72,6 +74,9 @@ func checkKeyBinding(key core.APIKey) error {
 	}
 	if (key.Tenant != "" || len(key.Grants) > 0) && key.Role != core.RoleCall && key.Role != core.RoleChange {
 		return core.Errorf(core.ErrInvalid, "tenant and grants are allowed only on call and change keys")
+	}
+	if key.Tenant != "" && slices.Contains(key.Grants, core.GrantTenantData) {
+		return core.Errorf(core.ErrInvalid, "a key bound to a tenant cannot carry tenant_data")
 	}
 	return nil
 }
@@ -86,8 +91,6 @@ func secretJSON(name string) []byte {
 
 func checkAudit(a core.Audit) error {
 	switch {
-	case a.Reason == "":
-		return core.Errorf(core.ErrInvalid, "a write needs a reason")
 	case a.Actor == "":
 		return core.Errorf(core.ErrInvalid, "a write needs an actor")
 	case !validActorKind(a.ActorKind):
@@ -138,7 +141,8 @@ func insertKey(ctx context.Context, tx pgx.Tx, key core.APIKey, sha256Hex string
 	return pgError(err, "", fmt.Sprintf("key %s already exists", key.Name))
 }
 
-// CreateKey stores a new key and its change row. It refuses a tenant or grants the key may not carry (checkKeyBinding).
+// CreateKey stores a new key and its change row. It refuses a tenant or grants the key may not carry (checkKeyBinding),
+// and a former name of a renamed key.
 func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a core.Audit) (*core.Change, error) {
 	if err := checkAudit(a); err != nil {
 		return nil, err
@@ -154,6 +158,10 @@ func (s *PG) CreateKey(ctx context.Context, key core.APIKey, sha256Hex string, a
 	}
 	var ch *core.Change
 	err := s.writeTx(ctx, []string{key.Project}, func(tx pgx.Tx) error {
+		// A renamed key's budgets count the calls made under its former names, so no other key may take one.
+		if err := formerKeyName(ctx, tx, key.Project, key.Name, ""); err != nil {
+			return err
+		}
 		if err := insertKey(ctx, tx, key, sha256Hex); err != nil {
 			return err
 		}
@@ -197,10 +205,18 @@ func (s *PG) FindKeys(ctx context.Context, sha256Hexes []string) (map[string]cor
 	return found, nil
 }
 
-// ListKeys returns every key of the project, revoked ones included, oldest first.
+// ListKeys returns every key of the project, revoked ones included, oldest first, each with its last use.
 func (s *PG) ListKeys(ctx context.Context, project string) ([]core.APIKey, error) {
-	rows, _ := s.pool.Query(ctx, `SELECT `+keyColumns+` FROM api_keys WHERE project = $1 ORDER BY created_at, id`, project)
-	keys, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.APIKey, error) { return scanKey(row) })
+	rows, _ := s.pool.Query(ctx, `SELECT `+keyColumns+`, last_used_at FROM api_keys WHERE project = $1 ORDER BY created_at, id`, project)
+	keys, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.APIKey, error) {
+		var used *time.Time
+		k, err := scanKey(row, &used)
+		if used != nil {
+			t := used.UTC()
+			k.LastUsedAt = &t
+		}
+		return k, err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +224,29 @@ func (s *PG) ListKeys(ctx context.Context, project string) ([]core.APIKey, error
 		keys = []core.APIKey{}
 	}
 	return keys, nil
+}
+
+// TouchKeys sets each key's last_used_at to the later of the stored time and the given one. An id no key has is
+// skipped. GREATEST ignores a NULL, so a key's first use sets it. It locks the rows in id order first, as lockKeys
+// does, so it never deadlocks with a bulk key write or another TouchKeys: it waits for one instead, rather than
+// skip a locked key and drop its minute of last use.
+func (s *PG) TouchKeys(ctx context.Context, used map[string]time.Time) error {
+	if len(used) == 0 {
+		return nil
+	}
+	ids := slices.Sorted(maps.Keys(used))
+	ats := make([]time.Time, len(ids))
+	for i, id := range ids {
+		ats[i] = used[id]
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM api_keys WHERE id = ANY($1) ORDER BY id FOR UPDATE`, ids); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE api_keys AS k SET last_used_at = GREATEST(k.last_used_at, u.at)
+			FROM unnest($1::text[], $2::timestamptz[]) AS u(id, at) WHERE k.id = u.id`, ids, ats)
+		return err
+	})
 }
 
 // RevokeKey revokes a key and writes its change row. A key already revoked is returned as it is, with no change.

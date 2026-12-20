@@ -27,15 +27,14 @@ func init() {
 					"needs the admin role"},
 			},
 		),
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			if !slices.ContainsFunc(opSetFlags, v.Has) {
 				return Request{}, errors.New("give at least one of " + opSetFlagList)
 			}
 			// A merge patch: only the settings given change, and the rest of the operation stays. An empty
-			// value or 0 is left out of it, so a patch of only those would change nothing. --vendors '' is
-			// a null, which clears the order, and --sensitive=false is a value.
+			// value or 0 is left out of it, so a patch of only those would change nothing. --vendors '' and
+			// --thinking '' are a null, which clears the order or the level, and --sensitive=false is a value.
 			s, err := settingsFrom(v)
 			if err != nil {
 				return Request{}, err
@@ -51,6 +50,9 @@ func init() {
 			}
 			for k, x := range fields {
 				settings[k] = x
+			}
+			if v.Has("thinking") && v.String("thinking") == "" {
+				settings["thinking"] = nil // --thinking '' is a null, which clears the level
 			}
 			if v.Has("vendors") {
 				order, err := vendorOrder(v.List("vendors"))

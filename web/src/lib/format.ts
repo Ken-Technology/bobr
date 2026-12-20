@@ -6,7 +6,6 @@
 const fixed = (digits: number) =>
   new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const usd2 = fixed(2);
-const usd4 = fixed(4);
 const usdSmall = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 2 });
 const whole = fixed(0);
 const upTo2 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -18,20 +17,15 @@ function signed(n: number, body: string): string {
   return (n < 0 ? '-' : '') + body;
 }
 
-// money is "$18,426.40"; from $0.01 to $1 it has four decimals, "$0.5000"; under $0.01 it has two
-// significant digits, so a small cost still shows: "$0.0042", "$0.000022", "$0.000010"; 0 is "$0.00".
-// The bounds hold for the value as four decimals round it, so $0.009999 is "$0.0100", as $0.01 is.
+// money is an amount in dollars: a dollar sign, thousands separators and two decimals, "$18,426.40", "$0.50",
+// "$8,000.00". An amount under a cent has two significant digits, so a small cost never reads as $0.00: "$0.0042",
+// "$0.000022", "$0.000010"; 0 is "$0.00". The bound holds for the value as two significant digits round it, so
+// $0.009999 is "$0.01", as $0.01 is. A price per 1M tokens or per unit is priceUsd's (lib/objects.ts), which keeps
+// the decimals it was set with.
 export function money(usd: number): string {
   const a = Math.abs(usd);
-  const r = a < 1 ? Number(usd4.format(a)) : a;
-  const f = a === 0 || r >= 1 ? usd2 : r < 0.01 ? usdSmall : usd4;
-  return signed(usd, '$' + f.format(a));
-}
-
-// moneyShort is "$24,180" from $1,000 up, else money.
-export function moneyShort(usd: number): string {
-  const a = Math.abs(usd);
-  return a >= 1000 ? signed(usd, '$' + whole.format(a)) : money(usd);
+  const small = a > 0 && Number(usdSmall.format(a).replace(/,/g, '')) < 0.01;
+  return signed(usd, '$' + (small ? usdSmall : usd2).format(a));
 }
 
 // count is "1,204".
@@ -42,6 +36,20 @@ export function count(n: number): string {
 // units is a billed unit count, which may be fractional (seconds of audio): "1,200", "12.5", "3.52".
 export function units(n: number): string {
   return upTo2.format(n);
+}
+
+// decimal writes n as a plain decimal, never with an exponent: 1e-7 is "0.0000001" and 1e21
+// "1000000000000000000000", where String gives "1e-7" and "1e+21". It is what a number field shows.
+export function decimal(n: number): string {
+  const s = String(n);
+  const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/.exec(s);
+  if (!m) return s;
+  const [, sign, whole, frac = '', exp] = m;
+  const digits = whole + frac;
+  const point = whole.length + Number(exp); // where the decimal point goes in digits
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return sign + digits + '0'.repeat(point - digits.length);
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
 }
 
 // sig4 is a number with at most 4 significant digits: "0.0038", "144", "1,235". With withSign it is a change and
@@ -69,11 +77,11 @@ export function delta(fraction: number): string {
   return (p > 0 ? '+' : '-') + Math.abs(p).toFixed(1) + '%';
 }
 
-// percent is "60%"; under 10% it has one decimal, "7.5%"; 0 is "0%".
+// percent is "60%"; under 10% it has one decimal, "7.5%"; 0 is "0%"; thousands grouped, "80,835%".
 export function percent(fraction: number): string {
   const p = fraction * 100;
   if (p === 0) return '0%';
-  return (Math.abs(p) < 9.95 ? p.toFixed(1) : String(Math.round(p))) + '%';
+  return (Math.abs(p) < 9.95 ? p.toFixed(1) : count(Math.round(p))) + '%';
 }
 
 // duration is "820 ms", "1.4 s", and whole seconds from 10 s up, "30 s".
@@ -128,3 +136,6 @@ export function ago(iso: string, now: Date = new Date()): string {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return dateShort(iso);
 }
+
+// NONE is what an empty cell shows: an en dash, drawn faint, so it does not read as a minus sign.
+export const NONE = '–';

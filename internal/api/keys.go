@@ -43,8 +43,11 @@ func (a *API) createKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !core.ValidName(body.Name) {
-		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid",
-			"a key name is 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", core.KeyNameRule)
+		return
+	}
+	if core.OwnCaller(body.Name) {
+		a.writeStoreError(w, FormatAdmin, core.OwnCallerError(body.Name))
 		return
 	}
 	if roleRank(body.Role) == 0 {
@@ -160,15 +163,16 @@ func (a *API) revokeKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // keyBindingProblem is the message refusing a tenant or grants a key of role may not carry, or "": the tenant must
-// be one a call can carry (core.ValidTenant), each grant one core.ValidGrant knows, given once, and only call and
-// change keys carry either. The store's CreateKey checks the same rules with the same messages.
+// be one a call can carry (core.ValidTenant), each grant one core.ValidGrant knows, given once, only call and change
+// keys carry either, and a key bound to a tenant never carries tenant_data. The store's CreateKey checks the same
+// rules with the same messages.
 func keyBindingProblem(role core.Role4Key, tenant string, grants []string) string {
 	if !core.ValidTenant(tenant) {
 		return "tenant must be at most 256 bytes of plain text, with no space at either end"
 	}
 	for i, g := range grants {
 		if !core.ValidGrant(g) {
-			return fmt.Sprintf("grant must be tenant_keys, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not %q", g)
+			return fmt.Sprintf("grant must be tenant_keys, tenant_data, budget-limits:<budget>, rate-limits:<rate limit> or prompts:<prompt or prefix/>, not %q", g)
 		}
 		if slices.Contains(grants[:i], g) {
 			return fmt.Sprintf("grant %s is given twice", g)
@@ -176,6 +180,9 @@ func keyBindingProblem(role core.Role4Key, tenant string, grants []string) strin
 	}
 	if (tenant != "" || len(grants) > 0) && role != core.RoleCall && role != core.RoleChange {
 		return "tenant and grants are allowed only on call and change keys"
+	}
+	if tenant != "" && slices.Contains(grants, core.GrantTenantData) {
+		return "a key bound to a tenant cannot carry tenant_data"
 	}
 	return ""
 }
@@ -201,6 +208,12 @@ func (a *API) keyDryRun(r *http.Request, project string, key core.APIKey, create
 	if create {
 		if slices.ContainsFunc(keys, func(k core.APIKey) bool { return k.Name == name }) {
 			return nil, core.Errorf(core.ErrExists, "key %s already exists", name)
+		}
+		// The store refuses a renamed key's former name; this process's snapshot holds the former names.
+		if snap, err := a.p.Registry.Snapshot(project); err == nil {
+			if cur, renamed := snap.FormerNames.Current(core.KindKey, name); renamed {
+				return nil, core.FormerKeyNameError(name, cur)
+			}
 		}
 		ch.After = keyFields
 		return ch, nil

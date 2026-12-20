@@ -10,11 +10,14 @@ import { api, ApiError } from '../../api/client';
 import type { components, operations } from '../../api/schema';
 import type { CallRow, CaptureText } from '../../api/types';
 import { count, dateShort } from '../../lib/format';
+import { valueLine } from '../../lib/valueWords';
 import { useApi } from '../../lib/useApi';
 import { can, type Session, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Icon } from '../../ui/Icon';
 import { Button, Card, EmptyState, ErrorState, Field, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
+import { ValueRows } from '../../ui/ValueRows';
 import { type Parsed, parseRequest, parseResponse } from '../calls/capture';
 import { headerProblem } from '../registry/registry';
 import './datasets.css';
@@ -75,19 +78,20 @@ function labelText(l: Label): string {
 }
 
 // expectedText is the expected answer on one line: a string as it is, labels as "ana: helpful = yes"
-// joined by "; ", any other JSON as compact JSON, and "-" for none.
+// joined by "; ", any other value in words (valueLine), and "-" for none.
 function expectedText(v: unknown): string {
   if (v === undefined || v === null) return '-';
   if (isLabels(v)) return oneLine(v.map(labelText).join('; '));
-  return oneLine(typeof v === 'string' ? v : JSON.stringify(v));
+  return oneLine(valueLine(v, Infinity));
 }
 
-// expectedFull is the expected answer whole: a string as it is, each person's labels on a line, any
-// other JSON indented, and "-" for none.
-function expectedFull(v: unknown): string {
-  if (v === undefined || v === null) return '-';
-  if (isLabels(v)) return v.map(labelText).join('\n');
-  return typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+// Expected is the expected answer whole: a string as it is, each person's labels on a line, any other
+// value as rows (ValueRows), and "-" for none.
+function Expected({ v }: { v: unknown }) {
+  if (v === undefined || v === null) return <dd className="muted">-</dd>;
+  if (isLabels(v)) return <dd className="ds-pre">{v.map(labelText).join('\n')}</dd>;
+  if (typeof v === 'string') return <dd className="ds-pre">{v}</dd>;
+  return <dd><ValueRows value={v} /></dd>;
 }
 
 function Facts({ d, holdout }: { d: DatasetInfo; holdout: boolean }) {
@@ -133,12 +137,10 @@ function Turns({ parsed }: { parsed: Parsed }) {
 
 // CaseDetail is a case in full under its row: the whole input, the expected answer and the recorded output.
 function CaseDetail({ c }: { c: Case }) {
-  const none = c.expected === undefined || c.expected === null;
-  const json = !none && typeof c.expected !== 'string' && !isLabels(c.expected);
   return (
     <dl className="ds-detail">
       <div><dt>Input</dt><dd><Turns parsed={parseRequest(JSON.stringify(c.input ?? null))} /></dd></div>
-      <div><dt>Expected</dt><dd className={cx('ds-pre', json && 'mono', none && 'muted')}>{expectedFull(c.expected)}</dd></div>
+      <div><dt>Expected</dt><Expected v={c.expected} /></div>
       <div>
         <dt>Output</dt>
         <dd>{c.recorded ? <Turns parsed={parseResponse(JSON.stringify(c.recorded))} /> : <span className="muted">-</span>}</dd>
@@ -168,7 +170,7 @@ function CaseRow({ c }: { c: Case }) {
         <span className="ds-ell ds-in">{oneLine(lastAsk(c.input))}</span>
         <span className="ds-ell ds-ex muted">{expectedText(c.expected)}</span>
         <span className="muted ds-opt">{c.recorded != null ? 'recorded' : '-'}</span>
-        <span className="ds-ell ds-opt">{callId ? <a className="mono" href={href('calls', callId)}>{callId}</a> : <span className="muted">-</span>}</span>
+        <span className="ds-ell ds-opt">{callId ? <a className="ent mono" href={href('calls', callId)}>{callId}</a> : <span className="muted">-</span>}</span>
         <span className="muted ds-r ds-opt">{c.valid_from ? dateShort(c.valid_from) : '-'}</span>
       </div>
       {open && <CaseDetail c={c} />}
@@ -261,7 +263,7 @@ function AddFile({ name, onAdded }: { name: string; onAdded(): void }) {
   const send = async (dryRun: boolean) => {
     const found = {
       file: !file ? 'Pick a file.' : file.size > MAX_FILE ? 'This file is over 10 MiB. Use bobr dataset add --file.' : undefined,
-      reason: reason.trim() ? headerProblem(reason) : 'Say why you add these cases.',
+      reason: reason.trim() ? headerProblem(reason) : undefined,
       behalf: headerProblem(behalf),
     };
     setProblems(found);
@@ -272,7 +274,7 @@ function AddFile({ name, onAdded }: { name: string; onAdded(): void }) {
     try {
       const text = await file.text();
       const c = await api.sendText<CaseCounts>('POST', casesPath(name), text, NDJSON, {
-        reason: reason.trim(),
+        reason: reason.trim() || undefined,
         onBehalfOf: behalf.trim() || undefined,
         dryRun,
       });
@@ -294,9 +296,7 @@ function AddFile({ name, onAdded }: { name: string; onAdded(): void }) {
           <Field label="File" hint="One case per line, as bobr dataset add reads it" error={problems.file}>
             <input className="input ds-file" type="file" accept=".jsonl,.ndjson" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </Field>
-          <Field label="Reason" error={problems.reason}>
-            <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-          </Field>
+          <NoteField value={reason} onChange={setReason} error={problems.reason} />
           <Field label="On behalf of" hint="Optional: the issue or person this is for" error={problems.behalf}>
             <input className="input" value={behalf} autoComplete="off" onChange={(e) => setBehalf(e.target.value)} />
           </Field>
@@ -471,7 +471,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
   }
 
   const add = async () => {
-    const p = reason.trim() ? headerProblem(reason) : 'Say why you add this call.';
+    const p = reason.trim() ? headerProblem(reason) : undefined;
     setProblem(p);
     setFailure(undefined);
     setDone(undefined);
@@ -488,7 +488,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
         setFailure('The captured request is not JSON, so this call cannot become a case.');
         return;
       }
-      const c = await api.sendText<CaseCounts>('POST', casesPath(name), `${JSON.stringify(line)}\n`, NDJSON, { reason: reason.trim() });
+      const c = await api.sendText<CaseCounts>('POST', casesPath(name), `${JSON.stringify(line)}\n`, NDJSON, { reason: reason.trim() || undefined });
       const how = c.added ? 'added' : c.changed ? 'changed' : 'unchanged';
       setDone({ name, text: DONE[how](name) });
     } catch (e) {
@@ -513,9 +513,7 @@ function AddCall({ id, callId, attempts }: { id: string; callId: string; attempt
             {options.map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}
           </select>
         </Field>
-        <Field label="Reason" error={problem}>
-          <input className="input" value={reason} autoComplete="off" onChange={(e) => setReason(e.target.value)} />
-        </Field>
+        <NoteField value={reason} onChange={setReason} error={problem} />
       </div>
       <div className="ds-acts">
         <Button type="submit" size="sm" variant="primary" disabled={busy}>Add</Button>

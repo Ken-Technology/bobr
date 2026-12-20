@@ -59,8 +59,8 @@ func TestCacheStatsCommand(t *testing.T) {
 
 func TestCachePurgeCommand(t *testing.T) {
 	c := mustFind(t, "cache", "purge")
-	if !c.Write || !c.NeedsReason || c.Print == nil {
-		t.Fatalf("cache purge: write %v, needs reason %v", c.Write, c.NeedsReason)
+	if !c.Write || c.Print == nil {
+		t.Fatalf("cache purge: write %v", c.Write)
 	}
 	body := func(req Request) string {
 		t.Helper()
@@ -102,8 +102,8 @@ func TestCachePurgeCommand(t *testing.T) {
 			t.Errorf("%v: %v, want the usage error", v, err)
 		}
 	}
-	if _, err := c.Prepare(Values{"all": true}); err == nil || !strings.Contains(err.Error(), "--reason") {
-		t.Errorf("no reason: %v, want --reason is required", err)
+	if req, err := c.Prepare(Values{"all": true}); err != nil || req.Header[core.HeaderReason] != "" {
+		t.Errorf("no note: %+v, %v; want it built with no note", req, err)
 	}
 }
 

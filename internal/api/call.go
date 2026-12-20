@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Ken-Technology/bobr/internal/adapter/base"
 	"github.com/Ken-Technology/bobr/internal/core"
 	"github.com/Ken-Technology/bobr/internal/ledger"
 	"github.com/Ken-Technology/bobr/internal/redact"
@@ -50,6 +51,13 @@ type CallInput struct {
 	// A usage returned with an error is recorded and priced, like a chat's.
 	Do   func(ctx context.Context, ad core.Adapter, t core.Target) (core.Usage, error)
 	Sink StreamSink // the chat answer is streamed to it; nil means it is not streamed
+	// InputSize is the input estimate of what a call Do makes sends at one route entry, in the tokens
+	// max_input_tokens counts (inputEstimate, jsonEstimate), for step 3a: t is the entry's target and ad the adapter
+	// that serves it. An evaluation's sends its own body at a wire or mapped entry and a chat request at a via chat
+	// one; a batch warm's sends one chat request everywhere (ChatInputSize). false when it cannot say: the entry
+	// stays. Call calls it only for an entry that sets max_input_tokens, at most once per entry and run, and from the
+	// call's own goroutine. nil leaves out no entry. Unused when Request is set: a chat request is estimated itself.
+	InputSize func(ctx context.Context, ad core.Adapter, t core.Target) (n int, ok bool)
 
 	Run          string            // X-Bobr-Run: the eval run or climb the call belongs to; "" for none
 	Prompt       string            // X-Bobr-Prompt: the prompt version the app rendered, passed to Parts.Prompts
@@ -80,9 +88,10 @@ type CallInput struct {
 	// rated, when set, gets the rate limits' wait and mark once they let the call go ahead, before its first
 	// attempt: the realtime relay puts them on its 101, which goes out inside an attempt, before Call returns.
 	rated func(wait time.Duration, mark *core.RateLimitMark)
-	// resolved, when set, gets the call's resolved config once the call resolved, before its first attempt: the
-	// realtime relay reads the call's privacy requirement from it.
-	resolved func(*core.Resolved)
+	// resolved, when set, gets the call's resolved config once the call resolved, before its first attempt, and the
+	// notes on the former names it named (CallResult.Renamed): the realtime relay reads the call's privacy
+	// requirement from it, and puts the notes on its 101.
+	resolved func(rs *core.Resolved, renamed []string)
 	// HoldFor is how long the budgets hold each attempt's money in flight while its row is not written
 	// (core.AdmitInput.HoldFor); 0 means 10 minutes. A realtime socket sets its life and the close wait.
 	HoldFor time.Duration
@@ -101,6 +110,9 @@ type CallInput struct {
 	// tenancy: the call's own privacy requirement in header form: X-Bobr-Privacy, or the native body's privacy.
 	Privacy string
 	Pick    string // tenancy: X-Bobr-Pick, or the native body's pick; "" for none
+
+	// renamed notes each former name the call named that canonicalNames turned into the current one (core.RenamedNote).
+	renamed []string
 }
 
 // SetBatchDeadline sets the call's deadline to ms as batch execution's own bound on a row, such as a flex row's.
@@ -125,6 +137,7 @@ type CallResult struct {
 	Overhead time.Duration     // bobr's own time: before the first vendor attempt and after the last, less RateWait
 	Rows     []core.CallRow    // every row the call recorded, in order
 	Attempts bool              // the call sent X-Bobr-Attempts: 1, so setCallHeaders lists Rows in the answer's header
+	Renamed  []string          // each former name the call named, as "<kind> <old> is now <new>" (core.RenamedNote); X-Bobr-Renamed
 
 	// accountRefused: the last attempt was refused by its vendor's account circuit (core.VendorError.Account),
 	// which an auth or billing answer opened, not by a route circuit that server errors or timeouts opened.
@@ -138,9 +151,31 @@ type CallResult struct {
 	RateWait  time.Duration       // how long the call waited for room; 0 for none
 	RateLimit *core.RateLimitMark // the limit that waited, refused or would have acted; nil for none
 	counted   bool                // the rate limits counted the call and let it go ahead
+	callMark  *core.RateLimitMark // RateLimit as step 3b left it, before a rate limit at entry refused the call
 
 	maxTokens map[string]int // core.CallEnd.MaxTokens: the max tokens each attempt sent, by row id
 	lastSent  *core.Request  // the chat request the last attempt sent, as its route entry shaped it; nil for none
+
+	// LeftOut is each route entry the call left out before routing because its input estimate was over the entry's
+	// max_input_tokens (step 3a's inputLimit); nil for none. leftOut is the rows' note on them (core.CallRow.LeftOut),
+	// and overInput is set when they were the whole route: the call was refused and sent nothing.
+	LeftOut   []core.RouteVendor
+	leftOut   string
+	overInput bool
+	// RateLeftOut is each route entry the call left out because the bucket of the rate limit at entry it names held
+	// no request for the call: at step 3a, which leaves out every entry or none (entryRateLimit), or at its try
+	// (takeTry); nil for none. Unlike LeftOut, the entry may take the call a moment later. rateFulls holds the
+	// bucket of each, rateFulls[i] that of RateLeftOut[i]. Their note joins inputNote, the note on LeftOut, in
+	// leftOut, and rateFull is set when they were every entry the call had, nothing sent: the call was refused 429
+	// (rateRefusal).
+	RateLeftOut []core.RouteVendor
+	rateFulls   []entryFull
+	inputNote   string
+	rateFull    bool
+
+	// lane is the lane whose answer this is when it is not the lane of the last row: callFlexFirst sets it to flex
+	// when the flex run's error stands over a sync run that left out every entry. "" for the last row's (servedLane).
+	lane string
 }
 
 // maxHops is the most bobr gateways a call may have passed through before this one.
@@ -207,7 +242,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		res.Overhead = max(0, res.Overhead-res.RateWait) // rate limits: waiting for room is not bobr's own time
 		a.p.Observer.CallEnded(core.CallEnd{CallID: res.CallID, Project: project, Trace: res.Trace,
 			Resolved: res.Resolved, StartedAt: startedAt, EndedAt: a.p.Clock.Now(), FirstChunkAt: firstChunkAt, Rows: res.Rows,
-			MaxTokens: res.maxTokens})
+			MaxTokens: res.maxTokens, LeftOut: res.LeftOut, RateLeftOut: res.RateLeftOut})
 	}()
 	record := func(row core.CallRow) {
 		a.p.Ledger.Record(row)
@@ -224,7 +259,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return res
 	}
 	if inputErr != nil {
-		snap, _ = a.p.Registry.Snapshot(project) // only for the row's group
+		snap, _ = a.p.Registry.Snapshot(project) // only for the row's group, and the operation's current name
+		currentOperation(snap, &in)
+		res.Renamed = in.renamed
 		return refused(inputErr)
 	}
 	if in.Session == "" && in.Request != nil && plainText(in.Request.SessionID, maxCallField) {
@@ -234,7 +271,9 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	// 1. Resolve, which also picks the variant and builds the effective route.
 	snap, err := a.p.Registry.Snapshot(project)
 	if err == nil {
-		err = canonicalNames(snap, &in) // an alias becomes its model, and an @level suffix the caller's level
+		// A former name becomes the current one, an alias its model, and an @level suffix the caller's level.
+		err = canonicalNames(snap, &in)
+		res.Renamed = in.renamed
 	}
 	if err == nil {
 		rctx := ctx
@@ -246,7 +285,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		// snapshot it resolved on, without a key it found revoked.
 		snap, res.Resolved, err = a.resolveLive(rctx, snap, core.ResolveInput{
 			Project: project, Operation: in.Operation, RequestedModel: in.Model, Type: in.Type,
-			Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
+			Tenant: in.Tenant, Caller: in.Principal.Name, Entity: in.Entity, UnitKey: in.Unit, Lane: in.Lane,
 			Variant: in.Variant, Override: in.Override,
 			Privacy: privacy, Pick: in.Pick,
 		})
@@ -256,14 +295,14 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 	rs := res.Resolved
 	if in.resolved != nil {
-		in.resolved(rs)
+		in.resolved(rs, res.Renamed)
 	}
 
 	// The registry wins over the request.
 	var base core.Request
 	var req *core.Request // the request as it will be sent, before the per-target thinking map; nil for a call Do makes
 	var asked core.ThinkingLevel
-	h := core.RouteHints{SessionID: in.Session, CallID: res.CallID, Tenant: in.Tenant, Entity: in.Entity, UnitKey: in.Unit}
+	h := core.RouteHints{SessionID: in.Session, CallID: res.CallID, Tenant: in.Tenant, Caller: in.Principal.Name, Entity: in.Entity, UnitKey: in.Unit}
 	if in.DeadlineMS > 0 && !in.batchDeadline { // a reserve for the route's last tier is kept only from a deadline the call set
 		reserve := int64(rs.Model.ReserveMS)
 		if in.ReserveMS != nil {
@@ -325,7 +364,8 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		if in.Sink != nil {
 			var err error
 			firstChunkAt, err = replayStream(in.Sink, StreamStart{CallID: res.CallID, Resolved: rs, ResponseID: hit.ID,
-				Trace: res.Trace, Cache: res.Cache, ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry},
+				Trace: res.Trace, Cache: res.Cache, ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry,
+				Renamed: res.Renamed},
 				&hit, a.p.Clock.Now)
 			if err != nil {
 				row.Status, row.ErrorKind = "error", core.ErrCanceled
@@ -338,13 +378,37 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		return res
 	}
 
+	// 3a. Route filters (routeFilters): before the rate limits, the cache plan and the routers see the route, each
+	// filter leaves out the entries that cannot take this call, as a resolver leaves out an entry for a static reason:
+	// the engine, a pool, a budget and the session pin see a shorter route. Every call type runs them; a route with no
+	// rule a filter reads builds none. When a filter leaves out the route's last entries, the call is refused with its
+	// error and nothing is sent. Today: max_input_tokens, which refuses 400 context_length, then the rate limits at
+	// entry, which leave out every entry or none and refuse 429 rate_limited as a full rate limit does: an entry whose
+	// bucket is full now, when another entry has room, stays in the route, and its try decides.
+	for _, f := range a.routeFilters(snap, rs, req, &in) {
+		route, out := filterRoute(ctx, rs.Model.Route, f.leaves)
+		if out == nil {
+			continue
+		}
+		last := !slices.ContainsFunc(route, func(t core.Tier) bool { return len(t.Vendors) > 0 })
+		if f.whole && !last {
+			continue
+		}
+		cp := *rs
+		cp.Model.Route = route
+		rs, res.Resolved = &cp, &cp
+		if err := f.left(res, out, last); last {
+			return stopped(err)
+		}
+	}
+
 	// 3b. Rate limits: a gateway call the cache did not answer takes one request from each rate limit that counts
 	// it, waiting its turn when one is full. Batch rows, the playground, evals and bobr's own catalog probe are not
 	// counted. A live call is, on either lane: a flex-first call once, by whichever run reaches here first.
 	if in.Source == core.SourceGateway && in.JobID == "" && !in.uncounted {
 		take := a.p.RateLimiter.Take(ctx, core.RateLimitInput{Project: project, Snap: snap,
 			Call: core.RateLimitCall{Group: rs.Group, Operation: rs.Operation, Model: rs.ModelName, Tenant: in.Tenant}})
-		res.RateWait, res.RateLimit = take.Waited, take.Mark
+		res.RateWait, res.RateLimit, res.callMark = take.Waited, take.Mark, take.Mark
 		if take.Err != nil {
 			return stopped(take.Err)
 		}
@@ -402,7 +466,7 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 						CallID: res.CallID, Resolved: rs, Vendor: t.Vendor, FellBack: attempts > 0,
 						Trace: res.Trace, Cache: res.Cache, Budget: att.Budget,
 						ThinkingCaller: res.ThinkingCaller, ThinkingRegistry: res.ThinkingRegistry,
-						RateWait: res.RateWait, RateLimit: res.RateLimit,
+						RateWait: res.RateWait, RateLimit: res.RateLimit, Renamed: res.Renamed,
 					}, streamLimits{FirstToken: ms(in.FirstTokenMS), Idle: ms(in.IdleMS)})
 					att.Committed, att.TTFT, resp = out.Committed, out.TTFT, out.Response
 					if out.Committed {
@@ -415,14 +479,23 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 				}
 			}
 		}
+		giveBack := func() {}
+		if b, ok := entryBucket(snap, rs, t.Model, &in, t.Route); ok {
+			// A rate limit at entry: the try takes its request before it is admitted, so a full bucket reserves
+			// nothing and sends nothing (onAttempt), and the request goes back when the try sends nothing after all.
+			if do, giveBack, att.Err = a.takeTry(b, do); att.Err != nil {
+				return att
+			}
+		}
 		adm := a.p.Admitter.Admit(ctx, core.AdmitInput{CallID: res.CallID, Project: project, Tenant: in.Tenant,
-			Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,
+			Caller: in.Principal.Name, Entity: in.Entity, UnitKey: in.Unit, Run: in.Run, Resolved: rs, Target: t, Request: sent,
 			InputTokens: h.InputTokens, MaxTokens: maxTokens, HoldFor: in.HoldFor})
 		att.Budget = adm.Budget
 		if adm.Refused != nil {
 			if adm.Settle != nil { // a refused attempt spent nothing
 				adm.Settle(0)
 			}
+			giveBack()
 			att.Err = adm.Refused // nothing was sent: no usage, no HTTP status
 			return att
 		}
@@ -434,10 +507,14 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 		// Also when the attempt panics: the router reports it as failed, and the call's overhead ends here.
 		defer func() { lastEnd = time.Now() }()
 		att.Usage, att.Err = a.attempt(ctx, snap, t, in.Hop, do)
+		giveBack()
 		att.Usage, att.Err = a.boundUsage(rs.Model, t.Route, att.Usage, att.Err)
 		att.Latency = time.Since(start)
 		if in.Committed != nil && in.Committed() {
 			att.Committed = true // the caller already has this attempt's answer
+		}
+		if att.Err != nil && att.Err.Committed {
+			att.Committed = true // the vendor's stream failed after its first output: the call is not sent again
 		}
 		// A cut by the route's reserve says so here, not only in the router: a pool reads the attempt before it.
 		att.Err = core.ReserveCut(ctx, att.Err, att.Committed)
@@ -453,6 +530,15 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	var last core.Attempt
 	var answered core.CallRow // the row of the attempt that answered
 	onAttempt := func(att core.Attempt) {
+		if att.Err != nil && att.Err.EntryRate {
+			// The entry's rate limit at entry had no request for the call at its try, which send refused before it
+			// was admitted: no hold to settle, and no row. The call leaves the entry out, as step 3a does, the route
+			// goes on, and the rows written from here on name the entry.
+			if b, ok := entryBucket(snap, rs, att.Target.Model, &in, att.Target.Route); ok {
+				res.rateLeft(att.Target.Route, entryFull{b, att.Err.RetryAfter})
+			}
+			return
+		}
 		attempts++
 		ranWith := asked // the level the attempt ran with: its route entry's reasoning when set and not overridden
 		if req != nil {
@@ -522,6 +608,11 @@ func (a *API) Call(ctx context.Context, in CallInput) *CallResult {
 	}
 	if err == nil && !succeeded {
 		err = errors.New("the router reported success without an answer")
+	}
+	if ve := (*core.VendorError)(nil); attempts == 0 && len(res.rateFulls) > 0 && errors.As(err, &ve) && ve.Kind == core.ErrLimited {
+		// Every try was refused by its entry's rate limit at entry, nothing sent: another call took the last request
+		// between step 3a and the try. The call is refused as step 3a refuses one with every entry full.
+		err = res.rateRefusal()
 	}
 	if err != nil && attempts == 0 {
 		record(a.refusedRow(ctx, res, in, asked, err))
@@ -622,6 +713,14 @@ func (a *API) attempt(ctx context.Context, snap *core.Snapshot, t core.Target, h
 			}
 		}
 		t.ExtraBody = send.Body
+	}
+	if len(t.Route.Body) > 0 { // the route entry's own body fields, the claim's merged in: a leaf that differs fails closed
+		body, err := base.MergeBody(t.Route.Body, t.ExtraBody)
+		if err != nil {
+			return core.Usage{}, &core.VendorError{Kind: core.ErrPrivacy, NotSent: true,
+				Message: "bobr: the route entry's body " + err.Error() + ": the call was not sent"}
+		}
+		t.ExtraBody = body
 	}
 	t.Headers = headers
 
@@ -854,6 +953,7 @@ func (a *API) baseRow(res *CallResult, in CallInput) core.CallRow {
 		Run: in.Run, Lane: cmp.Or(in.Lane, core.LaneSync), JobID: in.JobID, Payer: core.PayerOperator,
 		TraceID: res.Trace.TraceID, ParentSpanID: res.Trace.ParentID, SessionID: in.Session, Caller: in.Principal.Name,
 		Dimensions: in.Dimensions, Variant: in.Variant, VariantForced: in.Variant != "", Stream: in.Sink != nil,
+		LeftOut: res.leftOut,
 	}
 	if in.AttemptBase > 0 {
 		row.ID = core.NewID() // an earlier run wrote the row whose id is the call id
@@ -982,10 +1082,10 @@ func (a *API) attemptRow(res *CallResult, in CallInput, n int, att core.Attempt,
 		}
 		// A vendor's error text (it answered: an HTTP status) may quote the request, so it is kept only where the
 		// call's text may be. bobr's own errors (a gate or budget refusal, a timeout, a network error) have none.
-		// A skip or cut by the route's reserve_ms carries bobr's fixed text alone, so even a sensitive row keeps
-		// it: it is the only thing that tells the cut from the vendor's own timeout.
+		// A skip or cut by the route's reserve_ms, or a cut by its first_answer_ms, carries bobr's fixed text alone,
+		// so even a sensitive row keeps it: it is the only thing that tells the cut from the vendor's own timeout.
 		vendorText := e.HTTPStatus != 0
-		if e.Reserve || !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
+		if e.Reserve || e.FirstAnswer || !row.Sensitive && (!vendorText || res.Resolved == nil || res.Resolved.CaptureOn()) {
 			row.ErrorMessage = cutRunes(e.Message, 500)
 		}
 	}
@@ -1132,6 +1232,9 @@ func setCallHeaders(w http.ResponseWriter, res *CallResult) {
 	setRateHeaders(h, res.RateWait, res.RateLimit)
 	if v := thinkingOverride(res.ThinkingCaller, res.ThinkingRegistry); v != "" {
 		h.Set(core.HeaderThinkingOverride, v)
+	}
+	for _, note := range res.Renamed {
+		h.Add(core.HeaderRenamed, note)
 	}
 	// The attempts, on success and on error alike; a call refused before any vendor has its one refused row. The
 	// newest that fit in maxAttemptsHeader, and the count of them all. A streamed answer leaves both out, as it does

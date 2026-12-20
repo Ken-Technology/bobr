@@ -226,10 +226,10 @@ func TestPurgeCacheEntriesNeedsAudit(t *testing.T) {
 	ctx := context.Background()
 	st := cacheProjects(t, "demo")
 	putEntries(t, st, cacheEntryOf(1, "demo", core.CacheScopeOfTenant("t1"), "support.reply", 10))
-	noReason := purgeAudit
-	noReason.Reason = ""
-	if _, ch, err := st.PurgeCacheEntries(ctx, "demo", core.CachePurgeFilter{All: true}, false, noReason); !errors.Is(err, core.ErrInvalid) || ch != nil {
-		t.Fatalf("no reason: change %+v, %v; want ErrInvalid", ch, err)
+	noActor := purgeAudit
+	noActor.Actor = ""
+	if _, ch, err := st.PurgeCacheEntries(ctx, "demo", core.CachePurgeFilter{All: true}, false, noActor); !errors.Is(err, core.ErrInvalid) || ch != nil {
+		t.Fatalf("no actor: change %+v, %v; want ErrInvalid", ch, err)
 	}
 	for _, f := range []core.CachePurgeFilter{{}, {Operation: "support.reply", All: true}, {Tenant: "t1", Operation: "support.reply"}} {
 		if _, _, err := st.PurgeCacheEntries(ctx, "demo", f, false, purgeAudit); !errors.Is(err, core.ErrInvalid) {

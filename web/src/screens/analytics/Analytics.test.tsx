@@ -66,9 +66,10 @@ describe('analytics', () => {
   it('opens on cost by operation with the calls made', async () => {
     const { calls } = renderWithApp({ routes: fixtures, hash: '#/analytics' });
 
-    expect(await screen.findByRole('heading', { name: 'Cost by operation' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Cost by operation' })).toBeTruthy();
     expect(await screen.findByRole('img', { name: 'Cost by operation, last 24 hours' })).toBeTruthy();
-    expect(sidebar().getByRole('link', { name: 'Analytics' }).getAttribute('aria-current')).toBe('page');
+    expect(sidebar().getByRole('link', { name: 'Calls' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Calls' })).getByRole('link', { name: 'Analytics' }).getAttribute('aria-current')).toBe('page');
 
     const sent = asked(calls);
     expect(sent).toHaveLength(2);
@@ -104,7 +105,7 @@ describe('analytics', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Break down by' }), 'vendor');
     await waitFor(() => expect(window.location.hash).toBe('#/analytics?measure=errors&by=vendor'));
 
-    expect(await screen.findByRole('heading', { name: 'Errors by vendor' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Errors by vendor' })).toBeTruthy();
     expect(await screen.findByRole('columnheader', { name: 'Vendor' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Errors' })).toBeTruthy();
     const vendors = screen.getAllByRole('row').slice(1).map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent!));
@@ -118,7 +119,7 @@ describe('analytics', () => {
 
     cleanup();
     renderWithApp({ routes: fixtures, hash: '#/analytics?measure=errors&by=vendor' });
-    expect(await screen.findByRole('heading', { name: 'Errors by vendor' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Errors by vendor' })).toBeTruthy();
     expect((screen.getByRole('combobox', { name: 'Measure' }) as HTMLSelectElement).value).toBe('errors');
     expect((screen.getByRole('combobox', { name: 'Break down by' }) as HTMLSelectElement).value).toBe('vendor');
     expect(await screen.findByRole('columnheader', { name: 'Vendor' })).toBeTruthy();
@@ -185,7 +186,7 @@ describe('analytics', () => {
     await screen.findByRole('img', { name: /^Cost by operation/ });
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Measure' }), 'Errors');
-    expect(await screen.findByRole('heading', { name: 'Errors by operation' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Errors by operation' })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Cost' })).toBeTruthy(); // still the last answer
     expect(within(screen.getByRole('table')).getByText('$900.00')).toBeTruthy();
 
@@ -424,10 +425,10 @@ describe('analytics, task 20', () => {
   afterEach(() => vi.useRealTimers());
 
   it('opens on cost by operation', async () => {
-    // The heading draws before the page sends its queries; reading calls once the load settles
+    // The views button draws before the page sends its queries; reading calls once the load settles
     // does not race the effect that sends them.
     const { calls } = await renderSettled({ routes: [route(tenRows), viewsRoute([])], hash: '#/analytics' });
-    expect(screen.getByRole('heading', { name: 'Cost by operation' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cost by operation' })).toBeTruthy();
     const first = asked(calls)[0];
     expect(first.measures).toEqual(['cost_usd']);
     expect(first.by).toEqual(['operation']);
@@ -437,10 +438,10 @@ describe('analytics, task 20', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/views')).toBe(true));
   });
 
-  it('titles the page after a matching view in its words', async () => {
+  it('names the views button after a matching view in its words', async () => {
     const views = [sv('support_spend-daily', '', { measures: ['cost_usd'], by: ['operation'], where: 'vendor:fake-a' })];
     renderWithApp({ routes: [route(tenRows), viewsRoute(views)], hash: '#/analytics?where=vendor%3Afake-a' });
-    expect(await screen.findByRole('heading', { name: 'Support spend daily' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Support spend daily' })).toBeTruthy();
   });
 
   it('sends the filter text and shows the echoed chips', async () => {
@@ -588,7 +589,7 @@ describe('analytics, task 20', () => {
       () => [{ name: 'model', kind: 'key' }, { name: 'latency_p95_ms', kind: 'measure', unit: 'ms', additive: false }],
     );
     renderWithApp({ routes: [ms, viewsRoute()], hash: '#/analytics?measure=latency_p95_ms&by=model' });
-    expect(await screen.findByRole('heading', { name: 'Latency p95 by model' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Latency p95 by model' })).toBeTruthy();
     await screen.findByRole('columnheader', { name: 'Latency p95' });
     expect(screen.getAllByRole('row').slice(1).map(cells)).toEqual([['large-1', '3.4 s', ''], ['small-1', '480 ms', '']]);
   });
@@ -669,7 +670,7 @@ describe('analytics, task 20', () => {
 
     await waitFor(() => expect(window.location.hash).toBe('#/analytics?measure=errors&by=vendor&view=errors-by-vendor'));
     expect(screen.queryByRole('dialog', { name: 'Views' })).toBeNull();
-    expect(await screen.findByRole('heading', { name: 'Errors by vendor' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Errors by vendor' })).toBeTruthy();
     await waitFor(() => expect(asked(calls).filter((s) => s.saved)).toHaveLength(2));
     for (const s of asked(calls).filter((x) => x.saved)) {
       expect(s.saved).toBe('errors-by-vendor');
@@ -703,7 +704,7 @@ describe('analytics, task 20', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '7 days' }).getAttribute('aria-pressed')).toBe('true'));
     await waitFor(() => expect(asked(calls).filter((s) => s.saved === 'my-week')).toHaveLength(2));
     for (const s of asked(calls).filter((x) => x.saved)) expect(hours(s)).toBe(168);
-    expect(await screen.findByRole('heading', { name: 'My week' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'My week' })).toBeTruthy();
   });
 
   it('shows a window the switch has no button for', async () => {
@@ -733,7 +734,7 @@ describe('analytics, task 20', () => {
       expect([s.measures, s.by]).toEqual([['calls'], ['vendor']]);
     }
     expect(sent.map((s) => s.interval)).toEqual(['hour', undefined]); // the table is not split by time
-    expect(await screen.findByRole('heading', { name: 'Hourly calls' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Hourly calls' })).toBeTruthy();
   });
 
   it('a view of yours named as a shared one does not open in its place', async () => {
@@ -761,7 +762,7 @@ describe('analytics, task 20', () => {
   it('an address that names a view shows what the view runs', async () => {
     const { calls } = renderWithApp({ routes: [route(vendorRows), viewsRoute()], hash: '#/analytics?view=errors-by-vendor' });
     await waitFor(() => expect(window.location.hash).toBe('#/analytics?measure=errors&by=vendor&view=errors-by-vendor'));
-    expect(await screen.findByRole('heading', { name: 'Errors by vendor' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Errors by vendor' })).toBeTruthy();
     expect(await screen.findByRole('columnheader', { name: 'Errors' })).toBeTruthy();
     expect((screen.getByRole('combobox', { name: 'Measure' }) as HTMLSelectElement).value).toBe('errors');
     expect(asked(calls).every((s) => s.saved === 'errors-by-vendor')).toBe(true);
@@ -770,7 +771,7 @@ describe('analytics, task 20', () => {
   it('an address that names no view drops it', async () => {
     renderWithApp({ routes: [route(vendorRows), viewsRoute()], hash: '#/analytics?by=model&view=nope' });
     await waitFor(() => expect(window.location.hash).toBe('#/analytics?by=model'));
-    expect(await screen.findByRole('heading', { name: 'Cost by model' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Cost by model' })).toBeTruthy();
   });
 
   it('warns when a name hides a view of the other group', async () => {
@@ -1017,7 +1018,7 @@ describe('analytics, trace measures', () => {
     renderWithApp({ routes: [route(userRows), viewsRoute()], hash: '#/analytics?measure=trace_cost_usd&by=user' });
     await screen.findByRole('img', { name: /^Trace cost by user/ });
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-    expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['$0.4200', '$0.1800']);
+    expect(rows.map((r) => r.querySelectorAll('td')[1].textContent)).toEqual(['$0.42', '$0.18']);
   });
 
   it('the by picker follows the grain', async () => {

@@ -15,7 +15,9 @@ import (
 )
 
 // listChanges answers one page of the project's changes, newest first. The
-// cursor is the id of the last change of the previous page.
+// cursor is the id of the last change of the previous page. change_set keeps
+// one set's changes; collapse=sets shows each set once, as its newest change.
+// With either, the answer also carries the sets the page's changes belong to.
 func (a *API) listChanges(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	kind := core.Kind(q.Get("kind"))
@@ -23,25 +25,29 @@ func (a *API) listChanges(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf("unknown kind %q", kind))
 		return
 	}
-	limit := 50
-	if v := q.Get("limit"); v != "" {
-		n, ok := positiveID(v)
-		if !ok || n > 500 {
-			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "limit must be a number from 1 to 500")
+	limit, before, ok := pageParams(w, q.Get("limit"), q.Get("cursor"))
+	if !ok {
+		return
+	}
+	var setID int64
+	if v := q.Get("change_set"); v != "" {
+		if setID, ok = positiveID(v); !ok {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "change_set must be a positive number")
 			return
 		}
-		limit = int(n)
 	}
-	var before int64
-	if v := q.Get("cursor"); v != "" {
-		n, ok := positiveID(v)
-		if !ok {
-			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "cursor is not valid")
-			return
-		}
-		before = n
+	collapse := false
+	switch q.Get("collapse") {
+	case "":
+	case "sets":
+		collapse = true
+	default:
+		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", `collapse must be "sets"`)
+		return
 	}
-	changes, err := a.p.Store.ListChanges(r.Context(), principal(r).Project, kind, q.Get("name"), before, limit)
+	project := principal(r).Project
+	changes, err := a.p.Store.ListChangesBy(r.Context(), project, core.ChangeFilter{Kind: kind, Name: q.Get("name"),
+		ChangeSet: setID, CollapseSets: collapse, BeforeID: before, Limit: limit})
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
@@ -53,10 +59,55 @@ func (a *API) listChanges(w http.ResponseWriter, r *http.Request) {
 	if len(changes) == limit {
 		next = strconv.FormatInt(changes[len(changes)-1].ID, 10)
 	}
+	if !collapse && setID == 0 {
+		writeJSON(w, http.StatusOK, struct {
+			Changes    []core.Change `json:"changes"`
+			NextCursor string        `json:"next_cursor"`
+		}{changes, next})
+		return
+	}
+	var ids []int64
+	for _, c := range changes {
+		if c.ChangeSet != nil && !slices.Contains(ids, *c.ChangeSet) {
+			ids = append(ids, *c.ChangeSet)
+		}
+	}
+	sets, err := a.p.Store.GetChangeSets(r.Context(), project, ids)
+	if err != nil {
+		a.writeStoreError(w, FormatAdmin, err)
+		return
+	}
+	if sets == nil {
+		sets = []core.ChangeSet{}
+	}
 	writeJSON(w, http.StatusOK, struct {
-		Changes    []core.Change `json:"changes"`
-		NextCursor string        `json:"next_cursor"`
-	}{changes, next})
+		Changes    []core.Change    `json:"changes"`
+		NextCursor string           `json:"next_cursor"`
+		ChangeSets []core.ChangeSet `json:"change_sets"`
+	}{changes, next, sets})
+}
+
+// pageParams reads a list's limit (1 to 500, default 50) and cursor (the id the
+// page starts below, 0 for none). It answers a bad value itself and returns false.
+func pageParams(w http.ResponseWriter, limitParam, cursorParam string) (limit int, before int64, ok bool) {
+	limit = 50
+	if limitParam != "" {
+		n, ok := positiveID(limitParam)
+		if !ok || n > 500 {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "limit must be a number from 1 to 500")
+			return 0, 0, false
+		}
+		limit = int(n)
+	}
+	if cursorParam != "" {
+		n, ok := positiveID(cursorParam)
+		if !ok {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", "cursor is not valid")
+			return 0, 0, false
+		}
+		before = n
+	}
+	return limit, before, true
 }
 
 // positiveID parses v as a whole number of 1 or more, written in decimal digits only: no sign, no spaces.
@@ -109,7 +160,9 @@ func (a *API) revertObject(w http.ResponseWriter, r *http.Request) {
 	a.revertTo(w, r, in, &newest[0])
 }
 
-// revertTo writes ch's before back, or deletes the object when before is null.
+// revertTo writes ch's before back, or deletes the object when before is null. A rename change made alone is
+// reverted by renaming the object back, with its spec from before; one in a change set is refused, naming the set,
+// since the set's undo also puts back every reference it rewrote.
 // in arrives with the project, kind, name, reason, actor and dry run filled.
 // There is no version check against the reverted change: a revert writes the old state whatever happened since.
 // Below admin, the write is pinned to the version the role check read, so a write in between answers conflict.
@@ -120,6 +173,17 @@ func (a *API) revertTo(w http.ResponseWriter, r *http.Request, in core.PutObject
 	}
 	id := ch.ID
 	in.RevertOf = &id
+	if ch.Renames() {
+		// A rename rewrote every place that named the object, in its set: only the set's undo puts them all back.
+		if ch.ChangeSet != nil {
+			writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", fmt.Sprintf(
+				"change %d renamed %s %s; undo its change set %d to rename it back", ch.ID, ch.Kind, ch.RenamedFrom, *ch.ChangeSet))
+			return
+		}
+		in.Name, in.RenameFrom, in.Spec = ch.RenamedFrom, ch.Name, ch.Before
+		a.writeObject(w, r, in)
+		return
+	}
 	live, err := a.p.Store.GetObject(r.Context(), in.Project, in.Kind, in.Name)
 	if err != nil && !errors.Is(err, core.ErrNotFound) {
 		a.writeStoreError(w, FormatAdmin, err)

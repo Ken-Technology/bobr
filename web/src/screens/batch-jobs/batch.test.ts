@@ -111,7 +111,7 @@ describe('eventWords', () => {
     expect(eventWords(e)).toBe('1,200 rows · From fake-a@batch · To fake-b@batch · Estimate $0.0042');
     expect(eventWords(event({ detail: detail({ vendor_batch_id: 'batch_demo_0001' }) }))).toBe('Vendor batch batch_demo_0001');
     expect(eventWords(event({ detail: detail({ chunks: [{ rows: 5 }, { rows: 6 }], lanes: ['sync', 'flex'], usd: 0.11 }) })))
-      .toBe('2 chunks · Lanes sync, flex · Cost $0.1100');
+      .toBe('2 chunks · Lanes sync, flex · Cost $0.11');
   });
 
   it('writes a date in the app\'s format: the time today, else the day and the time', () => {
@@ -138,14 +138,15 @@ describe('eventWords', () => {
 
   it('never prints a field named text, request or response inside a nested value', () => {
     const e = event({ detail: detail({ chunk: { rows: 5, text: 'secret one' }, rows: [{ lane: 'batch', request: 'secret two', response: { a: 1 } }] }) });
-    expect(eventWords(e)).toBe('chunk: {"rows":5} · rows: [{"lane":"batch"}]');
+    expect(eventWords(e)).toBe('chunk: rows: 5 · rows: (lane: batch)');
   });
 
-  it('shows a nested value as its JSON, cut at 200 characters', () => {
+  it('shows a nested value in words, never as JSON, cut at 200 characters', () => {
     const long = 'x'.repeat(300);
-    const words = eventWords(event({ detail: detail({ targets: [{ lane: 'batch', rows: 5 }], note: { long } }) }));
-    expect(words.startsWith('targets: [{"lane":"batch","rows":5}] · note: {"long":"xxx')).toBe(true);
-    expect(words.length).toBeLessThan(260);
+    const words = eventWords(event({ detail: detail({ targets: [{ lane: 'batch', rows: 1200 }], note: { long } }) }));
+    expect(words.startsWith('targets: (lane: batch; rows: 1,200) · note: long: xxx')).toBe(true);
+    expect(words.endsWith('x...')).toBe(true);
+    expect(words).toHaveLength('targets: (lane: batch; rows: 1,200) · note: '.length + 200);
   });
 
   it('is empty with no detail', () => {

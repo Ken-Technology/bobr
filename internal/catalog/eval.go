@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"strconv"
 	"text/tabwriter"
 	"time"
@@ -55,12 +56,43 @@ func checkEvalListTenant(v Values, body []byte) error {
 	return nil
 }
 
+// evalListOperationOld is the error of an eval list by operation whose answer holds a run of another operation.
+const evalListOperationOld = "the server ignored operation and answered runs of other operations: listing eval runs by operation needs a newer bobr server"
+
+// checkEvalList refuses an eval list whose answer ignored the tenant or the operation it asked for: a server older
+// than the filter answers every run, which must never pass for the filter's runs. A run with no operation in a list
+// by operation is one such answer. An answer it cannot read is the printer's to report.
+func checkEvalList(v Values, body []byte) error {
+	if err := checkEvalListTenant(v, body); err != nil {
+		return err
+	}
+	op := v.String("operation")
+	if op == "" {
+		return nil
+	}
+	var ans struct {
+		Runs []struct {
+			Operation string `json:"operation"`
+		} `json:"runs"`
+	}
+	if json.Unmarshal(body, &ans) != nil {
+		return nil
+	}
+	for _, r := range ans.Runs {
+		if r.Operation != op {
+			return errors.New(evalListOperationOld)
+		}
+	}
+	return nil
+}
+
 // EvalStartArgs are the arguments of bobr eval start, which bobr eval run takes too.
 var EvalStartArgs = []Arg{
 	{Name: "suite", Kind: ArgString, Required: true, Help: "the suite to run, from bobr get suite"},
 	{Name: "candidate", Kind: ArgList, Required: true, Help: "a way to produce the output: variant:<name>, stable, model:<model>, settings:<json>; repeat for more"},
 	{Name: "baseline", Kind: ArgString, Help: "the candidate the others are compared with"},
-	{Name: "split", Kind: ArgString, Help: "the cases to run: dev, holdout or all (default all)"},
+	{Name: "split", Kind: ArgString, Help: "the cases to run: dev, holdout or all (default the split the suite's gate reads, or all when the dataset has no case on it)"},
+	{Name: "dataset", Kind: ArgString, Help: "run on this cases dataset of the suite's operation in place of the suite's own (a run of kind run only)"},
 	{Name: "repeat", Kind: ArgInt, Help: "how many times each case runs per candidate, 1 to 10 (default the suite's)"},
 	{Name: "cap", Kind: ArgFloat, Help: "the most the run may spend, in USD (default the suite's, else the project's run cap)"},
 	{Name: "sample", Kind: ArgInt, Help: "run only this many cases, picked by the seed"},
@@ -73,7 +105,7 @@ var EvalStartArgs = []Arg{
 func EvalStartRequest(v Values) core.StartRun {
 	return core.StartRun{
 		Suite: v.String("suite"), Candidates: v.List("candidate"), Baseline: v.String("baseline"), Split: v.String("split"),
-		Repeats: v.Int("repeat"), CapUSD: v.Float("cap"), Sample: v.Int("sample"), Seed: int64(v.Int("seed")),
+		Dataset: v.String("dataset"), Repeats: v.Int("repeat"), CapUSD: v.Float("cap"), Sample: v.Int("sample"), Seed: int64(v.Int("seed")),
 		Precision: v.Float("precision"), Fresh: v.Bool("fresh"),
 	}
 }
@@ -82,12 +114,21 @@ func init() {
 	register(Command{
 		Path:    []string{"eval", "start"},
 		Summary: "Start an eval run of a suite's dataset on one or more candidates; it runs in the server",
-		Args:    EvalStartArgs,
+		// Only eval start previews: bobr eval run shares EvalStartArgs and always runs.
+		Args: append(slices.Clone(EvalStartArgs),
+			Arg{Name: "dry-run", Kind: ArgBool, Help: "show what the run would test and run, and start nothing"}),
 		Mutates: true,
 		Build: func(v Values) (Request, error) {
-			return Request{Method: "POST", Path: evalRunsPath(), Body: EvalStartRequest(v)}, nil
+			req := Request{Method: "POST", Path: evalRunsPath(), Body: EvalStartRequest(v)}
+			if v.Bool("dry-run") {
+				req.Query = url.Values{"dry_run": {"true"}}
+			}
+			return req, nil
 		},
-		Print: func(w io.Writer, body []byte) error {
+		PrintArgs: func(w io.Writer, v Values, body []byte) error {
+			if v.Bool("dry-run") {
+				return printEvalPreview(w, body)
+			}
 			return printEvalRunNext(w, body, "next: bobr eval show %s\n")
 		},
 	})
@@ -104,40 +145,55 @@ func init() {
 	})
 	register(Command{
 		Path:    []string{"eval", "list"},
-		Summary: "List eval runs, newest first",
+		Summary: "List eval runs, newest first, a page at a time",
 		Args: []Arg{
 			{Name: "suite", Kind: ArgString, Help: "only runs of this suite"},
+			{Name: "operation", Kind: ArgString, Help: "only runs whose suite tests this operation"},
 			{Name: "kind", Kind: ArgString, Help: "only runs of this kind: run, calibration, backfill, online, rescore, import, trace_backfill or trace_online"},
 			{Name: "status", Kind: ArgString, Help: "only runs with this status: running, paused, done, stopped or failed"},
 			{Name: "tenant", Kind: ArgString, Help: "only runs of this tenant"},
+			{Name: "limit", Kind: ArgInt, Help: "runs per page, 1 to 200 (default 50)"},
+			{Name: "cursor", Kind: ArgString, Help: "the next page: the cursor the page before printed"},
 		},
 		Build: func(v Values) (Request, error) {
 			q := url.Values{}
-			for _, k := range []string{"suite", "kind", "status", "tenant"} {
+			for _, k := range []string{"suite", "operation", "kind", "status", "tenant", "cursor"} {
 				if s := v.String(k); s != "" {
 					q.Set(k, s)
 				}
 			}
+			if v.Has("limit") {
+				q.Set("limit", strconv.Itoa(v.Int("limit")))
+			}
 			return Request{Method: "GET", Path: evalRunsPath(), Query: q}, nil
 		},
-		Check: checkEvalListTenant,
+		Check: checkEvalList,
 		Print: func(w io.Writer, body []byte) error {
 			var ans struct {
-				Runs []core.EvalRun `json:"runs"`
+				Runs       []core.RunListItem `json:"runs"`
+				NextCursor string             `json:"next_cursor"`
 			}
 			if err := json.Unmarshal(body, &ans); err != nil {
 				return err
 			}
 			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(tw, "ID\tKIND\tSUITE\tSTATUS\tSCORE\tCREATED")
+			fmt.Fprintln(tw, "ID\tKIND\tSUITE\tOPERATION\tSTATUS\tRESULT\tCOST\tCREATED")
 			for _, r := range ans.Runs {
-				score := "-"
-				if r.Summary != nil && len(r.Summary.Candidates) > 0 {
-					score = scoreText(r.Summary.Candidates[0].Score)
+				result := "-"
+				if r.Verdict != nil {
+					result = r.Verdict.Result
 				}
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Kind, dash(r.Suite), r.Status, score, r.CreatedAt.UTC().Format(time.RFC3339))
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Kind, dash(r.Suite), dash(r.Operation), r.Status, result,
+					usd(r.SpentUSD), r.CreatedAt.UTC().Format(time.RFC3339))
 			}
-			return tw.Flush()
+			if err := tw.Flush(); err != nil {
+				return err
+			}
+			if ans.NextCursor != "" {
+				_, err := fmt.Fprintf(w, "more: --cursor %s\n", ans.NextCursor)
+				return err
+			}
+			return nil
 		},
 	})
 	register(Command{
@@ -209,9 +265,40 @@ func printEvalRunNext(w io.Writer, body []byte, next string) error {
 	return err
 }
 
-// PrintEvalRun writes the human form of an EvalRun answer; bobr eval run prints with it too.
+// printEvalPreview writes what bobr eval start --dry-run answered: how much the run would run and its cap, whether it
+// would start paused, its notes, then what it would test.
+func printEvalPreview(w io.Writer, body []byte) error {
+	var pv core.EvalRunPreview
+	if err := json.Unmarshal(body, &pv); err != nil {
+		return err
+	}
+	r := pv.Run
+	if _, err := fmt.Fprintf(w, "would run %s x %s x %s = %s, cap %s\n", plural(pv.Tested.Cases, "case"),
+		plural(len(r.Candidates), "candidate"), plural(r.Repeats, "repeat"), plural(pv.Items, "item"), usd(r.CapUSD)); err != nil {
+		return err
+	}
+	if r.Status == core.RunPaused && r.ResumeAt != nil {
+		if _, err := fmt.Fprintf(w, "it would start paused until %s: the day's test spend has reached the daily cap\n",
+			r.ResumeAt.UTC().Format(time.RFC3339)); err != nil {
+			return err
+		}
+	}
+	for _, n := range pv.Notes {
+		if _, err := fmt.Fprintf(w, "note: %s\n", n); err != nil {
+			return err
+		}
+	}
+	if err := printTested(w, &pv.Tested); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(w, "nothing was started")
+	return err
+}
+
+// PrintEvalRun writes the human form of an EvalRunDetail answer (an EvalRun reads as one with neither part);
+// bobr eval run prints with it too.
 func PrintEvalRun(w io.Writer, body []byte) error {
-	var r core.EvalRun
+	var r core.EvalRunDetail
 	if err := json.Unmarshal(body, &r); err != nil {
 		return err
 	}
@@ -227,11 +314,24 @@ func PrintEvalRun(w io.Writer, body []byte) error {
 	if _, err := fmt.Fprintf(w, "run %s  kind %s  suite %s  status %s\n", r.ID, r.Kind, dash(r.Suite), status); err != nil {
 		return err
 	}
+	if err := printVerdicts(w, r.Verdicts); err != nil {
+		return err
+	}
+	if err := printTested(w, r.Tested); err != nil {
+		return err
+	}
 	if r.Summary != nil {
 		for _, c := range r.Summary.Candidates {
 			score := "score " + scoreText(c.Score)
 			if c.Low != nil && c.High != nil {
 				score += fmt.Sprintf(" [%.3f, %.3f]", *c.Low, *c.High)
+			}
+			// The code score is what the gate reads while a judge does not count; a suite of judges alone has none.
+			if c.CodeScore != nil {
+				score += "  code score " + scoreText(c.CodeScore)
+				if c.CodeLow != nil && c.CodeHigh != nil {
+					score += fmt.Sprintf(" [%.3f, %.3f]", *c.CodeLow, *c.CodeHigh)
+				}
 			}
 			if _, err := fmt.Fprintf(w, "%s  %s  scored %d/%d  passed %d  grader errors %d  errors %d  skipped %d  reused %d  %s\n",
 				c.Candidate, score, c.Scored, c.N, c.Passed, c.GraderErrors, c.Errors, c.Skipped, c.Reused, usd(c.CostUSD)); err != nil {

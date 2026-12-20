@@ -11,8 +11,10 @@
 package gate
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -35,7 +37,8 @@ const maxOpen = time.Hour
 const idleDrop = 2 * maxOpen
 
 // slowTimeout is how long a try must have run for its timeout to count, unless the route vendor's
-// timeout_ms is shorter: a shorter try that timed out met the caller's own deadline.
+// timeout_ms, or its first_token_ms for a stream that bound cut before any output, is shorter: a shorter try that
+// timed out met the caller's own deadline.
 const slowTimeout = 5 * time.Second
 
 // Gate implements core.Gate.
@@ -96,12 +99,18 @@ func New(clock core.Clock, log *slog.Logger, o Options) *Gate {
 	return &Gate{clock: clock, log: log, o: o, states: map[key]*state{}, vendors: map[vendorKey]*circuit{}}
 }
 
+// Rules are the thresholds g runs with: its options after New filled their defaults, and the package's limits.
+func (g *Gate) Rules() core.BreakerRules {
+	return core.BreakerRules{Failures: g.o.Threshold, CoolDown: g.o.CoolDown, VendorCoolDown: g.o.VendorCoolDown,
+		MaxOpen: maxOpen, SlowTimeout: slowTimeout}
+}
+
 // Counts reports whether a failure of kind k counts toward opening a circuit:
 // rate_limit, server_error, timeout, empty_output, bad_output, auth, billing and unavailable do.
 // A timeout counts only after 5 s, or after the route's timeout_ms when that is shorter, and an adapter's refusal
 // made before anything was sent (VendorError.NotSent), a vendor's answer that it does not take a field the caller
-// set (VendorError.Declined) or a try the route's reserve_ms cut (VendorError.Reserve) never counts, whatever its
-// kind.
+// set (VendorError.Declined), a try the route's reserve_ms cut (VendorError.Reserve) or a stream its first_answer_ms
+// cut while it streamed reasoning (VendorError.Thinking) never counts, whatever its kind.
 func Counts(k core.ErrorKind) bool {
 	switch k {
 	case core.ErrRateLimit, core.ErrServer, core.ErrTimeout, core.ErrEmptyOutput, core.ErrBadOutput,
@@ -112,7 +121,8 @@ func Counts(k core.ErrorKind) bool {
 }
 
 // Allow checks the vendor circuit, the route circuit, concurrency, rpm and tpm, in that order, and takes a
-// trial slot, a concurrency slot and an rpm token only when every check passes.
+// trial slot, a concurrency slot and an rpm token only when every check passes. A try its rate limit at entry
+// then refused (VendorError.EntryRate) sent nothing, and gives its rpm token back when it ends.
 func (g *Gate) Allow(t core.Target) (done func(u core.Usage, err *core.VendorError), refused *core.VendorError) {
 	_, done, refused = g.AllowScored(t)
 	return done, refused
@@ -265,6 +275,11 @@ func (g *Gate) settle(a *admitted, u core.Usage, err *core.VendorError) []line {
 
 	st.inFlight--
 	st.used = now
+	if a.lim.RPM > 0 && err != nil && err.EntryRate {
+		// Nothing went to the vendor, so the try spent none of its requests a minute.
+		st.rpm.fill(now, a.lim.RPM)
+		st.rpm.tokens = min(st.rpm.tokens+1, float64(a.lim.RPM))
+	}
 	if a.lim.TPM > 0 {
 		st.tpm.fill(now, a.lim.TPM)
 		st.tpm.tokens -= float64(u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens + u.CacheWriteLongTokens +
@@ -308,7 +323,7 @@ func (g *Gate) circuits(a *admitted, now time.Time, err *core.VendorError) (line
 			lines = append(lines, line{slog.LevelInfo, "circuit closed", logArgs(t, "project", t.Project, "model", t.Model, "vendor", t.Vendor)})
 		}
 		st.trial = false
-	case g.counts(err, now.Sub(a.start), t.Route.TimeoutMS):
+	case g.counts(err, now.Sub(a.start), t.Route):
 		d := g.o.CoolDown
 		trip := err.Kind == core.ErrRateLimit && err.RetryAfter > 0
 		if trip {
@@ -356,21 +371,30 @@ func (g *Gate) sweep(now time.Time) {
 	}
 }
 
-// counts reports whether err counts toward opening a circuit, for a try that ran for ran on a route
-// vendor whose timeout_ms is timeoutMS. An adapter's refusal made before anything was sent (NotSent) never
-// counts: the caller's request chose it, and the vendor did nothing. Nor does a vendor's answer that it does not
-// take a field the caller set (Declined): the caller's request chose that too. Nor does a try the route's
-// reserve_ms cut (Reserve): the caller's deadline ended it, however long it ran.
-func (g *Gate) counts(err *core.VendorError, ran time.Duration, timeoutMS int) bool {
-	if err.NotSent || err.Declined != "" || err.Reserve || !Counts(err.Kind) {
+// counts reports whether err counts toward opening a circuit, for a try that ran for ran on route vendor rv. An
+// adapter's refusal made before anything was sent (NotSent) never counts: the caller's request chose it, and the
+// vendor did nothing. Nor does a vendor's answer that it does not take a field the caller set (Declined): the
+// caller's request chose that too. Nor does a try the route's reserve_ms cut (Reserve): the caller's deadline ended
+// it, however long it ran. Nor does a stream its first_answer_ms cut while the vendor streamed reasoning (Thinking):
+// the vendor is working. A timeout counts once the try ran for slowTimeout, or for the entry's own bound when that
+// is shorter: its first_token_ms for a stream that bound cut before the vendor sent any output (FirstToken), else
+// its timeout_ms. A first_answer_ms cut with no reasoning (FirstAnswer) counts as that plain timeout, never at its
+// own bound: a vendor whose model reasons without streaming it sends nothing until its answer, so a cut there says
+// the vendor is slow to answer, not down. first_token_ms, set lower, is what finds a vendor that sends nothing fast.
+func (g *Gate) counts(err *core.VendorError, ran time.Duration, rv core.RouteVendor) bool {
+	if err.NotSent || err.Declined != "" || err.Reserve || err.Thinking || !Counts(err.Kind) {
 		return false
 	}
 	if err.Kind != core.ErrTimeout {
 		return true
 	}
-	// Compare in milliseconds: a huge timeout_ms times time.Millisecond would wrap to a tiny duration.
-	if timeoutMS > 0 && int64(timeoutMS) < slowTimeout.Milliseconds() {
-		return ran >= time.Duration(timeoutMS)*time.Millisecond
+	bound := rv.TimeoutMS
+	if err.FirstToken {
+		bound = rv.FirstTokenMS
+	}
+	// Compare in milliseconds: a huge bound times time.Millisecond would wrap to a tiny duration.
+	if bound > 0 && int64(bound) < slowTimeout.Milliseconds() {
+		return ran >= time.Duration(bound)*time.Millisecond
 	}
 	return ran >= slowTimeout
 }
@@ -429,4 +453,28 @@ func (g *Gate) CloseVendor(project, vendor, credential string) {
 	}
 	t := core.Target{Project: project, Vendor: vendor, Route: core.RouteVendor{Credential: credential}}
 	g.log.Info("vendor circuit closed", logArgs(t, "project", project, "vendor", vendor)...)
+}
+
+// Open lists project's open circuits on the operator's key: each route circuit from the moment it opens until a try
+// closes it, with Trial once its cool-down is over, and each vendor circuit still in its wait, with no model. A tenant
+// key's circuits are left out. Sorted by vendor, then model, so a vendor's own circuit comes first. Never nil.
+func (g *Gate) Open(project string) []core.OpenCircuit {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.clock.Now()
+	out := []core.OpenCircuit{}
+	for k, st := range g.states {
+		if k.project == project && k.credential == "" && !st.openUntil.IsZero() {
+			out = append(out, core.OpenCircuit{Model: k.model, Vendor: k.vendor, Until: st.openUntil, Trial: !now.Before(st.openUntil)})
+		}
+	}
+	for k, vc := range g.vendors {
+		if k.project == project && k.credential == "" && now.Before(vc.openUntil) {
+			out = append(out, core.OpenCircuit{Vendor: k.vendor, Until: vc.openUntil})
+		}
+	}
+	slices.SortFunc(out, func(a, b core.OpenCircuit) int {
+		return cmp.Or(cmp.Compare(a.Vendor, b.Vendor), cmp.Compare(a.Model, b.Model))
+	})
+	return out
 }

@@ -8,6 +8,7 @@ import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as registryFixtures } from '../registry/fixtures';
+import { fixtures } from './fixtures';
 import { listFixtures } from './fixtures.list';
 
 type S = components['schemas'];
@@ -62,10 +63,10 @@ describe('experiment list', () => {
     for (const text of ['support.draft', 'concluded', 'Phase 3', '10 days', 'ok', 'cost_per_call', '-90.3%', '[-94.2%, -86.4%]', 'guardrail']) {
       expect(concluded.getByText(text), text).toBeTruthy();
     }
-    expect(concluded.getByText('concluded').className).toContain('vi');
+    expect(concluded.getByText('concluded').className.split(' ')).toContain('ol');
     expect(concluded.getByText('ok').className).toContain('gr');
     // The experiment's verdict replaces the metric's.
-    expect(concluded.getByText('guardrail').className).toContain('am');
+    expect(concluded.getByText('guardrail').className).toContain('exl-red');
     expect(concluded.queryByText('better')).toBeNull();
 
     const running = within(rowOf('reply-thinking'));
@@ -157,11 +158,32 @@ describe('experiment list', () => {
     expect(listCalls(calls).filter((c) => c.query.has('state'))).toEqual([]);
   });
 
-  it('shows the empty state', async () => {
+  it('shows the empty state, with New experiment for the change role and no CLI line', async () => {
     renderWithApp({ routes: [answer({ experiments: [] })], hash: '#/experiments' });
-    expect(await screen.findByText('No experiments yet')).toBeTruthy();
-    expect(screen.getByText('bobr set experiment <name> --spec <json>')).toBeTruthy();
-    expect(screen.getByText('bobr ab start <name>')).toBeTruthy();
+    expect(await screen.findByText('An experiment compares the variants of one operation on live calls. Create one with New experiment.')).toBeTruthy();
+    expect(screen.getByText('No experiments yet')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New experiment' })).toBeTruthy();
+    expect(screen.queryByText(/bobr |json/i)).toBeNull();
+  });
+
+  it('tells a reader who may create an experiment', async () => {
+    renderWithApp({
+      routes: [
+        answer({ experiments: [] }),
+        { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) },
+      ],
+      hash: '#/experiments',
+    });
+    expect(await screen.findByText('An experiment compares the variants of one operation on live calls. Someone with the change role creates one here.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New experiment' })).toBeNull();
+  });
+
+  it('starts a new experiment on the operation the list is filtered by', async () => {
+    const { user } = renderWithApp({ routes: [...fixtures, ...registryFixtures], hash: '#/experiments?operation=support.reply' });
+    await user.click(await screen.findByRole('button', { name: 'New experiment' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New experiment' });
+    expect((within(drawer).getByRole('combobox', { name: 'Operation' }) as HTMLInputElement).value).toBe('support.reply');
+    expect(await within(drawer).findByRole('radiogroup', { name: 'Control' })).toBeTruthy();
   });
 
   it('shows a failed request with a retry', async () => {
@@ -198,10 +220,10 @@ describe('experiment list', () => {
     expect(leaked.getAttribute('title')).toBe('Some units reached more than one arm');
   });
 
-  it('shows an equivalent arm in violet', async () => {
+  it('shows an equivalent arm in grey, as the experiment page does', async () => {
     renderWithApp({ routes: [answer({ experiments: [summary({}, { verdict: 'equivalent' })] })], hash: '#/experiments' });
     await screen.findByRole('link', { name: 'reply-short' });
-    expect(within(rowOf('reply-short')).getByText('equivalent').className).toContain('vi');
+    expect(within(rowOf('reply-short')).getByText('equivalent').className.split(' ')).toContain('nt');
   });
 
   it('shows no interval when the report gives none', async () => {
@@ -276,15 +298,16 @@ describe('experiment list', () => {
     }
   });
 
-  it('has the sidebar entry', async () => {
+  it('is a tab of Operations', async () => {
     renderWithApp({ routes: listFixtures, hash: '#/experiments' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Experiments' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Operations' })).getByRole('link', { name: 'Experiments' }).getAttribute('aria-current')).toBe('page');
     cleanup();
 
     renderWithApp({ routes: listFixtures, hash: '#/experiments/draft-concise' });
     const again = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(again).getByRole('link', { name: 'Experiments' }).getAttribute('aria-current')).toBe('page');
+    expect(within(again).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
   });
 });
 
@@ -309,8 +332,9 @@ describe('operation page: running experiments', () => {
   });
 
   it('puts the link on a line of its own when the operation runs no A/B test', async () => {
-    renderWithApp({ routes: [answer({ experiments: [summary({ name: 'classify-tiny' })] }), ...registryFixtures], hash: '#/operations/support.classify' });
-    const link = await screen.findByRole('link', { name: 'Experiment classify-tiny' });
+    // agents.plan has no variants (support.classify has small, waiting at weight 0 for a start).
+    renderWithApp({ routes: [answer({ experiments: [summary({ name: 'plan-tiny' })] }), ...registryFixtures], hash: '#/operations/agents.plan' });
+    const link = await screen.findByRole('link', { name: 'Experiment plan-tiny' });
     expect(link.closest('.card')).toBeNull();
     expect(screen.queryByText('A/B test')).toBeNull();
   });

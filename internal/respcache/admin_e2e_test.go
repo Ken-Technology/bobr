@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -191,7 +192,8 @@ func TestCacheSweepExpires(t *testing.T) {
 }
 
 // TestCacheAdminRefuses: the two routes answer 400 invalid to a bad window, operation, filter or tenant, and
-// to a purge with no reason; a good window is echoed back.
+// to a purge whose note is over 1,000 bytes; a purge with no note is made, its change with an empty note; a good
+// window is echoed back.
 func TestCacheAdminRefuses(t *testing.T) {
 	srv, _ := cachedSlice(t)
 	for _, c := range []struct{ method, path, body, reason string }{
@@ -199,7 +201,7 @@ func TestCacheAdminRefuses(t *testing.T) {
 		{"GET", "/admin/v1/cache/stats?until=2026-10-01", "", ""},
 		{"GET", "/admin/v1/cache/stats?since=2026-10-02T00:00:00Z&until=2026-10-01T00:00:00Z", "", ""},
 		{"GET", "/admin/v1/cache/stats?operation=Not%20A%20Name", "", ""},
-		{"POST", "/admin/v1/cache/purge", `{"all":true}`, ""},
+		{"POST", "/admin/v1/cache/purge", `{"all":true}`, strings.Repeat("a", 1001)},
 		{"POST", "/admin/v1/cache/purge", `{}`, "test"},
 		{"POST", "/admin/v1/cache/purge", `{"operation":"support.reply","all":true}`, "test"},
 		{"POST", "/admin/v1/cache/purge", `{"tenant":"t\u0001"}`, "test"},
@@ -218,7 +220,20 @@ func TestCacheAdminRefuses(t *testing.T) {
 		}
 	}
 
-	r, body := srv.Do(t, "GET", "/admin/v1/cache/stats?since=2026-10-01T00:00:00Z&until=2026-10-08T00:00:00Z", "")
+	// The note is optional: a purge with none is made, and its change has an empty note.
+	r, body := srv.Do(t, "POST", "/admin/v1/cache/purge", `{"all":true}`)
+	var purged struct {
+		ChangeID int64 `json:"change_id"`
+	}
+	if r.StatusCode != http.StatusOK || json.Unmarshal(body, &purged) != nil || purged.ChangeID == 0 {
+		t.Fatalf("a purge with no note: %d %s, want 200 with a change", r.StatusCode, body)
+	}
+	chs, err := srv.Store.ListChanges(context.Background(), srv.Project, "", "", 0, 1)
+	if err != nil || len(chs) != 1 || chs[0].ID != purged.ChangeID || chs[0].Reason != "" {
+		t.Fatalf("the purge's change: %+v, %v; want change %d with no note", chs, err, purged.ChangeID)
+	}
+
+	r, body = srv.Do(t, "GET", "/admin/v1/cache/stats?since=2026-10-01T00:00:00Z&until=2026-10-08T00:00:00Z", "")
 	var stats core.CacheStats
 	if r.StatusCode != http.StatusOK || json.Unmarshal(body, &stats) != nil ||
 		!stats.Since.Equal(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)) || !stats.Until.Equal(time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)) ||

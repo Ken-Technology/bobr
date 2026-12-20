@@ -86,7 +86,7 @@ function byKey(rows: SpendRow[]): Map<string, SpendRow> {
 }
 
 // summarize builds the list's rows: every non-empty tenant key of spend (never the others row),
-// plus every tenant that has a key or a pick. tenantPaid is the same spend read with payer=tenant.
+// plus every tenant that has a key, a pick or a quota. tenantPaid is the same spend read with payer=tenant.
 // spend and tenantPaid are undefined when they could not be read: the money fields stay undefined.
 // A tenant with no spend row in a spend that was read gets 0.
 // stale maps pickId to true, false or undefined (not checked). Sorted by costUSD, highest first,
@@ -98,6 +98,7 @@ export function summarize(input: {
   picks: Pick[];
   overrides: ApiObject[];
   stale: Map<string, boolean | undefined>;
+  quotaTenants?: string[]; // each tenant with a quota: listed even with nothing else
 }): TenantRow[] {
   const rows = new Map<string, TenantRow>();
   const row = (tenant: string): TenantRow => {
@@ -112,6 +113,7 @@ export function summarize(input: {
   const spend = input.spend ? byKey(input.spend) : undefined;
   const paid = input.tenantPaid ? byKey(input.tenantPaid) : undefined;
   for (const t of spend?.keys() ?? []) row(t);
+  for (const t of input.quotaTenants ?? []) row(t);
   for (const k of input.keys) {
     if (!k.tenant || k.revoked_at) continue;
     const r = row(k.tenant);

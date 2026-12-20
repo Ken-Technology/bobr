@@ -331,6 +331,20 @@ func TestMoveToBuildsAndMoves(t *testing.T) {
 	}
 }
 
+// TestMoveToWithoutNote: a person's move with no note stores none; the follow-latest note is only for a move
+// bobr makes by itself.
+func TestMoveToWithoutNote(t *testing.T) {
+	s, st := manualSetup(t, "off", "swift-3")
+	req := manualReq("acme/swift-3")
+	req.Reason = ""
+	if _, err := s.MoveTo(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if put := st.puts[len(st.puts)-1]; put.Kind != core.KindFamily || put.Reason != "" {
+		t.Errorf("family write %+v, want no note", put)
+	}
+}
+
 func TestMoveToReportsWouldHold(t *testing.T) {
 	ctx := context.Background()
 	s, st := manualSetup(t, "latest", "swift-1", "swift-3")

@@ -149,14 +149,15 @@ func TestEvalMigrationOnFoundationData(t *testing.T) {
 			t.Fatalf("foundation data: %v", err)
 		}
 	}
-	// Migrate also runs the later blocks' migrations. The columns they add to calls, each with a default, are left
-	// out: 0800 (adapters) adds facts, units_counted and the four modality token counts.
+	// Migrate also runs the later blocks' migrations. The columns they add, each with a default, are left out: 0800
+	// (adapters) adds facts, units_counted and the four modality token counts to calls, and 1120 (change sets) adds
+	// change_set and renamed_from to registry_changes.
 	snapshot := func() string {
 		var s string
 		err := pool.QueryRow(ctx, `SELECT concat_ws(E'\n',
 			(SELECT jsonb_agg(to_jsonb(p)) FROM projects p),
 			(SELECT jsonb_agg(to_jsonb(o)) FROM registry_objects o),
-			(SELECT jsonb_agg(to_jsonb(c)) FROM registry_changes c),
+			(SELECT jsonb_agg(to_jsonb(c) - ARRAY['change_set', 'renamed_from']) FROM registry_changes c),
 			(SELECT jsonb_agg(to_jsonb(c) - ARRAY['facts', 'units_counted', 'audio_input_tokens', 'image_input_tokens',
 				'audio_output_tokens', 'image_output_tokens']) FROM calls c))`).Scan(&s)
 		if err != nil {

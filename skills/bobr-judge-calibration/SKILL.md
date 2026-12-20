@@ -12,7 +12,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 ## Rules
 
 1. **Check the key first.** Run `bobr whoami --json` and read `role`. With `change`, go on. A `read` key only reads: you can read the status and the labels, but stop before you queue or calibrate and say so. An `admin` key is refused: stop, and ask the person for a `change` key.
-2. **Every write is traceable.** A write that takes them carries a reason (`--reason`) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>`. `bobr label enqueue` and `bobr judge calibrate` take no reason: the server records the key that ran them.
+2. **Every write is traceable.** A write that takes them carries a note that says why (`--note`; bobr does not require one, but always give it) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>`. `bobr label enqueue` and `bobr judge calibrate` take no note: the server records the key that ran them.
 3. **Read failures from the JSON.** On a non-zero exit, read `error.code` in the `--json` output.
    - Exits 4 and 6 may be retried later. Exits 1, 2, 3 and 5 may not: fix the cause first. `bobr schema` lists every exit code.
    - A 403 (`forbidden`) means the server keeps that action for an admin or for people (labelling, label import), the object is locked, or the case is held out. Stop and report it. Never look for another way to the same action or the same case.
@@ -44,15 +44,15 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 
 When a criterion is short of held-out labels, bobr queues the outputs of the newest run that used the judge, by itself.
 
-**The status** belongs to one judge version, on one judge model version and the rubric's current choice keys (`bobr judge status <judge>`):
+**The status** belongs to one judge version, on what its model answers and the rubric's current choice keys (`bobr judge status <judge>`):
 
 | Status | Meaning |
 | -- | -- |
-| `uncalibrated` | no calibration of this judge version, these choice keys and this judge model version |
+| `uncalibrated` | no calibration of this judge version and these choice keys, or its model answers differently since |
 | `advisory` | calibrated, but some criterion has fewer held-out labels than the rubric's `min_labels`, or a kappa lower bound under its `min_kappa`; or demoted |
 | `gate` | every criterion has at least `min_labels` held-out labels and a kappa lower bound of at least `min_kappa` |
 
-A judge at `gate` drops to `advisory` by itself when its model gets a new version, when the rubric's choice keys change, or when the weekly drift check fails. Every status change is a change row of kind `judge_status` with actor kind `system`: `bobr audit list --kind judge_status --json`.
+A judge at `gate` drops to `advisory` by itself when its model changes what it answers (a vendor added to its route or taken out, their order, or what an entry is sent, such as its vendor model id or thinking level; new limits, a new price or a vendor's rename keep it at `gate`), when the rubric's choice keys change, or when the weekly drift check fails. Every status change is a change row of kind `judge_status` with actor kind `system`: `bobr audit list --kind judge_status --json`.
 
 **Only a judge at `gate` counts in a gate.** While a judge scorer of a suite is below `gate`, `bobr eval gate` shows the judge's scores and decides on the code checks (assertions, schemas, cost and latency limits). Its JSON then lists, in `reasons`, first `decided on the code checks`, then one line per judge below `gate`, such as `judge <judge> v<n> is uncalibrated: its scores are shown, not counted` or `judge <judge> v<n> is advisory (<why>): its scores are shown, not counted`. Its exit is 0, 7 or 8 on the code score as usual. A suite whose only scorers are judges below `gate` has nothing to decide on: the gate exits 8 with `no score counts: the judges are not at status gate and the suite has no code scorer`. Once the judge is at `gate`, those lines are gone and the judge's scores decide.
 
@@ -120,7 +120,7 @@ Stop here and report (step 7). Never label, never call a label route yourself, a
 bobr judge calibrate <judge> --json > bobr-receipts/calibration.json
 ```
 
-It answers when the calibration finishes, within about 50 seconds. A longer one answers with the run instead: an `id` and `status` `running`. Read it with `bobr eval show <run> --json` until its `status` is no longer `running`, then read `bobr judge status <judge> --json > bobr-receipts/calibration.json`. `bobr eval list --kind calibration --json` lists the calibration runs.
+It answers when the calibration finishes, within about 50 seconds. A longer one answers with the run instead: an `id` and `status` `running`. While a calibration of the judge's current version is already running or paused, it starts no second one and answers that run, whose `status` may be `paused`. Read it with `bobr eval show <run> --json` until its `status` is no longer `running`, then read `bobr judge status <judge> --json > bobr-receipts/calibration.json`. `bobr eval list --kind calibration --json` lists the calibration runs.
 
 In `calibration.json`, `status` and `reason` are the judge's status now, and `calibration` the measurement:
 
@@ -149,8 +149,8 @@ bobr eval explain <run> <case> --json > bobr-receipts/explain-<case>.json
 When the disagreements show the rubric's question or its choices are unclear, propose a clearer rubric or judge version to the person. It changes what every suite using the judge measures, so dry-run it, show the person the dry run, and apply it only with their written yes:
 
 ```sh
-bobr apply <file> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr apply <file> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/apply.json
+bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr apply <file> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/apply.json
 ```
 
 Write down each change id with `bobr audit revert <change-id>`. The new version starts `uncalibrated`; calibrate it again (step 5).

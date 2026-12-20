@@ -72,15 +72,15 @@ describe('trace list', () => {
   it('lists traces with their columns', async () => {
     renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByRole('table', { name: 'Traces' });
-    expect(screen.getByRole('heading', { name: 'Traces' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Calls' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sessions' }).getAttribute('href')).toBe('#/traces/sessions');
     expect(screen.getByRole('link', { name: 'Users' }).getAttribute('href')).toBe('#/traces/users');
     expect(within(table()).getAllByRole('columnheader').map((th) => th.textContent)).toEqual(
       ['Time (UTC)', 'Name', 'User', 'Session', 'Duration', 'Steps', 'Calls', 'Cost', 'Tokens', 'Errors', 'Tags', 'Environment']);
     const rows = within(table()).getAllByRole('row').slice(1);
     expect(rows.map((r) => [...r.querySelectorAll('td')].map((td) => td.textContent))).toEqual([
-      [utcTime(T1.started_at), 'invoke_agent support-bot', 'user-7', 'sess-42', '2.4 s', '6', '3', '$0.0123', '1.5k', '2', 'betarefunds', 'default'],
-      [utcTime(T2.started_at), 'invoke_agent shop-search', 'user-8', 'sess-50', '640 ms', '3', '1', '$0.5000', '1.3k', '0', '', 'staging'],
+      [utcTime(T1.started_at), 'invoke_agent support-bot', 'user-7', 'sess-42', '2.4 s', '6', '3', '$0.01', '1.5k', '2', 'betarefunds', 'default'],
+      [utcTime(T2.started_at), 'invoke_agent shop-search', 'user-8', 'sess-50', '640 ms', '3', '1', '$0.50', '1.3k', '0', '', 'staging'],
     ]);
     expect(within(rows[0]).getByText('2').className).toContain('fail');
     expect(within(rows[1]).getByText('0').className).not.toContain('fail');

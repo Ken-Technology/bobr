@@ -20,15 +20,17 @@ const listed = () => screen.getAllByRole('link', { name: /^[a-z]+\/[a-z]+-\d$/ }
 const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((c) => c.textContent);
 
 describe('catalog list', () => {
-  it('adds Catalog to the sidebar and opens it', async () => {
+  it('opens as Models > Catalog > Identities', async () => {
     renderWithApp({ routes: fixtures, hash: '#/catalog' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Catalog' }).getAttribute('aria-current')).toBe('page');
+    expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Models' })).getByRole('link', { name: 'Catalog' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Catalog' })).getByRole('link', { name: 'Identities' }).getAttribute('aria-current')).toBe('page');
     await screen.findByRole('link', { name: 'acme/swift-4' });
     expect(listed()).toEqual(['acme/swift-1', 'acme/swift-2', 'acme/swift-3', 'acme/swift-4', 'nimbus/cirrus-1']);
     expect(screen.getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
     const row = screen.getByRole('link', { name: 'nimbus/cirrus-1' }).parentElement!;
-    expect(row.textContent).toBe('nimbus/cirrus-1nimbus/cirrus2026-10-02preview128k');
+    expect(row.textContent).toBe('nimbus/cirrus-1nimbus/cirrus2026-10-02Preview128k');
   });
 
   it('sends the search and the filters from the address', async () => {
@@ -89,7 +91,12 @@ describe('catalog list', () => {
     const empty: FixtureRoute = { method: 'GET', path: MODELS, reply: (req) => ({ body: modelsAnswer(req.query, 50, []) }) };
     renderWithApp({ routes: [empty, ...fixtures], hash: '#/catalog' });
     expect(await screen.findByText('The catalog is empty.')).toBeTruthy();
-    expect(screen.getByText('An admin loads it with bobr catalog sync.')).toBeTruthy();
+    const box = screen.getByText('The catalog is empty.').closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain(
+      'The catalog fills when bobr checks its sources. Someone with the change role checks them now with Check everything now under Settings > Upstream changes.',
+    );
+    expect(within(box).getByRole('link', { name: 'Settings > Upstream changes' }).getAttribute('href')).toBe('#/upstream');
+    expect(box.textContent).not.toContain('bobr catalog');
     cleanup();
     renderWithApp({ routes: fixtures, hash: '#/catalog?q=nothing-like-it' });
     expect(await screen.findByText('Nothing in the catalog matches.')).toBeTruthy();
@@ -111,17 +118,18 @@ describe("the week's changes", () => {
     expect(since).toBeLessThanOrEqual(now - WEEK + 60_000);
     expect(ask.get('limit')).toBe('500');
     expect(within(strip).getByRole('link', { name: 'acme/swift-4 added' }).getAttribute('href')).toBe('#/catalog/acme/swift-4');
-    expect(within(strip).getByText('fake-a/swift-3 input price: $2.50 to $3.00')).toBeTruthy();
+    expect(within(strip).getByText('fake-a/swift-3 input price: $3.00 to $2.40')).toBeTruthy();
+    expect(within(strip).getByText('fake-a/swift-3 output price: $15.00 to $12.00')).toBeTruthy();
     expect(within(strip).queryByRole('link', { name: /fake-a\/swift-3/ })).toBeNull(); // an offer has no page
-    expect(within(strip).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(strip).getAllByRole('listitem')).toHaveLength(5);
     expect(within(strip).queryByText(/more$/)).toBeNull();
     expect(asked(calls, DIFF)).toHaveLength(1); // the same since on every render
 
     cleanup();
     renderWithApp({ routes: [diffReply(() => ({ body: diffAnswer(6) })), ...fixtures], hash: '#/catalog' });
-    const ten = await screen.findByRole('region', { name: 'Changed since last week' });
-    expect(within(ten).getAllByRole('listitem')).toHaveLength(6);
-    expect(within(ten).getByText('and 4 more')).toBeTruthy();
+    const eleven = await screen.findByRole('region', { name: 'Changed since last week' });
+    expect(within(eleven).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(eleven).getByText('and 5 more')).toBeTruthy();
   });
 
   it('says when nothing changed', async () => {
@@ -162,9 +170,11 @@ describe('one identity', () => {
       ['Provider', 'Id', 'Input', 'Output', 'Cache', 'Context', 'Thinking', 'Status', 'Retires', 'Linked by'],
     );
     expect(rows).toHaveLength(3);
-    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$3.00', '$15.00', '$0.3000', '200k', 'low, medium, high', 'ga', '-', 'file']);
-    expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'ga', '-', 'file']);
-    expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'ga', '-', 'file']);
+    expect(cells(rows[0])).toEqual(['fake-a', 'swift-3', '$2.40', '$12.00', '$0.30', '200k', 'low, medium, high', 'Available', '-', 'A catalog file']);
+    expect(cells(rows[1])).toEqual(['fake-b', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
+    expect(cells(rows[2])).toEqual(['fake-c', 'swift-3', '$3.00', '$15.00', '-', '200k', '-', 'Available', '-', 'A catalog file']);
+    // The status as stored is on the hover.
+    expect(within(rows[0]).getByText('Available').getAttribute('title')).toBe('ga');
     expect(calls.some((c) => c.path === '/admin/v1/catalog/models/acme/swift-3')).toBe(true);
 
     // A source URL on the web links the provider in a new tab; anything else is plain text.
@@ -200,7 +210,16 @@ describe('one identity', () => {
     expect(fact('Input modalities')).toBe('text, image');
     expect(fact('Output modalities')).toBe('text');
     expect(fact('Context window')).toBe('200k');
-    expect(fact('Source')).toBe('file');
+    expect(fact('Source')).toBe('A catalog file');
+    expect(fact('Status')).toBe('Available');
+  });
+
+  it("keeps its own Facts card: titled Facts, with no link back to the catalog", async () => {
+    renderWithApp({ routes: fixtures, hash: '#/catalog/acme/swift-3' });
+    await screen.findByRole('link', { name: 'acme/swift' });
+    expect(screen.getByRole('heading', { name: 'Facts' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Catalog facts' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open in the catalog' })).toBeNull();
   });
 
   it('shows the family timeline with this model marked', async () => {
@@ -221,7 +240,7 @@ describe('one identity', () => {
 
     await user.click(within(screen.getByRole('list', { name: 'Family timeline' })).getByRole('link', { name: 'acme/swift-4' }));
     expect(await screen.findByText("None of this project's models is this identity.")).toBeTruthy();
-    expect(screen.getByText('bobr model import <name> acme/swift-4 --tier <vendor> --reason "..."')).toBeTruthy();
+    expect(screen.queryByText(/bobr model import/)).toBeNull();
     expect(screen.queryByRole('link', { name: 'large-1' })).toBeNull();
   });
 

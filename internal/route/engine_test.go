@@ -95,7 +95,15 @@ func do(t *testing.T, e *route.Engine, f *fakeSend, snap *core.Snapshot, r *core
 	if e.Rand == nil {
 		e.Rand = func() float64 { return 0 } // the first untried vendor in route order, the low end of the jitter
 	}
-	e.Sleep = func(ctx context.Context, d time.Duration) error { out.waits = append(out.waits, d); return nil }
+	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) // a retry budget's clock: only the waits move it
+	if e.Now == nil {
+		e.Now = func() time.Time { return clock }
+	}
+	e.Sleep = func(ctx context.Context, d time.Duration) error {
+		out.waits = append(out.waits, d)
+		clock = clock.Add(d)
+		return nil
+	}
 	out.err = e.Do(context.Background(), snap, r, core.RouteHints{}, f.send, func(a core.Attempt) { out.reported = append(out.reported, a) })
 	return out
 }

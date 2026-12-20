@@ -20,3 +20,16 @@ func TestMergeUsageKeepsModalityCounts(t *testing.T) {
 		t.Fatalf("merged usage = %+v", u)
 	}
 }
+
+// A stream's fact speed is the last one a chunk's usage sent: a later standard replaces an earlier fast, and a later
+// fast an earlier standard, while the other facts and the counts stay. A money rule.
+func TestMergeUsageKeepsTheLastSpeed(t *testing.T) {
+	for _, order := range [][2]string{{core.SpeedFast, core.SpeedStandard}, {core.SpeedStandard, core.SpeedFast}} {
+		var u core.Usage
+		mergeUsage(&u, core.Usage{InputTokens: 12, OutputTokens: 5, Facts: map[string]string{core.FactSpeed: order[0], "size": "s"}})
+		mergeUsage(&u, core.Usage{InputTokens: 12, OutputTokens: 5, Facts: map[string]string{core.FactSpeed: order[1]}})
+		if u.Facts[core.FactSpeed] != order[1] || u.Facts["size"] != "s" || u.InputTokens != 12 || u.OutputTokens != 5 {
+			t.Errorf("%s then %s: merged usage = %+v", order[0], order[1], u)
+		}
+	}
+}

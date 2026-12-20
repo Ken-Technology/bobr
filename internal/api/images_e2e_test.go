@@ -108,7 +108,7 @@ func TestImageRoute(t *testing.T) {
 			t.Fatalf("image: %d %s", resp.StatusCode, body)
 		}
 		if got := stub.calls(); len(got) != 1 || got[0].Vendor != "stub-i1" ||
-			!reflect.DeepEqual(got[0].Req, core.ImageRequest{Prompt: "a red cube", N: 2, Size: "1024x1024"}) {
+			!reflect.DeepEqual(got[0].Req, core.ImageRequest{Prompt: "a red cube", N: 2, Size: "1024x1024", Moderation: "low", User: "u-1"}) {
 			t.Fatalf("the stub got %+v", got)
 		}
 		var out struct {
@@ -129,7 +129,7 @@ func TestImageRoute(t *testing.T) {
 			t.Fatalf("row %+v", row)
 		}
 		req, answer := mediaCapture(t, srv, row.ID)
-		if req != `{"model":"img-s","prompt":"a red cube","n":2,"size":"1024x1024"}` {
+		if req != `{"model":"img-s","prompt":"a red cube","n":2,"size":"1024x1024","moderation":"low","user":"u-1"}` {
 			t.Errorf("captured request %s", req)
 		}
 		want := []core.CapturedMedia{

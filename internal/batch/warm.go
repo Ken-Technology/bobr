@@ -221,10 +221,13 @@ func warmOne(ctx, wctx context.Context, t *Tick, job *core.BatchJob, ch *core.Ba
 			}
 			return core.Usage{}, err
 		},
-		Lane:    core.LaneSync,
-		JobID:   job.ID,
-		CallID:  core.NewID(),
-		Variant: variant,
+		// The prepared request's input, for each sync entry's max_input_tokens: a chunk vendor's entry the prompt is
+		// over is left out, so with the other vendors excluded the warm sends nothing and fails context_length.
+		InputSize: api.ChatInputSize(&req),
+		Lane:      core.LaneSync,
+		JobID:     job.ID,
+		CallID:    core.NewID(),
+		Variant:   variant,
 	}
 	d.CallID = in.CallID
 	res := t.API.Call(WithRouteHint(registry.WithoutRegistering(wctx), ch.Vendor, excluded), in)
@@ -256,11 +259,15 @@ func warmVariant(ctx context.Context, t *Tick, job *core.BatchJob, snap *core.Sn
 	return res.Variant, nil
 }
 
-// vendorErrorKind is the kind of err when it is a *core.VendorError, else "".
+// vendorErrorKind is the kind of err when it is a *core.VendorError or a *core.Refusal, else "".
 func vendorErrorKind(err error) string {
 	var ve *core.VendorError
-	if errors.As(err, &ve) {
+	var rf *core.Refusal
+	switch {
+	case errors.As(err, &ve):
 		return string(ve.Kind)
+	case errors.As(err, &rf): // a refusal before any vendor: the rate limit at entry of every entry left is full
+		return string(rf.Kind)
 	}
 	return ""
 }

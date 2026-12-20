@@ -1,17 +1,21 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One tenant: its keys, its stored picks, the overrides that name it and its spend. Each card
+// One tenant: its quota, its keys, its stored picks, the overrides that name it and its spend. Each card
 // reads on its own, so one failing read never hides the others. Revoking a key, switching its mode
 // and deleting a pick are final: the server audits them, and nothing reverts them.
 import { type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject, SpendReport, SpendRow } from '../../api/types';
+import type { BulkResult } from '../../lib/changeSets';
 import { ago, count, money } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Button, Card, CardHeader, ErrorState, Field, PageHeader, Pill, Status } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
+import { QuotaCell, useQuotas } from '../keys/quota';
+import { QuotaDrawer, RemoveQuotaDrawer } from '../keys/QuotaDrawer';
 import { headerProblem } from '../registry/registry';
 import {
   failing, isNotBuilt, overridesFor, overrideSpec, type Pick, pickId, refusal, scopeText, send, since30,
@@ -21,15 +25,16 @@ import {
 const MODE_TITLE = { fallback: "calls move to the operator's key when this key fails", exclusive: 'this key or an error' };
 const LEVEL = { account: 'account', request: 'on request' } as const;
 
-// ReasonForm asks why, then sends; a refusal shows its message and keeps the form open.
-function ReasonForm({ note, button, empty, onSend, onDone, onCancel }: {
-  note: string; button: string; empty: string; onSend(reason: string): Promise<unknown>; onDone(): void; onCancel(): void;
+// ReasonForm takes an optional note, then sends; an empty note is sent as none. A refusal shows its
+// message and keeps the form open.
+function ReasonForm({ note, button, onSend, onDone, onCancel }: {
+  note: string; button: string; onSend(reason: string | undefined): Promise<unknown>; onDone(): void; onCancel(): void;
 }) {
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const go = async () => {
-    const why = reason.trim() ? headerProblem(reason) : empty;
+    const why = reason.trim() ? headerProblem(reason) : undefined;
     if (why) {
       setError(why);
       return;
@@ -37,7 +42,7 @@ function ReasonForm({ note, button, empty, onSend, onDone, onCancel }: {
     setBusy(true);
     setError(undefined);
     try {
-      await onSend(reason.trim());
+      await onSend(reason.trim() || undefined);
       onDone();
     } catch (e) {
       setError(refusal(e));
@@ -53,9 +58,7 @@ function ReasonForm({ note, button, empty, onSend, onDone, onCancel }: {
       }}
     >
       <p className="tn-line">{note}</p>
-      <Field label="Reason">
-        <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
-      </Field>
+      <NoteField value={reason} onChange={setReason} autoFocus />
       <div className="tn-acts">
         <Button type="submit" variant="primary" size="sm" disabled={busy}>{button}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
@@ -157,7 +160,6 @@ function KeysCard({ tenant }: { tenant: string }) {
                         key="mode"
                         note="With fallback, this tenant's calls move to the operator's key when this key fails, and the operator pays for them. With exclusive, they fail instead."
                         button={`Set to ${other}`}
-                        empty="Say why you change this key's mode."
                         onSend={(reason) => send('PATCH', vendorPath, { mode: other }, { reason })}
                         onDone={done}
                         onCancel={() => setOpen(null)}
@@ -168,7 +170,6 @@ function KeysCard({ tenant }: { tenant: string }) {
                         key="revoke"
                         note={`Revoking deletes the key. Calls for this tenant on ${k.vendor} go back to the operator's key or are refused, as the operation's tenant_keys setting says. This cannot be undone.`}
                         button="Revoke"
-                        empty="Say why you revoke this key."
                         onSend={(reason) => send('DELETE', vendorPath, undefined, { reason })}
                         onDone={done}
                         onCancel={() => setOpen(null)}
@@ -191,7 +192,7 @@ function KeysCard({ tenant }: { tenant: string }) {
 
 function Scope({ p }: { p: Pick }) {
   const entity = p.entity ? `, entity ${p.entity}` : '';
-  if (p.operation) return <span>operation <a className="mono tn-link" href={href('operations', p.operation)}>{p.operation}</a>{entity}</span>;
+  if (p.operation) return <span>operation <a className="ent mono" href={href('operations', p.operation)}>{p.operation}</a>{entity}</span>;
   return <span>{scopeText(p)}</span>;
 }
 
@@ -250,7 +251,6 @@ function PicksCard({ tenant }: { tenant: string }) {
                     <ReasonForm
                       note="Deleting the pick sends this tenant's calls to the operation's model, or to a narrower pick. This cannot be undone."
                       button="Delete"
-                      empty="Say why you delete this pick."
                       onSend={(reason) => api.send('DELETE', deletePickPath(p), undefined, { reason })}
                       onDone={() => {
                         setOpen(null);
@@ -285,7 +285,7 @@ function OverridesCard({ tenant }: { tenant: string }) {
               <div key={o.name} className="tn-tr tn-ovrow">
                 <span className="mono tn-name">{o.name}</span>
                 <span className="tn-target">
-                  {s.operation ? <>operation <a className="mono tn-link" href={href('operations', s.operation)}>{s.operation}</a></>
+                  {s.operation ? <>operation <a className="ent mono" href={href('operations', s.operation)}>{s.operation}</a></>
                     : s.group ? <>group <span className="mono">{s.group}</span></> : 'every operation'}
                   {s.entity && <>, entity <span className="mono">{s.entity}</span></>}
                 </span>
@@ -361,12 +361,42 @@ function SpendCard({ tenant }: { tenant: string }) {
   );
 }
 
+// QuotaCard is the tenant's quota and what it has spent of it; for an admin, Set quota and Remove quota, the drawers
+// of the Tenants list's bulk bar.
+function QuotaCard({ tenant }: { tenant: string }) {
+  const admin = can(useSession(), 'admin');
+  const quotas = useQuotas();
+  const [open, setOpen] = useState<'set' | 'remove' | null>(null);
+  const [said, setSaid] = useState<string>();
+  const q = quotas.of('tenant', tenant);
+  const applied = (_: BulkResult, message: string) => {
+    setOpen(null);
+    setSaid(message);
+    quotas.reload();
+  };
+  return (
+    <Card className="tn-list">
+      <CardHeader title="Quota" className="tn-qh">
+        {admin && <Button size="sm" onClick={() => setOpen('set')}>Set quota</Button>}
+        {admin && q && <Button size="sm" onClick={() => setOpen('remove')}>Remove quota</Button>}
+      </CardHeader>
+      <Section loading={quotas.loading && !quotas.data} error={quotas.error} stub="Quotas are not built yet." onRetry={quotas.reload}>
+        {() => <div className="tn-qt"><QuotaCell q={q} /></div>}
+      </Section>
+      {said && <p className="tn-note tn-in" role="status">{said}</p>}
+      {open === 'set' && <QuotaDrawer tenants={[tenant]} quotas={quotas.data ?? []} onClose={() => setOpen(null)} onApplied={applied} />}
+      {open === 'remove' && q && <RemoveQuotaDrawer quotas={[q]} onClose={() => setOpen(null)} onApplied={applied} />}
+    </Card>
+  );
+}
+
 export function TenantDetail({ tenant }: { tenant: string }) {
   return (
     <>
       <PageHeader icon="users" crumbs={[{ label: 'Tenants', href: href('tenants') }]} title={tenant} />
       <div className="scroll">
         <div className="content tn-stack">
+          <QuotaCard tenant={tenant} />
           <KeysCard tenant={tenant} />
           <PicksCard tenant={tenant} />
           <OverridesCard tenant={tenant} />

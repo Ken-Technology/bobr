@@ -18,8 +18,9 @@ import (
 
 // UsageSums sums the production rows of one model: status ok, trusted, through the gateway, no run tag, from
 // q.Since and before q.Until when it is set, of family q.Family when it is set. One sum per operation, vendor
-// and payer, in that order; both payers come back. Units leave out calls served through a bridge (the fact
-// bridge): such a call bills its chat tokens, and its units are only the record.
+// and payer, in that order; both payers come back. With q.ByLane each sum is one lane's too, in Lane. Units leave
+// out calls served through a bridge (the fact bridge): such a call bills its chat tokens, and its units are only the
+// record.
 func (s *PG) UsageSums(ctx context.Context, q core.UsageQuery) ([]core.UsageSum, error) {
 	if q.Model == "" || q.Since.IsZero() {
 		return nil, core.Errorf(core.ErrInvalid, "UsageSums needs a model and a start")
@@ -28,7 +29,8 @@ func (s *PG) UsageSums(ctx context.Context, q core.UsageQuery) ([]core.UsageSum,
 	if !q.Until.IsZero() {
 		until = &q.Until
 	}
-	rows, _ := s.pool.Query(ctx, `SELECT operation, vendor, payer, count(*), sum(input_tokens)::bigint, sum(cache_read_tokens)::bigint,
+	rows, _ := s.pool.Query(ctx, `SELECT operation, vendor, payer, CASE WHEN $7::bool THEN lane ELSE '' END AS by_lane,
+			count(*), sum(input_tokens)::bigint, sum(cache_read_tokens)::bigint,
 			sum(cache_write_tokens)::bigint, sum(cache_write_long_tokens)::bigint, sum(reasoning_tokens)::bigint,
 			sum(output_tokens)::bigint, COALESCE(sum(units) FILTER (WHERE NOT facts ? 'bridge'), 0),
 			COALESCE(sum(vendor_cost_usd), 0)::float8, min(started_at),
@@ -37,11 +39,11 @@ func (s *PG) UsageSums(ctx context.Context, q core.UsageQuery) ([]core.UsageSum,
 		WHERE project = $1 AND model = $2 AND ($3::text = '' OR family = $3)
 			AND started_at >= $4 AND ($5::timestamptz IS NULL OR started_at < $5)
 			AND status = 'ok' AND trusted AND source = $6 AND run = ''
-		GROUP BY operation, vendor, payer
-		ORDER BY operation, vendor, payer`, q.Project, q.Model, q.Family, q.Since, until, core.SourceGateway)
+		GROUP BY operation, vendor, payer, by_lane
+		ORDER BY operation, vendor, payer, by_lane`, q.Project, q.Model, q.Family, q.Since, until, core.SourceGateway, q.ByLane)
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.UsageSum, error) {
 		u := core.UsageSum{Model: q.Model}
-		err := row.Scan(&u.Operation, &u.Vendor, &u.Payer, &u.Calls, &u.InputTokens, &u.CacheReadTokens,
+		err := row.Scan(&u.Operation, &u.Vendor, &u.Payer, &u.Lane, &u.Calls, &u.InputTokens, &u.CacheReadTokens,
 			&u.CacheWriteTokens, &u.CacheWriteLongTokens, &u.ReasoningTokens, &u.OutputTokens, &u.Units,
 			&u.VendorCostUSD, &u.First, &u.CostUSD)
 		u.First = u.First.UTC()

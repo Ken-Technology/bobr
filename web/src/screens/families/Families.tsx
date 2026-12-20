@@ -6,13 +6,14 @@
 import { useState } from 'react';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { Card, EmptyState, ErrorState, Icon, PageHeader, Pill, Status, Tabs } from '../../ui/kit';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { Button, Card, EmptyState, ErrorState, Icon, Pill, Status } from '../../ui/kit';
 import { CATALOG_TABS, catalogFamilyHref, familyPath, familySpec } from './families';
+import { FamilyEditor } from './FamilyEditor';
 import { FollowPanel, FollowSwitch } from './Forms';
 import type { ApiObject, FamilyStatus, Follow } from './types';
-
-const CREATE = `bobr set family <name> --spec '{"catalog_family": "<lab>/<line>", "current": "<model>", "follow": "latest"}' --reason "..."`;
 
 // Next is what comes next for a family: why a newer member waits, else its newest served member.
 function Next({ name }: { name: string }) {
@@ -34,9 +35,9 @@ function Row({ o, onFollow }: { o: ApiObject; onFollow(to: Follow): void }) {
   const spec = familySpec(o);
   return (
     <div className="fm-tr fm-fam">
-      <a className="mono fm-name" href={href('families', o.name)}>{o.name}</a>
-      <a className="fm-a fm-ell fm-cat" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a>
-      <a className="mono fm-a fm-ell" href={href('models', spec.current)}>{spec.current}</a>
+      <a className="ent mono fm-name" href={href('families', o.name)}>{o.name}</a>
+      <a className="ent fm-ell fm-cat" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a>
+      <a className="ent mono fm-ell" href={href('models', spec.current)}>{spec.current}</a>
       <span className="fm-sw"><FollowSwitch name={o.name} spec={spec} onPick={onFollow} /></span>
       <span className="fm-next"><Next name={o.name} /></span>
       <span className="fm-flags">
@@ -49,13 +50,17 @@ function Row({ o, onFollow }: { o: ApiObject; onFollow(to: Follow): void }) {
 export function FamilyList() {
   const list = useApi<ApiObject[]>('/admin/v1/objects/family');
   const [follow, setFollow] = useState<{ object: ApiObject; to: Follow } | null>(null);
+  // Creating a family takes the change role (a locked family's admin rule is about changing a stored one).
+  const may = can(useSession(), 'change');
+  const [creating, setCreating] = useState(false);
+  const newButton = may ? <Button size="sm" variant="primary" onClick={() => setCreating(true)}>New family</Button> : null;
+  const what = 'A family follows a catalog family, such as acme/swift, and can move its model to each newer release that passes the checks.';
   let body = null;
   if (list.error) body = <ErrorState error={list.error} onRetry={list.reload} />;
   else if (list.data && !list.data.length) {
     body = (
-      <EmptyState title="No families yet.">
-        <p className="fm-plain">A family follows a catalog family. Create one with</p>
-        <p className="fm-plain mono fm-cmd">{CREATE}</p>
+      <EmptyState title="No families yet." action={newButton}>
+        <p className="fm-plain">{what} {may ? 'Add one with New family.' : 'A person with the change role adds one with New family.'}</p>
       </EmptyState>
     );
   } else if (list.data) {
@@ -82,9 +87,11 @@ export function FamilyList() {
   }
   return (
     <>
-      <PageHeader icon="book" title="Families" tabs={<Tabs value="families" tabs={CATALOG_TABS} />} />
+      <SectionHeader tab="catalog" actions={newButton} />
+      <SubTabs label="Catalog" value="families" tabs={CATALOG_TABS} />
       {body}
       {follow && <FollowPanel object={follow.object} follow={follow.to} onClose={() => setFollow(null)} onDone={list.reload} />}
+      {creating && <FamilyEditor onClose={() => setCreating(false)} onSaved={() => list.reload()} />}
     </>
   );
 }

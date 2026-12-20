@@ -28,16 +28,17 @@ always scripts/goplan internal/eval/subscription
 
 # Pages, examples and test data that tests read by name.
 docs/ internal/adapter/mapped:TestDeepInfraNativeDocs internal/cli:TestExitCodesMatchTheDoc internal/docgen internal/docgen/cmd/docgen internal/doclint internal/doctest internal/otlp:TestAllowlistDocumented scripts:TestCIChanges
-examples/ internal/traces
+examples/ internal/thinking:TestExamplesAskOnlyLevelsTheirModelsHave internal/traces
 examples/ab/ internal/api
 examples/batch/ internal/api internal/batch internal/cli:TestBatchDemoApplies
 examples/cache/ internal/api:TestCacheDemoFileApplies
-examples/demo/ internal/doctest internal/skilltrial
+examples/demo/ internal/doctest internal/eval/judge:TestDemoJudgeRulesGiveReasons internal/skilltrial
 examples/evals/ internal/api internal/catalog internal/cli internal/eval internal/eval/importers
 examples/otel/ internal/api:TestOTLPRoute internal/otel internal/otlp
 examples/prompt-defaults/ internal/cli
 examples/traces/ examples/traces/post internal/api internal/catalog internal/core:TestTraceSuiteValidate internal/eval internal/otlp
 testdata/ internal/api internal/modelcat internal/pricing internal/server sdk/testcases/runner
+testdata/catalog/demo-v1.yaml internal/inbox
 sdk/testcases/ sdk/testcases/runner
 sdk/testcases/prompts/render.json internal/core internal/prompts
 compose.yaml internal/cli internal/config internal/doctest
@@ -46,7 +47,7 @@ skills/ internal/docgen internal/doclint
 
 # Files in one package's folder that another package's tests read by name, and the commands tests build or
 # run from bin/ (TestBinReadersListed checks the readers of each binary make build writes).
-api/openapi.yaml internal/api:TestBatchOpenAPIHeaders,TestBatchOpenAPIStatuses,TestGrantSchemaMaxLength,TestListRunsEveryContractKind,TestRealtimeDeadlineInTheSpec,TestRolesMatchOpenAPI internal/docgen internal/docgen/cmd/docgen internal/respcache
+api/openapi.yaml internal/api:TestBatchOpenAPIHeaders,TestBatchOpenAPIStatuses,TestGetRunDetailKeepsRunFields,TestGetRunVerdictsDecide,TestGrantSchemaMaxLength,TestListRunsEveryContractKind,TestRealtimeDeadlineInTheSpec,TestRolesMatchOpenAPI internal/docgen internal/docgen/cmd/docgen internal/eval:TestJudgeDisagreements internal/respcache
 cmd/bobr/ internal/cli:TestBinaryHasNoFakeVendor internal/skilltrial
 internal/adapter/gemini/testdata/error_resource_exhausted.json internal/adapter/openai:TestGeminiRateLimitGoldenIsARateLimit
 internal/adapter/wire/types.go internal/docgen internal/doclint

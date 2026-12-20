@@ -145,7 +145,7 @@ Sort the ticket for {{product}}.
 Category:
 ```
 
-One blank line between sections is a separator, not content, and the file's last line end is not content either. A file with no blank line between sections reads the same. So a file bobr writes reads back as the prompt it was written from, and pushing it unchanged makes no new version. More blank lines are content: a second blank line before the next section, or a blank line after the last section's text, leaves a line end at the end of that message. Anthropic-format vendors refuse a last assistant message that ends in a line end. `bobr prompt set support/triage --file triage.prompt.md --reason "first version"` sets a prompt from the file.
+One blank line between sections is a separator, not content, and the file's last line end is not content either. A file with no blank line between sections reads the same. So a file bobr writes reads back as the prompt it was written from, and pushing it unchanged makes no new version. More blank lines are content: a second blank line before the next section, or a blank line after the last section's text, leaves a line end at the end of that message. Anthropic-format vendors refuse a last assistant message that ends in a line end. `bobr prompt set support/triage --file triage.prompt.md --note "first version"` sets a prompt from the file.
 
 A chat prompt file cannot hold three things, and bobr refuses to write a prompt that has one, naming the message by its position:
 
@@ -185,6 +185,24 @@ reply = client.chat.completions.create(
 
 bobr always takes `bobr_variables` out of the body, so a vendor never receives it, whether or not the operation binds a prompt.
 
+## Every variable across prompts
+
+`bobr prompt variables` lists every template variable of the project's prompts, with the prompts that use it, whether they require it and its default:
+
+```sh
+bobr prompt variables --prefix billing/
+```
+
+```text
+VARIABLE    REQUIRED  DEFAULT  PROMPTS
+invoice_id  yes       -        billing/note v1
+tone        no        plain    billing/note v1
+```
+
+A prompt's variables are the ones a call to it checks, its includes' included. REQUIRED is `in 2 of 3` when only some of the prompts require the variable, and DEFAULT is `varies` when their defaults differ. `--label production` reads each prompt at its `production` version and leaves out prompts without that label; with no label, each prompt's newest version is read. `--tag` keeps the prompts whose newest version has the tag. A prompt whose variables do not merge, so that bobr refuses calls to it, is listed after the table. The same answer is `GET /admin/v1/prompt-variables` and the MCP tool `prompt_variables`.
+
+The app shows the same under Operations > Prompts > Variables, with a CSV download (one line per variable and prompt); Settings > Export downloads that CSV too.
+
 ## Refusals
 
 bobr never sends a prompt with a blank where a value should be. These calls are refused before any vendor attempt, in the route's own error format:
@@ -207,6 +225,8 @@ X-Bobr-Prompt: support/reply-system@3
 ```
 
 When the operation binds no prompt, bobr holds that prompt, and 3 is at most its newest version, every row of the call carries that name and version. Otherwise the header is ignored. It never refuses a call.
+
+After a prompt is renamed, a fetch by its former name (`GET /v1/prompts/{name}`, or the Langfuse-compatible read) answers the prompt under its current name, by the same label and version rules, with `X-Bobr-Renamed: prompt support/reply-system is now support/answer-system`.
 
 ## Trial runs
 

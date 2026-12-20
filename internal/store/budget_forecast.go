@@ -148,13 +148,13 @@ func (s *PG) BudgetForecast(ctx context.Context, project string, budgets map[str
 // budget matches on, buckets by or counts by.
 func (s *PG) forecastGroups(ctx context.Context, project string, since, now time.Time) ([]forecastGroup, error) {
 	rows, _ := s.pool.Query(ctx, `
-		SELECT vendor, model, grp, operation, tenant, payer, status, error_kind,
+		SELECT vendor, model, grp, operation, tenant, payer, caller, status, error_kind,
 			SUM(cost_usd)::float8,
 			SUM(input_tokens + cache_read_tokens + cache_write_tokens + cache_write_long_tokens + reasoning_tokens + output_tokens)::float8,
 			COUNT(*)
 		FROM calls
 		WHERE project = $1 AND trusted AND started_at >= $2 AND started_at < $3
-		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`, project, since, now)
+		GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9`, project, since, now)
 	defer rows.Close()
 	var out []forecastGroup
 	for rows.Next() {
@@ -163,7 +163,7 @@ func (s *PG) forecastGroups(ctx context.Context, project string, since, now time
 		g := forecastGroup{row: core.CallRow{Trusted: true, StartedAt: now}}
 		r := &g.row
 		var errorKind string
-		if err := rows.Scan(&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Status, &errorKind,
+		if err := rows.Scan(&r.Vendor, &r.Model, &r.Group, &r.Operation, &r.Tenant, &r.Payer, &r.Caller, &r.Status, &errorKind,
 			&g.usd, &g.tokens, &g.calls); err != nil {
 			return nil, err
 		}

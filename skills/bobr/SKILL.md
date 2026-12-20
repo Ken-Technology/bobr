@@ -1,6 +1,6 @@
 ---
 name: bobr
-description: Operate a bobr server safely with the bobr CLI or its MCP tools. Use it to find an operation, read its config, its recent calls and its spend, switch its model or thinking level with a reason, check the result, and revert the change. It works with a change key, follows the operation's eval gate, and stops at any refusal.
+description: Operate a bobr server safely with the bobr CLI or its MCP tools. Use it to find an operation, read its config, its recent calls and its spend, switch its model or thinking level with a note that says why, check the result, and revert the change. It works with a change key, follows the operation's eval gate, and stops at any refusal.
 ---
 
 # Operate bobr safely
@@ -15,7 +15,7 @@ You work through the `bobr` CLI, or through the same commands as MCP tools. Ever
    - `change`: go on.
    - `read`: you may read, never write. Say so before a step that writes.
    - `admin`: stop. Ask the person for a `change` key, and do not go on with this one.
-2. **Every write is traceable.** It carries a reason (`--reason`) and who it is for (`--on-behalf-of`, an issue or a person). It runs with `--dry-run` first. After it runs, write down its change id together with the command that reverts it: `bobr audit revert <change-id>`.
+2. **Every write is traceable.** It carries a note that says why (`--note`; bobr does not require one, but always give it) and who it is for (`--on-behalf-of`, an issue or a person). It runs with `--dry-run` first. After it runs, write down its change id together with the command that reverts it: `bobr audit revert <change-id>`.
 3. **Read failures from the JSON.** On a non-zero exit, read `error.code` in the `--json` output.
    - Exits 4 and 6 may be retried later. Exits 1, 2, 3 and 5 may not: fix the cause first. `bobr schema` lists every exit code.
    - A 403 (`forbidden`) means the server keeps that change for an admin, or the object is locked. Stop and report it. Never look for another way to make the same change.
@@ -85,18 +85,20 @@ Before you switch:
 Run the change as a dry run first:
 
 ```sh
-bobr op set <op> --model <m> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr op set <op> --model <m> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
 ```
 
 Read `change.before` and `change.after`: only the setting you meant to change may differ. Then run it for real and save the answer:
 
 ```sh
-bobr op set <op> --model <m> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/switch.json
+bobr op set <op> --model <m> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/switch.json
 ```
 
 Read `change.id` and `change.created_at`. Write down the change id with its revert command, `bobr audit revert <change-id>`.
 
 A thinking level is the same command with `--thinking <level>` in place of `--model <m>`.
+
+When the new model lacks the operation's thinking level, bobr refuses the switch and names the levels the model has. Add `--thinking <one of them>` to the same command, or `--thinking ''` when the model has none.
 
 When the answer is `error.code` `no_change` (exit 0, `"changed": false`), the operation already had that setting: nothing changed, and there is nothing to revert.
 
@@ -117,8 +119,8 @@ When a new call fails, or the person asks, revert.
 ### 6. Revert
 
 ```sh
-bobr audit revert <change-id> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr audit revert <change-id> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/revert.json
+bobr audit revert <change-id> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr audit revert <change-id> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/revert.json
 ```
 
 This writes the operation back to the state before that change. `bobr op revert <op>` undoes the operation's newest change instead: use it only when `bobr audit list --kind operation --name <op> --json` shows your change is still the newest. Check the result again as in step 5.

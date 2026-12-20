@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -225,6 +226,14 @@ func TestReportDemoPhase1(t *testing.T) {
 	}
 	if len(r.Metrics) < 2 || r.Metrics[0].Metric != "cost_per_call" || r.Metrics[1].Metric != "error_rate" {
 		t.Errorf("metrics %+v, want cost_per_call then error_rate first", r.Metrics)
+	}
+
+	// What each arm sent: every call on small-1 with no thinking level and no prompt; its models are the sums.
+	for _, a := range r.Arms {
+		want := []core.ArmSent{{Model: "small-1", Calls: a.Calls}}
+		if !reflect.DeepEqual(a.Sent, want) || len(a.Models) != 1 || a.Models["small-1"] != a.Calls {
+			t.Errorf("%s sent %+v, models %v; want %+v", a.Variant, a.Sent, a.Models, want)
+		}
 	}
 }
 

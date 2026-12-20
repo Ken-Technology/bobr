@@ -1,21 +1,29 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One experiment: its header, a phase picker, and two tabs. Results reads the report of one phase
-// (the split check, the metrics with their intervals, the guardrails and the newest replay); History
-// is task 15's. A person with the change role can ramp, stop or conclude it, each time with a reason.
+// One experiment: its header, its result in one sentence and what each variant ran (Result.tsx), a phase picker,
+// and two tabs. Results reads the report of one phase (the split check, the metrics with their intervals, the
+// guardrails and the newest replay); History is task 15's. A person with the change role can edit a draft or a
+// running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx), replay a phase on an
+// eval suite (Replay.tsx), and ramp, stop or conclude it, each time with a reason.
 import './page.css';
 import { type HTMLAttributes, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { ago, count, dateShort, delta, duration } from '../../lib/format';
+import { ago, count, dateShort, delta } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Pill, Segmented, Tabs } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
 import { headerProblem } from '../registry/registry';
+import { EditExperiment } from './ExperimentForm';
 import { History } from './History';
-import { fixed, places } from './places';
+import { places } from './places';
+import { change, value } from './units';
+import { ReplayPanel } from './Replay';
+import { ArmsSentCard, ExperimentResultCard } from './Result';
+import { StartExperiment } from './Start';
 
 type S = components['schemas'];
 type Detail = S['ExperimentDetail'];
@@ -43,44 +51,30 @@ function Chip({ tone, className, ...rest }: { tone: Tone } & HTMLAttributes<HTML
   return <Pill {...rest} tone={tone === 'red' ? 'neutral' : tone} className={cx(tone === 'red' && 'exp-red', className)} />;
 }
 
-const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'violet' };
+// A state's tone: green while it runs, amber once stopped, neutral for a draft, outline once concluded, as a finished
+// experiment asks nothing of anyone. Violet is only for selection, focus and the active tab.
+const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'outline' };
 const SPLIT_TONE: Record<string, Tone> = { ok: 'green', too_few: 'neutral', mismatch: 'red', leak: 'red' };
 const VERDICT_TONE: Record<string, Tone> = { better: 'green', worse: 'red' };
 const GATE_TONE: Record<string, Tone> = { pass: 'green', regression: 'red' };
+// SPLIT_WORDS say the split check's status on its chip, with a title that says what it means (internal/ab/stats/srm.go).
+const SPLIT_WORDS: Record<string, { word: string; title: string }> = {
+  ok: { word: 'Split as planned', title: 'Units per arm match the weights' },
+  too_few: { word: 'Too few units yet', title: 'Under 100 units: too few to check the split' },
+  mismatch: { word: 'Shares off plan', title: 'Units per arm do not match the weights' },
+  leak: { word: 'Units leaked', title: 'Units reached an arm of weight 0, or more than 1 in 100 units reached more than one arm' },
+};
+// UNTRUSTED says why a failed split check makes the report untrustworthy, as the server's result sentence does.
+const UNTRUSTED: Record<string, string> = {
+  mismatch: 'the arms did not get the shares of units their weights ask for',
+  leak: 'units reached an arm of weight 0, or more than one arm',
+};
+const GATE_WORDS: Record<string, string> = { pass: 'Passed', regression: 'Got worse', undecided: 'Undecided' };
 
-// Values. A metric's unit comes from its name.
-type Unit = 'usd' | 'ms' | 'pct' | 'count' | 'num';
-const DURATIONS = ['latency_p50', 'latency_p95', 'ttft_p95'];
-const RATES = ['error_rate', 'fallback_rate', 'cache_read_share', 'response_cache_hit_rate'];
+// Values: their units are units.ts's.
 const sig3 = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
 const diffFmt = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 3, signDisplay: 'exceptZero' });
 
-function unitOf(metric: string): Unit {
-  if (metric.startsWith('cost')) return 'usd';
-  if (metric.endsWith('_ms') || DURATIONS.includes(metric)) return 'ms';
-  if (RATES.includes(metric) || metric.startsWith('outcome:')) return 'pct';
-  if (metric.endsWith('_tokens')) return 'count';
-  return 'num';
-}
-
-// body writes a in its unit. A cost or a plain number has dp decimals, one count for the numbers written side by side
-// (see places): "$0.00423" and "$0.00041".
-function body(unit: Unit, a: number, dp: number): string {
-  switch (unit) {
-    case 'usd': return '$' + fixed(a, dp);
-    case 'ms': return duration(a);
-    case 'pct': return (a * 100).toFixed(1) + '%';
-    case 'count': return count(a);
-    default: return fixed(a, dp);
-  }
-}
-
-// signed puts sign before text, unless text rounds to zero: -0.12 ms is "0 ms", not "-0 ms".
-const signed = (sign: string, text: string) => (/[1-9]/.test(text) ? sign + text : text);
-// value is a metric's value in its unit; change is a difference, with its sign. Missing is "-".
-const value = (metric: string, dp: number, v?: number) => (fin(v) ? signed(v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v), dp)) : '-');
-const change = (metric: string, dp: number, v?: number) =>
-  (fin(v) ? signed(v > 0 ? '+' : v < 0 ? '-' : '', body(unitOf(metric), Math.abs(v), dp)) : '-');
 // A metrics row writes its arms' values with one count of decimals and its comparisons with another.
 const valuePlaces = (m: Metric) => places(m.arms.map((a) => a.value));
 const changePlaces = (m: Metric) => places((m.comparisons ?? []).flatMap((c) => [c.change, c.low, c.high]));
@@ -97,6 +91,8 @@ const diffNum = (v: number | null | undefined) => (fin(v) ? diffFmt.format(v) : 
 const VERB = { ramp: 'Ramp', stop: 'Stop', conclude: 'Conclude' } as const;
 type Action = keyof typeof VERB;
 const ALLOWED: Record<string, Action[]> = { running: ['ramp', 'stop', 'conclude'], stopped: ['conclude'] };
+// EDITABLE are the states the experiment form edits; while it runs, operation, control and split are read only there.
+const EDITABLE = new Set(['draft', 'running']);
 
 // The page itself, keyed by name so another experiment starts with its forms closed.
 export function Page({ name, query }: { name: string; query: URLSearchParams }) {
@@ -115,16 +111,28 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   // A draft has no report: it waits for the experiment before asking.
   const report = useApi<Report>(d && !draft ? `${path}/report` : null, asked ? { phase: asked } : undefined);
   const [action, setAction] = useState<Action | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [starting, setStarting] = useState(false);
+  // replaying is the phase the replay panel replays, kept while the page reads another phase.
+  const [replaying, setReplaying] = useState<number | null>(null);
   const reload = () => {
     exp.reload();
     report.reload();
   };
 
-  // The actions the state allows, for the change role and up. None leaves the header without a box.
-  const offered = d && can(session, 'change') ? (ALLOWED[state] ?? []) : [];
-  const actions = offered.length
-    ? offered.map((a) => <Button key={a} size="sm" onClick={() => setAction(a)}>{VERB[a]}</Button>)
-    : null;
+  // Edit, then the moves the state allows, for the change role and up. None leaves the header without a box.
+  const changer = d !== undefined && can(session, 'change');
+  const offered = changer ? (ALLOWED[state] ?? []) : [];
+  const buttons = [
+    ...(changer && EDITABLE.has(state) ? [<Button key="edit" size="sm" onClick={() => setEditing(true)}>Edit</Button>] : []),
+    // The action form and the replay panel sit in the same place: opening one closes the other.
+    ...offered.map((a) => <Button key={a} size="sm" onClick={() => {
+      setReplaying(null);
+      setAction(a);
+    }}>{VERB[a]}</Button>),
+    ...(changer && draft ? [<Button key="start" size="sm" variant="primary" onClick={() => setStarting(true)}>Start</Button>] : []),
+  ];
+  const actions = buttons.length ? buttons : null;
   const header = (
     <PageHeader
       icon="flask"
@@ -149,11 +157,20 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
           <Info d={d} />
           {draft ? (
             <EmptyState title="Not started yet">
-              A draft is started from the CLI: <code className="mono">bobr ab start {name}</code>
+              {changer ? (
+                <>Start sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>
+              ) : (
+                <>
+                  Starting it sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares picked then. Until then
+                  nothing changes for users. Someone with the change role starts it here.
+                </>
+              )}
             </EmptyState>
           ) : (
             <>
-              {r && <Banner r={r} />}
+              {r && <ExperimentResultCard r={r} />}
+              {r && !r.result && <Banner r={r} />}
+              {r && <ArmsSentCard r={r} />}
               {r && <StateLines r={r} />}
               <div className="exp-nav">
                 <Tabs
@@ -177,7 +194,10 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
               ) : report.error ? (
                 <ErrorState error={report.error} onRetry={report.reload} />
               ) : (
-                r && <Results r={r} name={name} />
+                r && <Results r={r} onReplay={changer ? () => {
+                  setAction(null);
+                  setReplaying(r.phase);
+                } : undefined} />
               )}
             </>
           )}
@@ -193,6 +213,24 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
             reload();
           }}
         />
+      )}
+      {editing && (
+        <EditExperiment name={name} onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            reload();
+          }} />
+      )}
+      {starting && (
+        <StartExperiment d={d} onClose={() => setStarting(false)} onEdited={exp.reload}
+          onStarted={() => {
+            setStarting(false);
+            reload();
+          }} />
+      )}
+      {replaying !== null && (
+        // Keyed by the phase: Replay on another phase's card starts a new review, so a plan never starts a phase it was not asked for.
+        <ReplayPanel key={replaying} name={name} phase={replaying} operation={d.spec.operation} onClose={() => setReplaying(null)} onStarted={report.reload} />
       )}
     </div>
   );
@@ -217,12 +255,13 @@ function Info({ d }: { d: Detail }) {
   );
 }
 
-// Banner warns, from the experiment's verdict, when the split cannot be trusted or a guardrail broke.
+// Banner warns, from the experiment's verdict, when the split cannot be trusted or a guardrail broke. A report with
+// a result says so in its sentence instead; only an older server's report, with none, shows this.
 function Banner({ r }: { r: Report }) {
   if (r.verdict.status === 'untrustworthy') {
     return (
       <div className="exp-banner exp-bad" role="status">
-        {`Untrustworthy: the split check says ${r.split_check.status}. Do not read the metrics until the cause is found.`}
+        {`Untrustworthy: ${UNTRUSTED[r.split_check.status] ?? 'the split check failed'}. Do not read the metrics until the cause is found.`}
       </div>
     );
   }
@@ -238,20 +277,26 @@ function Banner({ r }: { r: Report }) {
   return null;
 }
 
-// StateLines say which phase the report reads, when it was computed, and what may make it wrong.
+// StateLines say which phase the report reads, when it was computed, and what may make it wrong. An older
+// server's report, with no result sentence, keeps its verdict here. A control with a weight and no units yet, as
+// right after a start, means no result yet, not a fault; only a control of weight 0 is warned of.
 function StateLines({ r }: { r: Report }) {
+  const weighted = r.arms.some((a) => a.control && a.weight > 0);
+  let verdict = '';
+  if (!r.result && r.verdict.status === 'no_control') verdict = weighted ? ' No result yet: the control has had no units.' : '';
+  else if (!r.result) verdict = ` Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`;
   return (
     <div className="exp-lines">
-      <p>{`Phase ${r.phase}, ${dateShort(r.start)} to ${r.end ? dateShort(r.end) : 'now'}. Verdict: ${r.verdict.status}${r.verdict.winner ? `, winner ${r.verdict.winner}` : ''}.`}</p>
+      <p>{`Phase ${r.phase}, ${dateShort(r.start)} to ${r.end ? dateShort(r.end) : 'now'}.${verdict}`}</p>
       <p>{`Computed ${ago(r.computed_at)}`}</p>
       {r.stale && <p className="exp-warn-t">This report is stale: the last two runs did not finish.</p>}
-      {r.no_control && <p className="exp-warn-t">No control: the control has weight 0 or no units in this phase.</p>}
+      {r.no_control && !weighted && <p className="exp-warn-t">No control: the control has weight 0 in this phase, so no arm is compared with it.</p>}
       {r.not_in_force && <p className="exp-warn-t">Not in force: another experiment runs on this operation.</p>}
     </div>
   );
 }
 
-function Results({ r, name }: { r: Report; name: string }) {
+function Results({ r, onReplay }: { r: Report; onReplay?: () => void }) {
   // The arms in the report's order, control first when the report lists it so.
   const arms = r.arms.length ? r.arms.map((a) => a.variant) : Object.keys(r.split_check.units);
   return (
@@ -259,7 +304,7 @@ function Results({ r, name }: { r: Report; name: string }) {
       <SplitCard r={r} arms={arms} />
       <MetricsCard r={r} arms={arms} />
       <GuardrailsCard r={r} />
-      <ReplayCard r={r} name={name} />
+      <ReplayCard r={r} onReplay={onReplay} />
     </>
   );
 }
@@ -270,7 +315,7 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
   return (
     <Card className="exp-card">
       <CardHeader title="Split check">
-        <Chip tone={SPLIT_TONE[sc.status] ?? 'neutral'}>{sc.status}</Chip>
+        <Chip tone={SPLIT_TONE[sc.status] ?? 'neutral'} title={SPLIT_WORDS[sc.status]?.title}>{SPLIT_WORDS[sc.status]?.word ?? sc.status}</Chip>
       </CardHeader>
       <table className="exp-table">
         <thead>
@@ -294,7 +339,9 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
           <dt>Calls without a unit key</dt><dd>{count(sc.no_unit_calls)}</dd>
         </dl>
         <p className="exp-foot">
-          {fin(sc.evidence) ? `evidence ${sig3.format(sc.evidence)}; mismatch at 1,000 or more` : 'No evidence under 100 units.'}
+          {fin(sc.evidence)
+            ? `Evidence against the planned shares: ${sig3.format(sc.evidence)}. At 1,000 or more the shares count as off plan.`
+            : 'Under 100 units: too few to check the split.'}
         </p>
       </div>
     </Card>
@@ -452,14 +499,19 @@ function GuardrailsCard({ r }: { r: Report }) {
   );
 }
 
-function ReplayCard({ r, name }: { r: Report; name: string }) {
+// ReplayCard is the phase's newest replay, its gate's answer in words; onReplay, for the change role, opens the
+// replay panel from Replay in its header.
+function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
+  const button = onReplay && <Button size="xs" onClick={onReplay}>Replay</Button>;
   const p = r.replay;
   if (!p) {
     return (
       <Card className="exp-card">
-        <CardHeader title="Replay" />
+        <CardHeader title="Replay">{button}</CardHeader>
         <p className="exp-note">
-          No replay of this phase yet. Run <code className="mono">{`bobr ab replay ${name} --phase ${r.phase} --suite <suite>`}</code>.
+          {onReplay
+            ? 'No replay of this phase yet. Replay runs a suite on calls captured in this phase, each arm as it is set up now, and compares the arms case by case.'
+            : 'No replay of this phase yet. A person with the change role starts one with Replay.'}
         </p>
       </Card>
     );
@@ -468,7 +520,8 @@ function ReplayCard({ r, name }: { r: Report; name: string }) {
   return (
     <Card className="exp-card">
       <CardHeader title="Replay">
-        {p.gate?.answer && <Chip tone={GATE_TONE[p.gate.answer] ?? 'neutral'}>{p.gate.answer}</Chip>}
+        {p.gate?.answer && <Chip tone={GATE_TONE[p.gate.answer] ?? 'neutral'}>{GATE_WORDS[p.gate.answer] ?? p.gate.answer}</Chip>}
+        {button}
       </CardHeader>
       <div className="exp-cb">
         <dl className="exp-kv">
@@ -507,7 +560,7 @@ function ReplayCard({ r, name }: { r: Report; name: string }) {
   );
 }
 
-// ActionForm ramps, stops or concludes the experiment, with a reason in X-Bobr-Reason. A refusal
+// ActionForm ramps, stops or concludes the experiment, with an optional note in X-Bobr-Reason. A refusal
 // stays in the form; success closes it and the page reads the experiment and the report again. A write
 // an advisory eval gate let through answers its failed checks: the panel shows them in place of the form
 // until Done, or its close, which also reads the page again, since the write was applied.
@@ -542,12 +595,12 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
       if (!ship) return setError('Pick the variant to ship.');
       payload = { ship };
     }
-    const why = reason.trim() ? headerProblem(reason) : `Say why you ${action} this experiment.`;
+    const why = reason.trim() ? headerProblem(reason) : undefined;
     if (why) return setError(why);
     setBusy(true);
     setError(undefined);
     try {
-      const res = await api.send<S['ABWriteResult']>('POST', `/admin/v1/experiments/${encodeURIComponent(d.name)}/${action}`, payload, { reason: reason.trim() });
+      const res = await api.send<S['ABWriteResult']>('POST', `/admin/v1/experiments/${encodeURIComponent(d.name)}/${action}`, payload, { reason: reason.trim() || undefined });
       if (res.warnings?.length) return setWarnings(res.warnings);
       onDone();
     } catch (e) {
@@ -599,9 +652,7 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
               </select>
             </Field>
           )}
-          <Field label="Reason">
-            <input className="input" value={reason} autoComplete="off" autoFocus onChange={(e) => setReason(e.target.value)} />
-          </Field>
+          <NoteField value={reason} onChange={setReason} autoFocus />
           <div className="exp-acts">
             <Button type="submit" variant="primary" disabled={busy}>{VERB[action]}</Button>
             <Button variant="ghost" onClick={onClose}>Cancel</Button>

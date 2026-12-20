@@ -25,7 +25,7 @@ func TestTracesSendAndDeleteCommands(t *testing.T) {
 	ctx := context.Background()
 	const kept, gone = "0af7651916cd43dd8448eb211c80319c", "1af7651916cd43dd8448eb211c80319c"
 	if _, err := srv.Store.PutSpans(ctx, []core.SpanRecord{listSpan(kept, 1, core.SpanStatusOK, 10*time.Minute),
-		listSpan(gone, 2, core.SpanStatusOK, 5*time.Minute)}); err != nil {
+		listSpan(gone, 2, core.SpanStatusOK, 5*time.Minute)}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {

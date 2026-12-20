@@ -16,9 +16,12 @@ import (
 // MaxBudgetExemptions caps the entries of one budget; MaxExemptModels the models of one entry.
 const MaxBudgetExemptions, MaxExemptModels = 20, 50
 
-// ExemptAt reports whether a call on model at time at is exempt from s: some entry lists model and
-// at is before its Until.
+// ExemptAt reports whether a call on model at time at is exempt from s: some entry lists model (read as
+// its current name, when it is one of the budget's former names) and at is before its Until.
 func (s BudgetSpec) ExemptAt(model string, at time.Time) bool {
+	if c, ok := s.FormerNames["model"][model]; ok {
+		model = c
+	}
 	for _, e := range s.Exempt {
 		if at.Before(e.until()) && slices.Contains(e.Models, model) {
 			return true

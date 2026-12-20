@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +40,7 @@ const spendSums = `count(DISTINCT r.call_id),
        count(*) FILTER (WHERE r.status <> 'ok')`
 
 // Spend sums the ledger rows of project by f.By, and by UTC day with f.Interval "day". Every row counts,
-// whatever its source, unless f.Source, f.Run, f.Tagged, f.Trusted, f.Payer or f.Tenant narrows it. The
+// whatever its source, unless f.Source, f.Run, f.Tagged, f.Trusted, f.Payer, f.Tenant or f.Caller narrows it. The
 // f.Limit keys that cost the most over the whole range keep their rows; the rest is summed into one Others
 // row per day, in the database, so a call whose attempts fall on two folded keys counts once. Rows come
 // ordered by Day, then by Key (by number for By "tier"), the Others row last of its day.
@@ -54,14 +55,14 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	switch f.By {
 	case "", "group":
 		key = "grp"
-	case "operation", "model", "vendor", "status", "run", "lane", "experiment", "source", "payer", "tenant", "variant":
+	case "operation", "model", "vendor", "status", "run", "lane", "experiment", "source", "payer", "tenant", "variant", "caller":
 		key = f.By
 	case "tier":
 		key = "tier::text"
 	case "day":
 		key = spendDate
 	default:
-		return nil, core.Errorf(core.ErrInvalid, "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant, not %q", f.By)
+		return nil, core.Errorf(core.ErrInvalid, "by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant, variant or caller, not %q", f.By)
 	}
 	day := "''"
 	switch f.Interval {
@@ -96,17 +97,32 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	if !f.Until.IsZero() {
 		cond("started_at < $%d", f.Until)
 	}
-	if f.Group != "" {
-		cond("grp = $%d", f.Group)
-	}
-	if f.Operation != "" {
-		cond("operation = $%d", f.Operation)
+	// A group or an operation filter also matches the rows written under a former name of it.
+	for _, x := range []struct {
+		col, v string
+		kind   core.Kind
+	}{{"grp", f.Group, core.KindGroup}, {"operation", f.Operation, core.KindOperation}} {
+		switch names := core.ExpandFormerNames(f.FormerNames, x.kind, x.v); {
+		case x.v == "":
+		case len(names) > 1:
+			cond(x.col+" = ANY($%d)", names)
+		default:
+			cond(x.col+" = $%d", x.v)
+		}
 	}
 	if f.Payer != "" {
 		cond("payer = $%d", f.Payer)
 	}
 	if f.Tenant != "" {
 		cond(eqSQL("tenant"), f.Tenant)
+	}
+	// A caller filter also matches the rows written under a former name of its key.
+	switch names := core.ExpandFormerNames(f.FormerNames, core.KindKey, f.Caller); {
+	case f.Caller == "":
+	case len(names) > 1:
+		cond("caller = ANY($%d)", names)
+	default:
+		cond("caller = $%d", f.Caller)
 	}
 	if f.Run != "" {
 		cond(eqSQL("run"), f.Run)
@@ -119,6 +135,11 @@ func (s *PG) Spend(ctx context.Context, project string, f core.SpendFilter) ([]c
 	}
 	if f.Trusted != nil {
 		cond("trusted = $%d", *f.Trusted)
+	}
+	// By a renamed kind, a row written under a former name is keyed by the current name, so the two are one row.
+	if formers, currents := spendFormerNames(f); len(formers) > 0 {
+		args = append(args, formers, currents)
+		key = fmt.Sprintf("COALESCE(($%d::text[])[array_position($%d::text[], %s)], %s)", len(args), len(args)-1, key, key)
 	}
 	args = append(args, limit)
 
@@ -178,4 +199,24 @@ FROM r`
 		return byKey(a.Key, b.Key)
 	})
 	return out, nil
+}
+
+// spendKinds is the kind of the objects each renamable By names; "" is group. A caller is a key's name.
+var spendKinds = map[string]core.Kind{"": core.KindGroup, "group": core.KindGroup, "operation": core.KindOperation,
+	"model": core.KindModel, "vendor": core.KindVendor, "caller": core.KindKey}
+
+// spendFormerNames lists the former names of f.By's kind and the current name of each, in the same order, sorted by
+// former name; none when f.By names no renamable kind or the kind has no former name.
+func spendFormerNames(f core.SpendFilter) (formers, currents []string) {
+	kind, ok := spendKinds[f.By]
+	if !ok {
+		return nil, nil
+	}
+	m := f.FormerNames[kind]
+	formers = slices.Sorted(maps.Keys(m))
+	currents = make([]string, len(formers))
+	for i, former := range formers {
+		currents[i] = m[former]
+	}
+	return formers, currents
 }

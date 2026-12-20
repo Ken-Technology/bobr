@@ -109,7 +109,8 @@ func TestCatalogImportWritesOneModel(t *testing.T) {
 func TestCatalogImportAcceptance(t *testing.T) {
 	srv := importServer(t)
 	srv.MustCLI(t, "set", "model", "swift-2", "--spec", `{"catalog": "acme/swift-2", "types": ["chat"], "price": {"input": 2, "output": 8},
-		"route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "swift-2"}]}]}`, "--reason", "r")
+		"capabilities": {"thinking_levels": ["low", "medium", "high"]}, "route": [{"vendors": [{"vendor": "fake-a", "vendor_model": "swift-2"}]}]}`,
+		"--reason", "r")
 	srv.MustCLI(t, "op", "set", "support.reply", "--model", "swift-2", "--reason", "r")
 	for i := range 4 {
 		resp, body := srv.Do(t, "POST", "/v1/chat/completions", `{"messages":[{"role":"user","content":"hi"}]}`, core.HeaderOperation, "support.reply")
@@ -165,8 +166,8 @@ func TestCatalogImportDryRunWritesNothing(t *testing.T) {
 
 func TestCatalogImportRefuses(t *testing.T) {
 	srv := importServer(t)
-	resp, body := srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]]}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body := srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]]}`, core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	resp, body = srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]], "family": "swift"}`, core.HeaderReason, "r")
 	wantError(t, resp, body, http.StatusBadRequest, "invalid", "")
 	resp, body = srv.Do(t, "POST", importPath, `{"name": "swift-1", "tiers": [["fake-a"]]`, core.HeaderReason, "r")

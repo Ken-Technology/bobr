@@ -56,7 +56,7 @@ func TestCatalogReviewCommands(t *testing.T) {
 
 	req = prepare("catalog", "review", "accept", "12")
 	if req.Method != "POST" || req.Path != "/admin/v1/catalog/review/12/accept" || req.Body != nil || len(req.Query) != 0 ||
-		req.Header[core.HeaderReason] != "bobr catalog review accept 12" {
+		req.Header[core.HeaderReason] != "" {
 		t.Errorf("accept with no identity: %+v", req)
 	}
 	req = prepare("catalog", "review", "accept", "12", "--identity", "acme/swift-2", "--reason", "Swift-2 is swift-2")
@@ -66,7 +66,7 @@ func TestCatalogReviewCommands(t *testing.T) {
 
 	req = prepare("catalog", "review", "reject", "12")
 	if req.Method != "POST" || req.Path != "/admin/v1/catalog/review/12/reject" || req.Body != nil || len(req.Query) != 0 ||
-		req.Header[core.HeaderReason] != "bobr catalog review reject 12" {
+		req.Header[core.HeaderReason] != "" {
 		t.Errorf("reject: %+v", req)
 	}
 	req = prepare("catalog", "review", "reject", "12", "--undo", "--reason", "t")
@@ -115,6 +115,14 @@ func TestCatalogReviewPrint(t *testing.T) {
 	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, Values{}, []byte(guard)) }); got != "accepted review item 10\nran demo again: run 9 ok\n" {
 		t.Errorf("accept of a guard printed %q", got)
 	}
+	held := `{"item": {"id": 11, "kind": "guard", "status": "accepted", "details": {"scope": "price", "offer": "demo-a/swift-3"}}, "change": null, "run": null}`
+	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, Values{}, []byte(held)) }); got != "accepted review item 11\nwrote the held price of offer demo-a/swift-3\n" {
+		t.Errorf("held price accept printed %q", got)
+	}
+	if got := render(func(w *bytes.Buffer) error { return printReviewAccept(w, Values{"dry-run": true}, []byte(held)) }); got !=
+		"dry run: review item 11 would be accepted; nothing was written\nwould write the held price of offer demo-a/swift-3\n" {
+		t.Errorf("held price dry run printed %q", got)
+	}
 	for status, want := range map[string]string{"rejected": "rejected review item 12\n", "open": "reopened review item 12\n"} {
 		body := `{"item": {"id": 12, "status": "` + status + `"}, "change": null, "run": null}`
 		if got := render(func(w *bytes.Buffer) error { return printReviewReject(w, Values{}, []byte(body)) }); got != want {
@@ -140,5 +148,23 @@ func TestCatalogReviewPrint(t *testing.T) {
 		if got := render(func(w *bytes.Buffer) error { return printReviewReject(w, dry, []byte(body)) }); got != want {
 			t.Errorf("dry-run reject answering %s printed %q, want %q", status, got, want)
 		}
+	}
+}
+
+// The accept command's summary, which the CLI help, the MCP tool and the CLI reference show, names each thing an
+// accept does, a held price's write too.
+func TestCatalogReviewAcceptSummary(t *testing.T) {
+	found := false
+	for _, c := range All() {
+		if strings.Join(c.Path, " ") != "catalog review accept" {
+			continue
+		}
+		found = true
+		if want := "map an unmatched id to an identity, write a held price, or run a guarded source again"; !strings.Contains(c.Summary, want) {
+			t.Errorf("summary %q, want it to say %q", c.Summary, want)
+		}
+	}
+	if !found {
+		t.Fatal("no command catalog review accept")
 	}
 }

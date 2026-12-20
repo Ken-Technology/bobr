@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -34,7 +35,7 @@ const callColumns = `id, call_id, attempt, project, started_at, operation, grp, 
 	cache_reason, cache_hit_of, saved_usd, cache_plan_id, budget_action, budget_name, lane, job_id,
 	run, variant_forced, experiment, family, catalog_model, trace_id, parent_span_id, session_id, caller,
 	payer, tenant_key_id, privacy, privacy_met, picked, unit_kind, dimensions, schema_mode, thinking_caller,
-	facts, units_counted, audio_input_tokens, image_input_tokens, audio_output_tokens, image_output_tokens`
+	facts, units_counted, audio_input_tokens, image_input_tokens, audio_output_tokens, image_output_tokens, left_out`
 
 // hasCaptureRead is has_capture as every query reads it: true only while the capture can be read. The
 // pipeline sets has_capture when it queues a capture, which may then fail to be stored, and a capture is
@@ -95,7 +96,8 @@ func callArgs(r core.CallRow) []any {
 		text(r.CatalogModel), indexed(r.TraceID), text(r.ParentSpanID), text(r.SessionID), text(r.Caller),
 		text(cmp.Or(r.Payer, core.PayerOperator)), indexed(r.TenantKeyID), text(r.Privacy), r.PrivacyMet, text(r.Picked),
 		text(u.UnitKind), dimensions, text(r.SchemaMode), text(string(r.ThinkingCaller)),
-		factsJSON(u.Facts, text), u.UnitsCounted, u.AudioInputTokens, u.ImageInputTokens, u.AudioOutputTokens, u.ImageOutputTokens}
+		factsJSON(u.Facts, text), u.UnitsCounted, u.AudioInputTokens, u.ImageInputTokens, u.AudioOutputTokens, u.ImageOutputTokens,
+		text(r.LeftOut)}
 }
 
 // cleanText is s as a text column of a ledger row stores it: invalid bytes become U+FFFD, and NULs are dropped.
@@ -150,7 +152,7 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 		&r.CacheReason, &r.CacheHitOf, &r.SavedUSD, &r.CachePlanID, &r.BudgetAction, &r.BudgetName, &r.Lane, &r.JobID,
 		&r.Run, &r.VariantForced, &r.Experiment, &r.Family, &r.CatalogModel, &r.TraceID, &r.ParentSpanID, &r.SessionID, &r.Caller,
 		&r.Payer, &r.TenantKeyID, &r.Privacy, &r.PrivacyMet, &r.Picked, &u.UnitKind, &r.Dimensions, &r.SchemaMode, &caller,
-		&facts, &u.UnitsCounted, &u.AudioInputTokens, &u.ImageInputTokens, &u.AudioOutputTokens, &u.ImageOutputTokens)
+		&facts, &u.UnitsCounted, &u.AudioInputTokens, &u.ImageInputTokens, &u.AudioOutputTokens, &u.ImageOutputTokens, &r.LeftOut)
 	r.Type, r.ErrorKind, r.CostSource = core.OperationType(typ), core.ErrorKind(errorKind), core.CostSource(costSource)
 	r.CacheStatus = core.CacheStatus(cacheStatus)
 	r.ThinkingAsked, r.ThinkingSent, r.ThinkingCaller = core.ThinkingLevel(asked), core.ThinkingLevel(sent), core.ThinkingLevel(caller)
@@ -169,7 +171,8 @@ func scanCall(row pgx.Row) (core.CallRow, error) {
 
 // InsertCalls stores every row in one batch and returns how many it stored.
 // A row whose (project, external_id) is taken is skipped and counts 0, except that a trusted row takes the
-// place of an untrusted row with its external_id (dropUntrustedTwins).
+// place of an untrusted row with its external_id (dropUntrustedTwins). The text of a row whose trace is capture
+// off is deleted (captureOffRows).
 func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -198,6 +201,10 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 		if err := lockBudgetCounts(ctx, tx, sorted); err != nil {
 			return err
 		}
+		offText, err := captureOffRows(ctx, tx, sorted)
+		if err != nil {
+			return err
+		}
 		if err := dropUntrustedTwins(ctx, tx, sorted); err != nil {
 			return err
 		}
@@ -216,6 +223,11 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 		if err := br.Close(); err != nil {
 			return err
 		}
+		for project, ids := range offText {
+			if err := deleteText(ctx, tx, project, ids); err != nil {
+				return err
+			}
+		}
 		return s.countRows(ctx, tx, stored)
 	})
 	if err != nil {
@@ -223,6 +235,32 @@ func (s *PG) InsertCalls(ctx context.Context, rows []core.CallRow) (int64, error
 	}
 	s.countedHook(stored)
 	return n, nil
+}
+
+// captureOffRows answers, by project, the call ids of the rows that queued a capture and whose trace is capture off,
+// with the rows' traces locked for a text write (textOff), before the insert as every text write takes them. A
+// call's text and its row are queued apart, so the text can be stored first, and a span write that turned the trace
+// capture off in between found no row to reach it by: the row's write deletes it.
+func captureOffRows(ctx context.Context, tx pgx.Tx, rows []core.CallRow) (map[string][]string, error) {
+	traces := map[string][]string{}
+	for _, r := range rows {
+		if r.HasCapture && r.TraceID != "" {
+			traces[r.Project] = append(traces[r.Project], r.TraceID)
+		}
+	}
+	out := map[string][]string{}
+	for _, p := range slices.Sorted(maps.Keys(traces)) {
+		off, err := textOff(ctx, tx, p, traces[p])
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			if r.Project == p && r.HasCapture && off[r.TraceID] {
+				out[p] = append(out[p], r.CallID)
+			}
+		}
+	}
+	return out, nil
 }
 
 // dropUntrustedTwins deletes the untrusted rows (an app's posted rows) whose (project, external_id) a trusted row
@@ -270,14 +308,7 @@ func dropUntrustedTwins(ctx context.Context, tx pgx.Tx, rows []core.CallRow) err
 	for _, r := range rows {
 		hourProjects, hourTimes = append(hourProjects, cleanText(r.Project)), append(hourTimes, r.StartedAt)
 	}
-	const hours = `SELECT DISTINCT project COLLATE "C" AS project, date_trunc('hour', at, 'UTC') AS hour
-		FROM unnest($1::text[], $2::timestamptz[]) AS u(project, at)`
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext('bobr.rollup'), calls_hour_lock_key(h.project, h.hour))
-		FROM (`+hours+`) AS h`, hourProjects, hourTimes); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO calls_hourly_dirty (project, hour) `+hours+`
-		ORDER BY 1, 2 ON CONFLICT DO NOTHING`, hourProjects, hourTimes); err != nil {
+	if err := markHoursDirty(ctx, tx, hourProjects, hourTimes); err != nil {
 		return err
 	}
 	if len(traceIDs) == 0 {
@@ -286,6 +317,21 @@ func dropUntrustedTwins(ctx context.Context, tx pgx.Tx, rows []core.CallRow) err
 	_, err = tx.Exec(ctx, `INSERT INTO traces_dirty (project, trace_id)
 		SELECT DISTINCT project COLLATE "C", trace_id COLLATE "C" FROM unnest($1::text[], $2::text[]) AS u(project, trace_id)
 		ORDER BY 1, 2 ON CONFLICT DO NOTHING`, traceProjects, traceIDs)
+	return err
+}
+
+// markHoursDirty marks dirty the UTC hour of each time of ats, in the project at the same index of projects, for a
+// transaction that deleted ledger rows: it takes each hour's rollup lock shared first, as the insert trigger does,
+// then adds the marks in project and hour order.
+func markHoursDirty(ctx context.Context, tx pgx.Tx, projects []string, ats []time.Time) error {
+	const hours = `SELECT DISTINCT project COLLATE "C" AS project, date_trunc('hour', at, 'UTC') AS hour
+		FROM unnest($1::text[], $2::timestamptz[]) AS u(project, at)`
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtext('bobr.rollup'), calls_hour_lock_key(h.project, h.hour))
+		FROM (`+hours+`) AS h`, projects, ats); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO calls_hourly_dirty (project, hour) `+hours+`
+		ORDER BY 1, 2 ON CONFLICT DO NOTHING`, projects, ats)
 	return err
 }
 
@@ -320,8 +366,22 @@ func (s *PG) ListCalls(ctx context.Context, project string, f core.CallFilter) (
 		args = append(args, v)
 		where = append(where, fmt.Sprintf(sql, len(args)))
 	}
+	// An operation, group, model or vendor filter also matches the rows written under a former name of it;
+	// each row still shows the name it was written with.
+	for _, x := range []struct {
+		col, v string
+		kind   core.Kind
+	}{{"operation", f.Operation, core.KindOperation}, {"grp", f.Group, core.KindGroup},
+		{"model", f.Model, core.KindModel}, {"vendor", f.Vendor, core.KindVendor}} {
+		switch names := core.ExpandFormerNames(f.FormerNames, x.kind, x.v); {
+		case x.v == "":
+		case len(names) > 1:
+			cond(x.col+" = ANY($%d)", names)
+		default:
+			cond(eqSQL(x.col), x.v)
+		}
+	}
 	for _, eq := range []struct{ col, v string }{
-		{"operation", f.Operation}, {"grp", f.Group}, {"model", f.Model}, {"vendor", f.Vendor},
 		{"status", f.Status}, {"tenant", f.Tenant}, {"call_id", f.CallID},
 		{"run", f.Run}, {"source", f.Source}, {"experiment", f.Experiment}, {"lane", f.Lane},
 		{"job_id", f.JobID}, {"trace_id", f.TraceID},

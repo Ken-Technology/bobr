@@ -111,9 +111,10 @@ var ChangeOnlyKinds = []Kind{
 	// observability: trace_deletion
 	KindTraceDeletion,
 
-	// tenancy: pick, tenant_key
+	// tenancy: pick, tenant_key, tenant_deletion
 	KindPick,
 	KindTenantKey,
+	KindTenantDeletion,
 }
 
 // JoinKinds joins the kinds of every list with ", ", in order, for help and error texts.
@@ -145,6 +146,8 @@ type Object struct {
 	Deleted   bool            `json:"deleted,omitempty"`
 	UpdatedAt time.Time       `json:"updated_at"`
 	UpdatedBy string          `json:"updated_by"`
+	// FormerNames are the names the object had before a rename, sorted, filled by the admin reads; empty from the store.
+	FormerNames []string `json:"former_names,omitempty"`
 }
 
 // Change is one audited write to a registry object, an API key or a secret.
@@ -155,22 +158,30 @@ type Object struct {
 // one included. The store computes that Version after writing the key or
 // secret row, so the row's lock orders two concurrent writes.
 type Change struct {
-	ID         int64           `json:"id"`
-	Project    string          `json:"project"`
-	Kind       Kind            `json:"kind"`
-	Name       string          `json:"name"`
-	Version    int64           `json:"version"`
-	Before     json.RawMessage `json:"before,omitempty"` // null on create
-	After      json.RawMessage `json:"after,omitempty"`  // null on delete
-	Reason     string          `json:"reason"`
-	Actor      string          `json:"actor"`      // key name, user email, "bootstrap", or the part of bobr that wrote it, like "gateway"
-	ActorKind  string          `json:"actor_kind"` // "key" | "user" | "bootstrap" (a project's first admin key) | "system" (a write bobr makes itself)
-	OnBehalfOf string          `json:"on_behalf_of,omitempty"`
-	RevertOf   *int64          `json:"revert_of,omitempty"`
-	OriginAt   *time.Time      `json:"origin_at,omitempty"` // when the version was first made, elsewhere; nil when bobr made it
-	OriginBy   string          `json:"origin_by,omitempty"` // who first made it, like "git:alice"
-	CreatedAt  time.Time       `json:"created_at"`
+	ID          int64           `json:"id"`
+	Project     string          `json:"project"`
+	Kind        Kind            `json:"kind"`
+	Name        string          `json:"name"`
+	Version     int64           `json:"version"`
+	Before      json.RawMessage `json:"before,omitempty"` // null on create
+	After       json.RawMessage `json:"after,omitempty"`  // null on delete
+	Reason      string          `json:"reason"`           // the note given with the change; "" when none
+	Actor       string          `json:"actor"`            // key name, user email, "bootstrap", or the part of bobr that wrote it, like "gateway"
+	ActorKind   string          `json:"actor_kind"`       // "key" | "user" | "bootstrap" (a project's first admin key) | "system" (a write bobr makes itself)
+	OnBehalfOf  string          `json:"on_behalf_of,omitempty"`
+	RevertOf    *int64          `json:"revert_of,omitempty"`
+	OriginAt    *time.Time      `json:"origin_at,omitempty"`    // when the version was first made, elsewhere; nil when bobr made it
+	OriginBy    string          `json:"origin_by,omitempty"`    // who first made it, like "git:alice"
+	ChangeSet   *int64          `json:"change_set,omitempty"`   // the change set it belongs to, when one write changed two or more objects
+	RenamedFrom string          `json:"renamed_from,omitempty"` // the object's name before this change, when the change renamed it
+	CreatedAt   time.Time       `json:"created_at"`
 }
+
+// Renames reports whether reverting the change moves its object to another name: RenamedFrom is set and differs from
+// Name, the name the object's history is under now. A rename whose object was renamed back since reads its own name
+// in RenamedFrom, as the history was relabelled to the name it left; reverting it writes its spec before, as for any
+// other change.
+func (c Change) Renames() bool { return c.RenamedFrom != "" && c.RenamedFrom != c.Name }
 
 // OperationType is the kind of work an operation does.
 type OperationType string
@@ -272,6 +283,9 @@ type VendorSpec struct {
 	MaxTokensField string            `json:"max_tokens_field,omitempty"` // "" means "max_tokens"; the only other value is "max_completion_tokens"
 	Batch          *VendorBatch      `json:"batch,omitempty"`            // the vendor's batch API; nil means it has none
 	Catalog        *VendorCatalog    `json:"catalog,omitempty"`          // how the catalog knows this vendor; nil: not bound
+	// Upstream overrides the project's upstream rules (settings.catalog.upstream) for changes found at this vendor;
+	// nil: the project's rules. It is not inside Catalog: a non-nil Catalog means the vendor is bound to the catalog.
+	Upstream *UpstreamRules `json:"upstream,omitempty"`
 
 	// adapters: how a request is signed and where it goes, and the mapped adapter's mappings. The auth material
 	// is always the secret key_ref names, never a field here.
@@ -416,8 +430,19 @@ const DeclinedSpeed = "speed"
 // still loads.
 const MaxTimeoutMS = 3_600_000
 
-// MaxRetryMS is the most a route vendor's retry_ms may be: one hour.
-const MaxRetryMS = 3_600_000
+// MaxRetryMS bounds a call's retries by budget: no retry of a route vendor with retry_ms starts once four minutes
+// passed since the call's first try, and such a retry's timeout_ms is cut to end by then, so the retries of a call
+// with no deadline (HeaderDeadline) end before the 300-second timeout common to proxies in front of bobr, which would
+// answer 504 first. A later tier's first try still runs with its own timeout_ms: only the deadline bounds the whole
+// call. It is also the most a write may set a route vendor's retry_ms to. The store refuses more only when the write
+// changes an entry's value. The spec's own validation does not check it, so a model stored with more before the bound
+// (one hour) still loads, and its budget is held to this one.
+const MaxRetryMS = 240_000
+
+// MinRetryLeftMS is the least of a route vendor's retry_ms, in milliseconds, a retry starts with (route.MinRetryLeft),
+// so a retry_ms of this or less makes no retry. The store refuses a retry_ms from 1 to this only when the write changes
+// an entry's value, so a model stored with one before the bound still loads and takes other writes.
+const MinRetryLeftMS = 5_000
 
 // RouteVendor is one vendor in a route tier.
 type RouteVendor struct {
@@ -448,14 +473,56 @@ type RouteVendor struct {
 	// Reasoning is the thinking level a call runs with at this entry, in place of the call's own; "" keeps the
 	// call's. The entry's capabilities map it as they map the call's.
 	Reasoning ThinkingLevel `json:"reasoning,omitempty"`
+	// MaxInputTokens is the most input the entry's vendor takes, in the tokens bobr estimates for a call: the text the
+	// entry would send, counted by the kind of each character and the word it is in (a quarter token an ASCII letter
+	// or space, more for punctuation, digits, capitals inside a word, accented and non-Latin letters and CJK
+	// characters), which measured at or above common tokenizers' count on JSON, code and most languages. A live chat
+	// or evaluation call whose estimate is over it leaves the entry out of its route before routing, as a resolver
+	// leaves out an entry for a static reason: no attempt, no row. An evaluation is estimated by what the entry sends:
+	// the chat request through via chat, else the body its adapter builds. Absent (nil) means no limit; a write
+	// refuses 0 or less, a model whose types include neither chat nor evaluation, and a lane batch entry, whose vendor
+	// batch lines are never checked. The estimate is not the vendor's count, so keep about a quarter of headroom below
+	// the vendor's limit, and leave the last tier's entries without one.
+	MaxInputTokens *int `json:"max_input_tokens,omitempty"`
+	// RateLimit names a rate limit with at: entry (RateLimitSpec.At) that counts each try at this entry: a try takes
+	// one request from the bucket the limit puts the call in (RateLimitSpec.Bucket), just before it is sent, and a
+	// try that finds that bucket full sends nothing: the call leaves the entry out, as for MaxInputTokens, and the
+	// next entry or tier serves it. Every entry that names the limit shares its buckets, and an entry on a tenant's
+	// own key (Credential) is never counted. "" means none. A write refuses a name with no such rate limit, a model
+	// whose types include neither chat nor evaluation, a lane batch entry, whose vendor batch lines are never
+	// counted, and an entry of a pool tier (Tier.Pool), whose queue and slots a full bucket would not see.
+	RateLimit string `json:"rate_limit,omitempty"`
 	// TimeoutMS bounds one attempt at this vendor; 0 means only the call's
 	// deadline. For a stream it runs up to the first chunk. A write sets at
 	// most MaxTimeoutMS.
 	TimeoutMS int `json:"timeout_ms,omitempty"`
-	// RetryMS is how long, in all, the waits before this entry's retries (an On rule that says ActionRetry) may
-	// take in one live call. Set, the retries have no count limit: the backoff starts at 1 s and doubles up to 30 s,
-	// a longer Retry-After wins, and the last wait is cut to what is left. 0 means two retries, each waiting at most
-	// 10 s. A write sets 0 to MaxRetryMS, and only on an entry with a retry rule.
+	// FirstTokenMS bounds how long a streamed attempt at this vendor may go before its first output: text, a tool
+	// call delta or reasoning, since a vendor that streams its reasoning is working. Nothing has gone to the caller
+	// by then, so a breach is a timeout the route's rules handle as any other: the same vendor retries, or the next
+	// one runs. The caller's stream still begins at the first text or tool call delta. 0 means no bound of its own.
+	// Calls that are not streamed ignore it. A write sets at most MaxTimeoutMS, and below TimeoutMS when that is set.
+	FirstTokenMS int `json:"first_token_ms,omitempty"`
+	// FirstAnswerMS bounds how long a streamed attempt at this vendor may go before its first text or tool call
+	// delta, the point where the caller's stream begins (its commit); reasoning does not end the wait. It is for a
+	// caller that shows its user no reasoning: a model that thinks past it is as slow, to that user, as one that
+	// sends nothing. Nothing has gone to the caller by then, so a breach is a timeout the route's rules handle as a
+	// FirstTokenMS breach: the same vendor retries, or the next one runs. 0 means no bound of its own. Calls that are
+	// not streamed ignore it. A write sets at most MaxTimeoutMS, below TimeoutMS when that is set, and above
+	// FirstTokenMS when that is set.
+	FirstAnswerMS int `json:"first_answer_ms,omitempty"`
+	// IdleMS bounds each gap between two chunks of a streamed attempt at this vendor from its first output,
+	// reasoning included. A longer gap is a timeout: before the first text or tool call delta nothing has gone to the
+	// caller, so the route's rules handle it as they do a breach of TimeoutMS; after it, the stream ends and no other
+	// vendor runs. It can only lower the server's idle timeout (BOBR_STREAM_IDLE_TIMEOUT). 0 means only the server's
+	// idle timeout. Calls that are not streamed ignore it. A write sets at most MaxTimeoutMS.
+	IdleMS int `json:"idle_ms,omitempty"`
+	// RetryMS is how long this entry's retries (an On rule that says ActionRetry) may go on in one live call: wall
+	// time from the entry's first try, its tries and the waits between them together, and never past MaxRetryMS from
+	// the call's first try. Set, the retries have no count limit: the backoff starts at 1 s and doubles up to 30 s, a
+	// longer Retry-After wins, no retry starts with less than 5 s of the budget left (route.MinRetryLeft), so the last
+	// wait is cut to leave its try those 5 s, and each retry's TimeoutMS is cut to what is left. 0 means two retries,
+	// each waiting at most 10 s. A write sets 0 or MinRetryLeftMS+1 to MaxRetryMS, and only on an entry with a retry
+	// rule.
 	RetryMS int `json:"retry_ms,omitempty"`
 	// PromptCacheRules is how this vendor's own prompt cache behaves; nil means DefaultPromptCacheRules
 	// of the vendor's adapter. It is apart from Capabilities.PromptCache, which only says whether the
@@ -465,6 +532,14 @@ type RouteVendor struct {
 	// adapters: the dialect and the bridge.
 	Dialect *Dialect      `json:"dialect,omitempty"` // overrides the vendor's, field by field
 	Via     OperationType `json:"via,omitempty"`     // "chat": serve the model's type through a chat model
+	// Body holds top-level body fields every request at this entry sends as they are, such as a host's own routing
+	// options. The adapter adds them as it adds a privacy claim's fields (Target.ExtraBody): a field bobr writes must
+	// hold the same value. A privacy claim the call relies on (Send) merges with them: two objects key by key, and any
+	// other value both set must be the same JSON. Either conflict refuses the attempt with kind privacy before
+	// anything is sent, so a claim always reaches the vendor (base.MergeBody). The store refuses it on a vendor whose
+	// adapter sends no body fields (AdapterInfo.BodyFields), and on a lane batch entry, whose vendor batch lines carry
+	// none.
+	Body map[string]json.RawMessage `json:"body,omitempty"`
 
 	// tenancy: Privacy is what this entry claims, over its vendor's claims; an input. Credential and Send are
 	// output only, set by the tenancy resolver wrapper and never written: the tenant key id the entry runs on
@@ -482,6 +557,15 @@ func (rv RouteVendor) Retries() bool {
 		}
 	}
 	return false
+}
+
+// SentID is the vendor's model id a call at this entry sends: VendorModel, or model, the model's name, when that
+// is empty.
+func (rv RouteVendor) SentID(model string) string {
+	if rv.VendorModel == "" {
+		return model
+	}
+	return rv.VendorModel
 }
 
 // LaneOf is the entry's lane: LaneSync when Lane is "".
@@ -538,7 +622,9 @@ func (rv RouteVendor) BilledAs(u Usage) RouteVendor {
 // made a decline of its speed: kind unavailable, Declined "speed". A vendor answers an error to fast mode on a
 // model that has none, and the route then moves on to its next tier at the standard speed, as it does when a host
 // does not take an image field; like any decline, it never counts toward the vendor's circuit or a gone streak.
-// A request the next tier refuses too still ends the call as bad_request. Any other error comes back as it is.
+// Unlike one, it is not the caller's error, so the route engine never answers it as theirs: a failed call answers
+// the error of another attempt, the standard tier's own, and a call whose every attempt declined its speed answers
+// the last as a vendor failure, server_error. Any other error comes back as it is.
 func DeclineSpeed(rv RouteVendor, e *VendorError) *VendorError {
 	if rv.Speed == "" || e == nil || e.Kind != ErrBadRequest || e.NotSent || e.HTTPStatus < 400 || e.HTTPStatus > 499 {
 		return e
@@ -564,6 +650,12 @@ func (rv RouteVendor) MaxTokensFor(caps Capabilities, n int) int {
 		return bound
 	}
 	return n
+}
+
+// OverInput reports whether a call whose input estimate is n is over the entry's MaxInputTokens, so the call leaves
+// the entry out of its route. An entry with no MaxInputTokens takes any input.
+func (rv RouteVendor) OverInput(n int) bool {
+	return rv.MaxInputTokens != nil && n > *rv.MaxInputTokens
 }
 
 // ThinkingFor is the thinking level a call that runs with asked runs with at this entry: Reasoning when set.
@@ -734,7 +826,8 @@ type SettingsSpec struct {
 	// to this project.
 	Members map[string]Role4Key `json:"members,omitempty"`
 	AB      *ABSettings         `json:"ab,omitempty"`
-	// Catalog is the project's catalog settings: the probe before a move, where notices go, the move-eval cap.
+	// Catalog is the project's catalog settings: the probe before a move, where notices go, the move-eval cap and
+	// the upstream rules.
 	Catalog CatalogSettings `json:"catalog,omitzero"`
 	// Prompts are the prompt rules: the protected labels and the locked prompts. Only admin changes them.
 	Prompts *PromptSettings `json:"prompts,omitempty"`
@@ -1027,6 +1120,12 @@ func (s *VendorSpec) validate(p *problems) {
 	if s.Catalog != nil {
 		s.Catalog.validate(p, "catalog")
 	}
+	if s.Upstream != nil {
+		s.Upstream.validate(p, "upstream")
+		if *s.Upstream == (UpstreamRules{}) {
+			s.Upstream = nil // no empty block is stored
+		}
+	}
 	if s.Privacy != nil {
 		validateVendorPrivacy(p, "privacy", s.Privacy)
 	}
@@ -1145,6 +1244,8 @@ func (s *ModelSpec) validate(p *problems) {
 	// A route entry's request caps shape a chat request only: a realtime session, an embedding or an evaluation
 	// through a chat vendor builds its own and never reads them.
 	chat := slices.Contains(s.Types, TypeChat)
+	// max_input_tokens checks the input of a chat or an evaluation call; no other type reads it.
+	sized := chat || slices.Contains(s.Types, TypeEvaluation)
 	for i, tier := range s.Route {
 		field := fmt.Sprintf("route[%d]", i)
 		if len(tier.Vendors) == 0 {
@@ -1162,6 +1263,15 @@ func (s *ModelSpec) validate(p *problems) {
 			}
 			if !chat && rv.Reasoning != ThinkingUnset {
 				p.add(vfield+".reasoning", "applies to chat calls only, and the model's types include no chat")
+			}
+			if !sized && rv.MaxInputTokens != nil {
+				p.add(vfield+".max_input_tokens", "applies to chat and evaluation calls only, and the model's types include neither")
+			}
+			if !sized && rv.RateLimit != "" {
+				p.add(vfield+".rate_limit", "applies to chat and evaluation calls only, and the model's types include neither")
+			}
+			if tier.Pool != nil && rv.RateLimit != "" {
+				p.add(vfield+".rate_limit", "not supported on pool tiers: a pool has its own queue and slot accounting")
 			}
 			if !chat && rv.Speed != "" {
 				p.add(vfield+".speed", "applies to chat calls only, and the model's types include no chat")
@@ -1233,17 +1343,40 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	if rv.TimeoutMS < 0 {
 		p.add(field+".timeout_ms", "must be >= 0")
 	}
+	if rv.FirstTokenMS < 0 {
+		p.add(field+".first_token_ms", "must be >= 0")
+	}
+	if rv.FirstAnswerMS < 0 {
+		p.add(field+".first_answer_ms", "must be >= 0")
+	}
+	if rv.IdleMS < 0 {
+		p.add(field+".idle_ms", "must be >= 0")
+	}
 	switch {
-	case rv.RetryMS < 0 || rv.RetryMS > MaxRetryMS:
-		p.add(field+".retry_ms", "must be from 0 to %d (one hour)", MaxRetryMS)
+	case rv.RetryMS < 0:
+		p.add(field+".retry_ms", "must be >= 0")
 	case rv.RetryMS > 0 && !rv.Retries():
-		p.add(field+".retry_ms", "needs an on rule that says retry: it bounds those retries' waits")
+		p.add(field+".retry_ms", "needs an on rule that says retry: it bounds those retries")
 	}
 	if rv.MaxTokens < 0 || rv.MaxTokens > MaxEntryMaxTokens {
 		p.add(field+".max_tokens", "must be from 0 (no bound) to %d", MaxEntryMaxTokens)
 	}
 	if rv.Reasoning != ThinkingUnset && !onLadder(rv.Reasoning) {
 		p.add(field+".reasoning", "unknown thinking level %q", rv.Reasoning)
+	}
+	switch {
+	case rv.MaxInputTokens == nil:
+	case *rv.MaxInputTokens < 1:
+		p.add(field+".max_input_tokens", "must be at least 1; leave it out for no limit")
+	case rv.Lane == LaneBatch:
+		p.add(field+".max_input_tokens", "applies to live calls only; a lane batch entry's vendor batch lines are never checked against it")
+	}
+	switch {
+	case rv.RateLimit == "":
+	case !ValidName(rv.RateLimit):
+		p.add(field+".rate_limit", "must be a rate limit name, got %q", rv.RateLimit)
+	case rv.Lane == LaneBatch:
+		p.add(field+".rate_limit", "applies to live calls only; a lane batch entry's vendor batch lines are never counted")
 	}
 	if rv.PromptCacheRules != nil {
 		rv.PromptCacheRules.validate(p, field+".prompt_cache_rules")
@@ -1273,6 +1406,17 @@ func (rv *RouteVendor) validate(p *problems, field string) {
 	}
 	if rv.Dialect != nil {
 		rv.Dialect.validate(p, field+".dialect")
+	}
+	for _, key := range sortedKeys(rv.Body) {
+		switch {
+		case key == "":
+			p.add(field+".body", "a field name must not be empty")
+		case !json.Valid(rv.Body[key]):
+			p.add(field+".body", "the value of %q is not valid JSON", cutBytes(key, 64))
+		}
+	}
+	if len(rv.Body) > 0 && rv.Lane == LaneBatch {
+		p.add(field+".body", "applies to live calls only; a lane batch entry's vendor batch lines carry no body fields")
 	}
 	if rv.Credential != "" {
 		p.add(field+".credential", "is set by bobr and cannot be written")
@@ -1887,7 +2031,7 @@ type CatalogSourceSpec struct {
 // VendorCatalog binds a vendor to the catalog.
 type VendorCatalog struct {
 	Provider  string            `json:"provider,omitempty"`  // the catalog provider whose offers this vendor serves, such as "demo-a"
-	List      string            `json:"list,omitempty"`      // the lister: "" the one named like the adapter, "off" none, else a lister's name
+	List      string            `json:"list,omitempty"`      // the lister: "" the one named like the adapter (none when no lister is), "off" none, else a lister's name
 	Prices    string            `json:"prices,omitempty"`    // "" or "catalog": prices may come from the catalog; "manual": never written
 	Templates []IDTemplate      `json:"templates,omitempty"` // declared id rules, for vendors that serve lab ids verbatim or with a prefix
 	Map       map[string]string `json:"map,omitempty"`       // listed id to identity, set by a person; wins over every other rule
@@ -1901,9 +2045,10 @@ type IDTemplate struct {
 
 // CatalogSettings is a project's catalog settings.
 type CatalogSettings struct {
-	Probe             *bool    `json:"probe,omitempty"`                // nil or true: a move first sends one probe call; false: no probe
-	Notify            []string `json:"notify,omitempty"`               // the channels notices go to; none: notices are only kept
-	EvalMonthlyCapUSD float64  `json:"eval_monthly_cap_usd,omitempty"` // the most the project's move evals spend in one UTC calendar month; 0 means 100
+	Probe             *bool         `json:"probe,omitempty"`                // nil or true: a move first sends one probe call; false: no probe
+	Notify            []string      `json:"notify,omitempty"`               // the channels notices go to; none: notices are only kept
+	EvalMonthlyCapUSD float64       `json:"eval_monthly_cap_usd,omitempty"` // the most the project's move evals spend in one UTC calendar month; 0 means 100
+	Upstream          UpstreamRules `json:"upstream,omitzero"`              // what bobr does with each kind of upstream change; unset is ask
 }
 
 func (s *FamilySpec) validate(p *problems) {
@@ -2009,6 +2154,7 @@ func (c *CatalogSettings) validate(p *problems, field string) {
 	if c.EvalMonthlyCapUSD < 0 || c.EvalMonthlyCapUSD > 1_000_000 {
 		p.add(field+".eval_monthly_cap_usd", "must be between 0 and 1000000, got %g", c.EvalMonthlyCapUSD)
 	}
+	c.Upstream.validate(p, field+".upstream")
 }
 
 // familyLocked reports whether a family spec is locked: it is non-empty and either does not decode (as JSON,

@@ -108,7 +108,7 @@ func TestPrepareWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if req.Method != "PUT" || req.Path != "/admin/v1/objects/vendor/fake-a" || req.Header[core.HeaderReason] != "bobr vendor add fake-a" ||
+	if req.Method != "PUT" || req.Path != "/admin/v1/objects/vendor/fake-a" || req.Header[core.HeaderReason] != "" ||
 		req.Query.Get("dry_run") != "" || req.Header[core.HeaderOnBehalf] != "" {
 		t.Fatalf("request: %+v", req)
 	}
@@ -131,10 +131,10 @@ func TestPrepareWrite(t *testing.T) {
 		t.Fatalf("missing name: %v", err)
 	}
 
-	needs := add
-	needs.NeedsReason = true
-	if _, err := needs.Prepare(Values{"name": "fake-a", "adapter": "openai", "base-url": "x"}); err == nil || !strings.Contains(err.Error(), "reason") {
-		t.Fatalf("NeedsReason with no reason: %v", err)
+	v["adapter"], v["note"] = "openai", "a note"
+	req, err = add.Prepare(v)
+	if err != nil || req.Header[core.HeaderReason] != "a note" {
+		t.Fatalf("--note beside --reason: %+v %v; want --note sent", req, err)
 	}
 
 	if _, err := add.Prepare(Values{"name": "fake-a", "adapter": "openai", "base-url": "x", "header": []string{"nope"}}); err == nil {
@@ -147,13 +147,13 @@ func TestAllArgsOfAWrite(t *testing.T) {
 	for _, a := range mustFind(t, "vendor", "key", "set").AllArgs() {
 		names = append(names, a.Name)
 	}
-	for _, want := range []string{"vendor", "value", "reason", "on-behalf-of", "dry-run"} {
+	for _, want := range []string{"vendor", "value", "note", "reason", "on-behalf-of", "dry-run"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("AllArgs of vendor key set has no %s: %v", want, names)
 		}
 	}
 	for _, a := range mustFind(t, "op", "show").AllArgs() {
-		if a.Name == "reason" || a.Name == "dry-run" {
+		if a.Name == "note" || a.Name == "reason" || a.Name == "dry-run" {
 			t.Errorf("op show, a read, has %s", a.Name)
 		}
 	}
@@ -206,7 +206,7 @@ func TestOpSetEmptyPatch(t *testing.T) {
 	for _, v := range []Values{
 		{"name": "support.reply", "max-tokens": 0},
 		{"name": "support.reply", "model": ""},
-		{"name": "support.reply", "model": "", "thinking": "", "max-tokens": 0},
+		{"name": "support.reply", "model": "", "max-tokens": 0}, // --thinking '' is a change: TestOpSetThinkingEmptyClears
 	} {
 		if _, err := set.Build(v); err == nil || err.Error() != want {
 			t.Errorf("op set Build(%v) = %v, want %q", v, err, want)
@@ -224,6 +224,30 @@ func TestOpSetEmptyPatch(t *testing.T) {
 	body, _ := json.Marshal(req.Body)
 	if want := `{"patch":{"settings":{"temperature":0}}}`; string(body) != want {
 		t.Fatalf("op set --temperature 0 body:\n got %s\nwant %s", body, want)
+	}
+}
+
+// op set with an empty --thinking sends a null, which clears the level: a switch to a model with no thinking control
+// needs it.
+func TestOpSetThinkingEmptyClears(t *testing.T) {
+	set := mustFind(t, "op", "set")
+	for _, c := range []struct {
+		v    Values
+		want string
+	}{
+		{Values{"name": "support.reply", "thinking": ""}, `{"patch":{"settings":{"thinking":null}}}`},
+		{Values{"name": "support.reply", "model": "", "thinking": "", "max-tokens": 0}, `{"patch":{"settings":{"thinking":null}}}`},
+		{Values{"name": "support.reply", "model": "small-2", "thinking": ""}, `{"patch":{"settings":{"model":"small-2","thinking":null}}}`},
+		{Values{"name": "support.reply", "thinking": "high"}, `{"patch":{"settings":{"thinking":"high"}}}`},
+	} {
+		req, err := set.Build(c.v)
+		if err != nil {
+			t.Errorf("op set %v: %v", c.v, err)
+			continue
+		}
+		if b, _ := json.Marshal(req.Body); string(b) != c.want {
+			t.Errorf("op set %v body:\n got %s\nwant %s", c.v, b, c.want)
+		}
 	}
 }
 

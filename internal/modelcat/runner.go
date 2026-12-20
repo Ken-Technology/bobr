@@ -25,6 +25,10 @@ type RunOptions struct {
 	SkipGuards bool        // write even when a guard trips (accepting a guard review item)
 	Prober     core.Prober // what the planner probes with; nil: no probe can pass
 	limited    bool        // Sync: answer *LimitedError, under the source's lock, when the source ran less than a minute ago
+	// settle, set by AcceptGuard, runs after a run that ends ok or not_modified, with the batch the run read, while
+	// the run still holds the source's run lock and before its after-run steps: the run settles the source's held
+	// prices there (settleHeld).
+	settle func(ctx context.Context, rr *RunResult, batch core.SourceBatch) error
 }
 
 // RunResult is one run and what its after-run steps did.
@@ -32,6 +36,7 @@ type RunResult struct {
 	Run     core.CatalogRun
 	Moves   []core.Move
 	Notices []core.Notice
+	prevOK  int64 // the source's last ok run before this one, read when the run started; 0: none
 }
 
 // ErrRunning is what Run answers when another process runs the source.
@@ -182,7 +187,7 @@ func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions
 	}
 	// The run's end is written even when the caller has gone.
 	wctx := context.WithoutCancel(ctx)
-	rr := RunResult{Run: run}
+	rr := RunResult{Run: run, prevOK: prev.LastOKRun}
 	st := prev
 	st.LastRun = run.ID
 
@@ -225,6 +230,11 @@ func (s *Service) Run(ctx context.Context, name, project string, opts RunOptions
 	if err != nil {
 		return rr, err
 	}
+	if opts.settle != nil && (rr.Run.Status == "ok" || rr.Run.Status == "not_modified") {
+		if serr := opts.settle(wctx, &rr, batch); serr != nil {
+			return rr, serr
+		}
+	}
 	if rr.Run.Status == "ok" && !opts.DryRun {
 		s.afterRun(ctx, &rr, runProject, opts)
 	}
@@ -236,12 +246,18 @@ func dbText(text string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(text, "?"), "\x00", "")
 }
 
-// fail ends a run failed with err's text, and counts the failure in the source's state.
-func (s *Service) fail(rr *RunResult, st *core.SourceState, err error) {
-	text := dbText(err.Error())
+// errorText is an error text as a run or a state keeps it: dbText, cut to 4000 bytes.
+func errorText(text string) string {
+	text = dbText(text)
 	if len(text) > 4000 {
 		text = strings.ToValidUTF8(text[:4000], "") // the cut may split a character
 	}
+	return text
+}
+
+// fail ends a run failed with err's text, and counts the failure in the source's state.
+func (s *Service) fail(rr *RunResult, st *core.SourceState, err error) {
+	text := errorText(err.Error())
 	rr.Run.Status, rr.Run.Error = "failed", text
 	st.Failures++
 	st.LastError = text
@@ -283,9 +299,29 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 		lastOK = run
 	}
 	var problems, warnings []foundProblem
-	diff, err := s.store.ApplyBatch(ctx, rr.Run, batch, func(d core.CatalogDiff) error {
+	// The price guards first, on the batch as read: under the share, each refused price is held and the run writes
+	// the rest; over it, the batch is written whole or not at all, and the same guards below hold the run.
+	var held map[string]*heldPrice
+	refused, writes := 0, 0
+	write := batch
+	if !opts.SkipGuards {
+		in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: batch, LastOK: lastOK, Stored: stored}
+		var n int
+		held, n = holdPrices(in)
+		switch {
+		case heldShare(len(held), n):
+			refused, writes, held = len(held), n, nil
+		case len(held) > 0:
+			write = keepHeld(batch, held)
+		}
+	}
+	var moved string
+	diff, err := s.store.ApplyBatch(ctx, rr.Run, write, func(d core.CatalogDiff) error {
+		if moved = heldMoved(d, held); moved != "" {
+			return errHeldMoved
+		}
 		if !opts.SkipGuards {
-			in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: batch, Diff: d, LastOK: lastOK, Stored: stored}
+			in := guardInput{Source: name, Kind: kind, Public: isPublic(kind), Batch: write, Diff: d, LastOK: lastOK, Stored: stored}
 			for _, g := range guards {
 				for _, p := range g.check(in) {
 					if p.Warn {
@@ -296,6 +332,10 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 				}
 			}
 			if len(problems) > 0 {
+				// The run is held whole: the prices it would have held are among its problems, as before.
+				for _, h := range heldList(held) {
+					problems = append(problems, h.Problems...)
+				}
 				return errGuarded
 			}
 		}
@@ -304,15 +344,23 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 		}
 		return nil
 	})
+	if errors.Is(err, errHeldMoved) {
+		// Rare: another source or a person wrote the offer's price meanwhile. The next run reads it again.
+		s.fail(rr, st, fmt.Errorf("the stored price of offer %s changed while the run read it; the next run reads it again", moved))
+		return nil
+	}
 	if err != nil && !errors.Is(err, errGuarded) && !errors.Is(err, errDryRun) {
 		return err
 	}
 	rr.Run.Counts = catalogCounts(batch, diff)
-	switch {
-	case len(problems) > 0:
+	if len(problems) > 0 {
 		rr.Run.Status = "guarded"
-		return s.guarded(ctx, rr, name, problems)
-	case opts.DryRun:
+		return s.guarded(ctx, rr, name, problems, refused, writes)
+	}
+	if len(held) > 0 {
+		rr.Run.Counts["prices_held"] = len(held)
+	}
+	if opts.DryRun {
 		rr.Run.Status = "dry_run"
 		return nil
 	}
@@ -325,15 +373,28 @@ func (s *Service) applyCatalog(ctx context.Context, rr *RunResult, st *core.Sour
 			return err
 		}
 	}
-	if _, err := s.openGuardItems(ctx, rr.Run.ID, name, warnings); err != nil {
+	if _, err := s.openGuardItems(ctx, rr.Run.ID, name, "kept", warnings); err != nil {
 		return err
 	}
+	fresh, err := s.openHeldItems(ctx, rr.Run.ID, name, held)
+	if err != nil {
+		return err
+	}
+	if !opts.SkipGuards {
+		if err := s.closeGuardItems(ctx, rr.Run.ID, name, warnings, held); err != nil {
+			return err
+		}
+	}
 	s.succeed(rr, st, batch)
+	if fresh {
+		s.heldNotice(ctx, rr, name, held)
+	}
 	return nil
 }
 
 // catalogCounts counts a server run: the batch's rows, the created and changed subjects, the missing ones and,
-// for an attach-only batch, the rows it names that do not exist.
+// for an attach-only batch, the rows it names that do not exist; and, set by applyCatalog, prices_held: the offers
+// whose price the run held.
 func catalogCounts(batch core.SourceBatch, diff core.CatalogDiff) map[string]int {
 	counts := map[string]int{"models": len(batch.Models), "offers": len(batch.Offers), "models_created": 0, "models_changed": 0,
 		"offers_created": 0, "offers_changed": 0, "missing": len(diff.Missing), "unattached": diff.Unattached}
@@ -351,12 +412,13 @@ func catalogCounts(batch core.SourceBatch, diff core.CatalogDiff) map[string]int
 	return counts
 }
 
-// openGuardItems opens one guard review item per problem of run runID of source name, and returns their texts.
-func (s *Service) openGuardItems(ctx context.Context, runID int64, name string, problems []foundProblem) ([]string, error) {
+// openGuardItems opens one guard review item per problem of run runID of source name, with scope "run" (the problem
+// held the run) or "kept" (a warning: the run wrote, keeping a stored price), and returns their texts.
+func (s *Service) openGuardItems(ctx context.Context, runID int64, name, scope string, problems []foundProblem) ([]string, error) {
 	texts := make([]string, 0, len(problems))
 	for _, p := range problems {
 		texts = append(texts, p.Text)
-		details, err := json.Marshal(map[string]any{"run_id": runID, "source": name, "guard": p.guard, "text": p.Text})
+		details, err := json.Marshal(map[string]any{"run_id": runID, "source": name, "guard": p.guard, "text": p.Text, "scope": scope})
 		if err != nil {
 			return nil, err
 		}
@@ -369,9 +431,10 @@ func (s *Service) openGuardItems(ctx context.Context, runID int64, name string, 
 }
 
 // guarded opens one guard review item per problem and sends one catalog.guarded notice to the catalog admin
-// project. Nothing else is written.
-func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, problems []foundProblem) error {
-	texts, err := s.openGuardItems(ctx, rr.Run.ID, name, problems)
+// project. Nothing else is written. refused > 0: the price guards refused that many of the written offer prices,
+// more than the share, which held the whole run.
+func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, problems []foundProblem, refused, written int) error {
+	texts, err := s.openGuardItems(ctx, rr.Run.ID, name, "run", problems)
 	if err != nil {
 		return err
 	}
@@ -381,7 +444,11 @@ func (s *Service) guarded(ctx context.Context, rr *RunResult, name string, probl
 		s.log.Warn("catalog.guarded notice not sent: no catalog admin project", "run", rr.Run.ID, "err", err)
 		return nil
 	}
-	data, err := json.Marshal(map[string]any{"run_id": rr.Run.ID, "source": name, "problems": texts})
+	d := map[string]any{"run_id": rr.Run.ID, "source": name, "problems": texts}
+	if refused > 0 {
+		d["refused"], d["written"] = refused, written
+	}
+	data, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
@@ -405,8 +472,9 @@ func (s *Service) notify(ctx context.Context, rr *RunResult, n core.Notice) {
 // unmatchedID is one listed id no rule matched.
 type unmatchedID struct{ vendor, id, reason string }
 
-// applyListings matches what each vendor lists and stores the project's listings, with one unmatched review
-// item per id no rule matched.
+// applyListings matches what each vendor with a catalog block lists, stores the project's listings (an unbound
+// vendor's matched to nothing), opens one unmatched review item per id of a bound vendor no rule matched, and
+// records each tried vendor's own state.
 func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.SourceState, project string, batch core.SourceBatch, opts RunOptions) error {
 	snap, err := s.registry.Snapshot(project)
 	if err != nil {
@@ -419,11 +487,17 @@ func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.Sou
 			continue
 		}
 		spec, ok := snap.Vendors[vendor]
-		if !ok || spec.Catalog == nil {
+		if !ok {
 			continue
 		}
-		vc := *spec.Catalog
+		// A vendor with no catalog block is listed for its ids alone: they are stored matched to nothing, count
+		// in neither matched nor unmatched, and open no review item.
+		bound := spec.Catalog != nil
+		var vc core.VendorCatalog
 		offers := map[string]core.Offer{}
+		if bound {
+			vc = *spec.Catalog
+		}
 		if vc.Provider != "" {
 			list, err := s.store.OffersFor(ctx, vc.Provider, "")
 			if err != nil {
@@ -436,23 +510,25 @@ func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.Sou
 		var listings []core.Listing
 		var unmatched []unmatchedID
 		for _, l := range batch.Listed[vendor] {
-			identity, by, reason, err := s.match(ctx, vendor, vc, l, offers)
-			if err != nil {
-				return err
-			}
-			listing := core.Listing{Project: project, Vendor: vendor, VendorModel: l.ID, ModelID: identity, MatchedBy: by,
-				Facts: listedFacts(l)}
+			listing := core.Listing{Project: project, Vendor: vendor, VendorModel: l.ID, Facts: listedFacts(l)}
 			if l.BaseID != l.ID {
 				listing.BaseID = l.BaseID
 			}
-			listings = append(listings, listing)
 			counts["listings"]++
-			if identity == "" {
-				counts["unmatched"]++
-				unmatched = append(unmatched, unmatchedID{vendor, l.ID, reason})
-			} else {
-				counts["matched"]++
+			if bound {
+				identity, by, reason, err := s.match(ctx, vendor, vc, l, offers)
+				if err != nil {
+					return err
+				}
+				listing.ModelID, listing.MatchedBy = identity, by
+				if identity == "" {
+					counts["unmatched"]++
+					unmatched = append(unmatched, unmatchedID{vendor, l.ID, reason})
+				} else {
+					counts["matched"]++
+				}
 			}
+			listings = append(listings, listing)
 		}
 		if opts.DryRun {
 			continue
@@ -479,13 +555,54 @@ func (s *Service) applyListings(ctx context.Context, rr *RunResult, st *core.Sou
 		failed = append(failed, vendor+": "+batch.Failed[vendor])
 	}
 	rr.Run.Error = strings.Join(failed, "; ")
+	if !opts.DryRun {
+		if err := s.putVendorStates(ctx, project, rr.Run.ID, batch); err != nil {
+			return err
+		}
+	}
+	// A vendor with no catalog block that fails is in the run's error and its own state, and fails no run: only
+	// a run in which a bound vendor failed and none listed does.
+	boundListed, boundFailed := 0, 0
+	for vendor := range batch.Listed {
+		if snap.Vendors[vendor].Catalog != nil {
+			boundListed++
+		}
+	}
+	for vendor := range batch.Failed {
+		if snap.Vendors[vendor].Catalog != nil {
+			boundFailed++
+		}
+	}
 	switch {
 	case opts.DryRun:
 		rr.Run.Status = "dry_run"
-	case len(batch.Failed) > 0 && len(batch.Listed) == 0:
+	case boundFailed > 0 && boundListed == 0:
 		s.fail(rr, st, errors.New(rr.Run.Error))
 	default:
 		s.succeed(rr, st, batch)
+	}
+	return nil
+}
+
+// putVendorStates records in each tried vendor's own state, VendorStateName, how its list went in run runID: a
+// good list, or one more failure in a row and its error.
+func (s *Service) putVendorStates(ctx context.Context, project string, runID int64, batch core.SourceBatch) error {
+	names := slices.Concat(slices.Collect(maps.Keys(batch.Listed)), slices.Collect(maps.Keys(batch.Failed)))
+	slices.Sort(names)
+	for _, vendor := range slices.Compact(names) {
+		st, err := s.store.GetSourceState(ctx, VendorStateName(project, vendor))
+		if err != nil {
+			return err
+		}
+		st.LastRun = runID
+		if text, failed := batch.Failed[vendor]; failed {
+			st.Failures, st.LastError = st.Failures+1, errorText(text)
+		} else {
+			st.LastOKRun, st.LastOKAt, st.Failures, st.LastError = runID, s.clock.Now(), 0, ""
+		}
+		if err := s.store.PutSourceState(ctx, st); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -505,8 +622,43 @@ func listedFacts(l core.ListedModel) json.RawMessage {
 	return b
 }
 
+// The after-run lock: how long a project's after-run pass waits for another pass of that project, and how often it
+// tries. A server source's run and a project's vendors run take different source locks, so they can end at once;
+// their steps read and write the same models and inbox items, so a project's passes run one at a time.
+var (
+	afterRunWait = 10 * time.Minute
+	afterRunPoll = 200 * time.Millisecond
+)
+
+// lockAfterRun takes project's after-run lock, catalog.after-run:<project>. It is the store's lock, so it holds
+// across processes. It tries every afterRunPoll for up to afterRunWait and answers a nil unlock when the wait ran
+// out; it answers an error when the lock cannot be taken at all (the context ended, the store failed).
+func (s *Service) lockAfterRun(ctx context.Context, project string) (unlock func(), err error) {
+	wait := time.NewTimer(afterRunWait)
+	defer wait.Stop()
+	tick := time.NewTicker(afterRunPoll)
+	defer tick.Stop()
+	for {
+		unlock, ok, err := s.store.TryLock(ctx, "catalog.after-run:"+project)
+		switch {
+		case err != nil:
+			return nil, err
+		case ok:
+			return unlock, nil
+		}
+		select {
+		case <-tick.C:
+		case <-wait.C:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
 // afterRun runs every after-run step, by order, for each project the run touched: every project for a server
-// source, its own for vendors. A step's error is logged, and the others go on.
+// source, its own for vendors. Each project's steps run under its after-run lock (afterRunProject). A step's error
+// is logged, and the others go on.
 func (s *Service) afterRun(ctx context.Context, rr *RunResult, project string, opts RunOptions) {
 	if len(afterRuns) == 0 {
 		return
@@ -520,10 +672,28 @@ func (s *Service) afterRun(ctx context.Context, rr *RunResult, project string, o
 		}
 	}
 	for _, p := range projects {
-		for _, step := range afterRuns {
-			if err := step.f(ctx, s, p, rr, opts); err != nil {
-				s.log.Warn("catalog after-run step failed", "step", step.name, "project", p, "run", rr.Run.ID, "err", err)
-			}
+		s.afterRunProject(ctx, rr, p, opts)
+	}
+}
+
+// afterRunProject runs every step, by order, for project p under p's after-run lock. A pass that waited afterRunWait
+// goes on without the lock, logged: a run's price items are read from that run only, so a skipped pass would lose
+// them. A step's error is logged, and the others go on.
+func (s *Service) afterRunProject(ctx context.Context, rr *RunResult, p string, opts RunOptions) {
+	unlock, err := s.lockAfterRun(ctx, p)
+	switch {
+	case err != nil:
+		s.log.Warn("catalog after-run steps skipped: the project's after-run lock was not taken", "project", p, "run", rr.Run.ID, "err", err)
+		return
+	case unlock == nil:
+		s.log.Warn("catalog after-run steps go on without the lock: another pass held it too long", "project", p, "run", rr.Run.ID,
+			"waited", afterRunWait)
+	default:
+		defer unlock()
+	}
+	for _, step := range afterRuns {
+		if err := step.f(ctx, s, p, rr, opts); err != nil {
+			s.log.Warn("catalog after-run step failed", "step", step.name, "project", p, "run", rr.Run.ID, "err", err)
 		}
 	}
 }

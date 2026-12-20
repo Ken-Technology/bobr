@@ -28,28 +28,19 @@
 .al .al-note{margin:0 0 14px;font-size:13px;color:var(--muted)}
 .al .al-msg{font-size:13px;color:var(--muted)}
 
-/* the table, edge to edge */
-.al .al-table{width:100%;border-collapse:collapse;font-size:13.5px}
-.al .al-table th{position:sticky;top:0;z-index:2;height:34px;padding:0 12px;font-size:12px;font-weight:400;text-align:left;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line)}
-.al .al-table td{height:44px;padding:6px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
-.al .al-table th:first-child,.al .al-table td:first-child{padding-left:20px}
-.al .al-table th:last-child,.al .al-table td:last-child{padding-right:20px}
-.al .al-table .r{text-align:right;white-space:nowrap}
-.al .al-table tbody tr{cursor:pointer;transition:background-color 150ms var(--ease)}
-.al .al-table tbody tr:hover{background:var(--hover)}
-.al .al-table tbody tr.sel{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
-.al .al-table td a{color:var(--text);text-decoration:none}
+/* the list: the filter, the bulk bar, the shared table */
+.al .al-tools{padding:14px 20px 10px}
+.al .al-filter{max-width:100%;flex-wrap:wrap}
+.al .al-n{color:var(--faint);font-variant-numeric:tabular-nums}
+.al .seg button.on .al-n{color:var(--muted)}
+.al .al-scroll > .set-done{margin:0 20px 12px}
 .al .al-rule{color:var(--text-2)}
 .al .al-when{color:var(--muted)}
-
-/* the phone's list */
-.al .al-list{display:none;margin:0;padding:0;list-style:none}
-.al .al-item{display:flex;flex-direction:column;gap:3px;padding:10px 16px;border-bottom:1px solid var(--line);color:var(--text);text-decoration:none}
-.al .al-item.sel{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
-.al .al-l1{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;min-width:0}
-.al .al-l1 b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.al .al-l2{font-size:13px;color:var(--text-2)}
-.al .al-l3{font-size:12.5px;color:var(--muted)}
+/* a phone card shows the state beside the name, as a state needs no label */
+.al .dtbl-aside .dtbl-lbl{display:none}
+/* the bulk drawers */
+.al-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
+.al-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
 /* the panel */
 .al .al-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
@@ -98,8 +89,6 @@
 .al .al-more{display:flex;justify-content:center;padding:10px 0}
 
 @media (max-width:767px){
-  .al .al-table{display:none}
-  .al .al-list{display:block}
   /* the chart's 400-wide viewBox draws at about 340 px here, so its text is 12 units to show at about 10 px */
   .al .al-chart text{font-size:12px}
 }

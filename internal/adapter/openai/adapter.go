@@ -41,7 +41,12 @@ func (a *Adapter) Name() string { return "openai" }
 // Chat posts to t.BaseURL (trailing "/" trimmed) + "/chat/completions". Every failure is a *core.VendorError.
 // A 200 answer the vendor billed but bobr refuses (no text, or a refusal) comes back as the response, which
 // carries the usage, together with the error.
+//
+// On a host whose dialect says upstream stream, the call goes as a stream, read to its end (chatFromStream).
 func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*core.Response, error) {
+	if t.Dialect.Upstream == core.DialectStream {
+		return a.chatFromStream(ctx, t, req)
+	}
 	body, err := EncodeRequest(req, t)
 	if err != nil {
 		return nil, encodeError(err)
@@ -72,7 +77,7 @@ func (a *Adapter) Chat(ctx context.Context, t core.Target, req *core.Request) (*
 	if t.Dialect.CostField == core.DialectOpenRouter { // dialects: the host's own cost, read from the raw answer
 		out.Usage.VendorCostUSD = vendorCost(raw)
 	}
-	if t.Route.Speed != "" && servedFast(raw) { // a fast entry bills its fast price only for an answer served fast
+	if t.Route.Speed != "" && servedFast(servedSpeed(raw)) { // a fast entry bills its fast price only for an answer served fast
 		base.MarkServedFast(&out.Usage)
 	}
 	out.SchemaMode = jsonOutputMode(req)
@@ -145,23 +150,54 @@ func billingByMessage(code any, msg string) bool {
 // noCode reports whether an error's code, as it came, names no code: missing, null or empty.
 func noCode(code any) bool { return code == nil || code == "" }
 
+// moderationMessage is, in lower case, what the message of a 400 or 422 says when the vendor's content moderation
+// declined the request or its output, such as xAI's "Generated image rejected by content moderation.", which comes
+// as a plain-string error.
+const moderationMessage = "content moderation"
+
+// errorBody is the error of a vendor's answer: OpenAI's {"error": {"message", "type", "code"}}, with the metadata
+// OpenRouter adds, or a plain-string error, such as xAI answers, which is read as its message.
+type errorBody struct {
+	Message  string                     `json:"message"`
+	Type     any                        `json:"type"`
+	Code     any                        `json:"code"`
+	Metadata map[string]json.RawMessage `json:"metadata"`
+}
+
+// readError reads body's error, the zero errorBody when it has none. A field of the wrong type is left zero.
+func readError(body []byte) errorBody {
+	var top struct {
+		Error json.RawMessage `json:"error"`
+	}
+	var e errorBody
+	if json.Unmarshal(body, &top) == nil && json.Unmarshal(top.Error, &e.Message) != nil {
+		_ = json.Unmarshal(top.Error, &e)
+	}
+	return e
+}
+
+// declinedOnContent reports whether a 403's error metadata is one of OpenRouter's documented answers for a request
+// it declined on its content: the moderation fields reasons or flagged_input (its moderation flagged the input), or
+// error_type content_policy_violation (a content filter) or refusal (the model refused). Any other 403, such as a
+// guardrail or a key that lacks the permission, is auth.
+func declinedOnContent(md map[string]json.RawMessage) bool {
+	var typ string
+	_ = json.Unmarshal(md["error_type"], &typ)
+	return present(md["reasons"]) || present(md["flagged_input"]) || typ == "content_policy_violation" || typ == "refusal"
+}
+
 // classify turns a vendor's error answer into a VendorError. A 4xx whose code or type says the account cannot
 // pay is billing, as is a 429 with no code whose message says so and any 402: OpenRouter and DeepSeek answer 402
-// for no credit.
+// for no credit. A vendor's content moderation is refused: a 403 that OpenRouter declined on its content
+// (declinedOnContent), and a 400 or 422 whose code is a content filter's or whose message names content moderation.
+// Every other 401 and 403 is auth.
 func classify(status int, h http.Header, body []byte) *core.VendorError {
-	var e struct {
-		Error struct {
-			Message string `json:"message"`
-			Type    any    `json:"type"`
-			Code    any    `json:"code"`
-		} `json:"error"`
-	}
-	_ = json.Unmarshal(body, &e)
-	msg, code, typ := e.Error.Message, "", ""
-	if c, ok := e.Error.Code.(string); ok {
+	e := readError(body)
+	msg, code, typ := e.Message, "", ""
+	if c, ok := e.Code.(string); ok {
 		code = c
 	}
-	if s, ok := e.Error.Type.(string); ok {
+	if s, ok := e.Type.(string); ok {
 		typ = s
 	}
 	if msg == "" {
@@ -170,16 +206,20 @@ func classify(status int, h http.Header, body []byte) *core.VendorError {
 	ve := &core.VendorError{HTTPStatus: status, RetryAfter: retryAfter(h), Message: cut(msg, 300)}
 	lower := strings.ToLower(msg)
 	switch {
-	case status >= 400 && status < 500 && billingError(e.Error.Code, typ), status == 429 && billingByMessage(e.Error.Code, msg), status == 402:
+	case status >= 400 && status < 500 && billingError(e.Code, typ), status == 429 && billingByMessage(e.Code, msg), status == 402:
 		ve.Kind = core.ErrBilling
 	case status == 429:
 		ve.Kind = core.ErrRateLimit
+	case status == 403 && declinedOnContent(e.Metadata):
+		ve.Kind = core.ErrRefused
 	case status == 401, status == 403:
 		ve.Kind = core.ErrAuth
 	case status == 408, status == 504:
 		ve.Kind = core.ErrTimeout
 	case (code == "content_filter" || code == "content_policy_violation") &&
 		(status == 400 || status == 404 || status == 409 || status == 413 || status == 422):
+		ve.Kind = core.ErrRefused
+	case (status == 400 || status == 422) && strings.Contains(lower, moderationMessage):
 		ve.Kind = core.ErrRefused
 	case code == "context_length_exceeded" && status >= 400 && status < 500:
 		ve.Kind = core.ErrContextLength

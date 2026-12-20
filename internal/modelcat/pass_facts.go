@@ -19,10 +19,15 @@ import (
 )
 
 // Pass 10, facts: after a run that ended ok, each registry model with a catalog identity takes the catalog's new
-// prices and limits. Only a price the catalog or a listing set (source catalog or listing) is ever written: a price
-// with no source or source manual is a person's, a carried price stays until a person changes it, and a vendor
-// whose catalog prices are manual is never written. Each change is one audited write of the model by actor
-// catalog, kind system; a change of an amount also sends one price.changed notice. The pass makes no call.
+// prices and limits. Each route entry's new price follows the upstream rule of its vendor for price changes
+// (core.UpstreamRule, kind price_change): auto writes it and lists it in the inbox with an undo, ask opens an inbox
+// item and writes nothing, ignore does nothing (pass_facts_inbox.go). Only a price the catalog or a listing set, or a
+// carried one, is ever written: a price with no source or source manual is a person's and is never written, and a
+// vendor whose catalog prices are manual is never written. A change of an entry's price changes only that entry's
+// bill. Each write is one audited write of the model by actor catalog, kind system; a change of an amount also sends
+// one price.changed notice. For models with one of the catalog's prices, the limits follow the upstream rule for
+// limits changes the same way, and a feature an offer stops or starts listing asks (pass_facts_limits.go). The pass
+// makes no call.
 
 func init() {
 	registerPass(10, "facts", factsPass)
@@ -138,6 +143,9 @@ type factsRun struct {
 	live       map[[2]string]core.Listing   // the project's listings that are not gone, by vendor and vendor model
 	offers     map[string][]core.Offer      // OffersFor, by identity, read once
 	identities map[string]core.CatalogModel // GetCatalogModel, by identity, read once; zero when the catalog has none
+	moved      map[string]bool              // the offers whose price this run changed, by subject; read once (offerPriceMoved)
+	open       map[[2]string][]string       // the project's open price items, by model and vendor; read once (settle)
+	featured   map[string][]string          // the watched features this run changed on each offer, by subject; read once (offerFeaturesMoved)
 }
 
 // factsPrice is a route entry's new price.
@@ -167,7 +175,7 @@ func (w *factsWrite) price(where, from string, before, after core.Price) {
 	}
 	var said []string
 	if len(changes) > 0 {
-		said = append(said, priceTextAmounts(changes))
+		said = append(said, factsAmounts(changes))
 		if len(w.changes) == 0 {
 			w.sourceURL, w.asOf = after.SourceURL, after.AsOf
 		}
@@ -224,9 +232,10 @@ func (f *factsRun) model(ctx context.Context, name string) (bool, error) {
 	if err := json.Unmarshal(obj.Spec, &next); err != nil {
 		return false, err
 	}
-	if obj.Deleted || old.Catalog == "" || !factsFollows(old) {
+	if obj.Deleted || old.Catalog == "" {
 		return false, nil
 	}
+	follows := factsFollows(old) // the limits follow only for a model with one of the catalog's prices
 	offers, err := f.offersFor(ctx, old.Catalog)
 	if err != nil {
 		return false, err
@@ -236,25 +245,46 @@ func (f *factsRun) model(ctx context.Context, name string) (bool, error) {
 		return false, err
 	}
 
-	// Each route entry's offer and new price, in tier order.
+	// Each route entry's offer and new price, in tier order, as its vendor's upstream rule decides (decide). news holds
+	// the prices the write takes; applied the auto_applied items to store once it is done.
 	var news []factsPrice
 	var found []core.Offer // the route's offers, for the limits
+	var foundAt []string   // the vendor of the route entry of each offer in found
+	var applied []core.InboxItem
+	keep := map[string][]string{} // vendor to the keys of its new prices: its other open price items are dismissed
 	for ti, tier := range old.Route {
 		for vi, rv := range tier.Vendors {
-			offer, ok := f.offerOf(rv, offers)
-			if ok {
+			offer, hasOffer := f.offerOf(rv, offers)
+			if hasOffer {
 				found = append(found, offer)
+				foundAt = append(foundAt, rv.Vendor)
 			}
-			if p, ok := f.newPrice(rv, offer, ok); ok {
-				news = append(news, factsPrice{at: [2]int{ti, vi}, price: p, from: f.from(rv.Vendor, p)})
+			p, ok := f.newPrice(rv, offer, hasOffer)
+			if !ok {
+				continue
+			}
+			n := factsPrice{at: [2]int{ti, vi}, price: p, from: f.from(rv.Vendor, p)}
+			d, err := f.decide(ctx, name, old, rv, offer, hasOffer, n)
+			if err != nil {
+				return false, err
+			}
+			if d.settle {
+				keep[rv.Vendor] = append(keep[rv.Vendor], d.keys...)
+			}
+			if d.write {
+				news = append(news, n)
+			}
+			if d.applied != nil {
+				applied = append(applied, *d.applied)
 			}
 		}
 	}
+	f.settle(ctx, name, keep)
 
 	var w factsWrite
 	// The model's own price: the new price of the first entry billed at it (no price of its own), else of the first
 	// entry that has one.
-	followModel := factsFollowed(old.Price.Source)
+	followModel := factsTracked(old.Price.Source)
 	if followModel && len(news) > 0 {
 		pick := news[0]
 		for _, n := range news {
@@ -294,23 +324,25 @@ func (f *factsRun) model(ctx context.Context, name string) (bool, error) {
 					rv.Price = &after
 					w.price(rv.Vendor, from, old.Price, after)
 				}
-			case has && factsFollowed(rv.Price.Source) && factsDiffers(*rv.Price, n.price):
+			case has && factsTracked(rv.Price.Source) && factsDiffers(*rv.Price, n.price):
 				before, after := *rv.Price, n.price
 				rv.Price = &after
 				w.price(rv.Vendor, n.from, before, after)
 			}
 		}
 	}
-	// The limits, as a built model takes them: the smallest above 0 of the route's offers, else the identity's.
-	cw := smallest(found, func(o core.Offer) int { return cmp.Or(o.ContextWindow, o.Capabilities.ContextWindow) }, identity.ContextWindow)
-	if cw > 0 && cw != old.Capabilities.ContextWindow {
-		next.Capabilities.ContextWindow = cw
-		w.parts = append(w.parts, fmt.Sprintf("context window %d -> %d", old.Capabilities.ContextWindow, cw))
-	}
-	mo := smallest(found, func(o core.Offer) int { return cmp.Or(o.MaxOutput, o.Capabilities.MaxOutputTokens) }, identity.MaxOutput)
-	if mo > 0 && mo != old.Capabilities.MaxOutputTokens {
-		next.Capabilities.MaxOutputTokens = mo
-		w.parts = append(w.parts, fmt.Sprintf("max output tokens %d -> %d", old.Capabilities.MaxOutputTokens, mo))
+	// The limits, by the upstream rule for limits changes (pass_facts_limits.go); a feature change only asks.
+	if follows {
+		it, err := f.limits(ctx, name, old, &next, &w, found, foundAt, identity)
+		if err != nil {
+			return false, err
+		}
+		if it != nil {
+			applied = append(applied, *it)
+		}
+		if err := f.features(ctx, name, old, identity, found, foundAt); err != nil {
+			return false, err
+		}
 	}
 	if len(w.parts) == 0 {
 		return false, nil
@@ -329,9 +361,20 @@ func (f *factsRun) model(ctx context.Context, name string) (bool, error) {
 		return false, err
 	}
 	version := obj.Version
-	if _, _, err := f.s.store.Put(ctx, core.PutObject{Project: f.project, Kind: core.KindModel, Name: name, Spec: raw,
-		Reason: w.reason(), Actor: "catalog", ActorKind: "system", ExpectedVersion: &version}); err != nil {
+	_, change, err := f.s.store.Put(ctx, core.PutObject{Project: f.project, Kind: core.KindModel, Name: name, Spec: raw,
+		Reason: w.reason(), Actor: "catalog", ActorKind: "system", ExpectedVersion: &version})
+	if err != nil {
 		return false, err
+	}
+	// Every price and limits change the write took lists its one change id, so an undo of any of them reverts them
+	// all: one write per model.
+	for _, it := range applied {
+		if change != nil {
+			it.ChangeIDs = []int64{change.ID}
+		}
+		if _, _, err := f.s.store.AddInboxItem(ctx, f.project, it); err != nil {
+			f.s.log.Warn("inbox item of an applied change not stored", "project", f.project, "model", name, "item", it.ID, "err", err)
+		}
 	}
 	if len(w.changes) > 0 { // an amount or a unit kind; limits alone send none
 		f.notice(ctx, name, old, next, w)

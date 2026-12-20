@@ -7,11 +7,15 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { ReviewItem, RetiringRow } from './types';
 
-const open = (id: number, kind: ReviewItem['kind'], subject: string, details: object, opened_at: string): ReviewItem =>
-  ({ id, project: 'demo', kind, subject, details: details as ReviewItem['details'], status: 'open', opened_at });
+// open is an open item of demo with the sentence the server answers for it and, for an unmatched id, routed.
+const open = (id: number, kind: ReviewItem['kind'], subject: string, details: object, opened_at: string, sentence: string,
+  routed?: boolean): ReviewItem =>
+  ({ id, project: 'demo', kind, subject, details: details as ReviewItem['details'], status: 'open', opened_at, sentence,
+    ...(routed === undefined ? {} : { routed }) });
 
-// reviewItems are the queue: nine open items, at least one of each kind, and one rejected. The demo's swift
+// reviewItems are the queue: ten open items, at least one of each kind, and one rejected. The demo's swift
 // family is on large-1, acme/swift-3: acme/swift-4 is held, and ties with acme/swift-4b (both released 2026-11-22).
+// The demo's route sends mid-1-b at fake-b (model mid-1), so that unmatched id is the routed one, as in the inbox.
 export function reviewItems(): ReviewItem[] {
   return [
     {
@@ -19,34 +23,44 @@ export function reviewItems(): ReviewItem[] {
       details: { vendor: 'fake-b', id: 'swift-x', reason: 'no rule matched' } as unknown as ReviewItem['details'],
       status: 'rejected', opened_at: '2026-11-20T08:00:00Z', resolved_at: '2026-11-21T10:30:00Z',
       resolved_by: 'ana@example.com', reason: 'not a real model',
+      sentence: 'fake-b lists swift-x, and no catalog model matches it.', routed: false,
     },
-    open(11, 'unmatched', 'fake-a/swift-latest', { vendor: 'fake-a', id: 'swift-latest', reason: 'moving alias' }, '2026-11-24T08:00:00Z'),
+    open(11, 'unmatched', 'fake-a/swift-latest', { vendor: 'fake-a', id: 'swift-latest', reason: 'moving alias' }, '2026-11-24T08:00:00Z',
+      'fake-a lists swift-latest, and no catalog model matches it.', false),
     open(12, 'unmatched', 'fake-a/Swift-2',
-      { vendor: 'fake-a', id: 'Swift-2', reason: 'no rule matched', suggestions: ['acme/swift-2'] }, '2026-11-24T08:00:01Z'),
+      { vendor: 'fake-a', id: 'Swift-2', reason: 'no rule matched', suggestions: ['acme/swift-2'] }, '2026-11-24T08:00:01Z',
+      'fake-a lists Swift-2, and no catalog model matches it.', false),
     open(13, 'unmatched', 'fake-a/swift-2-0611',
-      { vendor: 'fake-a', id: 'swift-2-0611', reason: 'no rule matched', suggestions: ['acme/swift-2', 'acme/swift-1'] }, '2026-11-24T08:00:02Z'),
+      { vendor: 'fake-a', id: 'swift-2-0611', reason: 'no rule matched', suggestions: ['acme/swift-2', 'acme/swift-1'] }, '2026-11-24T08:00:02Z',
+      'fake-a lists swift-2-0611, and no catalog model matches it.', false),
+    open(14, 'unmatched', 'fake-b/mid-1-b', { vendor: 'fake-b', id: 'mid-1-b', reason: 'no rule matched' }, '2026-11-24T08:00:03Z',
+      'fake-b lists mid-1-b, and no catalog model matches it.', true),
     open(21, 'hold', 'family:swift:acme/swift-4',
-      { family: 'swift', current: 'large-1', model: 'acme/swift-4', reason: 'acme/swift-4 lacks tools, which large-1 has' }, '2026-11-24T08:05:00Z'),
+      { family: 'swift', current: 'large-1', model: 'acme/swift-4', reason: 'acme/swift-4 lacks tools, which large-1 has' }, '2026-11-24T08:05:00Z',
+      'Family swift will not move to acme/swift-4 on its own: acme/swift-4 lacks tools, which large-1 has.'),
     open(22, 'tie', 'family:swift:acme/swift-4b', {
       family: 'swift', current: 'large-1', model: 'acme/swift-4b', release_date: '2026-11-22',
       reason: 'acme/swift-4 and acme/swift-4b have the same release date, 2026-11-22',
-    }, '2026-11-24T08:05:01Z'),
+    }, '2026-11-24T08:05:01Z', 'Family swift waits for a person: acme/swift-4b came out the same day as another version.'),
     {
       ...open(41, 'conflict', 'offer:fake-a/swift-3',
-        { kept: 'acme/swift-3', kept_by: 'file', refused: 'acme/swift-3-mini', refused_by: 'modelsdev' }, '2026-11-24T06:00:02Z'),
+        { kept: 'acme/swift-3', kept_by: 'file', refused: 'acme/swift-3-mini', refused_by: 'modelsdev' }, '2026-11-24T06:00:02Z',
+        'Two sources link fake-a/swift-3 to different catalog models: bobr kept acme/swift-3 and set acme/swift-3-mini aside.'),
       project: '',
     },
     open(51, 'probe', 'family:cirrus:nimbus/cirrus-1', {
       family: 'cirrus', model: 'cirrus-1', identity: 'nimbus/cirrus-1', vendor: 'fake-b',
       reason: 'three probes in a row failed on fake-b: unavailable, HTTP 500',
-    }, '2026-11-24T08:10:00Z'),
+    }, '2026-11-24T08:10:00Z', 'Family cirrus will not move to nimbus/cirrus-1: its test calls on fake-b keep failing.'),
     open(31, 'guard', 'demo:offer:fake-a/swift-3 price.input', {
       run_id: 7, source: 'demo', guard: 'price',
       text: 'offer fake-a/swift-3 price.input would change from 3 to 3000: more than 3x, and outside 0.001 to 1000 USD per million tokens',
-    }, '2026-11-24T09:00:00Z'),
+    }, '2026-11-24T09:00:00Z',
+    'The catalog source demo needs a check: offer fake-a/swift-3 input price would change from $3.00 to $3,000.00: more than 3x, ' +
+      'and outside 0.001 to 1000 USD per million tokens.'),
     open(32, 'guard', 'demo:size',
       { run_id: 7, source: 'demo', guard: 'shrink', text: 'the source shrank from 4 to 2 models, below 80% of its last good run 6' },
-      '2026-11-24T09:00:01Z'),
+      '2026-11-24T09:00:01Z', 'The catalog source demo needs a check: the source shrank from 4 to 2 models, below 80% of its last good run 6.'),
   ];
 }
 
@@ -74,9 +88,10 @@ const err = (status: number, code: string, message: string) => ({ status, body: 
 
 const STATUSES = ['open', 'accepted', 'rejected', 'closed', 'all'];
 
-// reviewRoutes answers the review and retiring routes from items and rows, and records each accept and
-// reject in writes. The list answers its status like the server (all when none is given). Accepting or
-// rejecting answers the item resolved and leaves the list as it is.
+// reviewRoutes answers the review and retiring routes from items and rows, and records each accept,
+// reject and reopen in writes. The list answers its status like the server (all when none is given).
+// Accepting, rejecting or reopening (reject with undo=true, a rejected unmatched item only) answers the
+// item and leaves the list as it is.
 export function reviewRoutes(opts: { items?: ReviewItem[]; rows?: RetiringRow[]; writes?: ApiRequest[] } = {}): FixtureRoute[] {
   const items = opts.items ?? reviewItems();
   const rows = opts.rows ?? retiringRows();
@@ -87,7 +102,10 @@ export function reviewRoutes(opts: { items?: ReviewItem[]; rows?: RetiringRow[];
       reply: (req) => {
         const status = req.query.get('status') || 'all';
         if (!STATUSES.includes(status)) return err(400, 'invalid', 'status must be open, accepted, rejected, closed or all');
-        return { body: { items: items.filter((i) => status === 'all' || i.status === status) } };
+        // source lists only that source's guard items, as the server does.
+        const source = req.query.get('source');
+        const ofSource = (i: ReviewItem) => !source || (i.kind === 'guard' && (i.details as { source?: string } | undefined)?.source === source);
+        return { body: { items: items.filter((i) => (status === 'all' || i.status === status) && ofSource(i)) } };
       },
     },
     {
@@ -97,6 +115,13 @@ export function reviewRoutes(opts: { items?: ReviewItem[]; rows?: RetiringRow[];
         opts.writes?.push(req);
         const item = items.find((i) => String(i.id) === m![1]);
         if (!item) return err(404, 'not_found', `review item ${m![1]} not found`);
+        if (m![2] === 'reject' && req.query.get('undo') === 'true') {
+          if (item.kind !== 'unmatched' || item.status !== 'rejected') {
+            return err(409, 'conflict', `review item ${item.id} is not a rejected unmatched item, so it cannot be reopened`);
+          }
+          const reopened: ReviewItem = { ...item, status: 'open', resolved_at: undefined, resolved_by: undefined, reason: undefined };
+          return { body: { item: reopened, change: null, run: null } };
+        }
         if (item.status !== 'open') return err(409, 'conflict', `review item ${item.id} is ${item.status}, not open`);
         const resolved: ReviewItem = {
           ...item,

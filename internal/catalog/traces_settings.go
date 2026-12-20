@@ -11,10 +11,9 @@ import (
 
 func init() {
 	register(Command{
-		Path:        []string{"traces", "settings"},
-		Summary:     "Change how the trace store keeps spans: retention, sampling, spans per trace and the attributes kept with capture off",
-		Write:       true,
-		NeedsReason: true,
+		Path:    []string{"traces", "settings"},
+		Summary: "Change how the trace store keeps spans: retention, sampling, spans per trace and the attributes kept with capture off",
+		Write:   true,
 		Args: []Arg{
 			{Name: "keep-days", Kind: ArgInt, Help: "days spans, summaries, comments and media are kept, 1 to 3650"},
 			{Name: "sample", Kind: ArgFloat, Help: "share of traces whose spans are kept, 0 to 1"},

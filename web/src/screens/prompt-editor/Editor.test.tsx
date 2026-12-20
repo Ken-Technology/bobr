@@ -7,7 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { navEntries } from '../../shell/screens';
+import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { TemplateEditor } from './ChatRows';
 import { editorFixtures } from './fixtures';
@@ -55,7 +55,7 @@ const prefixText = (n: number, total: number) => `${n} bytes can be cached befor
 async function save(user: UserEvent, calls: ApiRequest[], message: string) {
   await user.click(button('Save'));
   const dialog = await screen.findByRole('complementary', { name: /^Save / });
-  await user.type(within(dialog).getByLabelText('Message'), message);
+  await user.type(within(dialog).getByLabelText('Note (optional)'), message);
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(sent(calls, 'PUT')).toHaveLength(1));
   const put = sent(calls, 'PUT')[0];
@@ -84,10 +84,10 @@ describe('prompt editor', () => {
     expect((await editorOf('Template')).state.doc.toString()).toBe(V2);
     expect(variableNames()).toEqual(['product', 'customer_name']);
     expect(screen.getByText('draft of v2')).toBeTruthy();
-    // It highlights Prompts and adds no line of its own.
+    // It lights Operations > Prompts and is not a tab of its own.
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('aria-current')).toBe('page');
-    expect(navEntries.some((e) => e.path === 'prompt-edit')).toBe(false);
+    expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
+    expect(sectionOf('prompt-edit')).toBeUndefined();
     expect(screen.queryByRole('list', { name: 'Warnings' })).toBeNull();
   });
 
@@ -325,7 +325,7 @@ describe('prompt editor', () => {
     await save(user, calls, 'Say we');
     const dialog = screen.getByRole('complementary', { name: 'Save support/reply-system as v3' });
     expect((await within(dialog).findByRole('alert')).textContent).toBe('prompt support/reply-system is locked; only an admin may change it or its labels');
-    expect(within(dialog).getByLabelText<HTMLInputElement>('Message').value).toBe('Say we');
+    expect(within(dialog).getByLabelText<HTMLInputElement>('Note (optional)').value).toBe('Say we');
     expect(view.state.doc.toString()).toBe(V2.replace('You', 'We'));
     expect(location.hash).toBe(REPLY);
   });

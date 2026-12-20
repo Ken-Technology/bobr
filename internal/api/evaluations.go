@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 
 	"github.com/Ken-Technology/bobr/internal/adapter/bridge"
 	"github.com/Ken-Technology/bobr/internal/core"
@@ -90,6 +91,7 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 		out, won = resp, t
 		return resp.Usage, nil
 	}
+	in.InputSize = evalInputSize(req)
 	in.Capture = func() (request, response []byte) {
 		answer, _ := json.Marshal(struct {
 			Verdicts []core.EvalVerdict `json:"verdicts"`
@@ -114,6 +116,54 @@ func (a *API) evaluations(w http.ResponseWriter, r *http.Request) {
 			Rows: core.EvalVerdictRows(req, out)})
 	}
 	writeJSON(w, http.StatusOK, evaluationResponse{ID: res.CallID, Verdicts: out.Verdicts, Usage: evaluationUsage(out)})
+}
+
+// evalInputSize is an evaluation's CallInput.InputSize, for a route entry's max_input_tokens: at a via chat entry, the
+// estimate of the chat request the bridge sends (bridge.EvalChat), made once; at any other, the estimate of the body
+// the entry's adapter would send (core.EvalEncoder): a wire vendor's whole request, a mapped vendor's what its
+// evaluation mapping builds from it, which may leave fields out. An adapter that cannot build its body, or a request
+// it cannot encode, says nothing, and the entry stays: its attempt answers as before.
+//
+// A body costs time and memory in proportion to the request, to build and then to count, before the rate limits: for
+// a request near bobr's 32 MiB body limit, about half a second and 460 MB of allocations to build a mapped body
+// (BenchmarkEncodeEvalLarge), and a quarter of a second to count it when its text is in the alphabets most text uses,
+// up to about a second for random bytes (BenchmarkJSONEstimate, BenchmarkTokenTally); a request of a few KB costs
+// about a millisecond or less. A body depends only on its vendor (the adapter, and a mapped vendor's mapping) and
+// the vendor model, so each pair is built at most once a call, however many entries share it, on any tier or tenant
+// key. The attempt that sends builds its body again.
+func evalInputSize(req *core.EvalRequest) func(context.Context, core.Adapter, core.Target) (int, bool) {
+	chat := sync.OnceValues(func() (int, bool) {
+		c, err := bridge.EvalChat(req)
+		if err != nil {
+			return 0, false // the schema cannot be built: the attempt refuses it
+		}
+		return inputEstimate(c), true
+	})
+	type estimate struct {
+		n  int
+		ok bool
+	}
+	var mu sync.Mutex
+	made := map[[2]string]estimate{} // by vendor and vendor model
+	return func(ctx context.Context, ad core.Adapter, t core.Target) (int, bool) {
+		if t.Via == core.TypeChat {
+			return chat()
+		}
+		key := [2]string{t.Vendor, t.VendorModel}
+		mu.Lock()
+		defer mu.Unlock()
+		if e, ok := made[key]; ok {
+			return e.n, e.ok
+		}
+		var e estimate
+		if enc, ok := core.AdapterAs[core.EvalEncoder](ad); ok {
+			if body, err := enc.EncodeEval(ctx, t, req); err == nil {
+				e = estimate{jsonEstimate(body), true}
+			}
+		}
+		made[key] = e
+		return e.n, e.ok
+	}
 }
 
 // evaluationVerdicts is resp's verdicts rebuilt in request order: one verdict per item, its answers in question

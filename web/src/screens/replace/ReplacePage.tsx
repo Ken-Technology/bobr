@@ -1,0 +1,532 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The Replace page, #/replace?from=<a>[,<b>][&to=<model>][&vendor=<v>&vendor_model=<id>]: moves every place that
+// names the old models to a new one in one change set. Card 1 picks the new model and compares them, card 2 lists
+// each place from the server's dry run with a checkbox, card 3 sums it up and applies. Until a model is picked, steps
+// 2 and 3 wait, greyed: step 2 lists every place that names the old models, step 3 holds Apply, off. Nothing is
+// written before Apply, and the old models stay in the project. The server plans every place; this page shows its
+// answers.
+import { Fragment, type ReactElement, type ReactNode, useEffect, useId, useState } from 'react';
+import { ApiError } from '../../api/client';
+import type { ModelSpec, ThinkingLevel } from '../../api/types';
+import { historyHref, howMany, undoable } from '../../lib/changeSets';
+import { andList } from '../../lib/describeChange';
+import { count } from '../../lib/format';
+import { mismatchText } from '../../lib/mismatchText';
+import { editRole, headerProblem, NAME } from '../../lib/objects';
+import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
+import { ReviewList } from '../../ui/BulkDrawer';
+import { ChangeLine } from '../../ui/ChangeLine';
+import { Combobox } from '../../ui/Combobox';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { callsHref, type EntityKind, EntityLink } from '../../ui/EntityLink';
+import { Select } from '../../ui/form';
+import { Button, Card, EmptyState, ErrorState, Field, Icon, PageHeader } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
+import { asksBehalf, useBehalf } from '../../ui/ObjectEditor';
+import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
+import { UndoSetDialog } from '../../ui/UndoSet';
+import { useReferences } from '../../ui/WhereUsed';
+import { renamedVendors } from '../registry/DuplicateModel';
+import { byName, specOf, useRegistry } from '../registry/registry';
+import { useUsage } from '../registry/usage';
+import {
+  factRows, groupOf, noteText, type Place, placeGroups, placesText, proposedName, type ReplaceAddress, replaceBody, replaceModel, type ReplaceRef,
+  type ReplaceRequest, type ReplaceResult, startTicked, takesLevel, vendorsOf, whereText,
+} from './replace';
+
+const mono = (s: string) => `\`${s}\``;
+const names = (xs: string[]) => andList(xs.map(mono));
+const word = (l: string) => LEVEL_WORDS[l] ?? l;
+
+// useDryRun sends body as a dry run whenever it (or round, or onBehalfOf) changes, and keeps the last answer while
+// the next one is on its way, so the places do not blink. error and loading are about the body sent last.
+// onBehalfOf is what a change key's dry run sends, so a field the server asked for runs the preview again.
+function useDryRun(body: ReplaceRequest | undefined, round: number, onBehalfOf?: string) {
+  const key = body ? JSON.stringify(body) + '\n' + (onBehalfOf ?? '') : '';
+  const [s, setS] = useState<{ key: string; round: number; data?: ReplaceResult; error?: unknown }>({ key: '', round: -1 });
+  useEffect(() => {
+    if (!body) return;
+    let live = true;
+    replaceModel(body, { dryRun: true, onBehalfOf }).then(
+      (data) => live && setS({ key, round, data }),
+      (error: unknown) => live && setS((p) => ({ key, round, data: p.data, error })),
+    );
+    return () => {
+      live = false;
+    };
+  }, [key, round]); // key stands for body and onBehalfOf
+  const current = s.key === key && s.round === round;
+  return { data: s.data, error: current ? s.error : undefined, loading: body !== undefined && !current };
+}
+
+// AGAIN is what a 409 at apply leads to: the page reads the places again.
+const AGAIN = 'Something changed after this page read it, so the places were read again: check them, then apply again.';
+
+// PICK_HINT is the line under the New model field until a model is picked.
+const PICK_HINT = 'Pick the model that takes its place, or type a new name.';
+
+// refusalText is a refused request in words. The server's "the places changed after the preview" says what AGAIN
+// says, so a 409 with it reads AGAIN alone; another 409, such as a version conflict, names what changed first.
+function refusalText(e: unknown, applying = false): string {
+  if (!(e instanceof ApiError)) return 'The server did not answer. Try again.';
+  if (applying && e.status === 409) return e.message.startsWith('the places changed after the preview') ? AGAIN : `${e.message}. ${AGAIN}`;
+  if (e.code === 'forbidden') return `${e.message}. Untick that place to apply the rest.`;
+  return e.message;
+}
+
+function Step({ n, title, hint, later, children }: { n: number; title: string; hint?: string; later?: boolean; children: ReactNode }) {
+  return (
+    <Card className={later ? 'rp-later' : undefined}>
+      <div className="rp-sh">
+        <span className="rp-n" aria-hidden="true">{n}</span>
+        <h2>{title}</h2>
+        <span className="sp" />
+        {hint && <span className="hint">{hint}</span>}
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+function Lede({ from }: { from: string[] }) {
+  return (
+    <p className="rp-lede">
+      <ChangeLine text={`Move everything that names ${from.map(mono).join(' or ')} to another model in one step. Nothing changes until you apply.`} />
+    </p>
+  );
+}
+
+export function ReplacePage({ address }: { address: ReplaceAddress }): ReactElement {
+  const r = useRegistry();
+  const session = useSession();
+  const [to, setTo] = useState<string | null>(proposedName(address) ?? null);
+  const { from } = address;
+  const page = (body: ReactNode) => (
+    <div className="rp-page">
+      <PageHeader icon="model" crumbs={[{ label: 'Models', href: href('models') }]}
+        title={from.length ? <>Replace <span className="mono">{from.join(', ')}</span></> : 'Replace a model'} />
+      {body}
+    </div>
+  );
+  const toModels = <a className="link" href={href('models')}>Open Models</a>;
+  if (!from.length) return page(<EmptyState title="Pick the model to replace: open it and press Replace everywhere, or tick it on Models." action={toModels} />);
+  if (r.error) return page(<ErrorState error={r.error} onRetry={r.reload} />);
+  if (r.loading) return page(null);
+  const missing = from.filter((f) => !byName(r.models, f));
+  if (missing.length) return page(<EmptyState title={`No model named ${andList(missing)}.`} action={toModels} />);
+  if (!can(session, editRole('model'))) return page(<EmptyState title="Replacing a model needs the change role." />);
+
+  const exists = to !== null && byName(r.models, to) !== undefined;
+  // The vendors the copy asks for its new name, as the server's Duplicate does: each whose id for from[0] is that
+  // name, less the vendor the address gives an id for.
+  const source = byName(r.models, from[0]);
+  const given = address.vendor && address.vendorModel ? address.vendor : undefined;
+  const renamed = source ? renamedVendors(specOf<ModelSpec>(source), from[0]).filter((v) => v !== given) : [];
+  const problem = to === null ? undefined
+    : from.includes(to) ? 'Pick a model other than the one it replaces.'
+    : !exists && !NAME.test(to) ? 'A model name is lowercase letters, digits, dots, dashes and underscores, and starts with a letter or digit.'
+    : undefined;
+  const picker = (
+    <div className="rp-pick">
+      <Field label="New model" error={problem} hint={to === null ? PICK_HINT : undefined}>
+        <Combobox value={to} allowCustom placeholder="Pick a model or type a new name" onChange={setTo}
+          options={r.models.filter((o) => !from.includes(o.name)).map((o) => ({ value: o.name, hint: vendorsOf(specOf<ModelSpec>(o)).join(', ') }))} />
+      </Field>
+      {to !== null && !exists && !problem && (
+        <p className="rp-new">
+          <ChangeLine text={`${mono(to)} does not exist yet: bobr adds it with the route, limits and price settings of ${mono(from[0])}${
+            renamed.length ? `, and asks ${names(renamed)} for ${mono(to)}, its new name` : ''}${
+            address.vendor && address.vendorModel ? `, and calls it ${mono(address.vendorModel)} at ${mono(address.vendor)}` : ''}.`} />
+        </p>
+      )}
+    </div>
+  );
+  return page(
+    <div className="scroll">
+      <div className="content rp">
+        {to === null || problem ? (
+          <>
+            <Lede from={from} />
+            <Step n={1} title="Replace with">
+              <div className="rp-b rp-one">{picker}</div>
+            </Step>
+            {/* The later steps wait for the pick: each says what it will hold, and Apply stays off with why. */}
+            <Step n={2} title="What changes" later>
+              <p className="rp-b rp-wait">Pick the new model to see what each of these places becomes, and choose which ones move.</p>
+              {from.map((f) => <PlacesNow key={f} name={f} titled={from.length > 1} />)}
+            </Step>
+            <Step n={3} title="Apply" later>
+              <div className="rp-b rp-go">
+                <p className="rp-wait">Then this sums up what moves. Apply writes it as one change set, which you can undo.</p>
+                <div className="rp-act">
+                  <Button variant="primary" disabled title="Pick a model first.">Apply</Button>
+                  <a className="btn gh" href={from.length === 1 ? href('models', from[0]) : href('models')}>Cancel</a>
+                  <span className="rp-hold">Pick a model first.</span>
+                </div>
+              </div>
+            </Step>
+          </>
+        ) : (
+          <ReplaceFlow key={to} from={from} to={to} exists={exists} vendor={address.vendor} vendorModel={address.vendorModel}
+            picker={picker} onWritten={r.reload} />
+        )}
+      </div>
+    </div>,
+  );
+}
+
+const LINKED: ReadonlySet<string> = new Set(['operation', 'group', 'model', 'budget', 'judge']);
+
+function PlaceName({ r }: { r: Place }) {
+  if (r.kind === 'settings') return <a className="ent mono" href={href('settings')}>{r.name}</a>;
+  return LINKED.has(r.kind) ? <EntityLink kind={r.kind as EntityKind} name={r.name} /> : <span className="mono">{r.name}</span>;
+}
+
+// Follows names the operations that take their model from a default, as the Used by card does: three by name, then
+// how many more.
+function Follows({ ops }: { ops: string[] }) {
+  const names = ops.map((o) => o.slice(o.indexOf('/') + 1));
+  const shown = names.slice(0, 3);
+  const more = names.length - shown.length;
+  return (
+    <p className="rp-fol">
+      {shown.map((n, i) => (
+        <Fragment key={n}>
+          {i > 0 && (i === shown.length - 1 && more === 0 ? ' and ' : ', ')}
+          <EntityLink kind="operation" name={n} preview={false} />
+        </Fragment>
+      ))}
+      {more > 0 && ` and ${count(more)} more`}
+      {names.length === 1 ? ' takes its model from here.' : ' take their model from here.'}
+    </p>
+  );
+}
+
+// PlacesNow is what names one old model before the new one is picked: the places Replace lists, grouped as step 2
+// groups them, each with what it is in Replace's words ("Default for its operations"). After a pick, step 2's
+// tables list the places the dry run plans, with what each becomes.
+function PlacesNow({ name, titled }: { name: string; titled?: boolean }) {
+  const refs = useReferences('model', name);
+  // With two or more old models, each one's places go under its name.
+  const head = titled && <h3 className="rp-mh">Used by <span className="mono">{name}</span></h3>;
+  let body: ReactNode = <p className="rp-b muted">Reading where it is named...</p>;
+  if (refs.error !== undefined) {
+    body = (
+      <p className="rp-b muted" role="alert">
+        <ChangeLine text={`Could not read where ${mono(name)} is used.`} /> <Button size="xs" onClick={refs.reload}>Try again</Button>
+      </p>
+    );
+  } else if (refs.data && !refs.data.length) {
+    body = <p className="rp-b muted"><ChangeLine text={`Nothing names ${mono(name)}: there is nothing to replace.`} /></p>;
+  } else if (refs.data) {
+    body = placeGroups(refs.data).map((g) => (
+      <section key={g.key} className="rp-g">
+        <h3>{g.label} <span className="faint">{count(g.refs.length)}</span></h3>
+        <ul className="rp-now" aria-label={g.label}>
+          {g.refs.map((x) => (
+            <li key={x.id}>
+              <PlaceName r={x} />
+              <span className="rp-where"><ChangeLine text={whereText(x)} /></span>
+              {x.follows?.length ? <Follows ops={x.follows} /> : null}
+            </li>
+          ))}
+        </ul>
+      </section>
+    ));
+  }
+  return <>{head}{body}</>;
+}
+
+function Compare({ c }: { c: ReplaceResult['compare'] }) {
+  return (
+    <table className="rp-cmp" aria-label="Old and new model">
+      <thead>
+        <tr>
+          <td />
+          {[...c.from, c.to].map((m) => <th key={m.name} scope="col" className="mono">{m.name}</th>)}
+          <td />
+        </tr>
+      </thead>
+      <tbody>
+        {factRows(c).map((row) => (
+          <tr key={row.label}>
+            <th scope="row">{row.label}</th>
+            {row.values.map((v, i) => <td key={i}><ChangeLine text={v} /></td>)}
+            <td className="rp-same">{row.same && <span><Icon name="check" size={12} />Same</span>}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+// FOLLOWS is the note Replace gives a family that follows the catalog's latest model: "family swift follows
+// acme/swift: the catalog may move its current model again" (internal/modelops/replace.go).
+const FOLLOWS = /^family (\S+) follows (\S+): /;
+
+// placeNote is a note that starts with a place's id ("operation/agents.plan#/settings/model: ...") with the place
+// named as its row names it: "`agents.plan`, its model: ...". A note on a block no row lists, such as one whose
+// inherited thinking level moves ("operation/search.embed#/settings/thinking: ..."), names its object instead.
+function placeNote(m: string, refs: ReplaceRef[]): string {
+  const f = FOLLOWS.exec(m);
+  if (f) return `Family ${mono(f[1])} follows ${mono(f[2])}: ${m.slice(f[0].length)}`;
+  const r = refs.find((x) => m.startsWith(`${x.id}: `));
+  if (r) return `${mono(r.name)}, ${whereText(r).replace(/^./, (c) => c.toLowerCase())}: ${m.slice(r.id.length + 2)}`;
+  const o = /^([a-z_]+)\/([^#\s]+)#(\S*): /.exec(m);
+  if (!o) return m;
+  const what = `${o[1].replace(/_/g, ' ')} ${mono(o[2])}`;
+  return `${o[3].startsWith('/variants/') ? `A variant of ${what}` : what.replace(/^./, (c) => c.toUpperCase())}: ${m.slice(o[0].length)}`;
+}
+
+// Warnings are the dry run's failed checks: a thinking level a model lacks under its own heading, the rest under
+// "bobr warns", as the bulk drawer shows them.
+function Warnings({ result }: { result?: ReplaceResult }) {
+  const failed = (result?.warnings ?? []).filter((w) => !w.ok);
+  return (
+    <>
+      {['Thinking levels the model lacks', 'bobr warns'].map((title, i) => {
+        const list = failed.filter((w) => (w.name === 'thinking_level') === (i === 0));
+        return list.length > 0 && (
+          <section key={title} className="rp-warns">
+            <h3>{title}</h3>
+            <ul>{list.map((w, j) => <li key={j}><ChangeLine text={!w.message ? w.name.replace(/_/g, ' ')
+              : i === 0 ? mismatchText(w.message) : placeNote(w.message, result!.refs)} /></li>)}</ul>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+function Done({ from, to, result, places, onUndo }: { from: string[]; to: string; result: ReplaceResult; places: string; onUndo(): void }) {
+  const id = useId();
+  const n = result.changes.length;
+  const set = result.change_set && result.change_set.id > 0 ? result.change_set : undefined;
+  const one = result.changes[0];
+  return (
+    <Card className="rp-done" role="status" aria-labelledby={id}>
+      <h2 id={id} className="rp-done-h"><span className="ok"><Icon name="check" size={14} /></span>{howMany(n, 'change')} applied</h2>
+      <p>
+        <ChangeLine text={`${mono(to)} takes the place of ${names(from)} in ${places || 'no place'}. ${names(from)} ${
+          from.length === 1 ? 'stays' : 'stay'} in the project, so you can switch back.`} />
+      </p>
+      <div className="rp-done-a">
+        {set && undoable(result.changes) && <Button icon="undo" onClick={onUndo}>Undo</Button>}
+        <a className="btn out" href={callsHref({ model: to })}><Icon name="calls" size={14} />See calls on the new model</a>
+        <a className="btn gh" href={href('models')}>Back to models</a>
+      </div>
+      <p className="rp-hist">
+        {set ? <a className="link" href={historyHref({ set: set.id })}>One entry in history</a>
+          : one ? <ChangeLine text={`One change, in the history of ${one.kind.replace(/_/g, ' ')} ${mono(one.name)}.`} /> : null}
+      </p>
+    </Card>
+  );
+}
+
+function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten }: {
+  from: string[]; to: string; exists: boolean; vendor?: string; vendorModel?: string; picker: ReactNode; onWritten(): void;
+}) {
+  const usage = useUsage('operation');
+  const [ticked, setTicked] = useState<Set<string>>();
+  const [levels, setLevels] = useState<Record<string, ThinkingLevel>>({});
+  const [note, setNote] = useState('');
+  const [round, setRound] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [done, setDone] = useState<{ result: ReplaceResult; places: string }>();
+  const [undoing, setUndoing] = useState(false);
+  const [undone, setUndone] = useState<string>();
+  // A change key names on whose behalf it replaces. The previews send the app's word (they store nothing), so typing
+  // the name does not ask them again; the apply sends the name.
+  const behalf = useBehalf();
+  const choice = { from, to, exists, vendor, vendorModel, levels };
+  // First every place with none ticked, then the ticked ones; nothing runs while the done state shows.
+  const listing = useDryRun(done ? undefined : replaceBody({ ...choice, ticked: undefined }), round, behalf.dry);
+  // The first listing ticks the places to start with; one read again (after a refusal or an undo) keeps the
+  // person's ticks on the places it still lists, so a place they unticked never comes back ticked.
+  useEffect(() => {
+    const refs = listing.data?.refs;
+    if (refs) setTicked((t) => (t ? new Set(refs.map((x) => x.id).filter((id) => t.has(id))) : startTicked(refs)));
+  }, [listing.data]);
+  const preview = useDryRun(done || !ticked ? undefined : replaceBody({ ...choice, ticked }), round, behalf.dry);
+  // A preview the server refused for want of On behalf of shows the field; the next preview sends the app's word.
+  const asked = listing.error ?? preview.error;
+  useEffect(() => {
+    if (asked !== undefined) behalf.failed(asked);
+    // behalf is a new object each render: the error is what this answers.
+  }, [asked]);
+
+  if (done) {
+    const set = done.result.change_set;
+    return (
+      <>
+        <Done from={from} to={to} result={done.result} places={done.places} onUndo={() => setUndoing(true)} />
+        {undoing && set && (
+          <UndoSetDialog id={set.id} title={set.title} onClose={() => setUndoing(false)}
+            onUndone={() => {
+              setUndoing(false);
+              setUndone(`Undone: ${howMany(done.result.changes.length, 'change')} reverted.`);
+              setDone(undefined);
+              setRound((k) => k + 1);
+              onWritten();
+            }} />
+        )}
+      </>
+    );
+  }
+
+  const base = preview.data ?? listing.data;
+  const refs = base?.refs ?? [];
+  const groups = placeGroups(refs);
+  const on = ticked ?? new Set<string>();
+  const result = preview.loading || preview.error !== undefined ? undefined : preview.data;
+  const n = result?.changes.length ?? 0;
+  const toLevels = base?.compare.to.thinking_levels ?? [];
+  // A follows row's problem from a preview that left it out is about being left out, so ticking it holds nothing:
+  // the next preview says whether it can take the model.
+  const blocked = refs.filter((x) => on.has(x.id) && x.problem && (x.role !== 'follows' || x.ticked));
+  // A follows row left out has a problem about being left out, which ticking fixes: it is not a place the new
+  // model cannot take.
+  const cannot = refs.filter((x) => x.problem && (x.role !== 'follows' || x.ticked));
+  const remapped = refs.filter((x) => on.has(x.id) && (x.thinking_note || x.dropped_vendors?.length));
+  const noteProblem = note.trim() ? headerProblem(note.trim()) : undefined;
+  const hold = !refs.length ? undefined
+    : on.size === 0 ? 'Tick at least one place.'
+    : blocked.length ? `Untick the places ${mono(to)} cannot take: ${names(blocked.map((x) => x.name))}.`
+    : undefined;
+  // refusal is what the apply would refuse with when no hold explains it: an operation left out that would break,
+  // or the server's own check.
+  const refusal = hold === undefined ? result?.refusal : undefined;
+  const alert = error ?? (preview.error !== undefined && !asksBehalf(preview.error) ? refusalText(preview.error) : undefined);
+  const tone = cannot.length ? 'bad' : remapped.length ? 'warn' : 'ok';
+  const sum = cannot.length
+    ? `${mono(to)} cannot take ${howMany(cannot.length, 'place')}: ${cannot.length === 1 ? 'it starts' : 'they start'} unticked below.`
+    : remapped.length
+      ? `${howMany(remapped.length, 'place')} ${remapped.length === 1 ? 'changes its' : 'change their'} thinking level or vendor order: see each below.`
+      : 'Nothing to remap: every ticked place keeps its thinking level and vendors.';
+  // A tick or a level the person changes asks a new preview, and a refused apply's note no longer holds.
+  const tick = (next: Set<string>) => {
+    setError(undefined);
+    setTicked(next);
+  };
+  const pick = (id: string, l: ThinkingLevel) => {
+    setError(undefined);
+    setLevels((v) => ({ ...v, [id]: l }));
+  };
+
+  async function apply() {
+    if (!ticked || !behalf.check()) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      // The preview's digest: the server writes only the plan the person saw, and answers 409 when it changed.
+      const body = { ...replaceBody({ ...choice, ticked }), ...(result?.digest ? { expect: result.digest } : {}) };
+      const res = await replaceModel(body, { dryRun: false, reason: note.trim() || undefined, onBehalfOf: behalf.value });
+      setUndone(undefined);
+      setDone({ result: res, places: placesText(groups, ticked) });
+      onWritten();
+    } catch (e) {
+      if (!behalf.failed(e)) {
+        setError(refusalText(e, true));
+        if (e instanceof ApiError && e.status === 409) setRound((k) => k + 1);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const calls = (x: ReplaceRef) => {
+    const u = groupOf(x) === 'operations' ? usage.of(x.name) : undefined;
+    return u ? count(u.calls) : '';
+  };
+  const thinking = (x: ReplaceRef): ReactNode => {
+    if (x.problem) return <span className="rp-th bad"><Icon name="info" size={14} /><span>{x.problem}</span></span>;
+    if (!on.has(x.id) || !takesLevel(x)) return '';
+    const picked = levels[x.id];
+    const select = toLevels.length > 0 && (x.thinking_note || picked) ? (
+      <Select<ThinkingLevel> aria-label={`Thinking for ${x.name} (${x.field})`} value={picked ?? x.new_thinking ?? ''}
+        options={toLevels.map((l) => ({ value: l, label: word(l) }))} onChange={(l) => pick(x.id, l)} />
+    ) : null;
+    if (x.thinking_note) return <span className="rp-th warn"><Icon name="info" size={14} /><span>{noteText(x.thinking_note)}</span>{select}</span>;
+    if (select) return <span className="rp-th">{select}</span>;
+    return x.new_thinking ? <span className="rp-th"><span className="muted">Kept:</span> {word(x.new_thinking)}</span> : '';
+  };
+  const columns: Column<ReplaceRef>[] = [
+    { key: 'name', header: 'Name', width: '22%', cell: (x) => <PlaceName r={x} /> },
+    { key: 'where', header: 'Where', width: '190px', cell: (x) => <ChangeLine text={whereText(x)} /> },
+    {
+      key: 'change', header: 'Now → after', width: '180px', cell: (x) => (
+        <span className="rp-na">
+          <span className="was">{x.model}</span>
+          <span className="now">{x.action === 'add' ? `${x.model}, ${to}` : to}</span>
+          {x.dropped_vendors?.length ? <small><ChangeLine text={`Its vendor order leaves out ${names(x.dropped_vendors)}`} /></small> : null}
+        </span>
+      ),
+    },
+    { key: 'thinking', header: 'Thinking', cell: thinking },
+    { key: 'calls', header: 'Calls, 7 days', align: 'right', width: '110px', cell: calls },
+  ];
+
+  return (
+    <>
+      {undone && <p className="rp-undone" role="status"><Icon name="undo" size={14} />{undone}</p>}
+      <Lede from={from} />
+      <Step n={1} title="Replace with">
+        <div className="rp-b rp-one">
+          {picker}
+          <div>
+            {base && <Compare c={base.compare} />}
+            {base && <p className={`rp-sum ${tone}`}><Icon name={tone === 'ok' ? 'check' : 'info'} size={16} /><ChangeLine text={sum} /></p>}
+          </div>
+        </div>
+      </Step>
+      <Step n={2} title="What changes" hint={refs.length ? `${count(on.size)} of ${howMany(refs.length, 'place')} ticked` : undefined}>
+        {listing.error !== undefined && <p className="rp-b"><span className="rp-err" role="alert">{refusalText(listing.error)}</span></p>}
+        {!base && listing.loading && <p className="rp-b muted">Reading where it is named...</p>}
+        {base && !refs.length && <p className="rp-b muted"><ChangeLine text={`Nothing names ${names(from)}: there is nothing to replace.`} /></p>}
+        {groups.map((g) => (
+          <section key={g.key} className="rp-g">
+            <h3>{g.label} <span className="faint">{count(g.refs.length)}</span></h3>
+            {g.key === 'operations' && g.refs.some((x) => x.role === 'follows') && (
+              <p className="rp-gn">An operation that takes its model from a default moves with that default. Tick it to give it the new model as its own.</p>
+            )}
+            <DataTable label={g.label} rows={g.refs} rowKey={(x) => x.id} columns={columns} selected={on} onSelect={tick} />
+          </section>
+        ))}
+      </Step>
+      <Step n={3} title="Apply">
+        <div className="rp-b rp-three">
+          <div>
+            <ul className="rp-list">
+              {!exists && <li><ChangeLine text={`Adds ${mono(to)} with ${mono(from[0])}'s route, limits and price settings`} /></li>}
+              <li><ChangeLine text={on.size ? `Points ${howMany(on.size, 'place')} at it: ${placesText(groups, on)}` : 'Points no place at it yet'} /></li>
+              <li><ChangeLine text={`Keeps ${names(from)} in the project, so you can switch back`} /></li>
+            </ul>
+            <Warnings result={result} />
+            {result && n > 0 && (
+              <details className="rp-more"><summary>Show what each object becomes</summary><ReviewList result={{ change_set: result.change_set, changes: result.changes }} /></details>
+            )}
+          </div>
+          <div className="rp-go">
+            <NoteField value={note} onChange={setNote} error={noteProblem} />
+            {behalf.field}
+            {hold && <p className="rp-hold"><ChangeLine text={hold} /></p>}
+            {refusal && !alert && <p className="rp-err" role="alert"><ChangeLine text={`Cannot apply: ${refusal}`} /></p>}
+            {alert && <p className="rp-err" role="alert">{alert}</p>}
+            <div className="rp-act">
+              <Button variant="primary" disabled={busy || !result || n === 0 || hold !== undefined || refusal !== undefined || noteProblem !== undefined}
+                onClick={() => void apply()}>
+                {!result || refusal ? 'Apply' : n === 0 ? 'Nothing to apply' : n === 1 ? 'Apply 1 change' : `Apply ${count(n)} changes`}
+              </Button>
+              <a className="btn gh" href={from.length === 1 ? href('models', from[0]) : href('models')}>Cancel</a>
+            </div>
+            {result && n > 0 && <p className="rp-foot">{n === 1 ? "One change, in that object's history." : `One entry in history. Undo restores all ${count(n)}.`}</p>}
+          </div>
+        </div>
+      </Step>
+    </>
+  );
+}

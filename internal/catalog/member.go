@@ -25,19 +25,17 @@ func init() {
 		Summary: "Let a person, or everyone of an email domain, sign in to the web app with a role",
 		Args: []Arg{whoArg,
 			{Name: "role", Kind: ArgString, Required: true, Help: "read, change or admin"}},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			return membersPatch(map[string]any{v.String("who"): v.String("role")}), nil
 		},
 		Print: printWrite,
 	})
 	register(Command{
-		Path:        []string{"member", "delete"},
-		Summary:     "Remove a member: the person or domain can no longer sign in with that entry",
-		Args:        []Arg{whoArg},
-		Write:       true,
-		NeedsReason: true,
+		Path:    []string{"member", "delete"},
+		Summary: "Remove a member: the person or domain can no longer sign in with that entry",
+		Args:    []Arg{whoArg},
+		Write:   true,
 		Build: func(v Values) (Request, error) {
 			return membersPatch(map[string]any{v.String("who"): nil}), nil
 		},

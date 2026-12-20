@@ -3,8 +3,9 @@
 
 // Package ratelimit enforces rate_limit objects on the call path: one in-memory token bucket per project, rate
 // limit and bucket, in each process, refilling at the limit's requests a minute divided over the live processes.
-// A call that finds a bucket full waits its turn up to the limit's wait_ms, else is refused with 429. Only the
-// job reads the database, for the count of live processes; a call never does.
+// A call that finds a bucket full waits its turn up to the limit's wait_ms, else is refused with 429. A limit at
+// entry keeps the same buckets for the tries at the route entries that name it (Room, TakeTry), and never waits.
+// Only the job reads the database, for the count of live processes; a call never does.
 package ratelimit
 
 import (
@@ -131,6 +132,9 @@ func (l *Limiter) Take(ctx context.Context, in core.RateLimitInput) core.RateLim
 	var enforce, observe []hit
 	for _, name := range slices.Sorted(maps.Keys(in.Snap.RateLimits)) {
 		spec := in.Snap.RateLimits[name]
+		if spec.AtEntry() {
+			continue // counts tries at the entries that name it (TakeTry), never calls
+		}
 		bk, rpm, ok := spec.Bucket(in.Call)
 		if !ok {
 			continue
@@ -153,7 +157,7 @@ func (l *Limiter) Take(ctx context.Context, in core.RateLimitInput) core.RateLim
 	var worst *hit               // the full limit with the longest wait
 	for i := range enforce {
 		h := &enforce[i]
-		h.b = l.refill(in.Project, h, now)
+		h.b = l.refill(bucketKey{in.Project, h.name, h.bucket}, h.rpm, now)
 		if w := h.b.wait(); w > 0 {
 			if ms := time.Duration(h.spec.WaitMS) * time.Millisecond; allowed < 0 || ms < allowed {
 				allowed = ms
@@ -178,7 +182,7 @@ func (l *Limiter) Take(ctx context.Context, in core.RateLimitInput) core.RateLim
 	}
 	for i := range observe {
 		h := &observe[i]
-		b := l.refill(in.Project, h, now)
+		b := l.refill(bucketKey{in.Project, h.name, h.bucket}, h.rpm, now)
 		if b.wait() > 0 {
 			if m == nil {
 				m = mark(h, core.RateLimitObserved)
@@ -207,12 +211,50 @@ func (l *Limiter) Take(ctx context.Context, in core.RateLimitInput) core.RateLim
 	}
 }
 
-// refill finds or makes h's bucket, sized for h.rpm over the live processes, and adds the tokens due since its
-// last use. Call with l.mu held.
-func (l *Limiter) refill(project string, h *hit, now time.Time) *bucket {
+// Room implements core.RateLimiter for a rate limit at entry: how long until b holds a whole request, in this
+// process's share of it, as Take sees a bucket. It takes nothing.
+func (l *Limiter) Room(b core.EntryBucket) time.Duration {
+	if b.RPM <= 0 {
+		return 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.refill(bucketKey{b.Project, b.Limit, b.Bucket}, b.RPM, l.o.Clock.Now()).wait()
+}
+
+// TakeTry implements core.RateLimiter for a rate limit at entry: it takes one request from b when b holds a whole
+// one, under the lock, so two tries never take its last; else it takes nothing and returns the wait. A try never
+// waits, so the bucket never goes below 0. give puts the request back, once, up to the bucket's size.
+func (l *Limiter) TakeTry(b core.EntryBucket) (give func(), wait time.Duration) {
+	if b.RPM <= 0 {
+		return func() {}, 0
+	}
+	k := bucketKey{b.Project, b.Limit, b.Bucket}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	bk := l.refill(k, b.RPM, l.o.Clock.Now())
+	if w := bk.wait(); w > 0 {
+		return nil, w
+	}
+	bk.tokens--
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			// The job may have dropped the bucket meanwhile, when it refilled: a new one starts full.
+			if cur := l.buckets[k]; cur != nil {
+				cur.tokens = min(cur.tokens+1, cur.burst)
+			}
+		})
+	}, 0
+}
+
+// refill finds or makes bucket k, sized for rpm over the live processes, and adds the tokens due since its last
+// use. Call with l.mu held.
+func (l *Limiter) refill(k bucketKey, rpm int, now time.Time) *bucket {
 	live := float64(max(1, l.live))
-	per, burst := 60*live/float64(h.rpm), max(1, float64(h.rpm)/live)
-	k := bucketKey{project, h.name, h.bucket}
+	per, burst := 60*live/float64(rpm), max(1, float64(rpm)/live)
 	b := l.buckets[k]
 	if b == nil {
 		b = &bucket{tokens: burst, at: now}

@@ -71,6 +71,10 @@ type BudgetStore interface {
 	// LedgerSum sums the trusted ledger rows the spec counts in the window that starts at
 	// windowStart, by bucket, and returns the SQL it ran, for explain.
 	LedgerSum(ctx context.Context, project string, spec BudgetSpec, windowStart time.Time) (buckets map[string]float64, sql string, err error)
+	// QuotaSpend sums cost_usd of the trusted, operator-paid calls started at or after since, by the value of field
+	// ("caller" or "tenant"), for the values named: what a quota on each would have counted so far. A value with no
+	// call is absent from the map. Another field is ErrInvalid.
+	QuotaSpend(ctx context.Context, project, field string, values []string, since time.Time) (map[string]float64, error)
 	// PreviewBudget replays the spec over the ledger's current and previous windows. Every slice in
 	// the answer is [] when empty, never nil: OpenAPI makes each one a required array.
 	PreviewBudget(ctx context.Context, project string, spec BudgetSpec, now time.Time) (BudgetPreview, error)

@@ -16,18 +16,18 @@ import (
 func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := core.SpendFilter{By: q.Get("by"), Interval: q.Get("interval"), Group: q.Get("group"), Operation: q.Get("operation")}
-	f.Tenant = q.Get("tenant")
+	f.Tenant, f.Caller = q.Get("tenant"), q.Get("caller")
 	bad := func(msg string) { writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", msg) }
-	if msg := textFilters(q, "group", "operation", "tenant"); msg != "" {
+	if msg := textFilters(q, "group", "operation", "tenant", "caller"); msg != "" {
 		bad(msg)
 		return
 	}
 	switch f.By {
 	case "":
 		f.By = "group"
-	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source", "payer", "tenant", "variant":
+	case "group", "operation", "model", "vendor", "tier", "status", "day", "run", "lane", "experiment", "source", "payer", "tenant", "variant", "caller":
 	default:
-		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant or variant")
+		bad("by must be group, operation, model, vendor, tier, status, day, run, lane, experiment, source, payer, tenant, variant or caller")
 		return
 	}
 	seam, msg := seamFilters(q, "run", "source", "tagged")
@@ -82,6 +82,7 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
+	f.FormerNames = a.formerNames(principal(r).Project)
 	rows, err := a.p.Store.Spend(r.Context(), principal(r).Project, f)
 	if err != nil {
 		a.writeStoreError(w, FormatAdmin, err)
@@ -97,6 +98,29 @@ func (a *API) getSpend(w http.ResponseWriter, r *http.Request) {
 		Rows  []core.SpendRow `json:"rows"`
 		Total spendTotal      `json:"total"`
 	}{rows, spendTotal{SpendRow: total}})
+}
+
+// formerNames is the project's former names that still stand for an object, from its snapshot, so spend and the
+// call list count a renamed object's old rows under its current name. A former name a live object holds again
+// means that object, as a call to it does (core.Snapshot.CurrentName): its rows stay its own. When the snapshot
+// does not read it is nil: the answer is then what it was before renames were followed.
+func (a *API) formerNames(project string) core.FormerNames {
+	snap, err := a.p.Registry.Snapshot(project)
+	if err != nil || len(snap.FormerNames) == 0 {
+		return nil
+	}
+	out := core.FormerNames{}
+	for kind, m := range snap.FormerNames {
+		for former := range m {
+			if cur, renamed := snap.CurrentName(kind, former); renamed {
+				if out[kind] == nil {
+					out[kind] = map[string]string{}
+				}
+				out[kind][former] = cur
+			}
+		}
+	}
+	return out
 }
 
 // spendTotal is the total as answered: a SpendRow without key, day and others. Its own Key, always nil,

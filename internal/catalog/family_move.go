@@ -21,8 +21,7 @@ func init() {
 			{Name: "name", Kind: ArgString, Positional: true, Required: true, Help: "the family, such as swift"},
 			{Name: "to", Kind: ArgString, Required: true, Help: "a model of the project, such as swift-3, or a catalog identity, such as acme/swift-3"},
 		},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			return Request{Method: "POST", Path: "/admin/v1/families/" + url.PathEscape(v.String("name")) + "/move",
 				Body: map[string]string{"to": v.String("to")}}, nil
@@ -38,8 +37,7 @@ func init() {
 			{Name: "expected-move", Kind: ArgInt, Help: "the id of the move you mean to revert, as bobr family moves lists it; " +
 				"when another move is the last one, nothing changes"},
 		},
-		Write:       true,
-		NeedsReason: true,
+		Write: true,
 		Build: func(v Values) (Request, error) {
 			req := Request{Method: "POST", Path: "/admin/v1/families/" + url.PathEscape(v.String("name")) + "/revert"}
 			if v.Has("expected-move") {
@@ -58,7 +56,8 @@ type manualAnswer struct {
 	WouldHold []string     `json:"would_hold"`
 }
 
-// manualPrintMove prints the move, or what a dry run would do, then each reason the catalog would have held it for.
+// manualPrintMove prints the move, or what a dry run would do, then each reason the catalog would have held it for,
+// then a warn: line for each setting it leaves asking for a thinking level the new model lacks.
 func manualPrintMove(w io.Writer, body []byte) error {
 	var ans manualAnswer
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -76,10 +75,11 @@ func manualPrintMove(w io.Writer, body []byte) error {
 			fmt.Fprintf(w, "  %s\n", reason)
 		}
 	}
-	return nil
+	return printWarnings(w, body)
 }
 
-// manualPrintRevert prints the reverted move, or what a dry run would do.
+// manualPrintRevert prints the reverted move, or what a dry run would do, then a warn: line for each setting it
+// leaves asking for a thinking level the new model lacks.
 func manualPrintRevert(w io.Writer, body []byte) error {
 	var ans manualAnswer
 	if err := json.Unmarshal(body, &ans); err != nil {
@@ -92,5 +92,8 @@ func manualPrintRevert(w io.Writer, body []byte) error {
 	} else {
 		_, err = fmt.Fprintf(w, "%s moved back from %s to %s (move %d reverted).\n", m.Family, m.ToModel, m.FromModel, m.ID)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return printWarnings(w, body)
 }

@@ -103,10 +103,26 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor capabilities and timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["low"]},"timeout_ms":30000}]}]}`, ""},
 		{"route vendor bad thinking level", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","capabilities":{"thinking_levels":["huge"]}}]}]}`, "route[0].vendors[0].capabilities.thinking_levels[0]"},
 		{"route vendor negative timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":-1}]}]}`, "timeout_ms"},
+		{"route vendor stream bounds", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":30000,"first_token_ms":3000,"idle_ms":10000}]}]}`, ""},
+		{"route vendor first token bound with no timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":3600000}]}]}`, ""},
+		{"route vendor negative first token bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":-1}]}]}`, "route[0].vendors[0].first_token_ms: must be >= 0"},
+		{"route vendor first answer bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":30000,"first_token_ms":1000,"first_answer_ms":3000}]}]}`, ""},
+		{"route vendor negative first answer bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_answer_ms":-1}]}]}`, "route[0].vendors[0].first_answer_ms: must be >= 0"},
+		{"route vendor non-integer first answer bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_answer_ms":2.5}]}]}`, "first_answer_ms"},
+		{"route vendor negative idle bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","idle_ms":-5}]}]}`, "route[0].vendors[0].idle_ms: must be >= 0"},
+		// A write refuses a stream bound above MaxTimeoutMS, a first_token_ms or first_answer_ms at or above timeout_ms,
+		// or a first_token_ms at or above first_answer_ms (the store's checks); a model stored with one, or whose
+		// timeout_ms was lowered under it, still loads.
+		{"route vendor first token bound above an hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":3600001}]}]}`, ""},
+		{"route vendor first token bound past timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":2000,"first_token_ms":5000}]}]}`, ""},
+		{"route vendor first answer bound past timeout", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","timeout_ms":2000,"first_answer_ms":5000}]}]}`, ""},
+		{"route vendor first token bound past first answer", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":5000,"first_answer_ms":2000}]}]}`, ""},
+		{"route vendor idle bound above an hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","idle_ms":3600001}]}]}`, ""},
+		{"route vendor non-integer first token bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","first_token_ms":1.5}]}]}`, "first_token_ms"},
 		{"route vendor retry budget", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":120000}]}]}`, ""},
-		{"route vendor retry budget of one hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"circuit_open":"retry"},"retry_ms":3600000}]}]}`, ""},
-		{"route vendor retry budget above one hour", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":3600001}]}]}`, "route[0].vendors[0].retry_ms: must be from 0 to 3600000 (one hour)"},
-		{"route vendor negative retry budget", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":-1}]}]}`, "route[0].vendors[0].retry_ms: must be from 0 to 3600000 (one hour)"},
+		// A write refuses retry_ms above MaxRetryMS (the store's check); a model stored with more before still loads.
+		{"route vendor retry budget above the write bound", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"circuit_open":"retry"},"retry_ms":3600000}]}]}`, ""},
+		{"route vendor negative retry budget", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"retry"},"retry_ms":-1}]}]}`, "route[0].vendors[0].retry_ms: must be >= 0"},
 		{"route vendor retry budget with no retry rule", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","on":{"server_error":"next_tier"},"retry_ms":1000}]}]}`, "route[0].vendors[0].retry_ms: needs an on rule that says retry"},
 		// Route vendor request caps: max_tokens 0 to 1,000,000 (0 or absent: no bound), reasoning a thinking level.
 		{"route vendor max_tokens 0", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":0}]}]}`, ""},
@@ -114,6 +130,35 @@ func TestDecodeSpec(t *testing.T) {
 		{"route vendor max_tokens above the cap", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":1000001}]}]}`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{"route vendor negative max_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":-1}]}]}`, "route[0].vendors[0].max_tokens: must be from 0 (no bound) to 1000000"},
 		{"route vendor bad reasoning", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","reasoning":"huge"}]}]}`, `route[0].vendors[0].reasoning: unknown thinking level "huge"`},
+		// A route vendor's body: named fields of any JSON value, on a live lane only.
+		{"route vendor body", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","body":{"provider":{"ignore":["p1"],"max_price":{"prompt":0.15}},"flag":null}}]}]}`, ""},
+		{"route vendor body empty name", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","body":{"":1}}]}]}`, "route[0].vendors[0].body: a field name must not be empty"},
+		{"route vendor body on batch", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch","body":{"provider":{"sort":"price"}}}]}]}`, "route[0].vendors[0].body: applies to live calls only"},
+		// A route vendor's max_input_tokens: at least 1, absent for no limit. 0 is refused, not read as no limit.
+		{"route vendor max_input_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":2400}]},{"vendors":[{"vendor":"v2","vendor_model":"x","max_input_tokens":1}]}]}`, ""},
+		{"route vendor max_input_tokens 0", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":0}]}]}`, "route[0].vendors[0].max_input_tokens: must be at least 1; leave it out for no limit"},
+		{"route vendor negative max_input_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":-2400}]}]}`, "route[0].vendors[0].max_input_tokens: must be at least 1; leave it out for no limit"},
+		{"route vendor fractional max_input_tokens", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":2400.5}]}]}`, "max_input_tokens"},
+		// A vendor batch line is never checked against it, so a lane batch entry refuses it; flex and sync take it.
+		{"route vendor max_input_tokens on a batch lane entry", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch","max_input_tokens":2400}]}]}`, "route[0].vendors[0].max_input_tokens: applies to live calls only; a lane batch entry's vendor batch lines are never checked against it"},
+		{"route vendor max_input_tokens on a flex lane entry", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"flex","max_input_tokens":2400}]}]}`, ""},
+		// Chat and evaluation calls read it, at every entry: an evaluation model takes it on an entry that serves the
+		// type itself and on a via chat one. A model of another type refuses it.
+		{"route vendor max_input_tokens on an embedding model", KindModel, `{"types":["embedding"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":2400}]}]}`, "route[0].vendors[0].max_input_tokens: applies to chat and evaluation calls only, and the model's types include neither"},
+		{"route vendor max_input_tokens on an ocr model", KindModel, `{"types":["ocr"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","via":"chat","max_input_tokens":2400}]}]}`, "route[0].vendors[0].max_input_tokens: applies to chat and evaluation calls only, and the model's types include neither"},
+		{"route vendor max_input_tokens on an evaluation model", KindModel, `{"types":["evaluation"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":2400}]},{"vendors":[{"vendor":"v2","vendor_model":"x","via":"chat","max_input_tokens":1}]}]}`, ""},
+		{"route vendor max_input_tokens on a chat and evaluation model", KindModel, `{"types":["chat","evaluation"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":2400}]}]}`, ""},
+		{"route vendor max_input_tokens 0 on an evaluation model", KindModel, `{"types":["evaluation"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_input_tokens":0}]}]}`, "route[0].vendors[0].max_input_tokens: must be at least 1; leave it out for no limit"},
+		{"route vendor max_input_tokens on an evaluation model's batch lane entry", KindModel, `{"types":["evaluation"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch","max_input_tokens":2400}]}]}`, "route[0].vendors[0].max_input_tokens: applies to live calls only; a lane batch entry's vendor batch lines are never checked against it"},
+		// A route vendor's rate_limit names a rate limit at entry; the store checks it exists. Like max_input_tokens it is
+		// read on chat and evaluation calls only, and never on a lane batch entry.
+		{"route vendor rate_limit", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","rate_limit":"per-entry"},{"vendor":"v2","vendor_model":"x","lane":"flex","rate_limit":"per-entry"}]}]}`, ""},
+		{"route vendor bad rate_limit name", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","rate_limit":"Per Entry"}]}]}`, `route[0].vendors[0].rate_limit: must be a rate limit name, got "Per Entry"`},
+		{"route vendor rate_limit not a string", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","rate_limit":600}]}]}`, "rate_limit"},
+		{"route vendor rate_limit on a batch lane entry", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","lane":"batch","rate_limit":"per-entry"}]}]}`, "route[0].vendors[0].rate_limit: applies to live calls only; a lane batch entry's vendor batch lines are never counted"},
+		{"route vendor rate_limit on an embedding model", KindModel, `{"types":["embedding"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","rate_limit":"per-entry"}]}]}`, "route[0].vendors[0].rate_limit: applies to chat and evaluation calls only, and the model's types include neither"},
+		{"route vendor rate_limit on a pool tier", KindModel, `{"types":["chat"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","rate_limit":"per-entry"},{"vendor":"v2","vendor_model":"x"}],"pool":{}},{"vendors":[{"vendor":"v3","vendor_model":"x","rate_limit":"per-entry"}]}]}`, "route[0].vendors[0].rate_limit: not supported on pool tiers: a pool has its own queue and slot accounting"},
+		{"route vendor rate_limit on an evaluation model", KindModel, `{"types":["evaluation"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","rate_limit":"per-entry"}]},{"vendors":[{"vendor":"v2","vendor_model":"x","via":"chat","rate_limit":"per-entry"}]}]}`, ""},
 		// The caps shape chat requests only: a model with no chat type refuses them.
 		{"route vendor max_tokens on an embedding model", KindModel, `{"types":["embedding"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","max_tokens":3000}]}]}`, "route[0].vendors[0].max_tokens: applies to chat calls only, and the model's types include no chat"},
 		{"route vendor reasoning on an evaluation model", KindModel, `{"types":["evaluation"],"route":[{"vendors":[{"vendor":"v1","vendor_model":"x","via":"chat","reasoning":"low"}]}]}`, "route[0].vendors[0].reasoning: applies to chat calls only, and the model's types include no chat"},

@@ -158,6 +158,28 @@ export function sentence(status: BudgetStatus, explain?: BudgetExplain): string 
   return `Counts ${scopeWords(s)}, ${w}`;
 }
 
+// bucketParts splits a bucket name into its dimensions and values, in order: "tenant=t1,vendor=fake-a" is
+// [["tenant", "t1"], ["vendor", "fake-a"]]. A part with no "=" has no dimension.
+export function bucketParts(bucket: string): [string, string][] {
+  return bucket.split(',').map((p) => {
+    const i = p.indexOf('=');
+    return i < 0 ? ['', p] : [p.slice(0, i), p.slice(i + 1)];
+  });
+}
+
+// bucketText is a bucket name in words, as the page draws it: "tenant t1, vendor fake-a"; an empty value, as the
+// bucket of calls with no tenant, is "no tenant".
+export function bucketText(bucket: string): string {
+  return bucketParts(bucket).map(([d, v]) => (!d ? v : v ? `${d} ${v}` : `no ${d}`)).join(', ');
+}
+
+// bucketMatches says whether a bucket matches the list's search: each comma-separated part of the text is in its name
+// as the API writes it (tenant=t1) or as the table shows it (tenant t1), case aside, in any order.
+export function bucketMatches(bucket: string, text: string): boolean {
+  const forms = [bucket, bucketText(bucket)].map((s) => s.toLowerCase());
+  return text.toLowerCase().split(',').map((p) => p.trim()).filter(Boolean).every((p) => forms.some((f) => f.includes(p)));
+}
+
 // amountOf is n with its unit: "$4.10", "2M tokens", "9 calls".
 export function amountOf(metric: BudgetMetric | undefined, n: number): string {
   return amount(metric, n) + unit(metric);
@@ -253,13 +275,20 @@ export function isZero(n: number): boolean {
   return Math.abs(n) < 1e-9;
 }
 
-// lookupBucket is the bucket a search asks the server for: the text when it holds "=", else
+// lookupBucket is the bucket a search asks the server for: the text read as pairs ("tenant t-new, vendor fake-a",
+// "no tenant", "vendor=fake-a,tenant=t-1") when it gives one value for each dimension the budget splits by, in any
+// order, named in split_by order as the server names buckets; else the text when it holds "="; else
 // "<dimension>=<text>" for a budget split by one dimension; null when the text cannot name one.
 export function lookupBucket(text: string, spec: BudgetSpec): string | null {
   const t = text.trim();
   if (!t) return null;
+  const dims: readonly string[] = spec.split_by ?? [];
+  const pairs = t.split(',').map((p) => p.trim())
+    .map((p) => /^([^=\s]+)=(.*)$/.exec(p) ?? /^no (\S+)$/.exec(p) ?? /^(\S+)\s+(.+)$/.exec(p));
+  const named = new Map(pairs.flatMap((m) => (m && dims.includes(m[1]) ? [[m[1], (m[2] ?? '').trim()] as const] : [])));
+  if (pairs.length === dims.length && named.size === dims.length) return dims.map((d) => `${d}=${named.get(d)}`).join(',');
   if (t.includes('=')) return t;
-  return spec.split_by?.length === 1 ? `${spec.split_by[0]}=${t}` : null;
+  return dims.length === 1 ? `${dims[0]}=${t}` : null;
 }
 
 // sortBuckets orders buckets by used share, highest first, then by name.

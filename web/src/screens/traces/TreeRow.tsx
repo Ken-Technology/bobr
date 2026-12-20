@@ -72,7 +72,7 @@ export function TreeRow({ item, selected, onSelect, onMore }: {
       <button type="button" className="tv-main" aria-pressed={selected} onClick={onSelect}>
         {span ? <Type icon={TYPE_ICON[span.type] ?? 'hist'} label={span.type} /> : <Type icon="calls" label="call" />}
         <span className="tv-name">{span ? span.name : node!.operation}</span>
-        {span && node && <Pill tone="violet">through bobr</Pill>}
+        {span && node && <Pill>through bobr</Pill>}
         {node ? <CallFacts node={node} /> : span && (
           <>
             <Status tone={TONE[span.status]}>{span.status}</Status>
@@ -85,7 +85,7 @@ export function TreeRow({ item, selected, onSelect, onMore }: {
       {node && (prompt || node.attempts.length > 0) && (
         <div className="tv-sub">
           {prompt && (
-            <a className="tv-prompt mono" href={`${href('prompts', prompt.name)}?version=${encodeURIComponent(prompt.version)}`}>{node.prompt}</a>
+            <a className="ent mono tv-prompt" href={`${href('prompts', prompt.name)}?version=${encodeURIComponent(prompt.version)}`}>{node.prompt}</a>
           )}
           {node.attempts.map((a) => <Attempt key={a.row_id || a.span_id} a={a} />)}
         </div>

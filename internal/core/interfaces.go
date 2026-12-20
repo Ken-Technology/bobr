@@ -36,6 +36,8 @@ type Snapshot struct {
 
 	RateLimits map[string]RateLimitSpec // rate limits: live rate limits by name, with defaults
 
+	FormerNames FormerNames // each former name of the project's objects, by kind; nil when none
+
 	// tenancy: the live tenant keys and the stored picks, so a call reads neither from the database. The one read is
 	// the tenant key check's: whether each key a call would run on is still live (Store.TenantKeyStates).
 	TenantKeys   map[string]TenantKey // live tenant keys by id, Sealed included
@@ -125,11 +127,14 @@ type PutObject struct {
 	OriginAt        *time.Time // when the version was first made, elsewhere; nil for none (admin only)
 	OriginBy        string     // who first made it; needs OriginAt
 	DryRun          bool       // validate and compute the change, write nothing; the returned Change has ID 0
+	// RenameFrom is the object's name before this write: the write moves that object to Name, with its history.
+	// ExpectedVersion then names the version of that object. "" for any other write.
+	RenameFrom string
 }
 
 // Audit is who makes a key or secret write, and why. The store writes it on the change row.
 type Audit struct {
-	Reason     string // X-Bobr-Reason, required
+	Reason     string // X-Bobr-Reason: the change's note; "" when none
 	Actor      string // key name, user email, or the part of bobr that writes, like "gateway"
 	ActorKind  string // "key" | "user" | "system"
 	OnBehalfOf string // X-Bobr-On-Behalf-Of, optional
@@ -145,6 +150,7 @@ var (
 	ErrUnreadable      = errors.New("unreadable")     // a call that needs a stored object this binary cannot decode; wrap it with which
 	ErrForbidden       = errors.New("forbidden")      // the caller's role may not make this write; 403
 	ErrCheckFailed     = errors.New("check failed")   // a promotion check failed; 409; wrapped by *CheckError
+	ErrBusy            = errors.New("busy")           // a write that would wait for a lock another write holds: try it again later
 )
 
 // ErrNoModel is a resolve of an operation that sets no model when the request names none: its callers name the
@@ -203,6 +209,15 @@ type Store interface {
 	// Put would return for it, such as ErrVersionConflict.
 	PutMany(ctx context.Context, puts []PutObject) ([]Object, []Change, error)
 	GetChange(ctx context.Context, project string, id int64) (*Change, error)
+	// GetChangeSet returns a change set and its changes in id order. ErrNotFound when the project has no such set.
+	GetChangeSet(ctx context.Context, project string, id int64) (*ChangeSet, []Change, error)
+	// ListChangesBy returns the changes f picks, newest first. With f.CollapseSets, a change set appears once, as
+	// its newest change f keeps, and a later page does not bring it back.
+	ListChangesBy(ctx context.Context, project string, f ChangeFilter) ([]Change, error)
+	// ListChangeSets returns the change sets f picks, newest first.
+	ListChangeSets(ctx context.Context, project string, f ChangeSetFilter) ([]ChangeSet, error)
+	// GetChangeSets returns the sets of ids that exist in project, in id order; unknown ids are left out.
+	GetChangeSets(ctx context.Context, project string, ids []int64) ([]ChangeSet, error)
 	// SetChangeOrigin sets the original time and author of a change that has none and answers the change. It
 	// writes one change of kind origin with a's actor and reason in the same transaction. A change that has one
 	// is ErrConflict; no such change is ErrNotFound; a change of a kind in ChangeOnlyKinds is ErrInvalid.
@@ -236,12 +251,28 @@ type Store interface {
 	// in the map. The API's key check calls it with every key its waiting requests send.
 	FindKeys(ctx context.Context, sha256Hexes []string) (map[string]APIKey, error)
 	ListKeys(ctx context.Context, project string) ([]APIKey, error)
+	// TouchKeys sets each key's last_used_at to the later of the stored time and the given one, by key id, in one
+	// statement. An id no key has is skipped.
+	TouchKeys(ctx context.Context, used map[string]time.Time) error
 	// RevokeKey sets the key's RevokedAt and returns the revoked key. A key
 	// already revoked is returned as it is, with a nil Change; nothing is written.
 	// Revoking the project's last live admin key is an error wrapping ErrConflict
 	// ("this is the project's last admin key"), decided inside the write's
 	// transaction, so two revokes at once cannot both pass.
 	RevokeKey(ctx context.Context, project, id string, a Audit) (*APIKey, *Change, error)
+	// RenameKey renames a key, relabels its history, records its former name and rewrites the budgets and the quota
+	// that name it as a caller, in one transaction; two or more changes share a change set. The key's secret, role
+	// and grants stay. A revoked key and a name out of KeyNameRule are ErrInvalid; a name another key has, revoked keys
+	// included, or a former name of another key is ErrConflict. A dry run writes nothing and answers ids 0.
+	RenameKey(ctx context.Context, project, id, to string, a Audit, dryRun bool) (*ChangeSet, *APIKey, []Change, error)
+	// RevokeKeys revokes every live key of ids in one transaction, one change row each; two or more changes share a
+	// change set. A key already revoked is answered as it is. An unknown id is ErrNotFound, a batch that leaves no live
+	// admin key ErrConflict; either writes nothing. A dry run answers ids 0 and writes nothing. The keys come back in
+	// the order of ids, as they are after the write.
+	RevokeKeys(ctx context.Context, project string, ids []string, a Audit, dryRun bool) (*ChangeSet, []APIKey, []Change, error)
+	// UpdateKeyRoles sets role on every key of ids, with the same rules; a revoked key is ErrInvalid, and so is a key
+	// with a tenant or grants given a role other than call or change.
+	UpdateKeyRoles(ctx context.Context, project string, ids []string, role Role4Key, a Audit, dryRun bool) (*ChangeSet, []APIKey, []Change, error)
 
 	// PutSecret creates or replaces a secret.
 	PutSecret(ctx context.Context, project, name string, ciphertext []byte, a Audit) (*Change, error)
@@ -273,7 +304,10 @@ type Store interface {
 	// PutCapture stores c's CallID, Project, Operation, CreatedAt and ExpiresAt with
 	// the two sealed texts. It ignores c.Request and c.Response, the plaintext,
 	// and never writes them. It stores nothing, with no error, when the store
-	// holds c.Operation as sensitive now.
+	// holds c.Operation as sensitive now, or when c.TraceID is capture off. It
+	// waits for a write in progress that holds c.Project's or c.TraceID's lock,
+	// a moment at most: when the write holds it longer, it answers ErrBusy and
+	// stores nothing, and the capture is tried again later.
 	PutCapture(ctx context.Context, c Capture, ciphertextRequest, ciphertextResponse []byte) error
 	GetCapture(ctx context.Context, project, callID string) (ciphertextRequest, ciphertextResponse []byte, err error)
 	DeleteExpiredCaptures(ctx context.Context, now time.Time) (int64, error)
@@ -311,6 +345,10 @@ type Store interface {
 	// catalog: the model catalog's store interface.
 	CatalogStore
 
+	// inbox: the inbox's store interface.
+	InboxStore
+	VendorKeyStore
+
 	// adapters: the vendor adapters' store interface.
 	VerdictStore
 
@@ -322,6 +360,7 @@ type Store interface {
 	// tenancy: the tenants' store interface.
 	TenantKeyStore
 	PickStore
+	TenantDataStore
 
 	// surfaces: the CLI's, MCP's and web app's store interface.
 }
@@ -335,6 +374,7 @@ type ResolveInput struct {
 	RequestedModel string
 	Type           OperationType
 	Tenant         string
+	Caller         string // the key or person making the call: the ledger row's caller
 	Entity         string
 	UnitKey        string
 	Lane           string // "" or LaneSync for a live call; only the batch workstream resolves another lane
@@ -439,8 +479,9 @@ type Target struct {
 	ThinkingBudgets map[ThinkingLevel]int // the route vendor's capabilities when set, else the model's
 	NoTemperature   bool                  // RouteVendor.DropsTemperature of the entry: no codec writes a temperature
 
-	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote. An adapter sends
-	// a field it wrote only when it holds the claim's value, and else fails with kind privacy, sending nothing.
+	// tenancy: ExtraBody holds top-level body fields the adapter adds, never over a field it wrote: a privacy claim's
+	// (Route.Send), merged into the route entry's own (Route.Body) when it sets any. An adapter sends a field it wrote
+	// only when it holds the value here, and else fails with kind privacy, sending nothing.
 	ExtraBody map[string]json.RawMessage
 }
 
@@ -474,10 +515,43 @@ type VendorError struct {
 	// gate's circuit. A skipped attempt also carries NotSent; a cut one was sent, and its row is an error.
 	Reserve bool
 
-	// Waited is set by the route engine on a call's error, never an attempt's, when a route vendor's retries spent
-	// its retry_ms: bobr already waited as long as the route allows, so the answer tells the caller not to retry it
-	// (x-should-retry false), even for a kind bobr refused before sending, which says true.
+	// FirstToken is set on a streamed attempt that its route vendor's first_token_ms cut before the vendor sent any
+	// output: no content and no reasoning. A gate counts that timeout toward the circuit once the try ran for
+	// first_token_ms, as it counts any timeout that ran for the entry's timeout_ms, so a vendor that takes requests
+	// and never streams opens the circuit.
+	FirstToken bool
+
+	// FirstAnswer is set on a streamed attempt that its route vendor's first_answer_ms cut before its first text or
+	// tool call delta, reasoning or not. It is the route's choice, not the vendor's load: a model that reasons
+	// without streaming its reasoning sends nothing until its answer. So a gate counts it only as a plain timeout,
+	// once the try ran for 5 s or its timeout_ms, never at first_answer_ms; a pool's concurrency learner never reads
+	// it as load; and a sensitive row keeps its message, bobr's fixed text, as for Reserve.
+	FirstAnswer bool
+
+	// Thinking is set, with FirstAnswer, on a streamed attempt that its route vendor's first_answer_ms cut after the
+	// vendor streamed reasoning. The vendor is working, only slower to start its answer than the route allows, so
+	// like Reserve the cut never counts toward a gate's circuit.
+	Thinking bool
+
+	// Waited is set by the route engine on a call's error, never an attempt's, when a route vendor's retry_ms ran out
+	// in the call, stopping a retry, whatever ended the call: bobr already waited as long as the route allows, so the
+	// answer tells the caller not to retry it (x-should-retry false), even for a kind bobr refused before sending,
+	// which says true.
 	Waited bool
+
+	// EntryRate is set, with kind limited and NotSent, on a try refused before it was admitted or sent because the
+	// bucket of the rate limit at entry its route entry names (RouteVendor.RateLimit) held no request for the call. It
+	// says the call's bucket was full, often one tenant's, not that the entry is busy: the call leaves the entry out
+	// as step 3a would and writes no row for the try, every reader of the entry's rules moves on to the next entry
+	// whatever its rule for limited (route.MovesOn), the engine never answers it over another failed try, a session
+	// pin on the entry stays, and a gate gives back the rpm token the try took.
+	EntryRate bool
+
+	// Committed is set by an adapter on a call the caller did not stream that it read from the vendor's stream
+	// (dialect upstream stream), when the stream failed after the vendor's first output: text, reasoning or a tool
+	// call. The vendor already made and billed that output, so the call is not sent again: the attempt is committed
+	// (Attempt.Committed), as a streamed attempt is once its first chunk went to the caller.
+	Committed bool
 }
 
 func (e *VendorError) Error() string {
@@ -533,7 +607,7 @@ type Attempt struct {
 	// MaxTokens is the max tokens sent to this target, after its route entry's cap; 0 when none was sent or the
 	// call sent no chat request.
 	MaxTokens int
-	Committed bool        // a stream already sent its first chunk; the router stops after this attempt whatever Err says
+	Committed bool        // a stream already sent its first chunk, or Err is Committed; the router stops after this attempt whatever Err says
 	Budget    *BudgetMark // how a budget acted on this attempt; nil for none. Set by an admitter or a router wrapper.
 }
 
@@ -553,9 +627,9 @@ type RouteHints struct {
 	// cache hint; "" when nothing is marked. The pipeline computes it after the cache plan.
 	CacheKey string
 	// The call, for router wrappers (budgets, pools, session pinning).
-	CallID, Tenant, Entity, UnitKey string
-	InputTokens                     int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
-	MaxTokens                       int // the max tokens sent; 0 when unset
+	CallID, Tenant, Caller, Entity, UnitKey string
+	InputTokens                             int // the bytes of the request's text parts / 4; 0 for a call that is not a chat
+	MaxTokens                               int // the max tokens sent; 0 when unset
 	// Reserve is the part of the call's deadline the route keeps for its last tier: X-Bobr-Reserve-Ms, else the
 	// model's reserve_ms. 0 for none, and always 0 for a call with no deadline of its own.
 	Reserve time.Duration

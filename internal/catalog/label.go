@@ -28,6 +28,7 @@ func init() {
 			{Name: "op", Kind: ArgString, Help: "with --from-calls: the operation whose calls are sampled"},
 			{Name: "from-traces", Kind: ArgBool, Help: "queue traces, or the sessions of traces on a session rubric"},
 			{Name: "trace", Kind: ArgList, Help: "a trace id; repeat it"},
+			{Name: "case", Kind: ArgList, Help: "with --from-run: only this case's answers; repeat it"},
 			{Name: "where", Kind: ArgString, Help: "the trace filter that picks the traces, with --since"},
 			{Name: "since", Kind: ArgString, Help: "with --from-calls or --where: calls or traces since then: 7d, a duration back from now (24h) or an RFC 3339 time"},
 			{Name: "until", Kind: ArgString, Help: "with --from-calls or --where: calls or traces until then, written as --since (default now)"},
@@ -59,7 +60,8 @@ func init() {
 }
 
 // labelEnqueueRequest builds bobr label enqueue's request: exactly one of --from-run, --from-calls and
-// --from-traces, --op and --since with --from-calls, and --trace or --where (with --since) with --from-traces.
+// --from-traces, --op and --since with --from-calls, --trace or --where (with --since) with --from-traces, and
+// --case only with --from-run.
 func labelEnqueueRequest(v Values, now time.Time) (Request, error) {
 	body := map[string]any{"rubric": v.String("rubric")}
 	fromCalls, fromTraces := v.Bool("from-calls"), v.Bool("from-traces")
@@ -79,10 +81,15 @@ func labelEnqueueRequest(v Values, now time.Time) (Request, error) {
 		return Request{}, fmt.Errorf("--trace and --where go with --from-traces")
 	case !fromCalls && v.Has("op"):
 		return Request{}, fmt.Errorf("--op goes with --from-calls")
+	case !v.Has("from-run") && v.Has("case"):
+		return Request{}, fmt.Errorf("--case goes with --from-run")
 	case fromTraces:
 		return labelTracesRequest(v, body, now)
 	case v.Has("from-run"):
 		body["run"] = v.String("from-run")
+		if v.Has("case") {
+			body["cases"] = v.List("case")
+		}
 	default:
 		if !v.Has("op") || !v.Has("since") {
 			return Request{}, fmt.Errorf("--from-calls needs --op and --since")
@@ -156,7 +163,8 @@ func labelTime(flag, value string, now time.Time) (string, error) {
 }
 
 // printLabelQueues prints one line per rubric, "helpful: 0 pending, 34 done", adding the skipped and
-// locked counts when they are not 0, then what to do next. No queues prints "no label queues" and how to fill one.
+// locked counts when they are not 0, then what to do next. Under a queue, one line per judge of its rubric that
+// still needs held-out labels. No queues prints "no label queues" and how to fill one.
 func printLabelQueues(w io.Writer, body []byte) error {
 	var ans struct {
 		Queues []core.LabelQueue `json:"queues"`
@@ -176,6 +184,13 @@ func printLabelQueues(w io.Writer, body []byte) error {
 		}
 		if q.Locked > 0 {
 			line += fmt.Sprintf(", %d locked", q.Locked)
+		}
+		for _, j := range q.Judges {
+			label := "labels"
+			if j.ToGo == 1 {
+				label = "label"
+			}
+			line += fmt.Sprintf("\n  judge %s needs %d more held-out %s", j.Judge, j.ToGo, label)
 		}
 		if _, err := fmt.Fprintln(w, line); err != nil {
 			return err

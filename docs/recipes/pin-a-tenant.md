@@ -22,12 +22,15 @@ scripts/demo.sh up &&
 A tenant is the customer a call is for: the app names it in the `X-Bobr-Tenant` header. An override holds settings for one tenant, on one operation here. It takes the same settings flags as `bobr op set`, such as `--model`, `--thinking`, `--max-tokens` and `--temperature`:
 
 ```sh test
-bobr override add t1-small-2 --tenant t1 --op support.triage --model small-2 --reason "t1 needs the bigger model" --on-behalf-of OPS-3
+bobr override add t1-small-2 --tenant t1 --op support.triage --model small-2 --note "t1 needs the bigger model" --on-behalf-of OPS-3
 ```
 
 ```text output
 override t1-small-2 is now version <any> (change <any>)
+warn: thinking_level: override t1-small-2 takes thinking low from operation support.triage, but model small-2 has no thinking control: no level is sent
 ```
+
+The override saves. Its warning says what the switch does to thinking: `t1`'s calls still ask for the operation's `low`, and `small-2` has no thinking levels, so it is sent none.
 
 ## 2. Resolve with and without the tenant
 
@@ -93,7 +96,7 @@ An override can be narrower or wider than this one. `--entity` in place of `--te
 Delete the override, and tenant `t1` is back on `small-1`:
 
 ```sh test
-bobr override delete t1-small-2 --reason "t1 is back on the default"
+bobr override delete t1-small-2 --note "t1 is back on the default"
 bobr resolve --op support.triage --tenant t1 --json | jq -r .model_name
 ```
 

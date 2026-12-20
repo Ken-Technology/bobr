@@ -23,9 +23,11 @@ pages:
   - {path: concepts/operations-groups-and-variants.md, section: Concepts, title: "Operations, groups and variants", owner: surfaces 09}
   - {path: concepts/models-vendors-and-routes.md, section: Concepts, title: "Models, vendors and routes", owner: surfaces 09}
   - {path: concepts/how-a-call-is-resolved.md, section: Concepts, title: How a call is resolved, owner: surfaces 09}
+  - {path: concepts/thinking-levels.md, section: Concepts, title: Thinking levels, owner: thinking}
   - {path: concepts/the-ledger.md, section: Concepts, title: The ledger, owner: surfaces 09}
   - {path: concepts/capture-and-sensitive-calls.md, section: Concepts, title: "Capture, sensitive and zero-retention calls", owner: surfaces 09}
   - {path: concepts/roles-and-the-audit-trail.md, section: Concepts, title: Roles and the audit trail, owner: surfaces 09}
+  - {path: concepts/renames.md, section: Concepts, title: Renames, owner: redesign 309}
   - {path: concepts/when-the-gateway-is-down.md, section: Concepts, title: When the gateway is down, owner: surfaces 09}
   - {path: adapters/README.md, section: Concepts, title: Adapters, owner: adapters 31}
   - {path: adapters/mapped.md, section: Concepts, title: mapped vendors, owner: adapters 31}
@@ -58,6 +60,8 @@ pages:
   - {path: recipes/give-an-agent-access.md, section: Recipes, title: Give an agent access, owner: surfaces 13}
   - {path: recipes/survive-a-gateway-outage.md, section: Recipes, title: Survive a gateway outage, owner: surfaces 19}
   - {path: recipes/upgrade-a-model.md, section: Recipes, title: Upgrade a model, owner: surfaces 20}
+  - {path: recipes/replace-a-model-everywhere.md, section: Recipes, title: Replace a model everywhere, owner: bulk}
+  - {path: recipes/edit-many-at-once.md, section: Recipes, title: Edit many at once, owner: bulk}
   - {path: recipes/raise-the-prompt-cache-hit-rate.md, section: Recipes, title: Raise the prompt cache hit rate, owner: surfaces 24}
   - {path: recipes/run-an-eval.md, section: Recipes, title: Run an eval, owner: surfaces 21}
   - {path: recipes/hill-climb-an-operation.md, section: Recipes, title: Hill climb an operation, owner: surfaces 22}
@@ -84,7 +88,9 @@ pages:
 
   # Pages of other workstreams: one line each, in the section they belong to.
   - {path: catalog.md, section: Concepts, title: The model catalog, owner: catalog 28}
+  - {path: inbox.md, section: Concepts, title: The inbox, owner: inbox}
   - {path: catalog-file.md, section: Reference, title: The catalog file format, owner: catalog}
+  - {path: upstream.md, section: Concepts, title: Upstream changes, owner: catalog}
   - {path: prompts.md, section: Concepts, title: Prompts, owner: prompts 04}
   - {path: prompts-git.md, section: Concepts, title: Prompts in git, owner: prompts 12}
   - {path: prompts-promotion.md, section: Concepts, title: Promoting prompts, owner: prompts 08}

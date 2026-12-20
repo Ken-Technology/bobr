@@ -7,9 +7,9 @@ import type { UserEvent } from '@testing-library/user-event';
 import { EditorView } from '@codemirror/view';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { navEntries } from '../../shell/screens';
+import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
-import { CAPTURED, type ColumnError, GREETING, NAME, playgroundFixtures, SENSITIVE, SENSITIVE_CAPTURED, TRIAGE, V2 } from './fixtures';
+import { CAPTURED, type ColumnError, GREETING, NAME, playgroundFixtures, SENSITIVE, SENSITIVE_CAPTURED, TRIAGE, V1, V2 } from './fixtures';
 import type { RunRequest } from './run';
 
 // jsdom has no layout: CodeMirror measures text through ranges, so they answer empty rects.
@@ -37,18 +37,27 @@ const runs = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' &&
 const short = (id: string) => id.replace(/-/g, '').slice(-8);
 const formNames = () => [...document.querySelectorAll<HTMLInputElement>('.pr-varform input')].map((i) => i.getAttribute('aria-label'));
 
-// editorOf is the view of the editor labelled label, once CodeMirror has loaded; editors live in
-// their host's shadow root.
-async function editorOf(label: string): Promise<EditorView> {
+// editorOf is the view of the editor labelled label inside inside, once CodeMirror has loaded;
+// editors live in their host's shadow root.
+async function editorOf(label: string, inside: HTMLElement = document.body): Promise<EditorView> {
   let view: EditorView | null = null;
   await waitFor(() => {
-    for (const host of document.querySelectorAll<HTMLElement>('.pr-code')) {
+    for (const host of inside.querySelectorAll<HTMLElement>('.pr-code')) {
       const content = host.shadowRoot?.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
       if (content) view = EditorView.findFromDOM(content.closest<HTMLElement>('.cm-editor')!);
     }
     expect(view).not.toBeNull();
   });
   return view!;
+}
+
+// editorText is the text of the editor labelled label inside inside, or undefined while none shows.
+function editorText(label: string, inside: HTMLElement): string | undefined {
+  for (const host of inside.querySelectorAll<HTMLElement>('.pr-code')) {
+    const content = host.shadowRoot?.querySelector<HTMLElement>(`.cm-content[aria-label="${label}"]`);
+    if (content) return EditorView.findFromDOM(content.closest<HTMLElement>('.cm-editor')!)?.state.doc.toString();
+  }
+  return undefined;
 }
 
 // opened renders the playground at hash and waits for column 1 to show its prompt's variables.
@@ -100,7 +109,7 @@ function failingOnce(routes: FixtureRoute[], version: string): FixtureRoute[] {
 async function saveDraft(user: UserEvent, n: number, next: number, message: string) {
   await user.click(button('Save as version', column(n)));
   const dialog = await screen.findByRole('complementary', { name: `Save ${NAME} as v${next}` });
-  await user.type(within(dialog).getByLabelText('Message'), message);
+  await user.type(within(dialog).getByLabelText('Note (optional)'), message);
   await user.click(button('Save', dialog));
 }
 
@@ -114,10 +123,21 @@ describe('playground', () => {
     expect(field('Operation', col).value).toBe('support.reply');
     expect(screen.queryByRole('region', { name: 'Column 2' })).toBeNull();
     expect(formNames()).toEqual(['product', 'customer_name']);
-    // It highlights Prompts and adds no line of its own.
+    // It lights Operations > Prompts and is not a tab of its own.
     const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('aria-current')).toBe('page');
-    expect(navEntries.some((e) => e.path === 'playground')).toBe(false);
+    expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
+    expect(sectionOf('playground')).toBeUndefined();
+  });
+
+  it("draws a column's selects as the kit's select, as Thinking is", async () => {
+    const { user } = await opened(playgroundFixtures());
+    const col = column(1);
+    const kit = (label: string) => field<HTMLSelectElement>(label, col).classList.contains('sel-in');
+    expect([kit('Prompt'), kit('Model')]).toEqual([true, true]);
+    await user.click(button('Label', col));
+    expect(kit('Label')).toBe(true);
+    await user.click(button('Draft', col));
+    expect(kit('Start from')).toBe(true);
   });
 
   it('opens on a label', async () => {
@@ -353,7 +373,7 @@ describe('playground', () => {
 
     await user.click(button('Save as version', column(2)));
     const dialog = await screen.findByRole('complementary', { name: `Save ${NAME} as v3` });
-    await user.type(within(dialog).getByLabelText('Message'), 'Say write back');
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'Say write back');
     await user.click(button('Save', dialog));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const put = calls.find((c) => c.method === 'PUT')!;
@@ -393,26 +413,91 @@ describe('playground', () => {
     await waitFor(() => expect(field('Version', column(1)).value).toBe('3'));
   });
 
-  it('refuses a chat draft whose messages are not JSON', async () => {
-    const { user } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
+  it('edits a chat draft message by message', async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
     await screen.findByLabelText('message');
     await user.click(button('Draft', column(1)));
-    const view = await editorOf('Column 1 draft messages');
-    expect(JSON.parse(view.state.doc.toString())).toEqual([
-      { role: 'system', content: 'Sort the message into billing, bug or question.' },
-      { role: 'user', content: '{{message}}' },
-    ]);
-    act(() => view.dispatch({ changes: { from: 0, to: 1, insert: '{' } }));
-    expect(await within(column(1)).findByText('The messages are not valid JSON')).toBeTruthy();
-    expect(button('Run').disabled).toBe(true);
-    expect(button('Save as version', column(1)).disabled).toBe(true);
-    // A copy starts from the last messages that parsed, so it is valid.
+    const col = column(1);
+    expect((await within(col).findByLabelText('Message 1 role') as HTMLSelectElement).value).toBe('system');
+    expect((within(col).getByLabelText('Message 2 role') as HTMLSelectElement).value).toBe('user');
+    const second = await editorOf('Message 2');
+    expect(second.state.doc.toString()).toBe('{{message}}');
+    act(() => second.dispatch({ changes: { from: second.state.doc.length, insert: ' Thanks.' } }));
+
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    const body = JSON.parse(runs(calls)[0].body!) as RunRequest;
+    expect(body.columns[0].draft).toEqual(expect.objectContaining({
+      type: 'chat',
+      messages: [
+        { role: 'system', content: 'Sort the message into billing, bug or question.' },
+        { role: 'user', content: '{{message}} Thanks.' },
+      ],
+    }));
+    expect(button('Save as version', col).disabled).toBe(false);
+
+    // A copied column starts from the same messages.
     await user.click(button('Add column'));
-    expect(within(column(2)).queryByText('The messages are not valid JSON')).toBeNull();
-    expect(button('Save as version', column(2)).disabled).toBe(false);
-    act(() => view.dispatch({ changes: { from: 0, to: 1, insert: '[' } }));
-    await waitFor(() => expect(button('Run').disabled).toBe(false));
-    expect(within(column(1)).queryByText('The messages are not valid JSON')).toBeNull();
+    expect((within(column(2)).getByLabelText('Message 2 role') as HTMLSelectElement).value).toBe('user');
+  });
+
+  it('copies a chat draft with its edits, and each copy changes on its own', async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
+    await screen.findByLabelText('message');
+    await user.click(button('Draft', column(1)));
+    const first = await editorOf('Message 2', column(1));
+    act(() => first.dispatch({ changes: { from: first.state.doc.length, insert: ' Thanks.' } }));
+
+    // The copy starts from the edited messages, not from the stored version.
+    await user.click(button('Add column'));
+    const copy = await editorOf('Message 2', column(2));
+    expect(copy.state.doc.toString()).toBe('{{message}} Thanks.');
+    await user.selectOptions(field<HTMLSelectElement>('Message 1 role', column(2)), 'assistant');
+    act(() => copy.dispatch({ changes: { from: copy.state.doc.length, insert: ' Bye.' } }));
+
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    const body = JSON.parse(runs(calls)[0].body!) as RunRequest;
+    expect(body.columns[0].draft?.messages).toEqual([
+      { role: 'system', content: 'Sort the message into billing, bug or question.' },
+      { role: 'user', content: '{{message}} Thanks.' },
+    ]);
+    expect(body.columns[1].draft?.messages).toEqual([
+      { role: 'assistant', content: 'Sort the message into billing, bug or question.' },
+      { role: 'user', content: '{{message}} Thanks. Bye.' },
+    ]);
+  });
+
+  it("starts a chat draft's rows over when Start from changes", async () => {
+    const { user, calls } = renderWithApp({ routes: playgroundFixtures(), hash: `#/playground?${new URLSearchParams({ prompt: TRIAGE, version: '1', op: 'support.triage' })}` });
+    await screen.findByLabelText('message');
+    await user.click(button('Draft', column(1)));
+    const view = await editorOf('Message 2', column(1));
+    act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: ' Thanks.' } }));
+
+    // Saved, the edited messages are v2.
+    await user.click(button('Save as version', column(1)));
+    const dialog = await screen.findByRole('complementary', { name: `Save ${TRIAGE} as v2` });
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'Say thanks');
+    await user.click(button('Save', dialog));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    const saved = JSON.parse(calls.find((c) => c.method === 'PUT')!.body!) as { spec: { messages: unknown[] } };
+    expect(saved.spec.messages[1]).toEqual({ role: 'user', content: '{{message}} Thanks.' });
+    await waitFor(() => expect(field('Version', column(1)).value).toBe('2'));
+
+    // A draft from v2 shows v2's messages; Start from v1 starts the rows over from v1's.
+    await user.click(button('Draft', column(1)));
+    await waitFor(() => expect(editorText('Message 2', column(1))).toBe('{{message}} Thanks.'));
+    await user.selectOptions(field<HTMLSelectElement>('Start from', column(1)), '1');
+    await waitFor(() => expect(editorText('Message 2', column(1))).toBe('{{message}}'));
+  });
+
+  it('keeps one template editor for a text draft', async () => {
+    const { user } = await opened(playgroundFixtures());
+    await user.click(button('Draft', column(1)));
+    expect((await editorOf('Column 1 draft', column(1))).state.doc.toString()).toBe(V1);
+    expect(within(column(1)).queryByLabelText('Message 1 role')).toBeNull();
+    expect(within(column(1)).queryByRole('button', { name: 'Add placeholder' })).toBeNull();
   });
 
   it('blocks a read key', async () => {
@@ -445,5 +530,49 @@ describe('playground', () => {
     await waitFor(() => expect(button('Run').disabled).toBe(false));
     await user.click(button('Run'));
     expect((await screen.findByRole('alert')).textContent).toBe('column 1 names no operation and no model');
+  });
+});
+
+describe("a column's thinking level", () => {
+  // GET /admin/v1/thinking/levels: large-1 takes low, medium and high; small-1 has no thinking control.
+  const levels: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/thinking/levels',
+    reply: (req) => {
+      const name = req.query.get('model');
+      if (name === 'large-1') return { body: { models: [{ name, model: name, levels: ['low', 'medium', 'high'], vendors: [] }] } };
+      if (name === 'small-1') return { body: { models: [{ name, model: name, levels: [], vendors: [] }] } };
+      return { status: 404, body: { error: { code: 'not_found', message: `model ${name} does not exist` } } };
+    },
+  };
+
+  it("offers the column's model's levels in words, and says when the model has none", async () => {
+    const { user } = renderWithApp({ routes: [levels, ...playgroundFixtures()], hash: REPLY });
+    const col = await waitFor(() => column(1));
+    await within(col).findByRole('option', { name: 'large-1' }); // the models are read
+    await user.selectOptions(field<HTMLSelectElement>('Model', col), 'large-1');
+    await waitFor(() => expect([...field<HTMLSelectElement>('Thinking', col).options].map((o) => o.text))
+      .toEqual(["the operation's", 'Low', 'Medium', 'High']));
+    await user.selectOptions(field<HTMLSelectElement>('Model', col), 'small-1');
+    expect(await within(col).findByText(/has no thinking control\./)).toBeTruthy();
+  });
+
+  it("offers the levels of the operation's model while the column picks none", async () => {
+    // support.reply runs small-1 from its group; a column with no model of its own runs that.
+    const object = (kind: string, name: string, spec: unknown) => ({
+      project: 'demo', kind, name, version: 1, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
+    });
+    const registry: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/objects/operation', reply: () => ({ body: [object('operation', 'support.reply', { group: 'support', type: 'chat' })] }) },
+      { method: 'GET', path: '/admin/v1/objects/group', reply: () => ({ body: [object('group', 'support', { settings: { model: 'small-1' } })] }) },
+    ];
+    const { user } = renderWithApp({ routes: [levels, ...registry, ...playgroundFixtures()], hash: REPLY });
+    const col = await waitFor(() => column(1));
+    expect(await within(col).findByText(/has no thinking control\./)).toBeTruthy();
+    expect(within(col).getByText('small-1', { selector: '.mono' })).toBeTruthy();
+    // The column's own pick wins over the operation's model.
+    await within(col).findByRole('option', { name: 'large-1' });
+    await user.selectOptions(field<HTMLSelectElement>('Model', col), 'large-1');
+    await waitFor(() => expect([...field<HTMLSelectElement>('Thinking', col).options].map((o) => o.text))
+      .toEqual(["the operation's", 'Low', 'Medium', 'High']));
   });
 });

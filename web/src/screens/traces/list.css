@@ -4,8 +4,9 @@
 /* The trace list, sessions and users pages. Every rule sits under .tl, the pages' root, so nothing reaches
    another screen. Each list draws a table and cards; on a phone the cards show instead of the table. */
 .tl{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
-.tl a{color:inherit;text-decoration:none}
-.tl td a:hover,.tl .tl-card-m a:hover,.tl .tl-head a:hover{text-decoration:underline}
+/* the tabs of the header and the row under it keep the kit's colours, and a linked name its look */
+.tl a:not(.tab):not(.ent){color:inherit;text-decoration:none}
+.tl td a:not(.ent):hover,.tl .tl-card-m a:not(.ent):hover,.tl .tl-head a:not(.ent):hover{text-decoration:underline}
 .tl .tl-bar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 12px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
 .tl .tl-filter{flex:1 1 320px;min-width:0;max-width:520px}
 .tl .tl-filter .input{width:100%;height:30px;font-size:12.5px}
@@ -63,8 +64,6 @@
   .tl .tl-switches .seg{display:flex}
   .tl .tl-switches .seg button{flex:1;height:30px}
   .tl .tl-dates{align-self:flex-start}
-  /* the tabs name the page, so the title steps aside for them and the actions; screen readers keep it */
-  .tl .hdr:has(.tabs) .title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .tl .tl-wrap{display:none}
   .tl .tl-cards{display:block}
   .tl .tl-section{margin:0 -16px 8px}

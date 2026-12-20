@@ -42,9 +42,10 @@ const (
 const FactDeclined = "declined"
 
 // FactSpeed is on the usage of an answer its vendor says ran in fast mode: SpeedFast (Anthropic's usage.speed, an
-// AI-SDK gateway's provider_metadata.gateway.routing.speed). A fast route entry bills its own price only when its
-// answer has it (RouteVendor.BilledAs); the pipeline sets SpeedStandard on the row of one whose answer has not. It
-// prices no units, so it is not in FactKeys.
+// AI-SDK gateway's provider_metadata). A fast route entry bills its own price only when its answer has it
+// (RouteVendor.BilledAs); the pipeline sets SpeedStandard on the row of one whose answer has not. A stream may say
+// the speed after its usage, so openai sets it on every usage of a fast entry's stream, SpeedStandard included, and
+// the stream's last word wins. It prices no units, so it is not in FactKeys.
 const FactSpeed = "speed"
 
 // FactKeys is every fact key a unit rule may name, sorted.

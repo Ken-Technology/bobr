@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // An invented catalog for `pnpm demo` and the tests: the acme/swift family of four, the registry's
-// three vendors offering acme/swift-3 at large-1's prices, acme/swift-2 retiring, and a preview from
+// three vendors offering acme/swift-3 at large-1's prices (fake-a's lowered to the price its model list and the
+// inbox's large-1 item show), acme/swift-2 retiring, and a preview from
 // another lab. The builders let a test change one answer and keep the rest.
 import type { FixtureRoute } from '../../fixtures/transport';
-import type { CatalogChange, CatalogDiff, CatalogModel, CatalogModelDetail, CatalogModelList, Offer } from './types';
+import type { CatalogChange, CatalogDiff, CatalogModel, CatalogModelDetail, CatalogModelList, Listing, ListingList, Offer } from './types';
 
 const swift = (n: number, release_date: string): CatalogModel => ({
   id: `acme/swift-${n}`, lab: 'acme', name: `swift-${n}`, family: 'acme/swift', release_date, knowledge_cutoff: release_date.slice(0, 7),
@@ -38,7 +39,7 @@ export const OFFERS: Offer[] = [
   offer('fake-a', 'acme/swift-1', { input: 3, output: 15, cache_read: 0.3 }),
   offer('fake-a', 'acme/swift-2', { input: 3, output: 15, cache_read: 0.3 }, retiring),
   offer('fake-b', 'acme/swift-2', { input: 3.2, output: 15 }, retiring),
-  offer('fake-a', 'acme/swift-3', { input: 3, output: 15, cache_read: 0.3 }, {
+  offer('fake-a', 'acme/swift-3', { input: 2.4, output: 12, cache_read: 0.3 }, {
     capabilities: { thinking_levels: ['low', 'medium', 'high'], tools: true, json_schema: true, streaming: true },
   }),
   offer('fake-b', 'acme/swift-3', { input: 3, output: 15 }, { source_url: 'see the vendor console' }),
@@ -46,6 +47,30 @@ export const OFFERS: Offer[] = [
   offer('fake-a', 'acme/swift-4', { input: 2.4, output: 12, cache_read: 0.24 }, { capabilities: { thinking_levels: ['low', 'high'] } }),
   offer('fake-c', 'nimbus/cirrus-1', { input: 0.4, output: 1.6 }, { context_window: 128000, max_output: 8000, linked_by: 'modelsdev', status: 'preview' }),
 ];
+
+const DAY = 86_400_000;
+const daysAgo = (now: number, n: number) => new Date(now - n * DAY).toISOString().replace(/\.\d+Z$/, 'Z');
+
+// listingsAt is what the vendors list of their own models, as bobr last read it: fake-a lists the
+// project's large-1 and small ids, a model that arrived two days ago, one it dropped, and one bobr
+// could not match to the catalog. The ids the registry's routes name (src/screens/registry/fixtures.ts)
+// match acme/swift-3 on all three vendors.
+export function listingsAt(now: number): Listing[] {
+  const l = (vendor: string, vendor_model: string, model_id: string, first: number, more: Partial<Listing> = {}): Listing => ({
+    project: 'demo', vendor, vendor_model, model_id, matched_by: model_id ? 'offer' : undefined,
+    first_seen: daysAgo(now, first), last_seen: daysAgo(now, 0), missed: 0, ...more,
+  });
+  return [
+    l('fake-a', 'fake-a/large-1', 'acme/swift-3', 40),
+    l('fake-a', 'fake-a/swift-4', 'acme/swift-4', 2),
+    l('fake-a', 'fake-a/swift-2', 'acme/swift-2', 200, { gone_since: daysAgo(now, 1), gone_reason: 'listing', missed: 3 }),
+    l('fake-a', 'fake-a/small-1', '', 90),
+    l('fake-a', 'fake-a/small-2', '', 60),
+    l('fake-b', 'large-1-b', 'acme/swift-3', 30),
+    l('fake-c', 'c-large-1', 'acme/swift-3', 30),
+    l('fake-c', 'c-cirrus-1', 'nimbus/cirrus-1', 5),
+  ];
+}
 
 // REGISTRY is the project's models whose catalog is each identity: large-1 of the registry fixtures
 // (web/src/screens/registry/fixtures.ts) is acme/swift-3.
@@ -79,12 +104,13 @@ export function identityAnswer(id: string, models: CatalogModel[] = MODELS): Cat
 
 const CHANGES: CatalogChange[] = [
   { run_id: 42, subject: 'model:acme/swift-4', field: '*', before: null, after: MODELS[3] },
-  { run_id: 42, subject: 'offer:fake-a/swift-3', field: 'price.input', before: 2.5, after: 3 },
+  { run_id: 42, subject: 'offer:fake-a/swift-3', field: 'price.input', before: 3, after: 2.4 },
+  { run_id: 42, subject: 'offer:fake-a/swift-3', field: 'price.output', before: 15, after: 12 },
   { run_id: 42, subject: 'offer:fake-a/swift-4', field: '*', before: null, after: OFFERS[6] },
   { run_id: 41, subject: 'model:acme/swift-3', field: 'status', before: 'preview', after: 'ga' },
 ];
 
-// diffAnswer is GET /admin/v1/catalog/diff, newest first: the four changes above, then extra
+// diffAnswer is GET /admin/v1/catalog/diff, newest first: the five changes above, then extra
 // older ones.
 export function diffAnswer(extra = 0): CatalogDiff {
   const older: CatalogChange[] = Array.from({ length: extra }, (_, i) => ({
@@ -113,6 +139,18 @@ export const fixtures: FixtureRoute[] = [
       const limit = Number(req.query.get('limit') ?? 50) || 50;
       const d = diffAnswer();
       return { body: { ...d, changes: d.changes.slice(0, limit) } };
+    },
+  },
+  {
+    method: 'GET',
+    path: '/admin/v1/catalog/listings',
+    reply: (req) => {
+      const vendor = req.query.get('vendor');
+      const matched = req.query.get('matched');
+      // An empty matched is no filter, as the server reads it.
+      const listings = listingsAt(Date.now()).filter((x) => (!vendor || x.vendor === vendor)
+        && (!matched || (matched === 'true') === (x.model_id !== '')));
+      return { body: { listings } satisfies ListingList };
     },
   },
 ];

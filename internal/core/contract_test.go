@@ -27,6 +27,7 @@ var (
 	f     = func(v float64) *float64 { return &v }
 	yes   = true
 	id42  = int64(42)
+	maxIn = 2400
 	raw   = json.RawMessage(`{"a":1}`)
 	price = Price{Input: 1, CacheRead: 0.1, CacheWrite: 1.25, CacheWriteLong: 2, Reasoning: 4, Output: 4, PerUnit: 0.5, UnitKind: "second", SourceURL: "https://example.com/p", AsOf: "2026-11-01", Source: "catalog",
 		AudioInput: 3, ImageInput: 2.5, AudioOutput: 8, ImageOutput: 30, UnitName: "credits", UnitRules: []UnitRule{unitRule}, Included: true}
@@ -38,8 +39,8 @@ var (
 	delta    = ToolCallDelta{Index: 1, ID: "tc1", Name: "lookup", Arguments: `{"lo`}
 	endpoint = VendorEndpoint{Adapter: "openai", BaseURL: "https://example.com/v1", KeyHeader: "api-key", MaxTokensField: "max_completion_tokens"}
 	sett     = Settings{Model: "m1", Vendors: []string{"v1"}, Thinking: ThinkingLow, MaxTokens: 100, Temperature: f(0.5), Prompt: &PromptRef{Name: "p", Label: "prod"}, Cache: &CachePolicy{Response: true, TTLSeconds: 60, Scope: "project", Sampling: true, Buckets: 2, IgnoreFields: []string{"user_ref"}, Plan: "off", HoldMS: 500, Predict: &yes}, Capture: &yes, Privacy: &need, Picks: &picks, TenantKeys: TenantKeysRequired, Flex: &flex, EvalGate: EvalGateRequired}
-	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Speed: SpeedFast, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000, RetryMS: 60000,
-		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra, NoTemperature: &yes, MaxTokens: 3000, Reasoning: ThinkingHigh}
+	rv       = RouteVendor{Vendor: "v1", VendorModel: "vm1", Weight: 2, Limits: Limits{Concurrency: 1, RPM: 2, TPM: 3}, On: map[ErrorKind]Action{ErrTimeout: ActionRetry}, ServiceTier: "flex", Lane: LaneBatch, Price: &price, Speed: SpeedFast, Capabilities: &Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingHigh}}, TimeoutMS: 30000, FirstTokenMS: 3000, FirstAnswerMS: 5000, IdleMS: 10000, RetryMS: 60000,
+		PromptCacheRules: &PromptCacheRules{Mode: "auto", BlockTokens: 64}, Dialect: &dialect, Via: TypeChat, Body: map[string]json.RawMessage{"provider": json.RawMessage(`{"sort":"price"}`)}, Privacy: &vpriv, Credential: "tk_1", Send: &sendExtra, NoTemperature: &yes, MaxTokens: 3000, Reasoning: ThinkingHigh, MaxInputTokens: &maxIn, RateLimit: "per-entry"}
 	model = ModelSpec{Family: "fam", Catalog: "lab/m1", Aliases: []string{"lab/m1"}, Types: []OperationType{TypeChat}, Capabilities: Capabilities{ThinkingLevels: []ThinkingLevel{ThinkingLow}, Tools: true, JSONSchema: true, Streaming: true, PromptCache: true, MaxOutputTokens: 8192, ContextWindow: 128000,
 		NoTemperature: true, ThinkingBudgets: map[ThinkingLevel]int{ThinkingLow: 1024}}, Price: price, Route: []Tier{{Vendors: []RouteVendor{rv}}}, ReserveMS: 3000}
 	expSpec     = ExperimentSpec{Operation: "op1", Control: "default", Unit: UnitTenant, Primary: MetricRef{Metric: "cost_per_call", Better: BetterLower}, Guardrails: []Guardrail{{Metric: "error_rate", MaxWorse: 0.02, Relative: true}}, Metrics: []string{"outcome:reply"}, OutcomeWindowSeconds: 3600, MDE: 0.05, PlannedUnits: 1000, Alpha: 0.05, Mode: ExperimentModeFixed, AutoStop: &yes, State: ExperimentConcluded, StartedAt: &t0, EndedAt: &t1, EndReason: "concluded", Shipped: "concise"}
@@ -54,7 +55,7 @@ var (
 	alert       = ReportAlert{Type: AlertDecided, At: t0, Channels: []AlertDelivery{{Channel: "ops", Sent: true, Error: "x"}}}
 	replay      = ReplaySummary{RunID: "r1", Dataset: "d1", StartedAt: t0, Phase: 2, Summary: raw, Gate: raw, Changed: []string{"concise"}}
 	archArm     = ABArchiveArm{Name: "short", Control: true, Description: "d", Config: raw}
-	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter, ImageOptions: DialectProviderOptions, ImageAPI: DialectChat, Speed: DialectProviderOptions}
+	dialect     = Dialect{Thinking: DialectEnableThinking, StreamUsage: DialectAlways, CostField: DialectOpenRouter, ImageOptions: DialectProviderOptions, ImageAPI: DialectChat, ImageInputs: DialectURL, Speed: DialectProviderOptions, Upstream: DialectStream}
 	unitRule    = UnitRule{When: map[string]string{FactSize: "1024x1024"}, PerUnit: 0.04}
 	mapping     = Mapping{Method: "POST", Path: "/v1/classify", Request: "{'input': req.input}", Response: "{'text': resp.body.text}", Usage: "{'units': 1.0}", Error: "'bad_request'", Refuse: "''"}
 	sample      = Sample{Type: TypeChat, Request: raw, Status: 200, Headers: map[string]string{"x-request-id": "r1"}, Response: raw}
@@ -64,6 +65,7 @@ var (
 	pref        = PromptVersionRef{Name: "support/tone", Version: 2}
 	resolved    = ResolvedPrompt{Name: "support/a", Version: 3, Label: "production", Type: "chat", Text: "t",
 		Messages: []PromptMessage{pmsg}, Variables: []PromptVariable{pvar}, Includes: []PromptVersionRef{pref}, Hash: "0123456789abcdef"}
+	inboxCost, inboxNewCost, inboxUnconfirmed = 3.5, 1.75, false
 )
 
 type contractCase struct {
@@ -75,19 +77,23 @@ type contractCase struct {
 
 var contractCases = []contractCase{
 	{name: "Object",
-		value:  Object{Project: "p", Kind: KindModel, Name: "m1", Version: 3, Spec: raw, Deleted: true, UpdatedAt: t0, UpdatedBy: "k"},
-		keys:   "project kind name version spec deleted updated_at updated_by",
+		value:  Object{Project: "p", Kind: KindModel, Name: "m1", Version: 3, Spec: raw, Deleted: true, UpdatedAt: t0, UpdatedBy: "k", FormerNames: []string{"m0"}},
+		keys:   "project kind name version spec deleted updated_at updated_by former_names",
 		always: "project kind name version spec updated_at updated_by"},
 	{name: "Change",
-		value:  Change{ID: 1, Project: "p", Kind: KindModel, Name: "m1", Version: 3, Before: raw, After: raw, Reason: "r", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, OriginAt: &t0, OriginBy: "git:ana", CreatedAt: t1},
-		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of origin_at origin_by created_at",
+		value:  Change{ID: 1, Project: "p", Kind: KindModel, Name: "m1", Version: 3, Before: raw, After: raw, Reason: "r", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, OriginAt: &t0, OriginBy: "git:ana", ChangeSet: &id42, RenamedFrom: "m0", CreatedAt: t1},
+		keys:   "id project kind name version before after reason actor actor_kind on_behalf_of revert_of origin_at origin_by change_set renamed_from created_at",
 		always: "id project kind name version reason actor actor_kind created_at"},
+	{name: "ChangeSet",
+		value:  ChangeSet{ID: 7, Project: "p", Title: "Edit 2 models", Note: "n", Actor: "a", ActorKind: "key", OnBehalfOf: "o", RevertOf: &id42, Size: 2, CreatedAt: t1, NoUndo: true, UndoneBy: &id42},
+		keys:   "id project title note actor actor_kind on_behalf_of revert_of size created_at no_undo undone_by",
+		always: "id project title note actor actor_kind size created_at"},
 	{name: "VendorSpec",
 		value: VendorSpec{Adapter: "openai", BaseURL: "https://example.com/v1", KeyRef: "k", KeyHeader: "api-key", Headers: map[string]string{"h": "v"}, MaxTokensField: "max_completion_tokens", Catalog: &vcat,
 			Auth: AuthSigV4, Region: "us-east-1", Service: "bedrock", Platform: "vertex", Project: "p1", Query: map[string]string{"api-version": "1"},
 			Dialect: &dialect, Mapping: map[OperationType]Mapping{TypeChat: mapping}, Samples: []Sample{sample}, Privacy: &vpriv, OTelProvider: "aws.bedrock",
-			Batch: &vbatch},
-		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog auth region service platform project query dialect mapping samples privacy otel_provider batch",
+			Batch: &vbatch, Upstream: &upstreamRules},
+		keys:   "adapter base_url key_ref key_header headers max_tokens_field catalog upstream auth region service platform project query dialect mapping samples privacy otel_provider batch",
 		always: "adapter base_url"},
 	{name: "Price", value: price,
 		keys:   "input cache_read cache_write cache_write_long reasoning output audio_input image_input audio_output image_output per_unit unit_kind unit_name unit_rules source_url as_of source included",
@@ -97,7 +103,7 @@ var contractCases = []contractCase{
 		always: ""},
 	{name: "Limits", value: rv.Limits, keys: "concurrency rpm tpm", always: ""},
 	{name: "RouteVendor", value: rv,
-		keys:   "vendor vendor_model weight limits on service_tier lane price speed capabilities no_temperature max_tokens reasoning timeout_ms retry_ms prompt_cache_rules dialect via privacy credential send",
+		keys:   "vendor vendor_model weight limits on service_tier lane price speed capabilities no_temperature max_tokens reasoning max_input_tokens rate_limit timeout_ms first_token_ms first_answer_ms idle_ms retry_ms prompt_cache_rules dialect via body privacy credential send",
 		always: "vendor vendor_model"},
 	{name: "Tier", value: Tier{Vendors: []RouteVendor{rv}, Pool: &budPool}, keys: "vendors pool", always: "vendors"},
 	{name: "ModelSpec", value: model,
@@ -181,12 +187,12 @@ var contractCases = []contractCase{
 			Lane: LaneFlex, JobID: "j1", Run: "r1", VariantForced: true, Experiment: "x1", Family: "fam", CatalogModel: "lab/m1",
 			TraceID: "0af7651916cd43dd8448eb211c80319c", ParentSpanID: "b7ad6b7169203331", SessionID: "s1", Caller: "ci",
 			Payer: PayerTenant, TenantKeyID: "tk1", Privacy: "zdr", PrivacyMet: true, Picked: "m2", Dimensions: 256, SchemaMode: "tool",
-			ThinkingCaller: ThinkingNone},
+			ThinkingCaller: ThinkingNone, LeftOut: "left out for an input of about 3000 tokens: v1 vm1 (max_input_tokens 2400)"},
 		keys: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
 			"error_kind error_message http_status finish_reason tier fell_back stream usage cost_usd cost_source latency_ms ttft_ms cache_status thinking_asked thinking_sent " +
 			"prompt_name prompt_version tenant entity unit_key config_hash trusted source external_id sensitive has_capture " +
 			"cache_reason cache_hit_of saved_usd cache_plan_id budget_action budget_name lane job_id run variant_forced experiment family catalog_model " +
-			"trace_id parent_span_id session_id caller payer tenant_key_id privacy privacy_met picked dimensions schema_mode thinking_caller",
+			"trace_id parent_span_id session_id caller payer tenant_key_id privacy privacy_met picked dimensions schema_mode thinking_caller left_out",
 		always: "id call_id attempt project started_at operation group variant type model model_version vendor vendor_model status " +
 			"tier usage cost_usd cost_source latency_ms cache_status trusted source"},
 	{name: "SpendRow",
@@ -197,12 +203,13 @@ var contractCases = []contractCase{
 		always: "key calls cost_usd wasted_cost_usd unpriced_calls input_tokens cache_read_tokens cache_write_tokens cache_write_long_tokens " +
 			"reasoning_tokens output_tokens errors"},
 	{name: "Capture",
-		value:  Capture{CallID: "c", Project: "p", Operation: "o", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp")},
+		value: Capture{CallID: "c", Project: "p", Operation: "o", CreatedAt: t0, ExpiresAt: t1, Request: []byte("req"), Response: []byte("resp"),
+			TraceID: "4bf92f3577b34da6a3ce929d0e0e4736"},
 		keys:   "call_id project operation created_at expires_at request response",
 		always: "call_id project operation created_at expires_at request response"},
 	{name: "APIKey",
-		value:  APIKey{ID: "k1", Project: "p", Name: "ci", Role: RoleChange, Prefix: "bobr_abcdefg", CreatedAt: t0, RevokedAt: &t1, Tenant: "acme", Grants: []string{GrantTenantKeys}},
-		keys:   "id project name role prefix created_at revoked_at tenant grants",
+		value:  APIKey{ID: "k1", Project: "p", Name: "ci", Role: RoleChange, Prefix: "bobr_abcdefg", CreatedAt: t0, RevokedAt: &t1, LastUsedAt: &t1, Tenant: "acme", Grants: []string{GrantTenantKeys}},
+		keys:   "id project name role prefix created_at revoked_at last_used_at tenant grants",
 		always: "id project name role prefix created_at"},
 	{name: "Resolved",
 		value: Resolved{Operation: "o", Group: "g", Variant: "v", Type: TypeChat, Sensitive: true, Settings: sett,
@@ -227,12 +234,22 @@ var contractCases = []contractCase{
 		always: "kind title text severity at"},
 
 	// budgets: the budgets' types.
-	{name: "BudgetScope", value: budScope, keys: "vendor model group operation tenant payer", always: ""},
+	{name: "BudgetScope", value: budScope, keys: "vendor model group operation tenant payer caller", always: ""},
 	{name: "BudgetSpec", value: budSpec,
-		keys:   "match exclude split_by metric limit bucket_limits window timezone starts_at alert_at notify hard mode fail switch_to exempt note",
+		keys:   "match exclude split_by metric limit bucket_limits window timezone starts_at alert_at notify hard mode fail switch_to exempt former_names note",
 		always: "limit"},
 	{name: "BudgetExemption", value: budExemption, keys: "models until", always: "models until"},
 	{name: "BudgetSwitch", value: budSwitch, keys: "from to budgets", always: "from to budgets"},
+	{name: "Quota",
+		value: Quota{Budget: "quota.caller.c1", Caller: "c1", Tenant: "t1", LimitUSD: 50, Window: BudgetMonth, AlertAt: 0.8,
+			AtLimit: QuotaSwitch, SwitchTo: "m2", SpentUSD: 12.5, Share: 0.25},
+		keys:   "budget caller tenant limit_usd window alert_at at_limit switch_to spent_usd share",
+		always: "budget limit_usd window alert_at at_limit spent_usd share"},
+	{name: "QuotaRequest",
+		value: QuotaRequest{Callers: []string{"c1"}, Tenants: []string{"t1"}, LimitUSD: 50, Window: BudgetDay, AlertAt: f(0.5),
+			AtLimit: QuotaSwitch, SwitchTo: "m2"},
+		keys:   "callers tenants limit_usd window alert_at at_limit switch_to",
+		always: "limit_usd window at_limit"},
 	{name: "BudgetKey", value: BudgetKey{Budget: "b1", DefHash: "h1", WindowStart: t0},
 		keys: "budget def_hash window_start", always: "budget def_hash window_start"},
 	{name: "BudgetDef", value: BudgetDef{Budget: "b1", DefHash: "h1", CreatedAt: t0, CountedAt: &t1},
@@ -287,8 +304,11 @@ var contractCases = []contractCase{
 		keys: "model vendor vendor_model concurrency ceiling in_flight rpm tpm limits_source last_rate_limit_at share_last_hour " +
 			"rate_limits_last_hour saved_at",
 		always: "model vendor vendor_model concurrency ceiling in_flight rpm tpm limits_source share_last_hour rate_limits_last_hour"},
-	{name: "CapacityList", value: CapacityList{Members: []CapacityMember{capMember}, Holds: []VendorHold{budHold}},
-		keys: "members holds", always: "members holds"},
+	{name: "CapacityList", value: CapacityList{Members: []CapacityMember{capMember}, Holds: []VendorHold{budHold},
+		Circuits: []OpenCircuit{{Model: "m1", Vendor: "v1", Until: t0, Trial: true}}},
+		keys: "members holds circuits", always: "members holds circuits"},
+	{name: "OpenCircuit", value: OpenCircuit{Model: "m1", Vendor: "v1", Until: t0, Trial: true},
+		keys: "model vendor until trial", always: "vendor until trial"},
 	{name: "CapacityReset", value: CapacityReset{Vendor: "v1", VendorModel: "vm1"}, keys: "vendor vendor_model", always: "vendor"},
 	{name: "VendorHold", value: budHold,
 		keys: "project vendor key_id reason held_until set_at", always: "project vendor key_id reason held_until set_at"},
@@ -329,9 +349,13 @@ var contractCases = []contractCase{
 		always: "status units expected crossovers leak_units no_unit_calls"},
 	{name: "ArmSummary",
 		value: ArmSummary{Variant: "concise", Weight: 50, Control: true, Units: 10, Calls: 20, SpendUSD: 0.5, Crossovers: 1, NoUnitCalls: 2,
-			Models: map[string]int64{"m1": 20}, ExtraCostPerDayUSD: f(1.5)},
-		keys:   "variant weight control units calls spend_usd crossovers no_unit_calls models extra_cost_per_day_usd",
+			Models: map[string]int64{"m1": 20}, Sent: []ArmSent{{Model: "m1", Calls: 20}}, ExtraCostPerDayUSD: f(1.5)},
+		keys:   "variant weight control units calls spend_usd crossovers no_unit_calls models sent extra_cost_per_day_usd",
 		always: "variant weight units calls spend_usd crossovers no_unit_calls"},
+	{name: "ArmSent",
+		value:  ArmSent{Model: "m1", Thinking: ThinkingLow, Prompt: "support-reply", PromptVersion: &id42, Calls: 20},
+		keys:   "model thinking prompt prompt_version calls",
+		always: "model calls"},
 	{name: "ArmValue", value: armValue, keys: "variant value n low high", always: "variant n"},
 	{name: "Comparison", value: comparison,
 		keys:   "variant change low high relative relative_low relative_high verdict alpha units_needed units_needed_over_10x",
@@ -398,10 +422,17 @@ var contractCases = []contractCase{
 			NoControl: true, NotInForce: true, Stale: true, Hourly: true, SplitCheck: SplitCheck{Status: SplitOK},
 			Arms: []ArmSummary{{Variant: "default"}}, Metrics: []MetricResult{metric},
 			Guardrails: []GuardrailResult{{Metric: "error_rate", Variant: "concise"}}, Verdict: verdict,
+			Result: &ExperimentResult{Status: StatusUndecided, Control: "default", Sentence: "s"},
 			Events: []PhaseEvent{event}, Replay: &replay, Alerts: []ReportAlert{alert}},
 		keys: "project experiment operation phase phases start end computed_at state control unit mode alpha no_control " +
-			"not_in_force stale hourly split_check arms metrics guardrails verdict events replay alerts",
+			"not_in_force stale hourly split_check arms metrics guardrails verdict result events replay alerts",
 		always: "project experiment operation phase phases start computed_at state control unit mode alpha split_check arms metrics verdict"},
+	{name: "ExperimentResult",
+		value: ExperimentResult{Status: StatusUndecided, Winner: "concise", Control: "default", Arm: "concise", Metric: "cost_per_call",
+			Change: f(-0.1), Low: f(-0.2), High: f(0.01), Relative: f(-0.2), RelativeLow: f(-0.3), RelativeHigh: f(0.02),
+			UnitsNeeded: &id42, Sentence: "Undecided: concise against control default on cost_per_call is -20.0%."},
+		keys:   "status winner control arm metric change low high relative relative_low relative_high units_needed sentence",
+		always: "status control sentence"},
 	{name: "ReportPoint",
 		value:  ReportPoint{Hour: t0, ComputedAt: t1, Phase: 2, Metric: "cost_per_call", Arms: []ArmValue{armValue}, Comparisons: []Comparison{comparison}},
 		keys:   "hour computed_at phase metric arms comparisons",
@@ -428,8 +459,8 @@ var contractCases = []contractCase{
 	{name: "RateLimitSpec",
 		value: RateLimitSpec{Match: RateLimitScope{Group: []string{"g"}}, Exclude: RateLimitScope{Tenant: []string{"t2"}},
 			SplitBy: []BudgetDim{BudgetDimTenant}, RPM: 60, BucketLimits: map[string]int{"t-big": 600}, WaitMS: 30000,
-			NoTenant: RateLimitCount, Mode: RateLimitObserve, Note: "n"},
-		keys:   "match exclude split_by rpm bucket_limits wait_ms no_tenant mode note",
+			NoTenant: RateLimitCount, Mode: RateLimitObserve, At: RateLimitAtCall, Note: "n"},
+		keys:   "match exclude split_by rpm bucket_limits wait_ms no_tenant mode at note",
 		always: "rpm"},
 
 	// catalog: the model catalog's types.
@@ -443,7 +474,8 @@ var contractCases = []contractCase{
 		always: "kind"},
 	{name: "VendorCatalog", value: vcat, keys: "provider list prices templates map", always: ""},
 	{name: "IDTemplate", value: tmpl, keys: "labs template", always: "labs template"},
-	{name: "CatalogSettings", value: catSettings, keys: "probe notify eval_monthly_cap_usd", always: ""},
+	{name: "CatalogSettings", value: catSettings, keys: "probe notify eval_monthly_cap_usd upstream", always: ""},
+	{name: "UpstreamRules", value: upstreamRules, keys: "price_change new_version new_model limits_change", always: ""},
 	{name: "CatalogModel", value: catModel,
 		keys: "id lab name family release_date knowledge_cutoff status open_weights input_modalities output_modalities " +
 			"context_window max_input max_output facts source first_seen_run last_seen_run updated_run",
@@ -475,7 +507,7 @@ var contractCases = []contractCase{
 		keys:   "project vendor vendor_model base_id model_id matched_by facts first_seen last_seen missed gone_since gone_reason",
 		always: "project vendor vendor_model model_id first_seen last_seen missed"},
 	{name: "ReviewItem", value: review,
-		keys:   "id project kind subject details status opened_at resolved_at resolved_by reason",
+		keys:   "id project kind subject details status opened_at resolved_at resolved_by reason sentence routed",
 		always: "id project kind subject status opened_at"},
 	{name: "Move",
 		value: Move{ID: 1, Project: "p", Family: "swift", ChangeID: 9, FromModel: "swift-2", ToModel: "swift-3", ToCatalog: "acme/swift-3",
@@ -491,6 +523,27 @@ var contractCases = []contractCase{
 		keys:   "id project type subject text data created_at delivery deliveries next_attempt_at",
 		always: "id project type subject text created_at delivery"},
 	{name: "NoticeDelivery", value: delivery, keys: "state attempts last_error sent_at", always: "state attempts"},
+	{name: "InboxRef", value: InboxRef{Kind: "model", Name: "small-1"}, keys: "kind name", always: "kind name"},
+	{name: "InboxChange", value: InboxChange{Field: "context_window", Before: "128000", After: "200000"},
+		keys: "field before after", always: "field before after"},
+	{name: "InboxImpact", value: InboxImpact{Operations: 2, Calls7d: 1200, CostUSD7d: &inboxCost, NewCostUSD7d: &inboxNewCost},
+		keys: "operations calls_7d cost_usd_7d new_cost_usd_7d", always: "operations calls_7d cost_usd_7d new_cost_usd_7d"},
+	{name: "InboxItem",
+		value: InboxItem{ID: "price_change:small-1:fake-a:0123456789ab", Kind: InboxPriceChange, Group: InboxGroupModels, State: InboxOpen,
+			Title: "fake-a lowered the price of small-1.", Lines: []string{"Its run 7 would have changed nothing."},
+			Subject: InboxRef{Kind: "model", Name: "small-1"},
+			Touches: []InboxRef{{Kind: "operation", Name: "support.reply"}}, Actions: []string{InboxActApplyPrice, InboxActDismiss},
+			Guess: true, Vendor: "fake-a", Model: "small-1", NewModel: "small-1-1214", VendorModel: "small-1-1214",
+			PriceConfirmed: &inboxUnconfirmed, PriceBefore: &price, PriceAfter: &price, SetByHand: true, Due: "2027-01-15",
+			Changes: []InboxChange{{Field: "context_window", Before: "128000", After: "200000"}},
+			Impact:  &InboxImpact{Operations: 1}, ChangeIDs: []int64{9}, CreatedAt: t0, UpdatedAt: t1, ResolvedBy: "ana@example.com"},
+		keys: "id kind group state title lines subject touches actions guess vendor model new_model vendor_model price_confirmed " +
+			"price_before price_after set_by_hand due changes impact change_ids created_at updated_at resolved_by",
+		always: "id kind group state title subject touches actions created_at updated_at"},
+	{name: "UpstreamVendorSeen",
+		value: UpstreamVendorSeen{Vendor: "fake-a", LastChangeAt: t0, LastChangeKind: InboxNewModel, LastChangeState: InboxOpen,
+			LastChangeTitle: "fake-a lists large-1, a model this project does not use yet.", LastChangeResolvedBy: "ana@example.com"},
+		keys: "vendor last_change_at last_change_kind last_change_state last_change_title last_change_resolved_by", always: "vendor"},
 	{name: "MoveMessage",
 		value: MoveMessage{MoveID: 1, Family: "swift", From: "swift-2", To: "swift-3", Identity: "acme/swift-3", Released: "2026-11-20",
 			Trigger: "catalog", ServedBy: []VendorSince{since}, NotYet: []string{"v2"}, Prices: []PriceLine{priceLine}, Predicted: estimate,
@@ -517,7 +570,7 @@ var contractCases = []contractCase{
 		always: "model score score_low score_high cost_per_call_usd p50_latency_ms"},
 
 	// adapters:
-	{name: "Dialect", value: dialect, keys: "thinking stream_usage cost_field image_options image_api speed", always: ""},
+	{name: "Dialect", value: dialect, keys: "thinking stream_usage cost_field image_options image_api image_inputs speed upstream", always: ""},
 	{name: "UnitRule", value: unitRule, keys: "when per_unit", always: "when per_unit"},
 	{name: "Mapping", value: mapping, keys: "method path request response usage error refuse", always: "path request response"},
 	{name: "Sample", value: sample, keys: "type request status headers response", always: "type request response"},
@@ -551,10 +604,11 @@ var contractCases = []contractCase{
 		keys:  "index markdown images dimensions", always: "index markdown"},
 	{name: "ImageRequest",
 		value: ImageRequest{Prompt: "a red cube", N: 2, Size: "1024x1024", Quality: "high", ResponseFormat: "b64_json",
-			Background: "transparent", OutputFormat: "gif", AspectRatio: "3:2", Resolution: "1k", FrameCount: 9, FrameDurationMs: 200,
+			Background: "transparent", OutputFormat: "gif", OutputCompression: new(80), Moderation: "low", Style: "vivid", User: "u-1",
+			AspectRatio: "3:2", Resolution: "1k", FrameCount: 9, FrameDurationMs: 200,
 			Images: []MediaInput{{URL: "https://example.com/ref.png"}}, Mask: &MediaInput{URL: "data:image/png;base64,aGk="}},
-		keys: "prompt n size quality response_format background output_format aspect_ratio resolution frame_count frame_duration_ms " +
-			"images mask",
+		keys: "prompt n size quality response_format background output_format output_compression moderation style user " +
+			"aspect_ratio resolution frame_count frame_duration_ms images mask",
 		always: "prompt"},
 	{name: "ImageResponse",
 		value: ImageResponse{Created: 1700000000, Images: []ImageData{{URL: "https://example.com/i.png"}}, Usage: Usage{Units: 1, UnitKind: UnitImage}},
@@ -661,6 +715,31 @@ var contractCases = []contractCase{
 			Verified: "ok", Mode: KeyModeExclusive, CreatedAt: t0, CreatedBy: "ci", RevokedAt: &t1, Sealed: []byte("sealed")},
 		keys:   "id project tenant vendor hint privacy verified mode created_at created_by revoked_at",
 		always: "id project tenant vendor hint verified mode created_at created_by"},
+	{name: "TenantDeletion",
+		value: TenantDeletion{Calls: 1, KeptCalls: 19, Captures: 2, CallPrefixes: 3, CallVerdicts: 4, Scores: 5, LabelItems: 6, Outcomes: 7,
+			EvalRuns: 8, EvalResults: 9, Traces: 10, Spans: 11, Comments: 12, Media: 13, PromptVersions: 14, ABArchive: 15, TenantKeys: 16,
+			Picks: 17, CacheEntries: 18, BatchRows: 20},
+		keys: "calls kept_calls captures call_prefixes call_verdicts scores label_items outcomes eval_runs eval_results traces spans " +
+			"comments media prompt_versions ab_archive tenant_keys picks cache_entries batch_rows",
+		always: "calls kept_calls captures call_prefixes call_verdicts scores label_items outcomes eval_runs eval_results traces spans " +
+			"comments media prompt_versions ab_archive tenant_keys picks cache_entries batch_rows"},
+	{name: "TenantDeleteResult",
+		value: TenantDeleteResult{Tenant: "acme", Keep: TenantKeepUsage, DryRun: true, Counts: TenantDeletion{Calls: 1}, ChangeID: 7,
+			Complete: new(false), Remaining: &TenantRemaining{Calls: 1}, ForgottenKeys: []string{"tk_1"}},
+		keys:   "tenant keep dry_run counts change_id complete remaining",
+		always: "tenant dry_run counts"},
+	{name: "TenantRemaining",
+		value:  TenantRemaining{Calls: 1, Spans: 6, EvalRuns: 2, TenantKeys: 3, Picks: 4, CacheEntries: 5, BatchRows: 7},
+		keys:   "calls spans eval_runs tenant_keys picks cache_entries batch_rows",
+		always: "calls spans eval_runs tenant_keys picks cache_entries batch_rows"},
+	{name: "SessionScoreDeletion",
+		value:  SessionScoreDeletion{Scores: 2, EvalResults: 1, LabelItems: 1},
+		keys:   "scores eval_results label_items",
+		always: "scores eval_results label_items"},
+	{name: "SessionScoreDeleteResult",
+		value:  SessionScoreDeleteResult{Tenant: "acme", Session: "chat-1", DryRun: true, Counts: SessionScoreDeletion{Scores: 2}, ChangeID: 7},
+		keys:   "tenant session dry_run counts change_id",
+		always: "tenant session dry_run counts"},
 	{name: "KeyHealth", value: KeyHealth{LastOKAt: &t0, LastErrorAt: &t1, LastErrorKind: ErrAuth, Calls30d: 4},
 		keys: "last_ok_at last_error_at last_error_kind calls_30d", always: "calls_30d"},
 	{name: "Pick",
@@ -764,6 +843,13 @@ var contractCases = []contractCase{
 		value:  OpenAIBatchList{Object: "list", Data: []OpenAIBatch{oaBatch}, FirstID: &fileID, LastID: &fileID, HasMore: true},
 		keys:   "object data first_id last_id has_more",
 		always: "object data first_id last_id has_more"},
+
+	// where used: a field of a live object that names another object (reference.go).
+	{name: "Reference",
+		value: Reference{ID: "group/support#/settings/model", Kind: KindGroup, Name: "support", Path: "/settings/model", Field: "model",
+			Role: "model", Follows: []string{"operation/support.classify"}},
+		keys:   "id kind name path field role follows",
+		always: "id kind name path field role"},
 }
 
 // Values of the batch workstream's types the contract cases share.
@@ -816,11 +902,11 @@ var (
 // Values of the budgets' types the contract cases share.
 var (
 	budScope = BudgetScope{Vendor: []string{"v1"}, Model: []string{"m1"}, Group: []string{"g"}, Operation: []string{"o"},
-		Tenant: []string{"t1"}, Payer: []string{PayerTenant}}
+		Tenant: []string{"t1"}, Payer: []string{PayerTenant}, Caller: []string{"c1"}}
 	budSpec = BudgetSpec{Match: budScope, Exclude: BudgetScope{Vendor: []string{"v2"}}, SplitBy: []BudgetDim{BudgetDimTenant},
 		Metric: BudgetTokens, Limit: 300, BucketLimits: map[string]float64{"t-big": 2000}, Window: BudgetTotal, Timezone: "Europe/Paris",
 		StartsAt: &t0, AlertAt: []float64{0.5, 0.8}, Notify: []string{"ops"}, Hard: true, Mode: BudgetObserve, Fail: BudgetFailClosed,
-		SwitchTo: "m2", Exempt: []BudgetExemption{budExemption}, Note: "n"}
+		SwitchTo: "m2", Exempt: []BudgetExemption{budExemption}, FormerNames: BudgetFormerNames{"model": {"m0": "m1"}}, Note: "n"}
 	budExemption     = BudgetExemption{Models: []string{"m3"}, Until: t1}
 	budSwitch        = BudgetSwitch{From: "m1", To: "m2", Budgets: []string{"b1"}}
 	budForecast      = BudgetForecast{Bucket: "tenant=t1", Spent: 10, Remaining: 5, RatePerDay: 2.5, Since: t0, RunsOutAt: &t1, RunsOutInWindow: true}
@@ -861,7 +947,7 @@ var (
 		Counts: map[string]int{"models": 2}, Error: "x"}
 	catChange = CatalogChange{RunID: 41, Subject: "offer:demo-a/swift-3", Field: "price.input", Before: json.RawMessage(`3`), After: json.RawMessage(`2.4`)}
 	review    = ReviewItem{ID: 1, Project: "p", Kind: "unmatched", Subject: "vendor:v1/swift-x", Details: raw, Status: "accepted",
-		OpenedAt: t0, ResolvedAt: t1, ResolvedBy: "ana@example.com", Reason: "r"}
+		OpenedAt: t0, ResolvedAt: t1, ResolvedBy: "ana@example.com", Reason: "r", Sentence: "s", Routed: new(true)}
 	estimate = Estimate{From: "swift-2", To: "swift-3", DeltaMonthlyUSD: f(12.5), DeltaPercent: f(25), OldMonthlyUSD: 50, NewMonthlyUSD: 62.5,
 		Calls: 20, Days: 1, Operations: 1, TenantCalls: 3, Basis: "20 calls over 1 day on 1 operation", Unknown: "u", Notes: []string{"n"}}
 	compare = CompareResult{ID: "run-1", Operation: "support.reply", Cases: 10, CapUSD: 5, Done: true, Error: "e",
@@ -872,9 +958,10 @@ var (
 	since     = VendorSince{Vendor: "v1", Since: t0}
 	priceLine = PriceLine{Vendor: "v1", Old: price, New: price, Unknown: true}
 
-	vcat        = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
-	tmpl        = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
-	catSettings = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250}
+	vcat          = VendorCatalog{Provider: "demo-a", List: "off", Prices: "manual", Templates: []IDTemplate{tmpl}, Map: map[string]string{"Swift-2": "acme/swift-2"}}
+	tmpl          = IDTemplate{Labs: []string{"acme"}, Template: "acme-{model}"}
+	catSettings   = CatalogSettings{Probe: &yes, Notify: []string{"ops"}, EvalMonthlyCapUSD: 250, Upstream: upstreamRules}
+	upstreamRules = UpstreamRules{PriceChange: UpstreamAuto, NewVersion: UpstreamAsk, NewModel: UpstreamIgnore, LimitsChange: UpstreamAsk}
 )
 
 func TestJSONContract(t *testing.T) {
@@ -918,6 +1005,21 @@ func TestJSONContract(t *testing.T) {
 			}
 			assertKeys(t, "zero", zero, tc.always)
 		})
+	}
+}
+
+// TestJSONContractArmSentDraft: a draft prompt's version reaches the JSON as 0, which the experiment page reads as a
+// draft, while a group that sent no prompt has no prompt_version at all: a call row holds 0 for both.
+func TestJSONContractArmSentDraft(t *testing.T) {
+	draft := int64(0)
+	data, err := json.Marshal([]ArmSent{{Model: "small-1", Prompt: "support/reply-system", PromptVersion: &draft, Calls: 3},
+		{Model: "small-1", Calls: 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"model":"small-1","prompt":"support/reply-system","prompt_version":0,"calls":3},{"model":"small-1","calls":2}]`
+	if string(data) != want {
+		t.Errorf("sent groups marshal to\n %s\nwant\n %s", data, want)
 	}
 }
 

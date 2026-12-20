@@ -62,18 +62,11 @@ func (g *guard) PutMany(ctx context.Context, puts []core.PutObject) ([]core.Obje
 	return g.Store.PutMany(ctx, puts)
 }
 
-type warningsKey struct{}
-
-// CollectWarnings marks ctx as a write whose answer can carry warnings: the guard appends the failed checks of an
-// advisory eval gate to *dst, each with Advisory set, when the write passes.
+// CollectWarnings marks ctx as a write whose answer can carry warnings (core.CollectWarnings): the guard appends
+// the failed checks of an advisory eval gate, each with Advisory set, when the write passes, and the store adds
+// its own.
 func CollectWarnings(ctx context.Context, dst *[]core.CheckResult) context.Context {
-	return context.WithValue(ctx, warningsKey{}, dst)
-}
-
-// warningsOf is the collector ctx carries; nil when it carries none.
-func warningsOf(ctx context.Context) *[]core.CheckResult {
-	dst, _ := ctx.Value(warningsKey{}).(*[]core.CheckResult)
-	return dst
+	return core.CollectWarnings(ctx, dst)
 }
 
 // check runs the per-put checks that Put and PutMany share, and returns the puts to write. It copies puts
@@ -81,13 +74,19 @@ func warningsOf(ctx context.Context) *[]core.CheckResult {
 func (g *guard) check(ctx context.Context, puts []core.PutObject) ([]core.PutObject, error) {
 	out, copied := puts, false
 	var refused, warned []opChecks
+	renamed := map[string]string{} // the operations the batch renames: old name -> new name
+	for _, in := range puts {
+		if in.Kind == core.KindOperation && in.RenameFrom != "" {
+			renamed[in.RenameFrom] = in.Name
+		}
+	}
 	for i, in := range puts {
 		switch in.Kind {
 		case core.KindExperiment:
 			if changesState(ctx) {
 				continue
 			}
-			version, err := g.checkExperiment(ctx, in)
+			version, err := g.checkExperiment(ctx, in, renamed)
 			if err != nil {
 				return nil, err
 			}
@@ -118,9 +117,7 @@ func (g *guard) check(ctx context.Context, puts []core.PutObject) ([]core.PutObj
 	if len(refused) > 0 {
 		return nil, &core.CheckError{Checks: flatten(refused, false)}
 	}
-	if dst := warningsOf(ctx); dst != nil && len(warned) > 0 {
-		*dst = append(*dst, flatten(warned, true)...)
-	}
+	core.AddWarnings(ctx, flatten(warned, true)...)
 	return out, nil
 }
 
@@ -179,7 +176,7 @@ func (g *guard) checkRaise(ctx context.Context, in core.PutObject) (level string
 	switch {
 	case level == core.EvalGateRequired:
 		return level, gate.Check(ctx, g.Store, in.Project, in.Name, &before, after, raised), version, nil
-	case level == core.EvalGateAdvisory && warningsOf(ctx) != nil:
+	case level == core.EvalGateAdvisory && core.WarningsOf(ctx) != nil:
 		return level, gate.Check(ctx, g.Store, in.Project, in.Name, &before, after, raised), 0, nil
 	}
 	return level, nil, 0, nil
@@ -232,7 +229,10 @@ func (g *guard) unreadable(ctx context.Context, in core.PutObject, spec json.Raw
 
 // checkExperiment refuses a write of experiment in.Name that would change its state, or a running experiment's
 // operation, control, unit or started_at. It returns the version of the stored experiment, 0 when there is none.
-func (g *guard) checkExperiment(ctx context.Context, in core.PutObject) (int64, error) {
+// renamed maps each operation the same batch renames to its new name: a running experiment that follows its
+// operation to the new name still tests the same operation, and its draws, which hash on the experiment's name,
+// keep every unit in its arm.
+func (g *guard) checkExperiment(ctx context.Context, in core.PutObject, renamed map[string]string) (int64, error) {
 	var before core.ExperimentState
 	var stored core.ExperimentSpec
 	var version int64
@@ -260,7 +260,11 @@ func (g *guard) checkExperiment(ctx context.Context, in core.PutObject) (int64, 
 		return 0, refuse
 	}
 	if before == core.ExperimentRunning && spec != nil {
-		if field := frozenField(stored, spec.WithDefaults()); field != "" {
+		was := stored
+		if to, ok := renamed[was.Operation]; ok {
+			was.Operation = to
+		}
+		if field := frozenField(was, spec.WithDefaults()); field != "" {
 			return 0, core.Errorf(core.ErrConflict,
 				"experiment %s: its %s cannot change while it runs; stop it and create a new experiment to test that", in.Name, field)
 		}

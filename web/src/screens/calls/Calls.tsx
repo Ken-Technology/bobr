@@ -11,16 +11,20 @@ import { count, duration, money, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
-import { Button, EmptyState, ErrorState, Icon, IconButton, PageHeader, Pill, Segmented, Status } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Button, EmptyState, ErrorState, Icon, IconButton, Pill, Segmented, Status } from '../../ui/kit';
 import { CallPanel } from './CallPanel';
-import { type CallGroup, callQuery, groupCalls, outcomeOf, pickOf, readText, span, statusOf, terms, textOf, type View, viewFromUrl } from './calls';
+import { type CallGroup, callQuery, groupCalls, outcomeOf, pickOf, readText, span, statusOf, terms, textOf, type View, viewFromUrl, zeroRetention } from './calls';
 import './calls.css';
 
 const PAGE = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // hint is the filter field's example, with a vendor from the calls loaded when there is one.
 const hint = (vendor?: string) => `Filter, e.g. ${vendor ? `vendor:${vendor} ` : ''}-status:ok tier:1 cost:>0.01`;
-const TIER_NOTE = 'The route tier, counted from 0 as in a filter, the CLI and the API.';
+// The list's column heads that are not plain words say what they mean on hover.
+const TIER_NOTE = 'The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.';
+const ATTEMPT_NOTE = 'How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.';
+const TTFT_NOTE = 'Time to first token: how long until the first part of the answer arrived. Only a streamed call has one.';
 const SETTINGS = '/admin/v1/objects/settings/project';
 const staleTitle = (r: CallRow) => `Picked ${r.picked}; ${r.model} ran`;
 
@@ -158,7 +162,7 @@ function Row({ g, open, href, now }: { g: CallGroup; open: boolean; href: string
       <span className="c-time">{at}</span>
       <span className="cell c-op">
         <span className="mono">{r.operation}</span>
-        {r.sensitive && <span className="lk" title="Sensitive: text never stored"><Icon name="lock" size={12} /></span>}
+        {r.sensitive && <span className="lk" title={zeroRetention(r) ? 'Text not stored: the call required zero retention' : 'Text not stored: its operation is sensitive'}><Icon name="lock" size={12} /></span>}
         {st.tone !== 'ok' && <span className={`c-why ${st.tone}`}>{st.text}</span>}
       </span>
       <span className="cell c-model">
@@ -317,8 +321,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
       <div className="scroll calls">
         <div className="ctr th">
           <span>Time (UTC)</span><span>Operation</span><span>Model</span><span>Vendor</span>
-          <span className="r c-tier" title={TIER_NOTE}>Tier</span><span className="r c-att">Attempt</span>
-          <span className="c-cache">Cache</span><span className="r c-ttft">TTFT</span>
+          <span className="r c-tier" title={TIER_NOTE}>Tier</span><span className="r c-att" title={ATTEMPT_NOTE}>Attempt</span>
+          <span className="c-cache">Cache</span><span className="r c-ttft" title={TTFT_NOTE}>TTFT</span>
           <span className="r">Cost</span><span className="r">Latency</span><span>Status</span>
         </div>
         {/* A phone hides the column heads, so it says the zone once here rather than on every line. */}
@@ -337,7 +341,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
         {groups.length > 0 && (
           <div className="legend2">
             <span><Icon name="fallback" size={14} className="fbk" />Fell back to another vendor</span>
-            <span><Icon name="lock" size={12} />Sensitive, text not stored</span>
+            <span><Icon name="lock" size={12} />Text not stored</span>
           </div>
         )}
       </div>
@@ -346,7 +350,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
 
   return (
     <div className="calls-page">
-      <PageHeader icon="calls" title="Calls" actions={phone ? undefined : showControl} />
+      <SectionHeader tab="calls" actions={phone ? undefined : showControl} />
       <div className="calls-bar">
         {/* Keyed by the open call: opening or closing one resets the field to the filters, so a typed call id does not stay. */}
         <QueryBar key={openId ?? ''} value={textOf(view)} refused={list.refused} placeholder={hint(list.rows.find((r) => r.vendor)?.vendor)} onApply={onApply} />

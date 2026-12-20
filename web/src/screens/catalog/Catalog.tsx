@@ -8,10 +8,11 @@ import { api, ApiError, type Query } from '../../api/client';
 import { tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
+import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Status, Tabs } from '../../ui/kit';
-import { CATALOG_TABS, changeText, identityHref, notBuilt, retryable, statusTone, subjectText } from './catalog';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Status } from '../../ui/kit';
+import { CATALOG_TABS, changeText, identityHref, notBuilt, retryable, statusTone, statusWord, subjectText } from './catalog';
 import type { CatalogDiff, CatalogModel, CatalogModelList } from './types';
 
 const PATH = '/admin/v1/catalog/models';
@@ -25,10 +26,10 @@ const FACETS: Facet[] = [
   { key: 'status', label: 'status' },
 ];
 
-// StatusText is a catalog status with its dot, or "-" with none.
+// StatusText is a catalog status in words with its dot and the status as stored on hover, or "-" with none.
 export function StatusText({ status }: { status?: string }) {
   const tone = statusTone(status);
-  return tone === 'none' ? <span className="muted">-</span> : <Status tone={tone}>{status}</Status>;
+  return tone === 'none' || !status ? <span className="muted">-</span> : <Status tone={tone} title={status}>{statusWord(status)}</Status>;
 }
 
 // WeekChanges is the catalog diff of the last seven days. A server without the diff route shows nothing.
@@ -116,7 +117,12 @@ export function CatalogList({ query }: { query: URLSearchParams }) {
   } else if (first.data && !models.length) {
     body = q || Object.keys(filters).length
       ? <EmptyState title="Nothing in the catalog matches." action={<a className="link" href={href('catalog')}>Clear search</a>} />
-      : <EmptyState title="The catalog is empty.">An admin loads it with bobr catalog sync.</EmptyState>;
+      : (
+        <EmptyState title="The catalog is empty.">
+          The catalog fills when bobr checks its sources. Someone with the change role checks them now with Check everything now
+          under <a className="link" href={href('upstream')}>Settings &gt; Upstream changes</a>.
+        </EmptyState>
+      );
   } else if (first.data) {
     body = (
       <Card className="ct-list">
@@ -129,7 +135,7 @@ export function CatalogList({ query }: { query: URLSearchParams }) {
         </div>
         {models.map((m) => (
           <div key={m.id} className="ct-tr ct-model">
-            <a className="mono ct-name" href={identityHref(m.id)}>{m.id}</a>
+            <a className="ent mono ct-name" href={identityHref(m.id)}>{m.id}</a>
             <span className="mono muted ct-ell ct-fam">{m.family || '-'}</span>
             <span className="muted ct-rel">{m.release_date || '-'}</span>
             <span className="ct-st"><StatusText status={m.status} /></span>
@@ -148,7 +154,8 @@ export function CatalogList({ query }: { query: URLSearchParams }) {
 
   return (
     <>
-      <PageHeader icon="book" title="Catalog" tabs={<Tabs value="catalog" tabs={CATALOG_TABS} />} />
+      <SectionHeader tab="catalog" />
+      <SubTabs label="Catalog" value="catalog" tabs={CATALOG_TABS} />
       <div className="scroll">
         <div className="content">
           <WeekChanges />

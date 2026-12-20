@@ -582,17 +582,18 @@ func judgeModelVersion(spec core.JudgeSpec, snap *core.Snapshot) int64 {
 	return modelVersions(spec, snap.ModelVersion)
 }
 
-// statusNow answers what a judge version's latest calibration means now: its status and reason when it
-// was measured on the current model version and choice keys, else uncalibrated with no reason.
-func statusNow(cal *core.Calibration, modelVersion int64, keys map[string][]string) (status, reason string) {
-	if cal == nil || cal.JudgeModelVersion != modelVersion || !maps.EqualFunc(cal.Metrics.ChoiceKeys, keys, slices.Equal) {
+// statusNow answers what a judge version's latest calibration means now: its status and reason when its model
+// answers as it did when measured (modelChanged false, judgeModelChange) and the rubric's choice keys are the same,
+// else uncalibrated with no reason.
+func statusNow(cal *core.Calibration, modelChanged bool, keys map[string][]string) (status, reason string) {
+	if cal == nil || modelChanged || !maps.EqualFunc(cal.Metrics.ChoiceKeys, keys, slices.Equal) {
 		return core.JudgeUncalibrated, ""
 	}
 	return cal.Status, cal.Reason
 }
 
-// versionStatus answers the latest calibration of the judge version (nil when it has none) and the
-// status it reads as now, against the current model versions and rubric.
+// versionStatus answers the latest calibration of the judge version (nil when it has none) and the status it reads
+// as now, against what the judge's model answers now (judgeModelChange) and the rubric.
 func versionStatus(ctx context.Context, s *Service, project, judge string, version int64, spec core.JudgeSpec, rubric core.RubricSpec) (*core.Calibration, string, string, error) {
 	cal, err := s.store.LatestCalibration(ctx, project, judge, version)
 	if errors.Is(err, core.ErrNotFound) {
@@ -605,7 +606,11 @@ func versionStatus(ctx context.Context, s *Service, project, judge string, versi
 	if err != nil {
 		return nil, "", "", err
 	}
-	status, reason := statusNow(cal, judgeModelVersion(spec, snap), choiceKeys(rubric))
+	changed, _, err := judgeModelChange(ctx, s, project, judge, spec, cal, snap)
+	if err != nil {
+		return nil, "", "", err
+	}
+	status, reason := statusNow(cal, changed, choiceKeys(rubric))
 	return cal, status, reason, nil
 }
 
@@ -628,8 +633,8 @@ func judgeNow(ctx context.Context, s *Service, project, judge string) (int64, co
 }
 
 // currentStatus answers the current version of a judge, its latest calibration (nil when it has none),
-// and the status and reason that calibration reads as now: its own when it was measured on the current
-// model version and the rubric's current choice keys, else uncalibrated.
+// and the status and reason that calibration reads as now: its own when its model answers as it did when
+// measured and the rubric's choice keys are the same, else uncalibrated.
 func currentStatus(ctx context.Context, s *Service, project, judge string) (version int64, cal *core.Calibration, status, reason string, err error) {
 	version, spec, rubric, err := judgeNow(ctx, s, project, judge)
 	if err != nil {

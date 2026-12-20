@@ -30,6 +30,10 @@ import (
 var contractArgs = map[string][]string{
 	// The change id must be a positive number.
 	"audit revert": {"7"},
+	// The change set id must be a positive number too.
+	"audit set": {"7"},
+	// So must the id of the set audit undo-set undoes.
+	"audit undo-set": {"7"},
 	// op set needs at least one setting to change.
 	"op set": {"support.reply", "--model", "small-2", "--reason", "test"},
 	// The generic object commands need a kind, and set needs a JSON object.
@@ -38,8 +42,11 @@ var contractArgs = map[string][]string{
 	"set":    {"model", "small-1", "--patch", `{"price":{"input":2}}`, "--reason", "test"},
 	"delete": {"group", "billing", "--reason", "test"},
 	"revert": {"model", "small-1"},
+	"refs":   {"model", "small-1"},
 	// catalog show needs an identity, <lab>/<model>.
 	"catalog show": {"acme/swift-2"},
+	// upstream set needs a known kind and rule.
+	"upstream set": {"price_change", "auto"},
 	// model import needs a <lab>/<model> identity and plain vendor names.
 	"model import": {"swift-1", "acme/swift-1", "--tier", "fake-a", "--reason", "test"},
 	// The trace link must hold {trace_id}.
@@ -81,6 +88,8 @@ var contractArgs = map[string][]string{
 	"traces delete": {"0af7651916cd43dd8448eb211c80319c", "--reason", "test"},
 
 	"cache simulate": {"--op", "support.reply", "--lever", "ttl=long"},
+	// rename-many needs a kind and OLD=NEW pairs.
+	"rename-many": {"operation", "--pair", "support.reply=support.answer", "--reason", "test"},
 }
 
 // contractFile is a registry file TestCLIContract writes, which contractLine passes for a File argument
@@ -138,6 +147,11 @@ func init() {
 	contractArgs["budget recount"] = []string{"b1", "--reason", "test"}
 	contractNotAudited["budget recount"] = "recounts a budget's counter from the ledger; it changes no config and writes no change row"
 	contractNotAudited["budget preview"] = "posts a spec to replay over the ledger; it reads only"
+}
+
+// quota set needs a caller or a tenant.
+func init() {
+	contractArgs["quota set"] = []string{"--caller", "ci-bot", "--limit-usd", "50", "--at-limit", "block"}
 }
 
 // observability 13: analytics rebuild posts without being a Write command, and its --since must be a time or a duration.
@@ -363,6 +377,12 @@ func TestCLIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	contractArgs["bills import"] = []string{billsFile, "--reason", "test"}
+	// audit write-set reads a JSON body, which contractFile, a YAML registry file, is not.
+	setFile := filepath.Join(filepath.Dir(contractFile), "writes.json")
+	if err := os.WriteFile(setFile, []byte(`{"writes": [{"kind": "group", "name": "billing", "spec": {}}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	contractArgs["audit write-set"] = []string{setFile}
 	srv := contractStartServer(t)
 	dead := contractDeadURL(t)
 	for _, c := range catalog.All() {
@@ -614,9 +634,9 @@ func TestCLIContractDetails(t *testing.T) {
 
 	// --curl quotes every value for the shell and names the key only as $BOBR_KEY.
 	srv.answer(http.StatusOK, `{"ok": true}`)
-	out, _, code = contractRun(t, srv.URL, "group", "add", "it's", "--owner", "a b", "--on-behalf-of", "QX-1", "--curl")
+	out, _, code = contractRun(t, srv.URL, "group", "add", "it's", "--owner", "a b", "--on-behalf-of", "QX-1", "--note", "it's new", "--curl")
 	want := `curl -sS -X PUT '` + srv.URL + `/admin/v1/objects/group/it%27s' -H "Authorization: Bearer $BOBR_KEY" ` +
-		`-H 'X-Bobr-On-Behalf-Of: QX-1' -H 'X-Bobr-Reason: bobr group add it'\''s' ` +
+		`-H 'X-Bobr-On-Behalf-Of: QX-1' -H 'X-Bobr-Reason: it'\''s new' ` +
 		`-H 'Content-Type: application/json' --data-binary '{"expected_version":0,"spec":{"owners":["a b"]}}'` + "\n"
 	if code != cli.ExitOK || out != want {
 		t.Errorf("group add --curl: exit %d\n got %q\nwant %q", code, out, want)
@@ -731,4 +751,9 @@ func TestCLIContractDetails(t *testing.T) {
 // observability 74: dataset create needs --op for a call dataset, the default subject.
 func init() {
 	contractArgs["dataset create"] = []string{"sample-1", "--op", "support.reply"}
+}
+
+// The inbox: dismiss posts without being a Write command.
+func init() {
+	contractNotAudited["inbox dismiss"] = "a dismissal hides an inbox item, which is not config: it writes no change row and has no dry run"
 }

@@ -1,0 +1,271 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, within } from '@testing-library/react';
+import type { ModelThinking } from '../../api/types';
+import { thinkingFixtures } from '../../fixtures/thinking';
+import { renderSettled } from '../../test/render';
+import { fixtures as capacity } from '../capacity/fixtures';
+import { fixtures as catalog, identityAnswer } from '../catalog/fixtures';
+import { fixtures as spend } from '../spend/fixtures';
+import { fixtures as registry } from './fixtures';
+
+const all = [...registry, ...capacity, ...catalog, ...spend];
+const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
+// props is the page's props line; the Catalog facts card has a Released of its own.
+const props = () => within(document.querySelector('.props') as HTMLElement);
+const prop = (label: string) => props().getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+const levels = () => within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
+// operations serves these operations in place of the fixtures' own.
+const operations = (list: [string, Record<string, unknown>][]) => ({
+  method: 'GET',
+  path: '/admin/v1/objects/operation',
+  reply: () => ({
+    body: list.map(([name, spec]) => ({ project: 'demo', kind: 'operation', name, version: 1, spec, updated_at: '2026-12-01T00:00:00Z', updated_by: 'ana@example.com' })),
+  }),
+});
+
+// thinkingOf answers GET /admin/v1/thinking/levels with m alone.
+const thinkingOf = (m: ModelThinking) => ({ method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ body: { models: [m] } }) });
+// sends is a route entry's six rows: none and minimal round up to low, low, medium and high go as they are, and max
+// goes under the vendor's own word for it.
+const sends = (max: string): ModelThinking['vendors'][number]['sends'] => [
+  ...(['none', 'minimal', 'low'] as const).map((level) => ({ level, sent: 'low', word: 'Low', wire: '' })),
+  { level: 'medium', sent: 'medium', word: 'Medium', wire: '' },
+  { level: 'high', sent: 'high', word: 'High', wire: '' },
+  { level: 'max', sent: 'max', word: max, wire: '' },
+];
+// LARGE is large-1 on a route that takes max: fake-a first, sent OpenAI's words (Xhigh), then fake-b, sent
+// Anthropic's (Max).
+const LARGE: ModelThinking = {
+  name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high', 'max'],
+  vendors: [
+    { vendor: 'fake-a', vendor_model: 'fake-a/large-1', tier: 0, lane: 'sync', sends: sends('Xhigh') },
+    { vendor: 'fake-b', vendor_model: 'large-1-b', tier: 0, lane: 'sync', sends: sends('Max') },
+  ],
+};
+
+describe('model page', () => {
+  it('shows the catalog facts and a week of use in its props', async () => {
+    await renderSettled({ routes: all, hash: '#/models/large-1' });
+    expect(prop('Context')).toBe('200,000');
+    expect(prop('Released')).toBe('2026-11-20');
+    expect(prop('Last 7 days')).toMatch(/^\d[\d,]* calls?, \$[\d,]+\.\d\d$/);
+    expect(props().queryByText('Calls, 7 days', { selector: 'dt' })).toBeNull();
+  });
+
+  it('says once that the week of use cannot be read when the spend report fails', async () => {
+    const broken = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
+    await renderSettled({ routes: [broken, ...all], hash: '#/models/large-1' });
+    expect(prop('Calls and spend, 7 days')).toBe('Could not be read');
+    expect(props().queryByText('Last 7 days', { selector: 'dt' })).toBeNull();
+  });
+
+  it('lists each thinking level with the operations that use it', async () => {
+    await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const rows = levels();
+    // support.reply asks for medium, and for low in its low-thinking A/B arm; agents.plan asks for max, which
+    // large-1 lacks: it is sent high. No operation that runs large-1 leaves it unset.
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toMatch(/^Low.*1 operation$/);
+    expect(rows[1]).toMatch(/^Medium.*1 operation$/);
+    expect(rows[2]).toMatch(/^High.*1 operation$/);
+    const thinking = within(card('Thinking'));
+    expect(thinking.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(Array(3).fill('#/operations?model=large-1'));
+  });
+
+  it("lists the model's thinking levels in its vendors' words", async () => {
+    await renderSettled({ routes: [thinkingOf(LARGE), ...all], hash: '#/models/large-1' });
+    const thinking = card('Thinking');
+    // The route takes max, which large-1's own capabilities lack; its first vendor, fake-a, is sent Xhigh for it.
+    // Only max reaches the two vendors under different words, so only its row says what each gets. agents.plan asks
+    // for max, so it is on that row, and no operation asks for high.
+    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'HighNone', 'Xhighfake-a gets Xhigh, fake-b gets Max1 operation']);
+    expect(within(thinking).getByText('fake-a gets Xhigh, fake-b gets Max').className).toContain('muted');
+    const hint = thinking.querySelector('.card-h .rg-hint') as HTMLElement;
+    expect(hint.textContent).toBe("in fake-a's words");
+    expect(within(hint).getByText('fake-a').className).toContain('mono');
+  });
+
+  it("adds no hint when the vendors' words are bobr's, and says what each vendor gets where they differ", async () => {
+    // The demo's rows: fake-a and fake-b are sent Low, Medium and High as they are; fake-c is sent High for medium.
+    await renderSettled({ routes: [...thinkingFixtures(), ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['Low1 operation', 'Mediumfake-a gets Medium, fake-b gets Medium, fake-c gets High1 operation', 'High1 operation']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
+  });
+
+  it('counts an operation under a level the route adds to the model, not under the level below it', async () => {
+    // agents.plan asks for max, which large-1's own capabilities lack but fake-a and fake-b take, so it is sent max.
+    const asks = operations([
+      ['support.reply', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'medium' } }],
+      ['agents.plan', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }],
+    ]);
+    await renderSettled({ routes: [thinkingOf(LARGE), asks, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['LowNone', 'Medium1 operation', 'HighNone', 'Xhighfake-a gets Xhigh, fake-b gets Max1 operation']);
+  });
+
+  it('counts an operation under the level its route rounds to when no entry takes the level it asks for', async () => {
+    // fake-c's own capabilities, the route's only entry, have low and high: medium is sent high.
+    const narrow: ModelThinking = {
+      name: 'large-1', model: 'large-1', levels: ['low', 'high'],
+      vendors: [{
+        vendor: 'fake-c', vendor_model: 'c-large-1', tier: 0, lane: 'sync',
+        sends: (['none', 'minimal', 'low', 'medium', 'high', 'max'] as const).map((level, i) => (
+          i < 3 ? { level, sent: 'low', word: 'Low', wire: '' } : { level, sent: 'high', word: 'High', wire: '' })),
+      }],
+    };
+    const asks = operations([['support.reply', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'medium' } }]]);
+    await renderSettled({ routes: [thinkingOf(narrow), asks, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['LowNone', 'High1 operation']);
+  });
+
+  it("names a level its first vendor sends as another level by bobr's word", async () => {
+    // fake-a is sent Low for both minimal and low.
+    const shared: ModelThinking = {
+      name: 'large-1', model: 'large-1', levels: ['minimal', 'low', 'high'],
+      vendors: [LARGE.vendors[0]],
+    };
+    await renderSettled({ routes: [thinkingOf(shared), ...all], hash: '#/models/large-1' });
+    expect(levels().map((t) => t?.replace(/(None|\d+ operations?)$/, ''))).toEqual(['Minimal', 'Low', 'High']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
+  });
+
+  it("lists the model's own levels in bobr's words while its route's levels load", async () => {
+    const pending = { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => new Promise<never>(() => {}) };
+    await renderSettled({ routes: [pending, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'High1 operation']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
+  });
+
+  it("lists the model's own levels in bobr's words when its route's levels cannot be read", async () => {
+    const down = { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
+    await renderSettled({ routes: [down, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['Low1 operation', 'Medium1 operation', 'High1 operation']);
+    expect(card('Thinking').querySelector('.card-h .rg-hint')).toBeNull();
+  });
+
+  it('counts an A/B arm that runs the model at the level that arm asks for', async () => {
+    // agents.plan runs small-1 at low; one of its arms runs large-1 at high.
+    const plan = operations([['agents.plan', {
+      group: 'agents', type: 'chat', settings: { model: 'small-1', thinking: 'low' },
+      variants: [{ name: 'a', weight: 50 }, { name: 'b', weight: 50, settings: { model: 'large-1', thinking: 'high' } }],
+    }]]);
+    await renderSettled({ routes: [plan, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['LowNone', 'MediumNone', 'High1 operation']);
+    expect(within(card('Thinking')).queryByRole('link', { name: 'None' })).toBeNull();
+  });
+
+  it('counts a level the model lacks under the level the server sends for it', async () => {
+    // large-1 declares low, medium and high. Minimal and none round up to low, as none is not declared; max,
+    // with nothing above it, rounds down to high.
+    const asks = operations([
+      ['support.reply', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'minimal' } }],
+      ['support.classify', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'none' } }],
+      ['agents.plan', { group: 'agents', type: 'chat', settings: { model: 'large-1', thinking: 'max' } }],
+    ]);
+    await renderSettled({ routes: [asks, ...all], hash: '#/models/large-1' });
+    expect(levels()).toEqual(['Low2 operations', 'MediumNone', 'High1 operation']);
+  });
+
+  it('says how many operations leave the level unset when no level above them sets one', async () => {
+    // With no project settings, search.rerank and support.classify's variant small ask for no level at all.
+    const bare = { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [] }) };
+    await renderSettled({ routes: [bare, ...all], hash: '#/models/small-2' });
+    const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows).toEqual(['NoneNone', 'LowNone', '2 operations leave it unset']);
+  });
+
+  it('says in Capabilities that the model has no thinking control, and in its props that it has no catalog link, with no card for either', async () => {
+    await renderSettled({ routes: all, hash: '#/models/small-1' });
+    // No thinking control is a capability: it is said in the Capabilities card, which keeps the strip on one line.
+    expect(props().queryByText('Thinking', { selector: 'dt' })).toBeNull();
+    expect(within(card('Capabilities')).getByText('Thinking', { selector: 'dt' }).nextElementSibling?.textContent).toBe('No control');
+    expect(props().queryByText('Version', { selector: 'dt' })).toBeNull();
+    expect(prop('Catalog')).toBe('Not linked');
+    expect(screen.queryByRole('heading', { name: 'Thinking' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Catalog facts' })).toBeNull();
+    // Capabilities takes the Thinking card's place beside Price.
+    expect(card('Capabilities').parentElement?.classList.contains('rg-top')).toBe(true);
+    expect(props().queryByText('Context', { selector: 'dt' })).toBeNull();
+    expect(props().queryByText('Released', { selector: 'dt' })).toBeNull();
+  });
+
+  it('keeps Edit and Replace everywhere as buttons at every width, with Rename and Duplicate in one More menu', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    const more = within(header).getByRole('button', { name: 'More for model large-1' });
+    const actions = [...more.closest('.more')!.parentElement!.children];
+    expect(actions.map((el) => (el.classList.contains('more') ? 'More' : el.textContent))).toEqual(['More', 'Edit', 'Replace everywhere']);
+    // The kit's header hides its own icon and crumbs on a phone; the actions hide nothing.
+    expect(header.querySelector('.acts')!.querySelector('.hide-phone, .only-phone')).toBeNull();
+    await user.click(more);
+    expect(within(header).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate']);
+    await user.click(within(header).getByRole('menuitem', { name: 'Duplicate' }));
+    expect(await screen.findByRole('dialog', { name: /^Duplicate/ })).toBeTruthy();
+  });
+
+  it('keeps the Thinking and Catalog facts cards for a model that has them, and no prop for either', async () => {
+    await renderSettled({ routes: all, hash: '#/models/large-1' });
+    expect(card('Thinking')).toBeTruthy();
+    expect(card('Catalog facts')).toBeTruthy();
+    expect(props().queryByText('Thinking', { selector: 'dt' })).toBeNull();
+    expect(props().queryByText('Catalog', { selector: 'dt' })).toBeNull();
+  });
+
+  it('counts the operations that inherit their level under the level they run at', async () => {
+    // search.rerank and support.classify's variant small run small-2 with no thinking of their own: the project's
+    // default, low, is what they run.
+    await renderSettled({ routes: all, hash: '#/models/small-2' });
+    const rows = within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
+    expect(rows[0]).toMatch(/^None.*None$/);
+    expect(rows[1]).toMatch(/^Low.*2 operations$/);
+  });
+
+  it('shows the catalog facts with a link to the catalog page', async () => {
+    await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const facts = card('Catalog facts');
+    expect(within(facts).getByText('Knowledge cutoff')).toBeTruthy();
+    expect(within(facts).getByRole('link', { name: 'Open in the catalog' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
+    const fact = (label: string) => within(facts).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+    expect(fact('Status')).toBe('Available');
+    expect(fact('Source')).toBe('A catalog file');
+  });
+
+  it('says when the catalog lacks the identity', async () => {
+    const gone = { method: 'GET', path: /^\/admin\/v1\/catalog\/models\/acme\/swift-3$/, reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'no such model' } } }) };
+    await renderSettled({ routes: [gone, ...all], hash: '#/models/large-1' });
+    // The identity is in mono, so the sentence spans two elements: read the paragraph's whole text.
+    expect(within(card('Catalog facts')).getByText((_, el) => el?.tagName === 'P' && el.textContent === 'The catalog has no acme/swift-3.')).toBeTruthy();
+    expect(props().queryByText('Context', { selector: 'dt' })).toBeNull();
+  });
+
+  it('offers to try again when the catalog cannot be read', async () => {
+    let fail = true;
+    const flaky = {
+      method: 'GET', path: /^\/admin\/v1\/catalog\/models\/acme\/swift-3$/,
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'down' } } } : { body: identityAnswer('acme/swift-3') }),
+    };
+    const { user } = await renderSettled({ routes: [flaky, ...all], hash: '#/models/large-1' });
+    const facts = card('Catalog facts');
+    expect(within(facts).getByRole('alert').textContent).toContain('Could not read the catalog.');
+    fail = false;
+    await user.click(within(facts).getByRole('button', { name: 'Try again' }));
+    expect(await within(card('Catalog facts')).findByRole('link', { name: 'Open in the catalog' })).toBeTruthy();
+  });
+
+  it("says under its route when bobr stops sending to a vendor, with the server's numbers", async () => {
+    const { calls } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const rules = await within(card('Route')).findByText('When a vendor keeps failing');
+    expect(rules.nextElementSibling?.textContent).toMatch(/^After 5 failures in a row, .* for 30 s, .* never longer than 1 hour\. .* for 5 minutes\. .* has run 5\.0 s,/);
+    expect(calls.filter((c) => c.path === '/admin/v1/status')).toHaveLength(1);
+  });
+
+  it('keeps Used by and calls the changes History', async () => {
+    await renderSettled({ routes: all, hash: '#/models/large-1' });
+    expect(within(card('Used by')).getByRole('link', { name: 'support.reply' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'History' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Changes' })).toBeNull();
+    expect(within(card('Capabilities')).queryByText('Thinking levels')).toBeNull();
+  });
+});

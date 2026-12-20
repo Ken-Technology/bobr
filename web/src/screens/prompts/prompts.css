@@ -10,25 +10,27 @@
 .pr .pr-plain{margin:0;font-size:13.5px}
 .pr .pr-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
 .pr .pr-err{font-size:12.5px;color:var(--red)}
+/* Prompts or Variables, under the header: the kit's segmented control with links for buttons, as wide as the page.
+   Grey, as a filter, so the header's tabs stay the only violet row */
+.pr .pr-parts{width:100%;padding-top:16px;padding-bottom:0}
+.pr .pr-parts .seg a{display:inline-flex;align-items:center;height:24px;padding:0 10px;border-radius:999px;color:var(--muted);font-size:12.5px;font-weight:500;white-space:nowrap;text-decoration:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.pr .pr-parts .seg a:hover{color:var(--text)}
+.pr .pr-parts .seg a.on{background:var(--sel);color:var(--text)}
 .pr .pr-warn{margin:0;font-size:13px;color:var(--amber)}
 .pr .pr-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr .pr-badges{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
 .pr .pr-title{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:100%}
 .pr .pr-acts{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 
-/* the list: rows edge to edge, a name indented by its folder depth (--d) */
+/* the list: the shared table in a card; a row's name with its icon. The prompt page's label rows use .pr-tr. */
 .pr .pr-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}
-.pr .pr-tr.th{min-height:34px;font-size:12px;color:var(--muted);border-top:0}
-.pr .pr-row{grid-template-columns:minmax(0,1.3fr) minmax(0,1.2fr) 56px minmax(0,1.1fr) minmax(0,1fr) 92px}
-.pr .pr-row:not(.th):hover{background:var(--hover)}
-.pr .pr-row > :first-child{padding-left:calc(var(--d,0) * 18px)}
+.pr .pr-list{padding:0;overflow:hidden}
 .pr .pr-cell-name{display:flex;align-items:center;gap:6px;min-width:0}
 .pr .pr-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pr a.pr-name:hover{color:var(--violet)}
+.pr .pr-list .pr-name{max-width:280px}
 .pr .pr-num{text-align:right;font-variant-numeric:tabular-nums}
-.pr .pr-folder{display:flex;width:100%;gap:6px;border:0;border-top:1px solid var(--line);background:none;color:var(--text);font:inherit;font-size:13.5px;font-weight:500;text-align:left;cursor:pointer;padding-left:calc(16px + var(--d,0) * 18px)}
-.pr .pr-folder:hover{background:var(--hover)}
-.pr .pr-list > :last-child,.pr .pr-list > [role=group]:last-child > :last-child{border-radius:0 0 10px 10px}
+/* the delete drawer's list of the prompts it deletes */
+.pr .pr-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
 /* the detail; on a phone, the label chips and tabs the header has no room for */
 .pr .pr-pnav{flex:none;padding:6px 16px 0;border-bottom:1px solid var(--line)}
@@ -89,14 +91,5 @@
 .pr-varform{display:flex;flex-direction:column;gap:12px}
 
 @media (max-width:767px){
-  /* the name and calls, then the labels on a second line under the name: each row is its own grid,
-     so no track sizes to its content. The name wraps rather than cut off. */
-  .pr .pr-row{grid-template-columns:minmax(0,1fr) 72px;row-gap:4px}
-  .pr .pr-row:not(.th){padding-top:8px;padding-bottom:8px}
-  .pr .pr-row > :nth-child(2){grid-column:1 / -1;grid-row:2;padding-left:calc(var(--d,0) * 18px + 20px)}
-  .pr .pr-row > :nth-child(6){grid-column:2;grid-row:1}
-  .pr .pr-row > .pr-badges:empty,.pr .pr-row.th > :nth-child(2){display:none}
-  .pr .pr-row > :nth-child(3),.pr .pr-row > :nth-child(4),.pr .pr-row > :nth-child(5){display:none}
-  .pr .pr-row .pr-name{white-space:normal;overflow-wrap:anywhere}
   .pr .pr-split,.pr .pr-diff{grid-template-columns:minmax(0,1fr)}
 }

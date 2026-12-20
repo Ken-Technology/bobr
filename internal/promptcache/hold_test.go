@@ -351,6 +351,23 @@ func TestHoldNoPromptCache(t *testing.T) {
 	}
 }
 
+// TestHoldPassesOverAnEmptyFirstTier: a tier the call's input left with no entry (max_input_tokens) stays in the
+// route, empty. The hold reads the first tier with a vendor, so the second call still waits for the first.
+func TestHoldPassesOverAnEmptyFirstTier(t *testing.T) {
+	h, _, _ := holdNew()
+	in := holdInput("p1", 5000, nil)
+	in.Resolved.Model.Route = append([]core.Tier{{}}, in.Resolved.Model.Route...)
+	call := func() func() { return h.Hold(context.Background(), in, nil, holdReq("k1")) }
+	release := holdNow(t, "the first call", call)
+	if release == nil {
+		t.Fatal("the first call got no release: the empty first tier turned warm first off")
+	}
+	second := holdCall(call)
+	holdBlocked(t, "the second call", second)
+	release()
+	holdDone(t, "the second call", second)
+}
+
 func TestHoldReleaseTwiceIsSafe(t *testing.T) {
 	h, clock, _ := holdNew()
 	in := holdInput("p1", 5000, nil)

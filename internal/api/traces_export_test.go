@@ -117,12 +117,20 @@ func TestDeleteRoutes(t *testing.T) {
 	path := "/admin/v1/traces/" + exportTrace
 	resp, body := srv.Do(t, "DELETE", path, "", "Authorization", "Bearer "+keys[core.RoleChange], core.HeaderReason, "test")
 	wantError(t, resp, body, http.StatusForbidden, "forbidden", "")
-	resp, body = srv.Do(t, "DELETE", path, "")
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	resp, body = srv.Do(t, "DELETE", path, "", core.HeaderReason, longNote)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 
-	// The filter delete: the reason and the dry run in the body.
+	// The filter delete: the note and the dry run in the body; the note is optional.
 	resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete", `{"where":"user:nobody","since":"2026-01-01T00:00:00Z","dry_run":true}`)
-	wantError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason+" is required")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a filter delete dry run with no note: %d %s", resp.StatusCode, body)
+	}
+	resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete", `{"where":"user:nobody","since":"2026-01-01T00:00:00Z","reason":"`+longNote+`","dry_run":true}`)
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
+	// A blank header leaves the note to the body, which is checked as the header is.
+	resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete", `{"where":"user:nobody","since":"2026-01-01T00:00:00Z","reason":"`+longNote+`","dry_run":true}`,
+		core.HeaderReason, "  ")
+	wantError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	since := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	resp, body = srv.Do(t, "POST", "/admin/v1/traces/delete", `{"where":"trace_id:`+exportTrace+`","since":"`+since+`","reason":"r","dry_run":true}`)
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != `{"traces":1}` {

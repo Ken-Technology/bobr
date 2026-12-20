@@ -56,9 +56,11 @@ spec:
 
 The vendor's static `query` and `headers` go on every request, and the key goes last, so a header cannot replace it.
 
+The body `request` builds is also what a route entry's [`max_input_tokens`](../concepts/models-vendors-and-routes.md#leave-out-a-vendor-that-cannot-take-the-input) measures for an evaluation: bobr builds it before routing, sends nothing, and estimates its tokens. A field of the request the mapping leaves out counts nothing at that entry.
+
 **The variables.**
 
-- `req` is the canonical request as JSON: the body the caller sent to bobr's route, as a map. Numbers are doubles. For transcription, the media is `req.url`: its URL, which bobr never fetches, or a data URI of its bytes. `req.multichannel` is `true` on a call that asks for one transcript per audio channel, and absent otherwise, so read it as `has(req.multichannel) && req.multichannel`. A transcription mapping whose `request` does not name `req.multichannel` cannot split channels: bobr answers such a call `unavailable` before any call, and the route tries its next vendor. Its `response` then gives `channels` (each `{"channel", "text", "language", "words"}`) and each segment's `channel`, numbered from 0; channels on a call that did not ask for them are `bad_output`. For image, an edit's reference images are `req.images` (`[{"url": ...}]`, each an http(s) URL or a data URI, never fetched) and its mask `req.mask` (`{"url": ...}`). A generation has neither key, so a mapping that serves both guards them: `has(req.images) ? req.images.map(i, i.url) : []`. A mapping whose `request` does not name `req.images` answers an edit `unavailable`, and one that does not name `req.mask` answers an edit with a mask `unavailable`, before any call. An image call's aspect ratio, resolution and animated GIF frames are `req.aspect_ratio` (`"W:H"`), `req.resolution` (such as `"1k"`), `req.frame_count` and `req.frame_duration_ms`, each absent when the caller did not set it. The same rule holds for them, and for `req.output_format` on a call that asks for a GIF: a mapping whose `request` does not name one answers a call that sets it `unavailable`, before any call, so the route tries its next vendor and the field is never dropped.
+- `req` is the canonical request as JSON: the body the caller sent to bobr's route, as a map. Numbers are doubles. For transcription, the media is `req.url`: its URL, which bobr never fetches, or a data URI of its bytes. `req.multichannel` is `true` on a call that asks for one transcript per audio channel, and absent otherwise, so read it as `has(req.multichannel) && req.multichannel`. A transcription mapping whose `request` does not name `req.multichannel` cannot split channels: bobr answers such a call `unavailable` before any call, and the route tries its next vendor. Its `response` then gives `channels` (each `{"channel", "text", "language", "words"}`) and each segment's `channel`, numbered from 0; channels on a call that did not ask for them are `bad_output`. For image, an edit's reference images are `req.images` (`[{"url": ...}]`, each an http(s) URL or a data URI, never fetched) and its mask `req.mask` (`{"url": ...}`). A generation has neither key, so a mapping that serves both guards them: `has(req.images) ? req.images.map(i, i.url) : []`. A mapping whose `request` does not name `req.images` answers an edit `unavailable`, and one that does not name `req.mask` answers an edit with a mask `unavailable`, before any call. An image call's aspect ratio, resolution and animated GIF frames are `req.aspect_ratio` (`"W:H"`), `req.resolution` (such as `"1k"`), `req.frame_count` and `req.frame_duration_ms`, each absent when the caller did not set it. The same rule holds for them, and for `req.output_format` on a call that asks for a GIF: a mapping whose `request` does not name one answers a call that sets it `unavailable`, before any call, so the route tries its next vendor and the field is never dropped. Its optional output fields are `req.output_compression` (a number), `req.moderation`, `req.style` and `req.user`, each absent when the caller did not set it; a mapping reads those it can send, and a call is served without the others ([Image output options](types.md#image-output-options)).
 - `resp` is the vendor's answer: `resp.status` (an int), `resp.headers` (by lower-case name, the first value of each) and `resp.body` (the JSON value, or the text when the body is not JSON).
 - `model` is the vendor's model id, a string. It is `""` when a sample runs.
 
@@ -190,7 +192,7 @@ In `judge-x.yaml`, set `base_url: http://127.0.0.1:9901`. Then:
 **1. Apply the vendor.**
 
 ```sh
-bobr apply judge-x.yaml --reason "add the judge-x scoring vendor"
+bobr apply judge-x.yaml --note "add the judge-x scoring vendor"
 ```
 
 ```text
@@ -207,7 +209,7 @@ created vendor judge-x (change 2)
 **2. Store the key.** `--value -` reads it from standard input, so it stays out of shell history and the process list. `bobr vendor key set` is CLI-only: a key never passes through an MCP transcript.
 
 ```sh
-printf k-j | bobr vendor key set judge-x --value - --reason "the judge-x key"
+printf k-j | bobr vendor key set judge-x --value - --note "the judge-x key"
 ```
 
 ```text
@@ -234,10 +236,10 @@ With `--json` it prints `{"vendor": "judge-x", "passed": true, "samples": [...]}
 **4. Add a model, its price and an operation.**
 
 ```sh
-bobr model add judge-1 --tier judge-x --type evaluation --reason "a judge model on judge-x"
-bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --reason "judge-x bills credits"
-bobr group add leads --reason "the leads group"
-bobr op add lead.fit --group leads --type evaluation --model judge-1 --reason "score leads with judge-x"
+bobr model add judge-1 --tier judge-x --type evaluation --note "a judge model on judge-x"
+bobr price set judge-1 --per-unit 0.01 --unit-kind vendor_unit --unit-name credits --note "judge-x bills credits"
+bobr group add leads --note "the leads group"
+bobr op add lead.fit --group leads --type evaluation --model judge-1 --note "score leads with judge-x"
 ```
 
 **5. Call it.**
@@ -263,7 +265,7 @@ Two pairs bill two credits at 0.01 each. `bobr calls verdicts 01a21713-5ed8-7dfc
 
 ## In the app
 
-On the Vendors screen, a `mapped` vendor has a **Mapping** button. It opens the mapping editor: pick the type, then edit its method, path, request, response, usage and error, and its samples (**Add sample**). **Run samples** runs that type's samples on the server against the form as it is, unsaved, and shows each sample's mapped request, canonical answer and usage. No vendor is called. The save bar writes the vendor. See [docs/web.md](../web.md) for the app's screens.
+On the Vendors screen and on the vendor's own page, a `mapped` vendor has a **Mapping** button. It opens the vendor's call types and samples in a form: each call type's method, path and its request, response, usage, error and refuse expressions, and each sample's status, response headers, and request and answer bodies as JSON. **Add a call type** and **Add a sample** add them. **Run samples** runs every sample on the server against the form as it is, unsaved, and shows each sample's request to the vendor, bobr's answer and usage. No vendor is called. **Review changes** says what changes, and the note is optional. New vendor with the `mapped` adapter draws the same call types and samples. See [docs/web.md](../web.md) for the app's screens.
 
 ## Next
 

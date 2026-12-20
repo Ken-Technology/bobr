@@ -16,12 +16,13 @@ import (
 	"github.com/Ken-Technology/bobr/internal/eval/evalgate"
 )
 
-// fakeStore answers LatestCalibration and GetEvalRun from maps; every other method panics.
+// fakeStore answers LatestCalibration and GetEvalRun from maps, and CalibrationFor from history; every other method panics.
 type fakeStore struct {
 	core.Store
-	cals   map[string]*core.Calibration // by judge "/" version
-	calErr error
-	runs   map[string]*core.EvalRun
+	cals    map[string]*core.Calibration // by judge "/" version
+	history []*core.Calibration          // newest first, for CalibrationFor
+	calErr  error
+	runs    map[string]*core.EvalRun
 }
 
 // errNotBuilt is what the store answers for a calibration while task 15 is not merged.
@@ -33,6 +34,18 @@ func (f *fakeStore) LatestCalibration(_ context.Context, _, judge string, versio
 	}
 	if c, ok := f.cals[fmt.Sprintf("%s/%d", judge, version)]; ok {
 		return c, nil
+	}
+	return nil, errNotBuilt
+}
+
+func (f *fakeStore) CalibrationFor(_ context.Context, _, judge string, version, rubricVersion, modelVersion int64) (*core.Calibration, error) {
+	if f.calErr != nil {
+		return nil, f.calErr
+	}
+	for _, c := range f.history {
+		if c.Judge == judge && c.JudgeVersion == version && c.RubricVersion == rubricVersion && c.JudgeModelVersion == modelVersion {
+			return c, nil
+		}
 	}
 	return nil, errNotBuilt
 }
@@ -310,6 +323,105 @@ func TestJudgesCount(t *testing.T) {
 	}
 }
 
+func TestGateOf(t *testing.T) {
+	g := evalgate.GateOf(core.GateSpec{})
+	if g.Split != core.SplitHoldout || g.MinN != 20 || *g.MaxGraderErrors != 0.1 || *g.MaxErrors != 0.1 {
+		t.Errorf("GateOf filled %+v", g)
+	}
+	g = evalgate.GateOf(core.GateSpec{Split: core.SplitDev, MinN: 6})
+	if g.Split != core.SplitDev || g.MinN != 6 {
+		t.Errorf("GateOf kept %+v, want split dev and min_n 6", g)
+	}
+}
+
+func TestJudgeStatus(t *testing.T) {
+	ctx := context.Background()
+	status, why, err := evalgate.JudgeStatus(ctx, &fakeStore{}, judgeRun(), "helpful")
+	if err != nil || status != core.JudgeUncalibrated || why != "" {
+		t.Errorf("no calibration: %s %q %v", status, why, err)
+	}
+	status, why, err = evalgate.JudgeStatus(ctx, &fakeStore{cals: gateCal(core.JudgeAdvisory, "kappa 0.41 below 0.6")}, judgeRun(), "helpful")
+	if err != nil || status != core.JudgeAdvisory || why != "kappa 0.41 below 0.6" {
+		t.Errorf("advisory: %s %q %v", status, why, err)
+	}
+	stale := gateCal(core.JudgeGate, "")
+	stale["helpful/2"].RubricVersion = 2
+	status, _, err = evalgate.JudgeStatus(ctx, &fakeStore{cals: stale}, judgeRun(), "helpful")
+	if err != nil || status != core.JudgeUncalibrated {
+		t.Errorf("a calibration on another rubric version: %s %v, want uncalibrated", status, err)
+	}
+	boom := errors.New("connection reset")
+	if _, _, err := evalgate.JudgeStatus(ctx, &fakeStore{calErr: boom}, judgeRun(), "helpful"); !errors.Is(err, boom) {
+		t.Errorf("store error: %v", err)
+	}
+}
+
+// TestJudgeStatusHeldForAFinishedRun: a finished run reads the newest calibration of exactly the judge version, rubric
+// version and model version it copied, so a newer row on another rubric or model version (a rubric rewording's copy,
+// a model change's advisory row) leaves its status alone. A run that has not finished reads the newest row, as before,
+// and a finished run whose newest row matches never asks for more.
+func TestJudgeStatusHeldForAFinishedRun(t *testing.T) {
+	ctx := context.Background()
+	measured := gateCal(core.JudgeGate, "kappa 0.8")["helpful/2"]
+	reworded := gateCal(core.JudgeGate, "kappa 0.8")["helpful/2"]
+	reworded.RubricVersion = 4
+	advisory := gateCal(core.JudgeAdvisory, "its model changed")["helpful/2"]
+	advisory.JudgeModelVersion = 5
+	at := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
+	finished := judgeRun()
+	finished.FinishedAt = &at
+
+	for name, newest := range map[string]*core.Calibration{"a rubric rewording": reworded, "a model change": advisory} {
+		st := &fakeStore{cals: map[string]*core.Calibration{"helpful/2": newest}, history: []*core.Calibration{newest, measured}}
+		if status, why, err := evalgate.JudgeStatus(ctx, st, finished, "helpful"); err != nil || status != core.JudgeGate || why != "kappa 0.8" {
+			t.Errorf("after %s, the finished run: %s %q %v, want gate as it ran", name, status, why, err)
+		}
+		if status, why, err := evalgate.JudgeStatus(ctx, st, judgeRun(), "helpful"); err != nil || status != core.JudgeUncalibrated || why != "" {
+			t.Errorf("after %s, a run still going: %s %q %v, want uncalibrated as today", name, status, why, err)
+		}
+	}
+	// Nothing at the versions it ran: uncalibrated, as today.
+	if status, _, err := evalgate.JudgeStatus(ctx, &fakeStore{cals: map[string]*core.Calibration{"helpful/2": reworded},
+		history: []*core.Calibration{reworded}}, finished, "helpful"); err != nil || status != core.JudgeUncalibrated {
+		t.Errorf("no calibration at the run's versions: %s %v, want uncalibrated", status, err)
+	}
+	// The newest row matches: answered from it, CalibrationFor is never asked (its history would say advisory).
+	if status, _, err := evalgate.JudgeStatus(ctx, &fakeStore{cals: gateCal(core.JudgeGate, ""),
+		history: []*core.Calibration{advisory}}, finished, "helpful"); err != nil || status != core.JudgeGate {
+		t.Errorf("a matching newest row: %s %v, want gate", status, err)
+	}
+	boom := errors.New("connection reset")
+	if _, _, err := evalgate.JudgeStatus(ctx, &fakeStore{calErr: boom}, finished, "helpful"); !errors.Is(err, boom) {
+		t.Errorf("store error: %v", err)
+	}
+}
+
+// TestJudgeStatusModelVersion: a calibration taken on another judge model version than the run's copy is
+// uncalibrated with no reason; one that matches answers its status and reason as stored, gate included; a judge the
+// run did not copy is uncalibrated; and JudgesCount still words an advisory judge with its reason.
+func TestJudgeStatusModelVersion(t *testing.T) {
+	ctx := context.Background()
+	moved := gateCal(core.JudgeAdvisory, "kappa 0.41 below 0.6")
+	moved["helpful/2"].JudgeModelVersion = 5
+	if status, why, err := evalgate.JudgeStatus(ctx, &fakeStore{cals: moved}, judgeRun(), "helpful"); err != nil ||
+		status != core.JudgeUncalibrated || why != "" {
+		t.Errorf("a calibration on another model version: %s %q %v, want uncalibrated and no reason", status, why, err)
+	}
+	if status, why, err := evalgate.JudgeStatus(ctx, &fakeStore{cals: gateCal(core.JudgeGate, "kappa 0.8")}, judgeRun(), "helpful"); err != nil ||
+		status != core.JudgeGate || why != "kappa 0.8" {
+		t.Errorf("at gate: %s %q %v", status, why, err)
+	}
+	if status, why, err := evalgate.JudgeStatus(ctx, &fakeStore{cals: gateCal(core.JudgeGate, "")}, judgeRun(), "tone"); err != nil ||
+		status != core.JudgeUncalibrated || why != "" {
+		t.Errorf("a judge the run did not copy: %s %q %v", status, why, err)
+	}
+	_, reasons, err := evalgate.JudgesCount(ctx, &fakeStore{cals: gateCal(core.JudgeAdvisory, "kappa 0.41 below 0.6")}, judgeRun())
+	if want := []string{"judge helpful v2 is advisory (kappa 0.41 below 0.6): its scores are shown, not counted"}; err != nil ||
+		!slices.Equal(reasons, want) {
+		t.Errorf("JudgesCount advisory: %q %v, want %q", reasons, err, want)
+	}
+}
+
 func TestDecideStoreError(t *testing.T) {
 	boom := errors.New("connection reset")
 	if _, err := evalgate.Decide(context.Background(), &fakeStore{calErr: boom}, judgeRun()); !errors.Is(err, boom) {
@@ -485,5 +597,37 @@ func TestDecideCandidate(t *testing.T) {
 		if _, err := evalgate.DecideCandidate(context.Background(), &fakeStore{}, r, c); !errors.Is(err, core.ErrInvalid) {
 			t.Errorf("DecideCandidate %s: %v, want invalid", c, err)
 		}
+	}
+}
+
+// TestDecideNearTheLine: a reading so close to its line that settling it takes more than a million cases has no
+// estimate, where it used to overflow; a reading further away keeps its estimate.
+func TestDecideNearTheLine(t *testing.T) {
+	for _, tc := range []struct {
+		d    float64
+		need int
+	}{
+		{-0.049, 239994},   // h 0.2, gap 0.001: ceil(6 * 40000) - 6
+		{-0.0499, 0},       // 23999994 more: past a million, no estimate
+		{-0.05 + 1e-13, 0}, // the estimate would overflow an int
+	} {
+		r := baseRun()
+		n := nums{score: 0.9, lo: 0.6, hi: 1, d: tc.d, dlo: -0.25, dhi: 0.15, n: 6}
+		r.Summary = summary(n, n)
+		d := decide(t, nil, r)
+		want(t, d, core.GateUndecided)
+		if d.NeedMore != tc.need {
+			t.Errorf("diff %v [-0.25, 0.15]: NeedMore %d, want %d", tc.d, d.NeedMore, tc.need)
+		}
+	}
+
+	// A lone candidate 1e-13 above its min, with an interval across it: no estimate either.
+	r := baseRun()
+	r.Candidates = r.Candidates[:1]
+	r.Summary = &core.RunSummary{Candidates: r.Summary.Candidates[:1]}
+	r.Summary.Candidates[0].Score, r.Summary.Candidates[0].Low, r.Summary.Candidates[0].High = p(0.6+1e-13), p(0.5), p(0.9)
+	r.Specs.Suite.Gate.Min = p(0.6)
+	if v := verdicts(t, nil, r)[0]; v.Result != core.RunResultUndecided || v.NeedMore != 0 {
+		t.Errorf("lone, a hair above min 0.6: %s, NeedMore %d, want undecided and 0", v.Result, v.NeedMore)
 	}
 }

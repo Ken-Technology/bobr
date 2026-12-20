@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The evals screen's types and pure helpers. Every number comes from the API: the browser picks,
-// orders and formats them, and computes no score, interval or gate, except the mean of one case's
-// scored repeats in the cases table.
+// orders and formats them, and computes no score, interval or gate.
 import type { components, operations } from '../../api/schema';
 import type { Principal } from '../../api/types';
+import { count } from '../../lib/format';
 
 type S = components['schemas'];
 export type EvalRun = S['EvalRun'];
@@ -25,6 +25,22 @@ export type CaseExplain = operations['explainResult']['responses'][200]['content
 export type RunDiff = operations['diffRun']['responses'][200]['content']['application/json'];
 export type GateDecision = S['GateDecision'];
 export type CalibrationAnswer = operations['getCalibration']['responses'][200]['content']['application/json'];
+// A run as GET /admin/v1/eval/runs/{id} answers it: every field of the run, what it tested and a
+// result for each candidate (each left out by a server from before it).
+export type EvalRunDetail = S['EvalRunDetail'];
+export type RunVerdict = S['RunVerdict'];
+export type VerdictReason = S['VerdictReason'];
+export type RunTested = S['RunTested'];
+export type RunCheck = S['RunCheck'];
+export type RunSide = S['RunSide'];
+export type CandidateRan = S['CandidateRan'];
+// A run's cases as GET /admin/v1/eval/runs/{id}/cases answers them: a page of rows, each with every
+// candidate's answer on one line, and the counts of every case the filter could show.
+export type RunCasePage = S['RunCasePage'];
+export type RunCaseRow = S['RunCaseRow'];
+export type RunCaseCounts = S['RunCaseCounts'];
+export type CaseAnswer = S['CaseAnswer'];
+export type JudgeReason = S['JudgeReason'];
 
 // fmtScore is a score to 3 decimals, "-" when there is none.
 export function fmtScore(n: number | null | undefined): string {
@@ -44,10 +60,21 @@ export function fmtDiff(n: number | null | undefined): string {
   return (n < 0 && Number(body) !== 0 ? '-' : '+') + body;
 }
 
+// plural is a count and its noun: "1 repeat", "34 cases", "2 losses" with many.
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${count(n)} ${n === 1 ? one : many}`;
+}
+
 // seesHoldout says whether principal may see held-out detail: a person signed in, or an admin
 // key, as the server's core.SeesHoldout.
 export function seesHoldout(principal: Principal | undefined): boolean {
   return !!principal && (principal.kind === 'user' || principal.role === 'admin');
+}
+
+// operationOf is the operation a run's actions act on: its name now when it was renamed since the run
+// (tested.operation_now), else the name the run ran under.
+export function operationOf(run: Pick<EvalRunDetail, 'specs' | 'tested'>): string | undefined {
+  return run.tested?.operation_now || run.specs?.suite?.operation || undefined;
 }
 
 // codeDiffOf is the code-score diff of a summary or a diff answer for the same candidate and baseline as diff.
@@ -55,9 +82,9 @@ export function codeDiffOf(summary: RunSummary | RunDiff | null | undefined, dif
   return summary?.code_diffs?.find((d) => d.candidate === diff.candidate && d.baseline === diff.baseline);
 }
 
-export type RunTone = 'green' | 'violet' | 'amber' | 'fail';
+export type RunTone = 'green' | 'neutral' | 'amber' | 'fail';
 
-// runStatus is how a run's status shows: done green, running violet, paused and stopped amber,
+// runStatus is how a run's status shows: done green, running grey, paused and stopped amber,
 // failed a fail status; the stop reason follows the status when set.
 export function runStatus(run: Pick<EvalRun, 'status' | 'stop_reason'>): { tone: RunTone; text: string } {
   const text = run.stop_reason ? `${run.status}: ${run.stop_reason}` : run.status;
@@ -65,7 +92,7 @@ export function runStatus(run: Pick<EvalRun, 'status' | 'stop_reason'>): { tone:
     case 'done':
       return { tone: 'green', text };
     case 'running':
-      return { tone: 'violet', text };
+      return { tone: 'neutral', text };
     case 'failed':
       return { tone: 'fail', text };
     default:
@@ -96,13 +123,24 @@ export function recorded(n: number | null | undefined, imported: boolean): n is 
   return n !== null && n !== undefined && !(imported && n === 0);
 }
 
-// trendText is a trend's latest score, then the range of its scores over its runs: "0.970, 0.909-0.970
-// over 3 runs"; just the score with one run.
-export function trendText(points: Pick<TrendPoint, 'score'>[]): string {
+// codeChecksWords says which of a trend's scores read the code checks alone: "" when none does, ", on the code
+// checks" when all do, else ", 2 of them on the code checks".
+export function codeChecksWords(points: Pick<TrendPoint, 'codeChecks'>[]): string {
+  const code = points.filter((p) => p.codeChecks).length;
+  if (code === 0) return '';
+  return code === points.length ? ', on the code checks' : `, ${count(code)} of them on the code checks`;
+}
+
+// trendText is a trend's latest score, then the range of its scores over its runs, then which of them read the code
+// checks alone: "0.970, 0.909-0.970 over 3 runs", "1.000, 1.000-1.000 over 3 runs, on the code checks", "1.000,
+// 0.900-1.000 over 3 runs, 2 of them on the code checks"; just the score with one run, and ", on the code checks"
+// when it does.
+export function trendText(points: Pick<TrendPoint, 'score' | 'codeChecks'>[]): string {
   const latest = fmtScore(points[points.length - 1]?.score);
-  if (points.length < 2) return latest;
+  const which = codeChecksWords(points);
+  if (points.length < 2) return latest + which;
   const scores = points.map((p) => p.score);
-  return `${latest}, ${fmtScore(Math.min(...scores))}-${fmtScore(Math.max(...scores))} over ${points.length} runs`;
+  return `${latest}, ${fmtScore(Math.min(...scores))}-${fmtScore(Math.max(...scores))} over ${points.length} runs${which}`;
 }
 
 // judgesBelowGate is each judge the gate leaves out, by name, with its status, read from the gate's
@@ -143,20 +181,27 @@ export function gateCandidate(runs: EvalRun[]): EvalRun | undefined {
   return runs.find((r) => r.status === 'done' && !!r.baseline && r.kind !== 'import');
 }
 
-export interface TrendPoint { id: string; at: string; score: number; low: number | null; high: number | null }
+// TrendPoint is one run's score on the trend; codeChecks says it is the code checks' score, read while no judge counted.
+export interface TrendPoint { id: string; at: string; score: number; low: number | null; high: number | null; codeChecks: boolean }
 
 const TREND = 20;
 
-// trendPoints is up to the newest 20 done runs of kind run or rescore that have a score, oldest
-// first, each with its headline candidate's score and interval.
-export function trendPoints(runs: EvalRun[]): TrendPoint[] {
+// trendPoints is up to the newest 20 done runs of kind run or rescore that have a score, oldest first. Each reads the
+// score its result reads: the listed verdict's, which is the code checks' while no judge counts, else (a run an older
+// server lists with no verdict, or a verdict with no score) its headline candidate's score and interval.
+export function trendPoints(runs: (EvalRun & { verdict?: Pick<RunVerdict, 'score' | 'low' | 'high' | 'measure'> })[]): TrendPoint[] {
   const out: TrendPoint[] = [];
   for (const r of runs) {
     if (out.length === TREND) break;
     if (r.status !== 'done' || (r.kind !== 'run' && r.kind !== 'rescore')) continue;
+    const v = r.verdict;
+    if (v && v.score !== null) {
+      out.push({ id: r.id, at: r.created_at, score: v.score, low: v.low, high: v.high, codeChecks: v.measure === 'code_score' });
+      continue;
+    }
     const c = headline(r);
     if (!c || c.score === null) continue;
-    out.push({ id: r.id, at: r.created_at, score: c.score, low: c.low, high: c.high });
+    out.push({ id: r.id, at: r.created_at, score: c.score, low: c.low, high: c.high, codeChecks: false });
   }
   return out.reverse();
 }
@@ -170,79 +215,6 @@ export function importOf(run: Pick<EvalRun, 'kind' | 'context'>): ImportContext 
   const c = (typeof run.context === 'object' && run.context !== null ? run.context : {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   return { format: str(c.format), source: str(c.source), cases: typeof c.cases === 'number' ? c.cases : undefined };
-}
-
-// A Cell is one candidate's item score on one case: the mean of its scored repeats, or why it has none.
-export type Cell = { kind: 'score'; value: number } | { kind: 'grader_error' } | { kind: 'error' } | { kind: 'unscored' };
-
-export interface CaseRow {
-  id: string;
-  holdout: boolean;
-  flip?: Flip; // the first diff's flip of this case
-  graderError: boolean; // a result of the case is a grader error
-  error: boolean; // a result of the case failed
-  cells: Record<string, Cell>; // by candidate
-}
-
-function cellOf(rs: EvalResult[]): Cell {
-  const scored = rs.filter((r) => r.state === 'scored' && r.score !== null);
-  if (scored.length) return { kind: 'score', value: scored.reduce((sum, r) => sum + (r.score ?? 0), 0) / scored.length };
-  if (rs.some((r) => r.state === 'grader_error')) return { kind: 'grader_error' };
-  if (rs.some((r) => r.status === 'error')) return { kind: 'error' };
-  return { kind: 'unscored' };
-}
-
-// caseRows groups a run's results by case: the flipped cases first, in the diffs' flip order, then
-// the cases with a grader error or an error, then the rest, each group by case id.
-export function caseRows(results: EvalResult[], diffs: PairedDiff[] = []): CaseRow[] {
-  const byCase = new Map<string, EvalResult[]>();
-  for (const r of results) {
-    const list = byCase.get(r.case_id);
-    if (list) list.push(r);
-    else byCase.set(r.case_id, [r]);
-  }
-  const flipOrder = new Map<string, Flip>();
-  for (const d of diffs) {
-    for (const f of d.flips ?? []) if (!flipOrder.has(f.case_id)) flipOrder.set(f.case_id, f);
-  }
-  const flipRank = [...flipOrder.keys()];
-
-  const rows: CaseRow[] = [...byCase].map(([id, rs]) => {
-    const byCand = new Map<string, EvalResult[]>();
-    for (const r of rs) byCand.set(r.candidate, [...(byCand.get(r.candidate) ?? []), r]);
-    const cells: Record<string, Cell> = {};
-    for (const [cand, list] of byCand) cells[cand] = cellOf(list);
-    return {
-      id,
-      holdout: rs.some((r) => r.split === 'holdout'),
-      flip: flipOrder.get(id),
-      graderError: rs.some((r) => r.state === 'grader_error'),
-      error: rs.some((r) => r.status === 'error'),
-      cells,
-    };
-  });
-
-  const group = (r: CaseRow) => (r.flip ? 0 : r.graderError || r.error ? 1 : 2);
-  return rows.sort((a, b) => {
-    const ga = group(a);
-    const gb = group(b);
-    if (ga !== gb) return ga - gb;
-    if (ga === 0) return flipRank.indexOf(a.id) - flipRank.indexOf(b.id);
-    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
-  });
-}
-
-// cellText is a cell as the cases table shows it.
-export function cellText(c: Cell | undefined): string {
-  if (!c) return '-';
-  switch (c.kind) {
-    case 'score':
-      return c.value.toFixed(2);
-    case 'grader_error':
-      return 'grader error';
-    default:
-      return c.kind;
-  }
 }
 
 // candidatesOf is a run's candidates in summary order, then any the summary does not name.

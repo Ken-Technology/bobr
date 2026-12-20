@@ -163,6 +163,24 @@ func (b CalibrationBar) MinKappaOrDefault() float64 {
 	return *b.MinKappa
 }
 
+// LabelsToGo answers how many more held-out labels a judge version needs before its scores can count: minLabels
+// minus the held-out labels of the criterion with the fewest in c, its newest calibration (0 when c has no
+// criteria), at least 0. With c nil it counts heldNow, the held-out labels people gave so far, as a calibration
+// would count them. The judge overview's to_go, the label queues' judges and the inbox's judge_labels items all
+// count with it.
+func LabelsToGo(minLabels int, c *Calibration, heldNow int) int {
+	held := heldNow
+	if c != nil {
+		held = 0
+		for i, m := range c.Metrics.Criteria {
+			if i == 0 || m.HeldOut < held {
+				held = m.HeldOut
+			}
+		}
+	}
+	return max(minLabels-held, 0)
+}
+
 // Judge kinds.
 const (
 	JudgeClassify = "classify"
@@ -391,6 +409,8 @@ type Candidate struct {
 	Model             string    `json:"model,omitempty"`
 	RecordedRun       string    `json:"recorded_run,omitempty"`
 	RecordedCandidate string    `json:"recorded_candidate,omitempty"`
+	// what it ran, resolved when the run started; nil on older runs
+	Ran *CandidateRan `json:"ran,omitempty"`
 }
 
 // Run kinds, statuses, executors and stop reasons.
@@ -430,7 +450,7 @@ type StartRun struct {
 	Judge      string            `json:"judge,omitempty"`   // a calibration run's judge
 	Candidates []string          `json:"candidates,omitempty"`
 	Baseline   string            `json:"baseline,omitempty"`
-	Split      string            `json:"split,omitempty"` // "" means all
+	Split      string            `json:"split,omitempty"` // "" means the gate's split for a run (all when it has no case), else all
 	Repeats    int               `json:"repeats,omitempty"`
 	CapUSD     float64           `json:"cap_usd,omitempty"`
 	Sample     int               `json:"sample,omitempty"`
@@ -729,13 +749,22 @@ type LabelItem struct {
 	CreatedAt    time.Time  `json:"created_at"`
 }
 
-// LabelQueue counts one rubric's items.
+// LabelQueue counts one rubric's items. Judges is filled by the label queues route, never by the store: the
+// classify judges of the rubric, not run by a runner, that still need held-out labels, by name.
 type LabelQueue struct {
-	Rubric  string `json:"rubric"`
-	Pending int    `json:"pending"`
-	Done    int    `json:"done"`
-	Skipped int    `json:"skipped"`
-	Locked  int    `json:"locked"`
+	Rubric  string            `json:"rubric"`
+	Pending int               `json:"pending"`
+	Done    int               `json:"done"`
+	Skipped int               `json:"skipped"`
+	Locked  int               `json:"locked"`
+	Judges  []LabelQueueJudge `json:"judges"`
+}
+
+// LabelQueueJudge is a judge of a label queue's rubric and the held-out labels it still needs (LabelsToGo, as its
+// overview counts them).
+type LabelQueueJudge struct {
+	Judge string `json:"judge"`
+	ToGo  int    `json:"to_go"`
 }
 
 // LabelTask is the item nextLabel answers, with its text opened. It never holds the judge's choice.
@@ -822,9 +851,11 @@ type CalibrationDev struct {
 // RunFilter picks runs, newest first.
 type RunFilter struct {
 	Suite, Kind, Status, Executor string
-	Tenant                        string // only the runs of this tenant; "" for every run
-	Cursor                        string // answer runs older than the run with this id
-	Limit                         int    // 0 means 50; at most 200
+	Operation                     string   // only the runs whose suite tests this operation
+	OperationFormers              []string // the operation's former names: a run whose suite tested it under one matches too
+	Tenant                        string   // only the runs of this tenant; "" for every run
+	Cursor                        string   // answer runs older than the run with this id
+	Limit                         int      // 0 means 50; at most 200
 }
 
 // EvalResultFilter picks a run's results, by case id, then candidate, then repeat.
@@ -875,6 +906,10 @@ type EvalStore interface {
 	LabelStore
 	CalibrationStore
 	ScoreStore
+	EvalCaseCounter
+	RunCheckReader
+	RunCaseReader
+	JudgeVerdictReader
 }
 
 // DatasetStore holds datasets and their cases. Every write takes an Audit and dryRun (the change
@@ -885,6 +920,18 @@ type DatasetStore interface {
 	GetDataset(ctx context.Context, project, name string) (*Dataset, error)
 	ListDatasets(ctx context.Context, project string) ([]Dataset, error)
 	DeleteDataset(ctx context.Context, project, name string, a Audit, dryRun bool) (*Change, error)
+	// RenameDataset renames a dataset with its cases, runs, replays and history, and rewrites every live suite that
+	// names it, in one transaction; two or more changes share a change set. A dry run writes nothing and answers ids 0.
+	RenameDataset(ctx context.Context, project, from, to string, a Audit, dryRun bool) (*ChangeSet, []Change, error)
+	// DeleteDatasets deletes many datasets as DeleteDataset does, in one transaction and in the order of names: all of
+	// them or none. Two or more changes share a change set, which cannot be undone (ChangeOnlyKinds). No name, more than
+	// MaxChangeSetWrites names or a name given twice is ErrInvalid; a name with no live dataset is ErrNotFound.
+	DeleteDatasets(ctx context.Context, project string, names []string, a Audit, dryRun bool) (*ChangeSet, []Change, error)
+	// SetDatasetDescriptions gives many datasets one description ("" clears it) in one transaction: all of them or none.
+	// A dataset that has it already writes no change and is answered in the third result as "dataset <name>"; two or
+	// more changes share a change set. A labels dataset, a description with a control character but newline and tab,
+	// or bad names are ErrInvalid; a name with no live dataset is ErrNotFound.
+	SetDatasetDescriptions(ctx context.Context, project string, names []string, description string, a Audit, dryRun bool) (*ChangeSet, []Change, []string, error)
 	PutCases(ctx context.Context, k EvalKeys, project, dataset string, cases []Case, a Audit, dryRun bool) (CaseCounts, *Change, error)
 	// PutCasesAt is PutCases dated at: the cases' valid_from, the valid_to of the rows it closes and its change row
 	// are at, and the dataset's created_at becomes at when it holds no case yet or was created after at. A dataset
@@ -970,6 +1017,11 @@ type CalibrationStore interface {
 	// answer wraps ErrConflict, so the caller reads again.
 	PutCalibration(ctx context.Context, c Calibration, prev string, statusChange *Change) error
 	LatestCalibration(ctx context.Context, project, judge string, version int64) (*Calibration, error)
+	// CalibrationFor answers the newest calibration of the judge version taken on rubric version rubricVersion and
+	// judge model version modelVersion: what a run that copied exactly that judge ran under. judge is the name the
+	// run copied; when it has no such calibration and is a former name of a live judge, that judge's answer. An
+	// error wrapping ErrNotFound when there is none.
+	CalibrationFor(ctx context.Context, project, judge string, version, rubricVersion, modelVersion int64) (*Calibration, error)
 	ListCalibrations(ctx context.Context, project, judge string, limit int) ([]Calibration, error)
 }
 

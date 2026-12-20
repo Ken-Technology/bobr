@@ -20,18 +20,28 @@ import (
 // lateLease is how long a late poll holds its chunk.
 const lateLease = 5 * time.Minute
 
+// lateChunkCond is the condition that batch chunk c (its alias and a dot, or "" for the table itself) is one the late
+// poller still polls, as LateChunks takes them but for when each is due: a vendor batch abandoned, or cancelled ahead
+// or held by the cost cap and cancelling, not ended, and submitted after oldest (an SQL expression). A billed answer
+// of such a batch can still come, and recording it reads the row it names (LateRows).
+func lateChunkCond(c, oldest string) string {
+	return c + `lane = 'batch' AND ` + c + `vendor_batch_id <> '' AND ` + c + `ended_at IS NULL
+		AND ` + c + `state IN ('abandoned', 'canceling')
+		AND (` + c + `state = 'abandoned' OR ` + c + `error IN ('` + core.ChunkCanceledAhead + `', '` + core.ChunkHeld + `'))
+		AND ` + c + `submitted_at > ` + oldest
+}
+
 func (s *PG) LateChunks(ctx context.Context, now, oldest time.Time, limit int) ([]core.BatchChunk, error) {
 	var out []core.BatchChunk
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `WITH due AS (
 				SELECT id AS due_id FROM batch_chunks
-				WHERE lane = 'batch' AND vendor_batch_id <> '' AND ended_at IS NULL
-					AND state IN ('abandoned', 'canceling') AND (state = 'abandoned' OR error IN ($5, $6))
-					AND next_poll_at <= $1 AND (poll_lease_until IS NULL OR poll_lease_until < $1) AND submitted_at > $2
+				WHERE `+lateChunkCond("", "$2")+`
+					AND next_poll_at <= $1 AND (poll_lease_until IS NULL OR poll_lease_until < $1)
 				ORDER BY next_poll_at, id LIMIT $4
 				FOR UPDATE SKIP LOCKED)
 			UPDATE batch_chunks SET poll_lease_until = $3 FROM due WHERE id = due.due_id
-			RETURNING `+chunkColumns, now, oldest, now.Add(lateLease), limit, core.ChunkCanceledAhead, core.ChunkHeld)
+			RETURNING `+chunkColumns, now, oldest, now.Add(lateLease), limit)
 		if err != nil {
 			return err
 		}

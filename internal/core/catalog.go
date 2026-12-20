@@ -110,16 +110,17 @@ type CatalogRun struct {
 // SourceBatch is what one fetch of one source gives, translated. A source only fetches and translates; the runner
 // validates, matches, diffs, guards and writes.
 type SourceBatch struct {
-	Models       []CatalogModel           // identities; kept only from a source that creates them (seed, modelsdev, file)
-	Offers       []Offer                  // offers; ModelID is a link only from a source that creates identities
-	AttachOnly   bool                     // litellm, openrouter, vercel: fill empty fields of rows that exist, compare prices, write no price, create and link nothing
-	Listed       map[string][]ListedModel // vendors: what each vendor of the project lists, by vendor name
-	Failed       map[string]string        // vendors: vendors whose list call failed, with the error; their listings are left as they are
-	NotModified  bool                     // the source answered 304
-	ETag         string
-	LastModified string
-	SHA256       string // hex SHA-256 of the bytes fetched
-	URL          string // where it was read
+	Models        []CatalogModel           // identities; kept only from a source that creates them (seed, modelsdev, file)
+	Offers        []Offer                  // offers; ModelID is a link only from a source that creates identities
+	AttachOnly    bool                     // litellm, openrouter, vercel: fill empty fields of rows that exist, compare prices, create and link nothing, write no price except PriceProvider's
+	PriceProvider string                   // an attach-only batch that writes the price of the stored offers of this provider only (openrouter: its own), marked source listing
+	Listed        map[string][]ListedModel // vendors: what each vendor of the project lists, by vendor name
+	Failed        map[string]string        // vendors: vendors whose list call failed, with the error; their listings are left as they are
+	NotModified   bool                     // the source answered 304
+	ETag          string
+	LastModified  string
+	SHA256        string // hex SHA-256 of the bytes fetched
+	URL           string // where it was read
 }
 
 // CatalogChange is one field a run changed.
@@ -181,6 +182,8 @@ type ReviewItem struct {
 	ResolvedAt time.Time       `json:"resolved_at,omitzero"`
 	ResolvedBy string          `json:"resolved_by,omitempty"`
 	Reason     string          `json:"reason,omitempty"`
+	Sentence   string          `json:"sentence,omitempty"` // the list's answer only, never stored: the inbox's sentence for the item
+	Routed     *bool           `json:"routed,omitempty"`   // the list's answer only, unmatched items: whether a route of the caller's project sends the id
 }
 
 // Move is one family switch.
@@ -290,6 +293,7 @@ type UsageQuery struct {
 	Family  string // "" means any
 	Since   time.Time
 	Until   time.Time
+	ByLane  bool // one sum per lane too (UsageSum.Lane); false sums every lane into one
 }
 
 // UsageSum is a sum of call rows, grouped as the reading method says.
@@ -299,6 +303,7 @@ type UsageSum struct {
 	Model                string
 	ModelVersion         int64
 	Payer                string // operator or tenant
+	Lane                 string // the calls' lane (LaneSync, LaneFlex, LaneBatch) when the query asked ByLane; else ""
 	Calls                int64
 	InputTokens          int64
 	CacheReadTokens      int64
@@ -396,6 +401,7 @@ type ReviewQuery struct {
 	ID      int64  // one item, when set
 	Status  string // "" means open, "all" any status
 	Kind    string // "" means any
+	All     bool   // every item that matches: no cap of 500 (the inbox counts the whole queue)
 }
 
 // NoticeQuery picks notices, newest first.
@@ -426,6 +432,9 @@ type CatalogStore interface {
 	ListCatalogModels(ctx context.Context, q CatalogQuery) (models []CatalogModel, next string, err error)
 	FamilyMembers(ctx context.Context, family string) ([]CatalogModel, error) // oldest release first, then by id
 	OffersFor(ctx context.Context, provider, modelID string) ([]Offer, error) // "" means any; not both ""
+	// SetOfferPrice writes an accepted held price to one offer and answers its changes; ErrConflict when the offer's
+	// price is no longer stored, ErrNotFound when the offer does not exist.
+	SetOfferPrice(ctx context.Context, runID int64, provider, providerModel string, stored, price Price) ([]CatalogChange, error)
 	AddHistory(ctx context.Context, runID int64, changes []CatalogChange) error
 	History(ctx context.Context, q HistoryQuery) ([]CatalogChange, error) // newest first
 	CatalogCounts(ctx context.Context) (models, offers int64, err error)  // the shared catalog's identities and offers

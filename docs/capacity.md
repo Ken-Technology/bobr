@@ -92,11 +92,11 @@ Budgets act on a pool like on any tier: a spent budget on one vendor takes that 
 
 ## How to set one
 
-There is no pool command: the pool is part of the model object. Read the route with `bobr get model`, then write it back with a `pool` block on the tier. A merge patch replaces the route whole, so the patch carries every tier. Changing a model's route needs the `change` role, and so does its pool:
+There is no pool command: the pool is part of the model object. In the web app, Edit route on a model's page turns a tier into a pool and sets its three numbers. Read the route with `bobr get model`, then write it back with a `pool` block on the tier. A merge patch replaces the route whole, so the patch carries every tier. Changing a model's route needs the `change` role, and so does its pool:
 
 ```sh
 bobr get model chat-1 --json | jq -c .spec.route
-bobr set model chat-1 --reason "spread chat-1 over fake-a and fake-b" --patch '{"route": [
+bobr set model chat-1 --note "spread chat-1 over fake-a and fake-b" --patch '{"route": [
   {"pool": {"initial": 2, "min": 1, "queue_ms": 2000},
    "vendors": [{"vendor": "fake-a", "vendor_model": "m-1", "limits": {"concurrency": 16}},
                {"vendor": "fake-b", "vendor_model": "m-1", "weight": 2, "limits": {"concurrency": 8}}]},
@@ -116,6 +116,7 @@ For each call, bobr looks at the pool's members:
 - **Spread.** The rest get traffic by their free share, `(L - in flight) / L`, times their weight, where `L` is the member's learned limit.
 - **Backstop.** The learned limits are written into the copy of the route the gate checks, so the gate holds each member to them too: its concurrency, and the learned requests and tokens per minute when the vendor stated them and they are not above a configured limit.
 - **Wait.** When every member of a pool in the route's first tier is full, a call waits for a free slot, first come first served, up to `queue_ms`. It never waits past its own deadline, and at most 4 callers per slot of the pool wait; the rest go on at once. While every member is cooling down, every caller waits for the cool-down to end, since the tier as configured would only meet the open circuit. A caller whose `queue_ms` or deadline ends before the cool-down does goes on at once instead of waiting for nothing.
+- **Empty tiers.** A tier left with no vendor for one call is passed over: a [hold](#holds), a spent budget that moves its vendor to the end of the route ([Budgets](budgets.md#what-a-budget-is)) or the call's [`max_input_tokens`](concepts/models-vendors-and-routes.md#leave-out-a-vendor-that-cannot-take-the-input) can leave one. The call waits on the first tier that still has a vendor, and a [`reserve_ms`](concepts/models-vendors-and-routes.md#keep-time-for-the-last-tier) keeps time for the last tier that still has one.
 - **Go on.** When the members are still full, the tier goes on as configured, so the call is handled as it would be without the pool: the route moves on to the next tier when the tier fails.
 
 A pool never makes a call fail that its route would have served without it. A call that fails on a pool tier before anything was sent to a member it skipped runs again, the last time on the route as configured. A call whose try got a vendor 429 with `Retry-After`, after every member got one, waits for the cool-down at the front of the queue and runs again, when the cool-down ends within its `queue_ms` and its deadline. So a pool absorbs a vendor's 429 instead of passing it on.
@@ -159,7 +160,7 @@ The limit `L` moves by these rules, at most one decrease a second whatever its c
 | the vendor answered 503 or 529 (overloaded) | times 0.8 |
 | a timeout, or a first token more than 3 times slower than the fastest of the last 5 minutes | times 0.9 |
 | the vendor's headers say under 5% of the request quota is left | times 0.9 |
-| bobr's own refusals (its limits, open circuit, budgets, privacy), a caller's cancel, a caller's bad request | no change |
+| bobr's own refusals (its limits, open circuit, budgets, privacy), a caller's cancel, a caller's bad request, a timeout the route chose: a cut by its `reserve_ms`, or by a stream's [`first_answer_ms`](concepts/models-vendors-and-routes.md#wait-for-the-answer-not-the-reasoning) | no change |
 
 The first rule is the additive increase and multiplicative decrease (AIMD) of network congestion control. The slow growth near the last 429 is the idea of CUBIC, which probes slowly around the point where it last lost. bobr writes both from their descriptions; no code is ported.
 
@@ -175,7 +176,7 @@ Each bobr process saves its limits every 30 seconds and when it shuts down. A re
 
 ## Seeing them
 
-`bobr capacity list` lists the pools' members, or with `--model` or `--vendor` one model's or one vendor's, with their learned limits, the last hour's 429s and share of tries, and the billing holds. After a few rounds of `load`, `fake-a` has found its real limit of about 4, and `fake-b`, held to its ceiling of 8, follows its headers:
+`bobr capacity list` lists the pools' members, or with `--model` or `--vendor` one model's or one vendor's, with their learned limits, the last hour's 429s and share of tries, the billing holds, and the circuits open in the process that answered. After a few rounds of `load`, `fake-a` has found its real limit of about 4, and `fake-b`, held to its ceiling of 8, follows its headers:
 
 ```sh
 sleep 30   # each process saves its limits every 30 seconds
@@ -208,16 +209,19 @@ chat-1  fake-b  m-1           8                 8        0          600  100000 
       "saved_at": "2026-11-26T13:38:28.018187Z"
     }
   ],
-  "holds": []
+  "holds": [],
+  "circuits": []
 }
 ```
 
-The app's Capacity screen (`#/capacity`) shows the same, by model or by vendor, with the holds in force, and reads it again every 30 seconds. It is read-only.
+When bobr has stopped sending to a vendor that kept failing, a line follows for each open circuit: `vendor fake-a stopped for model chat-1 until 2026-11-26T13:39:00Z`, `vendor fake-a stopped for every model until ...` after a billing or key failure, or `vendor fake-a stopped for model chat-1, the next call tries it again` once its wait is over. Each process keeps its own circuits, so the list is the answering process's, and only the operator's key's circuits are listed.
+
+The app shows the same on two pages, and reads it again every 30 seconds. A model's page (`#/models/<name>`) shows its route's part of it in the Load now table under the route, one row for each vendor: Route limits, what the route entry sets; Load now, the calls in flight against how many at once bobr has learned the vendor takes, such as 9 in flight of 24 learned, and, while bobr has stopped sending there, how long until it tries again; Limit a minute, the calls and tokens a minute bobr holds it to, such as 500 calls · 200,000 tokens a minute, with where that number came from (the vendor's headers, or the route) on a line under it; Last rate limit, when the vendor last answered 429 as a rate limit and how many times in the last hour (None recorded when bobr has neither: a restarted process forgets the time); and its hold. A note under the table says what Load now counts, and what Stopped, Trying again, Held and Not measured mean when a row shows them. A vendor's page (`#/vendors/<name>`) shows its part across models in its Limits and load card, the same columns for each route entry that names it, then the vendor's holds, each in one sentence: which key bobr skips, for how long, and why. Neither edits a limit: limits are set on each model's route. An admin releases a hold from the vendor's page, as below. The old address `#/capacity` opens the models list, or the model's or vendor's page when it names one.
 
 When a vendor raises your limits, forget what bobr learned so it learns again from the pool's `initial`. It needs the `admin` role, is audited as kind `capacity`, and applies in every process:
 
 ```sh
-bobr capacity reset --vendor fake-a --vendor-model m-1 --reason "fake-a raised our limits"
+bobr capacity reset --vendor fake-a --vendor-model m-1 --note "fake-a raised our limits"
 ```
 
 ```json
@@ -287,12 +291,14 @@ vendor fake-c held until 2026-11-26T13:48:38Z: billing
 Once the account is paid, end the hold early. It needs the `admin` role and is audited as kind `hold`; add `--key-id <id>` for a tenant's key:
 
 ```sh
-bobr capacity release --vendor fake-c --reason "topped up"
+bobr capacity release --vendor fake-c --note "topped up"
 ```
 
 ```text
 released the hold on vendor fake-c (change 16)
 ```
+
+In the app, an admin clicks Release hold next to the hold on the vendor's page (`#/vendors/<name>`), with an optional note, and the hold leaves the page.
 
 ## Rate limits
 

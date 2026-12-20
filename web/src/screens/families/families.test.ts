@@ -54,13 +54,13 @@ describe('byMove', () => {
 
 describe('money and change', () => {
   it('signs a rise and leaves a fall to money', () => {
-    expect(signedMoney(0.0192)).toBe('+$0.0192');
+    expect(signedMoney(0.0192)).toBe('+$0.02');
     expect(signedMoney(0)).toBe('$0.00');
     expect(signedMoney(-2.5)).toBe('-$2.50');
   });
 
   it('reads a change a month, or unknown', () => {
-    expect(changeText({ delta_monthly_usd: 0.021 })).toBe('+$0.0210 a month');
+    expect(changeText({ delta_monthly_usd: 0.021 })).toBe('+$0.02 a month');
     expect(changeText({ delta_monthly_usd: -2.5 })).toBe('-$2.50 a month');
     expect(changeText({ delta_monthly_usd: null })).toBe('unknown');
     expect(changeText({})).toBe('unknown');
@@ -87,7 +87,7 @@ describe('evalText', () => {
     expect(evalText({ operation: 'support.reply', done: false })).toBe('support.reply: running');
     expect(evalText({ operation: 'support.reply', done: true, gate: 'pass' })).toBe('support.reply: done, gate pass');
     expect(evalText({ operation: 'support.reply', done: true, error: 'no test set' })).toBe('support.reply: failed: no test set');
-    expect(evalText({ id: 'r-1' })).toBe('{"id":"r-1"}');
+    expect(evalText({ id: 'r-1' })).toBe('id: r-1');
     expect(evalText({ note: 'x'.repeat(200) })).toHaveLength(80);
   });
 });

@@ -41,9 +41,23 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/objects/{kind}/{name}/revert", core.RoleChange, FormatAdmin, a.revertObject},
 
+		{"POST /admin/v1/objects/{kind}/{name}/rename", core.RoleChange, FormatAdmin, a.renameObject},
+
+		{"POST /admin/v1/renames", core.RoleChange, FormatAdmin, a.renameObjects},
+
+		{"POST /admin/v1/models/{name}/duplicate", core.RoleChange, FormatAdmin, a.duplicateModel},
+
+		{"POST /admin/v1/models/replace", core.RoleChange, FormatAdmin, a.replaceModel},
+
+		{"GET /admin/v1/objects/{kind}/{name}/references", core.RoleRead, FormatAdmin, a.objectReferences},
+
 		{"GET /admin/v1/changes", core.RoleRead, FormatAdmin, a.listChanges},
 
 		{"POST /admin/v1/changes/{id}/revert", core.RoleChange, FormatAdmin, a.revertChange},
+
+		{"GET /admin/v1/change-sets", core.RoleRead, FormatAdmin, a.listChangeSets},
+
+		{"POST /admin/v1/change-sets/{id}/revert", core.RoleChange, FormatAdmin, a.revertChangeSet},
 
 		{"PATCH /admin/v1/changes/{id}/origin", core.RoleAdmin, FormatAdmin, a.setChangeOrigin},
 
@@ -51,11 +65,21 @@ func (a *API) Routes() []Route {
 
 		{"POST /admin/v1/apply", core.RoleChange, FormatAdmin, a.applyRegistry},
 
+		{"POST /admin/v1/change-sets", core.RoleChange, FormatAdmin, a.writeChangeSet},
+
+		{"GET /admin/v1/change-sets/{id}", core.RoleRead, FormatAdmin, a.getChangeSet},
+
 		{"GET /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.listKeys},
 
 		{"POST /admin/v1/keys", core.RoleAdmin, FormatAdmin, a.createKey},
 
 		{"DELETE /admin/v1/keys/{id}", core.RoleAdmin, FormatAdmin, a.revokeKey},
+
+		{"POST /admin/v1/keys/{id}/rename", core.RoleAdmin, FormatAdmin, a.renameKey},
+
+		{"POST /admin/v1/keys/revoke", core.RoleAdmin, FormatAdmin, a.revokeKeys},
+
+		{"POST /admin/v1/keys/update", core.RoleAdmin, FormatAdmin, a.updateKeys},
 
 		{"PUT /admin/v1/secrets/{name}", core.RoleAdmin, FormatAdmin, a.putSecret},
 
@@ -80,6 +104,8 @@ func (a *API) Routes() []Route {
 		// prompts: the prompt routes, each on a stub until the task that builds it.
 
 		{"GET /admin/v1/prompts", core.RoleRead, FormatAdmin, a.listPrompts},
+
+		{"GET /admin/v1/prompt-variables", core.RoleRead, FormatAdmin, a.listPromptVariables},
 
 		{"GET /admin/v1/prompts/{name}", core.RoleRead, FormatAdmin, a.getPrompt},
 
@@ -157,8 +183,10 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/calls/{id}/verdicts", core.RoleRead, FormatAdmin, a.callVerdicts},
 
 		{"POST /admin/v1/vendors/{name}/test", core.RoleAdmin, FormatAdmin, a.vendorTest},
+		{"POST /admin/v1/vendors/{name}/key", core.RoleAdmin, FormatAdmin, a.rotateVendorKey},
 
 		{"GET /admin/v1/adapters", core.RoleRead, FormatAdmin, a.listAdapters},
+		{"GET /admin/v1/thinking/levels", core.RoleRead, FormatAdmin, a.listThinkingLevels},
 
 		{"GET /admin/v1/presets", core.RoleRead, FormatAdmin, a.listPresets},
 
@@ -211,6 +239,10 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/tenants/{tenant}/keys", core.RoleCall, FormatAdmin, a.listTenantKeys},
 
+		{"DELETE /admin/v1/tenants/{tenant}/data", core.RoleCall, FormatAdmin, a.deleteTenantData},
+
+		{"DELETE /admin/v1/tenants/{tenant}/sessions/{session}/scores", core.RoleCall, FormatAdmin, a.deleteSessionScores},
+
 		{"GET /admin/v1/tenant-keys", core.RoleRead, FormatAdmin, a.listProjectTenantKeys},
 
 		{"PUT /admin/v1/picks", core.RoleCall, FormatAdmin, a.putPick},
@@ -260,14 +292,19 @@ func (a *API) Routes() []Route {
 		{"DELETE /admin/v1/eval/datasets/{name}/cases/{case}", core.RoleChange, FormatAdmin, a.deleteCase},
 		{"POST /admin/v1/eval/datasets/{name}/from-calls", core.RoleChange, FormatAdmin, a.addCasesFromCalls},
 		{"POST /admin/v1/eval/datasets/{name}/revert", core.RoleChange, FormatAdmin, a.revertDataset},
+		{"POST /admin/v1/eval/datasets/{name}/rename", core.RoleChange, FormatAdmin, a.renameDataset},
+		{"POST /admin/v1/eval/datasets/delete", core.RoleChange, FormatAdmin, a.deleteDatasets},
+		{"POST /admin/v1/eval/datasets/update", core.RoleChange, FormatAdmin, a.updateDatasets},
 		{"GET /admin/v1/eval/runs", core.RoleRead, FormatAdmin, a.listRuns},
 		{"POST /admin/v1/eval/runs", core.RoleChange, FormatAdmin, a.startRun},
 		{"GET /admin/v1/eval/runs/{id}", core.RoleRead, FormatAdmin, a.getRun},
 		{"POST /admin/v1/eval/runs/{id}/stop", core.RoleChange, FormatAdmin, a.stopRun},
 		{"GET /admin/v1/eval/runs/{id}/results", core.RoleRead, FormatAdmin, a.listResults},
 		{"GET /admin/v1/eval/runs/{id}/results/{case}", core.RoleRead, FormatAdmin, a.explainResult},
+		{"GET /admin/v1/eval/runs/{id}/cases", core.RoleRead, FormatAdmin, a.listRunCases},
 		{"GET /admin/v1/eval/runs/{id}/diff", core.RoleRead, FormatAdmin, a.diffRun},
 		{"GET /admin/v1/eval/runs/{id}/gate", core.RoleRead, FormatAdmin, a.gateRun},
+		{"GET /admin/v1/eval/runs/{id}/checks", core.RoleRead, FormatAdmin, a.runChecks},
 		{"POST /admin/v1/eval/runs/{id}/rescore", core.RoleChange, FormatAdmin, a.rescoreRun},
 		{"POST /admin/v1/eval/runs/{id}/results", core.RoleChange, FormatAdmin, a.postResults},
 		{"POST /admin/v1/eval/runs/{id}/finish", core.RoleChange, FormatAdmin, a.finishRun},
@@ -275,8 +312,11 @@ func (a *API) Routes() []Route {
 		{"POST /admin/v1/eval/import", core.RoleChange, FormatAdmin, a.importResults},
 		{"POST /admin/v1/eval/labels/import", core.RoleAdmin, FormatAdmin, a.importLabels},
 		{"POST /admin/v1/eval/import/langfuse", core.RoleAdmin, FormatAdmin, a.importLangfuse},
+		{"GET /admin/v1/eval/judges/{name}", core.RoleRead, FormatAdmin, a.getJudge},
 		{"GET /admin/v1/eval/judges/{name}/calibration", core.RoleRead, FormatAdmin, a.getCalibration},
+		{"GET /admin/v1/eval/judges/{name}/verdicts", core.RoleRead, FormatAdmin, a.listJudgeVerdicts},
 		{"POST /admin/v1/eval/judges/{name}/calibrate", core.RoleChange, FormatAdmin, a.calibrateJudge},
+		{"GET /admin/v1/eval/judges/{name}/disagreements", core.RoleRead, FormatAdmin, a.listJudgeDisagreements},
 		{"GET /admin/v1/eval/labels", core.RoleRead, FormatAdmin, a.listLabelQueues},
 		{"POST /admin/v1/eval/labels/enqueue", core.RoleChange, FormatAdmin, a.enqueueLabels},
 		{"POST /admin/v1/eval/labels/next", core.RoleChange, FormatAdmin, a.nextLabel},
@@ -378,6 +418,10 @@ func (a *API) Routes() []Route {
 
 		{"GET /admin/v1/budget-alerts", core.RoleRead, FormatAdmin, a.listBudgetAlerts},
 
+		{"GET /admin/v1/quotas", core.RoleRead, FormatAdmin, a.listQuotas},
+
+		{"PUT /admin/v1/quotas", core.RoleAdmin, FormatAdmin, a.putQuotas},
+
 		{"GET /admin/v1/capacity", core.RoleRead, FormatAdmin, a.listCapacity},
 
 		{"POST /admin/v1/capacity/reset", core.RoleAdmin, FormatAdmin, a.resetCapacity},
@@ -436,6 +480,31 @@ func (a *API) Routes() []Route {
 		{"GET /admin/v1/catalog/drift", core.RoleRead, FormatAdmin, a.catalogDrift},
 
 		{"POST /admin/v1/catalog/models/{lab}/{model}/import", core.RoleChange, FormatAdmin, a.importCatalogModel},
+
+		// upstream: what a vendor lists, models added from it, each model's upstream state, the stats and each vendor's
+		// last change seen; handlers in internal/api/upstream.go and upstream_state.go.
+		{"GET /admin/v1/upstream/vendors/{name}/models", core.RoleRead, FormatAdmin, a.upstreamVendorModels},
+
+		{"POST /admin/v1/upstream/vendors/{name}/models", core.RoleChange, FormatAdmin, a.addVendorModels},
+
+		{"GET /admin/v1/upstream/models", core.RoleRead, FormatAdmin, a.upstreamModels},
+
+		{"GET /admin/v1/upstream/stats", core.RoleRead, FormatAdmin, a.upstreamStats},
+
+		{"GET /admin/v1/upstream/vendors", core.RoleRead, FormatAdmin, a.upstreamVendors},
+
+		// inbox: what needs a person's decision; the handlers are in internal/api/inbox.go and inbox_act.go.
+		{"GET /admin/v1/inbox", core.RoleRead, FormatAdmin, a.listInbox},
+
+		{"POST /admin/v1/inbox/dismiss", core.RoleChange, FormatAdmin, a.dismissInbox},
+
+		{"POST /admin/v1/inbox/act", core.RoleChange, FormatAdmin, a.actInbox},
+
+		{"POST /admin/v1/inbox/act-many", core.RoleChange, FormatAdmin, a.actInboxMany},
+
+		// thinking: the settings whose model lacks their thinking level; the handler is in
+		// internal/api/thinking_mismatches.go.
+		{"GET /admin/v1/thinking/mismatches", core.RoleRead, FormatAdmin, a.listThinkingMismatches},
 
 		// cache: the response cache and cache prediction.
 		{"GET /admin/v1/cache/stats", core.RoleRead, FormatAdmin, a.cacheStats},

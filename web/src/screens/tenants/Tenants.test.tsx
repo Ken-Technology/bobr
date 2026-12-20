@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Principal } from '../../api/types';
+import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
+import { quotaFixtures } from '../keys/quotaFixtures';
 import type { Pick, TenantKeyItem } from './tenants';
 
 const KEYS: TenantKeyItem[] = [
@@ -100,15 +103,23 @@ function routes(o: Opts = {}): FixtureRoute[] {
     { method: 'PATCH', path: /^\/admin\/v1\/tenants\/([^/]+)\/keys\/([^/]+)$/, reply: write },
     { method: 'DELETE', path: /^\/admin\/v1\/tenants\/([^/]+)\/keys\/([^/]+)$/, reply: write },
     { method: 'DELETE', path: /^\/admin\/v1\/picks\?/, reply: write },
+    ...quotaFixtures(false),
   ];
 }
 
-// listRow is the list's row for tenant; keyRow and pickRow are rows of the detail's cards.
-const listRow = (tenant: string) => screen.getByRole('link', { name: tenant }).closest('.tn-tr') as HTMLElement;
+// listTable is the tenants list; listRow is its row for tenant and listCell the value under header in that
+// row. keyRow and pickRow are rows of the detail's cards.
+const listTable = () => screen.getByRole('table', { name: 'Tenants' });
+const listRow = (tenant: string) => within(listTable()).getByRole('link', { name: tenant }).closest('tr') as HTMLElement;
+const listCell = (tenant: string, header: string) => {
+  const headers = within(listTable()).getAllByRole('columnheader').map((h) => h.textContent);
+  const c = listRow(tenant).children[headers.indexOf(header)] as HTMLElement;
+  return c.querySelector('.dtbl-v')?.textContent ?? c.textContent;
+};
 const keyRow = (vendor: string) => screen.getByText(vendor).closest('.tn-tr') as HTMLElement;
 const pickRow = (text: string | RegExp) => screen.getByText(text).closest('.tn-tr') as HTMLElement;
 const cell = (row: HTMLElement, name: string) => row.querySelector(`.tn-${name}`)?.textContent;
-const sideLink = () => within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Tenants' });
+const sideLink = () => within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Spend' });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path);
 
 describe('tenants', () => {
@@ -118,24 +129,25 @@ describe('tenants', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('lists tenants with the payer split, keys and picks', async () => {
+  it('lists tenants with the payer split, quota, keys and picks', async () => {
     const { calls } = renderWithApp({ routes: routes(), hash: '#/tenants' });
-    expect(await screen.findByRole('heading', { name: 'Tenants' })).toBeTruthy();
-    await waitFor(() => expect(cell(listRow('t2'), 'picks')).toBe('2 · 1 stale'));
+    expect(await screen.findByRole('heading', { name: 'Spend' })).toBeTruthy();
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
 
-    const acme = listRow('acme');
-    expect(cell(acme, 'cost')).toBe('$3.50');
-    expect(cell(acme, 'operator')).toBe('$2.25');
-    expect(cell(acme, 'tenant')).toBe('$1.25');
-    expect(cell(acme, 'keys')).toBe('1');
-    expect(within(acme).getByRole('link', { name: 'acme' }).getAttribute('href')).toBe('#/tenants/acme');
+    const headers = within(listTable()).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.slice(1)).toEqual(['Tenant', 'Spend, 30 days', 'Operator', 'Tenant keys', 'Quota', 'Keys', 'Picks']);
+    expect(listCell('acme', 'Spend, 30 days')).toBe('$3.50');
+    expect(listCell('acme', 'Operator')).toBe('$2.25');
+    expect(listCell('acme', 'Tenant keys')).toBe('$1.25');
+    expect(listCell('acme', 'Quota')).toBe('No quota');
+    expect(listCell('acme', 'Keys')).toBe('1');
+    expect(within(listRow('acme')).getByRole('link', { name: 'acme' }).getAttribute('href')).toBe('#/tenants/acme');
 
-    const beta = listRow('beta');
-    expect(cell(beta, 'keys')).toBe('1 · 1 failing');
-    expect(within(beta).getByText('privacy')).toBeTruthy();
-    expect(within(acme).queryByText('privacy')).toBeNull();
+    expect(listCell('beta', 'Keys')).toBe('1 · 1 failing');
+    expect(within(listRow('beta')).getByText('privacy')).toBeTruthy();
+    expect(within(listRow('acme')).queryByText('privacy')).toBeNull();
     // Costliest first; the no-tenant and others rows are not tenants.
-    const order = [...document.querySelectorAll('.tn-tr:not(.th) a')].map((a) => a.textContent);
+    const order = within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
     expect(order).toEqual(['acme', 'beta', 't2']);
 
     const reads = gets(calls, '/admin/v1/spend');
@@ -149,14 +161,192 @@ describe('tenants', () => {
     expect(sideLink().getAttribute('aria-current')).toBe('page');
   });
 
-  it('names failing keys and stale picks on the line a phone keeps', async () => {
+  it('filters the list by the tenant, in the address, with a way back', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    const tenantsShown = () => within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
+    expect(tenantsShown()).toContain('beta');
+    await user.type(screen.getByLabelText('Filter tenants'), 'ac{Enter}');
+    await waitFor(() => expect(tenantsShown()).toEqual(['acme']));
+    expect(window.location.hash).toBe('#/tenants?q=ac');
+    await user.clear(screen.getByLabelText('Filter tenants'));
+    await user.type(screen.getByLabelText('Filter tenants'), 'nobody{Enter}');
+    expect(await screen.findByText('No tenants match.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/tenants');
+  });
+
+  it('finds a tenant whose name holds a colon, as text and with no error', async () => {
+    // A tenant is any text a call names, so "eu:north" is one; with no filter keys, the colon is part of the text.
+    const colon: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req) => (req.query.get('by') === 'tenant' && !req.query.get('payer')
+        ? { body: report([spendRow('acme', 3.5, 60), spendRow('eu:north', 2, 30)]) }
+        : spend(req)),
+    };
+    const { user } = renderWithApp({ routes: [colon, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(listCell('eu:north', 'Picks')).toBe('0'));
+    await user.type(screen.getByLabelText('Filter tenants'), 'eu:north{Enter}');
+    const tenantsShown = () => within(listTable()).getAllByRole('rowheader').map((h) => h.querySelector('a')?.textContent);
+    await waitFor(() => expect(tenantsShown()).toEqual(['eu:north']));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(window.location.hash).toBe('#/tenants?q=eu%3Anorth');
+  });
+
+  it('marks privacy in grey beside the name, and names each problem once', async () => {
     renderWithApp({ routes: routes(), hash: '#/tenants' });
-    // A phone hides the keys and picks columns; the flags cell stays, and says what is wrong.
-    await waitFor(() => expect(cell(listRow('t2'), 'flags')).toBe('1 stale pick'));
-    expect(cell(listRow('beta'), 'flags')).toBe('privacy1 failing key');
-    expect(cell(listRow('acme'), 'flags')).toBe('');
-    expect(within(listRow('beta')).getByText('1 failing key').classList.contains('only-phone')).toBe(true);
-    expect(within(listRow('t2')).getByText('1 stale pick').classList.contains('only-phone')).toBe(true);
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    const pill = within(listRow('beta')).getByText('privacy');
+    // In the name cell, so a phone card keeps it in its title; grey, since violet marks a ticked row.
+    expect(pill.closest('th')).toBeTruthy();
+    expect(pill.classList.contains('nt')).toBe(true);
+    expect(pill.getAttribute('title')).toBe('An override for this tenant sets a privacy requirement');
+    // A phone card shows the Keys and Picks lines, so nothing is drawn twice.
+    expect(listTable().querySelectorAll('.only-phone')).toHaveLength(0);
+    expect(within(listRow('beta')).getAllByText(/failing/)).toHaveLength(1);
+  });
+
+  it('keeps a long tenant name to its column, and puts the privacy pill under a name it would cut', async () => {
+    // jsdom draws no layout, so this reads the stylesheet: the name cell has a width it stops at (a long name
+    // ends in an ellipsis rather than pushing Quota, Keys and Picks out of the card), and it wraps, so on a
+    // phone card's title line the pill drops under the name instead of cutting it to "tena…".
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/tenants.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const tname = [...css.matchAll(/\.tn \.tn-tname\{([^}]*)\}/g)].map((m) => m[1]).join(';');
+    expect(tname).toMatch(/max-width:\d+px/);
+    expect(tname).toMatch(/flex-wrap:wrap/);
+    const name = [...css.matchAll(/\.tn \.tn-name\{([^}]*)\}/g)].map((m) => m[1]).join(';');
+    expect(name).toMatch(/text-overflow:ellipsis/);
+
+    renderWithApp({ routes: routes(), hash: '#/tenants' });
+    await waitFor(() => expect(listCell('beta', 'Keys')).toBe('1 · 1 failing'));
+    expect(within(listRow('beta')).getByRole('link', { name: 'beta' }).parentElement!.classList.contains('tn-tname')).toBe(true);
+  });
+
+  it('opens a tenant from anywhere on its row', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
+    await waitFor(() => expect(listCell('beta', 'Keys')).toBe('1 · 1 failing'));
+    // The first right-aligned cell is Spend, 30 days: a click there is the row's.
+    await user.click(listRow('beta').querySelector('td.r')!);
+    expect(location.hash).toBe('#/tenants/beta');
+  });
+
+  it('sets a quota on the tenants an admin ticks', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/tenants' });
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    await user.click(within(listRow('acme')).getByRole('checkbox'));
+    await user.click(within(listRow('beta')).getByRole('checkbox'));
+    expect(location.hash).toBe('#/tenants');
+    const bar = screen.getByRole('group', { name: 'Selected tenants' });
+    expect(bar.textContent).toContain('2 selected');
+    expect([...bar.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota', 'Clear']);
+    expect((within(bar).getByRole('button', { name: 'Remove quota' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(bar).getByRole('button', { name: 'Set quota' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 2 tenants' });
+    await user.type(within(dialog).getByLabelText('Quota'), '100');
+    await user.click(within(dialog).getByRole('button', { name: 'Only alert' }));
+    expect(within(dialog).getByText('Calls go on as before; the quota only counts and alerts.')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+
+    const changes = await within(dialog).findByRole('list', { name: 'What changes' });
+    for (const t of ['acme', 'beta']) {
+      const item = within(changes).getByText(t).closest('li')!.textContent ?? '';
+      expect(item).toContain('Quota: none → $100.00 a month.');
+      expect(item).toContain('At the limit: none → only alert.');
+      expect(item).toContain('Alert at: none → 80%.');
+    }
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
+
+    expect((await screen.findByRole('status')).textContent).toContain('Set a quota of $100.00 a month on 2 tenants. One entry in history.');
+    await waitFor(() => expect(listCell('acme', 'Quota')).toBe('$0.00 of $100.00 a month'));
+    expect(listCell('beta', 'Quota')).toBe('$0.00 of $100.00 a month');
+    expect(listCell('t2', 'Quota')).toBe('No quota');
+    expect(screen.queryByRole('group', { name: 'Selected tenants' })).toBeNull();
+    const put = calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/quotas');
+    expect(put.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    expect(JSON.parse(put[1].body!)).toEqual({ tenants: ['acme', 'beta'], limit_usd: 100, window: 'month', alert_at: 0.8, at_limit: 'alert' });
+  });
+
+  it('says when the quotas cannot be read, and still lists the tenants', async () => {
+    const broken: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the budgets cannot be read' } } }),
+    };
+    renderWithApp({ routes: [broken, ...routes()], hash: '#/tenants' });
+    expect(await screen.findByText('Quotas could not be read: the budgets cannot be read')).toBeTruthy();
+    await waitFor(() => expect(listCell('acme', 'Spend, 30 days')).toBe('$3.50'));
+    expect(listCell('acme', 'Quota')).toBe(NONE);
+  });
+
+  it('shows each tenant its own quota, never a caller quota of the same name, and lists a tenant with only a quota', async () => {
+    const quotas: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => ({
+        body: {
+          quotas: [
+            { budget: 'quota.caller.acme', caller: 'acme', limit_usd: 50, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 4, share: 0.08 },
+            { budget: 'quota.tenant.beta', tenant: 'beta', limit_usd: 10, window: 'day', alert_at: 0.8, at_limit: 'alert', spent_usd: 1.5, share: 0.15 },
+            { budget: 'quota.tenant.tenant-9', tenant: 'tenant-9', limit_usd: 500, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 0, share: 0 },
+          ],
+        },
+      }),
+    };
+    renderWithApp({ routes: [quotas, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$1.50 of $10.00 a day'));
+    expect(listCell('acme', 'Quota')).toBe('No quota');
+    expect(listCell('t2', 'Quota')).toBe('No quota');
+    // A caller quota makes no tenant row; a tenant quota with no calls, keys or picks does.
+    expect(within(listTable()).queryByRole('link', { name: 'tenant-9' })).toBeTruthy();
+    expect(listCell('tenant-9', 'Quota')).toBe('$0.00 of $500.00 a month');
+    expect(listCell('tenant-9', 'Spend, 30 days')).toBe('$0.00');
+  });
+
+  it('undoes the set from the banner, and the tenants show no quota again', async () => {
+    const { user } = renderWithApp({ routes: [...changeSetFixtures, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    await user.click(within(listRow('acme')).getByRole('checkbox'));
+    await user.click(within(listRow('beta')).getByRole('checkbox'));
+    await user.click(within(screen.getByRole('group', { name: 'Selected tenants' })).getByRole('button', { name: 'Set quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · 2 tenants' });
+    await user.type(within(dialog).getByLabelText('Quota'), '100');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 2 changes' }));
+    await waitFor(() => expect(listCell('beta', 'Quota')).toBe('$0.00 of $100.00 a month'));
+
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    const undo = await screen.findByRole('dialog', { name: 'Undo · Set quota for 2 tenants' });
+    await user.click(await within(undo).findByRole('button', { name: 'Undo 2 changes' }));
+    await waitFor(() => expect(listCell('acme', 'Quota')).toBe('No quota'));
+    expect(listCell('beta', 'Quota')).toBe('No quota');
+  });
+
+  it("sets and removes a tenant's quota on its page", async () => {
+    const { calls, user } = renderWithApp({ routes: [...changeSetFixtures, ...routes()], hash: '#/tenants/acme' });
+    expect(await screen.findByText('No quota')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove quota' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Set quota' }));
+    const set = screen.getByRole('dialog', { name: 'Set quota · 1 tenant' });
+    await user.type(within(set).getByLabelText('Quota'), '100');
+    await user.click(within(set).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(set).findByRole('button', { name: 'Apply 1 change' }));
+    expect(await screen.findByText('Set a quota of $100.00 a month on 1 tenant.')).toBeTruthy();
+    expect(await screen.findByText('$100.00 a month')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Remove quota' }));
+    const dialog = screen.getByRole('dialog', { name: 'Remove quota · 1 tenant' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const changes = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(within(changes).getByText('acme').closest('li')!.textContent).toContain('Quota: $100.00 a month → none.');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove 1 quota' }));
+    expect(await screen.findByText('Removed the quota of 1 tenant.')).toBeTruthy();
+    expect(await screen.findByText('No quota')).toBeTruthy();
+    const posts = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/change-sets');
+    expect(posts.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    expect(JSON.parse(posts[1].body!)).toEqual({
+      title: 'Remove the quota of 1 tenant', writes: [{ kind: 'budget', name: 'quota.tenant.acme', delete: true }],
+    });
   });
 
   it('opens a tenant', async () => {
@@ -200,46 +390,38 @@ describe('tenants', () => {
     expect(await screen.findByText(/^No live keys\./)).toBeTruthy();
   });
 
-  it('an admin revokes a key with a reason', async () => {
+  it('an admin revokes a key with an empty note, sent as no header', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: routes({ writes }), hash: '#/tenants/acme' });
     await user.click(await screen.findByRole('button', { name: 'Revoke key fake-k' }));
     expect(screen.getByText(/This cannot be undone\./).textContent).toContain('Calls for this tenant on fake-k go back');
-    await user.click(screen.getByRole('button', { name: 'Revoke' }));
-    expect(screen.getByRole('alert').textContent).toBe('Say why you revoke this key.');
-    expect(writes).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Reason'), 'The tenant left');
+    expect(screen.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(gets(calls, '/admin/v1/tenants/acme/keys')).toHaveLength(2));
     expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe('DELETE');
     expect(writes[0].path).toBe('/admin/v1/tenants/acme/keys/fake-k');
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('The tenant left');
-    await waitFor(() => expect(screen.queryByLabelText('Reason')).toBeNull());
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    await waitFor(() => expect(screen.queryByLabelText('Note (optional)')).toBeNull());
   });
 
   it('keeps the revoke form open on a refusal', async () => {
     const { user } = renderWithApp({ routes: routes({ refuse: true }), hash: '#/tenants/acme' });
     await user.click(await screen.findByRole('button', { name: 'Revoke key fake-k' }));
-    await user.type(screen.getByLabelText('Reason'), 'The tenant left');
+    await user.type(screen.getByLabelText('Note (optional)'), 'The tenant left');
     await user.click(screen.getByRole('button', { name: 'Revoke' }));
     expect((await screen.findByRole('alert')).textContent).toBe('This needs admin or the tenant_keys grant.');
-    expect(screen.getByLabelText('Reason')).toBeTruthy();
+    expect(screen.getByLabelText('Note (optional)')).toBeTruthy();
   });
 
-  it("an admin switches a key's mode with a reason", async () => {
+  it("an admin switches a key's mode with a note", async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({ routes: routes({ writes }), hash: '#/tenants/acme' });
     await screen.findByText('fake-k');
     expect(cell(keyRow('fake-k'), 'mode')).toBe('fallback');
     await user.click(screen.getByRole('button', { name: 'Set key fake-k to exclusive' }));
     expect(screen.getByText(/With exclusive, they fail instead\./)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Set to exclusive' }));
-    expect(screen.getByRole('alert').textContent).toBe("Say why you change this key's mode.");
-    expect(writes).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Reason'), 'Never fall back for this tenant');
+    await user.type(screen.getByLabelText('Note (optional)'), 'Never fall back for this tenant');
     await user.click(screen.getByRole('button', { name: 'Set to exclusive' }));
     await waitFor(() => expect(gets(calls, '/admin/v1/tenants/acme/keys')).toHaveLength(2));
     expect(writes).toHaveLength(1);
@@ -252,10 +434,10 @@ describe('tenants', () => {
   it('keeps the mode form open on a refusal', async () => {
     const { user } = renderWithApp({ routes: routes({ refuse: true }), hash: '#/tenants/acme' });
     await user.click(await screen.findByRole('button', { name: 'Set key fake-k to exclusive' }));
-    await user.type(screen.getByLabelText('Reason'), 'Never fall back');
+    await user.type(screen.getByLabelText('Note (optional)'), 'Never fall back');
     await user.click(screen.getByRole('button', { name: 'Set to exclusive' }));
     expect((await screen.findByRole('alert')).textContent).toBe('This needs admin or the tenant_keys grant.');
-    expect(screen.getByLabelText('Reason')).toBeTruthy();
+    expect(screen.getByLabelText('Note (optional)')).toBeTruthy();
   });
 
   it('a change user deletes a pick, and sees no Revoke', async () => {
@@ -269,15 +451,10 @@ describe('tenants', () => {
     await user.click(del);
     expect(screen.getByText(/This cannot be undone\./).textContent).toContain("sends this tenant's calls to the operation's model");
     await user.click(screen.getByRole('button', { name: 'Delete' }));
-    expect(screen.getByRole('alert').textContent).toBe('Say why you delete this pick.');
-    expect(writes).toHaveLength(0);
-
-    await user.type(screen.getByLabelText('Reason'), 'The model is retired');
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].method).toBe('DELETE');
     expect(writes[0].path).toBe('/admin/v1/picks?operation=support.reply&tenant=t2');
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('The model is retired');
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
     await waitFor(() => expect(gets(calls, '/admin/v1/picks').filter((c) => c.query.get('tenant') === 't2')).toHaveLength(2));
   });
 
@@ -297,7 +474,9 @@ describe('tenants', () => {
     expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete/ })).toBeNull();
 
     await user.click(document.querySelector<HTMLAnchorElement>('.hdr .crumb')!);
-    await waitFor(() => expect(cell(listRow('t2'), 'picks')).toBe('2 · 1 stale'));
+    await waitFor(() => expect(listCell('t2', 'Picks')).toBe('2 · 1 stale'));
+    expect(within(listTable()).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByRole('group', { name: 'Selected tenants' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Revoke|Set key|Delete/ })).toBeNull();
 
     // t2 has picks, so a Delete button would show here.
@@ -339,12 +518,11 @@ describe('tenants', () => {
     expect(await screen.findByText('Spend by tenant could not be read: since is not a time')).toBeTruthy();
     await screen.findByRole('link', { name: 'acme' });
     for (const t of ['acme', 'beta', 't2']) {
-      const row = listRow(t);
-      expect(cell(row, 'cost')).toBe('-');
-      expect(cell(row, 'operator')).toBe('-');
-      expect(cell(row, 'tenant')).toBe('-');
+      expect(listCell(t, 'Spend, 30 days')).toBe(NONE);
+      expect(listCell(t, 'Operator')).toBe(NONE);
+      expect(listCell(t, 'Tenant keys')).toBe(NONE);
     }
-    expect(cell(listRow('acme'), 'keys')).toBe('1');
+    expect(listCell('acme', 'Keys')).toBe('1');
   });
 
   it('lists the overrides that apply', async () => {
@@ -364,10 +542,9 @@ describe('tenants', () => {
     expect(await screen.findByText('The payer split could not be read: since is not a time')).toBeTruthy();
     expect(screen.queryByText(/^Spend by tenant could not be read/)).toBeNull();
     await screen.findByRole('link', { name: 'acme' });
-    const acme = listRow('acme');
-    expect(cell(acme, 'cost')).toBe('$3.50');
-    expect(cell(acme, 'operator')).toBe('-');
-    expect(cell(acme, 'tenant')).toBe('-');
+    expect(listCell('acme', 'Spend, 30 days')).toBe('$3.50');
+    expect(listCell('acme', 'Operator')).toBe(NONE);
+    expect(listCell('acme', 'Tenant keys')).toBe(NONE);
   });
 
   for (const tenant of ['..', '.']) {
@@ -404,5 +581,17 @@ describe('tenants', () => {
     renderWithApp({ routes: empty, hash: '#/tenants' });
     expect(await screen.findByText('No tenants in the last 30 days.')).toBeTruthy();
     expect(screen.getByText('A call names its tenant in the X-Bobr-Tenant header.')).toBeTruthy();
+  });
+
+  it('says a tenant quota that blocks is Blocked with no budget link: only Keys and agents names the budget', async () => {
+    const blocked: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/quotas',
+      reply: () => ({ body: { quotas: [{
+        budget: 'quota.tenant.acme', tenant: 'acme', limit_usd: 5, window: 'month', alert_at: 0.8, at_limit: 'block', spent_usd: 9, share: 1.8,
+      }] } }),
+    };
+    renderWithApp({ routes: [blocked, ...routes()], hash: '#/tenants' });
+    await waitFor(() => expect(listRow('acme').querySelector('.qt-over')?.textContent).toBe('Blocked'));
+    expect(within(listRow('acme')).queryByRole('link', { name: 'quota.tenant.acme' })).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ You work through the `bobr` CLI, or the same commands as MCP tools. Every comman
 ## Rules
 
 1. **Check the key first.** Run `bobr whoami --json` and read `role`. With `change`, go on. A `read` key only reads: stop before the first write and say so. An `admin` key is refused: stop, and ask the person for a `change` key.
-2. **Every write is traceable.** It carries a reason (`--reason`) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>`.
+2. **Every write is traceable.** It carries a note that says why (`--note`; bobr does not require one, but always give it) and who it is for (`--on-behalf-of`, an issue or a person), and runs with `--dry-run` first. After it runs, write down its change id with the command that reverts it: `bobr audit revert <change-id>`.
 3. **Read failures from the JSON.** On a non-zero exit, read `error.code` in the `--json` output.
    - Exits 4 and 6 may be retried later. Exits 1, 2, 3 and 5 may not: fix the cause first. `bobr schema` lists every exit code.
    - A 403 (`forbidden`) means the server keeps that change for an admin, or the object is locked. Stop and report it. Never look for another way to make the same change.
@@ -80,13 +80,13 @@ When the person wants a quality check before any real call, or the gate is `requ
 Ask the person for a written yes and for the tenant (or entity, with `--entity`) to canary on. Then:
 
 ```sh
-bobr override add <name> --tenant <t> --op <op> --model <new> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr override add <name> --tenant <t> --op <op> --model <new> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
 ```
 
 Read `change.after`: one override, for that tenant and operation, with `settings.model` the new model and nothing else. Then run it for real:
 
 ```sh
-bobr override add <name> --tenant <t> --op <op> --model <new> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/canary.json
+bobr override add <name> --tenant <t> --op <op> --model <new> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/canary.json
 ```
 
 Write down `change.id` with its reverts, `bobr override delete <name>` or `bobr audit revert <change-id>`, and `change.created_at`: the canary's start time. Check that the tenant's calls now resolve to the new model:
@@ -114,22 +114,24 @@ Compare against step 3: the cost ratio the prices gave, the error rate, the late
 Ask the person for a written yes, and check the eval gate again. Then:
 
 ```sh
-bobr op set <op> --model <new> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr op set <op> --model <new> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
 ```
 
-Read `change.before` and `change.after`: only `settings.model` may differ. Then:
+When the new model lacks the operation's thinking level, bobr refuses the switch and names the levels the model has. Add `--thinking <one of them>` to the same command, or `--thinking ''` when the model has none.
+
+Read `change.before` and `change.after`: only `settings.model` may differ, and `settings.thinking` when you added `--thinking`. Then:
 
 ```sh
-bobr op set <op> --model <new> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/switch.json
+bobr op set <op> --model <new> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/switch.json
 ```
 
-Write down `change.id` with its revert, `bobr audit revert <change-id> --reason "<why>" --on-behalf-of "<issue or person>"`, and `change.created_at`: the switch time. A `no_change` answer (exit 0, `"changed": false`) means the operation already ran `<new>`: nothing to revert.
+Write down `change.id` with its revert, `bobr audit revert <change-id> --note "<why>" --on-behalf-of "<issue or person>"`, and `change.created_at`: the switch time. A `no_change` answer (exit 0, `"changed": false`) means the operation already ran `<new>`: nothing to revert.
 
 Then delete the canary override you created:
 
 ```sh
-bobr override delete <name> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr override delete <name> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/canary-delete.json
+bobr override delete <name> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr override delete <name> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/canary-delete.json
 ```
 
 ## 7. Watch
@@ -148,8 +150,8 @@ An override wins over the operation, so a tenant or entity whose override sets a
 When a guardrail the person set breaks (an error rate, a cost per call, a latency), or the person asks:
 
 ```sh
-bobr audit revert <switch-change-id> --reason "<why>" --on-behalf-of "<issue or person>" --dry-run --json
-bobr audit revert <switch-change-id> --reason "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/revert.json
+bobr audit revert <switch-change-id> --note "<why>" --on-behalf-of "<issue or person>" --dry-run --json
+bobr audit revert <switch-change-id> --note "<why>" --on-behalf-of "<issue or person>" --json > bobr-receipts/revert.json
 bobr op show <op> --json > bobr-receipts/op-after-revert.json
 ```
 

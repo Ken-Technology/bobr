@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 
 	"github.com/Ken-Technology/bobr/internal/core"
 )
@@ -20,15 +21,23 @@ func init() {
 		Args: []Arg{
 			{Name: "run", Kind: ArgString, Positional: true, Required: true, Help: "the run id, from bobr eval list"},
 			{Name: "fresh", Kind: ArgBool, Help: "ask every judge again, reusing no earlier verdict"},
+			{Name: "dry-run", Kind: ArgBool, Help: "show what the rescore would score, and start nothing"},
 		},
 		Mutates: true,
 		Build: func(v Values) (Request, error) {
 			body := struct {
 				Fresh bool `json:"fresh,omitempty"`
 			}{v.Bool("fresh")}
-			return Request{Method: "POST", Path: evalRunsPath(v.String("run"), "rescore"), Body: body}, nil
+			req := Request{Method: "POST", Path: evalRunsPath(v.String("run"), "rescore"), Body: body}
+			if v.Bool("dry-run") {
+				req.Query = url.Values{"dry_run": {"true"}}
+			}
+			return req, nil
 		},
-		Print: func(w io.Writer, body []byte) error {
+		PrintArgs: func(w io.Writer, v Values, body []byte) error {
+			if v.Bool("dry-run") {
+				return printEvalPreview(w, body)
+			}
 			var r core.EvalRun
 			if err := json.Unmarshal(body, &r); err != nil {
 				return err

@@ -271,7 +271,7 @@ func TestTraceDetailLoneCall(t *testing.T) {
 // putSpanText stores spans and a capture of each text given, under the span's id, as task 44 keeps a span's text.
 func putSpanText(t *testing.T, srv *servertest.Server, spans []core.SpanRecord, texts map[string][2]string) {
 	t.Helper()
-	if _, err := srv.Store.PutSpans(t.Context(), spans); err != nil {
+	if _, err := srv.Store.PutSpans(t.Context(), spans, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range spans {

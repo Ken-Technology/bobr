@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -70,7 +70,7 @@ describe('calls', () => {
     const rows = await screen.findAllByRole('link', { name: /support\.(reply|classify)|agents\.plan/ });
     expect(rows).toHaveLength(3);                                   // four attempt rows, three calls
     expect(screen.getByTitle('Fell back after 2 attempts')).toBeTruthy();
-    expect(rows[0].textContent).toContain('$0.0163');               // both attempts' cost: 0.004 + 0.0123
+    expect(rows[0].textContent).toContain('$0.02');               // both attempts' cost: 0.004 + 0.0123
     expect(rows[0].querySelector('.c-lat')?.textContent).toBe('1.7 s'); // the whole call, as its panel says: 200 ms + 1530 ms
 
     await user.click(rows[0]);
@@ -122,6 +122,19 @@ describe('calls', () => {
     expect(window.location.hash).toBe('#/calls?q=model%3Alarge-1%20vendor%3Afake-b');
   });
 
+  it("says why a locked call's text is not stored: its operation is sensitive, or the call required zero retention", async () => {
+    const Z = '0193a1b2-0000-7000-8000-0000000000e2';
+    const Z1 = row({ id: Z, call_id: Z, operation: 'support.reply', sensitive: true, privacy: 'zdr', started_at: '2026-11-23T11:45:00Z' });
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [C1, Z1], next_cursor: '' } }) };
+    renderWithApp({ routes: [list], hash: '#/calls' });
+
+    const zdr = await screen.findByRole('link', { name: /support\.reply/ });
+    expect(within(zdr).getByTitle('Text not stored: the call required zero retention')).toBeTruthy();
+    expect(within(screen.getByRole('link', { name: /agents\.plan/ })).getByTitle('Text not stored: its operation is sensitive')).toBeTruthy();
+    expect(screen.getByText('Text not stored')).toBeTruthy(); // the legend
+    expect(screen.queryByText('Sensitive, text not stored')).toBeNull();
+  });
+
   it('marks a sensitive call with a lock and a refused call in amber, and dates a call older than today', async () => {
     const old = '2026-11-20T14:03:27Z'; // Nov 20, 14:03 UTC, whatever the browser's zone
     const R = '0193a1b2-0000-7000-8000-0000000000e1';
@@ -130,8 +143,8 @@ describe('calls', () => {
     renderWithApp({ routes: [list], hash: '#/calls' });
 
     const sensitive = await screen.findByRole('link', { name: /agents\.plan/ });
-    expect(within(sensitive).getByTitle('Sensitive: text never stored')).toBeTruthy();
-    expect(within(screen.getByRole('link', { name: /support\.classify/ })).queryByTitle('Sensitive: text never stored')).toBeNull();
+    expect(within(sensitive).getByTitle(/^Text not stored: /)).toBeTruthy();
+    expect(within(screen.getByRole('link', { name: /support\.classify/ })).queryByTitle(/^Text not stored/)).toBeNull();
 
     const refused = screen.getByRole('link', { name: /support\.limited/ });
     const status = refused.querySelector('.c-st .st')!;
@@ -226,13 +239,13 @@ describe('calls', () => {
 
     const rows = await screen.findAllByRole('link', { name });
     expect(rows).toHaveLength(3);
-    expect(rows[0].textContent).toContain('$0.0123');
+    expect(rows[0].textContent).toContain('$0.01');
 
     expect(screen.queryByRole('button', { name: 'Show attempts' })).toBeNull(); // call A has one row loaded
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(screen.getAllByRole('link', { name })).toHaveLength(4)); // A1 joins call A, D is new
-    expect(screen.getAllByRole('link', { name })[0].textContent).toContain('$0.0163');
+    expect(screen.getAllByRole('link', { name })[0].textContent).toContain('$0.02');
     // The older attempt gives call A its chevron, with both attempts under it in attempt order.
     expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Show attempts' }));
@@ -405,7 +418,7 @@ describe('calls: the filter grammar', () => {
     expect([...head.children].map((c) => c.textContent)).toEqual(
       ['Time (UTC)', 'Operation', 'Model', 'Vendor', 'Tier', 'Attempt', 'Cache', 'TTFT', 'Cost', 'Latency', 'Status'],
     );
-    expect(within(head as HTMLElement).getByText('Tier').getAttribute('title')).toBe('The route tier, counted from 0 as in a filter, the CLI and the API.');
+    expect(within(head as HTMLElement).getByText('Tier').getAttribute('title')).toMatch(/^The route tier that answered: 0 is the first choice/);
 
     const cell = (r: HTMLElement, c: string) => r.querySelector(`.${c}`)?.textContent;
     expect(cell(a, 'c-tier')).toBe('1'); // ledger tier 1, as a filter says it: tier:1
@@ -418,6 +431,17 @@ describe('calls: the filter grammar', () => {
     expect(b.querySelector('.c-att .fbk')).toBeNull();
     expect(cell(b, 'c-cache')).toBe('hit');
     expect(cell(b, 'c-ttft')).toBe('420 ms');
+  });
+
+  it('glosses the Tier, Attempt and TTFT heads on hover', async () => {
+    renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [B1], next_cursor: '' } }) }], hash: '#/calls' });
+    await screen.findByRole('link', { name: /support\.classify/ });
+    expect(screen.getByText('TTFT').getAttribute('title')).toBe(
+      'Time to first token: how long until the first part of the answer arrived. Only a streamed call has one.');
+    expect(screen.getByText('Attempt').getAttribute('title')).toBe(
+      'How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.');
+    expect(screen.getByText('Tier').getAttribute('title')).toBe(
+      'The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.');
   });
 
   it('a TTFT of 0 shows as none', async () => {
@@ -574,7 +598,7 @@ describe('call panel', () => {
     expect(screen.getByText('Order 1042 left the warehouse today.').closest('details')).toBeNull();
     expect(screen.getByText('The order number is in the question.').closest('details')).toBeTruthy(); // thinking, apart
     expect(screen.getByText('Empty answer after 180 ms')).toBeTruthy();  // the failed first attempt
-    expect(screen.getByText('Tier 1')).toBeTruthy(); // the second attempt's tier, counted from 0 as the list counts it
+    expect(screen.getByText('Tier 1, fallback')).toBeTruthy(); // the second attempt's tier, counted from 0 as the list counts it
     expect(screen.getByText('Nov 23, 11:58:00 UTC')).toBeTruthy(); // the call's start
     expect(screen.getByText('Cut off at the token limit.')).toBeTruthy();
     expect(screen.getByText('800')).toBeTruthy();                    // cached tokens of the final attempt
@@ -600,6 +624,99 @@ describe('call panel', () => {
     expect(await screen.findByText('Not stored')).toBeTruthy();
     expect(calls.some((c) => c.path.endsWith('/capture'))).toBe(false);
   });
+
+  it('shows the thinking level each attempt asked and what its vendor was sent', async () => {
+    const T = '0193a1b2-0000-7000-8000-0000000000d1';
+    const T1 = row({ id: T, call_id: T, operation: 'agents.plan', thinking_asked: 'max', thinking_sent: 'high', started_at: '2026-11-23T11:20:00Z' });
+    const levels = { models: [{ name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high'], vendors: [
+      { vendor: 'fake-a', vendor_model: 'a-large', tier: 0, lane: 'sync', sends: [{ level: 'max', sent: 'high', word: 'High', wire: 'reasoning_effort: high' }] },
+    ] }] };
+    renderWithApp({
+      routes: [
+        { method: 'GET', path: `/admin/v1/calls/${T}`, reply: () => ({ body: { call_id: T, attempts: [T1] } }) },
+        { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ body: levels }) },
+        ...routes,
+      ],
+      hash: `#/calls/${T}`,
+    });
+    // The wire comes with the levels, which can answer after the call: wait for it, then read the line.
+    expect(await screen.findByText('reasoning_effort: high')).toBeTruthy();
+    expect(screen.getByText('Thinking: asked Max, sent High')).toBeTruthy();
+  });
+
+  it("words the thinking level in bobr's words when the levels cannot be read", async () => {
+    const T = '0193a1b2-0000-7000-8000-0000000000d2';
+    const T1 = row({ id: T, call_id: T, operation: 'agents.plan', thinking_asked: 'max', thinking_sent: 'high', started_at: '2026-11-23T11:20:00Z' });
+    // The levels answer only when the test says, so the line is read after the failed read, not before it.
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    renderWithApp({
+      routes: [
+        { method: 'GET', path: `/admin/v1/calls/${T}`, reply: () => ({ body: { call_id: T, attempts: [T1] } }) },
+        {
+          method: 'GET', path: '/admin/v1/thinking/levels',
+          reply: async () => {
+            await held;
+            return { status: 500, body: { error: { code: 'internal', message: 'The store is not reachable.' } } };
+          },
+        },
+        ...routes,
+      ],
+      hash: `#/calls/${T}`,
+    });
+    expect(await screen.findByText('Thinking: asked Max, sent High')).toBeTruthy();
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const line = screen.getByText('Thinking: asked Max, sent High');
+    expect(line.querySelector('.mono')).toBeNull();                 // no request fields without the levels
+    expect(screen.queryByText('The store is not reachable.')).toBeNull(); // the failed read is not shown
+  });
+
+  it("words each attempt from its own model's entry for its own vendor", async () => {
+    const T = '0193a1b2-0000-7000-8000-0000000000d3';
+    const T1 = row({
+      id: T, call_id: T, status: 'error', error_kind: 'rate_limit', http_status: 429, finish_reason: '', latency_ms: 180,
+      thinking_asked: 'max', thinking_sent: 'max',
+    });
+    const T2 = row({
+      id: '0193a1b2-0000-7000-8000-0000000000d4', call_id: T, attempt: 2, fell_back: true, tier: 1, vendor: 'fake-b',
+      vendor_model: 'b-large', started_at: '2026-11-23T11:58:00.200Z', thinking_asked: 'max', thinking_sent: 'high',
+    });
+    const entry = (vendor: string, vendorModel: string, sent: string, word: string, wire: string) => (
+      { vendor, vendor_model: vendorModel, tier: 0, lane: 'sync', sends: [{ level: 'max', sent, word, wire }] }
+    );
+    // Another model listed first, with the same vendor and vendor model: its words must not be read.
+    const levels = { models: [
+      { name: 'large-0', model: 'large-0', levels: ['max'], vendors: [entry('fake-a', 'a-large', 'max', 'Other', 'other: max')] },
+      { name: 'large-1', model: 'large-1', levels: ['low', 'medium', 'high', 'max'], vendors: [
+        entry('fake-b', 'b-large', 'high', 'High', 'output_config.effort: high'),
+        entry('fake-a', 'a-large', 'max', 'Xhigh', 'reasoning_effort: xhigh'),
+      ] },
+    ] };
+    renderWithApp({
+      routes: [
+        { method: 'GET', path: `/admin/v1/calls/${T}`, reply: () => ({ body: { call_id: T, attempts: [T1, T2] } }) },
+        { method: 'GET', path: '/admin/v1/thinking/levels', reply: () => ({ body: levels }) },
+        ...routes,
+      ],
+      hash: `#/calls/${T}`,
+    });
+    expect(await screen.findByText('reasoning_effort: xhigh')).toBeTruthy();
+    expect(screen.getByText('Thinking: Max, sent as Xhigh')).toBeTruthy();
+    expect(screen.getByText('Thinking: asked Max, sent High')).toBeTruthy();
+    expect(screen.getByText('output_config.effort: high')).toBeTruthy();
+    expect(screen.queryByText('other: max')).toBeNull();
+  });
+
+  it('draws no thinking line for an attempt that asked no level', async () => {
+    const { calls } = renderWithApp({ routes, hash: `#/calls/${C}` });
+    expect(await screen.findByText('Answered in 1.5 s')).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/thinking/levels')).toBe(true));
+    expect(screen.queryByText(/^Thinking:/)).toBeNull();
+    expect(document.querySelector('.cpanel .th')).toBeNull();
+  });
 });
 
 describe('call panel details', () => {
@@ -611,7 +728,10 @@ describe('call panel details', () => {
     variant: 'b', prompt_name: 'reply', prompt_version: 8,
     usage: { ...NO_TOKENS, input_tokens: 900, cache_write_tokens: 1000, cache_write_long_tokens: 500, output_tokens: 40, raw: { prompt_tokens: 2400 } },
   });
-  const R1 = row({ id: '0193a1b2-0000-7000-8000-0000000000e1', call_id: '0193a1b2-0000-7000-8000-0000000000e1', status: 'refused', error_kind: 'limited', cost_usd: 0, latency_ms: 0 });
+  const R1 = row({
+    id: '0193a1b2-0000-7000-8000-0000000000e1', call_id: '0193a1b2-0000-7000-8000-0000000000e1', status: 'refused', error_kind: 'limited', cost_usd: 0, latency_ms: 0,
+    left_out: 'left out for an input of about 500 tokens: fake-a small-1 (max_input_tokens 300)',
+  });
   const HTML = '<img src=x onerror=alert(1)> <a href="https://example.com">see</a>';
   const capture = {
     request: JSON.stringify({
@@ -637,16 +757,56 @@ describe('call panel details', () => {
     expect(screen.getByText('Rate limit (429) after 180 ms')).toBeTruthy();
     expect(screen.getByText('Slow down, please.')).toBeTruthy();
     expect(screen.getByText('Answered in 1.1 s')).toBeTruthy();
-    expect(screen.getByText('$0.0200', { selector: '.pstats b' })).toBeTruthy();
+    expect(screen.getByText('$0.02', { selector: '.pstats b' })).toBeTruthy();
     expect(screen.getByText('1.5 s', { selector: '.pstats b' })).toBeTruthy();  // 400 ms to the second attempt, then 1.1 s
     expect(screen.getByText('prompt reply v8')).toBeTruthy();
     expect(screen.getByText('tenant-a')).toBeTruthy();
     expect(screen.getByText('Cache writes')).toBeTruthy();
     expect(screen.getByText('1.5k')).toBeTruthy();
-    expect(screen.getByText("Vendor's usage").closest('details')?.open).toBe(false);
-    expect(screen.getByText('Tool result')).toBeTruthy();
+    const usage = screen.getByText("Vendor's usage").closest('details')!;
+    expect(usage.open).toBe(false);
+    // The vendor's usage reads as rows of its keys and values, never as JSON.
+    expect(within(usage).getByText('prompt_tokens', { selector: 'dt' }).nextElementSibling!.textContent).toBe('2,400');
+    expect(usage.textContent).not.toMatch(/[{}]|":/);
+    // A tool call's arguments read as rows too; a tool result stays exactly as it was sent.
+    const call = screen.getByText('lookup_order').closest('.tool')!;
+    expect(within(call as HTMLElement).getByText('id', { selector: 'dt' }).nextElementSibling!.textContent).toBe('7');
+    expect(call.querySelector('pre')).toBeNull();
+    expect(screen.getByText('Tool result').closest('.tool')!.querySelector('pre')!.textContent).toBe('{"status":"lost"}');
     expect(screen.getByText('Cut at 20,000 characters.')).toBeTruthy();
     expect(screen.queryByText('Cut to the capture size limit: the start was kept.')).toBeNull();
+    expect(screen.queryByText('Left out')).toBeNull();
+  });
+
+  // withCapture is the detail routes with another capture of call D.
+  const withCapture = (c: typeof capture): FixtureRoute[] =>
+    detail.map((r) => (r.path === `/admin/v1/calls/${D}/capture` ? { ...r, reply: () => ({ body: c }) } : r));
+
+  it("keeps a tool call's arguments as sent when they are not a JSON object or list", async () => {
+    const request = JSON.stringify({
+      messages: [{ role: 'assistant', tool_calls: [
+        { id: 't1', name: 'lookup_order', arguments: 'order 7, please' },
+        { id: 't2', name: 'count_orders', arguments: '42' },
+      ] }],
+    });
+    renderWithApp({ routes: withCapture({ ...capture, request }), hash: `#/calls/${D}` });
+    const text = (await screen.findByText('lookup_order')).closest('.tool')!;
+    expect(text.querySelector('pre')!.textContent).toBe('order 7, please');
+    expect(text.querySelector('.vrows')).toBeNull();
+    const scalar = screen.getByText('count_orders').closest('.tool')!;
+    expect(scalar.querySelector('pre')!.textContent).toBe('42');
+    expect(scalar.querySelector('.vrows')).toBeNull();
+  });
+
+  it('shows a captured request it cannot read as messages exactly as it was sent, not as rows', async () => {
+    const request = '{"input":["a","b"],"dimensions":256}';
+    renderWithApp({ routes: withCapture({ ...capture, request }), hash: `#/calls/${D}` });
+    const raw = await waitFor(() => {
+      const pre = [...document.querySelectorAll('.panel pre.raw')].find((p) => p.textContent === request);
+      expect(pre).toBeTruthy();
+      return pre!;
+    });
+    expect(raw.closest('.txt')!.querySelector('.vrows')).toBeNull();
   });
 
   it('renders captured text as text, never as markup or a link', async () => {
@@ -663,6 +823,7 @@ describe('call panel details', () => {
     expect(screen.getByText('No text was kept')).toBeTruthy();
     expect(screen.getByText("The call was refused: Over bobr's limit.")).toBeTruthy();
     expect(screen.queryByText('Capture was off for this call.')).toBeNull();
+    expect(screen.getByText('left out for an input of about 500 tokens: fake-a small-1 (max_input_tokens 300)')).toBeTruthy();
   });
 
   // The gateway keeps text only for an answer: a failed call's note says how it ended, not that capture was off.

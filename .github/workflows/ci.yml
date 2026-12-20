@@ -191,6 +191,10 @@ jobs:
       - name: Build
         if: needs.changes.outputs.go_build == 'true'
         run: make build
+      - name: Pull Docker Hub images through a mirror
+        # Docker Hub at times refuses the hosted runners' shared addresses; a self-hosted runner keeps its own daemon settings.
+        if: runner.environment == 'github-hosted'
+        run: scripts/ci-hub-mirror.sh
       - name: Start the test database
         # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
         run: make test-db || make test-db
@@ -288,6 +292,10 @@ jobs:
         run: |
           dotnet build sdk/csharp/Bobr.Driver/Bobr.Driver.csproj -c Release -m:4
           dotnet test sdk/csharp/Bobr.Tests/Bobr.Tests.csproj -c Release -m:4 --filter "FullyQualifiedName~Bobr.Tests"
+      - name: Pull Docker Hub images through a mirror
+        # Docker Hub at times refuses the hosted runners' shared addresses; a self-hosted runner keeps its own daemon settings.
+        if: runner.environment == 'github-hosted'
+        run: scripts/ci-hub-mirror.sh
       - name: Start the test database
         # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
         run: make test-db || make test-db
@@ -312,6 +320,10 @@ jobs:
       - name: Build and unit-test the SDK
         working-directory: sdk/typescript
         run: npm ci && npm run build && npm test
+      - name: Pull Docker Hub images through a mirror
+        # Docker Hub at times refuses the hosted runners' shared addresses; a self-hosted runner keeps its own daemon settings.
+        if: runner.environment == 'github-hosted'
+        run: scripts/ci-hub-mirror.sh
       - name: Start the test database
         # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
         run: make test-db || make test-db
@@ -340,6 +352,10 @@ jobs:
           persist-credentials: false
       - name: Lint, type-check and test the SDK
         run: make py-test
+      - name: Pull Docker Hub images through a mirror
+        # Docker Hub at times refuses the hosted runners' shared addresses; a self-hosted runner keeps its own daemon settings.
+        if: runner.environment == 'github-hosted'
+        run: scripts/ci-hub-mirror.sh
       - name: Start the test database
         # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
         run: make test-db || make test-db
@@ -435,6 +451,10 @@ jobs:
         run: make docs
       - name: Lint
         run: make docs-lint
+      - name: Pull Docker Hub images through a mirror
+        # Docker Hub at times refuses the hosted runners' shared addresses; a self-hosted runner keeps its own daemon settings.
+        if: runner.environment == 'github-hosted'
+        run: scripts/ci-hub-mirror.sh
       - name: Start the test database
         # Jobs on one self-hosted runner can race to create bobr-test-pg; the second try finds it.
         run: make test-db || make test-db
@@ -458,5 +478,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Pull Docker Hub images through a mirror
+        # Docker Hub at times refuses the hosted runners' shared addresses; a self-hosted runner keeps its own daemon settings.
+        if: runner.environment == 'github-hosted'
+        run: scripts/ci-hub-mirror.sh
       - name: The quickstart on the compose stack
         run: make docs-test COMPOSE=1 PAGE=docs/quickstart.md

@@ -143,10 +143,15 @@ func TestMCPSwitchMatchesCLI(t *testing.T) {
 		t.Errorf("a dry run over MCP wrote group billing: %v", err)
 	}
 
-	// A write without a reason is refused over MCP, and an error answer is a tool error the agent can read.
-	if res = mcpTool(t, srv, "group_add", map[string]any{"name": "billing"}); res["isError"] != true || !strings.Contains(mcpText(res), "reason") {
-		t.Errorf("group_add without a reason: %v", res)
+	// A write needs no note: it is written, and its change has none.
+	if res = mcpTool(t, srv, "group_add", map[string]any{"name": "billing"}); res["isError"] == true {
+		t.Errorf("group_add without a note: %v", res)
 	}
+	if chs, err := srv.Store.ListChanges(context.Background(), srv.Project, core.KindGroup, "billing", 0, 1); err != nil || len(chs) != 1 || chs[0].Reason != "" {
+		t.Errorf("group_add without a note: changes %+v, %v; want one with no note", chs, err)
+	}
+
+	// An error answer is a tool error the agent can read.
 	res = mcpTool(t, srv, "op_add", map[string]any{"name": "support.draft", "group": "support", "model": "small-1", "reason": "again"})
 	if res["isError"] != true || !strings.Contains(mcpText(res), `"conflict"`) {
 		t.Errorf("op_add of an operation that exists: %v", res)
@@ -154,7 +159,8 @@ func TestMCPSwitchMatchesCLI(t *testing.T) {
 
 	// Step 14 as the spec words it, once the op set command is on main.
 	if _, _, ok := catalog.Find([]string{"op", "set", "support.reply"}); ok {
-		srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "1", "--price-output", "2")
+		srv.MustCLI(t, "model", "add", "small-2", "--tier", "fake-a", "--price-input", "1", "--price-output", "2",
+			"--thinking-levels", "low,medium,high")
 		srv.MustCLI(t, "op", "set", "support.reply", "--model", "small-2", "--reason", "test")
 		cliRow = mcpNewestChange(t, srv, core.KindOperation, "support.reply")
 		res = mcpTool(t, srv, "op_set", map[string]any{"name": "support.reply", "model": "small-1", "reason": "test"})

@@ -155,8 +155,8 @@ func callErrorStatus(err error) (status int, code string) {
 // writeCallError answers a failed call in format f. Every call route answers
 // the error of a call that ran through it, after setCallHeaders, and writes no
 // error answer of its own. It sets x-should-retry on every answer ("true" only
-// for limited and circuit_open, unless a route vendor's retries spent its
-// retry_ms: VendorError.Waited) and Retry-After (whole seconds, at least 1)
+// for limited and circuit_open, unless a route vendor's retry_ms ran out in
+// the call: VendorError.Waited) and Retry-After (whole seconds, at least 1)
 // for rate_limit, limited and circuit_open, and for budget when the refusal
 // says when to try again.
 //

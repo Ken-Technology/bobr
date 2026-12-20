@@ -66,8 +66,12 @@ func (r *Resolver) Resolve(ctx context.Context, snap *core.Snapshot, in core.Res
 }
 
 // register writes an operation a call named for the first time under the group unsorted, with no settings,
-// so each call keeps its own model until someone sets one. Past MaxUnsorted it writes nothing.
+// so each call keeps its own model until someone sets one. Past MaxUnsorted it writes nothing, nor for a former
+// name of a renamed operation: calls to it run as the current one, and it is never registered again.
 func (r *Resolver) register(ctx context.Context, snap *core.Snapshot, name string, typ core.OperationType) {
+	if _, former := snap.FormerNames.Current(core.KindOperation, name); former {
+		return
+	}
 	unsorted := 0
 	for _, op := range snap.Operations {
 		if op.Group == core.UnsortedGroup {

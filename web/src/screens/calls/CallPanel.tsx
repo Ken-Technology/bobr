@@ -6,13 +6,16 @@
 // markup, a link or an image source.
 import { useId, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
-import type { CallDetail, CallRow, CaptureText } from '../../api/types';
+import type { CallDetail, CallRow, CaptureText, ModelThinking, ThinkingLevels } from '../../api/types';
 import { duration, money, tokens, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
+import { ValueRows } from '../../ui/ValueRows';
+import { tierName } from '../registry/Load';
 import type { TenantKeyList } from '../registry/registry';
-import { errorWords, finishNote, pickOf, span, statusOf, traceLink } from './calls';
+import { errorWords, finishNote, pickOf, span, statusOf, thinkingLine, traceLink, zeroRetention } from './calls';
+import { CallRoute } from './CallRoute';
 import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
 import { MediaFacts } from './MediaFacts';
 import { Verdicts } from './Verdicts';
@@ -20,7 +23,9 @@ import { CallEval } from '../datasets/Dataset';
 
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
-function Attempt({ a }: { a: CallRow }) {
+// Attempt is one vendor attempt: its route entry, how it ended, the thinking level it ran with and what
+// its vendor was sent (model is the levels route's entry for its model, absent when not known), and its cost.
+function Attempt({ a, model }: { a: CallRow; model?: ModelThinking }) {
   const ok = a.status === 'ok';
   let line: string;
   if (ok) line = `Answered in ${duration(a.latency_ms ?? 0)}`;
@@ -30,14 +35,21 @@ function Attempt({ a }: { a: CallRow }) {
     line = `${a.error_kind ? errorWords(a.error_kind) : 'Failed'}${http} after ${duration(a.latency_ms ?? 0)}`;
   }
   const note = ok ? finishNote(a.finish_reason) : a.error_message;
+  const thinking = thinkingLine(a, model);
   return (
     <div className="at">
       <span className={ok ? 'nd ok' : 'nd x'}><Icon name={ok ? 'check' : 'x'} size={12} /></span>
       <div>
         <div className="t1">
-          {a.vendor} <span className="mono muted vm">{a.vendor_model}</span> <span className="tr">Tier {a.tier ?? 0}</span>
+          {a.vendor} <span className="mono muted vm">{a.vendor_model}</span> <span className="tr">{tierName(a.tier ?? 0)}</span>
         </div>
         <div className="t2">{line}</div>
+        {thinking && (
+          <div className="t2 th">
+            {thinking.text}
+            {thinking.wire && <> <span className="mono muted">{thinking.wire}</span></>}
+          </div>
+        )}
         {note && <div className={ok ? 't2 fn' : 't2 em'}>{note}</div>}
       </div>
       <div className="t3">{money(a.cost_usd ?? 0)}</div>
@@ -63,22 +75,23 @@ function Tokens({ a }: { a: CallRow }) {
       {u.raw && (
         <details className="vusage">
           <summary>Vendor's usage</summary>
-          <pre className="mono">{JSON.stringify(u.raw, null, 2)}</pre>
+          <ValueRows value={u.raw} />
         </details>
       )}
     </div>
   );
 }
 
-// pretty indents a tool call's arguments when they are JSON, and keeps any other text as it is.
-// bobr re-encodes the arguments anyway; a tool result is shown exactly as it was sent.
-function pretty(text: string): string {
+// Arguments draws a tool call's arguments as rows when they are a JSON object or list, and any other text as
+// it is. bobr re-encodes the arguments anyway; a tool result is shown exactly as it was sent.
+function Arguments({ text }: { text: string }) {
+  let v: unknown;
   try {
-    const v: unknown = JSON.parse(text);
-    return typeof v === 'object' && v !== null ? JSON.stringify(v, null, 2) : text;
+    v = JSON.parse(text);
   } catch {
-    return text;
+    v = undefined;
   }
+  return typeof v === 'object' && v !== null ? <ValueRows value={v} /> : <pre className="mono">{text}</pre>;
 }
 
 function TurnView({ t }: { t: Turn }) {
@@ -100,7 +113,7 @@ function TurnView({ t }: { t: Turn }) {
           <span className="role">{t.role}</span>
           <div className="tool">
             <div className="lbl">{t.kind === 'tool_call' ? <>Calls <span className="mono">{t.name}</span></> : 'Tool result'}</div>
-            <pre className="mono">{t.kind === 'tool_call' ? pretty(t.text) : t.text}</pre>
+            {t.kind === 'tool_call' ? <Arguments text={t.text} /> : <pre className="mono">{t.text}</pre>}
           </div>
         </div>
       );
@@ -182,9 +195,6 @@ function TraceLine({ id, template }: { id: string; template?: string }) {
   );
 }
 
-// zeroRetention reports whether a row's privacy requirement, as the ledger writes it, holds zdr.
-const zeroRetention = (r: CallRow) => (r.privacy ?? '').split(', ').includes('zdr');
-
 // noText says why a call that is not sensitive kept no text. The gateway keeps text only for an
 // answer, so a call that failed or was refused says how it ended, not that capture was off.
 function noText(last: CallRow): string {
@@ -236,6 +246,10 @@ function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; t
   const traceId = last.trace_id || first.trace_id;
   const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
   const pick = pickOf(last);
+  // The vendors' words for the thinking levels, read once for every attempt. A failed read is not shown:
+  // each attempt's thinking line falls back to bobr's words.
+  const levels = useApi<ThinkingLevels>('/admin/v1/thinking/levels');
+  const modelOf = (a: CallRow) => levels.data?.models.find((m) => m.name === a.model);
   return (
     <>
       <div className="pmeta">
@@ -268,8 +282,10 @@ function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; t
           {last.prompt_name && <span className="pv">prompt {last.prompt_name} v{last.prompt_version}</span>}
         </div>
       </div>
+      <CallRoute attempts={attempts} />
       <h3 className="ps-h">Attempts</h3>
-      <div className="att">{attempts.map((a, i) => <Attempt key={a.id || i} a={a} />)}</div>
+      <div className="att">{attempts.map((a, i) => <Attempt key={a.id || i} a={a} model={modelOf(a)} />)}</div>
+      {last.left_out && <Note icon="info" title="Left out">{last.left_out}</Note>}
       <h3 className="ps-h">Tokens</h3>
       <Tokens a={last} />
       <MediaFacts a={last} />

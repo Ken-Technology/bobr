@@ -9,21 +9,36 @@ import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } fr
 import { api, ApiError } from '../../api/client';
 import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { can, useSession } from '../../session/session';
-import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
-import { amount, badge, type BudgetSpec, type BudgetStatus, dateTime, fillTone, stateTone, ticks, usedText } from '../budgets/budgets';
-import { EditDrawer } from '../budgets/EditDrawer';
+import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { amount, badge, blocks, type BudgetSpec, type BudgetStatus, dateTime, fillTone, ticks, usedText } from '../budgets/budgets';
+import { BudgetEditor } from '../budgets/BudgetForm';
+import { BudgetState } from '../budgets/Budgets';
 import { isNotBuilt } from '../registry/registry';
 import {
-  alertWords, amountOf, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
+  alertWords, amountOf, bucketMatches, bucketParts, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
   focusOn, forecastLine, isZero, limitText, lookupBucket, resetsText, sentence, sortBuckets, windowEnd, windowText,
 } from './budget';
 import { BurnChart } from './BurnChart';
 
-const BADGE_TONE = { hard: 'amber', soft: 'outline', observe: 'neutral' } as const;
 const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 const missing = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found' && !isNotBuilt(e);
+
+// BucketName is a bucket in words, each value in mono: tenant `t-new`, or "no tenant" for an empty value
+// (bucketText); the name as the API writes it, tenant=t-new, is on hover.
+function BucketName({ bucket }: { bucket: string }) {
+  return (
+    <span title={bucket}>
+      {bucketParts(bucket).map(([d, v], i) => (
+        <Fragment key={i}>
+          {i > 0 && ', '}
+          {!d ? <span className="mono">{v}</span> : v ? <>{d} <span className="mono">{v}</span></> : `no ${d}`}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
 
 // bucketHref is the link that shows one bucket of the budget.
 const bucketHref = (name: string, bucket: string) => `${href('budget', name)}?${new URLSearchParams({ bucket })}`;
@@ -83,8 +98,8 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
       crumbs={[{ label: 'Budgets', href: '#/budgets' }]}
       tabs={st && kind && (
         <span className="bdt-badges">
-          <Pill tone={BADGE_TONE[kind]}>{kind}</Pill>
-          <Status tone={stateTone((all ?? st).state)}>{(all ?? st).state}</Status>
+          <Pill tone="neutral">{kind}</Pill>
+          <BudgetState spec={st.spec} state={(all ?? st).state} />
         </span>
       )}
       actions={admin && st && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
@@ -149,7 +164,7 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
         </div>
       </div>
       {editing && (
-        <EditDrawer
+        <BudgetEditor
           name={name}
           onClose={() => setEditing(false)}
           onSaved={() => {
@@ -157,18 +172,20 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
             explain.reload();
             if (asked) whole.reload();
           }}
+          onDeleted={() => navigate('#/budgets')}
         />
       )}
     </div>
   );
 }
 
-// Meter is a used share as a bar, with a tick at each alert_at, as on the list.
-function Meter({ used, at, label }: { used: number; at: number[]; label: string }) {
+// Meter is a used share as a bar, with a tick at each alert_at, as on the list: red once spent only when the
+// budget blocks.
+function Meter({ used, at, label, blocking }: { used: number; at: number[]; label: string; blocking: boolean }) {
   return (
     <span className="bud-bar" role="meter" aria-label={label} aria-valuenow={Math.round(used * 100)} aria-valuemin={0} aria-valuemax={100}
       aria-valuetext={`${percent(used)} used`}>
-      <i className={`bud-fill ${fillTone(used, at)}`.trim()} style={{ width: `${Math.min(used, 1) * 100}%` }} />
+      <i className={`bud-fill ${fillTone(used, at, blocking)}`.trim()} style={{ width: `${Math.min(used, 1) * 100}%` }} />
       {at.map((f) => <b key={f} className="bud-tick" style={{ left: `${f * 100}%` }} />)}
     </span>
   );
@@ -190,7 +207,7 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
         </ul>
         {asked && (
           <p className="bdt-asked">
-            <span>Bucket <span className="mono">{asked}</span></span>
+            <span>Bucket <BucketName bucket={asked} /></span>
             <a href={href('budget', name)}>Show all buckets</a>
           </p>
         )}
@@ -198,7 +215,7 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
       <div className="bdt-sum-used">
         <div className="lb">Spent</div>
         <div className="big">{amountOf(m, st.spent)}</div>
-        <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} />
+        <Meter used={st.used} at={ticks(st.spec)} label={`${name} used`} blocking={blocks(st.spec)} />
         <div className="dl">{many ? `${usedText(st)}; the most used at ${percent(st.used)}` : `${percent(st.used)} of ${amountOf(m, st.limit)} used`}</div>
       </div>
     </Card>
@@ -217,7 +234,7 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
       </CardHeader>
       {caption && (
         <p className="bdt-caption">
-          Showing <span className="mono">{focus.bucket}</span>, {caption}.
+          Showing <BucketName bucket={focus.bucket} />, {caption}.
           {focus.why === 'closest' && <RanOut names={focus.ranOut} more={focus.moreRanOut} />}
         </p>
       )}
@@ -245,9 +262,9 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
 }
 
 // RanOut names the buckets that already ran out beside the one the chart shows, which is forecast to:
-// " tenant=t-new and tenant=t-sw already ran out." Nothing when none did.
+// " tenant t-new and tenant t-sw already ran out." Nothing when none did.
 function RanOut({ names, more }: { names: string[]; more: number }) {
-  const parts = names.map((n) => <span key={n} className="mono">{n}</span>);
+  const parts = names.map((n) => <BucketName key={n} bucket={n} />);
   if (more > 0) parts.push(<span key={'\u0000more'}>{parts.length ? `${count(more)} more` : `${count(more)} ${more === 1 ? 'bucket' : 'buckets'}`}</span>);
   if (!parts.length) return null;
   return (
@@ -288,7 +305,9 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   const seen = new Set<string>();
   const rows = sortBuckets([...(status.buckets ?? []), ...more].filter((b) => !seen.has(b.bucket) && seen.add(b.bucket)));
   const q = text.trim().toLowerCase();
-  const shown = q ? rows.filter((r) => r.bucket.toLowerCase().includes(q)) : rows;
+  // A search matches each of its parts in the name as the API writes it, tenant=t-new, or as the table shows it,
+  // tenant t-new, in any order.
+  const shown = q ? rows.filter((r) => bucketMatches(r.bucket, q)) : rows;
 
   const loadMore = async () => {
     const at = round.current;
@@ -312,7 +331,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
     const n = ++asking.current;
     const bucket = lookupBucket(text, spec);
     if (!bucket) {
-      setFound({ bucket: text.trim(), error: `Type the whole bucket, such as ${(spec.split_by ?? []).map((d) => `${d}=...`).join(',')}` });
+      setFound({ bucket: text.trim(), error: `Type the whole bucket as the table writes it, with a value for each of ${(spec.split_by ?? []).join(' and ')}.` });
       return;
     }
     setFound({ bucket, pending: true });
@@ -336,14 +355,14 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
       </div>
       {list.map((b) => (
         <div key={b.bucket} className={b.bucket === asked ? 'bdt-tr on' : 'bdt-tr'} role="row">
-          <span className="bdt-b" role="cell"><a className="mono" href={bucketHref(name, b.bucket)}>{b.bucket}</a></span>
+          <span className="bdt-b" role="cell"><a className="ent" href={bucketHref(name, b.bucket)}><BucketName bucket={b.bucket} /></a></span>
           <span className="bdt-n" role="cell">{amount(spec.metric, b.spent)}</span>
           <span className="bdt-n bdt-lim" role="cell">{amount(spec.metric, b.limit)}</span>
           <span className="bdt-u" role="cell">
-            <Meter used={b.used} at={ticks(spec)} label={`${b.bucket} used`} />
+            <Meter used={b.used} at={ticks(spec)} label={`${b.bucket} used`} blocking={blocks(spec)} />
             <span className="bdt-pct">{percent(b.used)}</span>
           </span>
-          <span className="bdt-s" role="cell"><Status tone={stateTone(b.state)}>{b.state}</Status></span>
+          <span className="bdt-s" role="cell"><BudgetState spec={spec} state={b.state} /></span>
         </div>
       ))}
     </div>
@@ -352,9 +371,9 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
   let body;
   if (q && !shown.length) {
     if (!found) body = <p className="bdt-quiet">No loaded bucket holds "{text.trim()}". Press Enter to look it up.</p>;
-    else if (found.pending) body = <p className="bdt-quiet">Looking up {found.bucket}</p>;
+    else if (found.pending) body = <p className="bdt-quiet">Looking up <BucketName bucket={found.bucket} /></p>;
     else if (found.error) body = <p className="bdt-quiet">{found.error}</p>;
-    else if (found.row && found.row.spent === 0) body = <p className="bdt-quiet">No spend in {found.bucket} this window</p>;
+    else if (found.row && found.row.spent === 0) body = <p className="bdt-quiet">No spend in <BucketName bucket={found.bucket} /> this window</p>;
     else if (found.row) body = table([found.row]);
   } else if (!rows.length) {
     body = <p className="bdt-quiet">No bucket has spent in this window yet.</p>;
@@ -372,7 +391,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
         <input
           className="input mono"
           aria-label="Search buckets"
-          placeholder={`Search buckets, such as ${spec.split_by?.[0] ?? 'tenant'}=...`}
+          placeholder={`Search buckets by ${(spec.split_by ?? ['tenant']).join(' or ')}`}
           value={text}
           spellCheck={false}
           autoComplete="off"
@@ -409,7 +428,7 @@ function Alerts({ r, notify }: { r: ReturnType<typeof useApi<BudgetAlertList>>; 
             <div className="bdt-ev-b">
               <div className="bdt-ev-k">{alertWords(a)}{a.mode === 'observe' && <Pill tone="neutral">observe</Pill>}</div>
               <div className="bdt-ev-m">
-                {a.bucket && <span className="mono">{a.bucket}</span>}
+                {a.bucket && <BucketName bucket={a.bucket} />}
                 <span>{amount(a.metric, a.spent)} of {amountOf(a.metric, a.limit)}</span>
               </div>
               <div className={`bdt-ev-d ${d.tone}`}>{d.text}</div>
@@ -448,20 +467,22 @@ function ExplainBody({ e, metric }: { e: BudgetExplain; metric?: BudgetSpec['met
   };
   return (
     <div className="bdt-explain">
-      <dl className="bdt-stats">
-        <div><dt>Counter</dt><dd>{amountOf(metric, e.counter)}</dd></div>
-        <div><dt>Ledger sum</dt><dd>{amountOf(metric, e.ledger)}</dd></div>
-        <div><dt>Drift</dt><dd>{amountOf(metric, e.drift)}</dd></div>
-      </dl>
-      {isZero(e.drift)
-        ? <p className="bdt-drift ok">No drift</p>
-        : <p className="bdt-drift warn">Drift {amountOf(metric, e.drift)}: the daily check recounts it</p>}
-      <pre className="mono bdt-sql" ref={pre}>{e.sql}</pre>
-      <div className="bdt-copy">
-        <Button size="xs" onClick={copy}>Copy SQL</Button>
-        {copied && <span className="bdt-quiet" role="status">{copied === 'copied' ? 'Copied' : 'Selected: copy it with your keyboard'}</span>}
-      </div>
-      <p className="bdt-quiet">Anyone with read access to the database can run this query.</p>
+      {/* The counter is bobr's running count; the ledger is a fresh sum of the calls it counts (the SQL below). */}
+      <p className={isZero(e.drift) ? 'bdt-drift ok' : 'bdt-drift warn'}>
+        {isZero(e.drift)
+          ? `bobr's running count, ${amountOf(metric, e.counter)}, matches a fresh sum of the calls it counts.`
+          : `bobr's running count is ${amountOf(metric, e.counter)}, and a fresh sum of the calls it counts is ${amountOf(metric, e.ledger)}: `
+            + `${amountOf(metric, e.drift)} apart. The daily check recounts it.`}
+      </p>
+      <details className="bdt-sqlbox">
+        <summary>The query behind the sum</summary>
+        <pre className="mono bdt-sql" ref={pre}>{e.sql}</pre>
+        <div className="bdt-copy">
+          <Button size="xs" onClick={copy}>Copy SQL</Button>
+          {copied && <span className="bdt-quiet" role="status">{copied === 'copied' ? 'Copied' : 'Selected: copy it with your keyboard'}</span>}
+        </div>
+        <p className="bdt-quiet">Anyone with read access to the database can run this query.</p>
+      </details>
     </div>
   );
 }

@@ -225,7 +225,7 @@ BOBR_OIDC_ALLOWED_DOMAINS=example.com   # optional: the email domains that may s
 Nobody can sign in until the project's members name them. Before the first sign-in, make yourself an admin:
 
 ```sh
-docker compose exec bobr bobr member set you@example.com --role admin --reason "first admin"
+docker compose exec bobr bobr member set you@example.com --role admin --note "first admin"
 ```
 
 `@example.com` in place of an email lets everyone at that domain sign in. The roles are `read`, `change` and `admin`. `docker compose exec bobr bobr member list` shows the members.

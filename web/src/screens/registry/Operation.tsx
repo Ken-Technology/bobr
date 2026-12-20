@@ -3,26 +3,40 @@
 
 // One operation: what it runs (Overview), the route its calls run on (Route), and its history
 // (Changes).
-import { type CSSProperties, type ReactNode, useState } from 'react';
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
-import type { ApiObject, ModelSpec, OverrideSpec, Settings, ThinkingLevel } from '../../api/types';
+import type { ApiObject, ModelSpec, ThinkingLevel } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, navigate, replaceHash } from '../../shell/route';
 import { ago, percent } from '../../lib/format';
+import { forVendors, LADDER, levelLabels, nearestLevel, sentLine, useModelThinking } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Panel, Tabs } from '../../ui/kit';
+import { ChangeLine } from '../../ui/ChangeLine';
+import { EntityLink } from '../../ui/EntityLink';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
+import { RenameDrawer } from '../../ui/RenameDrawer';
+import { RouteView } from '../../ui/RouteView';
+import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
+import { WhereUsed } from '../../ui/WhereUsed';
 import { Changes } from './Changes';
-import { Sensitive } from './Operations';
+import { OperationEditor, ownText, PrivacyEditor, TYPE_LABEL } from './OperationForm';
+import { OverridesCard } from './OverridesCard';
+import { USE_WORDS } from './PrivacyFields';
 import {
-  byName, editRole, effectiveRoute, opView, type OpView, ownSettings, type Registry, type Served, served, specOf, THINKING_LADDER, valueText,
+  byName, editRole, type Effective, effectiveRoute, opView, type OpView, type Registry, type Served, served, SETTING_KEYS,
+  type SettingKey, THINKING_LADDER,
 } from './registry';
 import {
-  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, NAME, type PickPolicy, type PrivacyCheck, type PrivacyNeed, privacyText,
-  type Source, type TenantKeyUse,
+  effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, needWords, type PickPolicy, type PrivacyCheck, privacyText, reasonWords,
+  type Source, unmetHeadline,
 } from './registry';
-import { RouteTiers } from './RouteTiers';
-import { FROM_LABEL, SettingsRows, specValue } from './Settings';
-import { type EditTarget, SpecEditor } from './SpecEditor';
+import { RouteEditorDrawer } from './RouteEditor';
+import { breakable, FromNote, type PromptRef, SETTING_LABEL, settingWords } from './Settings';
+import type { BulkResult } from '../../lib/changeSets';
+import {
+  backWords, FORMER_TITLE, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice,
+} from '../../lib/renames';
+import { SetApplied } from '../../ui/SetApplied';
 
 export type OpTab = 'overview' | 'route' | 'changes';
 
@@ -38,45 +52,39 @@ function RunningExperiments({ name, line }: { name: string; line?: boolean }) {
   const running = useApi<components['schemas']['ExperimentList']>('/admin/v1/experiments', { operation: name, state: 'running' });
   const list = running.data?.experiments ?? [];
   if (!list.length) return null;
-  const links = list.map((e) => <a key={e.name} className="link" href={href('experiments', e.name)}>{`Experiment ${e.name}`}</a>);
-  return line ? <div className="rg-acts">{links}</div> : <>{links}</>;
+  const links = list.map((e) => (
+    <span key={e.name} className="rg-exp">
+      Experiment <a className="ent mono" href={href('experiments', e.name)} aria-label={`Experiment ${e.name}`}>{e.name}</a>
+    </span>
+  ));
+  return line ? <div className="rg-acts rg-gap">{links}</div> : <>{links}</>;
 }
 
-function ABTest({ v }: { v: OpView }) {
+// ABTest shows the operation's variants: the split of the calls, and what each variant sets, in words.
+function ABTest({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   const variants = v.spec.variants ?? [];
   const total = variants.reduce((n, x) => n + x.weight, 0) || 1;
   return (
-    <Card className="rg-ab">
+    <Card className="rg-ab rg-gap">
       <CardHeader title="A/B test">
         <RunningExperiments name={v.name} />
         <span className="muted rg-hint hide-phone">Weights {variants.map((x) => x.weight).join(' / ')}</span>
+        {onEdit && <Button size="xs" onClick={onEdit}>Edit variants</Button>}
       </CardHeader>
       <div className="wbar" title={variants.map((x, i) => `${letter(i)} ${percent(x.weight / total)}`).join(', ')}>
         {variants.map((x, i) => <i key={x.name} className={tag(i)} style={{ flex: x.weight }} />)}
       </div>
       <div className="vars" style={{ '--n': Math.min(variants.length, 3) } as CSSProperties}>
-        {variants.map((x, i) => {
-          const own = ownSettings(x.settings);
-          return (
-            <div key={x.name} className="var">
-              <div className="vh">
-                <span className={cx('vtag', tag(i))}>{letter(i)}</span>
-                <span className="vn mono">{x.name}</span>
-                <span className="muted rg-hint">{percent(x.weight / total)}</span>
-              </div>
-              <div className="spec">
-                {own.length
-                  ? own.map(([k, val], j) => (
-                    <span key={k}>
-                      {j > 0 && ', '}
-                      {k} <span className="mono">{valueText(val)}</span>
-                    </span>
-                  ))
-                  : "Runs the operation's settings."}
-              </div>
+        {variants.map((x, i) => (
+          <div key={x.name} className="var">
+            <div className="vh">
+              <span className={cx('vtag', tag(i))}>{letter(i)}</span>
+              <span className="vn mono">{x.name}</span>
+              <span className="muted rg-hint">{percent(x.weight / total)}</span>
             </div>
-          );
-        })}
+            <div className="spec">{ownText(x.settings) || "Runs the operation's settings."}</div>
+          </div>
+        ))}
       </div>
     </Card>
   );
@@ -84,7 +92,7 @@ function ABTest({ v }: { v: OpView }) {
 
 // ModelCard shows the model the operation names, or the family it names and the model that family
 // runs now, and the vendors that serve it.
-function ModelCard({ v, run }: { v: OpView; run: Served }) {
+function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: () => void }) {
   const m = v.settings.model;
   const name = run.model;
   const model = run.spec;
@@ -92,31 +100,106 @@ function ModelCard({ v, run }: { v: OpView; run: Served }) {
   const by = tiers.map((t) => (t.vendors ?? []).map((x) => x.vendor).join(' and ')).join(', then ');
   return (
     <Card>
-      <CardHeader title="Model" />
+      <CardHeader title="Model">
+        {onChange && <Button size="xs" aria-label="Change model" onClick={onChange}>Change</Button>}
+      </CardHeader>
       <div className="cb">
         {name ? (
           <div className="model">
             {run.family ? (
               <span>
-                Family <a className="mono rg-mlink" href={href('families', run.family)}>{run.family}</a>, on{' '}
-                <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
+                Family <a className="ent mono" href={href('families', run.family)}>{run.family}</a>, on{' '}
+                <a className="ent mono" href={href('models', name)}>{name}</a>
               </span>
             ) : (
-              <a className="mono rg-mlink" href={href('models', name)}>{name}</a>
+              <a className="ent mono" href={href('models', name)}>{name}</a>
             )}
-            {m && m.source !== 'operation' && <span className="muted">{FROM_LABEL[m.source]}</span>}
+            {m && <FromNote source={m.source} group={v.spec.group} />}
           </div>
         ) : (
           <p className="muted rg-plain">No model is set for this operation.</p>
         )}
         {name && !model && <div className="foot rg-warn">This model is not in the registry.</div>}
-        {model && !missing && by && <div className="foot">{model.family && !run.family ? `Family ${model.family}, served` : 'Served'} by {by}</div>}
+        {model && !missing && by && (
+          <div className="foot">
+            {model.family && !run.family
+              ? <>Family <a className="ent mono" href={href('families', model.family)}>{model.family}</a>, served</>
+              : 'Served'}
+            {' by '}
+            {tiers.map((t, i) => (
+              <Fragment key={i}>
+                {i > 0 && ', then '}
+                {(t.vendors ?? []).map((x, j) => (
+                  <Fragment key={j}>{j > 0 && ' and '}<EntityLink kind="vendor" name={x.vendor} preview={false} /></Fragment>
+                ))}
+              </Fragment>
+            ))}
+          </div>
+        )}
       </div>
     </Card>
   );
 }
 
-function ThinkingCard({ v, model }: { v: OpView; model?: ModelSpec }) {
+// ThinkingCard is the operation's thinking level on its model's ladder. Once the levels of the model the operation
+// names are read (GET /admin/v1/thinking/levels), it draws only that model's levels, each in the word its route's
+// first vendor is sent, with what each vendor gets, and says when the level set is one the model lacks and what
+// calls send instead, or that no level is sent (a model with only none, asked another: core.MapThinking never
+// turns thinking off). The words and the vendors follow the operation's vendor order in force. A line under the
+// scale names run, the model whose levels it draws. While they load, when they cannot be read, and with no model, it
+// is LadderCard.
+function ThinkingCard({ v, model, run, onChange }: { v: OpView; model?: ModelSpec; run?: string; onChange?: () => void }) {
+  const t = v.settings.thinking;
+  const level = t?.value as ThinkingLevel | undefined;
+  const name = v.settings.model?.value as string | undefined;
+  const { data } = useModelThinking(name);
+  const m = data && forVendors(data, v.settings.vendors?.value as string[] | undefined);
+  if (!m) return <LadderCard v={v} model={model} onChange={onChange} />;
+  const levels = LADDER.filter((l) => m.levels.includes(l as ThinkingLevel));
+  const labels = levelLabels(m);
+  const sent = level ? nearestLevel(m.levels, level) : undefined;
+  const at = sent ? levels.indexOf(sent) : -1;
+  const n = { '--n': levels.length } as CSSProperties;
+  return (
+    <Card>
+      <CardHeader title="Thinking">
+        {t && <FromNote source={t.source} group={v.spec.group} />}
+        <span className="rg-level">{sent ? labels[sent] : level ? (LEVEL_WORDS[level] ?? level) : 'Not set'}</span>
+        {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
+      </CardHeader>
+      <div className="cb">
+        {levels.length > 0 ? (
+          <>
+            <div className="ladder" style={n}>
+              {levels.map((l, i) => <i key={l} className={cx(i <= at && 'f')} title={labels[l]} />)}
+            </div>
+            <div className="lad-l" style={n}>
+              {levels.map((l, i) => <span key={l} className={cx(i === at && 'on')}>{labels[l]}</span>)}
+            </div>
+            {run && <div className="foot rg-takes">The levels <EntityLink kind="model" name={run} preview={false} /> takes.</div>}
+            {level && sent !== level && (
+              <div className="foot rg-warn">
+                <EntityLink kind="model" name={name ?? ''} preview={false} /> does not have {LEVEL_WORDS[level] ?? level}.{' '}
+                {sent ? <>Calls send {labels[sent]}.</> : 'No level is sent.'}
+              </div>
+            )}
+            {sent && <div className="foot">{sentLine(m, sent)}</div>}
+          </>
+        ) : (
+          <div className="foot">
+            This model has no thinking control.
+            {/* The operation's level, or its only variant's, is set here; the group's or the project's is inherited. None
+                is what a model with no thinking control gets, so it is not called unsent (as levelShown). */}
+            {level && level !== 'none' && (t?.source === 'group' || t?.source === 'project' ? ' The level it inherits is not sent.' : ' The level set here is not sent.')}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+// LadderCard is bobr's six levels in bobr's words, faint where the model's capabilities lack one.
+function LadderCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onChange?: () => void }) {
   const t = v.settings.thinking;
   const level = t?.value as ThinkingLevel | undefined;
   const at = level ? THINKING_LADDER.indexOf(level) : -1;
@@ -125,8 +208,9 @@ function ThinkingCard({ v, model }: { v: OpView; model?: ModelSpec }) {
   return (
     <Card>
       <CardHeader title="Thinking">
-        {t && t.source !== 'operation' && <span className="muted rg-hint">{FROM_LABEL[t.source]}</span>}
+        {t && <FromNote source={t.source} group={v.spec.group} />}
         <span className="rg-level">{level ? cap(level) : 'Not set'}</span>
+        {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
       </CardHeader>
       <div className="cb">
         <div className="ladder">
@@ -141,66 +225,40 @@ function ThinkingCard({ v, model }: { v: OpView; model?: ModelSpec }) {
   );
 }
 
-// TENANCY_KEYS are the settings an override row also lists, after ownSettings.
-const TENANCY_KEYS = ['privacy', 'picks', 'tenant_keys'] as const;
-
-function Overrides({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void }) {
-  const list = r.overrides.filter((o) => {
-    const s = specOf<OverrideSpec>(o);
-    return s.operation === v.name || (!!s.group && s.group === v.spec.group) || (!s.operation && !s.group);
-  });
-  return (
-    <Card className="rg-gap">
-      <CardHeader title="Overrides" />
-      {list.length ? (
-        list.map((o) => {
-          const s = specOf<OverrideSpec>(o);
-          const own = ownSettings(s.settings);
-          const tenancy = TENANCY_KEYS.filter((k) => s.settings?.[k] !== undefined && s.settings?.[k] !== '');
-          const parts = [...own.map(([k, val]) => `${k}: ${specValue(val)}`), ...tenancy.map((k) => `${k}: ${specValue(s.settings![k])}`)];
-          return (
-            <div key={o.name} className="rg-tr rg-ov">
-              <span>
-                {s.tenant && <>Tenant <span className="mono">{s.tenant}</span></>}
-                {s.tenant && s.entity && ', '}
-                {s.entity && <>entity <span className="mono">{s.entity}</span></>}
-                {s.group && <span className="muted">{` for group ${s.group}`}</span>}
-                {!s.operation && !s.group && <span className="muted">{' for every operation'}</span>}
-              </span>
-              <span className="mono rg-ell">{parts.length ? parts.join(', ') : 'Sets nothing'}</span>
-              <span>
-                {onEdit && (
-                  <Button size="xs" aria-label={`Edit override ${o.name}`} onClick={() => onEdit({ kind: 'override', object: o })}>Edit</Button>
-                )}
-              </span>
-            </div>
-          );
-        })
-      ) : (
-        <p className="rg-note">No overrides.</p>
-      )}
-    </Card>
-  );
-}
-
 const TENANT_KEYS_TEXT: Record<string, string> = {
   use: "A tenant's own key first. When it fails, the operator's key serves unless that key is set to exclusive.",
   required: "Calls need the tenant's own key.",
   off: 'Tenant keys are ignored.',
 };
 
-// fromText names the level a value comes from: "from group", "from the operation".
-const fromText = (s: Source) => (s === 'operation' ? 'from the operation' : FROM_LABEL[s]);
-
-// pickText is who may pick what: the operation's model, then each listed model.
-function pickText(model: string | undefined, policy: PickPolicy | undefined): string {
-  if (!policy?.models?.length) return "No picks: calls run the operation's model";
-  const names = policy.models.filter((m) => m.model !== model).map((m) => (m.own_key ? `${m.model} (own key only)` : m.model));
-  return [...(model ? [`${model} (the operation's model)`] : []), ...names].join(', ');
+// PickNames is who may pick what: the operation's model, then each listed model, each a link to its page.
+function PickNames({ model, policy }: { model: string | undefined; policy: PickPolicy | undefined }) {
+  if (!policy?.models?.length) return <span className="rg-picks">No picks: calls run the operation's model</span>;
+  const picks = [
+    ...(model ? [{ model, words: " (the operation's model)" }] : []),
+    ...policy.models.filter((m) => m.model !== model).map((m) => ({ model: m.model, words: m.own_key ? ' (own key only)' : '' })),
+  ];
+  return (
+    <span className="rg-picks">
+      {picks.map((p, i) => (
+        <Fragment key={p.model}>{i > 0 && ', '}<EntityLink kind="model" name={p.model} preview={false} />{p.words}</Fragment>
+      ))}
+    </span>
+  );
 }
 
-// CheckLines is the server's privacy check for one operation, or why there is none.
-function CheckLines({ name }: { name: string }) {
+// ScopeName is a privacy requirement's scope, "operation support.private" or "variant support.private/b", with the
+// operation a link to its page (a variant is on its operation's page).
+function ScopeName({ scope }: { scope: string }) {
+  const m = /^(operation|variant) (([^/\s]+)(\/\S+)?)$/.exec(scope);
+  if (!m) return <>{scope}</>;
+  return <>{m[1]} <a className="ent mono" href={href('operations', m[3])}>{m[2]}</a></>;
+}
+
+// CheckLines is the server's privacy check for one operation, or why there is none. A requirement no vendor meets is
+// an amber box: who asks and what, one line per vendor that falls short, and Edit override for an override when
+// onEditOverride is given.
+function CheckLines({ name, onEditOverride }: { name: string; onEditOverride?: (override: string) => void }) {
   const check = useApi<PrivacyCheck>('/admin/v1/privacy/check', { operation: name });
   if (check.error) {
     if (isNotBuilt(check.error)) return <span className="muted rg-zero">The privacy check is not built yet.</span>;
@@ -214,28 +272,42 @@ function CheckLines({ name }: { name: string }) {
     <>
       {reqs.map((q, i) => (
         <div key={`r${i}`} className={q.met_by?.length ? undefined : 'rg-warn'}>
-          {`${q.scope}: ${q.need}, met by ${q.met_by?.length ? q.met_by.join(', ') : 'no vendor'}`}
+          <ScopeName scope={q.scope} />{': '}<span className="mono">{q.need}</span>{', met by '}
+          {q.met_by?.length
+            ? q.met_by.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<EntityLink kind="vendor" name={v} preview={false} /></Fragment>)
+            : 'no vendor'}
         </div>
       ))}
       {unmet.map((u, i) => (
-        <div key={`u${i}`} className="rg-warn">
-          {`${u.override ? `Override ${u.override}` : `Operation ${u.operation}`}: ${u.need} - no vendor meets it (${(u.reasons ?? []).join('; ')})`}
+        <div key={`u${i}`} className="rg-unmet">
+          <Icon name="info" size={16} />
+          <div>
+            <p className="rg-unmet-h"><ChangeLine text={unmetHeadline(u)} /></p>
+            {(u.reasons ?? []).length > 0 && (
+              <ul>{(u.reasons ?? []).map((x, j) => <li key={j}><ChangeLine text={reasonWords(x)} /></li>)}</ul>
+            )}
+            {u.override && onEditOverride && (
+              <button type="button" className="link rg-unmet-a" onClick={() => onEditOverride(u.override)}>Edit override</button>
+            )}
+          </div>
         </div>
       ))}
     </>
   );
 }
 
-// TenancyCard shows what the operation requires of a vendor, the models callers may pick, the
-// tenant_keys setting, and the server's privacy check for this operation.
-function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
+// TenancyCard shows what the operation requires of a vendor, in words, with the level that sets each part, the models
+// callers may pick, the tenant_keys setting, and the server's privacy check for this operation. onEditOverride opens
+// an override's drawer from the check.
+function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => void; onEditOverride?: (override: string) => void }) {
   const only = v.spec.variants?.length === 1 ? v.spec.variants[0] : undefined;
   const privacy = effectivePrivacy(v, only);
   const picks = effectivePicks(v, only);
   const use = effectiveUse(v, only);
-  const need = privacyText(privacy.need);
+  const keys = USE_WORDS[use.use || 'use']; // as the form's list names it; effectiveUse never returns "", which the type allows
   const model = typeof v.settings.model?.value === 'string' ? v.settings.model.value : undefined;
   const line = (text: ReactNode, key?: string) => <div key={key} className="muted rg-hint rg-zero">{text}</div>;
+  const from = (s: Source) => <FromNote source={s} group={v.spec.group} operation />;
   return (
     <Card className="rg-gap">
       <CardHeader title="Privacy and picks">
@@ -246,29 +318,27 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
           <div className="rg-kvr">
             <dt>Requires</dt>
             <dd>
-              {need ? <span className="mono">{need}</span> : <span className="faint rg-zero">Nothing</span>}
-              {privacy.levels.map((l) => line(`${privacyText(l.need)} ${fromText(l.source)}`, l.source))}
+              {privacy.levels.length ? privacy.levels.map((l) => (
+                <div key={l.source} className="rg-need">{cap(needWords(privacyText(l.need)))} {from(l.source)}</div>
+              )) : <span className="faint rg-zero">Nothing</span>}
             </dd>
-            <dd className="d muted" />
           </div>
           <div className="rg-kvr">
             <dt>Callers may pick</dt>
-            <dd>{pickText(model, picks?.policy)}</dd>
-            <dd className="d muted">{picks ? fromText(picks.source) : ''}</dd>
+            <dd><PickNames model={model} policy={picks?.policy} />{picks && from(picks.source)}</dd>
           </div>
           <div className="rg-kvr">
             <dt>Tenant keys</dt>
             <dd>
-              <span className="mono">{use.source ? use.use : `${use.use} (the default)`}</span>
+              <span>{use.source ? keys : `${keys} (the default)`}</span>
+              {use.source && from(use.source)}
               {TENANT_KEYS_TEXT[use.use] && line(TENANT_KEYS_TEXT[use.use])}
               {line("Each key's mode is set on the Tenants screen.")}
             </dd>
-            <dd className="d muted">{use.source ? fromText(use.source) : ''}</dd>
           </div>
           <div className="rg-kvr">
-            <dt>Check</dt>
-            <dd><CheckLines name={v.name} /></dd>
-            <dd className="d muted" />
+            <dt>Vendors that qualify</dt>
+            <dd><CheckLines name={v.name} onEditOverride={onEditOverride} /></dd>
           </div>
         </dl>
         <div className="foot">Tenant overrides can require more for their tenant.</div>
@@ -277,164 +347,184 @@ function TenancyCard({ v, onEdit }: { v: OpView; onEdit?: () => void }) {
   );
 }
 
-const LOCKED = 'Removing a requirement needs the admin role';
-const BAD_PICK = 'One model per line, like alt-1, or own-1 own-key';
+// UNSET says what an unset setting means where "Not set" alone would not.
+const UNSET: Partial<Record<SettingKey, string>> = { vendors: "Not set: the model's route", eval_gate: 'Not set (off)' };
 
-// listText is an allow-list as its textarea shows it: one model per line, own-key after an own-key model.
-const listText = (p: PickPolicy | undefined) => (p?.models ?? []).map((m) => (m.own_key ? `${m.model} own-key` : m.model)).join('\n');
-
-// listOf reads the allow-list textarea, or undefined when a line is not a model name with an optional own-key.
-function listOf(text: string): PickPolicy | undefined {
-  const models: PickPolicy['models'] = [];
-  for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
-    const [model, flag, ...rest] = line.split(/\s+/);
-    if (!NAME.test(model) || rest.length || (flag !== undefined && flag !== 'own-key')) return undefined;
-    models.push(flag ? { model, own_key: true } : { model });
+// settingValue is a setting in words as settingWords says it, with each vendor's and the prompt's name a link.
+function settingValue(k: SettingKey, v: unknown): ReactNode {
+  if (k === 'vendors' && Array.isArray(v)) {
+    return v.map((x, i) => <Fragment key={i}>{i > 0 && ', '}<EntityLink kind="vendor" name={String(x)} preview={false} /></Fragment>);
   }
-  return { models };
+  if (k === 'prompt' && v && typeof v === 'object' && typeof (v as PromptRef).name === 'string') {
+    const p = v as PromptRef;
+    // The name breaks only after a slash and before the @, as settingWords breaks it.
+    return (
+      <span className="mono">
+        <EntityLink kind="prompt" name={p.name} preview={false}>{breakable(p.name)}</EntityLink><wbr />@{p.version ? `v${p.version}` : p.label || 'production'}
+      </span>
+    );
+  }
+  return settingWords(k, v);
 }
 
-// TenancyForm edits the operation's own privacy, allow-list and tenant_keys setting, and hands the
-// next spec to SpecEditor.
-function TenancyForm({ v, admin, onClose, onNext }: { v: OpView; admin: boolean; onClose(): void; onNext(t: EditTarget): void }) {
-  const own: Settings = v.spec.settings ?? {};
-  const was: PrivacyNeed = own.privacy ?? {};
-  const [zdr, setZdr] = useState(!!was.zdr);
-  const [noTraining, setNoTraining] = useState(!!was.no_training);
-  const [regions, setRegions] = useState((was.regions ?? []).join(', '));
-  const [listed, setListed] = useState(own.picks !== undefined && own.picks !== null);
-  const [list, setList] = useState(listText(own.picks));
-  const [use, setUse] = useState<TenantKeyUse>(own.tenant_keys ?? '');
-  const [error, setError] = useState<string>();
-  const locked = (k: 'zdr' | 'no_training') => !admin && !!was[k];
-
-  function next() {
-    const picks = listed ? listOf(list) : undefined;
-    if (listed && !picks) {
-      setError(BAD_PICK);
-      return;
-    }
-    setError(undefined);
-    const privacy: PrivacyNeed = {};
-    if (zdr) privacy.zdr = true;
-    if (noTraining) privacy.no_training = true;
-    const labels = regions.split(/[\s,]+/).filter(Boolean);
-    if (labels.length) privacy.regions = labels;
-    const settings: Settings = { ...own };
-    if (Object.keys(privacy).length) settings.privacy = privacy;
-    else delete settings.privacy;
-    if (picks) settings.picks = picks;
-    else delete settings.picks;
-    if (use) settings.tenant_keys = use;
-    else delete settings.tenant_keys;
-    const spec = { ...v.spec };
-    if (Object.keys(settings).length || v.spec.settings !== undefined) spec.settings = settings;
-    else delete spec.settings;
-    onNext({ kind: 'operation', object: { ...v.object, spec: spec as unknown as ApiObject['spec'] } });
-    onClose();
-  }
-
-  const check = (label: string, k: 'zdr' | 'no_training', on: boolean, set: (b: boolean) => void) => (
-    <label className="check" title={locked(k) ? LOCKED : undefined}>
-      <input type="checkbox" checked={on} disabled={locked(k)} onChange={(e) => set(e.target.checked)} />
-      {label}
-    </label>
-  );
-
+// OperationSettings lists the settings the operation's calls run with, but the model and the thinking level,
+// which the cards above show: each value in words, or what no value means, and the level it comes from.
+function OperationSettings({ effective, group }: { effective: Partial<Record<SettingKey, Effective>>; group?: string }) {
   return (
-    <Panel title={`Privacy and picks of ${v.name}`} onClose={onClose} className="rg-editor">
-      <form
-        className="rg-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          next();
-        }}
-      >
-        {check('Require zero data retention', 'zdr', zdr, setZdr)}
-        {check('Require no training', 'no_training', noTraining, setNoTraining)}
-        <Field label="Allowed regions" hint="Where calls may be processed, like eu or eu-west-1. Empty means any">
-          <input className="input mono" value={regions} autoComplete="off" spellCheck={false} onChange={(e) => setRegions(e.target.value)} />
-        </Field>
-        {!admin && <p className="muted rg-hint rg-plain">You can add or narrow requirements. Removing or widening one needs the admin role.</p>}
-        <div className="rg-acts" role="radiogroup" aria-label="Where the allowed models come from">
-          <label className="check">
-            <input type="radio" name="picks" checked={!listed} onChange={() => setListed(false)} />
-            Inherit
-          </label>
-          <label className="check">
-            <input type="radio" name="picks" checked={listed} onChange={() => setListed(true)} />
-            This list
-          </label>
-        </div>
-        <Field
-          label="Models callers may pick"
-          error={error}
-          hint="One model per line; write own-key after a model only a tenant's own key may run. An empty list turns picks off"
-        >
-          <textarea className="input mono" rows={4} spellCheck={false} disabled={!listed} value={list} onChange={(e) => setList(e.target.value)} />
-        </Field>
-        <Field label="Tenant keys" hint="Each key's mode is set on the Tenants screen">
-          <select className="input" value={use} onChange={(e) => setUse(e.target.value as TenantKeyUse)}>
-            <option value="">Inherit (use by default)</option>
-            <option value="use">use</option>
-            <option value="required">required</option>
-            <option value="off">off</option>
-          </select>
-        </Field>
-        <div className="rg-acts">
-          <Button type="submit" variant="primary">Continue</Button>
-        </div>
-      </form>
-    </Panel>
+    <dl className="kv rg-set">
+      {SETTING_KEYS.filter((k) => k !== 'model' && k !== 'thinking').map((k) => {
+        const e = effective[k];
+        return (
+          <div key={k} className="rg-kvr">
+            <dt>{SETTING_LABEL[k]}</dt>
+            <dd className={e ? undefined : 'faint'}>
+              {e ? settingValue(k, e.value) : UNSET[k] ?? 'Not set'}
+              {e && <FromNote source={e.source} group={group} />}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }
 
 // runOf is what the operation's model setting runs: a family name runs the family's current model.
 const runOf = (r: Registry, v: OpView) => served(r, v.settings.model?.value as string | undefined);
 
-function Overview({ r, v, onEdit, onTenancy }: { r: Registry; v: OpView; onEdit?: (t: EditTarget) => void; onTenancy?: () => void }) {
+function Overview({ r, v, onTenancy, onOperation }: {
+  r: Registry;
+  v: OpView;
+  onTenancy?: () => void;
+  onOperation?: (focus: 'model' | 'thinking' | 'variants') => void; // the operation's drawer, at that field
+}) {
   const run = runOf(r, v);
+  const mayOverride = can(useSession(), editRole('override'));
+  // override is the open override drawer, for the Overrides card's rows and the privacy check's Edit override.
+  const [override, setOverride] = useState<{ object?: ApiObject } | null>(null);
+  const editOverride = (name: string) => {
+    const o = byName(r.overrides, name);
+    if (o) setOverride({ object: o });
+  };
   return (
     <>
-      {(v.spec.variants?.length ?? 0) > 1 ? <ABTest v={v} /> : <RunningExperiments name={v.name} line />}
-      <div className="two">
-        <ModelCard v={v} run={run} />
-        <ThinkingCard v={v} model={run.spec} />
+      <div className="two rg-first">
+        <ModelCard v={v} run={run} onChange={onOperation && (() => onOperation('model'))} />
+        <ThinkingCard v={v} model={run.spec} run={run.model} onChange={onOperation && (() => onOperation('thinking'))} />
       </div>
+      {(v.spec.variants?.length ?? 0) > 1
+        ? <ABTest v={v} onEdit={onOperation && (() => onOperation('variants'))} />
+        : <RunningExperiments name={v.name} line />}
       <Card className="rg-gap">
-        <CardHeader title="Settings" />
+        <CardHeader title="Settings">
+          {onOperation && <Button size="xs" aria-label={`Edit settings of ${v.name}`} onClick={() => onOperation('model')}>Edit</Button>}
+        </CardHeader>
         <div className="cb">
-          <SettingsRows effective={v.settings} />
+          <OperationSettings effective={v.settings} group={v.spec.group} />
           <div className="foot">Without tenant and entity overrides.</div>
         </div>
       </Card>
-      <TenancyCard v={v} onEdit={onTenancy} />
-      <Overrides r={r} v={v} onEdit={onEdit} />
+      <TenancyCard v={v} onEdit={onTenancy} onEditOverride={mayOverride ? editOverride : undefined} />
+      <OverridesCard r={r} v={v} editing={override} onEditing={setOverride} />
+      <div className="rg-gap">
+        <WhereUsed kind="operation" name={v.name} />
+      </div>
     </>
   );
 }
 
+// FROM says where an operation's vendor order comes from.
+const FROM: Record<Source, string> = { variant: 'the variant', operation: 'the operation', group: 'group', project: 'project' };
+
+// Route draws the route the operation's calls take: its model's route, or the route its vendor order makes.
+// Someone who may write models edits that route on the model from here.
 function Route({ r, v }: { r: Registry; v: OpView }) {
+  const session = useSession();
+  const [editing, setEditing] = useState(false);
   const run = runOf(r, v);
   const name = run.model;
+  // The stored model, never run.spec: for a family, run.spec carries a family key the model does not store.
+  const model = byName(r.models, name);
+  const vendors = v.settings.vendors?.value as string[] | undefined;
   return (
     <Card>
-      <CardHeader title={name ? <>Route for <span className="mono rg-plain">{name}</span>{run.family && `, family ${run.family}`}</> : 'Route'} />
-      <RouteTiers
-        model={run.spec}
-        name={name}
-        vendors={v.settings.vendors?.value as string[] | undefined}
-        from={v.settings.vendors?.source}
-      />
+      <CardHeader title="Route">
+        {model && can(session, editRole('model')) && <Button size="xs" onClick={() => setEditing(true)}>Edit route</Button>}
+      </CardHeader>
+      {name && run.spec && (
+        <p className="rg-order">
+          Set on <EntityLink kind="model" name={name} preview={false} />
+          {run.family && <>, the current model of family <a className="ent mono" href={href('families', run.family)}>{run.family}</a></>}
+        </p>
+      )}
+      {run.spec ? (
+        <>
+          {vendors?.length ? (
+            <p className="rg-order">
+              Vendor order from {FROM[v.settings.vendors?.source ?? 'operation']}:{' '}
+              {vendors.map((x, i) => <Fragment key={x}>{i > 0 && ', '}<EntityLink kind="vendor" name={x} preview={false} /></Fragment>)}
+            </p>
+          ) : null}
+          <RouteView route={run.spec.route ?? []} model={name} vendors={vendors} modelPrice={run.spec.price} />
+        </>
+      ) : (
+        <p className="rg-note">
+          {name ? <>No model named <span className="mono">{name}</span> is in the registry.</> : 'No model is set for this operation.'}
+        </p>
+      )}
+      {editing && model && (
+        <RouteEditorDrawer model={model} onClose={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            r.reload();
+          }} />
+      )}
     </Card>
   );
 }
 
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
   const session = useSession();
-  const [edit, setEdit] = useState<EditTarget | null>(null);
+  // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants.
+  const [editor, setEditor] = useState<{ focus?: 'model' | 'thinking' | 'variants' } | null>(null);
   const [tenancy, setTenancy] = useState(false);
+  // said is what the last save from a drawer did, in the status line. Opening a drawer clears it.
+  const [said, setSaid] = useState('');
+  const canEdit = can(session, editRole('operation'));
+  const openEditor = (focus?: 'model' | 'thinking' | 'variants') => {
+    setSaid('');
+    setEditor({ focus });
+  };
   const o = byName(r.operations, name);
+  const [renaming, setRenaming] = useState(false);
+  // movedTo is the name a rename, or a revert or an undo of one, gave the operation. The page waits until the
+  // list holds it, then opens it there, on this tab, in place of this address, which names nothing now. A failed
+  // reload opens it too: that page offers Try again.
+  const [movedTo, setMovedTo] = useState<string>();
+  const arrived = movedTo !== undefined && (byName(r.operations, movedTo) !== undefined || r.error !== undefined);
+  useEffect(() => {
+    if (arrived && movedTo) replaceHash(tab === 'overview' ? href('operations', movedTo) : href('operations', movedTo, tab));
+  }, [arrived, movedTo, tab]);
+  // notice is the line a page left for this one: what a rename did, with Undo all for its set.
+  const [notice, setNotice] = usePageNotice('operation', name);
+  // follow opens the operation under to once the list holds it, with message over it.
+  const follow = (to: string, message: string, result: BulkResult = NO_RESULT) => {
+    leaveNotice('operation', to, { message, result });
+    setMovedTo(to);
+    r.reload();
+  };
+  // undone follows the name an undo gave back, else reads the lists again.
+  const undone = (res: BulkResult) => {
+    const back = renamedBack(res, 'operation', name);
+    if (back) follow(back, backWords('operation', name, back), res);
+    else r.reload();
+  };
+  // nowNamed is the operation's name now when this address names a former name of it: the page opens there.
+  const nowNamed = !r.loading && r.error === undefined && !o && movedTo === undefined ? formerOwner(r.operations, name)?.name : undefined;
+  useEffect(() => {
+    if (!nowNamed) return;
+    leaveNotice('operation', nowNamed, { message: formerWords('operation', name, nowNamed), result: NO_RESULT });
+    replaceHash(tab === 'overview' ? href('operations', nowNamed) : href('operations', nowNamed, tab));
+  }, [nowNamed, name, tab]);
   const tabs = [
     { value: 'overview' as const, label: 'Overview', href: href('operations', name) },
     { value: 'route' as const, label: 'Route', href: href('operations', name, 'route') },
@@ -446,13 +536,19 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       crumbs={[{ label: 'Operations', href: href('operations') }]}
       title={<span className="mono">{name}</span>}
       tabs={o && <Tabs className="hide-phone" value={tab} tabs={tabs} />}
-      actions={o && can(session, editRole('operation')) && (
-        <Button size="sm" onClick={() => setEdit({ kind: 'operation', object: o })}>Edit</Button>
+      actions={o && canEdit && (
+        <>
+          <Button size="sm" onClick={() => {
+            setSaid('');
+            setRenaming(true);
+          }}>Rename</Button>
+          <Button size="sm" onClick={() => openEditor()}>Edit</Button>
+        </>
       )}
     />
   );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
-  if (r.loading) return header;
+  if (r.loading || movedTo !== undefined || nowNamed !== undefined) return header;
   if (!o) {
     return (
       <>
@@ -468,10 +564,13 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       <Tabs className="subtabs" value={tab} tabs={tabs} />
       <div className="scroll">
         <div className="content">
+          <p className="rg-done" role="status">{said}</p>
+          {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
           <dl className="props">
-            <div><dt>Group</dt><dd className="mono">{v.spec.group}</dd></div>
-            <div><dt>Type</dt><dd>{cap(v.spec.type)}</dd></div>
-            <div><dt>Sensitive</dt><dd className="rg-flags">{v.spec.sensitive ? <><Sensitive />Yes, never stored</> : 'No'}</dd></div>
+            <div><dt>Group</dt><dd><EntityLink kind="group" name={v.spec.group} preview={false} /></dd></div>
+            <div><dt>Type</dt><dd>{TYPE_LABEL[v.spec.type] ?? v.spec.type}</dd></div>
+            {o.former_names?.length ? <div><dt>Formerly</dt><dd className="mono" title={FORMER_TITLE}>{o.former_names.join(', ')}</dd></div> : null}
+            <div><dt>Sensitive</dt><dd>{v.spec.sensitive ? 'Yes, never stored' : 'No'}</dd></div>
             <div><dt>Version</dt><dd>v{o.version}</dd></div>
             <div><dt>Updated</dt><dd>{o.updated_by}, {ago(o.updated_at)}</dd></div>
           </dl>
@@ -479,16 +578,45 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
             <Overview
               r={r}
               v={v}
-              onEdit={can(session, editRole('override')) ? setEdit : undefined}
-              onTenancy={can(session, editRole('operation')) ? () => setTenancy(true) : undefined}
+              onOperation={canEdit ? openEditor : undefined}
+              onTenancy={canEdit ? () => {
+                setSaid('');
+                setTenancy(true);
+              } : undefined}
             />
           )}
           {tab === 'route' && <Route r={r} v={v} />}
-          {tab === 'changes' && <Changes kind="operation" name={name} version={o.version} onReverted={r.reload} />}
+          {tab === 'changes' && (
+            <Changes kind="operation" name={name} version={o.version}
+              onReverted={(renamedTo) => (renamedTo ? follow(renamedTo, backWords('operation', name, renamedTo)) : r.reload())} />
+          )}
         </div>
       </div>
-      {tenancy && <TenancyForm v={v} admin={can(session, 'admin')} onClose={() => setTenancy(false)} onNext={setEdit} />}
-      {edit && <SpecEditor {...edit} onClose={() => setEdit(null)} onSaved={r.reload} />}
+      {tenancy && (
+        <PrivacyEditor r={r} object={o} onClose={() => setTenancy(false)}
+          onSaved={() => {
+            setSaid(`Saved the privacy and picks of ${name}.`);
+            r.reload();
+          }} />
+      )}
+      {editor && (
+        <OperationEditor r={r} object={o} focus={editor.focus} onClose={() => setEditor(null)}
+          onSaved={() => {
+            setSaid(`Saved operation ${name}.`);
+            r.reload();
+          }}
+          onDeleted={() => {
+            r.reload();
+            navigate(href('operations'));
+          }} />
+      )}
+      {renaming && (
+        <RenameDrawer target={{ kind: 'operation', name }} onClose={() => setRenaming(false)}
+          onRenamed={(to, res) => {
+            setRenaming(false);
+            follow(to, renamedWords('operation', name, to, res, 'on the Changes tab'), res);
+          }} />
+      )}
     </>
   );
 }

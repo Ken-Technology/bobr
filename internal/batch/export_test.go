@@ -99,6 +99,28 @@ func NewExecutor(workers int) Executor { return newExecutor(workers) }
 // ExecutorOf is the Executor step of the server whose batch parts p are.
 func ExecutorOf(p api.BatchParts) Executor { return envOf(p).Steps.Executor }
 
+// ExecHeld reports whether the server's executor holds route entry (vendor/vendor_model@lane) at now: a spell a
+// busy or limited answer started is still on.
+func ExecHeld(p api.BatchParts, entry string, now time.Time) bool {
+	x := envOf(p).Steps.Executor.(*executor)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	b := x.busy[entry]
+	return b != nil && now.Before(b.until)
+}
+
+// ExecHoldTenant gives tenant a spell at route entry (vendor/vendor_model@lane) in the server's executor, as a refusal
+// by the tenant's own full rate limit at entry would: its rows start there from until on, one every every.
+func ExecHoldTenant(p api.BatchParts, entry, tenant string, until time.Time, every time.Duration) {
+	x := envOf(p).Steps.Executor.(*executor)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.tenants[tenantKey(entry, tenant)] = &tenantSpell{until: until, every: every}
+}
+
+// ExecHeldTouch is how often the executor stamps the rows a tenant's spell holds in a chunk.
+const ExecHeldTouch = heldTouch
+
 // ExecCap is the cap the server's executor puts now on route entry (vendor/vendor_model@lane) with limit.
 func ExecCap(p api.BatchParts, entry string, limit int, now time.Time) int {
 	x := envOf(p).Steps.Executor.(*executor)

@@ -4,6 +4,9 @@
 package traces_test
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -371,5 +374,82 @@ func TestCaptureOffDecidedByALaterSpan(t *testing.T) {
 	}
 	if got := traceIDs(traceList(t, srv, srv.AdminKey, "--where", "agent:support-bot tool:lookup_order", "--since", "1h")); !slices.Contains(got, trace) {
 		t.Errorf("agent:support-bot tool:lookup_order found %v, want %s", got, trace)
+	}
+}
+
+// Capture off holds at every write of a trace's text that comes after it, through the HTTP routes and Postgres. A
+// Langfuse SDK uploads a run's media before it sends the run's spans: the bytes of a media item started then and sent
+// after the spans turned the trace capture off are not kept, and a media item started after the spans is refused. A
+// gateway call made in the trace after its last span keeps no text, though no span of the trace comes after it. The
+// same run with capture on keeps its media and the gateway call's text.
+func TestCaptureOffRefusesLaterMediaAndText(t *testing.T) {
+	srv := servertest.Start(t, fastJobs)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	start := time.Now().UTC().Add(-time.Minute)
+	srv.MustCLI(t, "set", "override", "acme-quiet", "--spec", `{"tenant":"acme","settings":{"capture":false}}`, "--reason", "test")
+	const offTrace, onTrace = "f17e00000000000000000000000000a1", "f17e00000000000000000000000000a2"
+	media := func(trace, body string) (int, *string) {
+		t.Helper()
+		sum := sha256.Sum256([]byte(body))
+		start := fmt.Sprintf(`{"traceId":%q,"contentType":"image/png","contentLength":%d,"sha256Hash":%q,"field":"input"}`,
+			trace, len(body), base64.StdEncoding.EncodeToString(sum[:]))
+		resp, got := srv.Do(t, "POST", "/api/public/media", start, "Authorization", basic(srv.AdminKey))
+		var out struct {
+			UploadURL *string `json:"uploadUrl"`
+		}
+		_ = json.Unmarshal(got, &out)
+		return resp.StatusCode, out.UploadURL
+	}
+	type outcome struct{ upload, later int }
+	got := map[string]outcome{}
+	for _, trace := range []string{offTrace, onTrace} {
+		code, link := media(trace, "first image of "+trace)
+		if code != http.StatusOK || link == nil {
+			t.Fatalf("POST /api/public/media before the spans of %s: %d, upload URL %v", trace, code, link)
+		}
+		var tenant []string
+		if trace == offTrace {
+			tenant = []string{kv("bobr.tenant", "acme")}
+		}
+		inner, agent := sdkSpans(trace, start, tenant...)
+		post(t, srv, srv.AdminKey, append(inner, agent)...)
+		resp, _ := srv.Do(t, "PUT", strings.TrimPrefix(*link, srv.URL), "first image of "+trace, "Authorization", "", "Content-Type", "image/png")
+		later, _ := media(trace, "second image of "+trace)
+		got[trace] = outcome{resp.StatusCode, later}
+		if resp, body := chat(t, srv, srv.AdminKey, "support.reply", `{"model":"small-1","messages":[{"role":"user","content":"`+userText+`"}]}`,
+			core.HeaderTraceParent, "00-"+trace+"-5d50000000000003-01"); resp.StatusCode != http.StatusOK {
+			t.Fatalf("chat in trace %s after its spans: %d %s", trace, resp.StatusCode, body)
+		}
+	}
+	srv.Settle(t)
+	gatewayText := func(trace string) int {
+		return rowCount(t, srv, `SELECT count(*) FROM captures k JOIN calls c ON c.call_id = k.call_id
+			WHERE c.project = $1 AND c.trace_id = $2 AND c.source = 'gateway'`, srv.Project, trace)
+	}
+	kept := func(trace string) int {
+		return rowCount(t, srv, `SELECT count(*) FROM trace_media WHERE project = $1 AND trace_id = $2`, srv.Project, trace)
+	}
+
+	if o := got[offTrace]; o.upload == http.StatusOK || o.later != http.StatusBadRequest {
+		t.Errorf("capture off: the upload answered %d and a later start %d; want the upload refused and 400", o.upload, o.later)
+	}
+	if n := kept(offTrace); n != 0 {
+		t.Errorf("capture off: %d media items kept, want none", n)
+	}
+	if n := gatewayText(offTrace); n != 0 {
+		t.Errorf("capture off: the gateway call made after the trace's spans kept its text (%d captures)", n)
+	}
+	if n := holding(t, srv, offTrace)["captures"]; n != 0 {
+		t.Errorf("capture off: %d captures of the trace's spans and calls, want none", n)
+	}
+
+	if o := got[onTrace]; o.upload != http.StatusOK || o.later != http.StatusOK {
+		t.Errorf("capture on: the upload answered %d and a later start %d; want 200 and 200", o.upload, o.later)
+	}
+	if n := kept(onTrace); n != 2 {
+		t.Errorf("capture on: %d media items kept, want 2", n)
+	}
+	if n := gatewayText(onTrace); n != 1 {
+		t.Errorf("capture on: %d captures of the gateway call, want 1", n)
 	}
 }

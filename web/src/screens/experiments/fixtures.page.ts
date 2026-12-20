@@ -4,9 +4,14 @@
 // Invented answers for `pnpm demo` and the page's tests: three experiments on invented operations.
 // draft-concise ran three phases, was stopped by bobr when concise broke its guardrail, and was concluded a day
 // later; reply-thinking runs its first phase; classify-small is a draft. The list and the history fixtures are
-// built from these, so every screen tells the same story.
+// built from these, so every screen tells the same story. reply-thinking and draft-concise's last phase carry the
+// result sentence and what each arm sent; draft-concise's first two phases stand for an older server's reports,
+// with neither.
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { datasets, fromCalls } from '../datasets/fixtures';
+import { startRun } from '../evals/fixtures.actions';
+import { suiteObjects } from '../evals/fixtures.data';
 import type { Replay } from './Page';
 
 type S = components['schemas'];
@@ -55,7 +60,7 @@ const draftDetail = {
     },
     {
       number: 3, start: T3, end: STOPPED, change_id: 103, weights: { default: 50, concise: 50 }, arms: ['default', 'concise'],
-      variants: [{ name: 'default', weight: 50 }, { name: 'concise', weight: 50, settings: { ...concise, model: 'ab-flaky' } }],
+      variants: [{ name: 'default', weight: 50 }, { name: 'concise', weight: 50, settings: { ...concise, model: 'mid-1' } }],
     },
   ],
   // As the server words them (internal/ab/phase): it writes no event for a phase start, and the stop's drain names
@@ -71,6 +76,9 @@ const draftDetail = {
 const arm = (variant: string, weight: number, units: number, calls: number, spend: number, control = false): S['ArmSummary'] => ({
   variant, weight, units, calls, spend_usd: spend, crossovers: 0, no_unit_calls: 0, ...(control ? { control: true } : {}),
 });
+
+// withSent is an arm with its calls grouped by what they sent, as the server groups them by each call's last attempt.
+const withSent = (a: S['ArmSummary'], sent: S['ArmSent'][]): S['ArmSummary'] => ({ ...a, sent });
 
 const base = {
   project: 'demo', experiment: 'draft-concise', operation: 'support.draft', phases: 3, state: 'concluded', control: 'default',
@@ -181,7 +189,17 @@ const draftPhase3 = {
     status: 'ok', evidence: 0.31, units: { default: 610, concise: 598 }, expected: { default: 0.5, concise: 0.5 },
     crossovers: 0, leak_units: 0, no_unit_calls: 1,
   },
-  arms: [arm('default', 50, 610, 1402, 5.93, true), arm('concise', 50, 598, 1371, 0.56)],
+  // concise's calls that fell back from mid-1 ended on small-1. Neither model has a thinking control, so no level was
+  // sent.
+  arms: [
+    withSent(arm('default', 50, 610, 1402, 5.93, true), [
+      { model: 'small-1', prompt: 'support/draft-system', prompt_version: 3, calls: 1402 },
+    ]),
+    withSent(arm('concise', 50, 598, 1371, 0.56), [
+      { model: 'mid-1', prompt: 'support/draft-system', prompt_version: 3, calls: 1027 },
+      { model: 'small-1', prompt: 'support/draft-system', prompt_version: 3, calls: 344 },
+    ]),
+  ],
   metrics: [
     {
       metric: 'cost_per_call', better: 'lower', role: 'decides',
@@ -215,6 +233,10 @@ const draftPhase3 = {
   ],
   guardrails: [{ metric: 'error_rate', max_worse: 0.02, variant: 'concise', change: 0.25, low: 0.13, high: 0.37, bound: 0.13, broken: true }],
   verdict: { status: 'guardrail', decided: true, arms: { concise: 'better' } },
+  result: {
+    status: 'guardrail', control: 'default', arm: 'concise', metric: 'error_rate', change: 0.25, low: 0.13, high: 0.37,
+    sentence: 'Guardrail broken: concise made error_rate worse than control default by more than its guardrail allows: +25.0%, limit +2.0%.',
+  },
   events: draftDetail.events,
   alerts: [{ type: 'ab.guardrail', at: STOPPED, channels: [{ channel: 'ops-hook', sent: true }] }],
 } satisfies ReportBody;
@@ -249,7 +271,17 @@ const replyPhase1 = {
     status: 'ok', evidence: 0.27, units: { default: 1612, 'low-thinking': 398 }, expected: { default: 0.8, 'low-thinking': 0.2 },
     crossovers: 2, leak_units: 0, no_unit_calls: 0,
   },
-  arms: [arm('default', 80, 1612, 3390, 21.04, true), arm('low-thinking', 20, 398, 842, 3.9)],
+  // The control's prompt was promoted from v2 to v3 during the phase. Both arms run support.reply's model, large-1, at
+  // their own thinking level.
+  arms: [
+    withSent(arm('default', 80, 1612, 3390, 21.04, true), [
+      { model: 'large-1', thinking: 'medium', prompt: 'support/reply-system', prompt_version: 3, calls: 2780 },
+      { model: 'large-1', thinking: 'medium', prompt: 'support/reply-system', prompt_version: 2, calls: 610 },
+    ]),
+    withSent(arm('low-thinking', 20, 398, 842, 3.9), [
+      { model: 'large-1', thinking: 'low', prompt: 'support/reply-system', prompt_version: 3, calls: 842 },
+    ]),
+  ],
   metrics: [
     {
       metric: 'latency_ms', better: 'lower', role: 'decides',
@@ -279,6 +311,11 @@ const replyPhase1 = {
   ],
   guardrails: [{ metric: 'error_rate', max_worse: 0.25, relative: true, variant: 'low-thinking', change: 0.04, low: -0.3, high: 0.38, bound: 0.38, broken: false }],
   verdict: { status: 'undecided', decided: false, arms: { 'low-thinking': 'undecided' } },
+  result: {
+    status: 'undecided', control: 'default', arm: 'low-thinking', metric: 'latency_ms',
+    change: -60, low: -180, high: 60, relative: -0.0271, relative_low: -0.0814, relative_high: 0.0271, units_needed: 3100,
+    sentence: 'Undecided: low-thinking against control default on latency_ms is -2.7% (95% interval -8.1% to +2.7%); it needs about 3,100 units per arm to settle.',
+  },
 } satisfies ReportBody;
 
 // A draft: the server keeps its spec as written, with no state, and it has no phases and no reports.
@@ -326,5 +363,46 @@ export const pageFixtures: FixtureRoute[] = [
     path: /^\/admin\/v1\/experiments\/([^/]+)\/(ramp|stop|conclude)$/,
     // The demo writes nothing: it answers the write's shape with no objects and no changes.
     reply: (_req, m) => (experiments[name(m)] ? { body: { objects: [], changes: [] } satisfies S['ABWriteResult'] } : notFound(name(m))),
+  },
+  {
+    method: 'POST',
+    path: /^\/admin\/v1\/experiments\/([^/]+)\/replay$/,
+    // A dry run answers each arm's share of the sample. A replay does what the server's replay.Start does: it fills a
+    // dataset named for the phase and the second with each arm's share of the calls, then starts its run: the suite on
+    // that dataset, the control as the baseline and each other arm a candidate, on split all, under the replay's cap.
+    // The run and the dataset are the evals demo's, so the links the pages show open them. As the server, it checks the
+    // suite before it makes the dataset, and a dataset of that name is another replay of the phase in the same second.
+    // The report keeps its newest replay.
+    reply: async (req, m) => {
+      const e = experiments[name(m)];
+      if (!e) return notFound(name(m));
+      const body = JSON.parse(req.body ?? '{}') as S['ReplayRequest'];
+      const n = body.phase ?? Math.max(...e.detail.phases.map((p) => p.number));
+      const phase = e.detail.phases.find((p) => p.number === n);
+      if (!phase) return { status: 400, body: { error: { code: 'invalid', message: `experiment ${name(m)} has no phase ${n}` } } };
+      const share = Math.ceil((body.sample ?? 50) / phase.arms.length); // as the server rounds it
+      const dataset = `ab.${name(m)}.p${n}-${Math.floor(Date.now() / 1000)}`;
+      const baseline = `variant:${e.detail.spec.control ?? 'default'}`;
+      const candidates = phase.arms.map((a) => `variant:${a}`);
+      let runId = '';
+      if (req.query.get('dry_run') !== 'true') {
+        if (!suiteObjects.some((o) => o.name === body.suite)) {
+          return { status: 400, body: { error: { code: 'invalid', message: `suite ${body.suite ?? ''} does not exist` } } };
+        }
+        if (datasets.some((d) => d.name === dataset)) {
+          return { status: 409, body: { error: { code: 'conflict', message: `dataset ${dataset} already exists; try again in a second` } } };
+        }
+        const counts = await fromCalls(dataset, e.detail.spec.operation, phase.arms.map(() => share));
+        const run = startRun({ suite: body.suite, dataset, baseline, candidates: candidates.filter((c) => c !== baseline), split: 'all', cap_usd: 2 }, counts);
+        if (run.status !== 201) return run;
+        runId = (run.body as { id: string }).id;
+      }
+      return {
+        body: {
+          run_id: runId, dataset, phase: n, cases: Object.fromEntries(phase.arms.map((a) => [a, share])), baseline, candidates,
+          changed: [], cap_usd: 2,
+        } satisfies S['ReplayResponse'],
+      };
+    },
   },
 ];

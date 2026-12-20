@@ -110,13 +110,15 @@ func holdKey(project string, fp *core.Fingerprint, req *core.Request) ([32]byte,
 	return [32]byte{}, false
 }
 
-// holdTTL is how long the first vendor of the effective route keeps a prompt in its cache; 0 when the
-// route is empty or that vendor has no prompt cache.
+// holdTTL is how long the first vendor of the effective route keeps a prompt in its cache: the first entry of its
+// first tier with one (core.FirstTier), so a tier the call's input left empty changes nothing. 0 when the route has
+// no vendor or that vendor has no prompt cache.
 func holdTTL(rs *core.Resolved) time.Duration {
-	if len(rs.Model.Route) == 0 || len(rs.Model.Route[0].Vendors) == 0 {
+	first := core.FirstTier(rs.Model.Route)
+	if len(rs.Model.Route) == 0 || len(rs.Model.Route[first].Vendors) == 0 {
 		return 0
 	}
-	rv := rs.Model.Route[0].Vendors[0]
+	rv := rs.Model.Route[first].Vendors[0]
 	rules := rv.CacheRules(rs.Vendors[rv.Vendor].Adapter)
 	if rules.Mode == core.PromptCacheNone {
 		return 0

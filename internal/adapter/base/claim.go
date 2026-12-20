@@ -66,6 +66,31 @@ func withClaimBody(body []byte, extra map[string]json.RawMessage, merge func(hav
 	return json.Marshal(top)
 }
 
+// MergeBody is the body fields an attempt adds to its request (Target.ExtraBody): a route entry's own (entry,
+// RouteVendor.Body) with those of the privacy claim the call relies on (claim, SendExtra.Body). A field only one of
+// them sets is kept as it is. Where both set one, two objects merge key by key, recursively, and any other pair must
+// be the same JSON (SameJSON), else the error names its dotted path: "writes provider.data_collection, which a
+// privacy claim sets to another value". Every leaf of the claim is in the result, so the claim always holds. With
+// no entry fields, claim comes back as it is. It never changes entry or claim.
+func MergeBody(entry, claim map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	if len(entry) == 0 {
+		return claim, nil
+	}
+	out := maps.Clone(entry)
+	for _, k := range slices.Sorted(maps.Keys(claim)) {
+		if have, set := out[k]; set {
+			kept, err := mergeClaim(have, claim[k], k)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = kept
+			continue
+		}
+		out[k] = claim[k]
+	}
+	return out, nil
+}
+
 // mergeClaim is the value at path when the body holds have and the claim want: two objects merge key by key, in
 // sorted key order, with mergeClaim on each key both hold; any other pair must be the same JSON.
 func mergeClaim(have, want json.RawMessage, path string) (json.RawMessage, error) {

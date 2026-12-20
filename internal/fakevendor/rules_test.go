@@ -224,6 +224,40 @@ func TestRulesFlip(t *testing.T) {
 	}
 }
 
+// Requests sent at once reach the fake in any order. Each request must get the same answers whatever
+// order it arrives in among other requests, or a run's score changes from one fresh fake to the next.
+func TestRulesFlipIgnoresArrivalOrder(t *testing.T) {
+	const rules = `[{"text": "right", "flip": {"share": 0.5, "text": "wrong"}}]`
+	a, b := chatFor("m-1", "ticket a"), chatFor("m-1", "ticket b")
+	answers := func(order string) map[rune][]string {
+		v := Start(t)
+		fakeCall(t, v, "PUT", "/_fake/rules", rules)
+		out := map[rune][]string{}
+		for _, c := range order {
+			body := a
+			if c == 'b' {
+				body = b
+			}
+			out[c] = append(out[c], ask(t, v, body))
+		}
+		return out
+	}
+	first := answers(strings.Repeat("a", 40) + strings.Repeat("b", 40))
+	for _, order := range []string{strings.Repeat("ab", 40), strings.Repeat("b", 40) + strings.Repeat("a", 40)} {
+		got := answers(order)
+		for _, c := range "ab" {
+			if !slices.Equal(got[c], first[c]) {
+				t.Fatalf("order %s...: the answers to %c are %v, want %v, as when all of a came first", order[:4], c, got[c], first[c])
+			}
+		}
+	}
+	for _, c := range "ab" {
+		if !slices.Contains(first[c], "wrong") || !slices.Contains(first[c], "right") {
+			t.Fatalf("40 answers to %c are %v, want both texts: the repeats of one request vary", c, first[c])
+		}
+	}
+}
+
 func TestRulesRoute(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "rules.json")
 	if err := os.WriteFile(file, []byte(`[{"model": "m-1", "text": "from the file"}]`), 0o600); err != nil {
@@ -275,7 +309,7 @@ func TestRulesRoute(t *testing.T) {
 
 	full := `[{"body":"{}","contains":"a","delay":"1ms","fields":{"dimensions":"8"},"finish_reason":"length",` +
 		`"flip":{"share":0.5,"text":"w"},"headers":{"X-A":"b"},"model":"e-1","path":"/v1/embeddings","retry_after":"2",` +
-		`"status":503,"stream":{"break_after":1,"gap":"2ms","pieces":["p"]},"text":"t",` +
+		`"status":503,"stream":{"break_after":1,"gap":"2ms","pieces":["p"],"reasoning":["r"]},"text":"t",` +
 		`"usage":{"prompt":40,"completion":2,"cached":10,"reasoning":1,"cache_write":20,"cache_write_long":5,"cost":0.5,"completion_span":3}},{"text":"rest"}]`
 	if status, _, body := fakeCall(t, v, "PUT", "/_fake/rules", full); status != 200 || string(body) != `{"rules":2}` {
 		t.Fatalf("PUT: %d %s", status, body)

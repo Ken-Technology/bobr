@@ -7,6 +7,8 @@
 .bdt .bdt-quiet{margin:0;padding:0 16px 16px;font-size:13px;color:var(--muted)}
 .bdt .bdt-page > .bdt-quiet{padding:0}
 .bdt .bdt-badges{display:inline-flex;align-items:center;gap:10px;margin-left:10px}
+/* only a budget that blocks has red words, as on the list */
+.bud .st.bud-block{color:var(--red)}
 .bdt .bdt-card .card-h{padding-bottom:10px}
 .bdt .bdt-card > .empty{padding:16px 16px 24px}
 
@@ -49,17 +51,15 @@
 .bdt .bdt-tip .k1,.bdt .bdt-tip .k2{width:8px;height:2px;border-radius:2px;background:var(--violet)}
 .bdt .bdt-tip .k2{opacity:.5}
 
-/* buckets: a grid per row, as the list */
+/* buckets: a grid per row, as the list; the State column is as wide as "over, not blocking" on one line */
 .bdt .bdt-count{font-size:12px;color:var(--muted)}
 .bdt .bdt-search{padding:0 16px 12px;max-width:420px}
-.bdt .bdt-tr{display:grid;grid-template-columns:minmax(0,1.6fr) 90px 90px minmax(150px,1.2fr) 100px;gap:14px;align-items:center;min-height:44px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.bdt .bdt-tr{display:grid;grid-template-columns:minmax(0,1.6fr) 90px 90px minmax(150px,1.2fr) 128px;gap:14px;align-items:center;min-height:44px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px}
 .bdt .bdt-th{min-height:34px;padding-top:0;padding-bottom:0;font-size:12px;color:var(--muted)}
 .bdt .bdt-tr:not(.bdt-th):hover{background:var(--hover)}
 .bdt .bdt-tr.on,.bdt .bdt-tr.on:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
 .bdt .bdt-tr:last-child{border-radius:0 0 10px 10px}
 .bdt .bdt-b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bdt .bdt-b a{color:var(--text);text-decoration:none}
-.bdt .bdt-b a:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .bdt .bdt-n{text-align:right;font-variant-numeric:tabular-nums}
 .bdt .bdt-u{display:flex;align-items:center;gap:10px;min-width:0}
 .bdt .bdt-u .bud-bar{flex:1}
@@ -81,12 +81,12 @@
 .bdt .bdt-ev-d.muted{color:var(--muted)}
 .bdt .bdt-explain{display:flex;flex-direction:column;gap:12px;padding:0 16px 16px}
 .bdt .bdt-explain .bdt-quiet{padding:0}
-.bdt .bdt-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}
-.bdt .bdt-stats dt{font-size:12px;color:var(--muted)}
-.bdt .bdt-stats dd{margin:2px 0 0;font-size:16px;font-weight:500;font-variant-numeric:tabular-nums}
 .bdt .bdt-drift{margin:0;font-size:13px}
 .bdt .bdt-drift.ok{color:var(--green)}
 .bdt .bdt-drift.warn{padding:8px 10px;border-radius:8px;background:var(--amber-bg);color:var(--amber)}
+/* the query behind the sum, folded away: its summary opens it */
+.bdt .bdt-sqlbox > summary{cursor:pointer;font-size:13px;color:var(--text-2);width:max-content}
+.bdt .bdt-sqlbox > * + *{margin-top:10px}
 .bdt .bdt-sql{margin:0;padding:10px 12px;max-height:260px;overflow:auto;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12px;line-height:1.55;white-space:pre}
 .bdt .bdt-copy{display:flex;align-items:center;gap:10px}
 .bdt .bdt-copy .bdt-quiet{padding:0}

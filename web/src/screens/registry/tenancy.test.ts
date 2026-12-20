@@ -4,7 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
-import { claimBadges, effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, narrow, type OpView, type PickPolicy, privacyText } from './registry';
+import {
+  claimBadges, effectivePicks, effectivePrivacy, effectiveUse, isNotBuilt, narrow, type OpView, type PickPolicy, privacyText, reasonWords,
+  unmetHeadline,
+} from './registry';
 
 // view is an operation's OpView with its own settings and its group's.
 function view(op: OperationSpec['settings'], group?: GroupSpec['settings']): OpView {
@@ -14,23 +17,24 @@ function view(op: OperationSpec['settings'], group?: GroupSpec['settings']): OpV
 }
 
 describe('claimBadges', () => {
-  it('lists zdr, no training and each region, with the evidence on an account claim', () => {
+  it('spells out zero retention, no training and each region, with the stored word and an account claim\'s evidence in the title', () => {
     expect(claimBadges({ zdr: 'account', no_training: 'account', regions: ['eu-west-1'], evidence: 'test DPA' })).toEqual([
-      { text: 'ZDR account', title: 'Evidence: test DPA' },
-      { text: 'no training account', title: 'Evidence: test DPA' },
-      { text: 'region eu-west-1' },
+      { text: 'Zero retention', title: 'zdr: account. Evidence: test DPA' },
+      { text: 'No training', title: 'no_training: account. Evidence: test DPA' },
+      { text: 'Region eu-west-1', title: 'regions: eu-west-1' },
     ]);
   });
 
   it('says on request for a request claim, and nothing for none', () => {
-    expect(claimBadges({ zdr: 'request' })).toEqual([{ text: 'ZDR on request', title: 'Asked for on each call that needs it' }]);
-    expect(claimBadges({ no_training: 'request', zdr: '' })).toEqual([{ text: 'no training on request', title: 'Asked for on each call that needs it' }]);
+    expect(claimBadges({ zdr: 'request' })).toEqual([{ text: 'Zero retention on request', title: 'zdr: request. Asked for on each call that needs it' }]);
+    expect(claimBadges({ no_training: 'request', zdr: '' }))
+      .toEqual([{ text: 'No training on request', title: 'no_training: request. Asked for on each call that needs it' }]);
     expect(claimBadges({})).toEqual([]);
     expect(claimBadges(undefined)).toEqual([]);
   });
 
-  it('leaves the title out of an account claim without evidence', () => {
-    expect(claimBadges({ zdr: 'account' })).toEqual([{ text: 'ZDR account', title: undefined }]);
+  it('titles an account claim without evidence with its stored word alone', () => {
+    expect(claimBadges({ zdr: 'account' })).toEqual([{ text: 'Zero retention', title: 'zdr: account' }]);
   });
 });
 
@@ -127,5 +131,27 @@ describe('isNotBuilt', () => {
     expect(isNotBuilt(new ApiError(500, 'not_found', 'GET /admin/v1/privacy/check is not built yet'))).toBe(false);
     expect(isNotBuilt(new ApiError(500, 'internal', 'GET /admin/v1/privacy/check is not built yet'))).toBe(false);
     expect(isNotBuilt(new Error('GET /admin/v1/privacy/check is not built yet'))).toBe(false);
+  });
+});
+
+describe('the privacy check in words', () => {
+  it('says each reason the server gives as a sentence about the vendor', () => {
+    expect(reasonWords('fake-a (zdr: not declared)')).toBe('`fake-a` has not declared zero data retention.');
+    expect(reasonWords('fake-a (no-training: not declared)')).toBe('`fake-a` has not declared no training.');
+    expect(reasonWords('fake-r (zdr: on request, but adapter openai does not send request fields)'))
+      .toBe('`fake-r` declares zero data retention only on request, and its adapter `openai` does not send request fields.');
+    expect(reasonWords('fake-r (no-training: on request, but no request fields are declared)'))
+      .toBe('`fake-r` declares no training only on request, and names no request fields to ask for it.');
+    expect(reasonWords('fake-a (region: none declared)')).toBe('`fake-a` declares no region.');
+    expect(reasonWords('fake-z (region: eu-west-1 is not in ap or us)')).toBe('`fake-z` is in eu-west-1, outside ap or us.');
+    expect(reasonWords('fake-a (something new)')).toBe('`fake-a`: something new.');
+    expect(reasonWords('no vendor at all')).toBe('no vendor at all');
+  });
+
+  it("heads an unmet pair with who asks, what happens to the calls, and what is asked", () => {
+    expect(unmetHeadline({ override: 'tenant-ap', operation: 'support.private', need: 'zdr, region=ap' }))
+      .toBe('No vendor on the route meets override `tenant-ap`, so the calls it covers are refused. It asks for zero data retention, region ap.');
+    expect(unmetHeadline({ override: '', operation: 'support.private', need: 'zdr' }))
+      .toBe('No vendor on the route meets what `support.private` asks for, so its calls are refused. It asks for zero data retention.');
   });
 });

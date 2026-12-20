@@ -13,35 +13,53 @@ import (
 // Every method pins project in its predicate.
 type TraceStore interface {
 	// PutSpans stores spans, skipping one whose (project, trace id, span id) is stored (ON CONFLICT DO NOTHING),
-	// and answers how many it stored. Task 41.
-	PutSpans(ctx context.Context, spans []SpanRecord) (inserted int, err error)
+	// and answers how many it stored. Task 41. It decides capture off again under each trace's lock, so two requests
+	// of one trace never miss each other's capture off: a trace is capture off when it is recorded so or one of spans
+	// has capture off. A span of such a trace that came with capture on goes through filter (nil keeps none of the
+	// fields an app can write free text into) and is stored with capture off and no text, and its text is deleted. A
+	// trace it turns capture off is recorded, pending, with the spans; then what that trace stored before goes through
+	// capture off as ApplyCaptureOff gives it, in small transactions for at most a second and while ctx lasts. A
+	// cleanup that runs out of time stays pending for PendingCaptureOff, and PutSpans still answers the spans stored.
+	PutSpans(ctx context.Context, spans []SpanRecord, filter func(*SpanRecord)) (inserted int, err error)
 	// TraceSpans answers the stored spans of one trace. Task 41.
 	TraceSpans(ctx context.Context, project, traceID string) ([]SpanRecord, error)
 	// SpanCounts answers the spans stored per trace id. Task 43.
 	SpanCounts(ctx context.Context, project string, traceIDs []string) (map[string]int, error)
 	// SensitiveSpans answers which stored spans, by (trace id, span id), are sensitive. Task 43.
 	SensitiveSpans(ctx context.Context, project string, keys [][2]string) (map[[2]string]bool, error)
-	// CaptureOffTraces answers which of these trace ids have a stored span with capture_off.
+	// CaptureOffTraces answers which of these trace ids are recorded capture off: a span of the trace was stored with
+	// capture off.
 	CaptureOffTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error)
 	// ApplyCaptureOff gives what is stored of these traces, each one capture off, what a span of the trace gets when it
 	// comes after capture turned off: each span stored without capture_off goes through filter, which may change its
 	// name, tool, agent, trace name, tags, trace metadata, attributes, events and dropped count, and is stored back
 	// with capture_off and no text. The text of those spans and of every call of the trace goes, with its search index
-	// entries. When a span changed, the trace's media and its imported scores' reasons go too, and its summary loses
-	// its names, tags and metadata until it is rebuilt. Each trace is one transaction; a trace with nothing to change
-	// is not written. It answers the spans it changed and the captures it deleted.
+	// entries, and so do the trace's media, the reasons and comments of scores on it, on a session of it or on a call
+	// of it, and the outputs of results on them. When a span changed, its summary loses its names, tags and metadata
+	// until it is rebuilt. It runs in transactions of at most 1,000 spans and 1,000 captures, each under the trace's
+	// lock, so what one did stays when a later one fails or ctx ends; the last makes the trace's record no longer
+	// pending, unless a span without capture_off was stored meanwhile. A trace with nothing to change and nothing
+	// pending is not written. It answers the spans it changed and
+	// the captures it deleted. OTLP ingest calls it when traces are disabled, and the job observability.capture_off for
+	// the pending traces: PutSpans does it otherwise.
 	ApplyCaptureOff(ctx context.Context, project string, traceIDs []string, filter func(*SpanRecord)) (spans int, captures int64, err error)
+	// PendingCaptureOff answers, by project, up to limit traces recorded capture off whose cleanup is pending.
+	PendingCaptureOff(ctx context.Context, limit int) (map[string][]string, error)
+	// ScanCaptureOff records the traces of the next limit spans stored before the record of capture-off traces
+	// existed, in key order, that have capture off, and answers done when none is left to read.
+	ScanCaptureOff(ctx context.Context, limit int) (done bool, err error)
 	// SpanRefs answers what reading a stored span's text needs, by (trace id, span id), in one indexed read; a key
 	// whose span is not stored is absent. Task 48.
 	SpanRefs(ctx context.Context, project string, keys [][2]string) (map[[2]string]SpanRef, error)
 	// SummarizedTraces answers which of these trace ids have a summary in traces. Task 48.
 	SummarizedTraces(ctx context.Context, project string, traceIDs []string) (map[string]bool, error)
 	// PutMedia stores a media item's row and sealed bytes, or answers the id of the project's copy with the same
-	// SHA-256 and existed true. Task 44.
+	// SHA-256 and existed true. Task 44. A media item of a trace that is capture off is ErrInvalid: nothing is stored.
 	PutMedia(ctx context.Context, m TraceMedia, sealed []byte) (id string, existed bool, err error)
 	// GetMedia answers a media item of trace_media, by its UUID or its Langfuse media id, and its sealed bytes. Task 44.
 	GetMedia(ctx context.Context, project, id string) (TraceMedia, []byte, error)
-	// MarkMediaUploaded stores an uploaded media item's sealed bytes and its upload time. Task 44.
+	// MarkMediaUploaded stores an uploaded media item's sealed bytes and its upload time. Task 44. The bytes of a media
+	// item whose trace is capture off are ErrInvalid: they are not stored.
 	MarkMediaUploaded(ctx context.Context, project, id string, sealed []byte, at time.Time) error
 	// RefreshTraces recomputes up to limit summaries of traces_dirty, oldest marks first, and answers how many. Task 45.
 	RefreshTraces(ctx context.Context, limit int) (n int, err error)

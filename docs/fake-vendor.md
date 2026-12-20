@@ -29,7 +29,7 @@ The release archives hold `fakevendor` next to `bobr`, and the bobr image holds 
 | `-ratelimit-requests` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-requests` headers for this many requests a minute |
 | `-ratelimit-tokens` | `0` | above 0: OpenAI-format answers carry the `x-ratelimit-*-tokens` headers for this many tokens a minute |
 | `-rules` | none | a JSON file of [rules](#rules), loaded at start. `POST /_fake/reset` brings them back |
-| `-seed` | `1` | seeds the random source that picks which answers of a rule with a `flip` use its other text; 0 means 1 |
+| `-seed` | `1` | seeds the draw that picks which answers of a rule with a `flip` use its other text, and the cache's replica draw; 0 means 1 |
 
 `-delay` sets the starting default answer, and `POST /_fake/reset` brings it back. `PUT /_fake/default` with `{}` brings back the built-in default, which has no delay.
 
@@ -77,7 +77,7 @@ The routes under `/_fake/` take no key, are not recorded and never take a script
 | `POST /_fake/script` | a JSON array of entries | appends the entries to the reply queue; answers `{"queued": <queue length>}` |
 | `PUT /_fake/default` | one entry | replaces the default answer for every request the queue does not answer; `{}` restores the built-in default |
 | `GET /_fake/requests` | none; optional `?path=<exact path>` | answers `{"count": <n>, "requests": [<request>, ...]}`, oldest first, only that path when given |
-| `POST /_fake/reset` | none | clears the queue, the default, the request log, the model list, the missing models and the rate-limit counts; brings back the keys, the rules and the `-delay` default the fake started with, and seeds the rules' random source again |
+| `POST /_fake/reset` | none | clears the queue, the default, the request log, the model list, the missing models and the rate-limit counts; brings back the keys, the rules and the `-delay` default the fake started with, and starts the counts of the rules' flip draw again |
 | `PUT /_fake/models` | a JSON array of models | sets the list `GET /v1/models` answers |
 | `PUT /_fake/missing` | a JSON array of model ids | every chat, messages and embeddings request naming one of them answers 404 model not found; `[]` clears it |
 | `PUT /_fake/keys` | a JSON array of keys | replaces the accepted keys (`-key` and `-keys` together); `[]` turns the key check off. Answers `{"keys": <count>}` |
@@ -188,7 +188,7 @@ An entry is one answer, for `POST /_fake/script` and `PUT /_fake/default`. Every
 | `text` | string | the built answer's text |
 | `finish_reason` | string | the built answer's finish reason, in OpenAI's terms (`stop`, `length`, `tool_calls`, `content_filter`); Anthropic answers map it to their `stop_reason` |
 | `usage` | object: `prompt`, `completion`, `cached`, `reasoning`, `cache_write`, `cache_write_long` (numbers), `cost` (number), `completion_span` (number) | the built answer's usage, in OpenAI's terms: `prompt` includes `cached`, `cache_write` and `cache_write_long`, and `completion` includes `reasoning`. `cached` is the prompt tokens read from the vendor's prompt cache; `cache_write` and `cache_write_long` are the prompt tokens written to it at the short and at the long lifetime (Anthropic's 5 minutes and 1 hour). A negative count, or `cached + cache_write + cache_write_long` above `prompt`, answers 400. In Go, a `Reply.Usage` or a `Vendor.UsageFor` result like that makes the vendor-path request answer the format's 500, so the test fails instead of reading a negative count. See [Prompt cache in the usage](#prompt-cache-in-the-usage). `cost` adds a `cost` field to the OpenAI usage object, the way OpenRouter reports one. `completion_span` above 0 makes the completion tokens `completion + (h mod completion_span)`, where `h` is the first 4 bytes of the SHA-256 of the last user message's text as a big-endian number, so answers to different prompts cost different amounts |
-| `stream` | object: `pieces` (array of strings), `gap` (duration string), `break_after` (number) | shapes a streamed OpenAI chat answer: one chunk per piece (absent splits the text before each space), `gap` before each piece after the first (a client that leaves during a gap ends the answer, and its `-max-inflight` slot is free at once). `break_after` above 0 ends the stream after that many pieces with no finish chunk, no usage and no `[DONE]` |
+| `stream` | object: `pieces` (array of strings), `reasoning` (array of strings), `gap` (duration string), `break_after` (number) | shapes a streamed OpenAI chat answer: one chunk per `reasoning` piece as the delta's `reasoning_content`, then one chunk per piece of the text (absent `pieces` splits the text before each space), `gap` before each piece after the first, reasoning and text alike (a client that leaves during a gap ends the answer, and its `-max-inflight` slot is free at once). `break_after` above 0 ends the stream after that many pieces with no finish chunk, no usage and no `[DONE]` |
 | `count` | number, 1 to 10000 | `/_fake/script` only: queue the entry this many times; absent is 1 |
 | `path` | string | `/_fake/script` only: only a request on this exact path takes the entry; a request on another path passes it by and takes the first entry it matches |
 
@@ -251,7 +251,7 @@ A rule is a standing answer: it answers every request it matches, for as long as
 
 A rule matches when every condition it sets holds. A rule with no condition matches every request.
 
-A rule may also carry `flip`: `{"share": <0 to 1>, "text": "<another answer>"}`. That share of the answers the rule gives use `flip.text` in place of `text`, so a run gets a steady share of wrong answers. Which answers flip is drawn from one random source per fake, seeded at start with `-seed` (default 1; `Vendor.Seed` in Go, where 0 means 1) and seeded again by `POST /_fake/reset`. So repeated runs against a fresh fake give the same answers, and the answers within a run vary as a real model's do.
+A rule may also carry `flip`: `{"share": <0 to 1>, "text": "<another answer>"}`. That share of the answers the rule gives use `flip.text` in place of `text`, so a run gets a steady share of wrong answers. Whether an answer flips is drawn from the seed (`-seed`, default 1; `Vendor.Seed` in Go, where 0 means 1), the request (its path and body) and how many times the fake drew for that same request before; `POST /_fake/reset` starts those counts again. The draw does not depend on the order in which requests sent at once arrive, so repeated runs against a fresh fake give each request the same answers, and the repeats of one request vary as a real model's do.
 
 **Order of answers.** A vendor-path request takes the next queued reply that matches it; else the **first** rule it matches; else the default. A request refused for its key, its missing model or `-max-inflight` takes none of them. The control routes, `/hook/...` and `GET /v1/models` take no rule.
 

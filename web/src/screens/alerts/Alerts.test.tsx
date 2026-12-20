@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -151,12 +152,16 @@ describe('alerts table', () => {
   it('no alerts shows the empty state', async () => {
     renderWithApp({ routes: routes({ list: [] }), hash: '#/alerts' });
     const empty = (await screen.findByText('No alerts yet')).closest('.empty')!;
-    expect(empty.textContent).toContain("bobr set alert NAME --spec '{...}'");
-    expect(empty.textContent).toContain('MCP tool');
-    expect(empty.textContent).toContain('bobr list alert');
-    expect(screen.getByRole('heading', { name: 'Alerts' })).toBeTruthy();
-    const nav = within(screen.getByRole('navigation', { name: 'Sections' }));
-    expect(nav.getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
+    expect(empty.querySelector('.empty-b')!.textContent).toBe("An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line.");
+    expect(empty.textContent).not.toMatch(/[{}]/);
+    expect(screen.getAllByRole('button', { name: 'New alert' })).toHaveLength(2);
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    const side = within(screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!);
+    expect(side.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
+    const parts = within(screen.getByRole('navigation', { name: 'Notifications' }));
+    expect(parts.getByRole('link', { name: 'Alert rules' }).getAttribute('aria-current')).toBe('page');
+    expect(parts.getByRole('link', { name: 'Channels' }).getAttribute('href')).toBe('#/channels');
   });
 
   it('an alert whose states is null shows no data', async () => {
@@ -172,20 +177,25 @@ describe('alerts table', () => {
     expect(await p.findByText('No data')).toBeTruthy();
   });
 
-  it('the list holds the rows', async () => {
+  it('filters by state, and the selection starts over with a new filter', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts' });
-    const list = within(await screen.findByRole('list', { name: 'Alerts list' }));
-    const items = list.getAllByRole('link');
-    expect(items).toHaveLength(7);
-    const support = list.getByRole('link', { name: /support-errors/ });
-    expect(support.querySelector('.al-l1')!.textContent).toContain('Firing');
-    expect(support.querySelector('.al-l2')!.textContent).toBe('error rate above 50% over 5 minutes');
-    expect(support.querySelector('.al-l3')!.textContent).toContain('62%');
-    expect(support.querySelector('.al-l3')!.textContent).toContain('12 min ago');
-    expect(list.getByRole('link', { name: /cost-spike/ }).querySelector('.al-l1')!.textContent).toContain('Muted');
+    const t = await table();
+    await user.click(t.getByRole('checkbox', { name: 'Select support-errors' }));
+    expect(within(screen.getByRole('group', { name: 'Selected alerts' })).getByText('1 selected')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All 7' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Muted 1' }));
+    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['cost-spike']);
+    expect(screen.queryByRole('group', { name: 'Selected alerts' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Firing 1' }));
+    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['support-errors']);
+    await user.click(screen.getByRole('button', { name: 'Off 1' }));
+    expect(t.getAllByRole('link').map((a) => a.textContent)).toEqual(['old-check']);
+  });
 
-    await user.click(support);
-    expect(window.location.hash).toBe('#/alerts/support-errors');
+  it('shows a read user no checkboxes', async () => {
+    renderWithApp({ routes: [READER, ...routes()], hash: '#/alerts' });
+    await table();
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });
 
@@ -302,7 +312,7 @@ describe('alert panel', () => {
     expect(mutes).toEqual(['Mute 1 h', 'Mute 4 h', 'Mute 24 h']);
 
     await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
-    await user.type(p.getByLabelText('Reason'), 'quiet night');
+    await user.type(p.getByLabelText('Note (optional)'), 'quiet night');
     const listsBefore = lists(calls).length;
     await user.click(p.getByRole('button', { name: 'Save' }));
 
@@ -318,16 +328,44 @@ describe('alert panel', () => {
     const { muted_until: _m2, mute_reason: _r2, ...was } = SUPPORT_SPEC;
     expect(rest).toEqual(was);
     await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
-    expect(p.queryByLabelText('Reason')).toBeNull();
+    expect(p.queryByLabelText('Note (optional)')).toBeNull();
   });
 
-  it('a mute without a reason is not sent', async () => {
+  it('a mute with an empty note is sent with no header and no mute reason', async () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Mute 4 h' }));
+    expect(p.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.click(p.getByRole('button', { name: 'Save' }));
-    expect(p.getByText('Say why you make this change.')).toBeTruthy();
-    expect(calls.some((c) => c.path.startsWith('/admin/v1/objects/'))).toBe(false);
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    const put = puts(calls)[0];
+    expect(put.headers).not.toHaveProperty('X-Bobr-Reason');
+    const body = JSON.parse(put.body!) as { spec: AlertSpec };
+    expect(Math.abs(Date.parse(body.spec.muted_until!) - (Date.now() + 4 * 3_600_000))).toBeLessThan(60_000);
+    expect(body.spec).not.toHaveProperty('mute_reason');
+  });
+
+  it('a note of only spaces is sent as none, and is no mute reason', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
+    await user.type(p.getByLabelText('Note (optional)'), '   ');
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    expect((JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec }).spec).not.toHaveProperty('mute_reason');
+  });
+
+  it('unmute with an empty note still clears the mute reason', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
+    const p = await panel('cost-spike');
+    await user.click(p.getByRole('button', { name: 'Unmute' }));
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(puts(calls)).toHaveLength(1));
+    expect(puts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
+    expect(body.spec.muted_until).toBeNull();
+    expect(body.spec.mute_reason).toBe('');
   });
 
   it('a 409 reloads and says so', async () => {
@@ -335,7 +373,7 @@ describe('alert panel', () => {
     const { calls, user } = renderWithApp({ routes: routes({ put: conflict }), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Mute 24 h' }));
-    await user.type(p.getByLabelText('Reason'), 'deploy');
+    await user.type(p.getByLabelText('Note (optional)'), 'deploy');
     const listsBefore = lists(calls).length;
     await user.click(p.getByRole('button', { name: 'Save' }));
     expect(await p.findByText('This alert changed meanwhile. It has been reloaded; try again.')).toBeTruthy();
@@ -347,7 +385,7 @@ describe('alert panel', () => {
     const { user } = renderWithApp({ routes: routes({ put: refused }), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Disable' }));
-    await user.type(p.getByLabelText('Reason'), 'noisy');
+    await user.type(p.getByLabelText('Note (optional)'), 'noisy');
     await user.click(p.getByRole('button', { name: 'Save' }));
     expect(await p.findByText('this key needs the change role')).toBeTruthy();
   });
@@ -356,7 +394,7 @@ describe('alert panel', () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Disable' }));
-    await user.type(p.getByLabelText('Reason'), 'too noisy');
+    await user.type(p.getByLabelText('Note (optional)'), 'too noisy');
     await user.click(p.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
     const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
@@ -370,7 +408,7 @@ describe('alert panel', () => {
     expect(p.getByText('Off')).toBeTruthy();
     expect(p.queryByRole('button', { name: 'Disable' })).toBeNull();
     await user.click(p.getByRole('button', { name: 'Enable' }));
-    await user.type(p.getByLabelText('Reason'), 'back on');
+    await user.type(p.getByLabelText('Note (optional)'), 'back on');
     await user.click(p.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
     expect((JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec; expected_version: number })).toMatchObject({ spec: { disabled: false }, expected_version: 4 });
@@ -384,7 +422,7 @@ describe('alert panel', () => {
     expect(p.queryByLabelText(/^Threshold/)).toBeNull(); // a compare alert's threshold is a change, so no line
     expect(p.queryByRole('button', { name: /^Mute / })).toBeNull();
     await user.click(p.getByRole('button', { name: 'Unmute' }));
-    await user.type(p.getByLabelText('Reason'), 'backfill done');
+    await user.type(p.getByLabelText('Note (optional)'), 'backfill done');
     await user.click(p.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
     const body = JSON.parse(puts(calls)[0].body!) as { spec: AlertSpec };
@@ -410,20 +448,25 @@ describe('alert panel', () => {
     const p = await panel();
     await p.findByRole('list', { name: 'Events' });
     for (const name of ['Mute 1 h', 'Disable', 'Edit', 'Unmute', 'Enable']) expect(p.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New alert' })).toBeNull();
   });
 
-  it('edit opens the spec editor', async () => {
+  it('edit opens the alert form over the panel', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Edit' }));
-    const editor = within(await screen.findByRole('complementary', { name: 'Edit alert support-errors' }));
-    expect((editor.getByLabelText('Spec') as HTMLTextAreaElement).value).toContain('"measure": "error_rate"');
-    expect(editor.getByText('Version 7')).toBeTruthy();
-    await user.click(editor.getByRole('button', { name: 'Close' }));
+    const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
+    expectFormFirst(drawer);
+    const editor = within(drawer);
+    expect((editor.getByRole('spinbutton', { name: 'Value' }) as HTMLInputElement).value).toBe('50');
+    expect((editor.getByRole('spinbutton', { name: 'Over the last' }) as HTMLInputElement).value).toBe('5');
+    expect(editor.getByText(/^Version 7/)).toBeTruthy();
+    await user.click(editor.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull());
     expect(await panel()).toBeTruthy();
   });
 
-  it('edit opens the alert as stored now, and closing the editor reloads', async () => {
+  it('edit opens the alert as stored now', async () => {
     // Someone changed the alert through the CLI after the list loaded: the list still says version 7.
     const now: FixtureRoute = {
       method: 'GET',
@@ -438,12 +481,12 @@ describe('alert panel', () => {
     const { calls, user } = renderWithApp({ routes: [now, ...routes()], hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Edit' }));
-    const editor = within(await screen.findByRole('complementary', { name: 'Edit alert support-errors' }));
-    expect(editor.getByText('Version 8')).toBeTruthy();
-    expect((editor.getByLabelText('Spec') as HTMLTextAreaElement).value).toContain('"window": "10m"');
-    const listsBefore = lists(calls).length;
-    await user.click(editor.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
+    const editor = within(await screen.findByRole('dialog', { name: 'alert support-errors' }));
+    expect(editor.getByText(/^Version 8/)).toBeTruthy();
+    expect((editor.getByRole('spinbutton', { name: 'Over the last' }) as HTMLInputElement).value).toBe('10');
+    await user.click(editor.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull());
+    expect(puts(calls)).toHaveLength(0);
   });
 
   it('edit says why when the alert cannot be read', async () => {
@@ -455,6 +498,47 @@ describe('alert panel', () => {
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Edit' }));
     expect(await p.findByText('alert support-errors does not exist')).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'Edit alert support-errors' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull();
+  });
+
+  it('a save in the alert form reloads the list and the events, and the panel stays open', async () => {
+    const put = (req: ApiRequest) => {
+      const spec = (JSON.parse(req.body!) as { spec: AlertSpec }).spec;
+      const object = { project: 'demo', kind: 'alert', name: 'support-errors', version: 8, spec };
+      return { body: { object, change: { id: 0, project: 'demo', kind: 'alert', name: 'support-errors', version: 8, before: SUPPORT_SPEC, after: spec, reason: '' } } };
+    };
+    const { calls, user } = renderWithApp({ routes: routes({ put }), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await p.findByRole('list', { name: 'Events' });
+    await user.click(p.getByRole('button', { name: 'Edit' }));
+    const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
+    const over = within(drawer).getByRole('spinbutton', { name: 'Over the last' });
+    await user.clear(over);
+    await user.type(over, '10');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    const save = await screen.findByRole('button', { name: 'Save alert' });
+    const listsBefore = lists(calls).length;
+    const eventsBefore = calls.filter((c) => c.path.endsWith('/events')).length;
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const saved = puts(calls).filter((c) => c.query.get('dry_run') !== 'true');
+    expect(saved).toHaveLength(1);
+    expect(JSON.parse(saved[0].body!)).toEqual({ spec: { ...SUPPORT_SPEC, window: '10m' }, expected_version: 7 });
+    await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/events')).length).toBeGreaterThan(eventsBefore));
+    expect(await panel()).toBeTruthy();
+    expect(window.location.hash).toBe('#/alerts/support-errors');
+  });
+
+  it('Escape closes the alert form and leaves the panel open', async () => {
+    const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await user.click(p.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('dialog', { name: 'alert support-errors' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull());
+    expect(await panel()).toBeTruthy();
+    expect(window.location.hash).toBe('#/alerts/support-errors');
+    expect(puts(calls)).toHaveLength(0);
   });
 });

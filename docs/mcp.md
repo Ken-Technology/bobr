@@ -5,7 +5,7 @@ test: demo
 
 bobr serves its admin commands as [Model Context Protocol](https://modelcontextprotocol.io) tools, so a coding agent can change bobr the way a person does with the `bobr` CLI. Each tool is one command of the CLI, built from the same command list, and a tool call makes exactly the admin API request that CLI command makes, with the same key. It passes the same key and role checks and writes the same audit row. This page gives an agent a key of its own, sets up Claude Code, Codex, Cursor, opencode or any HTTP MCP client, and describes the tools.
 
-It serves the CLI's command catalog except the commands that take a key or a secret (`bobr vendor key set`, `bobr tenant-key set` and `bobr secret set`) and the commands the CLI runs itself, such as the ones that import a file or need several requests (`bobr price set`, `bobr price import`, `bobr ledger import` and `bobr batch submit`). `bobr schema` marks each of them with `"mcp": false`. Run those with the CLI.
+It serves the CLI's command catalog except the commands that take a key or a secret (`bobr vendor key set`, `bobr vendor key rotate`, `bobr tenant-key set` and `bobr secret set`), the commands that delete a tenant's data (`bobr tenant delete` and `bobr tenant delete-session-scores`) and the commands the CLI runs itself, such as the ones that import a file or need several requests (`bobr price set`, `bobr price import`, `bobr ledger import` and `bobr batch submit`). `bobr schema` marks each of them with `"mcp": false`. Run those with the CLI.
 
 There are two transports:
 
@@ -14,10 +14,10 @@ There are two transports:
 
 ## A key for an agent
 
-Give each agent a key of its own with the role `change`, never an `admin` key. An admin creates it once, and bobr shows the key this once:
+Give each agent a key of its own with the role `change`, never an `admin` key. An admin creates it once, and bobr shows the key this once. In the app, Connect an agent on Spend > Keys and agents makes it, with the setup for each client next to it; with the CLI:
 
 ```sh
-bobr key create triage-agent --role change --reason "a key for the triage agent"
+bobr key create triage-agent --role change --note "a key for the triage agent"
 ```
 
 ```text
@@ -26,12 +26,12 @@ Key (shown once):
 bobr_...
 ```
 
-A `change` key can do what an agent needs to tune an operation, always with a reason: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, or Revoke on the app's Keys screen, ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
+A `change` key can do what an agent needs to tune an operation, always on behalf of an issue or a person: switch its model, thinking level or vendor order, add and weigh variants, and add overrides. It cannot touch vendors, keys, secrets or the project's settings, and it cannot change a sensitive flag or a capture setting at any level: those writes stay with admins (`core.NeedsAdmin` decides, as for the CLI), and bobr answers them with `forbidden`. A key per agent also keeps the audit trail readable, since each change row names the key that made it, and `bobr key revoke <id>`, with the id from `bobr key list`, or ticking its row of the app's Spend > Keys and agents and choosing Revoke, ends one agent's access without touching the others ([Revoke an agent's key](#revoke-an-agents-key)). [Roles and the audit trail](concepts/roles-and-the-audit-trail.md) has the whole table.
 
 On the demo, create one and keep it in `AGENT_KEY` instead of on the screen, then check its role:
 
 ```sh test
-AGENT_KEY=$(bobr key create triage-agent --role change --reason "docs: a key for the triage agent" --json | jq -r .key)
+AGENT_KEY=$(bobr key create triage-agent --role change --note "docs: a key for the triage agent" --json | jq -r .key)
 BOBR_KEY=$AGENT_KEY bobr whoami
 ```
 
@@ -336,7 +336,7 @@ curl -sS "$BOBR_URL/mcp" \
   -H "Mcp-Name: key_create" \
   -d '{"jsonrpc": "2.0", "id": 4, "method": "tools/call",
        "params": {"name": "key_create",
-                  "arguments": {"name": "another-agent", "role": "admin", "reason": "docs: an agent tries to make an admin key"},
+                  "arguments": {"name": "another-agent", "role": "admin", "note": "docs: an agent tries to make an admin key"},
                   "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
                             "io.modelcontextprotocol/clientCapabilities": {}}}}' |
   jq -r '.result.isError, .result.content[0].text'
@@ -356,11 +356,11 @@ A change to a capture setting or a sensitive flag through `set` or `op_set` come
 
 ## Revoke an agent's key
 
-When an agent is done, or its key leaks, an admin revokes the key, with `bobr key revoke` or with Revoke on the app's [Keys screen](surfaces/app.md). `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
+When an agent is done, or its key leaks, an admin revokes the key, with `bobr key revoke`, or by ticking its row of the app's [Keys and agents](surfaces/app.md) table, under Spend, and choosing Revoke. `bobr key revoke` takes the key's id, which `bobr key list` shows, not its name: `bobr key revoke triage-agent` answers `not_found`, and the key keeps working.
 
 ```sh test
 id=$(bobr key list --json | jq -r '.[] | select(.name == "triage-agent") | .id')
-bobr key revoke "$id" --reason "docs: the triage agent is done"
+bobr key revoke "$id" --note "docs: the triage agent is done"
 ```
 
 ```text output
@@ -392,21 +392,25 @@ One tool per command of the catalog, except a command marked CLI-only (`CLIOnly`
 
 The A/B tools are `ab_list`, `ab_show`, `ab_report`, `ab_history`, `ab_plan`, `ab_start`, `ab_ramp`, `ab_stop`, `ab_conclude` and `ab_replay`, the archive tools `ab_archive_list` and `ab_archive_show`, the variant tools `variant_add`, `variant_set`, `variant_rm` and `variant_list`, and `outcome_add` and `outcome_list`. An agent creates an experiment with the `set` tool, kind `experiment`. [A/B tests](ab.md) explains them.
 
+The upstream tools are `upstream_models`, `upstream_stats`, `upstream_rules` and `upstream_set`, and `vendor_models` and `vendor_add_models`. `upstream_rules` reads the rules out of the registry export and answers them alone, `{"project": {...}, "vendors": [...]}`. [Upstream changes](upstream.md) says what each does.
+
 The observability tools are `otel_exporter_set`, `otel_exporter_list`, `otel_exporter_delete`, `otel_test`, `otel_status`, `otel_replay` and `otel_trace_url`; `query`, `explain_cost`, `explain_cache` and `explain_errors`; `view_list`, `view_show`, `view_save` and `view_delete`; `alert_status`, `alert_events` and `alert_mute`; `channel_set`, `channel_list`, `channel_test` and `channel_delete`; and `analytics_rebuild`. `calls_list` takes `where`, the filter grammar. An agent writes an alert with the `set` tool, kind `alert`. Two of the workstream's commands are not tools: `bobr calls export`, a local command that writes a file, and `bobr secret set`, which is CLI-only (below). [Observability](observability.md) explains them.
 
 The trace tools are `traces_list`, `traces_show`, `traces_graph`, `traces_send`, `traces_delete` and `traces_settings`; `sessions_list` and `sessions_show`; `users_list` and `users_show`; and `comment_add`, `comment_list` and `comment_delete`. `score_add` and `score_list` take `trace`, `span` and `session` as well as `call`, `score_delete` withdraws a score an app posted, and `dataset_add` takes `trace` and `trace-where` with `from-calls`. `bobr traces export` is not a tool: it is a local command that writes a file, like `bobr calls export`. [Traces](traces.md) explains them.
 
 `traces_graph` takes `trace-id` and `mode` (`aggregated`, the default, or `expanded`), and `traces_settings` takes `search-text` (`on` or `off`). The trace evals add arguments to three tools. `dataset_create` takes `subject`: `call`, `trace` or `session`. `dataset_add` takes `from-traces`, with `trace` (an array of trace ids) or `where`, `since` and `until`, and `sample` and `expected`. `label_enqueue` takes `from-traces`, with `trace` or `where`, `since` and `until`, and `n`. `eval_backfill` on a trace or session suite starts a `trace_backfill` run. [Evals](evals.md#whole-traces-and-sessions) explains them.
 
+The inbox tools are `inbox_list`, `inbox_dismiss`, `inbox_apply`, `inbox_follow_price`, `inbox_add_model`, `inbox_apply_limits`, `inbox_release` and `inbox_undo`. `inbox_dismiss` takes `id`, an array of item ids, and `undo`; it stores a dismissal without changing config. [The inbox](inbox.md) explains them.
+
 A tool never reads a file or standard input: a value is taken as given. `apply` takes the registry file's content itself in `file`, not a path to it, and `-` is refused, because on the CLI it means "read standard input".
 
-The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Nor is a catalog command marked CLI-only, such as one that opens a browser or waits on a terminal: the server neither lists it nor runs it, and a call naming it answers `unknown tool: <name>`, like a name no command makes. Use the CLI for those. `bobr ab verdict` is CLI-only too: it exists for its exit code, and `ab_report` carries the same verdict. The three commands that take a key or a secret, `bobr vendor key set`, `bobr tenant-key set` and `bobr secret set`, are CLI-only: a key typed to an agent would sit in its transcript and its vendor's logs, while the CLI reads it from standard input. `secret_list` and `secret_delete` are tools.
+The commands the CLI runs itself are not tools: `help`, `init`, `serve`, `version`, `mcp`, and the commands that make more than one request, like `bobr price set` and `bobr ledger import`. Nor is a catalog command marked CLI-only, such as one that opens a browser or waits on a terminal: the server neither lists it nor runs it, and a call naming it answers `unknown tool: <name>`, like a name no command makes. Use the CLI for those. `bobr ab verdict` is CLI-only too: it exists for its exit code, and `ab_report` carries the same verdict. The four commands that take a key or a secret, `bobr vendor key set`, `bobr vendor key rotate`, `bobr tenant-key set` and `bobr secret set`, are CLI-only: a key typed to an agent would sit in its transcript and its vendor's logs, while the CLI reads it from standard input. `secret_list` and `secret_delete` are tools. `bobr tenant delete` and `bobr tenant delete-session-scores` are CLI-only too: deleting a customer's data cannot be undone, so it is a step a person takes, never one an agent picks.
 
-## Writes: reason and dry run
+## Writes: note and dry run
 
-Every tool that changes config is an audited write, and its change row records why and for whom:
+Every tool that changes config is an audited write. Its change row records the key that made it, who it was for, and why when the call gives a note:
 
-- `reason` is **required** over MCP, on every write. The CLI fills a missing reason with the command line; an agent says why instead. A missing or blank reason is refused before any request is sent.
+- `note` is optional on every write: why the change is made, kept on the change row and shown in its history. `reason` is its older name; when both are given, `note` wins. A write with neither, or with a blank note, is made and its change has no note. A note that is given must be at most 1,000 bytes of valid UTF-8 with no control characters. An agent should give one: it is how a person reading the history learns why.
 - `on-behalf-of` names the issue or the person the agent acts for. It is stored on the change row. A key with the `change` role must give it: without it the write comes back as a tool error with the code `invalid` and the message `on-behalf-of is required for a change key: name the person or issue the change is for`. An `admin` key may leave it out.
 - `dry-run: true` checks the change and shows it without writing anything.
 
@@ -438,7 +442,7 @@ Mcp-Name: op_add
       "name": "support.reply",
       "group": "support",
       "model": "small-1",
-      "reason": "move support replies to small-1",
+      "note": "move support replies to small-1",
       "on-behalf-of": "OPS-7"
     },
     "_meta": {
@@ -449,7 +453,7 @@ Mcp-Name: op_add
 }
 ```
 
-The result holds one text block, the admin API's answer as indented JSON (shortened here):
+The result holds one text block, the admin API's answer as indented JSON (shortened here). The change keeps the note in its `reason` field:
 
 ```json
 {
@@ -477,9 +481,9 @@ A call that fails is still a result, with `isError: true` and the error in the t
 
 - an error answer of the admin API (`not_found`, `conflict`, `forbidden`, ...) as it came, except that a message naming a header the tool sends from an argument names the argument: the admin API's `X-Bobr-On-Behalf-Of is required for a change key` is `on-behalf-of is required for a change key` over MCP. The CLI names the flag (`--on-behalf-of`), and an HTTP caller still reads the header's name;
 - a 200 answer that holds a failed call, such as a `prompt_run` whose column a test spend cap refused (`budget_exceeded` in `columns[0].error`), as it came: the answers for which the CLI exits 5 or 6;
-- `usage`: the arguments are wrong (a missing `reason`, a string for a number, an unknown argument, a line break in `reason`, neither or both of `trace` and `session` on `comment_list`), and nothing was sent. The message names arguments, not the CLI's flags: `name one target: trace or session`;
+- `usage`: the arguments are wrong (a missing required argument, a string for a number, an unknown argument, a line break in `note`, neither or both of `trace` and `session` on `comment_list`), and nothing was sent. The message names arguments, not the CLI's flags: `name one target: trace or session`;
 - `unreachable`: `bobr mcp` could not reach the bobr server;
-- `unsupported`: the server answered without doing what an argument asked, as a server older than the argument does: `eval_list` with `tenant` against a server before v0.2.8;
+- `unsupported`: the server answered without doing what an argument asked, as a server older than the argument does: `eval_list` with `tenant` against a server before v0.2.8, or with `operation` against a server older than the operation filter;
 - `local`: a list tool above could not read the answer it got.
 
 These are the codes `bobr <command> --json` prints for the same failures, so an agent reads one set of codes. A tool name bobr does not have, or a message it cannot read, is a JSON-RPC error instead.

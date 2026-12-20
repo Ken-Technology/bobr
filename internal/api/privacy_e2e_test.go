@@ -501,3 +501,45 @@ func TestPrivacyClaimBodyFieldsSentOrRefused(t *testing.T) {
 		t.Fatalf("rows %+v, want one refused privacy row at fake-r that does not say privacy_met", rows)
 	}
 }
+
+// A route entry's body goes out on every request at the entry, with or without a privacy requirement. A claim's body
+// fields merge into it, an object key by key, so the vendor gets both; when a leaf both set differs, the attempt is
+// refused with kind privacy before anything is sent, and the claim never goes out changed.
+func TestRouteEntryBodyMergesWithClaim(t *testing.T) {
+	s := newPrivSlice(t)
+	s.srv.MustCLI(t, "set", "vendor", "fake-r", "--patch",
+		`{"privacy":{"request":{"body":{"zdr":null,"data_collection":null,"provider":{"data_collection":"deny"}}}}}`, "--reason", "test: a nested claim")
+	route := func(body string) string {
+		return `{"route":[{"vendors":[{"vendor":"fake-r","vendor_model":"small-1","body":` + body + `}]},{"vendors":[{"vendor":"fake-a","vendor_model":"small-1"}]}]}`
+	}
+	s.srv.MustCLI(t, "set", "model", "mixed-1", "--patch", route(`{"provider":{"ignore":["p1","p2"],"max_price":{"prompt":0.15,"completion":0.5}},"route_hint":"x"}`),
+		"--reason", "test: an entry body")
+
+	resp, body := s.call(t, "support.mixed", "t1")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-r" {
+		t.Fatalf("a plain call: %d %s", resp.StatusCode, body)
+	}
+	if b := lastPrivBody(t, s.r); at(b, "provider", "ignore") == nil || at(b, "provider", "data_collection") != nil || b["route_hint"] != "x" {
+		t.Fatalf("a plain call's body at fake-r: %v, want the entry's fields and no claim", b)
+	}
+
+	resp, body = s.call(t, "support.mixed", "t1", core.HeaderPrivacy, "zdr")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get(core.HeaderVendor) != "fake-r" {
+		t.Fatalf("a zdr call: %d %s", resp.StatusCode, body)
+	}
+	got, _ := json.Marshal(lastPrivBody(t, s.r)["provider"])
+	if want := `{"data_collection":"deny","ignore":["p1","p2"],"max_price":{"completion":0.5,"prompt":0.15}}`; string(got) != want {
+		t.Fatalf("a zdr call's provider at fake-r: %s, want %s", got, want)
+	}
+
+	s.srv.MustCLI(t, "set", "model", "mixed-1", "--patch", route(`{"provider":{"data_collection":"allow"}}`), "--reason", "test: a body that contradicts the claim")
+	seenA, seenR := len(s.a.Requests()), len(s.r.Requests())
+	resp, body = s.call(t, "support.mixed", "t1", core.HeaderPrivacy, "zdr")
+	if resp.StatusCode == http.StatusOK || len(s.a.Requests()) != seenA || len(s.r.Requests()) != seenR {
+		t.Fatalf("a zdr call on a body that contradicts the claim: %d %s, and a vendor got a request", resp.StatusCode, body)
+	}
+	rows := rowsOf(t, s.srv, resp)
+	if len(rows) != 1 || rows[0].Vendor != "fake-r" || rows[0].Status != "refused" || rows[0].ErrorKind != core.ErrPrivacy || rows[0].PrivacyMet {
+		t.Fatalf("rows %+v, want one refused privacy row at fake-r", rows)
+	}
+}

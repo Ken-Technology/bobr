@@ -7,7 +7,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import type { OperationSpec } from '../../api/types';
 import { useApi } from '../../lib/useApi';
-import { navigate } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill } from '../../ui/kit';
 import { specOf, useRegistry } from '../registry/registry';
 import { dayNumber, DriftChart, short } from './DriftChart';
@@ -79,7 +79,7 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="dr">
-      <PageHeader icon="vendor" title="Verdict drift" crumbs={[{ label: 'Vendors', href: '#/vendors' }]} />
+      <PageHeader icon="eval" title="Verdict drift" crumbs={[{ label: 'Evals', href: href('evals') }]} />
       <div className="scroll">
         <div className="content">
           {ops.length > 0 && (

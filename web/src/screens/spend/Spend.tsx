@@ -2,34 +2,40 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The spend screen: this month against the same days of last month, day by day, and split by group,
-// operation, model, vendor, tenant or variant. It reads GET /admin/v1/spend twice, once per month, and
-// sums the rows, except for calls: a call that fell back is on two vendors' rows, so the count comes from
-// the total.
+// operation, model, vendor, tenant, caller (the key or person that made the call) or variant. It reads
+// GET /admin/v1/spend twice, once per month, and sums the rows, except for calls: a call that fell back
+// is on two vendors' rows, so the count comes from the total. For the current month, a card under the figures lists
+// the budgets near a limit (NearLimit.tsx).
 import { type ReactNode, useRef, useState } from 'react';
 import type { SpendReport } from '../../api/types';
-import { count, dateShort, delta, money, moneyShort, percent } from '../../lib/format';
+import { count, dateShort, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, type Filters, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, PageHeader, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, IconButton, Segmented } from '../../ui/kit';
 import { CALL_FACETS } from '../calls/calls';
 import { Chart } from './Chart';
+import { NearLimit } from './NearLimit';
 import {
-  callsLink, dailyCost, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, sameDays, totalsByKey,
+  callsLink, dailyCost, deltaText, isoMidnight, type KeyTotal, type Month, monthOf, nextMonth, previousMonth, type Row, sameDays, totalsByKey,
 } from './data';
 
-type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'variant';
+type By = 'group' | 'operation' | 'model' | 'vendor' | 'tenant' | 'caller' | 'variant';
 const BY: { value: By; label: string }[] = [
   { value: 'group', label: 'Group' },
   { value: 'operation', label: 'Operation' },
   { value: 'model', label: 'Model' },
   { value: 'vendor', label: 'Vendor' },
   { value: 'tenant', label: 'Tenant' },
+  { value: 'caller', label: 'Caller' },
   { value: 'variant', label: 'Variant' },
 ];
-// A key opens its calls only when the calls screen filters by its dimension: variant is not one of them.
+// A key opens its calls only when the calls screen filters by its dimension: variant and caller are not
+// among them.
 const opens = (b: By) => CALL_FACETS.some((f) => f.key === b);
 const FACETS: Facet[] = [
   { key: 'group', label: 'group' },
@@ -46,9 +52,9 @@ function short(m: Month, day: number): string {
   return dateShort(new Date(m.start.getUTCFullYear(), m.start.getUTCMonth(), day).toISOString());
 }
 
-// change is "+8.4%" for cur against prev, or nothing when prev is 0.
+// change is "+8.4%" or "−2.6%" for cur against prev, or nothing when prev is 0.
 function change(cur: number, prev: number): string {
-  return prev > 0 ? delta(cur / prev - 1) : '';
+  return prev > 0 ? deltaText(cur / prev - 1) : '';
 }
 
 // Total is the month's total, which counts each call once. The demo's fixtures and an older server send
@@ -123,9 +129,8 @@ export function Spend({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="spend">
-      <PageHeader
-        icon="spend"
-        title="Spend"
+      <SectionHeader
+        tab="spend"
         actions={
           <>
             <IconButton icon="chevr" label="Previous month" className="spend-back" onClick={() => toMonth(prevMonth)} />
@@ -164,6 +169,10 @@ interface ViewProps {
   onKey(k: string): void;
 }
 
+// PAGE is the kind of page a breakdown key opens, for the dimensions whose names have one: a caller and a variant
+// have none.
+const PAGE: Partial<Record<By, EntityKind>> = { group: 'group', operation: 'operation', model: 'model', vendor: 'vendor', tenant: 'tenant' };
+
 function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, cur, curTotal, prev, clearHref, onBy, onKey }: ViewProps) {
   const phone = usePhone();
   const today = isCurrent ? now.getUTCDate() : undefined;
@@ -173,11 +182,11 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const prevShort = prevMonth.name.slice(0, 3);
   const monthLink = callsLink(month.start, month.end, filters);
 
-  // The same days of last month, "on Oct 1-23", or the whole month, "in October". The month before may
+  // The same days of last month, "on Oct 1–23", or the whole month, "in October". The month before may
   // be shorter: on Dec 31 its same days end on Nov 30.
   const when = today ? `on ${sameDays(prevMonth, today)}` : `in ${prevMonth.name}`;
   const against = prevSame > 0
-    ? <><b>{delta(total / prevSame - 1)}</b> against {money(prevSame)} {when}</>
+    ? <><b>{deltaText(total / prevSame - 1)}</b> against {money(prevSame)} {when}</>
     : <>Nothing spent {when}</>;
 
   const hasWasted = cur.some((r) => r.wasted_cost_usd !== undefined);
@@ -186,8 +195,13 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
   const unpriced = curTotal ? curTotal.unpriced_calls : sum(cur, (r) => r.unpriced_calls ?? 0);
 
   const key = selected;
+  const page = key === undefined ? undefined : PAGE[by];
   const curDays = dailyCost(cur, month, key);
   const prevDays = dailyCost(prev, prevMonth, key);
+  // The projection reads only the days that ended: today's running total moves with every load, a day that ended
+  // does not. On the 1st none has ended, so it shows a dash.
+  const closed = today === undefined ? [] : dailyCost(cur, month).slice(0, today - 1);
+  const projected = closed.length ? money((sum(closed, (v) => v) / closed.length) * month.days) : NONE;
 
   return (
     <>
@@ -200,7 +214,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         {isCurrent ? (
           <div className="stat">
             <div className="lb">Projected for {month.name}</div>
-            <div className="mid">{moneyShort(total / ((now.getTime() - month.start.getTime()) / (month.end.getTime() - month.start.getTime())))}</div>
+            <div className="mid">{projected}</div>
             <div className="dl">{prevMonth.name} closed at {money(prevTotal)}</div>
           </div>
         ) : (
@@ -217,7 +231,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
         {hasWasted && (
           <div className="stat">
             <div className="lb">Spent on failed attempts</div>
-            <div className="mid">{money(wasted)}</div>
+            <div className="mid"><a className="spend-num" href={callsLink(month.start, month.end, { ...filters, status: 'error' })}>{money(wasted)}</a></div>
             {total > 0 && <div className="dl">{percent(wasted / total)} of spend</div>}
           </div>
         )}
@@ -228,9 +242,10 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
           {unpriced === 1 ? '1 call had no price and counts as $0.' : `${count(unpriced)} calls had no price and count as $0.`}
         </p>
       )}
+      {isCurrent && <NearLimit />}
 
       <Card>
-        <CardHeader title={key === undefined ? 'Daily spend' : <>Daily spend: <span className="mono">{key}</span></>}>
+        <CardHeader title={key === undefined ? 'Daily spend' : <>Daily spend: {page ? <EntityLink kind={page} name={key} preview={false} /> : <span className="mono">{key}</span>}</>}>
           <div className="spend-legend">
             <span><i />{month.name}</span>
             <span><i className="prev" />{prevMonth.name}</span>
@@ -258,7 +273,7 @@ function View({ month, prevMonth, isCurrent, now, by, segBy, selected, filters, 
       <Card>
         <CardHeader title="Breakdown">
           {phone ? (
-            // Six options do not fit a phone's width as a pill: there the picker is a select.
+            // Seven options do not fit a phone's width as a pill: there the picker is a select.
             <select className="input" aria-label="Break down by" value={segBy} onChange={(e) => onBy(e.target.value as By)}>
               {BY.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
             </select>
@@ -325,9 +340,10 @@ function Breakdown({ by, rows, prev, total, prevShort, selected, link, onKey, em
               <span className="nm muted">{t.others ? 'Others' : `No ${by}`}</span>
             ) : (
               <span className="nm">
-                <button type="button" className="spend-key mono" aria-pressed={on} title={t.key} onClick={() => onKey(t.key)}>
-                  {t.key}
-                </button>
+                {link
+                  ? <a className="ent mono spend-key" href={link(t.key)} title={t.key}>{t.key}</a>
+                  : <span className="mono spend-key" title={t.key}>{t.key}</span>}
+                <IconButton icon="chart" label={`Show ${t.key} on the chart`} className="spend-pick" aria-pressed={on} onClick={() => onKey(t.key)} />
               </span>
             )}
             <span className="muted">

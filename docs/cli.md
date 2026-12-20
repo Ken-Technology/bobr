@@ -66,7 +66,7 @@ bobr whoami
 admin (key) in project demo, role admin
 ```
 
-`bobr status` says whether the server serves your project, and its last change:
+`bobr status` says whether the server serves your project, its last change, and when it stops sending to a vendor that keeps failing (`breaker`):
 
 ```sh test
 bobr status --json
@@ -78,7 +78,14 @@ bobr status --json
   "version": "<any>",
   "project": "demo",
   "last_change_id": <any>,
-  "skipped_objects": []
+  "skipped_objects": [],
+  "breaker": {
+    "failures": 5,
+    "cool_down_ms": 30000,
+    "vendor_cool_down_ms": 300000,
+    "max_open_ms": 3600000,
+    "slow_timeout_ms": 5000
+  }
 }
 ```
 
@@ -112,7 +119,7 @@ bobr op show support.triage --json
 Try the thinking level `high` with a dry run first. bobr checks the change and answers with what it would write: `object`, the operation as it would be, and `change`, the change row with change `id` 0. It writes nothing, so the stored operation is still on `low`:
 
 ```sh test
-bobr op set support.triage --thinking high --reason "docs: try high" --dry-run --json | jq -r '.change.id, .object.spec.settings.thinking'
+bobr op set support.triage --thinking high --note "docs: try high" --dry-run --json | jq -r '.change.id, .object.spec.settings.thinking'
 bobr op show support.triage --json | jq -r .spec.settings.thinking
 ```
 
@@ -125,7 +132,7 @@ low
 The same command without `--dry-run` writes it:
 
 ```sh test
-bobr op set support.triage --thinking high --reason "docs: try high"
+bobr op set support.triage --thinking high --note "docs: try high"
 ```
 
 ```text output
@@ -139,15 +146,15 @@ bobr audit list --kind operation --name support.triage
 ```
 
 ```text output
-ID<any>REASON
+ID<any>NOTE
 <any>operation  support.triage  2<any>docs: try high
 <any>operation  support.triage  1<any>demo setup
 ```
 
-`op revert` undoes the operation's newest change, as a new change with a reason of its own:
+`op revert` undoes the operation's newest change, as a new change that can carry a note of its own:
 
 ```sh test
-bobr op revert support.triage --reason "docs: back to low"
+bobr op revert support.triage --note "docs: back to low"
 bobr op show support.triage --json | jq -r .spec.settings.thinking
 ```
 
@@ -161,7 +168,7 @@ low
 The CLI is built for people and for coding agents. An agent reads stdout as JSON and branches on the exit code, so every command keeps four promises. A test (`internal/cli/contract_test.go`) checks all four for every command in the catalog, so a command added later cannot break them unnoticed.
 
 1. **`--json` gives exactly one JSON value on stdout, whatever happens:** success, an error answer, a usage error, a bad config, a server that cannot be reached. The only exception is `--help`, which prints help text: use `bobr schema` for every command as JSON.
-2. **Every write has a dry run.** A command that changes config takes `--reason`, `--on-behalf-of` and `--dry-run`.
+2. **Every write has a dry run.** A command that changes config takes `--note`, `--on-behalf-of` and `--dry-run`.
 3. **No prompts.** `bobr` never asks a question, in a terminal or out of one. It reads standard input only for an argument given as `-`; the help of each such argument says so.
 4. **The exit code says what to do next:** fix the command, fix the config, retry, or stop.
 
@@ -184,21 +191,6 @@ Codes 7 and 8 come only from commands that run a check, and each such command's 
 Nothing is sent on exit 2, and on exit 3 except when bobr itself rejected the key (401). `bobr help` and `bobr` with no arguments list the same codes.
 
 ### Exit codes in practice
-
-A command line the CLI cannot run exits 2 and sends nothing. `op set` needs a `--reason`:
-
-```sh test exit=2
-bobr op set support.triage --thinking high --json
-```
-
-```text output
-{
-  "error": {
-    "code": "usage",
-    "message": "bobr op set: --reason is required"
-  }
-}
-```
 
 An object that does not exist is a 404 from bobr, so exit 5: read `error.code` and change the request rather than retry it.
 
@@ -256,13 +248,13 @@ bobr op show support.reply --json
 
 A write whose new spec equals the stored one answers 200 with `"changed": false` and the code `no_change`. It exits 0: nothing needed doing.
 
-**An error answer from bobr** is its body, and the exit code follows its status (3, 5 or 6). A message that names a header the CLI sends from a flag names the flag instead: the admin API's `X-Bobr-On-Behalf-Of is required for a change key` is `--on-behalf-of is required for a change key`, and the same goes for `X-Bobr-Reason` (`--reason`) and `Idempotency-Key` (`--idempotency-key`):
+**An error answer from bobr** is its body, and the exit code follows its status (3, 5 or 6). A message that names a header the CLI sends from a flag names the flag instead: the admin API's `X-Bobr-On-Behalf-Of is required for a change key` is `--on-behalf-of is required for a change key`, and the same goes for `X-Bobr-Reason` (`--note`) and `Idempotency-Key` (`--idempotency-key`):
 
 ```json
 {"error": {"code": "conflict", "message": "operation support.reply exists"}}
 ```
 
-**A usage error** (exit 2), from an unknown command, an unknown flag, a missing argument, a bad value, an unexpected word, or a `--reason`, an `--on-behalf-of` or a written object's name with a line break, which HTTP cannot carry (a write's default reason repeats the name):
+**A usage error** (exit 2), from an unknown command, an unknown flag, a missing argument, a bad value, an unexpected word, or a `--note` or an `--on-behalf-of` with a line break, which HTTP cannot carry:
 
 ```json
 {"error": {"code": "usage", "message": "bobr group add: flag provided but not defined: -no-such-flag"}}
@@ -308,22 +300,22 @@ The CLI writes these codes itself, for failures that are not an answer from bobr
 | `config` | 3 | no usable connection: the config file, a URL that is not `http://` or `https://`, `BOBR_URL` without `BOBR_KEY`, no key at all, `HOME` |
 | `unreachable` | 4 | no answer from bobr |
 | `local` | 1 | a local step failed: standard input, a file to read, printing, saving |
-| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8 |
+| `unsupported` | 5 | bobr answered without doing what an argument asked, as a server older than the argument does: `bobr eval list --tenant` against a server before v0.2.8, or `bobr eval list --operation` against a server older than the operation filter |
 | `http` | 3, 5 or 6 | an error answer whose body is not JSON |
 
 Every other code comes from bobr, as the admin API documents it (`api/openapi.yaml`): `unauthorized` (401, exit 3), `forbidden` (403), `not_found` (404), `invalid` (400, 413), `conflict` (409) and `check_failed` (409, a promotion check failed), all exit 5; `internal` (500) and `unavailable` (503), exit 6; and `no_change` (200, exit 0).
 
-## Writes: `--dry-run` and `--reason`
+## Writes: `--dry-run` and `--note`
 
 Every change to config is audited and can be reverted. A write command takes:
 
 - `--dry-run`: bobr checks the change and answers with what it would write, with change `id` 0, and writes nothing. Run it first when you are not sure; the answer shows the object as it would be.
-- `--reason`: why the change is made. It is stored on the change, and `bobr audit list` shows it. Some writes require it, such as `op set`, `set` and `delete`, and their help says so. On the others, without it, the reason is the command line, such as `bobr op add support.reply`. An agent should always give a real reason.
+- `--note`: an optional note on the change, kept in its history; `bobr audit list` shows it. `--reason` is its older name. With neither, the change has no note.
 - `--on-behalf-of`: the issue or person the change is made for, such as the ticket an agent works on. A key with the change role must give it; without it, bobr answers `invalid: --on-behalf-of is required for a change key` and writes nothing.
 
 ```sh
-bobr op add support.reply --group support --model small-1 --reason "new support flow" --dry-run --json
-bobr op add support.reply --group support --model small-1 --reason "new support flow" --json
+bobr op add support.reply --group support --model small-1 --note "new support flow" --dry-run --json
+bobr op add support.reply --group support --model small-1 --note "new support flow" --json
 ```
 
 A command that sends anything but a `GET` and has no dry run is a decision written down in the contract test (`contractNotAudited`), with the reason it changes no config, like posting ledger rows.
@@ -336,8 +328,8 @@ Five commands work on an object of any kind: `settings`, `vendor`, `model`, `gro
 | -- | -- | -- |
 | `get <kind> <name>` | shows the object and its spec | `bobr get model small-1` |
 | `list <kind>` | lists the objects of a kind, with version and last writer | `bobr list operation` |
-| `set <kind> <name>` | merges a JSON patch into the spec (`--patch`), or writes the whole spec (`--spec`); a write that needs `--reason` | `bobr set model small-1 --patch '{"price":{"input":2}}' --reason "new price"` |
-| `delete <kind> <name>` | deletes the object, which a revert brings back; needs `--reason` | `bobr delete group billing --reason "unused"` |
+| `set <kind> <name>` | merges a JSON patch into the spec (`--patch`), or writes the whole spec (`--spec`); an audited write | `bobr set model small-1 --patch '{"price":{"input":2}}' --note "new price"` |
+| `delete <kind> <name>` | deletes the object, which a revert brings back; an audited write | `bobr delete group billing --note "unused"` |
 | `revert <kind> <name>` | undoes the object's newest change | `bobr revert model small-1` |
 
 `set` and `delete` take `--expected-version N`: the write answers `conflict` unless the object is at version N (0: it must not exist yet). The settings object always reads as existing: before its first write it is version 0 with the spec `{}`, so `bobr set settings --patch ...` creates it.
@@ -380,7 +372,7 @@ bobr get model small-1 --json
 Merge a patch into `support.triage` with a dry run, which writes nothing:
 
 ```sh test
-bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --reason "docs: cap tokens" --dry-run
+bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --note "docs: cap tokens" --dry-run
 ```
 
 ```text output
@@ -390,8 +382,8 @@ dry run: operation support.triage would be version <any>; nothing was written
 Write it, then undo it with `revert`, which takes the kind and the name:
 
 ```sh test
-bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --reason "docs: cap tokens"
-bobr revert operation support.triage --reason "docs: no cap"
+bobr set operation support.triage --patch '{"settings": {"max_tokens": 256}}' --note "docs: cap tokens"
+bobr revert operation support.triage --note "docs: no cap"
 bobr get operation support.triage --json | jq -c .spec.settings
 ```
 
@@ -404,7 +396,7 @@ operation support.triage is now version <any> (change <any>)
 A write with a stale `--expected-version` changes nothing and exits 5 with `conflict`: someone changed the object since you read it, so read it again and decide.
 
 ```sh test exit=5
-bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --expected-version 1 --reason "docs: stale write" --json
+bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --expected-version 1 --note "docs: stale write" --json
 ```
 
 ```text output
@@ -418,11 +410,37 @@ bobr set operation support.triage --patch '{"settings": {"max_tokens": 128}}' --
 
 `bobr model add swift-3 --tier fake-a --alias acme/Swift-3 --alias swift-3-0101` gives a model other names callers may use for it, matched in any case; repeat `--alias` for each. Change them later with `bobr set model swift-3 --patch '{"aliases": [...]}'`. [Aliases](concepts/models-vendors-and-routes.md#aliases) says how calls read them.
 
-`bobr member set ana@example.com --role admin --reason "first admin"` lets a person (or, with `@example.com`, everyone of a domain) sign in to the web app with a role; `member delete` and `member list` remove and show them.
+`bobr member set ana@example.com --role admin --note "first admin"` lets a person (or, with `@example.com`, everyone of a domain) sign in to the web app with a role; `member delete` and `member list` remove and show them.
+
+### Where an object is used
+
+Before you replace, rename or delete an object, `bobr refs <kind> <name>` lists every field of another object that names it: which object, the field in words, and the field's id, `<kind>/<name>#<pointer>`, where the pointer (RFC 6901) is the field's place in that object's spec. A model name may be a model or a family, so `refs model` and `refs family` both list it. A project or group default model also lists, under the table, the operations that take it. For `settings` the name is `project`, and it can be left out; its uses are the alerts' notify channels. Fields held outside registry objects, such as stored picks, tenant keys and secrets, are not listed. It is a read, and an MCP tool, `refs`, with `kind` and `name`; the API route is `GET /admin/v1/objects/{kind}/{name}/references`. `bobr rename <kind> <name> <to>` renames an operation, a model, a prompt, a group, a vendor, a budget, an alert, a rate limit, a suite or a judge and rewrites every one of those fields in one change set ([Renames](concepts/renames.md)). `bobr rename-many <kind> --pair <name>=<to>`, with `--pair` once per object, renames many of one kind in one change set, and is the MCP tool `rename_many`.
+
+On the demo, only `support.triage` names `small-1`:
+
+```sh test
+bobr refs model small-1
+```
+
+```text output
+OBJECT                    FIELD  ID
+operation support.triage  model  operation/support.triage#/settings/model
+```
+
+When a group sets the model, the operations of the group that set none follow it:
+
+```text
+OBJECT                   FIELD         ID
+group support            model         group/support#/settings/model
+operation support.reply  budget model  operation/support.reply#/budget_model
+follow group support's model: operation support.classify
+```
+
+When nothing names the object, it prints one line, `nothing names <kind> <name>`, such as `nothing names budget team-cap`.
 
 ## Batch jobs
 
-A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it; [Batch jobs](batch.md) explains lanes, deadlines and escalation. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`, `batch_plan`, `batch_explain`, `batch_targets`, `batch_repoll`). A job is not registry config, so the job commands are not audited writes: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change. `batch repoll` is the one exception: it needs `--reason`, takes `--on-behalf-of` and `--dry-run`, and stores both on the job's `repoll` event, not on an audit change.
+A batch job runs one operation on many rows by a deadline, each row on the cheapest lane (`sync`, `flex` or a vendor's `batch` API) that meets it; [Batch jobs](batch.md) explains lanes, deadlines and escalation. Every batch command but `batch submit` is one request and an MCP tool of its words joined by `_` (`batch_create`, `batch_add`, `batch_start`, `batch_close`, `batch_cancel`, `batch_list`, `batch_show`, `batch_results`, `batch_plan`, `batch_explain`, `batch_targets`, `batch_repoll`). A job is not registry config, so the job commands are not audited writes: they take no `--dry-run`, and the `--reason` of `batch cancel` is stored on the job, not on an audit change. `batch repoll` is the one exception: it takes an optional `--note`, `--on-behalf-of` and `--dry-run`, and stores the note and `--on-behalf-of` on the job's `repoll` event, not on an audit change.
 
 | Command | Request | What it does |
 | -- | -- | -- |
@@ -438,7 +456,7 @@ A batch job runs one operation on many rows by a deadline, each row on the cheap
 | `bobr batch plan --rows FILE --op <operation>` | `POST /v1/batch/plan` | shows the lane, vendor, estimated cost and finish bobr would plan for up to 10,000 rows started now, next to their cost all on sync, with a note for each target it left out; stores nothing. It takes the flags of `batch create` that shape a plan: `--within`, `--deadline`, `--lanes`, `--escalate`, `--max-cost`, `--confidence` and `--max-concurrency` |
 | `bobr batch explain <id>` | `GET /admin/v1/batch/jobs/{id}/explain` | lists the job's events, oldest first: each plan, vendor batch, failover, escalation and notification. With `--row <custom_id>`, also that row's attempts from the ledger. Role `read` |
 | `bobr batch targets` | `GET /admin/v1/batch/targets` | lists each target (a vendor's route entry in one lane) with its turnaround, cancel time, row failure rate, latency, flex busy rate and batches in flight, `measured` or `prior`; filter with `--model` and `--vendor`. Role `read` |
-| `bobr batch repoll <chunk> --reason R` | `POST /admin/v1/batch/chunks/{id}/repoll` | polls an abandoned or canceling vendor batch again, so its billed answers are taken; another state is 409 `conflict`. Role `change` |
+| `bobr batch repoll <chunk> --note R` | `POST /admin/v1/batch/chunks/{id}/repoll` | polls an abandoned or canceling vendor batch again, so its billed answers are taken; another state is 409 `conflict`. Role `change` |
 
 A job of another `call` key answers `not_found`. The flags of `batch create` set its spec, and only the flags given are sent:
 
@@ -478,7 +496,7 @@ fake-a@batch  100   0        $0.0021  2026-11-27T18:05:00Z  prior
 total: 100 rows, 0 at risk, $0.0021 (all on sync: $0.0042), finish 2026-11-27T18:05:00Z, stats prior
 ```
 
-A model's flex and batch lanes are entries of its route, and two local commands edit one entry, reading the model and writing it back with the version they read (a `--patch` would replace the whole route). They need role `change`, take `--reason`, `--on-behalf-of`, `--dry-run` and `--json`, and are CLI only: an agent edits a route with the `get` and `set` tools.
+A model's flex and batch lanes are entries of its route, and two local commands edit one entry, reading the model and writing it back with the version they read (a `--patch` would replace the whole route). They need role `change`, take `--note`, `--on-behalf-of`, `--dry-run` and `--json`, and are CLI only: an agent edits a route with the `get` and `set` tools.
 
 | Command | What it does |
 | -- | -- |
@@ -486,11 +504,15 @@ A model's flex and batch lanes are entries of its route, and two local commands 
 | `bobr model lane remove MODEL --vendor V --lane flex\|batch` | removes the vendor's entry on that lane, and a tier it leaves empty. A sync entry is never removed |
 
 ```sh
-bobr model lane add small-1 --vendor fake-a --lane batch --tier 0 --price-input 0.5 --price-output 1 --reason "batch at half price"
-bobr model lane remove small-1 --vendor fake-a --lane batch --reason "no batch for small-1"
+bobr model lane add small-1 --vendor fake-a --lane batch --tier 0 --price-input 0.5 --price-output 1 --note "batch at half price"
+bobr model lane remove small-1 --vendor fake-a --lane batch --note "no batch for small-1"
 ```
 
-A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --reason "fake-a takes batches"`.
+`bobr model duplicate MODEL --to NEW` adds NEW as a copy of MODEL: its route, limits, prices and capabilities, without its aliases. `--catalog` sets NEW's catalog identity, and `--vendor-model vendor=id`, repeated for each vendor, its id at that vendor; an entry whose id was MODEL's own name gets NEW, with a warning that names those vendors, and any other keeps its id with a warning. It needs role `change`, takes `--note`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_duplicate`. NEW must not exist: an existing name is refused 409 `conflict`, exit 5. [Duplicate a model](concepts/models-vendors-and-routes.md#duplicate-a-model) has the details.
+
+`bobr model replace MODEL[,MODEL] --with NEW` replaces the models with NEW everywhere they are named, in one change set: written together or not at all. `--dry-run` previews it: a line for each model compared (prices, context, thinking levels, vendors), then a table of places (`PLACE`, `FIELD`, `CHANGE`, `THINKING`), then each problem, thinking note and warning. `--only place`, repeated, limits it to places from that table; `--thinking place=level` sets the level written at a place. A missing NEW is added as a copy of the first MODEL, and `--catalog` and `--vendor-model vendor=id` set the copy's catalog identity and vendor ids. It needs role `change` (a change to a budget, a rate limit or the settings object needs `admin`), takes `--note`, `--on-behalf-of` and `--dry-run`, and is the MCP tool `model_replace`. A ticked place that cannot take NEW, or an operation left out that a moved default would leave on a vendor NEW is not routed to, refuses the replace 400 `invalid`, exit 5; `--dry-run` prints why as its first line. [Replace a model everywhere](concepts/models-vendors-and-routes.md#replace-a-model-everywhere) has the details.
+
+A vendor's `batch` block, an operation's `flex` setting and the project's `batch` settings go through `get` and `set`, like any registry field: for example `bobr set vendor fake-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --note "fake-a takes batches"`.
 
 ## Realtime operations
 
@@ -524,7 +546,7 @@ An experiment is created as a draft with the generic `bobr set experiment <name>
 | `bobr ab conclude <name>` | `--ship V`, required | ship V at 100 and every other variant at 0; the experiment cannot start again |
 | `bobr ab list` | `--op`, `--state` | the experiments with their current phase and the summary of their newest stored report; the phase reads `2 (report 1)` when that report is of an earlier phase |
 | `bobr ab show <name>` | | one experiment with every phase and its events |
-| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase: the newest stored one, or with `--fresh` one computed now |
+| `bobr ab report <name>` | `--phase N`, `--fresh` | the report of a phase, led by its result in one sentence and what each arm sent: the newest stored one, or with `--fresh` one computed now |
 | `bobr ab verdict <name>` | `--phase N` | CLI-only: the verdict as JSON, with the exit codes below |
 | `bobr ab history <name>` | `--metric M`, required; `--phase N` | one metric's hourly values over a phase |
 | `bobr ab plan` | `--op O --metric M --mde 0.05`, required; `--alpha` (default 0.05), `--power` (default 0.8), `--share` (default 1), `--since` (default 14d), `--variant` (default every variant), `--unit` (default unit) | the units per arm and the days a 50/50 test needs, from the operation's ledger |
@@ -535,7 +557,7 @@ An experiment is created as a draft with the generic `bobr set experiment <name>
 | `bobr outcome add` | `--name`, required; one of `--unit`, `--tenant`, `--entity` or `--call`; `--value` (default 1), `--at`, `--external-id` | report one outcome by hand, for tests and backfills |
 | `bobr outcome list` | `--name`, `--unit`, `--tenant`, `--entity`, `--since` | list outcomes, newest first |
 
-The audited writes are `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `bobr ab stop`, `bobr ab conclude`, `bobr variant add`, `bobr variant set` and `bobr variant rm`. Each takes `--reason`, `--on-behalf-of` and `--dry-run`, and writes its change rows in one transaction: `bobr ab start --weights` writes the operation and the experiment together. An experiment's `state` changes only through `ab start`, `ab stop`, `ab conclude` and auto-stop; `bobr set` answers `conflict` (exit 5) when it tries. `bobr ab replay` takes `--reason`, `--on-behalf-of` and `--dry-run` too: it changes no traffic, and writes the replay's dataset with that reason. `bobr outcome add` stores data, not config: it is not audited and has no dry run, and a repeat of `--external-id` stores nothing.
+The audited writes are `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `bobr ab stop`, `bobr ab conclude`, `bobr variant add`, `bobr variant set` and `bobr variant rm`. Each takes `--note`, `--on-behalf-of` and `--dry-run`, and writes its change rows in one transaction: `bobr ab start --weights` writes the operation and the experiment together. An experiment's `state` changes only through `ab start`, `ab stop`, `ab conclude` and auto-stop; `bobr set` answers `conflict` (exit 5) when it tries. `bobr ab replay` takes `--note`, `--on-behalf-of` and `--dry-run` too: it changes no traffic, and writes the replay's dataset with that note. `bobr outcome add` stores data, not config: it is not audited and has no dry run, and a repeat of `--external-id` stores nothing.
 
 `bobr ab verdict` reads the same verdict as `bobr ab report`, and exits:
 
@@ -547,19 +569,36 @@ The audited writes are `bobr set experiment`, `bobr ab start`, `bobr ab ramp`, `
 
 These are the codes an eval gate also uses for a failed (7) or an undecided (8) check, so a CI step can wait on an experiment. Codes 1 to 6 keep their meaning: on such a failure it prints the error object, never a verdict.
 
+## The inbox
+
+The inbox lists what needs a decision in a project, and what bobr did on its own. [The inbox](inbox.md) explains the kinds, the states and each action.
+
+| Command | Flags | What it does |
+| -- | -- | -- |
+| `bobr inbox list` | `--state` (default `open`), `--kind` (repeat for more), `--limit` (default 50, at most 500), `--cursor` | the counts, then one line per item, newest first: kind, title (a held catalog source's item adds its lines after it), actions and id; `more: --cursor <c>` reads the next page |
+| `bobr inbox dismiss` | `--id`, required, repeat for more (at most 200); `--undo` | dismiss items, all or none; with `--undo`, restore dismissed ones |
+| `bobr inbox apply <id>` | | apply a `price_change` item's new price, keeping who set the price |
+| `bobr inbox follow-price <id>` | | apply a `price_change` item's new price and let the catalog keep it current; offered when a person set the price |
+| `bobr inbox add-model <id>` | | add the model a `new_version` or `new_model` item names |
+| `bobr inbox apply-limits <id>` | | apply a `limits_change` item's new limits to its model |
+| `bobr inbox release <id>` | | release a held catalog source's item: run the source once without its guards and accept its guard items |
+| `bobr inbox undo <id>` | | revert what an applied item changed |
+
+The last six are audited writes: each takes the note flag every write takes, `--on-behalf-of` and `--dry-run`. `bobr inbox dismiss` changes no config: it writes no change row and takes no note.
+
 ## Observability commands
 
 These commands send spans to your trace backend, report on the ledger, and watch it with alerts. [Observability](observability.md) explains each part. The role is the least a key needs.
 
 | Command | Role | What it does | Example |
 | -- | -- | -- | -- |
-| `bobr otel exporter set <name>` | admin | send every call's spans to an OTLP/HTTP endpoint; replaces the whole exporter | `bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --sample 0.5 --reason "trace backend"` |
+| `bobr otel exporter set <name>` | admin | send every call's spans to an OTLP/HTTP endpoint; replaces the whole exporter | `bobr otel exporter set local --endpoint https://otel.example.com/v1/traces --sample 0.5 --note "trace backend"` |
 | `bobr otel exporter list` | read | list the exporters: where each sends spans, and how | `bobr otel exporter list` |
-| `bobr otel exporter delete <name>` | admin | remove an exporter | `bobr otel exporter delete local --reason "moved"` |
+| `bobr otel exporter delete <name>` | admin | remove an exporter | `bobr otel exporter delete local --note "moved"` |
 | `bobr otel test <name>` | admin | send one span named `bobr.test` and show what the backend answered | `bobr otel test local` |
 | `bobr otel status` | read | each exporter's health per process, and today's ingest funnel | `bobr otel status --json` |
 | `bobr otel replay <name>` | admin | export the stored calls of a window again, after the backend was down | `bobr otel replay local --since 2h --dry-run` |
-| `bobr otel trace-url <template>` | admin | set the link to one trace that the web app shows on each call | `bobr otel trace-url 'https://traces.example.com/trace/{trace_id}' --reason "trace links"` |
+| `bobr otel trace-url <template>` | admin | set the link to one trace that the web app shows on each call | `bobr otel trace-url 'https://traces.example.com/trace/{trace_id}' --note "trace links"` |
 | `bobr query` | read | measures over a window, by up to two dimensions, with a filter, compare and top N | `bobr query --measure calls,errors,cost_usd --by vendor --since 1h` |
 | `bobr explain cost` | read | what cost most more than in the window before | `bobr explain cost --since 1d` |
 | `bobr explain cache` | read | what lost the most cache hits against the window before | `bobr explain cache --since 1d --by model` |
@@ -570,11 +609,11 @@ These commands send spans to your trace backend, report on the ledger, and watch
 | `bobr view delete <name>` | read (change with `--shared`) | delete a view; presets stay | `bobr view delete errs` |
 | `bobr alert status` | read | each alert's state per series: ok, pending or firing | `bobr alert status support-errors` |
 | `bobr alert events <name>` | read | an alert's state changes, newest first, with what each channel answered | `bobr alert events support-errors --limit 20` |
-| `bobr alert mute <name>` | change | mute an alert for 1 minute to 30 days | `bobr alert mute support-errors --for 2h --reason "known incident"` |
-| `bobr channel set <name>` | admin | send notifications to a signed webhook or a Slack incoming webhook | `bobr channel set ops --type webhook --url https://hooks.example.com/bobr --secret hook-secret --reason "ops"` |
+| `bobr alert mute <name>` | change | mute an alert for 1 minute to 30 days | `bobr alert mute support-errors --for 2h --note "known incident"` |
+| `bobr channel set <name>` | admin | send notifications to a signed webhook or a Slack incoming webhook | `bobr channel set ops --type webhook --url https://hooks.example.com/bobr --secret hook-secret --note "ops"` |
 | `bobr channel list` | read | the channels, and where health notifications go | `bobr channel list` |
 | `bobr channel test <name>` | admin | send one test notification and show what the channel answered | `bobr channel test ops` |
-| `bobr channel delete <name>` | admin | remove a channel; refused while an alert sends to it | `bobr channel delete ops --reason "moved"` |
+| `bobr channel delete <name>` | admin | remove a channel; refused while an alert sends to it | `bobr channel delete ops --note "moved"` |
 | `bobr analytics rebuild` | admin | recompute the hourly rollups of a window from the ledger | `bobr analytics rebuild --since 60d` |
 | `bobr calls list --where` | read | only the rows that match a filter of the filter grammar | `bobr calls list --where 'vendor:fake-a status:error' --since 1h` |
 | `bobr calls export` | read | write call rows as NDJSON for `bobr ledger import`; a local command, not an MCP tool | `bobr calls export --since 7d --where 'group:support' > calls.ndjson` |
@@ -583,9 +622,10 @@ These commands send spans to your trace backend, report on the ledger, and watch
 | `bobr traces graph <trace-id>` | read | one trace as a graph: its steps with runs, errors, time and cost, loops, and who called whom | `bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736 --mode expanded` |
 | `bobr traces export` | read | write traces as NDJSON, one OTLP JSON export request a line; a local command, not an MCP tool | `bobr traces export --since 7d --content none > traces.ndjson` |
 | `bobr traces send <exporter>` | admin | send stored traces again to one exporter, at most 100 a second | `bobr traces send local --since 2h --dry-run` |
-| `bobr traces delete [trace-id]` | admin | delete one trace, or the traces a filter selects, with their spans, comments, scores and text; their calls stay | `bobr traces delete --where 'user:user-7' --since 90d --reason "user asked for deletion"` |
-| `bobr traces settings` | admin | change how the trace store keeps spans: retention, sampling, spans per trace, full-text search, and the attributes kept with capture off | `bobr traces settings --keep-days 30 --sample 0.5 --reason "smaller store"` |
-| `bobr traces settings --keep-attribute`, `--no-keep-attributes` | admin | set the attribute names, or prefixes ending in `.`, that spans keep while capture is off, beside the built-in allowlist; `--keep-attribute` repeats and replaces the list, and `--no-keep-attributes` empties it ([The capture-off allowlist](traces.md#the-capture-off-allowlist)) | `bobr traces settings --keep-attribute app.step --reason "keep the step with capture off"` |
+| `bobr traces delete [trace-id]` | admin | delete one trace, or the traces a filter selects, with their spans, comments, scores and text; their calls stay | `bobr traces delete --where 'user:user-7' --since 90d --note "user asked for deletion"` |
+| `bobr tenant delete <tenant>`, `bobr tenant delete-session-scores <tenant> <session>` | admin, or `tenant_data` grant | delete everything one tenant owns (ledger rows, traces, sessions' scores, imported runs, prompts, A/B outcomes, tenant keys, picks, cache entries, batch rows), or the scores of one of its sessions; `--keep-usage` keeps its ledger rows as usage records with their content cleared; `--dry-run` counts, a note is required; CLI only ([Tenancy](tenancy.md#deleting-a-tenants-data)) | `bobr tenant delete acme --note "acme closed its account"` |
+| `bobr traces settings` | admin | change how the trace store keeps spans: retention, sampling, spans per trace, full-text search, and the attributes kept with capture off | `bobr traces settings --keep-days 30 --sample 0.5 --note "smaller store"` |
+| `bobr traces settings --keep-attribute`, `--no-keep-attributes` | admin | set the attribute names, or prefixes ending in `.`, that spans keep while capture is off, beside the built-in allowlist; `--keep-attribute` repeats and replaces the list, and `--no-keep-attributes` empties it ([The capture-off allowlist](traces.md#the-capture-off-allowlist)) | `bobr traces settings --keep-attribute app.step --note "keep the step with capture off"` |
 | `bobr sessions list`, `bobr sessions show <session-id>` | read | sessions: the traces that share a session id, and its calls outside traces | `bobr sessions list --where 'user:user-7 cost:>0.5' --since 7d` |
 | `bobr users list`, `bobr users show <user-id>` | read | the user ids traces carry, with their traces, sessions, cost and errors | `bobr users show user-7` |
 | `bobr comment add` | change | comment on a trace, a span of it, or a session; refused on a sensitive one. `--at` (an RFC 3339 time) and `--author` (1 to 128 characters) keep a comment's original time and author, for comments moved from another tool, and need an admin key | `bobr comment add --trace 4bf92f3577b34da6a3ce929d0e0e4736 --text "wrong refund amount"` |
@@ -595,9 +635,10 @@ These commands send spans to your trace backend, report on the ledger, and watch
 | `bobr score list --trace`, `--span`, `--session` | read | every score on a trace (its spans' and calls' too), a span or a session, oldest first, 1,000 a page; a page with more after it ends in `more: --after <cursor>`, and `--after` reads the next one | `bobr score list --session sess-42` |
 | `bobr score delete [id]`, `--external-id` | call | withdraw a score an app posted (source `feedback`), by its id or by the external id it was posted with | `bobr score delete --external-id fb-1` |
 | `bobr dataset add <name> --from-calls --trace`, `--trace-where` | change | make eval cases from the calls of one trace, or of the traces a filter matches | `bobr dataset add refunds --from-calls --trace-where 'name:support-bot' --since 7d` |
-| `bobr traces settings --search-text` | admin | turn full-text search over span and call text `on` or `off`. Its help names what on weakens: the words sit unsealed in the database, its WAL, replicas and backups, stay in backups after the text expires, and keep any secret the redactor missed ([Full-text search](traces.md#full-text-search)) | `bobr traces settings --search-text on --reason "find traces by their text"` |
+| `bobr traces settings --search-text` | admin | turn full-text search over span and call text `on` or `off`. Its help names what on weakens: the words sit unsealed in the database, its WAL, replicas and backups, stay in backups after the text expires, and keep any secret the redactor missed ([Full-text search](traces.md#full-text-search)) | `bobr traces settings --search-text on --note "find traces by their text"` |
 | `bobr dataset create <name> --subject` | change | make a dataset of `call` (the default), `trace` or `session` cases; a trace or session dataset needs no `--op` | `bobr dataset create agent-gold --subject trace` |
 | `bobr dataset add <name> --from-traces` | change | make one case per trace, or per session on a session dataset: `--trace` (repeat it, up to 100), or `--where` with `--since` and `--until` (at most 1,000 traces read); `--sample N` (at most 500) and `--expected recorded`. Sensitive traces and traces with no text are skipped | `bobr dataset add agent-gold --from-traces --where 'tag:vip' --since 24h` |
+| `bobr dataset rename <name> <to>` | change | rename a dataset: its cases, runs and history move, and every suite that names it follows, in one change set. A labels dataset keeps its name ([Evals](evals.md#rename)) | `bobr dataset rename support-gold support-gold-v2 --note "split by product"` |
 | `bobr dataset add <name> --file --at` | admin | add a file of cases dated at an RFC 3339 time, for history from another tool: the cases are valid from it, and a dataset that holds no case yet (or was created after it) is dated then too. A dataset that holds a case valid after that time answers `conflict` (exit 5) | `bobr dataset add support-gold --file cases.jsonl --at 2025-03-01T10:00:00Z` |
 | `bobr label enqueue --from-traces` | change | queue traces for people to label on a trace rubric, or their sessions on a session rubric: `--trace` (repeat it), or `--where` with `--since` and `--until`; `--n` 1 to 1000 (default 50, or every `--trace` given). Sensitive traces and traces with a zero-retention call are skipped | `bobr label enqueue --rubric agent-quality --from-traces --where 'tag:vip' --since 24h` |
 | `bobr eval backfill` on a trace or session suite | change | the server runs it as a `trace_backfill` run over the traces (or sessions) that ended in the window and that the suite's `where` picks ([Evals](evals.md#backfill-and-online)) | `bobr eval backfill --suite agent-quality --since 24h --sample 1` |
@@ -613,10 +654,10 @@ BOBR_URL=http://127.0.0.1:8080 bobr group add support --curl
 ```
 
 ```
-curl -sS -X PUT 'http://127.0.0.1:8080/admin/v1/objects/group/support' -H "Authorization: Bearer $BOBR_KEY" -H 'X-Bobr-Reason: bobr group add support' -H 'Content-Type: application/json' --data-binary '{"expected_version":0,"spec":{}}'
+curl -sS -X PUT 'http://127.0.0.1:8080/admin/v1/objects/group/support' -H "Authorization: Bearer $BOBR_KEY" -H 'Content-Type: application/json' --data-binary '{"expected_version":0,"spec":{}}'
 ```
 
-Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret from standard input (its help says to prefer `-`) refuses `--curl` as a usage error, since the line would hold the secret. `bobr apply - --curl` holds no secret: it reads the file from standard input and puts it in the line.
+With `--note`, the line also sends the note as `X-Bobr-Reason`. Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret from standard input (its help says to prefer `-`) refuses `--curl` as a usage error, since the line would hold the secret. `bobr apply - --curl` holds no secret: it reads the file from standard input and puts it in the line.
 
 ## `bobr schema`
 
@@ -640,7 +681,7 @@ Under `--json` it prints `{"curl": "<line>"}`. A command that takes a secret fro
 
 - `mcp: true` marks a catalog command: its `args` are its flags (and the positional word), and the MCP server serves it as a tool with the same arguments.
 - `mcp: false` marks a local command the CLI runs itself, such as `init` or `serve`, or a catalog command marked CLI-only, which the MCP server does not serve. A local command's `usage` line shows its flags, and it takes `--json` and `--help` like every other command. A CLI-only command's `args` are its flags, as for any catalog command.
-- `write: true` marks an audited write, which takes `--reason`, `--on-behalf-of` and `--dry-run`.
+- `write: true` marks an audited write, which takes `--note` (and `--reason`, its older name), `--on-behalf-of` and `--dry-run`.
 - `kind` is `string`, `int`, `float`, `bool` or `list` (a repeatable flag).
 
 ### `bobr schema` for agents and scripts

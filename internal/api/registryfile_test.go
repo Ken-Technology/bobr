@@ -200,6 +200,28 @@ func TestExportRegistry(t *testing.T) {
 	}
 }
 
+// TestExportRegistryNamedKindsOrder: the export writes experiments, budgets, alerts and rate limits where
+// GET /admin/v1/export's description names them, between override and catalog_source in core.AllKinds order,
+// each kind's objects by name.
+func TestExportRegistryNamedKindsOrder(t *testing.T) {
+	srv := servertest.Start(t)
+	srv.RegisterSlice(t, fakevendor.Start(t), nil)
+	routePut(t, srv, "rate_limit", "per-tenant", `{"split_by":["tenant"],"rpm":60,"at":"entry"}`)
+	routePut(t, srv, "alert", "slow", `{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.5}}`)
+	routePut(t, srv, "alert", "errors", `{"measure":"error_rate","window":"5m","condition":{"op":">","value":0.2}}`)
+	routePut(t, srv, "budget", "monthly", `{"split_by":["tenant"],"limit":50}`)
+	routePut(t, srv, "experiment", "concise", `{"operation":"support.reply","primary":{"metric":"cost_per_call"}}`)
+	var got []string
+	for _, d := range registryfileExportJSON(t, srv) {
+		got = append(got, string(d.Kind)+" "+d.Name)
+	}
+	want := []string{"vendor fake-a", "vendor fake-b", "model small-1", "group support", "operation support.reply",
+		"experiment concise", "budget monthly", "alert errors", "alert slow", "rate_limit per-tenant"}
+	if strings.Join(got, ", ") != strings.Join(want, ", ") {
+		t.Fatalf("export order:\n got %v\nwant %v", got, want)
+	}
+}
+
 func registryfileJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -212,7 +234,7 @@ func registryfileJSON(t *testing.T, v any) string {
 func TestApplyRoundTripAndPrune(t *testing.T) {
 	srv := registryfileSlice(t)
 	model := `{"types":["chat"],"capabilities":{"thinking_levels":["low","medium","high"]},"price":{"input":1,"output":2},` +
-		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","capabilities":{"thinking_levels":["high"]},"timeout_ms":30000}]},` +
+		`"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","capabilities":{"thinking_levels":["high"]},"timeout_ms":30000,"first_token_ms":3000,"first_answer_ms":6000,"idle_ms":10000,"max_input_tokens":2400}]},` +
 		`{"vendors":[{"vendor":"fake-b","vendor_model":"small-1"}]}]}`
 	if resp, body := srv.Do(t, "PUT", "/admin/v1/objects/model/small-1", `{"spec":`+model+`}`, core.HeaderReason, "test"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("put small-1: %d %s", resp.StatusCode, body)
@@ -224,8 +246,10 @@ func TestApplyRoundTripAndPrune(t *testing.T) {
 	}
 	for _, d := range docs {
 		if d.Kind == core.KindModel && (!strings.Contains(string(d.Spec), `"timeout_ms":30000`) ||
+			!strings.Contains(string(d.Spec), `"first_token_ms":3000`) || !strings.Contains(string(d.Spec), `"first_answer_ms":6000`) ||
+			!strings.Contains(string(d.Spec), `"idle_ms":10000`) || !strings.Contains(string(d.Spec), `"max_input_tokens":2400`) ||
 			!strings.Contains(string(d.Spec), `"capabilities":{"thinking_levels":["high"]}`)) {
-			t.Fatalf("export lacks the route vendor's timeout or capabilities: %s\n%s", d.Spec, exported)
+			t.Fatalf("export lacks the route vendor's timeouts or capabilities: %s\n%s", d.Spec, exported)
 		}
 	}
 
@@ -363,6 +387,33 @@ func TestApplyBadBodies(t *testing.T) {
 		{"application/json", `[{"kind":"group","name":"a","spec":{}},{"kind":"group","name":"a","spec":{}}]`, "group a appears twice"},
 		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],` + route + `,"colour":"red"}}]`, "model small-1: "},
 		{"application/json", `[{"kind":"group","name":"a","spec":{},"extra":1}]`, "extra"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","timeout_ms":2000,"first_token_ms":2000}]}]}}]`,
+			"route[0].vendors[0].first_token_ms: must be below timeout_ms (2000)"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","max_input_tokens":0}]}]}}]`,
+			"route[0].vendors[0].max_input_tokens: must be at least 1; leave it out for no limit"},
+		{"application/yaml", "kind: model\nname: small-1\nspec:\n  types: [chat]\n  route:\n    - vendors:\n        - {vendor: fake-a, vendor_model: small-1, max_input_tokens: -2400}\n",
+			"route[0].vendors[0].max_input_tokens: must be at least 1; leave it out for no limit"},
+		// A rate limit at entry and the route entry that names it are checked on load as on a write.
+		{"application/json", `[{"kind":"rate_limit","name":"per-entry","spec":{"split_by":["tenant"],"rpm":1.5,"at":"entry"}}]`, "rpm"},
+		{"application/yaml", "kind: rate_limit\nname: per-entry\nspec: {split_by: [tenant], rpm: -600, at: entry}\n", "rpm: must be above 0"},
+		{"application/yaml", "kind: rate_limit\nname: per-entry\nspec: {split_by: [tenant], rpm: 600, at: entry, bucket_limits: {acme: -1}}\n",
+			`bucket_limits: the limit of "acme" must be 0 (not limited) or more`},
+		{"application/yaml", "kind: rate_limit\nname: per-entry\nspec: {split_by: [tenant], rpm: 600, at: entry, bucket_limits: {acme: 0.5}}\n", "bucket_limits"},
+		{"application/yaml", "kind: rate_limit\nname: per-entry\nspec: {rpm: 600, at: entry, wait_ms: 1000}\n", "wait_ms: must be 0 with at entry"},
+		{"application/yaml", "kind: model\nname: small-1\nspec:\n  types: [embedding]\n  route:\n    - vendors:\n        - {vendor: fake-a, vendor_model: small-1, rate_limit: per-entry}\n",
+			"route[0].vendors[0].rate_limit: applies to chat and evaluation calls only, and the model's types include neither"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","lane":"batch","rate_limit":"per-entry"}]}]}}]`,
+			"route[0].vendors[0].rate_limit: applies to live calls only"},
+		{"application/yaml", "kind: model\nname: small-1\nspec:\n  types: [chat]\n  route:\n    - vendors:\n        - {vendor: fake-a, vendor_model: small-1, rate_limit: per-entry}\n      pool: {}\n",
+			"route[0].vendors[0].rate_limit: not supported on pool tiers"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","timeout_ms":2000,"first_answer_ms":2500}]}]}}]`,
+			"route[0].vendors[0].first_answer_ms: must be below timeout_ms (2000)"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","first_token_ms":3000,"first_answer_ms":3000}]}]}}]`,
+			"route[0].vendors[0].first_token_ms: must be below first_answer_ms (3000)"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","first_answer_ms":-1}]}]}}]`,
+			"first_answer_ms: must be >= 0"},
+		{"application/json", `[{"kind":"model","name":"small-1","spec":{"types":["chat"],"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"small-1","idle_ms":0.5}]}]}}]`,
+			"idle_ms"},
 		{"application/json", `{"kind":"group"}`, "JSON array"},
 		{"application/yaml", "kind: group\nname: a\nspec: {}\n---\nkinds: group\n", "document 2: "},
 		{"application/yaml", "kind: [\n", "document 1: "},
@@ -370,8 +421,9 @@ func TestApplyBadBodies(t *testing.T) {
 		resp, body := registryfileApply(t, srv, c.contentType, "", c.body)
 		registryfileError(t, resp, body, http.StatusBadRequest, "invalid", c.want)
 	}
-	resp, body := srv.Do(t, "POST", "/admin/v1/apply", "kind: group\nname: a\nspec: {}\n", "Content-Type", "application/yaml")
-	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", core.HeaderReason)
+	resp, body := srv.Do(t, "POST", "/admin/v1/apply", "kind: group\nname: a\nspec: {}\n", "Content-Type", "application/yaml",
+		core.HeaderReason, longNote)
+	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", tooLongNote)
 	resp, body = registryfileApply(t, srv, "application/yaml", "prune=maybe", "kind: group\nname: a\nspec: {}\n")
 	registryfileError(t, resp, body, http.StatusBadRequest, "invalid", "prune must be true or false")
 	resp, body = registryfileApply(t, srv, "application/yaml", "", strings.Repeat("#", 8<<20+1))
@@ -578,7 +630,7 @@ func TestExportApplyEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := newest[0]; c.Kind != core.KindModel || c.Name != "small-1" || c.Reason != "bobr apply" || c.Actor != "admin" {
+	if c := newest[0]; c.Kind != core.KindModel || c.Name != "small-1" || c.Reason != "" || c.Actor != "admin" {
 		t.Fatalf("the change = %+v", c)
 	}
 	obj, err := srv.Store.GetObject(ctx, "demo", core.KindModel, "small-1")

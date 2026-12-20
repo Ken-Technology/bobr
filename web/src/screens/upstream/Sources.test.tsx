@@ -1,0 +1,393 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { headerProblem } from '../../lib/objects';
+import { renderWithApp } from '../../test/render';
+import { inboxItems, inboxRoutes } from '../inbox/fixtures';
+import { openHref, openLabel } from '../inbox/links';
+import type { InboxItem } from '../inbox/types';
+import { fixtures as registry } from '../registry/fixtures';
+import { sourceRoutes, sources } from './fixtures';
+import { RULE_KINDS } from './rules';
+import { errorWords, every, sourceState, statParts, statText, switchedText, switchSentence, syncText, vendorState } from './sources';
+
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+const NOW = new Date('2026-12-15T12:00:00Z');
+const at = (min: number) => new Date(NOW.getTime() - min * 60e3).toISOString();
+const named = (n: string) => sources().find((s) => s.name === n)!;
+const syncs = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/catalog/sync');
+// countCell is the rule row's Last 30 days cell that reads text.
+const countCell = (text: string) => waitFor(() => {
+  const td = [...document.querySelectorAll('.up-rules td.up-n')].find((c) => c.textContent === `Last 30 days: ${text}`);
+  if (!td) throw new Error(`no count cell reads ${text}`);
+  return td as HTMLElement;
+});
+const DOT = '\u00a0· ';
+
+describe('sources in words', () => {
+  it('says how often', () => {
+    expect(every(3600)).toBe('Every hour');
+    expect(every(21600)).toBe('Every 6 hours');
+    expect(every(900)).toBe('Every 15 minutes');
+  });
+
+  it('says how the last check went', () => {
+    expect(sourceState({ ...named('modelsdev'), state: { name: 'modelsdev', failures: 0, last_ok_at: at(120) } }, NOW))
+      .toEqual({ text: 'Checked 2 h ago', tone: 'ok' });
+    expect(sourceState({ ...named('demo'), state: { name: 'demo', failures: 2, last_error: 'demo.yaml: bad price', last_ok_at: at(90) } }, NOW))
+      .toEqual({ text: 'Failed: demo.yaml: bad price. Last good check 1 h ago.', tone: 'fail' });
+    expect(sourceState(named('openrouter'), NOW)).toEqual({ text: 'Off', tone: 'none' });
+    expect(sourceState({ ...named('modelsdev'), skipped: 'offline' }, NOW)).toEqual({ text: 'Off: this server fetches nothing (offline)', tone: 'none' });
+    expect(sourceState({ ...named('modelsdev'), last_status: '' }, NOW)).toEqual({ text: 'Never checked', tone: 'none' });
+    expect(vendorState({ vendor: 'fake-c', failures: 3, last_error: 'GET https://fake-c.example.com/v1/models: HTTP 401', listed: 14, last_ok_at: at(60 * 3) }, NOW))
+      .toEqual({ text: 'Failed: the key was refused (HTTP 401). Last listed 3 h ago.', tone: 'fail' });
+    expect(sourceState({ ...named('modelsdev'), last_status: 'failed', state: { name: 'modelsdev', failures: 3, last_error: 'GET https://models.dev/api.json: HTTP 401' } }, NOW))
+      .toEqual({ text: 'Failed: access was refused (HTTP 401).', tone: 'fail' });
+    expect(sourceState({ ...named('vendors'), last_status: 'failed', state: { name: 'vendors', failures: 3,
+      last_error: 'fake-b: GET https://fake-b.example.com/v1/models: HTTP 503; fake-c: dial tcp: connection refused' } }, NOW))
+      .toEqual({ text: 'Failed: fake-b: could not be read (HTTP 503); fake-c: dial tcp: connection refused.', tone: 'fail' });
+  });
+
+  it('puts an HTTP answer into words, as the inbox titles do', () => {
+    expect(errorWords('fake-b: GET https://fake-b.example.com/v1/models: HTTP 403; fake-c: dial tcp: connection refused', true))
+      .toBe('fake-b: the key was refused (HTTP 403); fake-c: dial tcp: connection refused');
+    expect(errorWords('GET https://models.dev/api.json: HTTP 403', false)).toBe('access was refused (HTTP 403)');
+    expect(errorWords('GET https://models.dev/api.json: HTTP 503', false)).toBe('could not be read (HTTP 503)');
+    expect(errorWords('demo.yaml: bad price', false)).toBe('demo.yaml: bad price');
+    expect(errorWords(undefined, true)).toBeUndefined();
+  });
+
+  it('says how a sync went', () => {
+    expect(syncText({
+      runs: [
+        { id: 1, source: 'modelsdev', project: '', started_at: at(0), status: 'ok' },
+        { id: 2, source: 'litellm', project: '', started_at: at(0), status: 'not_modified' },
+        { id: 3, source: 'demo', project: '', started_at: at(0), status: 'failed', error: 'demo.yaml: bad price' },
+      ],
+      moves: [], notices: [], running: ['vendors'],
+    })).toBe("models.dev: checked. LiteLLM: no change since the last check. demo: failed, demo.yaml: bad price. Your vendors' lists: already running.");
+    expect(syncText({
+      runs: [{ id: 4, source: 'litellm', project: '', started_at: at(0), status: 'failed', error: 'GET https://litellm.example.com/prices.json: HTTP 502' }],
+      moves: [], notices: [], running: [],
+    })).toBe('LiteLLM: failed, could not be read (HTTP 502).');
+  });
+
+  it('says how many prices an ok run held back', () => {
+    const run = (n: number) => ({ id: 5, source: 'demo', project: '', started_at: at(0), status: 'ok' as const, counts: { prices_held: n } });
+    expect(syncText({ runs: [run(2)], moves: [], notices: [], running: [] })).toBe('demo: checked, 2 prices held back.');
+    expect(syncText({ runs: [run(1)], moves: [], notices: [], running: [] })).toBe('demo: checked, 1 price held back.');
+    expect(syncText({ runs: [run(0)], moves: [], notices: [], running: [] })).toBe('demo: checked.');
+  });
+
+  it('says what turning a source on or off does', () => {
+    expect(switchSentence(named('modelsdev'), false)).toBe(
+      'bobr stops fetching models.dev for every project on this server. What it already wrote stays as it is.');
+    expect(switchSentence(named('openrouter'), true)).toBe(
+      "bobr fetches OpenRouter every 6 hours, for every project on this server. Read OpenRouter's terms first: bobr fetches its list and never ships it.");
+    expect(switchSentence(named('demo'), true)).toBe('bobr reads demo every 6 hours, for every project on this server.');
+    expect(switchSentence(named('vendors'), false)).toBe(
+      "bobr stops reading every vendor's model list, in every project on this server: no new model, newer version or gone id is found until they are on again. What bobr already found stays.");
+    expect(switchSentence(named('vendors'), true)).toBe("bobr reads every vendor's model list every hour again, in every project on this server.");
+    expect(switchedText(named('modelsdev'), false)).toBe('models.dev is off.');
+    expect(switchedText(named('vendors'), true)).toBe("The vendors' lists are on.");
+  });
+
+  it('counts 30 days per kind', () => {
+    const zero = { waiting: 0, applied: 0, auto_applied: 0, dismissed: 0, closed_by_bobr: 0, undone: 0 };
+    const stats = { days: 30, kinds: [
+      { ...zero, kind: 'price_change', seen: 6, waiting: 2, applied: 2, auto_applied: 1, dismissed: 1 },
+      { ...zero, kind: 'new_version', seen: 2, auto_applied: 1, undone: 1 },
+      { ...zero, kind: 'new_model', seen: 38, waiting: 5, applied: 3, dismissed: 4, closed_by_bobr: 26 },
+      { ...zero, kind: 'limits_change', seen: 0 }] };
+    expect(statText(stats, 'price_change')).toBe(`6 seen: 2 waiting${DOT}2 applied${DOT}1 applied automatically${DOT}1 dismissed`);
+    expect(statText(stats, 'new_version')).toBe(`2 seen: 1 applied automatically${DOT}1 undone`);
+    expect(statText(stats, 'new_model')).toBe(`38 seen: 5 waiting${DOT}3 applied${DOT}4 dismissed${DOT}26 closed by bobr`);
+    expect(statText(stats, 'limits_change')).toBe('None');
+    expect(statText(undefined, 'price_change')).toBe('–');
+  });
+
+  it('gives each count the inbox tab that lists its items, and none to applied or undone', () => {
+    const stats = { days: 30, kinds: [
+      { kind: 'price_change', seen: 6, waiting: 1, applied: 1, auto_applied: 1, dismissed: 1, closed_by_bobr: 1, undone: 1 }] };
+    expect(statParts(stats, 'price_change')).toEqual({ seen: '6 seen', parts: [
+      { text: '1 waiting', state: 'open' }, { text: '1 applied' }, { text: '1 applied automatically', state: 'auto_applied' },
+      { text: '1 dismissed', state: 'dismissed' }, { text: '1 closed by bobr', state: 'dismissed' }, { text: '1 undone' },
+    ] });
+    const parts = (statParts(stats, 'price_change') as { parts: { text: string; state?: string }[] }).parts;
+    expect(parts.filter((p) => p.state === undefined).map((p) => p.text)).toEqual(['1 applied', '1 undone']);
+    expect(statText(stats, 'price_change')).toBe(`6 seen: 1 waiting${DOT}1 applied${DOT}1 applied automatically${DOT}1 dismissed${DOT}1 closed by bobr${DOT}1 undone`);
+    expect([statParts(undefined, 'price_change'), statParts({ kinds: [{ ...stats.kinds[0], seen: 0 }] }, 'price_change')]).toEqual(['–', 'None']);
+  });
+
+  it('opens a failing source item on this page', () => {
+    const it0 = { ...inboxItems(new Date())[0], kind: 'source_failing', subject: { kind: 'source', name: 'modelsdev' } } as InboxItem;
+    expect(openHref(it0)).toBe('#/upstream');
+    expect(openLabel(it0)).toBe('Open sources');
+  });
+
+  it("still opens a failing vendor list on the vendor's page, and a catalog review on the queue", () => {
+    const base = inboxItems(new Date())[0];
+    const list = { ...base, kind: 'source_failing', subject: { kind: 'vendor', name: 'fake-c' } } as InboxItem;
+    expect(openHref(list)).toBe('#/vendors/fake-c');
+    expect(openLabel(list)).toBe('Open vendor');
+    const review = { ...base, kind: 'catalog_review', subject: { kind: 'source', name: 'modelsdev' } } as InboxItem;
+    expect(openHref(review)).toBe('#/review');
+    expect(openLabel(review)).toBe('Open the review queue');
+  });
+});
+
+describe('where bobr looks', () => {
+  it('lists each vendor list and each catalog with its last check', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const lists = await screen.findByRole('table', { name: 'Vendor lists' });
+    const c = within(lists).getByText('fake-c').closest('tr') as HTMLElement;
+    expect(within(c).getByText(/^Failed: the key was refused \(HTTP 401\)/)).toBeTruthy();
+    // fake-a lists 7 ids that are not gone: the ids its page lists.
+    expect(within(within(lists).getByText('fake-a').closest('tr') as HTMLElement).getByText('7')).toBeTruthy();
+    const catalogs = screen.getByRole('table', { name: 'Catalog sources' });
+    const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
+    expect(within(md).getByText('Every 6 hours')).toBeTruthy();
+    expect(within(md).getByRole('button', { name: 'Check models.dev now' })).toBeTruthy();
+    expect(within(within(catalogs).getByText('OpenRouter').closest('tr') as HTMLElement).queryByRole('button')).toBeNull();
+    expect(within(within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement).queryByRole('button')).toBeNull();
+    // A file source goes by its catalog_source object's name, in mono like every object's name; a built-in one by its label.
+    expect(within(catalogs).getByText('demo').classList.contains('mono')).toBe(true);
+    expect(md.querySelector('.mono')).toBeNull();
+  });
+
+  it('checks one source, every vendor, or everything, with no note', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('button', { name: 'Check models.dev now' }));
+    expect(await screen.findByText('models.dev: checked.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check every vendor now' }).textContent).toBe('Check now');
+    await user.click(screen.getByRole('button', { name: 'Check every vendor now' }));
+    expect(await screen.findByText("Your vendors' lists: checked.")).toBeTruthy(); // a button is held while a sync runs
+    await user.click(screen.getByRole('button', { name: 'Check everything now' }));
+    await waitFor(() => expect(syncs(calls)).toHaveLength(3));
+    const [one, vendors, all] = syncs(calls);
+    expect(one.query.getAll('source')).toEqual(['modelsdev']);
+    expect(vendors.query.getAll('source')).toEqual(['vendors']);
+    expect(all.query.getAll('source')).toEqual([]);
+    expect(one.headers['X-Bobr-Reason']).toBeUndefined();
+    // the sources are read again after each sync
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/catalog/sources').length).toBeGreaterThanOrEqual(4));
+  });
+
+  it('says which check runs, and holds the others until it ends', async () => {
+    let release = () => {};
+    const slow: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/catalog/sync',
+      reply: () => new Promise((done) => {
+        release = () => done({ body: { runs: [{ id: 1, source: 'modelsdev', project: '', started_at: at(0), status: 'ok' }], moves: [], notices: [], running: [] } });
+      }),
+    };
+    const { user } = renderWithApp({ hash: '#/upstream', routes: [slow, ...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('button', { name: 'Check models.dev now' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check models.dev now' }).textContent).toBe('Checking...'));
+    expect(screen.getByRole('button', { name: 'Check LiteLLM now' }).textContent).toBe('Check now');
+    expect(screen.getByRole('button', { name: 'Check LiteLLM now' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Check everything now' }).getAttribute('aria-disabled')).toBe('true');
+    release();
+    expect(await screen.findByText('models.dev: checked.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check models.dev now' }).textContent).toBe('Check now');
+    expect(screen.getByRole('button', { name: 'Check everything now' }).getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it("shows the server's refusal", async () => {
+    const { user } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes({ limited: true }), ...registry] });
+    await user.click(await screen.findByRole('button', { name: 'Check models.dev now' }));
+    expect(await screen.findByText('catalog source modelsdev ran less than a minute ago; try again in 54s')).toBeTruthy();
+  });
+
+  it('reads the inbox count again after a sync, and not after a refusal', async () => {
+    const inboxReads = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/inbox').length;
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...inboxRoutes(), ...registry] });
+    const check = await screen.findByRole('button', { name: 'Check LiteLLM now' });
+    await waitFor(() => expect(inboxReads(calls)).toBeGreaterThan(0));
+    const before = inboxReads(calls);
+    await user.click(check);
+    expect(await screen.findByText('LiteLLM: no change since the last check.')).toBeTruthy();
+    await waitFor(() => expect(inboxReads(calls)).toBe(before + 1));
+  });
+
+  it('has no button for a source that is running now, and says so', async () => {
+    const running: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/catalog/sources',
+      reply: () => ({ body: { sources: sources().map((s) => (s.name === 'modelsdev' ? { ...s, last_status: 'running' as const } : s)) } }),
+    };
+    renderWithApp({ hash: '#/upstream', routes: [running, ...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
+    expect(within(md).getByText('Checking now')).toBeTruthy();
+    expect(within(md).queryByRole('button')).toBeNull();
+    expect(within(within(catalogs).getByText('LiteLLM').closest('tr') as HTMLElement).getByRole('button', { name: 'Check LiteLLM now' })).toBeTruthy();
+  });
+
+  it("shows a role refusal's message", async () => {
+    const forbidden: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/catalog/sync',
+      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'this needs the change role' } } }),
+    };
+    const { user } = renderWithApp({ hash: '#/upstream', routes: [forbidden, ...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('button', { name: 'Check everything now' }));
+    expect((await screen.findByRole('status')).textContent).toBe('this needs the change role');
+  });
+
+  it('names the count in each rule row for a phone, whose table head is hidden, and leaves the retirement row out', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const cell = await countCell(`3 seen: 1 waiting${DOT}1 applied automatically${DOT}1 closed by bobr`);
+    expect(within(cell).getByText('Last 30 days:').className).toBe('up-lbl');
+    const retiring = screen.getByText('A model is retiring, or a vendor no longer lists it').closest('tr') as HTMLElement;
+    expect(retiring.querySelector('td.up-n')!.classList.contains('up-skip')).toBe(true);
+    expect(retiring.querySelector('td.up-n')!.textContent).toBe('Not counted');
+  });
+
+  it('has no check buttons for a reader, and counts 30 days per rule', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [signedInAs('read'), ...sourceRoutes(), ...registry] });
+    await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(screen.queryByRole('button', { name: /^Check/ })).toBeNull();
+    expect(await countCell(`3 seen: 1 waiting${DOT}1 applied automatically${DOT}1 closed by bobr`)).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Last 30 days' })).toBeTruthy();
+  });
+
+  it('links each count to the inbox tab that lists its items, filtered to the kind', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const cell = await countCell(`3 seen: 1 waiting${DOT}1 applied automatically${DOT}1 closed by bobr`);
+    const kind = RULE_KINDS.find((k) => cell.closest('tr')!.textContent!.startsWith(k.when))!.kind;
+    expect(within(cell).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['1 waiting', `#/inbox?kind=${kind}`, 'link'],
+      ['1 applied automatically', `#/inbox?state=auto_applied&kind=${kind}`, 'link'],
+      ['1 closed by bobr', `#/inbox?state=dismissed&kind=${kind}`, 'link'],
+    ]);
+  });
+
+  it("links a vendor whose list failed to the vendor's page", async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const lists = await screen.findByRole('table', { name: 'Vendor lists' });
+    const c = within(lists).getByText('fake-c').closest('tr') as HTMLElement;
+    expect(within(c).getByRole('link', { name: 'Open the vendor page' }).getAttribute('href')).toBe('#/vendors/fake-c');
+    const a = within(lists).getByText('fake-a').closest('tr') as HTMLElement;
+    expect(within(a).queryByRole('link', { name: 'Open the vendor page' })).toBeNull();
+  });
+
+  it('lays both tables on one grid, so Last check, the switches and Check now line up', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    const lists = screen.getByRole('table', { name: 'Vendor lists' });
+    const widths = (t: HTMLElement) => [...t.querySelectorAll('col')].map((c) => (c as HTMLElement).style.width);
+    expect(widths(catalogs)).toEqual(['180px', '', '120px', '240px', '96px', '96px']);
+    expect(widths(lists)).toEqual(widths(catalogs));
+    expect(lists.querySelectorAll('.none')).toHaveLength(0); // a column that does not apply is blank, not a dash
+  });
+});
+
+describe('turning a source on or off', () => {
+  it('turns models.dev off after asking, with the note, and says so', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    const sw = within(catalogs).getByRole('switch', { name: 'models.dev on' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    await user.click(sw);
+    const dlg = await screen.findByRole('dialog', { name: 'Turn off models.dev?' });
+    expect(within(dlg).getByText(/^bobr stops fetching models\.dev for every project on this server\./)).toBeTruthy();
+    await user.type(within(dlg).getByRole('textbox', { name: 'Note (optional)' }), 'prices come from our own file now');
+    await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
+    expect(await screen.findByText('models.dev is off.')).toBeTruthy();
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/admin/v1/catalog/sources/modelsdev')!;
+    expect(JSON.parse(put.body!)).toEqual({ enabled: false });
+    expect(put.headers['X-Bobr-Reason']).toBe('prices come from our own file now');
+    await waitFor(() => {
+      const row = within(screen.getByRole('table', { name: 'Catalog sources' })).getByText('models.dev').closest('tr') as HTMLElement;
+      expect(within(row).getByRole('switch', { name: 'models.dev on' }).getAttribute('aria-checked')).toBe('false');
+      expect(within(row.querySelector('.up-swt') as HTMLElement).getByText('Off')).toBeTruthy();
+      expect(within(row).queryByRole('button', { name: 'Check models.dev now' })).toBeNull();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says what turning OpenRouter on does, and sends no note when none is given', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('switch', { name: 'OpenRouter on' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Turn on OpenRouter?' });
+    expect(within(dlg).getByText(/Read OpenRouter's terms first/)).toBeTruthy();
+    await user.click(within(dlg).getByRole('button', { name: 'Turn on' }));
+    expect(await screen.findByText('OpenRouter is on.')).toBeTruthy();
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/admin/v1/catalog/sources/openrouter')!;
+    expect(JSON.parse(put.body!)).toEqual({ enabled: true });
+    expect(put.headers['X-Bobr-Reason']).toBeUndefined();
+  });
+
+  it('reads each switch as a switch: On or Off beside it, before Check now, under a Checks head', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(within(catalogs).getByRole('columnheader', { name: 'Checks' })).toBeTruthy();
+    const md = within(catalogs).getByText('models.dev').closest('tr') as HTMLElement;
+    const sw = within(md).getByRole('switch', { name: 'models.dev on' });
+    expect(within(sw.closest('.up-swt') as HTMLElement).getByText('On')).toBeTruthy();
+    expect(md.textContent!.indexOf('On')).toBeLessThan(md.textContent!.indexOf('Check now'));
+    // The heading's switch, with its words, comes before the vendors' Check now.
+    const head = screen.getByRole('switch', { name: "Your vendors' lists on" }).closest('.up-h') as HTMLElement;
+    expect(head.textContent!.indexOf('On')).toBeLessThan(head.textContent!.indexOf('Check now'));
+    const ends = head.querySelector('.up-ends') as HTMLElement;
+    expect(within(ends).getByRole('switch', { name: "Your vendors' lists on" })).toBeTruthy();
+    expect(within(ends).getByRole('button', { name: 'Check every vendor now' })).toBeTruthy();
+    expect(within(md).getByRole('button', { name: 'Check models.dev now' }).closest('td')!.classList.contains('dtbl-aside')).toBe(true);
+    const seed = within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement;
+    expect(within(seed).getByText('Runs once').className).toBe('muted up-nw');
+    expect(within(seed).queryByRole('switch')).toBeNull();
+  });
+
+  it("puts the vendors' switch in its heading, and cancel writes nothing", async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const sw = await screen.findByRole('switch', { name: "Your vendors' lists on" });
+    expect(sw.closest('.up-h')).toBeTruthy();
+    await user.click(sw);
+    const dlg = await screen.findByRole('dialog', { name: "Turn off the vendors' lists?" });
+    await user.click(within(dlg).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('has no switch for the snapshot', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    const catalogs = await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(within(within(catalogs).getByText('Built-in snapshot').closest('tr') as HTMLElement).queryByRole('switch')).toBeNull();
+  });
+
+  it('draws no switch at all for a caller the server says may not change sources', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes({ editable: false }), ...registry] });
+    await screen.findByRole('table', { name: 'Catalog sources' });
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('refuses a note no header can carry, and writes nothing', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/upstream', routes: [...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('switch', { name: 'LiteLLM on' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Turn off LiteLLM?' });
+    const note = 'é'.repeat(501); // 1,002 bytes, over the 1,000 a header holds
+    await user.click(within(dlg).getByRole('textbox', { name: 'Note (optional)' }));
+    await user.paste(note);
+    await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
+    expect((await within(dlg).findByRole('alert')).textContent).toBe(headerProblem(note));
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    expect(screen.getByRole('dialog', { name: 'Turn off LiteLLM?' })).toBeTruthy();
+  });
+
+  it("keeps the dialog open with the server's refusal", async () => {
+    const refuse: FixtureRoute = {
+      method: 'PUT', path: '/admin/v1/catalog/sources/litellm',
+      reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'catalog sources are set in the catalog admin project, demo' } } }),
+    };
+    const { user } = renderWithApp({ hash: '#/upstream', routes: [refuse, ...sourceRoutes(), ...registry] });
+    await user.click(await screen.findByRole('switch', { name: 'LiteLLM on' }));
+    const dlg = await screen.findByRole('dialog', { name: 'Turn off LiteLLM?' });
+    await user.click(within(dlg).getByRole('button', { name: 'Turn off' }));
+    expect((await within(dlg).findByRole('alert')).textContent).toBe('catalog sources are set in the catalog admin project, demo');
+  });
+});

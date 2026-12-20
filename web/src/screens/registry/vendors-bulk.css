@@ -1,0 +1,24 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The vendor list (Vendors.tsx) and its bulk drawers (VendorsBulk.tsx). Under .rg like registry.css. */
+
+/* The list: short values stay on one line, the extra headers sit under the key, and the host under the adapter
+   (cut where it does not fit; its title holds the whole URL). The table fits the shared 1000px page. "Needs you"
+   is an amber pill that opens the inbox: it waits on a person. A row's More menu drops below the table, so the table's sideways scroll lets it
+   out while it is open. */
+.rg .vb-nw{white-space:nowrap}
+.rg .vb-sub{display:block;font-size:12px;white-space:nowrap}
+.rg .vb-host{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.rg .vb-needs{color:var(--amber)}
+.rg a.vb-needs{margin-top:3px;text-decoration:none}
+.rg a.vb-needs:hover{box-shadow:inset 0 0 0 1px var(--amber)}
+.rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}
+
+/* The drawers: the Now block of Price setting, and Rotate key's warning and hint. */
+.rg .vb-block{display:flex;flex-direction:column;gap:6px}
+.rg .vb-l{margin:0;font-size:12.5px;font-weight:500;color:var(--text-2)}
+.rg .vb-now{list-style:none;margin:0;padding:8px 12px;display:flex;flex-direction:column;gap:4px;border-radius:8px;background:var(--well);font-size:13px}
+.rg .vb-now li{display:flex;justify-content:space-between;gap:12px;color:var(--text-2)}
+.rg .vb-warn{margin:0;padding:10px 12px;border-radius:6px;background:var(--amber-bg);font-size:13px}
+.rg .vb-hint{margin:-6px 0 0;font-size:12.5px;color:var(--muted)}

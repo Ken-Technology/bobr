@@ -90,7 +90,7 @@ describe('trace view: header and tree', () => {
 
     const s6 = rows[5];
     expect(within(s6).getByText('chat')).toBeTruthy();
-    expect(within(s6).getByText('through bobr').className).toContain('vi');
+    expect(within(s6).getByText('through bobr').className.split(' ')).toContain('ol');
     expect(within(s6).getByText('fell back').className).toContain('am');
     expect(within(s6).queryByText(/cache/)).toBeNull(); // support.reply skips the response cache
     expect(within(s6).getByText('large-1')).toBeTruthy();
@@ -159,9 +159,11 @@ describe('trace view: side panel', () => {
     await user.click(pick(row(list, 2)));
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('true');
     const s3 = await panel('execute_tool lookup_order');
-    const [args] = await within(s3).findAllByText(/"order_id": "1234"/);
-    expect(args.tagName).toBe('PRE');
-    expect(within(s3).getByText(/"status": "shipped"/).tagName).toBe('PRE');
+    // A span's own input and output read as rows of keys and values, never as JSON.
+    const [arg] = await within(s3).findAllByText('order_id', { selector: 'dt' });
+    expect(arg.nextElementSibling?.textContent).toBe('1234');
+    expect(within(s3).getByText('status', { selector: 'dt' }).nextElementSibling?.textContent).toBe('shipped');
+    expect(s3.textContent).not.toMatch(/[{}]|":/);
     expect(within(s3).getByText('lookup_order')).toBeTruthy(); // the tool, among the facts
     expect(within(s3).getByText('Started').nextElementSibling?.textContent).toMatch(/^[A-Z][a-z]{2} \d+, \d\d:\d\d:\d\d UTC$/);
     expect(within(s3).getByText('gen_ai.tool.call.arguments', { exact: false })).toBeTruthy();
@@ -467,7 +469,7 @@ describe('trace view: the span parameter', () => {
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('group', { name: 'Agent graph' })).toBeNull();
     const span = await screen.findByRole('complementary', { name: 'execute_tool lookup_order' });
-    await within(span).findAllByText(/"order_id": "1234"/); // the span's own panel, with its text
+    await within(span).findAllByText('order_id', { selector: 'dt' }); // the span's own panel, with its text
   });
 });
 

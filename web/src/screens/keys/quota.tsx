@@ -1,0 +1,71 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// Quotas: a quota is a budget limited to one caller (a key, an agent's key, a person) or one tenant. The
+// server lists them with what each has spent in its current window (GET /admin/v1/quotas). QuotaCell is a
+// list row's quota: a thin bar over "$412.06 of $1,000.00 a month", red past the limit with what that does to
+// the calls, or "No quota".
+import { type ReactElement, type ReactNode, useCallback } from 'react';
+import type { Quota, QuotaList } from '../../api/types';
+import { money, percent } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { EntityLink } from '../../ui/EntityLink';
+import './quota.css';
+
+export type { Quota } from '../../api/types';
+
+// useQuotas reads every quota of the project; of finds the quota of one caller or tenant by its name.
+export function useQuotas(): { data?: Quota[]; error?: unknown; loading: boolean; reload(): void; of(field: 'caller' | 'tenant', name: string): Quota | undefined } {
+  const r = useApi<QuotaList>('/admin/v1/quotas');
+  const data = r.data?.quotas;
+  const of = useCallback((field: 'caller' | 'tenant', name: string) => data?.find((q) => q[field] === name), [data]);
+  return { data, error: r.error, loading: r.loading, reload: r.reload, of };
+}
+
+// limitText is a quota's limit, as money writes it: "$1,000.00".
+export const limitText = (usd: number): string => money(usd);
+export const perWindow = (w: string): string => (w === 'day' ? 'a day' : 'a month');
+
+// quotaParts are a quota's text in the two pieces a narrow cell wraps between: "$412.06 of", "$1,000.00 a month".
+const quotaParts = (q: Quota): [string, string] => [`${money(q.spent_usd)} of`, `${limitText(q.limit_usd)} ${perWindow(q.window)}`];
+
+// quotaText is "$412.06 of $1,000.00 a month".
+export function quotaText(q: Quota): string {
+  return quotaParts(q).join(' ');
+}
+
+// atLimitWords is what a quota does once used up; mono puts the model in backticks, for a review sentence.
+export function atLimitWords(q: Pick<Quota, 'at_limit' | 'switch_to'>, mono = false): string {
+  if (q.at_limit === 'block') return 'block calls';
+  if (q.at_limit === 'alert') return 'only alert';
+  const model = q.switch_to ?? '';
+  return `switch to ${mono ? `\`${model}\`` : model}`;
+}
+
+// overWords is what a quota past its limit does to its holder's calls now, for its cell.
+export function overWords(q: Pick<Quota, 'at_limit' | 'switch_to'>): ReactNode {
+  if (q.at_limit === 'block') return 'Blocked';
+  if (q.at_limit === 'alert') return 'Over, alerting only';
+  return <>Switched to <span className="mono">{q.switch_to ?? ''}</span></>;
+}
+
+// QuotaCell is a row's quota: its bar amber from the quota's alert on, red past the limit with what that does to the
+// calls. With linkBudget, a quota that blocks names its budget as a link: "Blocked by quota.caller.ci-bot". Its text
+// keeps to one line where the table has room, else wraps after "of", so the column takes little of a full table.
+export function QuotaCell({ q, linkBudget = false }: { q?: Quota; linkBudget?: boolean }): ReactElement {
+  if (!q) return <span className="qt-none">No quota</span>;
+  const over = q.share >= 1;
+  const warn = !over && q.share >= q.alert_at;
+  const [spent, limit] = quotaParts(q);
+  return (
+    <span className={over ? 'qt over' : warn ? 'qt warn' : 'qt'} title={`${percent(q.share)} used; at the limit: ${atLimitWords(q)}`}>
+      <span className="qt-bar" aria-hidden="true">
+        <span className="qt-fill" style={{ width: `${Math.min(100, Math.max(0, q.share * 100))}%` }} />
+      </span>
+      <span className="qt-t"><span className="qt-nw">{spent}</span> <span className="qt-nw">{limit}</span></span>
+      {over && (linkBudget && q.at_limit === 'block'
+        ? <span className="qt-over">{'Blocked by '}<EntityLink kind="budget" name={q.budget} preview={false} className="qt-bud" title={q.budget} /></span>
+        : <span className="qt-over">{overWords(q)}</span>)}
+    </span>
+  );
+}

@@ -115,6 +115,56 @@ func TestCircuitOpensAfterFiveAndTriesOnce(t *testing.T) {
 	}
 }
 
+// TestRulesSayWhatTheGateDoes: what Rules tells is what the gate does, with its defaults and with set options.
+// A circuit opens at the Failures-th failure in a row and not before, for CoolDown; a billing failure skips every
+// model of the vendor for VendorCoolDown; a longer Retry-After opens a circuit for MaxOpen; and a timeout counts
+// only once the try ran for SlowTimeout.
+func TestRulesSayWhatTheGateDoes(t *testing.T) {
+	for _, o := range []gate.Options{{}, {Threshold: 3, CoolDown: 2 * time.Second, VendorCoolDown: time.Minute}} {
+		c := newClock()
+		g := gate.New(c, nil, o)
+		r := g.Rules()
+
+		a := target("fake-a")
+		for i := 0; i < r.Failures; i++ {
+			if refused := try(t, g, a, fail(core.ErrServer)); refused != nil {
+				t.Fatalf("%+v: failure %d of %d was refused: %v", o, i+1, r.Failures, refused)
+			}
+		}
+		wantRefused(t, try(t, g, a, nil), core.ErrCircuitOpen, r.CoolDown)
+
+		b1, b2 := target("fake-b"), target("fake-b")
+		b2.Model = "large-1"
+		if refused := try(t, g, b1, fail(core.ErrBilling)); refused != nil {
+			t.Fatal(refused)
+		}
+		wantRefused(t, try(t, g, b2, nil), core.ErrCircuitOpen, r.VendorCoolDown)
+
+		long := target("fake-c")
+		if refused := try(t, g, long, &core.VendorError{Kind: core.ErrRateLimit, RetryAfter: r.MaxOpen + time.Hour}); refused != nil {
+			t.Fatal(refused)
+		}
+		wantRefused(t, try(t, g, long, nil), core.ErrCircuitOpen, r.MaxOpen)
+
+		slow := target("fake-c")
+		slow.Model = "embed-1"
+		for _, ran := range []time.Duration{r.SlowTimeout - time.Millisecond, r.SlowTimeout} {
+			for i := 0; i < r.Failures; i++ {
+				done := allow(t, g, slow)
+				c.Add(ran)
+				done(core.Usage{}, fail(core.ErrTimeout))
+			}
+			refused := try(t, g, slow, nil)
+			if ran < r.SlowTimeout && refused != nil {
+				t.Fatalf("%+v: timeouts after %v opened the circuit: %v", o, ran, refused)
+			}
+			if ran == r.SlowTimeout {
+				wantRefused(t, refused, core.ErrCircuitOpen, r.CoolDown)
+			}
+		}
+	}
+}
+
 // TestStaleSuccessKeepsTheCircuitOpen: a try that started before the circuit opened and succeeds after it
 // opened does not close it.
 func TestStaleSuccessKeepsTheCircuitOpen(t *testing.T) {
@@ -549,6 +599,109 @@ func TestTimeoutRule(t *testing.T) {
 	}
 }
 
+// A stream that its route vendor's first_token_ms cut (VendorError.FirstToken) counts once it ran for that bound,
+// shorter than 5 s: a vendor that takes requests and never streams opens the circuit. Another timeout on the same
+// entry, such as a call that is not streamed and met the caller's deadline, still needs 5 s or the entry's timeout_ms.
+func TestFirstTokenTimeoutRule(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	cut := func(tg core.Target, ran time.Duration, err func() *core.VendorError) {
+		t.Helper()
+		for i := 0; i < 5; i++ {
+			done := allow(t, g, tg)
+			c.Add(ran)
+			done(core.Usage{}, err())
+		}
+	}
+	firstToken := func() *core.VendorError { return &core.VendorError{Kind: core.ErrTimeout, FirstToken: true} }
+
+	a := target("fake-a")
+	a.Route.FirstTokenMS = 200
+	cut(a, 200*time.Millisecond, func() *core.VendorError { return fail(core.ErrTimeout) })
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after five 200 ms timeouts that first_token_ms did not cut: %v", r)
+	}
+	cut(a, 199*time.Millisecond, firstToken)
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after five first_token_ms cuts under 200 ms: %v", r)
+	}
+	cut(a, 200*time.Millisecond, firstToken)
+	if r := try(t, g, a, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_token_ms cuts of 200 ms: %+v", r)
+	}
+
+	// A first_token_ms of 5 s or more counts at 5 s, as timeout_ms does.
+	b := target("fake-b")
+	b.Route.FirstTokenMS = 60000
+	cut(b, 5*time.Second, firstToken)
+	if r := try(t, g, b, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_token_ms cuts of 5 s: %+v", r)
+	}
+}
+
+// A stream that its route vendor's first_answer_ms cut (VendorError.FirstAnswer) never counts at that bound: a model
+// that reasons without streaming it sends nothing until its answer, so a cut with no output says the vendor is slow
+// to answer, not down. It counts as a plain timeout does, once the try ran for 5 s, or for its timeout_ms when that
+// is shorter. One it cut while the vendor streamed reasoning (VendorError.Thinking) never counts, however long it
+// ran: the vendor is working.
+func TestFirstAnswerTimeoutRule(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	cut := func(tg core.Target, ran time.Duration, err *core.VendorError) {
+		t.Helper()
+		for i := 0; i < 5; i++ {
+			done := allow(t, g, tg)
+			c.Add(ran)
+			e := *err
+			done(core.Usage{}, &e)
+		}
+	}
+	silent := &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true}
+	thinking := &core.VendorError{Kind: core.ErrTimeout, FirstAnswer: true, Thinking: true}
+
+	// A reasoning model at first_answer_ms 3000 that streams no reasoning: five cuts of 3 s leave the circuit closed,
+	// so every call, a call that is not streamed too, still tries the vendor.
+	a := target("fake-a")
+	a.Route.FirstTokenMS, a.Route.FirstAnswerMS = 100, 3000
+	cut(a, 3*time.Second, silent)
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after five first_answer_ms cuts of 3 s with no output: %v", r)
+	}
+	cut(a, 3*time.Second, thinking)
+	if r := try(t, g, a, nil); r != nil {
+		t.Fatalf("after five first_answer_ms cuts of 3 s of reasoning: %v", r)
+	}
+	// From 5 s, a silent cut counts as any timeout does.
+	cut(a, 5*time.Second, silent)
+	if r := try(t, g, a, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_answer_ms cuts of 5 s with no output: %+v", r)
+	}
+
+	// A timeout_ms under 5 s is the floor instead: a silent cut counts once the try ran for it.
+	b := target("fake-b")
+	b.Route.FirstAnswerMS, b.Route.TimeoutMS = 3000, 4000
+	cut(b, 3*time.Second, silent)
+	if r := try(t, g, b, nil); r != nil {
+		t.Fatalf("after five first_answer_ms cuts of 3 s under timeout_ms 4000: %v", r)
+	}
+	cut(b, 4*time.Second, silent)
+	if r := try(t, g, b, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_answer_ms cuts that ran for timeout_ms 4000: %+v", r)
+	}
+
+	// A cut after reasoning never counts, however long the try ran.
+	d := target("fake-d")
+	d.Route.FirstAnswerMS = 60000
+	cut(d, time.Minute, thinking)
+	if r := try(t, g, d, nil); r != nil {
+		t.Fatalf("after five first_answer_ms cuts of a minute of reasoning: %v", r)
+	}
+	cut(d, 5*time.Second, silent)
+	if r := try(t, g, d, nil); r == nil || r.Kind != core.ErrCircuitOpen {
+		t.Fatalf("after five first_answer_ms cuts of 5 s with no output: %+v", r)
+	}
+}
+
 func TestVendorCircuitWait(t *testing.T) {
 	c := newClock()
 	g := newGate(c)
@@ -605,6 +758,28 @@ func TestRPM(t *testing.T) {
 		t.Fatal(r)
 	}
 	wantRefused(t, try(t, g, b, nil), core.ErrLimited, time.Minute)
+}
+
+// TestRPMEntryRateGivesBack: a try its rate limit at entry refused (EntryRate) sent nothing and gives its rpm token
+// back, so the next try still finds it. Any other try keeps it spent, one an adapter refused before sending (NotSent)
+// included, as before rate limits at entry.
+func TestRPMEntryRateGivesBack(t *testing.T) {
+	c := newClock()
+	g := newGate(c)
+	a := limited(target("fake-a"), core.Limits{RPM: 2})
+	for i, err := range []*core.VendorError{
+		{Kind: core.ErrLimited, NotSent: true, EntryRate: true},
+		{Kind: core.ErrLimited, NotSent: true, EntryRate: true},
+		{Kind: core.ErrUnavailable, NotSent: true},
+	} {
+		if r := try(t, g, a, err); r != nil {
+			t.Fatalf("try %d: %v", i+1, r)
+		}
+	}
+	if r := try(t, g, a, fail(core.ErrServer)); r != nil {
+		t.Fatalf("after the refusals: %v", r)
+	}
+	wantRefused(t, try(t, g, a, nil), core.ErrLimited, time.Minute/2)
 }
 
 func TestTPM(t *testing.T) {

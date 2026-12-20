@@ -51,9 +51,9 @@ spec:
 Because a JSON merge patch replaces the whole `route` list, two CLI commands edit one entry and write the model back with the version they read:
 
 ```sh
-bobr model lane add small-1 --vendor vendor-a --lane batch --tier 0 --vendor-model s1-batch --price-input 0.5 --price-output 2 --reason "batch at half price"
-bobr model lane add small-1 --vendor vendor-a --lane flex --tier 0 --service-tier flex --price-input 0.5 --price-output 2 --reason "flex at half price"
-bobr model lane remove small-1 --vendor vendor-a --lane flex --reason "flex is too busy"
+bobr model lane add small-1 --vendor vendor-a --lane batch --tier 0 --vendor-model s1-batch --price-input 0.5 --price-output 2 --note "batch at half price"
+bobr model lane add small-1 --vendor vendor-a --lane flex --tier 0 --service-tier flex --price-input 0.5 --price-output 2 --note "flex at half price"
+bobr model lane remove small-1 --vendor vendor-a --lane flex --note "flex is too busy"
 ```
 
 `--tier` counts from 0, and `--vendor-model` defaults to the vendor's sync entry in that tier. A second entry for the same vendor and lane is refused, and nothing changes. Both commands take `--dry-run` and `--on-behalf-of`, and need role `change`. They are CLI only: an agent edits a route with the `get` and `set` tools.
@@ -63,7 +63,7 @@ bobr model lane remove small-1 --vendor vendor-a --lane flex --reason "flex is t
 A vendor with a batch API gets a `batch` block. Each field is optional:
 
 ```sh
-bobr set vendor vendor-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --reason "vendor-a takes batches"
+bobr set vendor vendor-a --patch '{"batch": {"max_active": 10, "expected_minutes": 60}}' --note "vendor-a takes batches"
 ```
 
 | Field | Default | What it is |
@@ -82,7 +82,7 @@ bobr set vendor vendor-a --patch '{"batch": {"max_active": 10, "expected_minutes
 The `openai` API reads the ways vendors shaped like OpenAI's differ in their answers, with no setting: statuses in any letter case, `created_at` as Unix seconds or an RFC 3339 time, a batch error as OpenAI's `errors` list object, a bare `errors` list or an `error` string, a create answer wrapped in `job`, a batch list answered as a bare list, and result lines with `status_code` 0, which are read by their body. A vendor that uploads files elsewhere sets the three upload fields:
 
 ```sh
-bobr set vendor vendor-b --patch '{"batch": {"api": "openai", "upload_path": "/files/upload", "file_purpose": "batch-api", "file_name_field": "file_name"}}' --reason "vendor-b uploads batch files at /files/upload"
+bobr set vendor vendor-b --patch '{"batch": {"api": "openai", "upload_path": "/files/upload", "file_purpose": "batch-api", "file_name_field": "file_name"}}' --note "vendor-b uploads batch files at /files/upload"
 ```
 
 bobr finds a batch whose create got no answer by `metadata.bobr_chunk`. A vendor that drops a batch's metadata cannot be searched that way, so such a chunk is sent again. A batch list answered as a bare list is read whole, in no assumed order; when it holds 100 batches or more and none is the chunk's, the list may be cut, so bobr does not send the chunk again and looks again on the next round.
@@ -141,12 +141,13 @@ A failed row follows its route entry's rule for the failure kind (the entry's `o
 - `expired`, `server_error`, `rate_limit`, `timeout`, `unavailable`, `empty_output`, `bad_output`, `billing`, `auth`, `context_length`, `budget` and `privacy` go back to `queued` with that target left out for the row. The next plan picks the next target that fits, in any allowed lane.
 - `bad_request` and `refused` stop: the row fails, with the kind and the vendor's message.
 - A rule `retry` keeps the same target, at most twice.
+- `limited` is bobr's own back-pressure: an entry's `limits`, a budget's hold, or a [rate limit at entry](concepts/models-vendors-and-routes.md#cap-a-tenants-requests-a-minute-at-one-entry) whose every entry is full. Nothing was sent, so the row goes back to `queued` with no target left out, and the refusal is not one of its 4 placements. The chunk's entry waits for the refusal's `Retry-After`, at least a second, so its other rows are not refused too; a full rate limit at entry holds it until its bucket has room. When every full bucket was the row's tenant's, the entry is not held: only that tenant's rows wait, with no call and so no refusal, and start one at a time as the bucket refills, while other tenants' rows go on. A limited answer of the entry's own `limits` also halves the executor's share of them for a minute. A row bobr's own limits keep refusing fails with `limited` once it holds 100 ledger rows: about 100 refusals, some 17 minutes at the default 10-second tick. A row waiting for its tenant's rate limit at entry spends none, so a tenant's backlog of any length goes at its rate; the executor stamps the rows it holds that way every 5 minutes, so the recovery after a crash, which puts a row left running for 15 minutes back in the queue, leaves them in their chunk.
 
 A row is placed at most 4 times; then it fails with its last kind. A vendor batch that fails as a whole (its create refused, or its status `failed`) writes one ledger row per row with that kind, and each row follows the rules. A vendor batch still running an hour past its window is cancelled and its rows move on. After a crash or a restart, a batch sent just before is found at the vendor before anything is sent again.
 
 ## Late answers and hedge tax
 
-A cancelled or abandoned vendor batch is still read until it ends at the vendor, or until 6 hours past its window. The first answer for a row wins. A billed answer that comes after the row was answered elsewhere is never dropped: it becomes a ledger row, and the job's `superseded_usd` adds its cost. That is the hedge tax, in dollars. `bobr batch repoll <chunk> --reason R` reads an abandoned vendor batch again on demand and takes its billed answers.
+A cancelled or abandoned vendor batch is still read until it ends at the vendor, or until 6 hours past its window. The first answer for a row wins. A billed answer that comes after the row was answered elsewhere is never dropped: it becomes a ledger row, and the job's `superseded_usd` adds its cost. That is the hedge tax, in dollars. `bobr batch repoll <chunk> --note R` reads an abandoned vendor batch again on demand and takes its billed answers.
 
 ## Sync and flex rows
 
@@ -155,10 +156,10 @@ Sync and flex rows run through the same pipeline as a live call: resolution, pro
 **A live call can run on flex too.** Give an operation a `flex` setting, at any registry level:
 
 ```sh
-bobr set operation support.summarize --patch '{"settings": {"flex": {"min_deadline_ms": 300000}}}' --reason "slow calls may wait"
+bobr set operation support.summarize --patch '{"settings": {"flex": {"min_deadline_ms": 300000}}}' --note "slow calls may wait"
 ```
 
-Then a native call (`POST /v1/calls`) whose `deadline_ms` is at least `min_deadline_ms`, on a model with a flex entry, runs on flex first. When flex answers busy or times out and the deadline still leaves room for a sync call, the same call goes on on sync, under the same call id; its answer lists both attempts. The request header `X-Bobr-Lane: flex` or `X-Bobr-Lane: sync` forces the lane: a forced flex never goes on to sync, and with a privacy requirement it answers 400 `privacy_unmet`. The answer's `X-Bobr-Lane` names the lane that served it. A [rate limit](rate-limits.md) counts the call once on either lane, and its refusal is the answer: the call does not go on to sync, unless the flex run was refused only because the wait does not fit its share of the deadline, and the sync run can still wait for it.
+Then a native call (`POST /v1/calls`) whose `deadline_ms` is at least `min_deadline_ms`, on a model with a flex entry, runs on flex first. When flex answers busy or times out, or the input is over every flex entry's [`max_input_tokens`](concepts/models-vendors-and-routes.md#leave-out-a-vendor-that-cannot-take-the-input), or every flex entry's [rate limit at entry](concepts/models-vendors-and-routes.md#cap-a-tenants-requests-a-minute-at-one-entry) is full, and the deadline still leaves room for a sync call, the same call goes on on sync, under the same call id; its answer lists both attempts. The request header `X-Bobr-Lane: flex` or `X-Bobr-Lane: sync` forces the lane: a forced flex never goes on to sync, and with a privacy requirement it answers 400 `privacy_unmet`. The answer's `X-Bobr-Lane` names the lane that served it. A [rate limit](rate-limits.md) counts the call once on either lane, and its refusal is the answer: the call does not go on to sync, unless the flex run was refused only because the wait does not fit its share of the deadline, and the sync run can still wait for it.
 
 ## Open jobs
 
@@ -173,7 +174,7 @@ bobr batch close <id>
 
 ## Prefix order and warming
 
-Before a vendor batch is sent, its rows are sorted so rows sharing a prompt prefix (tools, system, first message) sit together. For each prefix with a cache hint shared by at least 50 rows, bobr makes one call with that prefix and `max_tokens: 1` to the same vendor just before the batch, so the batch reads a warm cache. A warm call is a ledger row with the job id and lane `sync` that belongs to no row, and an event `warmed`.
+Before a vendor batch is sent, its rows are sorted so rows sharing a prompt prefix (tools, system, first message) sit together. For each prefix with a cache hint shared by at least 50 rows, bobr makes one call with that prefix and `max_tokens: 1` to the same vendor just before the batch, so the batch reads a warm cache. A warm call is a ledger row with the job id and lane `sync` that belongs to no row, and an event `warmed`. A prefix over the vendor's sync entry's [`max_input_tokens`](concepts/models-vendors-and-routes.md#leave-out-a-vendor-that-cannot-take-the-input) is not warmed: the call sends nothing, its event says `context_length`, and the batch is sent as after any failed warm. A warm call counts at the sync entry's [rate limit at entry](concepts/models-vendors-and-routes.md#cap-a-tenants-requests-a-minute-at-one-entry) like any call: when its bucket is full, the call sends nothing, its event says `limited`, and the batch is sent the same way.
 
 ## Money
 
@@ -205,8 +206,10 @@ The project's `batch` settings, written with `bobr set settings` (role `admin`):
 | `max_running_jobs` | 100 | jobs in draft or running |
 
 ```sh
-bobr set settings --patch '{"batch": {"notify": ["ops"], "results_days": 3}}' --reason "tell ops when a job ends"
+bobr set settings --patch '{"batch": {"notify": ["ops"], "results_days": 3}}' --note "tell ops when a job ends"
 ```
+
+A row that names a tenant (`tenant` in the row) also goes, with its request and result, when that tenant's data is deleted ([Deleting a tenant's data](tenancy.md#deleting-a-tenants-data)). A row still queued is canceled first, so its job never sends it. A row still running, and every row of a job with a vendor batch that has not ended, stays until a later run of the delete after they have ended; of those, the rows that have ended lose their request and result at once.
 
 ## Limits
 
@@ -245,6 +248,7 @@ batch = client.batches.create(input_file_id=upload.id, endpoint="/v1/chat/comple
 - `completion_window` is the deadline: `24h`, or any `<n>m` or `<n>h` from 5 minutes to 168 hours. The job may use every lane.
 - The batch id is the job id, so `bobr batch show <id>` and the other job commands work on it too.
 - The status maps from the job: draft is `validating`, running is `in_progress` (`finalizing` once every row has ended), completed is `completed` (or `expired` when a row failed with kind `expired`), canceling is `cancelling`, canceled is `cancelled`. `request_counts` are `total`, `completed` and `failed`.
+- A tenant delete removes that tenant's rows from the batch. When they were the only rows that failed with kind `expired`, a completed batch then reads `completed` instead of `expired`. The output and error files no longer hold those rows, and `request_counts` stay as they were.
 - The output and error files are built from the rows when read. Reading a sensitive job's output file deletes the text it returns; a later read has `response` null and the error code `text_deleted`.
 - The batch object carries a `bobr` object, which the OpenAI client ignores: the job id, `by_lane`, `cost_usd`, `savings_usd` and `superseded_usd`.
 
@@ -268,7 +272,7 @@ Every command but `bobr batch submit` is one request and an MCP tool of its word
 | `bobr batch plan --rows FILE --op O` | `POST /v1/batch/plan` | `batch_plan` | `call` |
 | `bobr batch explain <id>` | `GET /admin/v1/batch/jobs/{id}/explain` | `batch_explain` | `read` |
 | `bobr batch targets` | `GET /admin/v1/batch/targets` | `batch_targets` | `read` |
-| `bobr batch repoll <chunk> --reason R` | `POST /admin/v1/batch/chunks/{id}/repoll` | `batch_repoll` | `change` |
+| `bobr batch repoll <chunk> --note R` | `POST /admin/v1/batch/chunks/{id}/repoll` | `batch_repoll` | `change` |
 | `bobr model lane add` and `remove` | the model, read then written | none | `change` |
 
 The SDKs have batch methods too: [Python](surfaces/sdk-python.md#batch-jobs), [TypeScript](surfaces/sdk-typescript.md#batch-jobs) and [C#](surfaces/sdk-csharp.md#batch-jobs). A job needs bobr to track its vendor batches, so no SDK falls back to the vendor for a job: with bobr down, each batch method fails with `gateway_unreachable` and sends nothing.

@@ -15,7 +15,7 @@ import (
 )
 
 // judgeX is the judge-x spec of testdata/judgex.json.
-func judgeX(t *testing.T) core.VendorSpec {
+func judgeX(t testing.TB) core.VendorSpec {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/judgex.json")
 	if err != nil {

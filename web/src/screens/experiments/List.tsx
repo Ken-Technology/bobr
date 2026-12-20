@@ -3,21 +3,26 @@
 
 // The experiment list: every experiment of the project, newest started first and drafts last, with
 // its current phase and the summary of its newest stored report. Filters by state and operation sit
-// in the hash query and go to the API as the same queries.
+// in the hash query and go to the API as the same queries. New experiment, for the change role, opens
+// the experiment form (ExperimentForm.tsx) over the list, on the operation the list is filtered by; a
+// created draft opens its page.
 import { Fragment, useEffect, useState } from 'react';
 import type { components } from '../../api/schema';
 import { delta, sig4 } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { FilterBar } from '../../ui/FilterBar';
 import { type Facet, filterHref, type Filters, filtersFrom } from '../../ui/filter';
-import { Card, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { Button, Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { ExperimentForm } from './ExperimentForm';
 import './list.css';
 
 type S = components['schemas'];
 type Summary = S['ExperimentSummary'];
 type Comparison = S['Comparison'];
-type Tone = 'violet' | 'amber' | 'green' | 'neutral' | 'red';
+type Tone = 'outline' | 'amber' | 'green' | 'neutral' | 'red';
 
 const PATH = '/admin/v1/experiments';
 const STATES: S['ExperimentState'][] = ['draft', 'running', 'stopped', 'concluded'];
@@ -25,7 +30,9 @@ const DAY = 86400e3;
 // FILTER_KEYS are the hash query keys the list reads; the bar's facets add their values.
 const FILTER_KEYS: Facet[] = [{ key: 'state', label: 'state' }, { key: 'operation', label: 'operation' }];
 
-const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'violet' };
+// A state's tone: green while it runs, amber once stopped, neutral for a draft, outline once concluded, as a finished
+// experiment asks nothing of anyone. Violet is only for selection, focus and the active tab.
+const STATE_TONE: Record<string, Tone> = { running: 'green', draft: 'neutral', stopped: 'amber', concluded: 'outline' };
 const SPLIT: Record<string, { tone: Tone; word: string; title: string }> = {
   ok: { tone: 'green', word: 'ok', title: 'Units per arm match the weights' },
   too_few: { tone: 'neutral', word: 'too few', title: 'Too few units to check the split yet' },
@@ -33,7 +40,7 @@ const SPLIT: Record<string, { tone: Tone; word: string; title: string }> = {
   leak: { tone: 'red', word: 'split leak', title: 'Some units reached more than one arm' },
 };
 const VERDICT_TONE: Record<string, Tone> = {
-  better: 'green', worse: 'red', equivalent: 'violet', undecided: 'neutral', untrustworthy: 'red', guardrail: 'amber',
+  better: 'green', worse: 'red', equivalent: 'neutral', undecided: 'neutral', untrustworthy: 'red', guardrail: 'red',
 };
 const VERDICT_TITLE: Record<string, string> = {
   untrustworthy: 'The split check failed, so no result is trusted',
@@ -120,7 +127,7 @@ function Row({ e, now }: { e: Summary; now: number }) {
   return (
     <div className="exl-tr">
       <span className="exl-name">
-        <a className="mono exl-link" href={href('experiments', e.name)}>{e.name}</a>
+        <a className="ent mono exl-link" href={href('experiments', e.name)}>{e.name}</a>
         <span className="mono exl-sub">{e.spec.operation}</span>
       </span>
       <span className="exl-state">
@@ -180,6 +187,9 @@ export function List({ query }: { query: URLSearchParams }) {
   ];
   const rows = [...(list.data?.experiments ?? [])].sort(newestFirst);
   const now = Date.now();
+  // New experiment is for the change role and up; the form opens over the list, and a created draft opens its page.
+  const creator = can(useSession(), 'change');
+  const [creating, setCreating] = useState(false);
 
   // Free text is an operation's name, as on the calls screen.
   const onFilter = (typed: Filters, free: string) => {
@@ -198,8 +208,9 @@ export function List({ query }: { query: URLSearchParams }) {
   } else if (!rows.length && !filtered) {
     body = (
       <EmptyState title="No experiments yet">
-        Create one with <code className="mono">bobr set experiment &lt;name&gt; --spec &lt;json&gt;</code>, then start it
-        with <code className="mono">bobr ab start &lt;name&gt;</code>.
+        {creator
+          ? 'An experiment compares the variants of one operation on live calls. Create one with New experiment.'
+          : 'An experiment compares the variants of one operation on live calls. Someone with the change role creates one here.'}
       </EmptyState>
     );
   } else if (!rows.length) {
@@ -218,13 +229,21 @@ export function List({ query }: { query: URLSearchParams }) {
   const empty = list.data && !rows.length && !filtered;
   return (
     <div className="exl">
-      <PageHeader icon="flask" title="Experiments" />
+      <SectionHeader tab="experiments"
+        actions={creator ? <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined} />
       <div className="scroll">
         <div className="content exl-stack">
           {!empty && <FilterBar facets={facets} value={filters} placeholder="Filter experiments" onChange={onFilter} />}
           {body}
         </div>
       </div>
+      {creating && (
+        <ExperimentForm operation={filters.operation} onClose={() => setCreating(false)}
+          onSaved={(o) => {
+            setCreating(false);
+            navigate(href('experiments', o.name));
+          }} />
+      )}
     </div>
   );
 }

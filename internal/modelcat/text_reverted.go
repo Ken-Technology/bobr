@@ -40,8 +40,11 @@ func revertText(n core.Notice) string {
 	if r := []rune(reason); len(r) > revertReasonMax {
 		reason = string(r[:revertReasonMax]) + "..."
 	}
-	return fmt.Sprintf("%s moved back from %s to %s.\n", m.Family, m.FromModel, m.ToModel) +
-		fmt.Sprintf("Reverted by %s: %s\n", m.Actor, reason) +
-		fmt.Sprintf("The catalog will not move %s to %s again by itself. To move it there: bobr family move %s --to %s --reason \"<why>\"",
+	by := fmt.Sprintf("Reverted by %s.\n", m.Actor) // a revert without a note
+	if reason != "" {
+		by = fmt.Sprintf("Reverted by %s: %s\n", m.Actor, reason)
+	}
+	return fmt.Sprintf("%s moved back from %s to %s.\n", m.Family, m.FromModel, m.ToModel) + by +
+		fmt.Sprintf("The catalog will not move %s to %s again by itself. To move it there: bobr family move %s --to %s --note \"<why>\"",
 			m.Family, m.Identity, m.Family, m.FromModel)
 }

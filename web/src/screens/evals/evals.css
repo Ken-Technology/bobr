@@ -3,13 +3,12 @@
 
 /* The evals screen. Every rule sits under .ev-page, the screen's root, so nothing reaches the other screens. */
 .ev-page{position:relative;display:flex;flex:1;min-height:0;flex-direction:column}
-.ev-page .ev-content{max-width:1240px;display:flex;flex-direction:column;gap:16px}
+.ev-page .ev-content{display:flex;flex-direction:column;gap:16px}
 .ev-page .ev-card{overflow:hidden}
 .ev-page .ev-ell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ev-page .ev-none{margin:0;padding:12px 16px 16px;font-size:13.5px}
+.ev-page .ev-stale{margin:0;padding:8px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45}
 .ev-page .ev-more{padding:10px 16px;border-top:1px solid var(--line);font-size:13px}
-.ev-page .ev-cmd{font-size:13px}
-.ev-page .ev-cmd code{font-family:var(--mono);font-size:12.5px;padding:2px 6px;border-radius:6px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
 
 /* the suites: a table on wide screens */
 .ev-page .ev-sr{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.3fr) 148px minmax(0,1.3fr) minmax(0,1.2fr);gap:14px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
@@ -23,6 +22,7 @@
 .ev-page .ev-ls b{font-weight:500}
 .ev-page .ev-lsv{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
 .ev-page .ev-lsc{font-size:12px}
+.ev-page .ev-lsm{font-size:12px}
 .ev-page .ev-g{display:flex;flex-direction:column;gap:1px;min-width:0}
 /* the reason: two lines at most, a link to the run, whose page shows every reason */
 .ev-page .ev-gr{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
@@ -57,7 +57,8 @@
 .ev-page .hdr .title{display:flex;align-items:center;gap:8px}
 .ev-page .ev-hs{color:var(--muted)}
 .ev-page .ev-hsep{color:var(--faint)}
-.ev-page .ev-facts{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--muted)}
+/* a section's heading over its cards, one step above a card's title, as a dialog's title */
+.ev-page .ev-h2{margin:8px 0 0;font-size:15px;font-weight:600;letter-spacing:-.005em}
 .ev-page .ev-imp{margin:0;padding:10px 14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2)}
 .ev-page .ev-cr{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.5fr) minmax(0,1.3fr) minmax(0,1.2fr) 84px 150px;gap:14px;align-items:center;min-height:48px;padding:6px 16px;border-top:1px solid var(--line);font-size:13.5px}
 .ev-page .ev-cr.th{min-height:34px;padding:0 16px;font-size:12px;color:var(--muted);border-top:0}
@@ -73,10 +74,6 @@
 .ev-page .ev-bfill{position:absolute;top:0;bottom:0;border-radius:4px;background:var(--violet);opacity:.45}
 .ev-page .ev-bdot{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:9px;background:var(--violet)}
 
-/* the gate */
-.ev-page .ev-reasons{margin:0;padding:0 16px 14px 34px;font-size:13.5px;line-height:1.5;color:var(--text-2)}
-.ev-page .ev-reasons li + li{margin-top:2px}
-
 /* the diff */
 .ev-page .ev-db{padding:10px 16px 14px;border-top:1px solid var(--line)}
 .ev-page .ev-dl{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:13.5px}
@@ -84,29 +81,14 @@
 .ev-page .ev-dc{margin-top:4px;font-size:13px;color:var(--text-2)}
 .ev-page .ev-flips{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:13px}
 .ev-page .ev-fl{display:inline-flex;gap:6px}
-.ev-page .ev-fl a{color:var(--violet)}
-.ev-page .ev-fl a:hover{text-decoration:underline;text-underline-offset:3px}
 .ev-page .ev-hf{margin-top:6px;font-size:13px}
 .ev-page .ev-pw{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:10px 16px;border-top:1px solid var(--line);font-size:13.5px}
 
 /* the cases */
-.ev-page .ev-cases .card-h .seg{margin-left:auto}
 .ev-page .ev-n{color:var(--faint);font-weight:400}
 .ev-page .ev-hold{margin:0;padding:4px 16px 10px;font-size:12.5px}
-.ev-page .ev-case{display:grid;gap:12px;align-items:center;min-height:38px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
-.ev-page .ev-case.th{min-height:34px;font-size:12px;color:var(--muted)}
-.ev-page a.ev-case:hover{background:var(--hover)}
-.ev-page .ev-case.sel,.ev-page .ev-case.sel:hover{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
-.ev-page .ev-case > *{min-width:0}
-.ev-page .ev-cid{display:flex;align-items:center;gap:6px}
-.ev-page .ev-r{text-align:right}
-.ev-page .ev-cell.grader_error{color:var(--amber)}
-.ev-page .ev-cell.error{color:var(--red)}
-.ev-page .ev-cell.unscored{color:var(--muted)}
-.ev-page .ev-clab{display:none}
 
-/* the case panel: wider than the kit's, so outputs sit side by side */
-.ev-page .ev-panel{width:860px}
+/* one case, opened in place (CaseDetail.tsx) */
 .ev-page .ev-sec{margin-bottom:20px}
 .ev-page .ev-sec h3{margin:0 0 8px;font-size:12.5px;font-weight:600}
 .ev-page .ev-box{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden}
@@ -147,12 +129,5 @@
   .ev-page .ev-cl{text-align:left}
   /* with no column headers, a lone "-" says nothing: a cost or latency not recorded is left out */
   .ev-page .ev-cr .ev-nr{display:none}
-  .ev-page .ev-case{grid-template-columns:minmax(0,1fr) !important;row-gap:2px;padding:8px 16px}
-  .ev-page .ev-case.th{display:none}
-  .ev-page .ev-cell{display:flex;justify-content:space-between;gap:10px;text-align:left}
-  .ev-page .ev-clab{display:inline;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ev-page .ev-cases .card-h{flex-wrap:wrap;padding-bottom:6px}
-  .ev-page .ev-cases .card-h .seg{margin-left:0;overflow-x:auto;max-width:100%}
-  .ev-page .ev-panel{width:auto}
   .ev-page .ev-outs{grid-template-columns:minmax(0,1fr)}
 }

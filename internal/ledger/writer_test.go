@@ -651,6 +651,7 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 		TraceID: "0af7651916cd43dd8448eb211c80319c", ParentSpanID: "b7ad6b7169203331", SessionID: "sess-1", Caller: "ci",
 		Payer: core.PayerTenant, TenantKeyID: "tk-1", Privacy: "zdr", PrivacyMet: true, Picked: "small-2",
 		Dimensions: 64, SchemaMode: "json_object", ThinkingCaller: core.ThinkingNone,
+		LeftOut: "left out for an input of about 3000 tokens: fake-a small-1 (max_input_tokens 2400)",
 	}
 	// Every field is set, so a field the ledger drops cannot hide behind its zero value.
 	v := reflect.ValueOf(row)

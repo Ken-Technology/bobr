@@ -9,7 +9,6 @@
 .ct .ct-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
 .ct .ct-note p{margin:0}
 .ct .ct-note p + p{margin-top:8px}
-.ct .ct-cmd{color:var(--text-2);overflow-wrap:anywhere}
 .ct .ct-err{font-size:12.5px;color:var(--red)}
 .ct .ct-note.ct-err{font-size:13.5px}
 .ct .ct-hint{font-size:12.5px}
@@ -18,7 +17,6 @@
 .ct .ct-link{color:var(--violet)}
 .ct .ct-link:hover{text-decoration:underline;text-underline-offset:3px}
 .ct .ct-name{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ct a.ct-name:hover{color:var(--violet)}
 
 /* the week's changes and the filter */
 .ct .ct-week{margin-bottom:16px}
@@ -45,6 +43,17 @@
 .ct .ct-offer > :nth-child(n+3):nth-child(-n+6){text-align:right}
 .ct .ct-offer.th{padding:0 16px}
 .ct .ct-names{margin:0;padding:4px 16px 16px;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
+.ct .ct-note .ct-names{padding:0}
+.ct .ct-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px;overflow-wrap:anywhere}
+
+/* the Add to project dialog. It is drawn on the page's body, outside .ct. */
+.am-form{display:flex;flex-direction:column;gap:16px}
+.am-vendors{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:0;border:0}
+.am-vendors legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.am-vendor{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13.5px}
+.am-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-width:0;overflow-wrap:anywhere}
+.am-id{font-size:12.5px}
+.am-vendor .sel-in{flex:none;width:136px}
 
 /* the family timeline: a line through one dot per member, this model's dot filled */
 .ct .ct-tl{margin:0;padding:2px 16px 12px;list-style:none}

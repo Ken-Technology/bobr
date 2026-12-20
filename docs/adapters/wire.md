@@ -23,7 +23,7 @@ A wire server serves each type at `{base_url}/{type}`, where `base_url` is the v
 | `POST /evaluate` | `evaluation` | one verdict per item and question |
 | `GET /types` | none | `{"types": [...]}`: the types the server serves |
 
-**Requests.** A request body is the canonical request of its type plus the vendor's model id in `model`. A transcription's audio comes as `url`, which bobr never fetches, or as base64 in `data`. Multichannel transcription is not part of the protocol yet: bobr answers a `multichannel` call `unavailable` without calling the vendor, and a transcript that holds `channels`, or a segment with a `channel`, is `bad_output`. An image edit (reference images or a mask) and an image call's `aspect_ratio`, `resolution`, `frame_count` and `frame_duration_ms` are not part of it either: bobr answers such a call `unavailable` without calling the vendor, so the route goes on to its next vendor and nothing is dropped. Every request carries the protocol version as `X-Bobr-Wire: 1` (the `Wire` header parameter of [api/wire.yaml](../../api/wire.yaml)), and the vendor key as `Authorization: Bearer <key>`. A vendor whose `key_header` is set sends `<key_header>: <key>` instead. A call that relies on a `request` [privacy claim](../tenancy.md) also carries the claim's headers, and its body fields at the top level of the body. A field the body already holds, a protocol field such as `model` or a caller's `extra`, must hold the same JSON value as the claim and is then sent once. Another value fails the attempt with kind `privacy` before anything is sent, so its row has status `refused`, and the route moves on to its next vendor: a caller's input never removes a claim's field.
+**Requests.** A request body is the canonical request of its type plus the vendor's model id in `model`. A transcription's audio comes as `url`, which bobr never fetches, or as base64 in `data`. Multichannel transcription is not part of the protocol yet: bobr answers a `multichannel` call `unavailable` without calling the vendor, and a transcript that holds `channels`, or a segment with a `channel`, is `bad_output`. An image edit (reference images or a mask) and an image call's `aspect_ratio`, `resolution`, `frame_count` and `frame_duration_ms` are not part of it either: bobr answers such a call `unavailable` without calling the vendor, so the route goes on to its next vendor and nothing is dropped. An image call's `output_compression`, `moderation`, `style` and `user` are not part of it either: bobr leaves them out of the body and serves the call without them. Every request carries the protocol version as `X-Bobr-Wire: 1` (the `Wire` header parameter of [api/wire.yaml](../../api/wire.yaml)), and the vendor key as `Authorization: Bearer <key>`. A vendor whose `key_header` is set sends `<key_header>: <key>` instead. A call that relies on a `request` [privacy claim](../tenancy.md) also carries the claim's headers, and its body fields at the top level of the body. A field the body already holds, a protocol field such as `model` or a caller's `extra`, must hold the same JSON value as the claim and is then sent once. Another value fails the attempt with kind `privacy` before anything is sent, so its row has status `refused`, and the route moves on to its next vendor: a caller's input never removes a claim's field.
 
 **Usage.** Every JSON answer carries `usage` in the canonical form: counts of 0 or more, a known `unit_kind`, valid `facts`, and never `units_counted`, which only bobr sets. A speech answer carries its usage as compact JSON in the `X-Bobr-Wire-Usage` header of the `/speak` answer; with none, bobr counts the characters of `input` and marks the usage `units_counted`. A transcript with no units bills its `duration` in seconds.
 
@@ -100,11 +100,11 @@ With `--json` it prints `base_url`, `.passed` (the cases that passed), `.total` 
 ## Add the vendor
 
 ```sh
-bobr vendor add fake-w --adapter wire --base-url http://127.0.0.1:9901/wire --reason "a wire vendor"
-printf k-j | bobr vendor key set fake-w --value - --reason "the fake-w key"
-bobr model add judge-w --tier fake-w --type evaluation --reason "a judge on the wire vendor"
-bobr price set judge-w --per-unit 0.0001 --unit-kind vendor_unit --reason "fake-w bills vendor units"
-bobr op add lead.tier --group leads --type evaluation --model judge-w --reason "tier leads on fake-w"
+bobr vendor add fake-w --adapter wire --base-url http://127.0.0.1:9901/wire --note "a wire vendor"
+printf k-j | bobr vendor key set fake-w --value - --note "the fake-w key"
+bobr model add judge-w --tier fake-w --type evaluation --note "a judge on the wire vendor"
+bobr price set judge-w --per-unit 0.0001 --unit-kind vendor_unit --note "fake-w bills vendor units"
+bobr op add lead.tier --group leads --type evaluation --model judge-w --note "tier leads on fake-w"
 ```
 
 A call of `lead.tier` then goes to `POST http://127.0.0.1:9901/wire/evaluate`. The fake answers a choice with its first option at 0.7 and a score with its middle level, and bills 100 units per pair:
@@ -199,7 +199,7 @@ PASS  usage_form  0 ms
 4 of 6 cases passed
 ```
 
-It exits 7. The server answers every call bobr makes; the two cases it fails test how it answers the test header. To pass them, read that header and answer `rate_limit` and `slow` as api/wire.yaml says. Then add it as a vendor with `--adapter wire --base-url http://127.0.0.1:9000`, and store the same key with `printenv JUDGE_KEY | bobr vendor key set <name> --value - --reason "the judge key"`.
+It exits 7. The server answers every call bobr makes; the two cases it fails test how it answers the test header. To pass them, read that header and answer `rate_limit` and `slow` as api/wire.yaml says. Then add it as a vendor with `--adapter wire --base-url http://127.0.0.1:9000`, and store the same key with `printenv JUDGE_KEY | bobr vendor key set <name> --value - --note "the judge key"`.
 
 ## Next
 

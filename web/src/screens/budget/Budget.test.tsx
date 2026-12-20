@@ -8,16 +8,18 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { dateShort } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { type BudgetStatus, dateTime, dayIn, ticks } from '../budgets/budgets';
-import { budgetFixtures } from '../budgets/fixtures';
+import { budgetFixtures, channelSettings } from '../budgets/fixtures';
+import { amountOf } from './budget';
 import { budgetAlerts, budgetDetailFixtures, budgetDetails } from './fixtures';
 import * as detail from './index';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// routesAt answers the detail and, behind it, the list's routes (the drawer reads the stored budget).
+// routesAt answers the detail and, behind it, the list's routes (the drawer reads the stored budget) and
+// the settings' notification channels (the form's Send alerts to).
 function routesAt(now = new Date()): FixtureRoute[] {
   const list = budgetFixtures(now);
-  return [...budgetDetailFixtures(now, list), ...list];
+  return [...budgetDetailFixtures(now, list), ...list, channelSettings()];
 }
 
 // signedInAs answers /admin/v1/me with a person of role.
@@ -33,7 +35,9 @@ const bucketGets = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GE
 const bucketLinks = () => within(screen.getByRole('table', { name: 'Buckets' })).getAllByRole('row').slice(1)
   .map((r) => within(r).getByRole('link').textContent);
 // The chart's caption on tenant-cap: the bucket forecast to run out next, and the two that already did.
-const CAPTION = 'Showing tenant=t-big, the next bucket forecast to run out. tenant=t-new and tenant=t-sw already ran out.';
+const CAPTION = 'Showing tenant t-big, the next bucket forecast to run out. tenant t-new and tenant t-sw already ran out.';
+// NO_DRIFT is fake-a-monthly's explain with no drift.
+const NO_DRIFT = "bobr's running count, $4.10, matches a fresh sum of the calls it counts.";
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
 const wholeGets = (calls: ApiRequest[]) => bucketGets(calls).filter((c) => !c.query.has('bucket') && !c.query.has('cursor'));
 const previews = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/budget-preview');
@@ -74,18 +78,19 @@ describe('budget detail screen', () => {
     const now = new Date();
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
     expect(await screen.findByText('Limit $5.00 per month')).toBeTruthy();
-    expect(await screen.findByText(/^Dollars of trusted attempts with vendor fake-a, month of \w+ \d{4}, UTC$/)).toBeTruthy();
+    expect(await screen.findByText(/^Dollars of calls through bobr with vendor fake-a, month of \w+ \d{4}, UTC$/)).toBeTruthy();
     expect(screen.getByText('Window: month, UTC')).toBeTruthy();
     const resets = new Date(budgetDetails(now).get('fake-a-monthly')!.status.resets_at!);
     expect(screen.getByText(`Resets ${MONTHS[resets.getUTCMonth()]} 1, 00:00 UTC`)).toBeTruthy();
     expect(screen.getByText('82% of $5.00 used')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'fake-a-monthly' })).toBeTruthy();
     expect(screen.getByText('soft')).toBeTruthy();
+    expect(screen.getByText('soft').className).toBe('pill nt');
     expect(screen.getByText('alert')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Budgets', current: false }).getAttribute('href')).toBe('#/budgets');
     const current = [...document.querySelectorAll('a[aria-current="page"]')];
     expect(current.length).toBeGreaterThan(0);
-    expect(current.every((a) => a.getAttribute('href') === '#/budgets' && a.textContent === 'Budgets')).toBe(true);
+    expect(current.every((a) => a.getAttribute('href') === '#/spend' && a.textContent === 'Spend')).toBe(true);
     expect(screen.queryByText(/^When spent/)).toBeNull();
 
     cleanup();
@@ -93,6 +98,7 @@ describe('budget detail screen', () => {
     expect(await screen.findByText('When spent, calls run on small-1')).toBeTruthy();
     expect(screen.getByText('Limit $3.00 per bucket')).toBeTruthy();
     expect(screen.getByText('hard')).toBeTruthy();
+    expect(screen.getByText('hard').className).toBe('pill nt');
 
     cleanup();
     renderWithApp({ hash: '#/budget/fc', routes: routesAt(now) });
@@ -100,6 +106,14 @@ describe('budget detail screen', () => {
     expect(await screen.findByText(`Window: total since ${dayIn(fc.starts_at!, fc.timezone)}`)).toBeTruthy();
     expect(screen.getByText('Limit $500.00 in total')).toBeTruthy();
     expect(screen.queryByText(/^Resets/)).toBeNull();
+  });
+
+  it('says the state the list says: a spent budget that switches to a cheaper model is over, not blocking', async () => {
+    renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
+    const st = await screen.findByText('over, not blocking', { selector: '.bdt-badges .st' });
+    expect(st.className).toBe('st warn');
+    expect(screen.getAllByText('over, not blocking', { selector: '.bdt-s .st' }).length).toBeGreaterThan(0);
+    expect(document.querySelector('.bud-fill.fail')).toBeNull();
   });
 
   it('draws the burn chart with the forecast', async () => {
@@ -121,30 +135,45 @@ describe('budget detail screen', () => {
   it('lists buckets by used share, searches and pages', async () => {
     const { calls, user } = renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
     await screen.findByRole('table', { name: 'Buckets' });
-    expect(bucketLinks()).toEqual(['tenant=t-new', 'tenant=t-sw', 'tenant=t-big']);
+    expect(bucketLinks()).toEqual(['tenant t-new', 'tenant t-sw', 'tenant t-big']);
     expect(screen.getByText('Showing', { exact: false }).textContent).toBe(CAPTION);
+    // Each bucket reads as words, its value in mono: tenant `t-new`.
+    const caption = screen.getByText('Showing', { exact: false });
+    expect([...caption.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['t-big', 't-new', 't-sw']);
 
     const search = screen.getByLabelText('Search buckets');
+    expect(search.getAttribute('placeholder')).toBe('Search buckets by tenant');
     await user.type(search, 't-new');
-    expect(bucketLinks()).toEqual(['tenant=t-new']);
+    expect(bucketLinks()).toEqual(['tenant t-new']);
 
     await user.clear(search);
     await user.type(search, 't-zzz{Enter}');
-    expect(await screen.findByText('No spend in tenant=t-zzz this window')).toBeTruthy();
+    const said = (text: string) => screen.findByText((_, el) => el?.tagName === 'P' && el.textContent === text);
+    expect(await said('No spend in tenant t-zzz this window')).toBeTruthy();
     expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=t-zzz')).toBe(true);
+    // The table's words look up the same kind of bucket.
+    await user.clear(search);
+    await user.type(search, 'tenant t-yyy{Enter}');
+    expect(await said('No spend in tenant t-yyy this window')).toBeTruthy();
+    expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=t-yyy')).toBe(true);
+    // "no tenant", as the table writes an empty value, looks up the bucket with no tenant.
+    await user.clear(search);
+    await user.type(search, 'no tenant{Enter}');
+    expect(await said('No spend in no tenant this window')).toBeTruthy();
+    expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=')).toBe(true);
 
     await user.clear(search);
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(bucketLinks()).toHaveLength(5));
     expect(bucketGets(calls).some((c) => c.query.get('cursor') === 'after-3')).toBe(true);
-    expect(bucketLinks()).toEqual(['tenant=t-new', 'tenant=t-sw', 'tenant=t-big', 'tenant=t-a', 'tenant=t-b']);
+    expect(bucketLinks()).toEqual(['tenant t-new', 'tenant t-sw', 'tenant t-big', 'tenant t-a', 'tenant t-b']);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 
-    await user.click(screen.getByRole('link', { name: 'tenant=t-a' }));
+    await user.click(screen.getByRole('link', { name: 'tenant t-a' }));
     expect(location.hash).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-a');
     expect(await screen.findByText('Show all buckets')).toBeTruthy();
     await waitFor(() => expect(bucketGets(calls).some((c) => c.query.get('bucket') === 'tenant=t-a')).toBe(true));
-    expect(await screen.findByRole('img', { name: /^Spend \$0\.9000 of \$3\.00 in bucket tenant=t-a so far this month/ })).toBeTruthy();
+    expect(await screen.findByRole('img', { name: /^Spend \$0\.90 of \$3\.00 in bucket tenant=t-a so far this month/ })).toBeTruthy();
   });
 
   it('keeps the page, the loaded buckets and the search while a bucket loads', async () => {
@@ -158,7 +187,7 @@ describe('budget detail screen', () => {
     const search = screen.getByLabelText('Search buckets') as HTMLInputElement;
     await user.type(search, 'tenant=');
 
-    await user.click(screen.getByRole('link', { name: 'tenant=t-a' }));
+    await user.click(screen.getByRole('link', { name: 'tenant t-a' }));
     expect(location.hash).toBe('#/budget/tenant-cap?bucket=tenant%3Dt-a');
     // The bucket's answer is held: the page still shows the budget, with every loaded row.
     await settle();
@@ -196,19 +225,16 @@ describe('budget detail screen', () => {
     await waitFor(() => expect(bucketGets(calls).some((c) => c.query.has('cursor'))).toBe(true));
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    const drawer = await screen.findByRole('complementary', { name: 'Edit budget tenant-cap' });
-    const box = (await within(drawer).findByLabelText('Spec')) as HTMLTextAreaElement;
-    const edited = box.value.replace('"limit": 3', '"limit": 4');
-    expect(edited).not.toBe(box.value);
-    await user.clear(box);
-    await user.click(box);
-    await user.paste(edited);
-    await user.type(within(drawer).getByLabelText('Reason'), 'Raise the per-tenant cap');
-    await user.click(within(drawer).getByRole('button', { name: 'Check' }));
-    await within(drawer).findByText('Save makes this change');
+    const limit = (await screen.findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement;
+    const drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    expect(limit.value).toBe('3');
+    await user.clear(limit);
+    await user.type(limit, '4');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await within(drawer).findByRole('button', { name: 'Save budget' });
     saved = true;
-    await user.click(within(drawer).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Edit budget tenant-cap' })).toBeNull());
+    await user.click(within(drawer).getByRole('button', { name: 'Save budget' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'budget tenant-cap' })).toBeNull());
 
     // The save reloads the budget and its explain, and the new first page starts the pages again.
     await waitFor(() => expect(wholeGets(calls)).toHaveLength(2));
@@ -219,7 +245,7 @@ describe('budget detail screen', () => {
     // The page asked before the save lands now: it belongs to the old pages, so it is dropped.
     open();
     await settle();
-    expect(bucketLinks()).toEqual(['tenant=t-new', 'tenant=t-sw', 'tenant=t-big']);
+    expect(bucketLinks()).toEqual(['tenant t-new', 'tenant t-sw', 'tenant t-big']);
     expect((screen.getByRole('button', { name: 'Load more' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -266,7 +292,8 @@ describe('budget detail screen', () => {
     const cap = await screen.findByRole('list', { name: 'Alert timeline' });
     expect(within(cap).getByText('Switched: calls run on small-1')).toBeTruthy();
     expect(within(cap).getByText('Blocked a call')).toBeTruthy();
-    expect(within(cap).getAllByText('tenant=t-new').length).toBeGreaterThan(0);
+    expect(within(cap).getAllByText('t-new', { selector: '.mono' }).map((e) => e.parentElement?.textContent)).toContain('tenant t-new');
+    expect(within(cap).queryByText('tenant=t-new')).toBeNull();
 
     cleanup();
     renderWithApp({ hash: '#/budget/fc', routes: routesAt(now) });
@@ -286,16 +313,22 @@ describe('budget detail screen', () => {
     }
   });
 
-  it('shows explain with no drift and copies the SQL', async () => {
+  it('shows explain with no drift as a sentence, the SQL folded away, and copies the SQL', async () => {
     const now = new Date();
     const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt(now) });
-    expect(await screen.findByText('No drift')).toBeTruthy();
+    expect(await screen.findByText(NO_DRIFT)).toBeTruthy();
     const explain = card('Explain');
-    expect(within(explain).getByText('Counter').nextElementSibling?.textContent).toBe('$4.10');
-    expect(within(explain).getByText('Ledger sum').nextElementSibling?.textContent).toBe('$4.10');
-    expect(within(explain).getByText('Anyone with read access to the database can run this query.')).toBeTruthy();
+    expect(within(explain).queryByText('Counter')).toBeNull();
+    expect(within(explain).queryByText('Ledger sum')).toBeNull();
+    const fold = explain.querySelector('details') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    const summary = fold.querySelector('summary')!;
+    expect(summary.textContent).toBe('The query behind the sum');
+    await user.click(summary);
+    expect(fold.open).toBe(true);
+    expect(within(fold).getByText('Anyone with read access to the database can run this query.')).toBeTruthy();
     const sql = budgetDetails(now).get('fake-a-monthly')!.explain.sql;
-    expect(explain.querySelector('pre.mono')?.textContent).toBe(sql);
+    expect(fold.querySelector('pre.mono')?.textContent).toBe(sql);
 
     // user-event puts its own clipboard on navigator; watch its writeText.
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
@@ -311,14 +344,18 @@ describe('budget detail screen', () => {
 
     cleanup();
     renderWithApp({ hash: '#/budget/fc', routes: routesAt(now) });
-    expect(await screen.findByText('Drift $0.5000: the daily check recounts it')).toBeTruthy();
-    expect(screen.queryByText('No drift')).toBeNull();
+    const { explain: fc, status: fcStatus } = budgetDetails(now).get('fc')!;
+    const fmt = (n: number) => amountOf(fcStatus.spec.metric, n);
+    expect(fc.drift).toBe(0.5);
+    expect(await screen.findByText(`bobr's running count is ${fmt(fc.counter)}, and a fresh sum of the calls it counts is ${fmt(fc.ledger)}: `
+      + '$0.50 apart. The daily check recounts it.')).toBeTruthy();
+    expect(screen.queryByText(/matches a fresh sum/)).toBeNull();
   });
 
   it('shows the bounds for a hard budget only', async () => {
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
-    expect(await screen.findByText('Can go over by about $0.1200 (tries in flight: 4)')).toBeTruthy();
-    expect(screen.getByText("Can refuse up to $0.3000 early (other processes' unused leases)")).toBeTruthy();
+    expect(await screen.findByText('Can go over by about $0.12 (tries in flight: 4)')).toBeTruthy();
+    expect(screen.getByText("Can refuse up to $0.30 early (other processes' unused leases)")).toBeTruthy();
 
     cleanup();
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
@@ -329,7 +366,7 @@ describe('budget detail screen', () => {
 
   it('shows the untrusted spend, muted when it is 0', async () => {
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
-    const line = await screen.findByText('$0.2000 in rows other apps posted. They never count toward this budget.');
+    const line = await screen.findByText('$0.20 in rows other apps posted. They never count toward this budget.');
     expect(line.className).toBe('bdt-line');
 
     cleanup();
@@ -376,7 +413,7 @@ describe('budget detail screen', () => {
       ],
     });
     expect(await screen.findByText('the alerts did not load')).toBeTruthy();
-    expect(await screen.findByText('No drift')).toBeTruthy();
+    expect(await screen.findByText(NO_DRIFT)).toBeTruthy();
     fail = false;
     await user.click(within(card('Alerts')).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('No alerts yet.')).toBeTruthy();
@@ -408,12 +445,60 @@ describe('budget detail screen', () => {
   it('edits from the detail for an admin only', async () => {
     const { user } = renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
     await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    expect(await screen.findByRole('complementary', { name: 'Edit budget fake-a-monthly' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'budget fake-a-monthly' })).toBeTruthy();
 
     cleanup();
     renderWithApp({ hash: '#/budget/fake-a-monthly', routes: [signedInAs('read'), ...routesAt()] });
     expect(await screen.findByText('Limit $5.00 per month')).toBeTruthy();
-    expect(await screen.findByText('No drift')).toBeTruthy();
+    expect(await screen.findByText(NO_DRIFT)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('deletes the budget from its page and goes back to the list', async () => {
+    const { user, calls } = renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    const drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    await user.click(within(drawer).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete budget' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete budget tenant-cap?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/budgets'));
+    const del = calls.find((c) => c.method === 'DELETE')!;
+    expect(del.path).toBe('/admin/v1/objects/budget/tenant-cap');
+    expect(del.headers['X-Bobr-Reason']).toBeUndefined();
+    expect(del.query.get('expected_version')).toBe('2');
+    expect(await screen.findByRole('link', { name: 'fake-a-monthly' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'tenant-cap' })).toBeNull();
+  });
+
+  it('stays on the page after a save, and after a delete bobr refuses', async () => {
+    const routes = routesAt();
+    const stale: FixtureRoute = {
+      method: 'DELETE', path: '/admin/v1/objects/budget/tenant-cap',
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'budget tenant-cap is at version 3, not 2' } } }),
+    };
+    const { user, calls } = renderWithApp({ hash: '#/budget/tenant-cap', routes: [stale, ...routes] });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const limit = (await screen.findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement;
+    let drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    await user.clear(limit);
+    await user.type(limit, '4');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Save budget' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'budget tenant-cap' })).toBeNull());
+    expect(window.location.hash).toBe('#/budget/tenant-cap');
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    await user.click(within(drawer).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete budget' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete budget tenant-cap?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Delete budget' }));
+    expect(await within(dialog).findByText(/at version 3, not 2/)).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+    expect(window.location.hash).toBe('#/budget/tenant-cap');
+    expect(screen.getByRole('dialog', { name: 'budget tenant-cap' })).toBeTruthy();
   });
 });

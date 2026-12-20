@@ -186,6 +186,10 @@ const (
 // GrantTenantKeys lets a key below admin set and revoke tenant keys.
 const GrantTenantKeys = "tenant_keys"
 
+// GrantTenantData lets a key below admin delete a tenant's data and its sessions' scores. A key bound to a tenant
+// cannot carry it.
+const GrantTenantData = "tenant_data"
+
 // HasGrant reports whether p's key carries grant.
 func HasGrant(p Principal, grant string) bool {
 	return slices.Contains(p.Grants, grant)

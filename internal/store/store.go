@@ -288,11 +288,11 @@ func lockProjectWrites(ctx context.Context, tx pgx.Tx, project string) error {
 func insertChange(ctx context.Context, tx pgx.Tx, c core.Change) (*core.Change, error) {
 	err := tx.QueryRow(ctx, `
 		INSERT INTO registry_changes (project, kind, name, version, before, after, reason, actor, actor_kind, on_behalf_of, revert_of,
-			origin_at, origin_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			origin_at, origin_by, change_set, renamed_from)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		RETURNING id, created_at`,
 		c.Project, string(c.Kind), c.Name, c.Version, jsonArg(c.Before), jsonArg(c.After),
-		c.Reason, c.Actor, c.ActorKind, c.OnBehalfOf, c.RevertOf, c.OriginAt, c.OriginBy,
+		c.Reason, c.Actor, c.ActorKind, c.OnBehalfOf, c.RevertOf, c.OriginAt, c.OriginBy, c.ChangeSet, c.RenamedFrom,
 	).Scan(&c.ID, &c.CreatedAt)
 	if err != nil {
 		return nil, pgError(err, "", "")

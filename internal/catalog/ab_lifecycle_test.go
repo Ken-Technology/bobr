@@ -37,8 +37,8 @@ func TestAbStopBuild(t *testing.T) {
 			b, _ := json.Marshal(req.Body)
 			body = string(b)
 		}
-		if req.Method != "POST" || req.Path != tc.path || body != tc.body || req.Header[core.HeaderReason] == "" {
-			t.Errorf("%v: %s %s %s %v, want POST %s %s with a reason", tc.words, req.Method, req.Path, body, req.Header, tc.path, tc.body)
+		if req.Method != "POST" || req.Path != tc.path || body != tc.body || req.Header[core.HeaderReason] != "" {
+			t.Errorf("%v: %s %s %s %v, want POST %s %s with no note", tc.words, req.Method, req.Path, body, req.Header, tc.path, tc.body)
 		}
 	}
 	conclude, _, _ := catalog.Find([]string{"ab", "conclude"})
@@ -50,9 +50,9 @@ func TestAbStopBuild(t *testing.T) {
 func TestAbLifecycleToolNames(t *testing.T) {
 	for words, tool := range map[string]string{"ab stop": "ab_stop", "ab conclude": "ab_conclude"} {
 		c, _, ok := catalog.Find(strings.Fields(words))
-		if !ok || catalog.ToolName(c) != tool || !c.Write || c.NeedsReason || c.CLIOnly {
-			t.Errorf("%s: found %v, tool %s, Write %v, NeedsReason %v, CLIOnly %v; want tool %s, a write that needs no reason, on MCP",
-				words, ok, catalog.ToolName(c), c.Write, c.NeedsReason, c.CLIOnly, tool)
+		if !ok || catalog.ToolName(c) != tool || !c.Write || c.CLIOnly {
+			t.Errorf("%s: found %v, tool %s, Write %v, CLIOnly %v; want tool %s, a write, on MCP",
+				words, ok, catalog.ToolName(c), c.Write, c.CLIOnly, tool)
 		}
 	}
 }

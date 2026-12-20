@@ -54,8 +54,8 @@ func TestPutVersionsChangesAndDryRun(t *testing.T) {
 	if _, _, err := put(`{"nope":1}`); !errors.Is(err, core.ErrInvalid) {
 		t.Fatalf("unknown field: want ErrInvalid, got %v", err)
 	}
-	if _, _, err := put(`{}`, func(in *core.PutObject) { in.Reason = "" }); !errors.Is(err, core.ErrInvalid) {
-		t.Fatalf("no reason: want ErrInvalid, got %v", err)
+	if _, _, err := put(`{}`, func(in *core.PutObject) { in.Actor = "" }); !errors.Is(err, core.ErrInvalid) {
+		t.Fatalf("no actor: want ErrInvalid, got %v", err)
 	}
 
 	last, _ := st.LastChangeID(ctx, "demo")
@@ -156,6 +156,10 @@ func TestSpecRoundTripsInStructOrder(t *testing.T) {
 	st := testdb.Store(t)
 	newProject(t, st, "demo")
 	putClean(t, st, core.KindVendor, core.KindModel, core.KindGroup)
+	if _, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindModel, Name: "small-1", Reason: "test", Actor: "admin", ActorKind: "key",
+		Spec: json.RawMessage(`{"types":["chat"],"capabilities":{"thinking_levels":["low"]},"route":[{"vendors":[{"vendor":"fake-a","vendor_model":"a-1"}]}]}`)}); err != nil {
+		t.Fatal(err) // the operation below asks low of small-1, which a write refuses unless small-1 has it
+	}
 	// Keys out of struct order, as jsonb would also reorder them.
 	spec := `{"settings":{"max_tokens":512,"thinking":"low","model":"small-1"},"type":"chat","group":"support"}`
 	obj, _, err := st.Put(ctx, core.PutObject{Project: "demo", Kind: core.KindOperation, Name: "support.reply",

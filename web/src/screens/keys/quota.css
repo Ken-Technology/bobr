@@ -1,0 +1,28 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A quota in a list row: a thin bar over its text. The text is grey, as the budgets screen's amounts. The bar is
+   amber from the quota's alert on and red past its limit, and a red line under it says what that does to the calls.
+   The text wraps only after "of", so a full table squeezes the column to two lines. Not scoped to a screen: Keys
+   and agents and Tenants both draw it. */
+.qt{display:flex;flex-direction:column;gap:4px;min-width:0}
+.qt .qt-bar{display:block;width:100%;max-width:160px;height:4px;border-radius:4px;background:var(--track);overflow:hidden}
+.qt .qt-fill{display:block;height:100%;border-radius:4px;background:color-mix(in srgb,var(--text) 40%,var(--track))}
+.qt.warn .qt-fill{background:var(--amber-dot)}
+.qt .qt-t{font-size:12px;color:var(--muted)}
+.qt .qt-nw{white-space:nowrap}
+.qt.over .qt-fill{background:var(--red-dot)}
+.qt .qt-over{font-size:12px;font-weight:500;color:var(--red);white-space:nowrap}
+/* the budget that blocks, on a line under "Blocked by": it takes the column's width and is cut there with an
+   ellipsis, adding nothing to how wide the column must be (width 0, then at least the cell's width), so the Keys
+   table keeps to its card at 1280 px; its title has it whole */
+.qt .qt-bud{display:block;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qt-none{font-size:12px;color:var(--faint);white-space:nowrap}
+.qt-intro{margin:0;font-size:13px;color:var(--muted)}
+/* Set quota's warning that a quota that blocks is below one call's hold: amber, as a quota past its alert. */
+.qt-hold{margin:0;font-size:13px;color:var(--amber)}
+
+/* on a phone, which has no hover for the title, the blocking budget's name wraps instead of being cut */
+@media (max-width:767px){
+  .qt .qt-bud{width:auto;min-width:0;overflow:visible;white-space:normal;overflow-wrap:anywhere}
+}

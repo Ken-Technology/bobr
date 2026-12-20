@@ -8,12 +8,8 @@ import (
 	"log/slog"
 )
 
-// The rounds of the demote and drift loops, and the reason of a demotion for a model change, for the
-// external tests.
-var (
-	DemoteRound, DriftRound = demoteRound, driftRound
-	ModelReason             = modelReason
-)
+// The rounds of the demote and drift loops, for the external tests.
+var DemoteRound, DriftRound = demoteRound, driftRound
 
 // DemoteRoundLogged runs a demote round on s's store and registry that logs to log.
 func DemoteRoundLogged(ctx context.Context, s *Service, log *slog.Logger) error {

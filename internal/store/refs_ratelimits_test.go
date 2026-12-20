@@ -104,3 +104,30 @@ func TestRateLimitCap(t *testing.T) {
 		t.Fatalf("snapshot rate limits %+v", got)
 	}
 }
+
+// TestEntryRateLimitRuleTexts checks the route entry rule on its own: an entry that names a missing rate limit, one
+// that names a rate limit counting calls, one that names a rate limit at entry, and one that names a rate limit that
+// does not decode, which exists and is left to its own check.
+func TestEntryRateLimitRuleTexts(t *testing.T) {
+	m1 := objKey{core.KindModel, "m1"}
+	objs := map[objKey]json.RawMessage{
+		m1: json.RawMessage(`{"types":["chat"],"route":[{"vendors":[
+			{"vendor":"a","vendor_model":"x","rate_limit":"gone"},
+			{"vendor":"b","vendor_model":"x","rate_limit":"calls"}]},
+			{"vendors":[{"vendor":"c","vendor_model":"x","rate_limit":"tries"},
+			{"vendor":"d","vendor_model":"x","rate_limit":"bad"},
+			{"vendor":"e","vendor_model":"x"}]}]}`),
+		{core.KindRateLimit, "calls"}: json.RawMessage(`{"rpm":5}`),
+		{core.KindRateLimit, "tries"}: json.RawMessage(`{"rpm":5,"at":"entry"}`),
+		{core.KindRateLimit, "bad"}:   json.RawMessage(`{"rpm":0,"at":"entry"}`),
+	}
+	got := entryRateLimitRule(objs)
+	want := []refProblem{
+		{m1, objKey{core.KindRateLimit, "gone"}, "model m1 route[0].vendors[0] names rate limit gone, which does not exist"},
+		{m1, objKey{core.KindRateLimit, "calls"}, "model m1 route[0].vendors[1] names rate limit calls, which counts calls, " +
+			"not tries at an entry: set its at to entry"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("problems:\n got  %+v\n want %+v", got, want)
+	}
+}

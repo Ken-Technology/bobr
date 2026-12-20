@@ -2,43 +2,228 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
-import type { FixtureRoute } from '../../fixtures/transport';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { api, ApiError, setTransport } from '../../api/client';
+import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import type { PairedDiff, RunDiff } from './evals';
+import type { EvalRunDetail, PairedDiff, RunDiff, RunList, RunTested, RunVerdict } from './evals';
 import { fixtures, runs } from './fixtures';
+import { runTested } from './fixtures.tested';
+import { runVerdicts } from './fixtures.verdicts';
+import { runHref } from './RunState';
 
 const at = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ hash, routes: [...routes, ...fixtures] });
 const diffAnswer = (body: RunDiff): FixtureRoute => ({ method: 'GET', path: '/admin/v1/eval/runs/run-q2/diff', reply: () => ({ body }) });
 
 describe('a run: the code diff', () => {
-  // The gate reads the code score while a judge is below gate. The diff answer holds the code diff with the
-  // held-out flips a person may see, which the stored summary never lists.
-  it('shows the code diff of the diff answer with its flips', async () => {
-    const d = runs['run-q2'].summary!.diffs![0];
-    const code: PairedDiff = {
-      ...d, diff: -0.1, low: -0.2, high: 0, holdout_flips: 3,
-      flips: [
-        { case_id: 'c05', split: 'dev', passes: 'variant:default' },
-        { case_id: 'c09', split: 'holdout', passes: 'variant:default' },
-      ],
-    };
+  const d = runs['run-q2'].summary!.diffs![0];
+  const code: PairedDiff = {
+    ...d, diff: -0.1, low: -0.2, high: 0, holdout_flips: 3,
+    flips: [
+      { case_id: 'c05', split: 'dev', passes: 'variant:default' },
+      { case_id: 'c09', split: 'holdout', passes: 'variant:default' },
+    ],
+  };
+
+  // run-q2's result reads the code checks: their diff leads, with its flips, and the diff on every check follows,
+  // not counted. The diff answer holds the held-out flips a person may see, which the stored summary never lists.
+  it('leads with the code diff the result reads, then the diff on all checks', async () => {
     at('#/evals/runs/run-q2', [diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
+    const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;
+    expect(within(lead).getByText('variant:concise vs variant:default')).toBeTruthy();
+    expect(within(lead).getByText('-0.100')).toBeTruthy();
+    expect(within(lead).getByText('[-0.200, 0.000]')).toBeTruthy();
+    const card = lead.closest('.card') as HTMLElement;
+    const flips = within(card).getByText('Flips').closest('.ev-flips') as HTMLElement;
+    for (const c of ['c05', 'c09']) {
+      expect(within(flips).getByRole('link', { name: c }).getAttribute('href')).toBe(`#/evals/runs/run-q2?case=${c}`);
+    }
+    expect(within(flips).getAllByText('variant:default passes')).toHaveLength(2);
+    expect(within(card).getByText('3 held-out flips')).toBeTruthy();
+    expect(within(card).getByText(/^All checks, not counted: /)).toBeTruthy();
+    expect(within(card).queryByText(/^Code score /)).toBeNull();
+    expect(within(card).queryByText('Code flips')).toBeNull();
+  });
+
+  // A result on every check keeps the full diff first and the code diff after it.
+  it('leads with the full diff when the result reads every check', async () => {
+    const onScore: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/eval/runs/run-q2',
+      reply: () => ({ body: { ...runs['run-q2'], tested: runTested['run-q2'], verdicts: runVerdicts['run-q2'].map((v) => ({ ...v, measure: 'score' as const })) } }),
+    };
+    at('#/evals/runs/run-q2', [onScore, diffAnswer({ diffs: [d], code_diffs: [code], pairwise: [] })]);
     const line = await screen.findByText('Code score -0.100 [-0.200, 0.000] on 33 cases');
     const card = line.closest('.card') as HTMLElement;
     const codeFlips = within(card).getByText('Code flips').closest('.ev-flips') as HTMLElement;
     for (const c of ['c05', 'c09']) {
       expect(within(codeFlips).getByRole('link', { name: c }).getAttribute('href')).toBe(`#/evals/runs/run-q2?case=${c}`);
     }
-    expect(within(codeFlips).getAllByText('variant:default passes')).toHaveLength(2);
     expect(within(card).getByText('3 held-out code flips')).toBeTruthy();
+    expect(within(card).queryByText('code checks, which the result reads')).toBeNull();
   });
 
   it('shows no code diff when the answer has none', async () => {
-    const d = runs['run-q2'].summary!.diffs![0];
     at('#/evals/runs/run-q2', [diffAnswer({ diffs: [d], code_diffs: [], pairwise: [] })]);
     await screen.findByText('variant:concise vs variant:default');
     expect(screen.queryByText(/^Code score /)).toBeNull();
     expect(screen.queryByText('Code flips')).toBeNull();
+    expect(screen.getByText('all checks, not counted')).toBeTruthy();
+  });
+});
+
+// before says a comes before b in the page.
+const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+describe('a run: the order of its sections', () => {
+  // The Gate card is left out of this test on purpose: a later change replaces it with the result at the
+  // top, and this test must keep passing then. Evals.test.tsx covers the Gate card while it lasts.
+  it('reads the facts, then the cases, then the numbers: candidates and diff', async () => {
+    at('#/evals/runs/run-q2');
+    const numbers = await screen.findByRole('heading', { name: 'The numbers' });
+    const candidates = await screen.findByRole('heading', { name: 'Candidates' });
+    const diff = await screen.findByRole('heading', { name: 'Diff' });
+    const facts = screen.getByRole('region', { name: 'What was tested' });
+    const cases = screen.getByRole('heading', { name: 'Cases' });
+    expect(before(facts, cases)).toBe(true);
+    expect(before(cases, numbers)).toBe(true);
+    expect(before(numbers, candidates)).toBe(true);
+    expect(before(candidates, diff)).toBe(true);
+  });
+
+  // A run's detail from a server that leaves out its verdicts, and a checks answer with no check: the
+  // sections with nothing to say draw nothing, and no heading stands over nothing.
+  it('draws no result, no results by check and no empty heading for a run that has none', async () => {
+    at('#/evals/runs/run-q1', [
+      { method: 'GET', path: '/admin/v1/eval/runs/run-q1', reply: () => ({ body: runs['run-q1'] }) },
+      { method: 'GET', path: '/admin/v1/eval/runs/run-q1/checks', reply: () => ({ body: { run: 'run-q1', item_pass: 0.5, checks: [] } }) },
+    ]);
+    await screen.findByRole('heading', { name: 'Candidates' });
+    expect(screen.queryByRole('region', { name: 'Result' })).toBeNull();
+    expect(screen.queryByText('Results by check')).toBeNull();
+    await screen.findByRole('table', { name: 'Cases' });
+    for (const h of document.querySelectorAll('.ev-h2')) {
+      expect(h.nextElementSibling).not.toBeNull();
+      expect(h.nextElementSibling!.classList.contains('ev-h2')).toBe(false);
+    }
+  });
+});
+
+// withParts sets the run's entries in the verdicts and tested parts for fn, then puts back what was there,
+// so this test holds whatever demo data a part has.
+async function withParts(id: string, v: RunVerdict[] | undefined, t: RunTested | undefined, fn: () => Promise<void>) {
+  const kept = { v: runVerdicts[id], t: runTested[id] };
+  const set = <T,>(m: Record<string, T>, x: T | undefined) => (x === undefined ? delete m[id] : (m[id] = x));
+  set(runVerdicts, v);
+  set(runTested, t);
+  try {
+    await fn();
+  } finally {
+    set(runVerdicts, kept.v);
+    set(runTested, kept.t);
+  }
+}
+
+describe('the run fixtures', () => {
+  const verdict: RunVerdict = {
+    candidate: 'variant:concise', role: 'candidate', result: 'passed', against: 'baseline', baseline: 'variant:default',
+    n: 33, score: 1, low: 0.898, high: 1, min_n: 20, sentence: 'variant:concise passed.', reasons: [],
+  };
+  const tested: RunTested = { split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, checks: [], sides: [] };
+
+  it("answers a run with its parts' verdicts and what it tested", async () => {
+    setTransport(fixtureTransport(fixtures));
+    await withParts('run-q2', [verdict], tested, async () => {
+      const got = await api.get<EvalRunDetail>('/admin/v1/eval/runs/run-q2');
+      expect(got.id).toBe('run-q2');
+      expect(got.summary).toEqual(runs['run-q2'].summary);
+      expect(got.verdicts).toEqual([verdict]);
+      expect(got.tested).toEqual(tested);
+    });
+  });
+
+  it('leaves the verdicts out when the part has no entry for the run, and says what it tested as the server does with no suite', async () => {
+    setTransport(fixtureTransport(fixtures));
+    await withParts('run-q2', undefined, undefined, async () => {
+      const got = await api.get<EvalRunDetail>('/admin/v1/eval/runs/run-q2');
+      expect('verdicts' in got).toBe(false);
+      expect(got.tested).toEqual({
+        dataset: 'support-gold', dataset_as_of: runs['run-q2'].dataset_as_of, split: 'dev', repeats: 1, cases: 34, item_pass: 0.5, checks: [],
+        sides: [
+          { candidate: 'variant:default', role: 'baseline', kind: 'variant' },
+          { candidate: 'variant:concise', role: 'candidate', kind: 'variant' },
+        ],
+      });
+    });
+  });
+});
+
+describe('a run: what the split keeps', () => {
+  const verdict: RunVerdict = {
+    candidate: 'variant:concise', role: 'candidate', result: 'passed', against: 'baseline', baseline: 'variant:default',
+    n: 33, score: 1, low: 0.898, high: 1, min_n: 20, sentence: 'variant:concise passed.', reasons: [],
+  };
+  const tested: RunTested = { split: 'dev', cases: 34, repeats: 1, item_pass: 0.5, checks: [], sides: [] };
+
+  // RunState moved out of the runs list; the header still shows a failed run's status, stop reason and all.
+  it("shows a failed run's status and stop reason in the header", async () => {
+    const failed = { ...runs['run-q1'], status: 'failed', stop_reason: 'spend cap reached' };
+    at('#/evals/runs/run-q1', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q1', reply: () => ({ body: failed }) }]);
+    const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
+    const status = await within(header).findByText('failed: spend cap reached');
+    expect(status.closest('.st')?.className).toContain('fail');
+  });
+
+  // A server that answers verdicts and what was tested must not break the page before the sections that
+  // draw them land: what was tested, the cases and the numbers are all still there.
+  it('draws the page whole for a run whose detail carries verdicts and what it tested', async () => {
+    await withParts('run-q2', [verdict], tested, async () => {
+      at('#/evals/runs/run-q2');
+      expect(await screen.findByRole('heading', { name: 'Candidates' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Cases' })).toBeTruthy();
+      expect(screen.getByRole('region', { name: 'What was tested' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    });
+  });
+
+  it('answers an unknown run with a worded 404, and lists runs without the detail fields', async () => {
+    setTransport(fixtureTransport(fixtures));
+    const err = await api.get('/admin/v1/eval/runs/nope').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(404);
+    expect((err as ApiError).message).toBe('no run nope');
+    await withParts('run-q2', [verdict], tested, async () => {
+      const list = await api.get<RunList>('/admin/v1/eval/runs');
+      const q2 = list.runs.find((r) => r.id === 'run-q2')!;
+      expect('verdicts' in q2).toBe(false);
+      expect('tested' in q2).toBe(false);
+    });
+  });
+
+  it("keeps a run's address and its case's", () => {
+    expect(runHref('run-q2')).toBe('#/evals/runs/run-q2');
+    expect(runHref('run q2', 'c/12')).toBe('#/evals/runs/run%20q2?case=c%2F12');
+  });
+});
+
+describe('a run: the gate it reads', () => {
+  const gateCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === '/admin/v1/eval/runs/run-q2/gate').length;
+  const detail = (run: EvalRunDetail): FixtureRoute => ({ method: 'GET', path: '/admin/v1/eval/runs/run-q2', reply: () => ({ body: run }) });
+
+  // The server compares with the first candidate when the run names no baseline, so the page reads the gate then too.
+  it('reads the gate of a run with two candidates and no baseline', async () => {
+    const { calls } = at('#/evals/runs/run-q2', [detail({ ...runs['run-q2'], baseline: undefined })]);
+    await screen.findByRole('heading', { name: 'Cases' });
+    await waitFor(() => expect(gateCalls(calls)).toBe(1));
+  });
+
+  it('reads no gate for a lone candidate or an imported run', async () => {
+    const lone = { ...runs['run-q2'], baseline: undefined, candidates: runs['run-q2'].candidates.slice(0, 1) };
+    for (const run of [lone, { ...runs['run-q2'], kind: 'import' as const }]) {
+      const { calls } = at('#/evals/runs/run-q2', [detail(run)]);
+      await screen.findByRole('heading', { name: 'Cases' });
+      await screen.findByRole('table', { name: 'Cases' });
+      expect(gateCalls(calls)).toBe(0);
+      cleanup();
+    }
   });
 });

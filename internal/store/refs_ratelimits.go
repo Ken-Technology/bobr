@@ -98,3 +98,34 @@ func rateLimitRefsRule(objs map[objKey]json.RawMessage) []refProblem {
 	}
 	return out
 }
+
+// entryRateLimitRule: a route entry names a rate limit that exists and counts at entry (core.RouteVendor.RateLimit).
+// A model's entry that names a missing one is refused as any missing name is, and deleting a rate limit an entry
+// names is refused as still used. One that exists but counts calls is refused with its own text, so a write that
+// turns a limit an entry names back to at call is refused too. A rate limit that does not decode still exists, as
+// for every rule, and is not checked further: its own check refuses it.
+func entryRateLimitRule(objs map[objKey]json.RawMessage) []refProblem {
+	reg := registryOf(objs)
+	var out []refProblem
+	for _, model := range slices.Sorted(maps.Keys(reg.models)) {
+		from := objKey{core.KindModel, model}
+		for i, tier := range reg.models[model].Route {
+			for j, rv := range tier.Vendors {
+				if rv.RateLimit == "" {
+					continue
+				}
+				to := objKey{core.KindRateLimit, rv.RateLimit}
+				field := fmt.Sprintf("model %s route[%d].vendors[%d]", model, i, j)
+				if _, ok := objs[to]; !ok {
+					out = append(out, refProblem{from, to, fmt.Sprintf("%s names rate limit %s, which does not exist", field, rv.RateLimit)})
+					continue
+				}
+				if spec, ok := reg.rateLimits[rv.RateLimit]; ok && !spec.AtEntry() {
+					out = append(out, refProblem{from, to, fmt.Sprintf("%s names rate limit %s, which counts calls, not tries at an entry: "+
+						"set its at to entry", field, rv.RateLimit)})
+				}
+			}
+		}
+	}
+	return out
+}

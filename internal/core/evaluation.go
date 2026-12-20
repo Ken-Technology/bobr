@@ -16,6 +16,13 @@ type Evaluator interface {
 	Evaluate(ctx context.Context, t Target, req *EvalRequest) (*EvalResponse, error)
 }
 
+// EvalEncoder is an Evaluator that can build the request body its Evaluate would send at t, without sending it: what
+// a route entry's max_input_tokens checks an evaluation call against before routing. An error means it cannot say,
+// and the entry stays in the route.
+type EvalEncoder interface {
+	EncodeEval(ctx context.Context, t Target, req *EvalRequest) ([]byte, error)
+}
+
 // The question kinds.
 const (
 	EvalBoolean = "boolean"

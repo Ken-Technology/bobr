@@ -1,0 +1,29 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The Suites tab (Suites.tsx). Every rule sits under .ev-page, the page's root; the moved parts (the last score,
+   the trend, the judge chips) keep their rules in evals.css. */
+.ev-page .su-card{overflow:hidden}
+.ev-page .su-name{display:flex;flex-direction:column;min-width:0}
+.ev-page .su-link{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-page .su-op{font-size:12px;font-weight:400}
+.ev-page .su-res{gap:2px}
+/* The two buttons stack when the table is short of room, so its last column stays inside the card at 1280 wide. */
+.ev-page .su-acts{display:inline-flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+/* A name or a short phrase stays on one line: a mono name breaks at its dashes otherwise. */
+.ev-page .su-nw{white-space:nowrap}
+/* Wider than a phone, a judge chip drops its state under its name when the Judges column is short of room, and the
+   trend its latest score under its line, so the table's last column stays inside the card at 1280 wide, where the
+   page body is the app's width; on one line the chip is the round chip evals.css draws. */
+@media (min-width:768px){
+  .ev-page .su-card .ev-jc{flex-wrap:wrap;height:auto;min-height:24px;row-gap:2px;padding-block:2px;border-radius:12px}
+  .ev-page .su-card .ev-tr{flex-wrap:wrap;row-gap:2px}
+}
+
+/* On a phone a judge chip fits the card: its name ends in an ellipsis, its status stays whole. */
+@media (max-width:767px){
+  .ev-page .su-card .ev-sj{min-width:0;max-width:100%}
+  .ev-page .su-card .ev-jc{min-width:0;max-width:100%}
+  .ev-page .su-card .ev-jc > .mono{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .ev-page .su-card .ev-jc > .pill{flex:none}
+}

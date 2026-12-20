@@ -283,9 +283,11 @@ const staleSessionComments = `SELECT c.id FROM trace_comments c
 
 // DeleteTracesBefore deletes, in one transaction and statements of at most batch rows, the spans of up to 100
 // traces of project that ended before before, the captures of those spans that have no call id, then the
-// summaries, comments, media and dirty marks of those traces once no span of them is left, and the comments on a
-// session only that staleSessionComments picks. It answers every row it deleted: 0 means nothing is left. Ledger rows
-// are never deleted, nor the capture of a model-call span, which is its row's and follows capture_days.
+// summaries, comments, media, dirty marks and capture-off records of those traces once no span of them is left, and
+// the comments on a session only that staleSessionComments picks. It holds the traces' capture locks (lockTraces)
+// until it commits, as a span write does. It answers every row it deleted: 0 means nothing is
+// left. Ledger rows are never deleted, nor the capture of a model-call span, which is its row's and follows
+// capture_days.
 func (s *PG) DeleteTracesBefore(ctx context.Context, project string, before time.Time, batch int) (int64, error) {
 	if batch < 1 {
 		return 0, core.Errorf(core.ErrInvalid, "batch must be at least 1, got %d", batch)
@@ -305,6 +307,11 @@ func (s *PG) DeleteTracesBefore(ctx context.Context, project string, before time
 			return err
 		}
 		if len(old) > 0 {
+			// The traces' capture locks first, as deleteTraceBatch takes them: a span of one of them written meanwhile
+			// waits, so none is stored capture off after its trace's record is deleted.
+			if err := lockTraces(ctx, tx, project, old, false); err != nil {
+				return err
+			}
 			// The spans, then the text of those that are no model call.
 			rows, _ = tx.Query(ctx, `DELETE FROM spans s USING (SELECT project, trace_id, span_id FROM spans
 				WHERE project = $1 AND trace_id = ANY($2) LIMIT $3) d
@@ -344,6 +351,8 @@ func (s *PG) DeleteTracesBefore(ctx context.Context, project string, before time
 					`DELETE FROM trace_media WHERE id IN (SELECT id FROM trace_media
 						WHERE project = $1 AND trace_id = ANY($2) LIMIT $3)`,
 					`DELETE FROM traces_dirty WHERE (project, trace_id) IN (SELECT project, trace_id FROM traces_dirty
+						WHERE project = $1 AND trace_id = ANY($2) LIMIT $3)`,
+					`DELETE FROM capture_off_traces WHERE (project, trace_id) IN (SELECT project, trace_id FROM capture_off_traces
 						WHERE project = $1 AND trace_id = ANY($2) LIMIT $3)`,
 				} {
 					for {

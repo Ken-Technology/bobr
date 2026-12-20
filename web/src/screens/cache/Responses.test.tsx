@@ -91,8 +91,11 @@ describe('cache: responses', () => {
 
     const rows = within(table).getAllByRole('button');
     expect(rows.map((r) => r.querySelector('.cr-op')!.textContent)).toEqual(['support.reply', 'support.classify']);
-    expect(rows[0].textContent).toContain('10 · tools');
-    expect(rows[1].textContent).toContain('8 · sampling');
+    // The reason is a line of its own under the count, so its words wrap in the column instead of running into the next.
+    expect(rows.map((r) => [r.querySelector('[data-k="Bypasses"]')!.textContent, r.querySelector('.cr-why')!.textContent])).toEqual([
+      ['10the request has tools', 'the request has tools'],
+      ['8the request samples above temperature 0', 'the request samples above temperature 0'],
+    ]);
     expect(rows[0].textContent).toContain('$4.50');
     expect(rows[0].textContent).toContain('25%');    // 10 of 10 + 30
 
@@ -130,8 +133,8 @@ describe('cache: responses', () => {
     await waitFor(() => expect(pageStats(calls).at(-1)!.query.get('since')).toBe('2026-11-24T12:00:00Z'));
     expect(pageStats(calls).at(-1)!.query.get('until')).toBe('2026-11-25T12:00:00Z');
     expect(screen.getByRole('button', { name: '24 h' }).getAttribute('aria-pressed')).toBe('true');
-    // The Responses tab, in the header and on a phone, keeps the window.
-    expect(screen.getAllByRole('link', { name: 'Responses' }).map((a) => a.getAttribute('href'))).toEqual(['#/cache?window=24h', '#/cache?window=24h']);
+    // The Responses tab, in the row under the header, keeps the window.
+    expect(screen.getAllByRole('link', { name: 'Responses' }).map((a) => a.getAttribute('href'))).toEqual(['#/cache?window=24h']);
 
     cleanup();
     const again = renderWithApp({ routes: [stats()], hash: '#/cache?window=30d' });
@@ -164,7 +167,9 @@ describe('cache: responses', () => {
     expect(within(panel).getAllByRole('img', { name: /^Nov \d+:/ })).toHaveLength(8);
 
     const reasons = within(within(panel).getByRole('list', { name: 'Bypass reasons' })).getAllByRole('listitem');
-    expect(reasons.map((li) => li.textContent)).toEqual(['tools7', 'sensitive3']);
+    expect(reasons.map((li) => li.textContent)).toEqual(['the request has tools7', 'the call is sensitive3']);
+    expect(within(panel).queryByText('tools')).toBeNull(); // the code itself is on hover only
+    expect(within(panel).getByText('the request has tools').getAttribute('title')).toBe('tools');
 
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(window.location.hash).toBe('#/cache?window=7d');
@@ -210,7 +215,21 @@ describe('cache: responses', () => {
     }
   });
 
-  it('purges with a reason after a dry run', async () => {
+  it('purges with the note left empty, sent as no header', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('change'), stats(), resolve('tenant'), purge(writes)], hash: '#/cache/support.reply?window=7d' });
+    const panel = await drawer('support.reply');
+    await user.click(await within(panel).findByRole('button', { name: 'Check' }));
+    const purgeButton = await within(panel).findByRole('button', { name: 'Purge 3 entries' });
+    expect(purgeButton.hasAttribute('disabled')).toBe(false);
+    await user.click(purgeButton);
+    expect(await within(panel).findByText(/Deleted 3 entries/)).toBeTruthy();
+    expect(writes).toHaveLength(2);
+    expect(writes[1].query.has('dry_run')).toBe(false);
+    expect(writes[1].headers).not.toHaveProperty('X-Bobr-Reason');
+  });
+
+  it('purges after a dry run, with an optional note', async () => {
     const writes: ApiRequest[] = [];
     const { calls, user } = renderWithApp({
       routes: [signedInAs('change'), stats(), resolve('tenant'), purge(writes)],
@@ -218,17 +237,18 @@ describe('cache: responses', () => {
     });
     const panel = await drawer('support.reply');
     const check = await within(panel).findByRole('button', { name: 'Check' });
-    expect(check.hasAttribute('disabled')).toBe(true);
-
-    await user.type(within(panel).getByLabelText('Reason'), 'stale answers after the prompt fix');
+    // The note is optional: Check is on with it empty, and the dry run goes with no header.
     expect(check.hasAttribute('disabled')).toBe(false);
+    expect(within(panel).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
+    expect(within(panel).queryByText('Stored on the change row.')).toBeNull();
     await user.click(check);
     expect(await within(panel).findByText('3 entries would be deleted')).toBeTruthy();
     expect(writes).toHaveLength(1);
     expect(writes[0].query.get('dry_run')).toBe('true');
-    expect(writes[0].headers['X-Bobr-Reason']).toBe('stale answers after the prompt fix');
+    expect(writes[0].headers).not.toHaveProperty('X-Bobr-Reason');
     expect(JSON.parse(writes[0].body!)).toEqual({ operation: 'support.reply' });
 
+    await user.type(within(panel).getByLabelText('Note (optional)'), 'stale answers after the prompt fix');
     const before = pageStats(calls).length;
     await user.click(within(panel).getByRole('button', { name: 'Purge 3 entries' }));
     expect(await within(panel).findByText(/Deleted 3 entries/)).toBeTruthy();
@@ -247,7 +267,7 @@ describe('cache: responses', () => {
       hash: '#/cache/support.reply?window=7d',
     });
     const panel = await drawer('support.reply');
-    await user.type(await within(panel).findByLabelText('Reason'), 'clean up');
+    await user.type(await within(panel).findByLabelText('Note (optional)'), 'clean up');
     await user.click(within(panel).getByRole('button', { name: 'Check' }));
     expect(await within(panel).findByText('the reason is too long')).toBeTruthy();
     expect(within(panel).queryByRole('button', { name: /^Purge/ })).toBeNull();
@@ -258,7 +278,7 @@ describe('cache: responses', () => {
     const panel = await drawer('support.reply');
     await within(panel).findByRole('list', { name: 'Bypass reasons' });
     expect(within(panel).queryByRole('button', { name: 'Check' })).toBeNull();
-    expect(within(panel).queryByLabelText('Reason')).toBeNull();
+    expect(within(panel).queryByLabelText('Note (optional)')).toBeNull();
     expect(within(panel).queryByText('Purge')).toBeNull();
   });
 
@@ -278,7 +298,10 @@ describe('cache: responses', () => {
     // Every call of support.off was off and nothing is stored: it is not a use of the cache.
     renderWithApp({ routes: [stats([op('support.idle'), op('support.off', { calls: 10, statuses: { off: 10 } })])], hash: '#/cache' });
     expect(await screen.findByText('No call used the response cache in this window.')).toBeTruthy();
-    expect(screen.getByText('bobr op set <op> --cache-response on --reason ...')).toBeTruthy();
+    const how = screen.getByText(/press Edit on its Settings card/);
+    expect(how.textContent).toBe('Open an operation under Operations, press Edit on its Settings card, and turn on Response cache under Cache.');
+    expect(within(how).getByRole('link', { name: 'Operations' }).getAttribute('href')).toBe('#/operations');
+    expect(document.body.textContent).not.toContain('bobr op set');
     expect(screen.queryByRole('list', { name: 'Operations' })).toBeNull();
   });
 
@@ -346,10 +369,10 @@ describe('cache: demo fixtures', () => {
     const w = crWindow('24h', new Date());
     const before = (await statsOf({ ...w, operation: 'support.reply' })).operations[0].entries;
     expect(before).toBeGreaterThan(0);
-    expect((await ask('POST', '/admin/v1/cache/purge', {}, { operation: 'support.reply' }, '')).status).toBe(400);
     expect((await ask('POST', '/admin/v1/cache/purge', {}, { operation: 'support.reply', all: true })).status).toBe(400);
 
-    const dry = (await ask('POST', '/admin/v1/cache/purge', { dry_run: 'true' }, { operation: 'support.reply' })).body as CachePurgeResult;
+    // A purge with no note goes through.
+    const dry = (await ask('POST', '/admin/v1/cache/purge', { dry_run: 'true' }, { operation: 'support.reply' }, '')).body as CachePurgeResult;
     expect(dry).toEqual({ deleted: before, change_id: 0 });
     expect((await statsOf({ ...w, operation: 'support.reply' })).operations[0].entries).toBe(before);
 

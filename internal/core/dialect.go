@@ -26,11 +26,20 @@ type Dialect struct {
 	// Completions with image output, for an image model the host serves only through chat). A host serves most
 	// image models on its images endpoint, so this is usually set on a route vendor.
 	ImageAPI string `json:"image_api,omitempty"` // "" means images
+	// ImageInputs is how an image edit's reference images and mask go in its JSON body: image_url (the default),
+	// each as {"image_url": ...}, the references in images, as OpenAI's JSON edit body takes them; or url, each
+	// reference as {"url": ...}, one as image and several as images, as xAI takes them, and no mask, which xAI
+	// documents none of: an edit with one is refused before it is sent.
+	ImageInputs string `json:"image_inputs,omitempty"` // "" means image_url
 	// Speed is how a route entry's fast mode (RouteVendor.Speed) reaches the host: provider_options sends
 	// providerOptions.gateway.speed, as an AI-SDK gateway reads it, with allowFallbackFromFast false so the host
 	// never answers at its standard speed what bobr bills at the fast rate. "" means the host has no fast mode, and
 	// the store refuses a fast entry on it.
 	Speed string `json:"speed,omitempty"` // "" means none
+	// Upstream is how a chat goes to the host: as_asked (a stream when the caller streams, else one request and one
+	// answer) or stream (always a stream: a call the caller did not stream is read from the stream to its end and
+	// answered whole), for a host that wants every chat streamed.
+	Upstream string `json:"upstream,omitempty"` // "" means as_asked
 }
 
 const (
@@ -47,6 +56,10 @@ const (
 	DialectProviderOptions    = "provider_options"
 	DialectImages             = "images"
 	DialectChat               = "chat"
+	DialectImageURL           = "image_url"
+	DialectURL                = "url"
+	DialectAsAsked            = "as_asked"
+	DialectStream             = "stream"
 )
 
 // MergeDialect merges field by field: the route vendor's field when it is not "", else the vendor's. Either may be nil.
@@ -71,8 +84,14 @@ func MergeDialect(vendor, route *Dialect) Dialect {
 		if route.ImageAPI != "" {
 			d.ImageAPI = route.ImageAPI
 		}
+		if route.ImageInputs != "" {
+			d.ImageInputs = route.ImageInputs
+		}
 		if route.Speed != "" {
 			d.Speed = route.Speed
+		}
+		if route.Upstream != "" {
+			d.Upstream = route.Upstream
 		}
 	}
 	return d
@@ -113,9 +132,19 @@ func (d *Dialect) validate(p *problems, field string) {
 	default:
 		p.add(field+".image_api", "must be images or chat, got %q", d.ImageAPI)
 	}
+	switch d.ImageInputs {
+	case "", DialectImageURL, DialectURL:
+	default:
+		p.add(field+".image_inputs", "must be image_url or url, got %q", d.ImageInputs)
+	}
 	switch d.Speed {
 	case "", DialectProviderOptions:
 	default:
 		p.add(field+".speed", "must be provider_options, got %q", d.Speed)
+	}
+	switch d.Upstream {
+	case "", DialectAsAsked, DialectStream:
+	default:
+		p.add(field+".upstream", "must be as_asked or stream, got %q", d.Upstream)
 	}
 }

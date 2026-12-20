@@ -140,44 +140,46 @@ func (s *state) bind(kind core.Kind, name, variant string, set core.Settings) {
 }
 
 // read loads the versions refs name into specs, then the versions their includes name, until nothing new is named.
-// A ref to a prompt that is not live, a version above its newest, or one already read is dropped; a version the
-// store does not return (a delete) stays absent.
+// A version already held (each prompt's newest is) is not read again, but its includes are named too. A ref to a
+// prompt that is not live or a version above its newest is dropped; a version the store does not return (a delete)
+// stays absent.
 func (s *state) read(ctx context.Context, refs []core.PromptVersionRef) error {
 	asked := map[core.PromptVersionRef]bool{}
 	for len(refs) > 0 {
 		var want []core.ObjectVersionRef
+		var next []core.PromptVersionRef
 		for _, r := range refs {
 			p := s.prompts[r.Name]
 			if p == nil || r.Version < 1 || r.Version > p.newest || asked[r] {
 				continue
 			}
-			if _, ok := p.specs[r.Version]; ok {
+			asked[r] = true
+			if spec, ok := p.specs[r.Version]; ok {
+				next = append(next, s.includeVersions(spec)...)
 				continue
 			}
-			asked[r] = true
 			want = append(want, core.ObjectVersionRef{Name: r.Name, Version: r.Version})
 		}
-		if len(want) == 0 {
-			return nil
-		}
-		changes, err := s.st.GetObjectVersions(ctx, s.project, core.KindPrompt, want)
-		if err != nil {
-			return err
-		}
-		refs = nil
-		for _, c := range changes {
-			p := s.prompts[c.Name]
-			if p == nil || !asked[core.PromptVersionRef{Name: c.Name, Version: c.Version}] {
-				continue
-			}
-			v, err := core.DecodeSpec(core.KindPrompt, c.After)
+		if len(want) > 0 {
+			changes, err := s.st.GetObjectVersions(ctx, s.project, core.KindPrompt, want)
 			if err != nil {
-				continue
+				return err
 			}
-			spec := *v.(*core.PromptSpec)
-			p.specs[c.Version] = spec
-			refs = append(refs, s.includeVersions(spec)...)
+			for _, c := range changes {
+				p := s.prompts[c.Name]
+				if p == nil || !asked[core.PromptVersionRef{Name: c.Name, Version: c.Version}] {
+					continue
+				}
+				v, err := core.DecodeSpec(core.KindPrompt, c.After)
+				if err != nil {
+					continue
+				}
+				spec := *v.(*core.PromptSpec)
+				p.specs[c.Version] = spec
+				next = append(next, s.includeVersions(spec)...)
+			}
 		}
+		refs = next
 	}
 	return nil
 }

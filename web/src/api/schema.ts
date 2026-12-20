@@ -126,7 +126,11 @@ export interface paths {
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
-         *     not block a write.
+         *     not block a write. Creating an object under a former name of a live
+         *     object of its kind answers `conflict`: calls to that name run on the
+         *     renamed object. A budget whose name starts with `quota.` keeps a
+         *     quota's shape (see `GET /admin/v1/quotas`): any other spec answers
+         *     400 `invalid`, unless the stored budget was already out of that shape.
          *     A key below `change` (a `call` key), or below `admin` on a locked
          *     prompt, that holds the grant `prompts:<entry>` may PUT a prompt that
          *     entry covers (a prompt name, or a prefix ending in `/`).
@@ -211,6 +215,210 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/objects/{kind}/{name}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename an object everywhere it is used
+         * @description Renames an operation, a model, a prompt, a group, a vendor, a budget,
+         *     an alert or a rate limit to `to`, and rewrites every field of every
+         *     live object that names it (the uses
+         *     `GET /admin/v1/objects/{kind}/{name}/references` lists), all in one
+         *     change set titled `Rename <kind> <name> to <to>`. The rename's own
+         *     change has `renamed_from`; it comes first in `changes`, then each
+         *     rewritten object's change. A rename that changes nothing else makes
+         *     no set.
+         *     The object keeps its history: every change of the old name moves to
+         *     the new one, so versions continue and a prompt's pinned versions keep
+         *     working. A prompt's labels move with it. The old name becomes a former
+         *     name: calls and prompt reads that name an operation, a model or a
+         *     prompt by it run on the renamed object, with `X-Bobr-Renamed`, and
+         *     the picks routes take an operation's or a group's old name the same
+         *     way. A budget that counts the renamed operation, model, group or
+         *     vendor gets a `former_names` entry, so its calls before the rename
+         *     keep counting, and a `bucket_limits` key of the old name, on a budget
+         *     or rate limit split by that field, moves to the new name. An alert
+         *     whose `where` names the old operation, model, group, vendor or prompt
+         *     as an exact value of that key names the new one.
+         *     Live state moves to the new name: picks, the active cache plan, and
+         *     an operation's batch jobs and eval datasets; a vendor's learned
+         *     capacity, holds, bills, catalog listings, tenant keys and batches (its
+         *     `key_ref` does not change); a budget's spend, which the recount job
+         *     then counts again from the ledger; an alert's state and events. A rate
+         *     limit's counters start empty. The call log, captures, eval runs and
+         *     cache entries keep the name they were written with; the runs list
+         *     filtered by an operation also lists the runs made under its former
+         *     names. An open inbox item about a renamed model or vendor is dropped,
+         *     and the next catalog or vendors run opens it again under the new name
+         *     if it still finds the change: a newer version, or a catalog price or
+         *     limit the model still differs from. A change to a price set by hand,
+         *     or to a model's features, is asked about only when the catalog
+         *     changes it, so it comes back only at the next such change. A vendor's
+         *     open new-model items move to its new name.
+         *     A `suite` and a `judge` rename too. A suite's runs move with it, its
+         *     online runs and its gate's baseline among them. A judge's scores,
+         *     calibrations and status changes move with it, so a calibrated judge
+         *     stays calibrated and its verdicts are reused, and every suite scorer
+         *     that names it is rewritten. A dataset renames with
+         *     `POST /admin/v1/eval/datasets/{name}/rename`.
+         *     Any other kind answers `invalid`. A new name that is live, was
+         *     deleted, or is a former name of another live object answers
+         *     `conflict`, as does a vendor that holds tenant keys that are not
+         *     revoked; renaming an object back to one of its own former names is
+         *     allowed. Each write meets the admin rule a single write meets, the
+         *     rename's on the object it moves, and below `admin` is pinned to the
+         *     version the role check read. With `dry_run=true`, nothing is written.
+         *     To undo a rename, undo its change set.
+         */
+        post: operations["renameObject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/renames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename many objects of one kind at once
+         * @description Renames the object called each `from` of `renames` to its `to`, all
+         *     of one `kind`, and rewrites every field of every live object that
+         *     names any of them, all in one change set titled `Rename <n> <kinds>`
+         *     (`Rename <kind> <from> to <to>` for one). Each rename does what
+         *     `POST /admin/v1/objects/{kind}/{name}/rename` does for one object,
+         *     and the route takes the same kinds. The renames' own changes come
+         *     first in `changes`, in the order of `renames`, then each other
+         *     change by kind and name; an object several renames change is
+         *     written once. All or none: when one rename would be refused, the
+         *     route refuses them all and writes nothing. A dataset and a key
+         *     rename one at a time on routes of their own. With `dry_run=true`,
+         *     nothing is written. To undo the renames, undo the change set: it
+         *     renames each object back, and each budget that counts one keeps
+         *     counting the calls made under its new name.
+         */
+        post: operations["renameObjects"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/models/{name}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a model copied from another
+         * @description Adds model `to` with this model's route, limits, prices,
+         *     capabilities, types, family and reserve. Its aliases are not copied.
+         *     `catalog` sets the new model's catalog identity. `vendor_models` sets
+         *     the new model's id at each vendor; an entry whose id was this model's
+         *     own name gets the new name, and any other keeps its id with a warning.
+         *     A duplicate never overwrites: an existing `to` answers `conflict`.
+         *     With `dry_run=true`, nothing is written.
+         */
+        post: operations["duplicateModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/models/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace models with another everywhere they are named
+         * @description Lists every place the `from` models are named and changes the ticked
+         *     ones in one change set: written together or not at all. A model field
+         *     swaps to `to`; a budget, rate limit or pick list gains `to` and keeps
+         *     the old model. Each changed setting gets the thinking level `to` maps
+         *     its level to, and drops the vendors `to` is not routed to. A place
+         *     that cannot take `to` has a `problem`; a ticked one refuses the
+         *     replace, and so does an operation left out that takes its model from
+         *     a default this replace changes when its own vendor order names a
+         *     vendor `to` is not routed to. A dry run that the apply would refuse
+         *     still answers 200: it lists every place, with no change set and no
+         *     changes, and says why in `refusal`. A missing `to` is added as a
+         *     copy of the first `from`. Every write expects the version the plan
+         *     read, so a write made in between answers `conflict`. Below admin, a
+         *     change only an admin may make (a budget, a rate limit, the settings
+         *     object) is refused as apply refuses it. A write dismisses, as bobr,
+         *     each open `new_version` or `new_model` inbox item whose id a model
+         *     now sends at its vendor. With `dry_run=true` nothing is written:
+         *     that is the preview.
+         */
+        post: operations["replaceModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/objects/{kind}/{name}/references": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List where an object is used
+         * @description Every field of the project's live objects that names this object,
+         *     sorted by `id`: the operations, variants, overrides, group and project
+         *     defaults, pick lists, budgets, rate limits, families, judges, suites,
+         *     experiments and model routes that name it, and for the settings object
+         *     each alert channel. A model-name field may hold a model or a family,
+         *     so it is listed for both. A project or group default model lists, in
+         *     `follows`, the operations that take it. An object that does not exist
+         *     answers `not_found`; the settings object always exists. Fields held
+         *     outside registry objects (stored picks, tenant keys, key grants,
+         *     secrets) are not listed.
+         */
+        get: operations["listObjectReferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/changes": {
         parameters: {
             query?: never;
@@ -221,7 +429,13 @@ export interface paths {
         /**
          * List changes, newest first
          * @description Changes to registry objects, keys and secrets. Without `kind` and
-         *     `name`, every change of the project.
+         *     `name`, every change of the project. `change_set` keeps the changes of
+         *     one change set. With `collapse=sets`, each change set appears once, as
+         *     its newest change the other filters keep, and changes made alone
+         *     appear as they do without it; the page cursor works the same, and a
+         *     later page does not bring a set back. With `collapse` or `change_set`,
+         *     the answer also carries `change_sets`: the sets the page's changes
+         *     belong to, with their titles and sizes.
          */
         get: operations["listChanges"];
         put?: never;
@@ -249,8 +463,10 @@ export interface paths {
          *     when `before` is null. The new change has `revert_of` set. Needs `admin`
          *     for any vendor or settings write and any write that changes
          *     `sensitive` or a capture setting. A change of kind
-         *     `key` or `secret` cannot be reverted (`invalid`). With `dry_run=true`,
-         *     nothing is written.
+         *     `key` or `secret` cannot be reverted (`invalid`). A rename made alone
+         *     is reverted by renaming the object back, with its spec from before;
+         *     a rename in a change set cannot be reverted alone (`invalid`): undo
+         *     its set. With `dry_run=true`, nothing is written.
          *     Below `admin`, the write is pinned to the version the role check read,
          *     so a write that lands in between answers `conflict`.
          *     A write whose result names an object that does not exist answers 400
@@ -259,6 +475,47 @@ export interface paths {
          *     not block a write.
          */
         post: operations["revertChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets/{id}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a change set
+         * @description Writes each object of the set back to its state before the set: its
+         *     `before`, or deleted when the set created it. All of them or none, as
+         *     one new change set whose `revert_of` is the undone set's id and whose
+         *     title is `Undo: <the set's title>`; each change's `revert_of` is the
+         *     change it reverts. An object already at its state before the set is
+         *     listed in `unchanged`.
+         *     An object changed since when its newest change is not the set's
+         *     change for it. Without `force=true`, such an object answers 409
+         *     `conflict`, naming each one, and nothing is written; with it, every
+         *     object is written back whatever happened since.
+         *     A set that renames an object renames it back, first: to its
+         *     `renamed_from`, with its spec from before, its history moving with
+         *     it; a budget the set rewrote keeps counting the calls made under the
+         *     name it is renamed back from. A set holding a change of a kind only
+         *     the change log has, such as `key` or `secret`, cannot be undone
+         *     (`invalid`).
+         *     Below `admin`, each write meets the admin rule a single write meets,
+         *     and is pinned to the version the role check read, so a write that
+         *     lands in between answers `conflict`. With `dry_run=true`, nothing is
+         *     written.
+         */
+        post: operations["revertChangeSet"];
         delete?: never;
         options?: never;
         head?: never;
@@ -305,8 +562,8 @@ export interface paths {
          * @description One YAML document per object, each with `kind`, `name` and `spec` (see
          *     the ExportDocument schema). Objects come in the order of the kinds
          *     settings, vendor, model, family, prompt, prompt_labels, group,
-         *     operation, override, rubric, judge, suite, catalog_source, then by
-         *     name.
+         *     operation, override, experiment, rubric, judge, suite, budget, alert,
+         *     rate_limit, catalog_source, then by name.
          *     Keys and secrets are not objects and are never exported.
          *     `POST /admin/v1/apply` takes the same format. With
          *     `Accept: application/json`, the same documents come as a JSON array.
@@ -347,12 +604,87 @@ export interface paths {
          *     an object that changed while apply ran answers `conflict`. With
          *     `dry_run=true`, nothing is written and the answer lists the changes it
          *     would make, with `id` 0.
+         *     When it changes two or more objects, its changes form one change set
+         *     (`change_set` on each), titled from the changes and noted with
+         *     `X-Bobr-Reason`. A file of more than 1,000 documents makes no set.
          *     A write whose result names an object that does not exist answers 400
          *     `invalid`; deleting an object that something still uses answers 409
          *     `conflict` and names the users. Problems already in the registry do
          *     not block a write.
          */
         post: operations["applyRegistry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List change sets, newest first
+         * @description The project's change sets: each bulk edit that changed two or more
+         *     objects together. `actor` keeps the sets of one actor, matched
+         *     exactly; `upstream` is bobr's own.
+         */
+        get: operations["listChangeSets"];
+        put?: never;
+        /**
+         * Write many objects as one change set
+         * @description Writes up to 1,000 registry objects in one transaction: all of them
+         *     or none, one entry in history. Each write names a `kind` and `name`
+         *     and gives exactly one of `spec` (the whole new spec), `patch` (a JSON
+         *     merge patch, RFC 7396, over the live spec) or `delete: true`. A patch
+         *     without `expected_version` expects the version it read, as
+         *     `PATCH /admin/v1/objects/{kind}/{name}` does. `X-Bobr-Reason` is the
+         *     set's `note` and each change's `reason`.
+         *     When two or more objects change, the changes form one change set
+         *     (`change_set` on each); with fewer, `change_set` is null and a change
+         *     is a plain change. `unchanged` lists each write whose result equals
+         *     the live object. With `dry_run=true`, nothing is written and the
+         *     answer has the same shape, with the set's `id` and each change's `id`
+         *     0.
+         *     Each write is held to the rule of a single write: below `admin`, the
+         *     whole set is refused with `forbidden` when one write needs `admin`
+         *     (a vendor or settings write, or one that changes `sensitive` or a
+         *     capture setting), and each write is pinned to the version the role
+         *     check read, so a write that lands in between answers `conflict`.
+         *     A patch or delete of an object that does not exist answers 404
+         *     `not_found`; an `expected_version` that does not match answers 409
+         *     `conflict`; a write whose result names an object that does not exist
+         *     answers 400 `invalid`; deleting an object that something still uses
+         *     answers 409 `conflict` and names the users. Nothing is written on any
+         *     of them.
+         */
+        post: operations["writeChangeSet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-sets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Show one change set and its changes
+         * @description The set and its changes, in id order. A set of another project, or
+         *     none, answers 404 `not_found`.
+         */
+        get: operations["getChangeSet"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -374,7 +706,11 @@ export interface paths {
          * @description Writes a change of kind `key` whose `after` holds the key's name and
          *     role, and its `tenant` and `grants` when it has them, never the
          *     secret. A key's name is never reused in the project, revoked keys
-         *     included: a taken name answers 409. With `dry_run=true`, the request is
+         *     included: a taken name answers 409, and so does a former name of a
+         *     renamed key, whose budgets count the calls made under it. `evals` and
+         *     `catalog` are the callers of bobr's own eval runs and catalog probes:
+         *     a key with either name answers 400. With
+         *     `dry_run=true`, the request is
          *     checked the same way, no key is minted, nothing is stored, and the
          *     answer is 200 with the change the write would make, with `id` 0.
          */
@@ -407,6 +743,120 @@ export interface paths {
          *     0.
          */
         delete: operations["revokeKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/keys/{id}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename an API key
+         * @description Renames a key in one transaction. The key keeps working: its secret,
+         *     id, role, tenant and grants stay as they are. A key's name is the
+         *     `caller` of every call it makes, so the rename also moves what
+         *     counts its calls:
+         *
+         *     - The key's change history moves to the new name, so its versions
+         *       continue, and the old name is recorded as a former name of kind
+         *       `key`.
+         *     - One change of kind `key` under the new name holds the key's name
+         *       and role, and its `tenant` and `grants` when it has them, in
+         *       `before` and `after`, and the old name in `renamed_from`.
+         *     - Every live budget whose `match.caller` or `exclude.caller` names
+         *       the old name is rewritten to the new name and gets
+         *       `former_names.caller` old -> new, so the calls made before the
+         *       rename keep counting.
+         *     - The key's quota, the budget `quota.caller.<old slug>`, is deleted
+         *       and written again under the new name's quota budget name, so it
+         *       stays the key's quota. A live budget that already holds that name
+         *       is not overwritten: the rename is refused with 409.
+         *
+         *     When two or more changes are written, they share one change set
+         *     titled like "Rename key ci-bot to ci-runner", whose note is the
+         *     request's reason. After the rename, `GET /admin/v1/spend` sums a
+         *     former key name's rows under the current name with `by=caller`, and
+         *     its `caller` filter matches the former names too. Calls and other
+         *     history keep the caller name they were written with, and alert
+         *     filters on a caller are not rewritten. A new key cannot take a
+         *     former name while the renamed key exists, and no key is renamed to
+         *     `evals` or `catalog`, the callers of bobr's own work. With `dry_run=true`,
+         *     nothing is written and the answer is the same, with change and set
+         *     ids 0.
+         */
+        post: operations["renameKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/keys/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke many API keys at once
+         * @description Revokes every live key named, in one transaction: every key is
+         *     revoked, or none is. Each revoke writes a change of kind `key` whose
+         *     `before` holds the key's name and role, and its `tenant` and `grants`
+         *     when it has them, and whose `after` is null, as a single revoke does.
+         *     When two or more keys change, the changes share one change set, titled
+         *     like "Revoke 3 keys", whose note is the request's reason. A key
+         *     already revoked is answered as it is, with no change. A batch that
+         *     would leave the project with no live admin key is refused with 409;
+         *     the check runs inside the batch's transaction, so two batches at once
+         *     cannot both pass. With `dry_run=true`, nothing is written and the
+         *     answer is the same, with change and set ids 0.
+         */
+        post: operations["revokeKeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/keys/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give many API keys one role at once
+         * @description Sets the role of every key named, in one transaction: every key
+         *     changes, or none does. Each change writes a change of kind `key` whose
+         *     `before` and `after` hold the key's name and role, and its `tenant`
+         *     and `grants` when it has them. When two or more keys change, the
+         *     changes share one change set, titled like "Set the role of 3 keys to
+         *     read", whose note is the request's reason. A key already at the role
+         *     is unchanged. A revoked key keeps its role, and a key with a `tenant`
+         *     or `grants` takes only `call` or `change`: either refuses the batch
+         *     with 400. A batch that would leave the project with no live admin key
+         *     is refused with 409. Every key check reads the key from the database,
+         *     so the new role holds from each key's next request. With
+         *     `dry_run=true`, nothing is written and the answer is the same, with
+         *     change and set ids 0.
+         */
+        post: operations["updateKeys"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -485,7 +935,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List ledger rows, newest first */
+        /**
+         * List ledger rows, newest first
+         * @description The `operation`, `group`, `model` and `vendor` filters also match the
+         *     rows written under a former name of the object they name, after a
+         *     rename. Each row still shows the name it was written with. A former
+         *     name that a live object of the same kind holds again belongs to that
+         *     object.
+         */
         get: operations["listCalls"];
         put?: never;
         post?: never;
@@ -556,6 +1013,11 @@ export interface paths {
          *     most over the whole range keep their own rows; every other key is
          *     summed into one row per day with `others: true` and an empty `key`.
          *     `total` sums every row the filter keeps, counting each call once.
+         *     Rows written under a former name of an operation, model, vendor or
+         *     group count as its current name: by one of those they sum into the
+         *     current name's row, and the `group` and `operation` filters match
+         *     them. A former name that a live object of the same kind holds again
+         *     belongs to that object.
          */
         get: operations["getSpend"];
         put?: never;
@@ -576,7 +1038,8 @@ export interface paths {
         /**
          * The config a call with these inputs would run with, for SDKs
          * @description The query holds what a call would say about itself (`ResolveInput`).
-         *     `vendors` holds the adapter, base URL, key header and max tokens field
+         *     The key that asks is the call's caller, so a budget on that caller
+         *     applies as it would to the key's own call. `vendors` holds the adapter, base URL, key header and max tokens field
          *     of every vendor on the model's route, never a key reference or headers,
          *     so an SDK can call the first vendor directly when the gateway is down.
          */
@@ -1173,6 +1636,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/vendors/{name}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Store a new key for a vendor, checked with the vendor first
+         * @description Stores `value`, sealed, in the secret the vendor's `key_ref` names.
+         *     Unless `check` is false, bobr first lists the vendor's models with
+         *     the new key, on a dry run too. A vendor that answers 401 or 403
+         *     refused it: 400 `invalid` "<vendor> refused the key: <reason>", and
+         *     nothing is stored. Any other failure to list, such as a vendor that
+         *     does not answer, is 400 `invalid` "could not check the key with
+         *     <vendor>: <reason>"; send `"check": false` to store it unchecked. A
+         *     vendor bobr cannot list (its catalog `list` is `off`, no lister has
+         *     its lister name, its `auth` is not `header`, or it has a `platform`)
+         *     is stored with `checked` false. The value is checked as
+         *     `PUT /admin/v1/secrets/{name}` checks it. A vendor with no `key_ref`
+         *     is 400 `invalid`; a vendor that does not exist is 404. Writes a
+         *     change of kind `secret` whose `after` holds only the secret's name.
+         *     `also_used_by` names the other vendors whose `key_ref` is the same
+         *     secret: they send the new key too. With `dry_run=true`, nothing is
+         *     stored and `change` has `id` 0. The key is never in an answer, a log
+         *     line or a change. The CLI command is `bobr vendor key rotate`; no
+         *     MCP tool takes a key.
+         */
+        post: operations["rotateVendorKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/adapters": {
         parameters: {
             query?: never;
@@ -1182,6 +1682,33 @@ export interface paths {
         };
         /** The registered adapters, with the types and auth modes each serves */
         get: operations["listAdapters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/thinking/levels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each chat model's thinking levels, and what each vendor is sent for each level
+         * @description For each chat model and family of the project: the levels its model
+         *     has and, for each entry of its route and each of the six levels
+         *     asked, the level the entry is sent after rounding, the vendor's own
+         *     word for it (OpenAI's `max` is `Xhigh`) and the request fields that
+         *     carry it. What is sent is worked out with no max tokens of a call's
+         *     own: an entry's own `max_tokens` steps down a level whose thinking
+         *     budget is at or above it, as it does for every call there, and a
+         *     call with a small max tokens of its own may still step down.
+         */
+        get: operations["listThinkingLevels"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1454,6 +1981,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/datasets/{name}/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename a dataset and every suite that names it
+         * @description Renames a dataset to `to`, in one transaction. Its cases, the runs
+         *     and A/B replays that read it, and its change history move to the new
+         *     name, and the old name becomes a former name. It writes one change of
+         *     kind `dataset`, named after the new name, with `renamed_from`; then
+         *     every live suite whose `dataset` is the old name is rewritten to the
+         *     new one, one change each. Two or more changes share a change set
+         *     titled `Rename dataset <name> to <to>`. The old name answers
+         *     `not_found` afterwards, as any unknown dataset does; eval results and
+         *     A/B reports keep the name they were written with.
+         *     A new name that breaks the name rule, or starts with `labels.`,
+         *     answers `invalid`, and one a dataset holds, live or deleted, answers
+         *     `conflict`. A labels dataset keeps its name, `labels.<rubric>`, which
+         *     is how its rubric finds it: renaming one answers `invalid`, whatever
+         *     the key's role. With `dry_run=true`,
+         *     nothing is written and the answer holds what the rename would write,
+         *     with ids 0. To undo a dataset rename, rename it back: undoing its
+         *     change set is refused, as for every change set that holds a change
+         *     of kind `dataset`.
+         */
+        post: operations["renameDataset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete many datasets at once
+         * @description Deletes every dataset named, in one transaction: every one is
+         *     deleted, or none is. Each delete closes the dataset's live cases and
+         *     writes a change of kind `dataset` whose `before` holds its settings
+         *     and counts and whose `after` is null, as `DELETE
+         *     /admin/v1/eval/datasets/{name}` does. When two or more datasets are
+         *     deleted, the changes share one change set, titled like "Delete 3
+         *     datasets", whose note is the request's reason. Like every set that
+         *     holds a dataset change, it cannot be undone, and a deleted dataset's
+         *     cases stay closed: a new dataset of the same name starts empty.
+         *     Nothing checks the suites that name a dataset; a run of such a suite
+         *     is refused until it names another dataset. A labels dataset needs an
+         *     admin key, as a single delete does. With `dry_run=true`, nothing is
+         *     written and the answer is the same, with change and set ids 0.
+         */
+        post: operations["deleteDatasets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/datasets/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give many datasets one description
+         * @description Sets the description of every dataset named, in one transaction:
+         *     every one changes, or none does. An empty description clears it. A
+         *     dataset that already has the description writes no change and is
+         *     named in `unchanged`. Each change is of kind `dataset`, with the
+         *     dataset's settings and counts before and after. When two or more
+         *     datasets change, the changes share one change set, titled like "Set
+         *     the description of 3 datasets", whose note is the request's reason;
+         *     like every set that holds a dataset change, it cannot be undone: put
+         *     a description back by setting it again. A labels dataset is written
+         *     only by the label queue and label import, so naming one is refused.
+         *     Once a description changes, `PUT /admin/v1/eval/datasets/{name}` with
+         *     the old one answers `conflict`. With `dry_run=true`, nothing is
+         *     written and the answer is the same, with change and set ids 0.
+         */
+        post: operations["updateDatasets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/runs": {
         parameters: {
             query?: never;
@@ -1468,7 +2099,8 @@ export interface paths {
          * Start an eval run
          * @description Every call the run makes goes through the gateway with the run's id as
          *     its run tag, under the project's test spend caps. A run is not a
-         *     config change: this takes no `X-Bobr-Reason` and has no dry run.
+         *     config change: this takes no `X-Bobr-Reason`. With `dry_run=true` it
+         *     answers what the run would be, with 200, and starts nothing.
          */
         post: operations["startRun"];
         delete?: never;
@@ -1566,6 +2198,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/runs/{id}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List a run's cases with each answer's first line
+         * @description One row per case, by case id: the first line of its question and of its expected answer, and for each
+         *     candidate whether it passed (the mean of its scored repeats against the suite's `item_pass`), the first
+         *     line of its answer, the checks it failed, the checks that could not grade it and the judges' reasons.
+         *     `counts` counts every case the caller sees, whatever `show` is. A caller that may not see held-out detail
+         *     gets no held-out case, and `counts.hidden` says how many. One case's full text is `GET /admin/v1/eval/runs/{id}/results/{case}`.
+         */
+        get: operations["listRunCases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/runs/{id}/diff": {
         parameters: {
             query?: never;
@@ -1606,6 +2265,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/runs/{id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an eval run's results by check
+         * @description For each check and each candidate, the cases it scored, the cases that passed (a case's value, the mean
+         *     over its scored repeats, at least the suite's `item_pass`), the cases with a grader error, and the mean of
+         *     the case values. The suite's checks come first in suite order, a judge's criteria in its rubric's order,
+         *     then every other score on the run's results - people's labels, an app's scores, imported ones. Held-out
+         *     cases count like the others; the answer names no case.
+         */
+        get: operations["getRunChecks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/runs/{id}/rescore": {
         parameters: {
             query?: never;
@@ -1618,7 +2304,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Score a run's outputs again in a new run */
+        /**
+         * Score a run's outputs again in a new run
+         * @description Starts a run of kind `rescore` that scores the run's kept answers again
+         *     with the suite's checks as they are now, calling no candidate. A run is
+         *     not a config change: this takes no `X-Bobr-Reason`. With
+         *     `dry_run=true` it answers what the rescore would be, with 200, and
+         *     starts nothing.
+         */
         post: operations["rescoreRun"];
         delete?: never;
         options?: never;
@@ -1749,6 +2442,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/eval/judges/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a judge - whether its scores count, what it judges and who uses it
+         * @description What a judge's page leads with. `trust` says whether its scores count toward a run's result and, if not,
+         *     why and how many held-out labels are still needed; `what` is its rubric's questions and choices and the
+         *     model, panel or runner that answers them; `used_by` names the suites whose scorers name it. `calibration`
+         *     is the same answer as `GET /admin/v1/eval/judges/{name}/calibration`, for the numbers.
+         */
+        get: operations["getJudge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/eval/judges/{name}/calibration": {
         parameters: {
             query?: never;
@@ -1761,6 +2480,32 @@ export interface paths {
         };
         /** Get a judge's status and calibrations */
         get: operations["getCalibration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/judges/{name}/verdicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List a judge's recent verdicts
+         * @description One judge version's scores across every run, newest first, each with its run, case, choice, reason and the
+         *     first line of the answer it judged. The version is the judge's current one unless `version` names another.
+         *     A verdict on a held-out case has `held_out: true`; for a `read` or `change` key it also has no `case`,
+         *     `call`, `reason` or `answer`.
+         */
+        get: operations["listJudgeVerdicts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1783,6 +2528,32 @@ export interface paths {
         put?: never;
         /** Calibrate a judge against people's labels */
         post: operations["calibrateJudge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/eval/judges/{name}/disagreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List where a judge disagreed with people
+         * @description The labelled examples where the judge chose differently from people on its newest calibration - that of
+         *     its current version, else its newest of any version - in case id order. `compared` and `agreed` count every
+         *     pair of the calibration; `examples` lists at most `limit` disagreements. A `read` or `change` key gets no
+         *     held-out example: `hidden` counts them.
+         */
+        get: operations["listJudgeDisagreements"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2161,7 +2932,7 @@ export interface paths {
          *     other arm as a candidate, each run as the registry holds it now. The
          *     run's cap is the smaller of the project's `ab.replay_cap_usd` and
          *     `tests.run_cap_usd`. The dataset is written with the request's
-         *     reason. With `dry_run=true`, nothing is written and the answer says
+         *     note. With `dry_run=true`, nothing is written and the answer says
          *     what the replay would do, with an empty `run_id`.
          */
         post: operations["replayExperiment"];
@@ -2487,6 +3258,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/tenants/{tenant}/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete everything one tenant owns
+         * @description Deletes every row of the tenant in the key's project: its ledger
+         *     rows (every attempt) with their captures, prompt-prefix records,
+         *     verdicts, and the scores, label items and eval results on them;
+         *     its traces, whole, with their spans, comments, media, scores,
+         *     label items, eval results and text, when no other tenant's span or
+         *     call is in them (of a trace that holds another tenant's, only the
+         *     tenant's own spans go, with their text, scores and comments); the
+         *     scores, comments, label items and eval results on its sessions,
+         *     when no other tenant's call, trace or span carries the session;
+         *     the imported eval runs that name it, the runs made from them, and
+         *     their results; the A/B outcomes, prompt archive versions,
+         *     archived A/B experiments, stored picks, tenant keys and response
+         *     cache entries that name it; and its rows of batch jobs, with their
+         *     request and result: those that have ended, and those still queued,
+         *     which it cancels first so the job never sends them. A row still
+         *     running stays until it ends. So does every row of the tenant in a
+         *     job with a vendor batch that has not ended, since a billed answer
+         *     that comes late is recorded against its row: until that batch
+         *     ends, and at most 7 days and 6 hours after it was sent. Of those,
+         *     the rows that have ended lose their request and result at once.
+         *     `remaining.batch_rows` counts the rows that stay. The tenant's keys
+         *     and picks go first, so its keys stop on every process before any
+         *     data goes.
+         *
+         *     It runs in batches of their own transactions, so a large tenant
+         *     cannot time it out, and runs to its end once started. Running it
+         *     again deletes nothing and counts 0; after an error it deletes what
+         *     is left. It writes changes of kind `tenant_deletion`, named by the
+         *     tenant, with the reason: one with stage `started` before anything
+         *     is deleted, and one with stage `done` and the counts at the end,
+         *     or `stopped` and the counts so far when an error ends it. The
+         *     cache purge writes its own `cache` change named `tenant:<tenant>`.
+         *     A reason (`X-Bobr-Reason`) is required unless `dry_run=true`. A
+         *     dry run only reads: it counts what a delete would remove, takes
+         *     none of its locks and writes nothing. Keys bound to the tenant are
+         *     not revoked: revoke them with `DELETE /admin/v1/keys/{id}`.
+         *
+         *     With `keep=usage` the tenant's ledger rows stay as usage records:
+         *     the time, operation, model, vendor, route and tier, outcome,
+         *     tokens, cost and price fields stay, with the caller, payer and run
+         *     tag, and every column that can hold or point at the tenant's
+         *     content is cleared: the session, the trace and span link, the
+         *     entity and A/B unit, the external id, the tenant key id, the
+         *     error message, the capture flag, the vendor's raw usage object,
+         *     `cache_hit_of` unless it holds a call id, and the adapter facts
+         *     but for whether `bridge` and `declined` are there. The rows also
+         *     leave the A/B reads, as deleted rows do: `experiment` is cleared
+         *     and `variant_forced` set, so no A/B report or plan counts them.
+         *     Everything that hangs on the rows still goes, as does everything
+         *     else above. No hour is marked dirty for the kept rows, so spend,
+         *     budgets, quotas, the hourly rollups and the ledger's list and sums
+         *     read the same totals for the tenant after the delete as before
+         *     it; spend by experiment moves the rows to no experiment, with the
+         *     same totals. The answer then says `"keep": "usage"`, on a dry run
+         *     too, and `counts.kept_calls` counts the kept rows (`counts.calls`
+         *     is 0). Running it again keeps the same rows and deletes nothing
+         *     else. An older bobr ignores `keep`: check that a dry run echoes it
+         *     first.
+         *
+         *     Needs admin, or a key with the `tenant_data` grant; never a key
+         *     bound to a tenant. The delete removes the tenant's own vendor keys
+         *     too, so the grant also lets a key below admin remove them.
+         */
+        delete: operations["deleteTenantData"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/tenants/{tenant}/sessions/{session}/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+                /** @description The session, as `X-Bobr-Session` names it. */
+                session: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete the scores of one of a tenant's sessions
+         * @description Deletes, in one transaction, the scores on the session itself when
+         *     no other tenant's call, trace or span carries it, the scores on the
+         *     tenant's calls that carry the session, and those on the session's
+         *     traces (and their spans) that are the tenant's alone. It also
+         *     deletes the results of the session in the runs an import tagged
+         *     with the tenant, and the runs made from them, with their scores
+         *     and label items: an import names a result's session with a json
+         *     mapping's `session_id`. Calls and traces stay. Running it again
+         *     counts 0. It writes one change of kind `tenant_deletion`, named by
+         *     the tenant, with the session, the reason and the counts. A reason
+         *     (`X-Bobr-Reason`) is required unless `dry_run=true`; a dry run only
+         *     reads, counts and writes nothing. Needs admin, or a key with the
+         *     `tenant_data` grant; never a key bound to a tenant.
+         */
+        delete: operations["deleteSessionScores"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/tenant-keys": {
         parameters: {
             query?: never;
@@ -2525,7 +3417,9 @@ export interface paths {
          *     the picked model while it is one the operation lets them pick; a
          *     stale pick never fails a call. A key bound to a tenant acts only for
          *     that tenant. At most 10,000 stored picks per project (409
-         *     `conflict`). With `dry_run=true`, nothing is written.
+         *     `conflict`). With `dry_run=true`, nothing is written. A former name
+         *     of a renamed operation or group stands for its current name, as on a
+         *     call, and the answer says so in `X-Bobr-Renamed`.
          */
         put: operations["putPick"];
         post?: never;
@@ -2664,6 +3558,121 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/upstream/vendors/{name}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What a vendor lists, and where the project stands with each id
+         * @description Needs the `read` role. One row per id the vendor lists or listed. `status` is the first that holds, by
+         *     the rules of `GET /admin/v1/upstream/models`: `gone`; `retiring` (a model something names sends the id,
+         *     and the offer or the vendor's list names a retire date at most 90 days away, past dates included);
+         *     `price_changed` (a model sends the id and a `price_change` item for that model at this vendor waits in
+         *     the inbox); `in_use` (a model sends it); `new` (first listed in the last 7 days); `available`.
+         */
+        get: operations["upstreamVendorModels"];
+        put?: never;
+        /**
+         * Add models to the project from ids a vendor lists
+         * @description Needs the `change` role. One model per id, written create only, all or none. Two or more are one change
+         *     set, titled `Add 2 models from fake-a`, which `bobr audit undo-set` and the web app's Undo all undo in one
+         *     step. With `from`, a copy of that model sending the id here (no aliases, no family); else built from the
+         *     catalog. A price copied from `from` is `carried` and `price_confirmed` false. With no note, the change says
+         *     `add small-1-1214 from fake-a`. A write dismisses, as bobr, each open `new_version` or `new_model` inbox item
+         *     whose id a model now sends at its vendor. An id a model already sends at the vendor is refused with
+         *     `conflict`, as the inbox's Add model refuses it: a second model would send the same id. One id twice in
+         *     `models` is `invalid`.
+         */
+        post: operations["addVendorModels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/upstream/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each model of the project, and where it stands upstream
+         * @description Needs the `read` role. One row per model of the project, by name. `state` is the first that holds:
+         *     `retiring` when something names it and its identity or an offer of a vendor in its route retires within 90
+         *     days, past dates included (`retires_at`), as the inbox lists retirements; `newer_version` when an open
+         *     `new_version` inbox item names it (`item_id`), or one that was added (applied by a person or automatically,
+         *     or closed by bobr once a model sent the id) while something still names this model and another model sends
+         *     the newer id (`item_id` empty); `newer` is the vendor's newer id, `vendor` the vendor and `new_model` the
+         *     model that sends it; `price_changed` when an open `price_change` inbox item names it (`item_id`); else
+         *     `up_to_date`. `price` says how the price calls at its first route entry bill is kept: `follows` the
+         *     catalog or the vendor's list (`price_vendor` is that entry's vendor), `not_confirmed` (copied from
+         *     another model until a catalog lists one; `price_vendor` too), `set_by_hand`, or `none`.
+         */
+        get: operations["upstreamModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/upstream/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The last 30 days of upstream changes, per kind
+         * @description Needs the `read` role. For `price_change`, `new_version`, `new_model` and `limits_change`, in that
+         *     order: the inbox items of that kind updated in the last 30 days (`seen`), each counted once by where it
+         *     stands: waiting for a decision (`waiting`), applied by a person (`applied`), applied by bobr under an
+         *     automatic rule (`auto_applied`), dismissed by a person (`dismissed`), closed by bobr itself because it
+         *     no longer asks anything (`closed_by_bobr`), and undone (`undone`). `seen` is their sum.
+         */
+        get: operations["upstreamStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/upstream/vendors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each vendor with the last upstream change bobr saw at it
+         * @description Needs the `read` role. Every vendor of the project, by name, with the newest inbox item bobr stored
+         *     about it of the kinds a rule governs (`price_change`, `new_version`, `new_model`, `limits_change`), in
+         *     any state: when bobr saw it (`last_change_at`, the item's `created_at`), its kind, its state and its
+         *     sentence. A vendor with no such item has `vendor` alone. Items of other kinds, such as a retirement,
+         *     are left out. The route writes nothing.
+         */
+        get: operations["listUpstreamVendors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/catalog/families/{lab}/{line}": {
         parameters: {
             query?: never;
@@ -2699,7 +3708,10 @@ export interface paths {
         /**
          * The catalog's sources, their settings and their fetch state
          * @description Needs the `read` role. Lists the built-in sources and every source a
-         *     `catalog_source` object of the catalog admin project adds.
+         *     `catalog_source` object of the catalog admin project adds. The
+         *     `vendors` source's entry lists each vendor of the caller's project
+         *     it lists, with how that vendor's own list went. Each source's
+         *     `editable` says whether the caller may change it.
          */
         get: operations["catalogSources"];
         put?: never;
@@ -2855,7 +3867,7 @@ export interface paths {
         };
         /**
          * What bobr would not decide alone
-         * @description Needs the `read` role. Lists the project's items and the server's.
+         * @description Needs the `read` role. Lists the project's items and the server's. Each item carries `sentence`, and an unmatched item `routed`. `source` lists one catalog source's guard items, as a held source's inbox item opens it.
          */
         get: operations["catalogReview"];
         put?: never;
@@ -2880,8 +3892,15 @@ export interface paths {
         /**
          * Accept a review item
          * @description Needs the `admin` role. Does what the item proposes, such as linking
-         *     an unmatched id to `identity`, as an audited write. An item that is
-         *     not open answers `conflict`. With `dry_run=true`, nothing is written.
+         *     an unmatched id to `identity`, as an audited write. A `guard` item
+         *     runs its source again without its guards, then accepts every open
+         *     guard item of that source; a held price among them is accepted once
+         *     its offer has that price, and closed (status `closed`, by `catalog`,
+         *     with the reason) when it can no longer be written. A held price's
+         *     `guard` item (details `scope` `price`) runs nothing: it writes that
+         *     price to its offer and answers `run` null, or `conflict` when the
+         *     offer's stored price changed since. An item that is not open answers
+         *     `conflict`. With `dry_run=true`, nothing is written.
          */
         post: operations["acceptReview"];
         delete?: never;
@@ -3041,7 +4060,9 @@ export interface paths {
          *     object first when `to` is an identity the project has no model for.
          *     A target the family's catalog family does not have answers `invalid`;
          *     a family that changed meanwhile answers `conflict`. With
-         *     `dry_run=true`, nothing is written.
+         *     `dry_run=true`, nothing is written. The answer's `warnings` lists
+         *     each setting the write leaves asking for a thinking level the new
+         *     model lacks.
          */
         post: operations["moveFamily"];
         delete?: never;
@@ -3068,7 +4089,9 @@ export interface paths {
          *     no move to revert answers `conflict`. With `expected_move`, a family
          *     whose last move to revert is another one (a newer move landed, or
          *     that one is reverted already) answers `conflict` and nothing changes.
-         *     With `dry_run=true`, nothing is written.
+         *     With `dry_run=true`, nothing is written. The answer's `warnings`
+         *     lists each setting the write leaves asking for a thinking level the
+         *     new model lacks.
          */
         post: operations["revertFamily"];
         delete?: never;
@@ -3119,6 +4142,152 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's inbox, newest first
+         * @description Needs the `read` role. One list of what needs a person's decision and of what bobr did on its own. Stored
+         *     items (what the catalog detected upstream) and derived items (computed on read from the review queue,
+         *     alerts, budgets, eval runs and the rest) share one shape. `counts` covers the whole inbox, whatever the
+         *     filters. A kind whose items could not be read is listed in `unavailable`; the other kinds still answer.
+         *     The list reads at most the newest 1,000 stored items of the state and kinds asked; `truncated` says when it
+         *     reached that. An unmatched id of the review queue is a `catalog_review` item only when a route of the project
+         *     sends it; `review_unrouted` counts the rest, which wait in the review queue. A `guard` item about one offer's
+         *     price a catalog source held is listed only when a model of the project uses that offer;
+         *     `review_unrouted_prices` counts the rest.
+         */
+        get: operations["listInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/inbox/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss inbox items, or restore them
+         * @description Needs the `change` role. All or none: an unknown id answers `not_found` and an item in the wrong state
+         *     (dismissing an item that is not open, restoring one that is not dismissed) answers `conflict`, each naming
+         *     the id, and then nothing changes. Restoring a stored item that bobr dismissed itself (no `resolved_by`), such
+         *     as a price change a newer one replaced, answers `conflict` too: it no longer applies. A dismissed item does
+         *     not come back while its key lasts; a new episode of the same cause has a new key and shows. Restoring a
+         *     derived item deletes its dismissal, so it shows again while its cause lasts. A dismissal changes no config: it
+         *     takes no `X-Bobr-Reason` and writes no change.
+         */
+        post: operations["dismissInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/inbox/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry out one action on an inbox item
+         * @description Needs the `change` role, and the admin role for a write the object routes keep for admins, like a locked
+         *     family. `apply_price` writes an open `price_change` item's new price as what calls at its vendor bill on its
+         *     model, keeping the source the price has, so a price a person set stays theirs; an entry there with a rate of
+         *     its own (the batch or flex lane, a service tier, fast speed) keeps it; other vendors' bills never change.
+         *     `follow_price` does the same and marks the price `catalog`, so the catalog keeps it current. `add_model`
+         *     creates the model an open `new_version` or `new_model` item names, create only. `apply_limits` writes an open
+         *     `limits_change` item's `changes` (`context_window`, `max_output_tokens`, `tools`, `json_schema`) onto its
+         *     model's capabilities in one write; another field, or a value that does not parse, answers `invalid` and writes
+         *     nothing. `release_source` runs a held catalog source once without its guards and accepts every open guard item
+         *     of it, as accepting one in the review queue does (a held price that can no longer be written is closed
+         *     instead); it needs the admin role in the catalog admin project (else
+         *     `forbidden`; an item in any other project does not offer it), writes no registry change (the item then offers
+         *     no `undo`), and answers `conflict` when the source is running or its run does not end `ok` or `not_modified`.
+         *     `undo` reverts what an `applied` or `auto_applied` item changed, newest change first, and refuses
+         *     (`conflict`) when something changed the object after the item's last change to it and was not put back,
+         *     naming the newer change; every other item that holds a change it reverts reads `undone` too; an undone
+         *     item never opens again. A `family_move` item undoes through the family's revert. An action the item does not
+         *     offer, an item in a state the action does not take, a change already reverted, or a listing or model to copy
+         *     that is gone answers `conflict`. `X-Bobr-Reason` is optional: with none, the change says what the action did, like
+         *     `apply the new fake-a price to small-1 (from the inbox)`. A dry run writes nothing and moves no item.
+         */
+        post: operations["actInbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/inbox/act-many": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Carry out many inbox items' actions as one change set
+         * @description Needs the `change` role, and the admin role for a write the object routes keep for admins. Takes 1 to 200
+         *     open items, each with one of `apply_price`, `follow_price`, `add_model` or `apply_limits`, which do what they
+         *     do on `POST /admin/v1/inbox/act`. Every item is checked and every write planned before anything is written;
+         *     the writes then land as one change set, all or none, and each item moves to `applied` with its own change.
+         *     Two items that change the same object refuse the whole request (`invalid`), naming both. A set is made when
+         *     two or more objects change: `change_set` is null with one, and that item's own `undo` reverts it. Undoing
+         *     the set (`POST /admin/v1/change-sets/{id}/revert`) puts the objects back and leaves the items `applied`.
+         *     `X-Bobr-Reason` is optional: when given, it is the set's note and each change's reason; with none, each
+         *     change says what its action did. One inbox write runs at a time per project: a request waits up to 2
+         *     seconds for the one before it, then answers `conflict`. A dry run writes nothing and moves no item.
+         */
+        post: operations["actInboxMany"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/thinking/mismatches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each operation, variant and override that asks for a thinking level its model lacks, with what is sent
+         * @description Needs the `read` role. Lists the project's whole registry: each operation with no variants, each variant and
+         *     each override that runs one model, whose thinking level that model does not have. A level set on a group or
+         *     the project defaults counts for each operation it reaches. Nothing changes: a call still rounds the level,
+         *     and `sent` shows what each route entry gets. Asking `none` of a model with no thinking control is not a
+         *     mismatch.
+         */
+        get: operations["listThinkingMismatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/prompts": {
         parameters: {
             query?: never;
@@ -3135,6 +4304,36 @@ export interface paths {
          *     is set.
          */
         get: operations["listPrompts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/prompt-variables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every template variable across prompts
+         * @description Each template variable of the project's prompts, by name, with every
+         *     prompt that uses it: whether it requires the variable, the default
+         *     and the description. A prompt's variables are the ones a call to it
+         *     checks: its own and its includes', merged as the call path merges
+         *     them. A prompt that declares none requires every variable its
+         *     template uses. `prefix` and `tag` filter the prompts as on
+         *     `GET /admin/v1/prompts`. `label` reads each prompt that has the label
+         *     at the label's version and leaves out the others; without it, or
+         *     with `latest`, each prompt's newest version is read. A prompt whose
+         *     variables do not merge, so that a call to it is refused, is listed
+         *     in `errors`.
+         */
+        get: operations["listPromptVariables"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4621,8 +5820,8 @@ export interface paths {
         /**
          * Fit each vendor's cache to recorded calls now
          * @description Fits each vendor model's replica count and affinity stickiness to a
-         *     window of recorded calls, and stores the fits. The reason is required
-         *     like every audited write's, but it is stored on no change row, since a
+         *     window of recorded calls, and stores the fits. The note is optional,
+         *     as on every audited write, and is stored on no change row, since a
          *     fit is derived state. With `dry_run=true`, the fits are computed and
          *     answered, and nothing is stored.
          */
@@ -4882,6 +6081,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/quotas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List quotas
+         * @description Needs the `read` role. Every budget that is a quota: a budget limited
+         *     to one caller (the key or person that made a call) or one tenant,
+         *     named `quota.caller.<slug>` or `quota.tenant.<slug>`, that matches
+         *     that caller or tenant alone, with no exclude or split, in dollars per
+         *     day or month. Each has what its budget has spent in its current
+         *     window, and that over its limit. A budget named `quota.` keeps that
+         *     shape: a budget write that takes it out of it is refused with 400
+         *     `invalid`. One stored out of shape before that rule is a plain budget
+         *     and is not listed.
+         */
+        get: operations["listQuotas"];
+        /**
+         * Set a quota on callers and tenants
+         * @description Needs the `admin` role, as every budget write does. Writes one budget
+         *     per caller and tenant named, each limited to it, all in one change
+         *     set: all of them or none. `at_limit` is what a quota does once spent:
+         *     `block` (a hard budget), `switch` (calls run on `switch_to`, a model
+         *     that must exist) or `alert` (observe mode). A quota written again
+         *     keeps its budget's notify, note, timezone, fail and exempt; every
+         *     other field is what the request says. Each quota in the answer has
+         *     what its caller or tenant spent so far in the quota's window: the
+         *     trusted calls the operator paid for. With `dry_run=true` nothing is
+         *     written, `change_set.id` and each change's `id` are 0, and the spend
+         *     is answered the same. `change_set` is null when fewer than two
+         *     budgets changed. A caller that is a former name of a renamed key is
+         *     refused with 400 `invalid`, naming the key: its calls count under the
+         *     key's current name. There is no quota delete: to remove a quota,
+         *     delete its budget (`DELETE /admin/v1/objects/budget/{name}`).
+         */
+        put: operations["putQuotas"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/budget-alerts": {
         parameters: {
             query?: never;
@@ -4911,7 +6156,10 @@ export interface paths {
         };
         /**
          * The pools' members and what bobr learned of their limits
-         * @description Needs the `read` role. Also lists the billing holds in force.
+         * @description Needs the `read` role. Also lists the billing holds in force, and
+         *     the circuits open in the process that answered: where it stops
+         *     sending a model's calls to a vendor that kept failing. Each process
+         *     keeps its own circuits, so another process may hold others.
          */
         get: operations["listCapacity"];
         put?: never;
@@ -5829,14 +7077,15 @@ export interface components {
          * @description The kind of a change: a registry object kind (ObjectKind); `key`,
          *     `secret`, `pick` or `tenant_key` for the audited writes of API keys,
          *     secrets, stored picks and tenant keys; `dataset` or `judge_status`
-         *     for the writes of eval datasets and judge statuses; or
-         *     `trace_deletion` for trace deletions. `cache` is a response cache
+         *     for the writes of eval datasets and judge statuses;
+         *     `trace_deletion` for trace deletions; or `tenant_deletion` for
+         *     tenant data deletes. `cache` is a response cache
          *     purge, which only writes a change row and cannot be reverted.
          *     `origin` is an origin set on an earlier change, named by that
          *     change's id; it cannot be reverted either.
          * @enum {string}
          */
-        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "origin" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion";
+        Kind: "vendor" | "model" | "prompt" | "prompt_labels" | "group" | "operation" | "override" | "experiment" | "settings" | "key" | "secret" | "family" | "catalog_source" | "cache" | "origin" | "budget" | "capacity" | "hold" | "bills" | "rubric" | "judge" | "suite" | "dataset" | "judge_status" | "pick" | "tenant_key" | "alert" | "rate_limit" | "trace_deletion" | "tenant_deletion";
         /**
          * @description The kind of a registry object. Keys and secrets are not objects.
          * @enum {string}
@@ -5898,6 +7147,162 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
             updated_by: string;
+            /** @description The names the object had before it was renamed, sorted; left out when it has none. Calls and prompt reads that use one of them still answer, for operations, models and prompts. A former name that a live object of the same kind holds again belongs to that object, and is not listed here. */
+            former_names?: string[];
+        };
+        /** @description Where an object is used. */
+        ReferenceList: {
+            references: components["schemas"]["Reference"][];
+        };
+        /** @description One field of a live object that names another object. */
+        Reference: {
+            /** @description "<kind>/<name>#<json pointer>", like "operation/support.reply#/settings/model". */
+            id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /** @description The object that holds the reference. */
+            name: string;
+            /** @description An RFC 6901 pointer into that object's spec. */
+            path: string;
+            /** @description The field in words, like "variant b model" or "match models". */
+            field: string;
+            /**
+             * @description What the field is, as a stable code: `model`, `pick`,
+             *     `vendor_order`, `prompt_binding` (a settings block's fields);
+             *     `budget_model`, `group` (an operation's); `budget_match`,
+             *     `budget_exclude`, `budget_switch_to`, `budget_exempt` (a
+             *     budget's); `rate_limit_match`, `rate_limit_exclude`;
+             *     `family_current`; `judge_model`, `judge_rubric`; `route`,
+             *     `route_rate_limit` (a model's route); `override_operation`,
+             *     `override_group`; `experiment_operation`; `suite_operation`,
+             *     `suite_dataset`, `suite_judge`; `admin_only` (the settings
+             *     object's admin_only list); `alert_channel` (an alert's notify
+             *     channel, a use of the settings object).
+             */
+            role: string;
+            /** @description On a project or group default model, "operation/<name>" of each operation that takes it, sorted. */
+            follows?: string[];
+        };
+        ModelReplaceRequest: {
+            /** @description The models to replace. A name given twice counts once. */
+            from: string[];
+            /** @description The model that takes their place. Added as a copy of the first `from` when it does not exist. */
+            to: string;
+            /**
+             * @description Place ids to change, from a dry run's `refs`. Left out, every
+             *     place but the operations that follow a default; an empty list
+             *     changes none, so only a missing `to` is added.
+             */
+            refs?: string[];
+            /** @description Place id to the thinking level written there instead of the proposed one. */
+            thinking?: {
+                [key: string]: components["schemas"]["ThinkingLevel"];
+            };
+            /** @description Only when `to` does not exist. How its copy of the first `from` differs. */
+            create?: {
+                /** @description The new model's catalog identity, like "acme/large-1". Left out, the first `from`'s. */
+                catalog?: string;
+                /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route of the first `from`. */
+                vendor_models?: {
+                    [key: string]: string;
+                };
+            };
+            /**
+             * @description The `digest` of the preview this apply follows. When the plan made now differs (a place was added,
+             *     changed or removed since), the apply answers 409 `conflict` and writes nothing. Left out, the apply
+             *     writes the plan it makes now.
+             */
+            expect?: string;
+        };
+        /** @description What a person compares before a replace. */
+        ModelFacts: {
+            name: string;
+            /** @description False when the replace adds the model. */
+            exists: boolean;
+            /** @description The lowest input rate among `prices`, USD per million tokens; 0 when none sets one. */
+            price_input: number;
+            /** @description The lowest output rate among `prices`, USD per million tokens; 0 when none sets one. */
+            price_output: number;
+            /**
+             * @description Each price a call on the model's sync route bills, once, in route order: an entry's own price, else the
+             *     model's. A model with no sync route entry shows its own. A price that bills nothing is left out.
+             */
+            prices: components["schemas"]["Price"][];
+            /** @description 0 means unknown. A model that sets none shows its catalog identity's. */
+            context_window: number;
+            thinking_levels: components["schemas"]["ThinkingLevel"][];
+            /** @description The route's vendors, in route order. */
+            vendors: string[];
+            /** @description The vendors of the sync route by tier, each once in its tier, in route order. */
+            tiers: string[][];
+        };
+        /** @description One place a `from` model is named, and what the replace does there. */
+        ReplaceRef: {
+            /** @description "<kind>/<name>#<json pointer>", as where-used lists it. */
+            id: string;
+            kind: components["schemas"]["ObjectKind"];
+            /** @description The object that holds the place. */
+            name: string;
+            /** @description The field in words, like "model" or "match models". */
+            field: string;
+            /** @description The where-used role (see `Reference`), or `follows` for an operation that takes its model from a default. */
+            role: string;
+            /** @description The `from` model named here. */
+            model: string;
+            /**
+             * @description `swap` the name; `add` the new model to the list and keep the
+             *     old one; `set` the new model as the operation's own (a `follows`
+             *     place, ticked only when `refs` names it).
+             * @enum {string}
+             */
+            action: "swap" | "add" | "set";
+            /** @description Whether this replace changes the place. */
+            ticked: boolean;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            new_thinking?: components["schemas"]["ThinkingLevel"];
+            /** @description Why the level changes. Left out when it does not. */
+            thinking_note?: string;
+            /** @description Vendors of the setting's order the new model is not routed to; the replace leaves them out. */
+            dropped_vendors?: string[];
+            /**
+             * @description Why the place cannot take the new model. Ticked, it refuses the
+             *     replace. On an operation left out that follows a default this
+             *     replace changes, it refuses the replace too, and says what to do.
+             */
+            problem?: string;
+            /** @description On a default model, "operation/<name>" of each operation that takes it. */
+            follows?: string[];
+        };
+        ModelReplaceResult: {
+            compare: {
+                from: components["schemas"]["ModelFacts"][];
+                to: components["schemas"]["ModelFacts"];
+            };
+            /** @description Every place a `from` model is named, by id. */
+            refs: components["schemas"]["ReplaceRef"][];
+            /** @description The model the replace added, or null. */
+            created: components["schemas"]["Object"] | null;
+            /** @description The set written (id 0 on a dry run), or null when fewer than two objects change. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description The changes made, each with `id` 0 on a dry run. Empty when the replace is refused. */
+            changes: components["schemas"]["Change"][];
+            /**
+             * @description On a dry run only: the sentence the apply would refuse with
+             *     (400 `invalid`), such as a place that cannot take `to` or an
+             *     operation left out that would break. Left out when the apply
+             *     would go through.
+             */
+            refusal?: string;
+            /**
+             * @description Names exactly the writes this plan makes, on the versions it read. Send it back as `expect` to apply what
+             *     the preview showed. Left out when the plan makes no writes, or a place refuses it before they are made.
+             */
+            digest?: string;
+            /**
+             * @description The plan's notes, each named `replace` and advisory, then the
+             *     store's warnings and `registry_reload` (see `ReloadWarnings`).
+             *     Left out when there are none.
+             */
+            warnings?: components["schemas"]["CheckResult"][];
         };
         /** @description An object that is already deleted, as a revert that has nothing to delete answers it. */
         DeletedObject: {
@@ -5934,6 +7339,7 @@ export interface components {
             before?: Record<string, never> | null;
             /** @description The spec after the change; null on delete. */
             after?: Record<string, never> | null;
+            /** @description The note given with the change; empty when none was given. */
             reason: string;
             /** @description Key name, user email, or "bootstrap". */
             actor: string;
@@ -5957,10 +7363,115 @@ export interface components {
             /** @description Who first made the version. Absent when unknown. */
             origin_by?: string;
             /**
+             * Format: int64
+             * @description The change set this change belongs to: one write that changed two
+             *     or more objects together. History lists a set as one entry, and
+             *     one undo reverts all of it. Absent on a change made alone.
+             */
+            change_set?: number;
+            /** @description The object's name before this change, when the change renamed it. Absent otherwise. */
+            renamed_from?: string;
+            /**
              * Format: date-time
              * @description When bobr wrote the change, also when it has an `origin_at`.
              */
             created_at: string;
+        };
+        /**
+         * @description One bulk edit: the changes one write made together, all of them or
+         *     none. A write that changes fewer than two objects makes no set. An
+         *     undo of a set makes one even for one object.
+         */
+        ChangeSet: {
+            /**
+             * Format: int64
+             * @description 0 on a dry run.
+             */
+            id: number;
+            project: string;
+            /** @description What the set does, like "Edit 5 operations". The caller's title when it gave one. */
+            title: string;
+            /** @description The note of the write (X-Bobr-Reason); "" when none was given. */
+            note: string;
+            actor: string;
+            /** @enum {string} */
+            actor_kind: "key" | "user" | "system";
+            on_behalf_of?: string;
+            /**
+             * Format: int64
+             * @description The change set this one undoes.
+             */
+            revert_of?: number;
+            /** @description How many changes the set holds. */
+            size: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * @description True when the set holds a change bobr records but never reverts (a key's,
+             *     a secret's, a dataset's and the other kinds only the change log keeps),
+             *     so its undo is refused. Left out when false.
+             */
+            no_undo?: boolean;
+            /**
+             * Format: int64
+             * @description The newest change set that undoes this one; left out while none does.
+             */
+            undone_by?: number;
+        };
+        ChangeSetWrite: {
+            /** @description What the set does, shown in history. Without it the title is made from the changes, like "Edit 5 operations". */
+            title?: string;
+            writes: components["schemas"]["ChangeSetWriteItem"][];
+        };
+        /** @description One write of the set. Give exactly one of spec, patch or delete. */
+        ChangeSetWriteItem: {
+            kind: components["schemas"]["ObjectKind"];
+            name: string;
+            /** @description The whole new spec. */
+            spec?: Record<string, never>;
+            /** @description A JSON merge patch (RFC 7396) over the live spec. Without expected_version it expects the version it read. */
+            patch?: Record<string, never>;
+            delete?: boolean;
+            /**
+             * Format: int64
+             * @description The version the write expects; 0 means the object must not exist.
+             */
+            expected_version?: number;
+        };
+        ChangeSetResult: {
+            /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. An undo of a set makes one even for one object. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            changes: components["schemas"]["Change"][];
+            /** @description Each object the write left as it was, as "<kind> <name>". */
+            unchanged: string[];
+            /**
+             * @description The failed checks of an advisory eval gate, one `thinking_level` for each setting the writes
+             *     leave asking for a thinking level its model lacks, with what is sent instead, and
+             *     `registry_reload` when this process could not reload the registry after the write. The writes
+             *     were applied.
+             */
+            warnings: components["schemas"]["CheckResult"][];
+        };
+        RenameResult: {
+            /** @description The set written, or on a dry run the set it would write (id 0). Null when only the object itself changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description The rename's own change first (with `renamed_from`), then one change per object rewritten. */
+            changes: components["schemas"]["Change"][];
+            /**
+             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
+             *     reload the registry after the write. The writes were applied.
+             */
+            warnings: components["schemas"]["CheckResult"][];
+        };
+        ChangeSetDetail: {
+            change_set: components["schemas"]["ChangeSet"];
+            /** @description The set's changes, in id order. */
+            changes: components["schemas"]["Change"][];
+        };
+        ChangeSetList: {
+            change_sets: components["schemas"]["ChangeSet"][];
+            /** @description Pass as `cursor` for the next page; empty on the last page. */
+            next_cursor: string;
         };
         /** @description Where and how to reach a vendor's API. */
         VendorSpec: {
@@ -6005,6 +7516,12 @@ export interface components {
              */
             max_tokens_field?: "max_completion_tokens";
             catalog?: components["schemas"]["VendorCatalog"];
+            /**
+             * @description Overrides the project's upstream rules (`settings.catalog.upstream`)
+             *     for changes found at this vendor. A kind it leaves unset takes the
+             *     project's rule.
+             */
+            upstream?: components["schemas"]["UpstreamRules"];
             /**
              * @description How a request is signed: absent or `header` (the key in a header,
              *     `key_header` or the adapter's default), `aws_sigv4` or
@@ -6235,22 +7752,134 @@ export interface components {
              */
             reasoning?: components["schemas"]["ThinkingLevel"];
             /**
+             * @description The most input the entry's vendor takes, in tokens as bobr
+             *     estimates them: the text the entry would send, counted by the
+             *     kind of each character and the word it is in (a quarter of a
+             *     token an ASCII letter or space; more for punctuation, digits and
+             *     ids, capitals inside a word, accented and non-Latin letters and
+             *     CJK characters), rounded up, with media sent as base64 counting
+             *     nothing. For a chat call that text is the system prompt, every
+             *     message part's text, tool calls as written, the tools, the
+             *     response format's schema, and every block and request field bobr
+             *     passes on as it came; for an evaluation, what the entry sends:
+             *     the bridge's chat request through `via: chat`, else the body its
+             *     adapter builds, which a mapped vendor's mapping shapes. A live
+             *     chat or evaluation call whose estimate is over it leaves the
+             *     entry out of its route before routing: no attempt and no row, and
+             *     the call's rows name the entry in `left_out`. With no entry left,
+             *     the call answers 400 `context_length` and nothing is sent.
+             *     The estimate is not the vendor's own count, so set this about a
+             *     quarter below the vendor's limit, and leave it off the last
+             *     tier's entries. Absent means no limit; 0 or less
+             *     is refused. Live chat and evaluation calls only: a write is
+             *     refused on a model whose `types` include neither `chat` nor
+             *     `evaluation`, and on a `lane: batch` entry, whose vendor batch
+             *     lines are never checked.
+             */
+            max_input_tokens?: number;
+            /**
+             * @description A rate limit with `at: entry` that counts each try at this entry.
+             *     A try takes one request from the bucket the limit puts the call
+             *     in (by its `split_by`, `bucket_limits` and `no_tenant`) just
+             *     before it is sent, so a call another entry serves spends none. A
+             *     chat or evaluation call whose bucket is full at the try passes
+             *     over the entry, like `max_input_tokens`: nothing sent, no attempt
+             *     and no row, the rows written after it name the entry in
+             *     `left_out`, and the next entry or tier serves the call. When
+             *     every entry is full, as the call starts or at each of its tries,
+             *     the call answers 429 `rate_limited` with `Retry-After`, as a full
+             *     rate limit does. Every entry that names the limit shares its
+             *     buckets, a token bucket split over the live processes; an entry on
+             *     a tenant's own key is never counted. A write is refused when no
+             *     rate limit with `at: entry` has the name, on a model whose `types`
+             *     include neither `chat` nor `evaluation`, on a `lane: batch`
+             *     entry, and on an entry of a pool tier.
+             */
+            rate_limit?: string;
+            /**
              * @description The most one attempt at this vendor may take, up to the first chunk
              *     of a stream. 0 or absent means only the call's own deadline.
              */
             timeout_ms?: number;
             /**
-             * @description How long, in all, the waits before this entry's retries (an `on`
-             *     rule that says `retry`) may take in one live call. Set, the
-             *     retries have no count limit: the first wait is 1 second, each
-             *     next one doubles up to 30 seconds, with a jitter of 20% either
-             *     way, a longer `Retry-After` wins, and the last wait is cut to what
-             *     is left. A wait that would end past the call's deadline, or a
-             *     `Retry-After` longer than what is left, makes no retry, and the
-             *     call moves on to the next vendor. A stream that sent its first
-             *     chunk is never retried. 0 or absent means two retries, each
-             *     waiting at most 10 seconds. A write that sets it on an entry with
-             *     no `retry` rule is refused.
+             * @description Streams only: the most a streamed attempt at this vendor may wait
+             *     for its first output: text, a tool call delta or reasoning, since
+             *     a model that streams its reasoning is working. Reasoning ends this
+             *     wait but sends the caller nothing: the caller's stream still
+             *     begins at the first text or tool call delta. When it passes, bobr
+             *     cancels the vendor's request and the attempt fails with kind
+             *     `timeout`, whose message names `first_token_ms`; the vendor sent
+             *     no output and nothing went to the caller yet, so the entry's `on`
+             *     rule for `timeout` runs as for any timeout: a `retry` rule retries
+             *     the entry while its retries last, else the next vendor or tier
+             *     runs, and with none left the call answers the timeout. Each such
+             *     timeout counts toward the vendor's circuit. It ends the wait only
+             *     when it is shorter than `timeout_ms`,
+             *     `X-Bobr-First-Token-Deadline-Ms` and the route's `reserve_ms` cut,
+             *     which still bound the wait for the first text or tool call delta,
+             *     reasoning or not. Calls that are not streamed ignore it. 0 or
+             *     absent means no bound of its own. A write refuses a value at or
+             *     above the entry's `timeout_ms` or `first_answer_ms` when that is
+             *     set.
+             */
+            first_token_ms?: number;
+            /**
+             * @description Streams only: the most a streamed attempt at this vendor may wait
+             *     for its first text or tool call delta, the point where the
+             *     caller's stream begins. Unlike `first_token_ms`, reasoning does
+             *     not end this wait: it is for a caller that shows its user no
+             *     reasoning, to whom a model still thinking is as slow as one that
+             *     sends nothing. When it passes, bobr cancels the vendor's request
+             *     and the attempt fails with kind `timeout`, whose message names
+             *     `first_answer_ms`; nothing went to the caller yet, so the entry's
+             *     `on` rule for `timeout` runs as for any timeout: a `retry` rule
+             *     retries the entry while its retries last, else the next vendor or
+             *     tier runs, and with none left the call answers the timeout. Such a
+             *     timeout counts toward the vendor's circuit when the vendor sent no
+             *     output at all, and never when it streamed reasoning: that vendor
+             *     is working. The shortest of this, `timeout_ms`,
+             *     `X-Bobr-First-Token-Deadline-Ms` and the route's `reserve_ms` cut
+             *     ends the wait. Calls that are not streamed ignore it. 0 or absent
+             *     means no bound of its own. A write refuses a value at or above the
+             *     entry's `timeout_ms`, or at or below its `first_token_ms`, when
+             *     that is set.
+             */
+            first_answer_ms?: number;
+            /**
+             * @description Streams only: from the first output of a streamed attempt at this
+             *     vendor, reasoning included, the longest gap between two chunks. A
+             *     longer gap is a `timeout`. Before the first text or tool call
+             *     delta nothing went to the caller, so the entry's `on` rule for
+             *     `timeout` runs, as for a `timeout_ms` cut; after it, the stream
+             *     ends with a `timeout` error event and no other vendor runs. The
+             *     shortest of this, `X-Bobr-Idle-Deadline-Ms` and the server's idle
+             *     timeout (`BOBR_STREAM_IDLE_TIMEOUT`) wins, so it can only lower the
+             *     server's idle timeout. It never bounds the wait for the first
+             *     output: that is `first_token_ms`. Calls that are not streamed
+             *     ignore it. 0 or absent means only the server's idle timeout.
+             */
+            idle_ms?: number;
+            /**
+             * @description How long this entry's retries (an `on` rule that says `retry`)
+             *     may go on in one live call: wall time from the entry's first try,
+             *     its tries and the waits between them together. Set, the retries
+             *     have no count limit: the first wait is 1 second, each next one
+             *     doubles up to 30 seconds, with a jitter of 20% either way, a
+             *     longer `Retry-After` wins, and no retry starts with less than 5
+             *     seconds of the budget left, so the last wait is cut so its try
+             *     still has 5 seconds. Each retry's `timeout_ms` is cut to what is
+             *     left. No retry of any entry starts once 4 minutes have passed
+             *     since the call's first try. A wait that would end past the call's
+             *     deadline, or a `Retry-After` that leaves the try less than 5
+             *     seconds, makes no retry, and the call moves on to the next
+             *     vendor. A stream that sent its first chunk is never retried. 0 or
+             *     absent means two retries, each waiting at most 10 seconds. A
+             *     write that sets a value from 1 to 5000 (it would make no retry)
+             *     or above 240000 (4 minutes, under a proxy's common 300-second
+             *     timeout) on an entry, or sets it on an entry with no `retry`
+             *     rule, is refused; a write that carries the entry's stored value
+             *     unchanged is not, so a model stored with such a value before
+             *     still loads and takes other writes.
              */
             retry_ms?: number;
             prompt_cache_rules?: components["schemas"]["PromptCacheRules"];
@@ -6261,6 +7890,21 @@ export interface components {
              *     itself.
              */
             via?: string;
+            /**
+             * @description Top-level body fields every request at this entry sends as they
+             *     are, such as an OpenAI-compatible router's own `provider`
+             *     preferences. A field bobr writes itself must hold the same value.
+             *     When the call relies on a `request` privacy claim, the claim's
+             *     body fields merge with these: two objects key by key, and any
+             *     other value both set must be the same JSON. Either conflict
+             *     refuses the attempt with kind `privacy` before anything is sent,
+             *     and the route moves on. A write refuses it on a vendor whose
+             *     adapter sends no body fields (only `openai`, `anthropic` and
+             *     `mapped` do) and on a `lane: batch` entry.
+             */
+            body?: {
+                [key: string]: unknown;
+            };
             /** @description What this entry offers about where data goes, over its vendor's `privacy`. */
             privacy?: components["schemas"]["VendorPrivacy"];
             /**
@@ -6560,6 +8204,15 @@ export interface components {
              */
             image_api?: string;
             /**
+             * @description How an image edit's reference images and mask go in its JSON body:
+             *     `image_url` (the default, each as `{"image_url": ...}`, the
+             *     references in `images`, as OpenAI takes them) or `url` (each
+             *     reference as `{"url": ...}`, one as `image` and several as
+             *     `images`, as xAI takes them; an edit with a mask is unavailable,
+             *     not sent, since xAI documents none).
+             */
+            image_inputs?: string;
+            /**
              * @description How the host takes a route entry's fast mode (`speed: fast`):
              *     `provider_options` sends `providerOptions.gateway` with `speed`
              *     and `allowFallbackFromFast: false`, as an AI-SDK gateway reads
@@ -6568,6 +8221,16 @@ export interface components {
              *     mode, and a fast entry on it is refused.
              */
             speed?: string;
+            /**
+             * @description How a chat goes to the host: `as_asked` (the default; a stream
+             *     only when the caller streams) or `stream` (always a stream, for a
+             *     host that wants every chat streamed: a call the caller did not
+             *     stream is read from the stream to its end and answered whole).
+             *     With `stream`, a failure after the host's first output is not
+             *     sent again, and an error event's type names its kind as the
+             *     status it pairs with would.
+             */
+            upstream?: string;
         };
         /** @description Prices the units of a call whose facts match. Every `when` entry must equal the call's fact. */
         UnitRule: {
@@ -6872,6 +8535,55 @@ export interface components {
             key_header: string;
             /** @description Whether the adapter reads a vendor's `dialect`. */
             dialects: boolean;
+        };
+        /** @description The answer of `GET /admin/v1/thinking/levels`. */
+        ThinkingLevels: {
+            /** @description Every chat model and family of the project, sorted by name. */
+            models: components["schemas"]["ModelThinking"][];
+        };
+        /** @description One chat model or family, with the levels its model has and what each route entry is sent. */
+        ModelThinking: {
+            /** @description The model's name, or a family's. */
+            name: string;
+            /** @description The model it runs; a family's current model. */
+            model: string;
+            /** @description The levels the model has, lowest first; empty when it has no thinking control. */
+            levels: components["schemas"]["ThinkingLevel"][];
+            /** @description Each entry of the model's route, in route order. */
+            vendors: components["schemas"]["VendorThinking"][];
+        };
+        /** @description One entry of a model's route, with what it is sent for each of the six levels. */
+        VendorThinking: {
+            /** @description The entry's vendor. */
+            vendor: string;
+            /** @description The model's name at the vendor. */
+            vendor_model: string;
+            /** @description The entry's tier, 0 for the route's first, as call rows count it. */
+            tier: number;
+            /** @description The entry's lane, such as `sync`. */
+            lane: string;
+            /** @description What the entry is sent for each of the six levels, in ladder order. */
+            sends: components["schemas"]["LevelSend"][];
+        };
+        /** @description What one route entry is sent for one level asked. */
+        LevelSend: {
+            level: components["schemas"]["ThinkingLevel"];
+            /**
+             * @description The level sent after rounding to the levels the entry takes; empty
+             *     when no thinking control is sent.
+             */
+            sent: string;
+            /**
+             * @description The vendor's word for what is sent, like `Xhigh`, `Off` or `1024
+             *     tokens`; empty when nothing is sent.
+             */
+            word: string;
+            /**
+             * @description The request fields that carry it, as `path: value` pairs joined by
+             *     `, `, like `reasoning_effort: xhigh`; empty when none, or when the
+             *     vendor's mapping decides them.
+             */
+            wire: string;
         };
         /**
          * @description Where a vendor's API is and how bobr talks to it, shipped in the
@@ -7699,6 +9411,8 @@ export interface components {
             models?: {
                 [key: string]: number;
             };
+            /** @description The arm's calls grouped by what they sent, most calls first. Absent on a report stored before it was recorded. */
+            sent?: components["schemas"]["ArmSent"][];
             /** @description Treatments only. */
             extra_cost_per_day_usd?: number;
         };
@@ -7860,9 +9574,57 @@ export interface components {
             metrics: components["schemas"]["MetricResult"][];
             guardrails?: components["schemas"]["GuardrailResult"][];
             verdict: components["schemas"]["Verdict"];
+            result?: components["schemas"]["ExperimentResult"];
             events?: components["schemas"]["PhaseEvent"][];
             replay?: components["schemas"]["ReplaySummary"];
             alerts?: components["schemas"]["ReportAlert"][];
+        };
+        /**
+         * @description A report's result in one sentence, with the numbers the sentence reads - the verdict's status, the arm it
+         *     is about and that arm's change against the control. Worked out at every read of the report, so a stored
+         *     report has one too; it is never stored.
+         */
+        ExperimentResult: {
+            /**
+             * @description The verdict's status.
+             * @enum {string}
+             */
+            status: "untrustworthy" | "guardrail" | "better" | "worse" | "equivalent" | "undecided" | "no_control";
+            winner?: string;
+            control: string;
+            /** @description The treatment the sentence is about - the winner, else the first treatment on the primary metric, or the arm of a broken guardrail. */
+            arm?: string;
+            /** @description The primary metric, or the broken guardrail's metric. */
+            metric?: string;
+            /** @description The arm's value minus the control's. */
+            change?: number;
+            low?: number;
+            high?: number;
+            /** @description The arm's value over the control's, minus 1. */
+            relative?: number;
+            relative_low?: number;
+            relative_high?: number;
+            /**
+             * Format: int64
+             * @description The units per arm that would settle an undecided arm.
+             */
+            units_needed?: number;
+            /** @description The result in words, as the CLI prints it first. */
+            sentence: string;
+        };
+        /** @description One group of an arm's calls by what they sent - the model, thinking level and prompt version of each call's last attempt. */
+        ArmSent: {
+            model: string;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            prompt?: string;
+            /**
+             * Format: int64
+             * @description The prompt version the calls sent, 0 for a draft. Absent when they sent no prompt. A report stored by an
+             *     older server leaves it out for a draft too, so a `prompt` with no `prompt_version` is a draft.
+             */
+            prompt_version?: number;
+            /** Format: int64 */
+            calls: number;
         };
         /** @description One hour's stored value of one metric. */
         ReportPoint: {
@@ -7982,9 +9744,10 @@ export interface components {
             objects: components["schemas"]["Object"][];
             changes: components["schemas"]["Change"][];
             /**
-             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
-             *     reload the registry after the write (see `ReloadWarnings`). The write was applied. Left out
-             *     when none.
+             * @description The failed checks of an advisory eval gate, one `thinking_level` for each setting the write
+             *     leaves asking for a thinking level its model lacks, with what is sent instead, and
+             *     `registry_reload` when this process could not reload the registry after the write (see
+             *     `ReloadWarnings`). The write was applied. Left out when none.
              */
             warnings?: components["schemas"]["CheckResult"][];
         };
@@ -8398,7 +10161,7 @@ export interface components {
             job_id?: string;
             /** @description The `X-Bobr-Run` the call came with - the eval run or climb it belongs to. */
             run?: string;
-            /** @description The caller named the variant instead of drawing one. */
+            /** @description The caller named the variant instead of drawing one. True on rows a tenant delete kept as usage (`keep=usage`), so A/B reads leave them out. */
             variant_forced?: boolean;
             /** @description The A/B experiment the variant was drawn for. */
             experiment?: string;
@@ -8443,6 +10206,21 @@ export interface components {
              *     route entry's `reasoning` when set, else the call's.
              */
             thinking_caller?: components["schemas"]["ThinkingLevel"];
+            /**
+             * @description The route entries the call left out before routing because its
+             *     input estimate was over their `max_input_tokens`, with the
+             *     estimate and each limit, such as `left out for an input of about
+             *     3000 tokens: fake-a small-1 (max_input_tokens 2000)`, which every
+             *     row of the call's run carries, or because the bucket of the rate
+             *     limit at entry an entry names was full for the call, at its start
+             *     or at the entry's try, such as `left out for rate limit
+             *     per-tenant, full for tenant=acme (rpm 600): fake-b small-1`, which
+             *     the rows written from then on carry; both joined by `; `. bobr's
+             *     own text, never the request's, so a sensitive row keeps it; absent
+             *     when no entry was left out. A row posted to the ledger never
+             *     carries it.
+             */
+            left_out?: string;
         };
         /** @description The stored texts of one call, as the server holds them. The API returns them as CaptureText. */
         Capture: {
@@ -8470,6 +10248,15 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             revoked_at?: string;
+            /**
+             * Format: date-time
+             * @description The last request the key authenticated, to about a minute: each
+             *     process writes the keys it saw once a minute. Absent when the key
+             *     has not been used since the server started recording last uses.
+             *     The key list answers it; other answers that hold a key may leave
+             *     it out.
+             */
+            last_used_at?: string;
             /** @description The tenant the key is bound to; absent when it is not bound. */
             tenant?: string;
             /** @description What the key may do beyond its role. */
@@ -8584,6 +10371,35 @@ export interface components {
             required?: boolean;
             default?: string;
             description?: string;
+        };
+        PromptVariableList: {
+            /** @description By name. */
+            variables: components["schemas"]["PromptVariableUse"][];
+            /** @description Each prompt version whose variables do not merge, so that a call to it is refused. */
+            errors: components["schemas"]["PromptVariablesError"][];
+        };
+        PromptVariableUse: {
+            name: string;
+            /** @description Each prompt that uses the variable, by prompt name. */
+            prompts: components["schemas"]["PromptVariableIn"][];
+        };
+        PromptVariableIn: {
+            prompt: string;
+            /**
+             * Format: int64
+             * @description The version read, the newest or the label's.
+             */
+            version: number;
+            required: boolean;
+            /** @description Absent when the variable has none. */
+            default?: string;
+            description?: string;
+        };
+        PromptVariablesError: {
+            prompt: string;
+            /** Format: int64 */
+            version: number;
+            message: string;
         };
         PromptExample: {
             name: string;
@@ -9107,6 +10923,36 @@ export interface components {
              *     is sensitive, so none is captured. Empty when there is none.
              */
             skipped_objects: string[];
+            breaker?: components["schemas"]["Breaker"];
+        };
+        /**
+         * @description When bobr stops sending a model's calls to a vendor, and for how
+         *     long. Fixed for the server; absent when the server's gate does not
+         *     tell.
+         */
+        Breaker: {
+            /** @description Failures in a row that open the circuit of a model at a vendor. */
+            failures: number;
+            /**
+             * Format: int64
+             * @description How long an open circuit refuses calls before it lets one through to try the vendor again.
+             */
+            cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description How long a billing or key failure skips every model of that vendor.
+             */
+            vendor_cool_down_ms: number;
+            /**
+             * Format: int64
+             * @description The longest any circuit stays open, a vendor's Retry-After included.
+             */
+            max_open_ms: number;
+            /**
+             * Format: int64
+             * @description How long a try must run before its timeout counts as a failure, unless the route entry's own timeout is shorter.
+             */
+            slow_timeout_ms: number;
         };
         CreateProjectRequest: {
             name: string;
@@ -9139,10 +10985,11 @@ export interface components {
             object: components["schemas"]["Object"];
             change: components["schemas"]["Change"];
             /**
-             * @description The failed checks of an advisory eval gate, and `registry_reload` when this process could not
-             *     reload the registry after the write: it serves the old registry, and its exporters send no
-             *     text, until a reload succeeds (the poll tries every 2 seconds). The write was applied. Left
-             *     out when none.
+             * @description The failed checks of an advisory eval gate, one `thinking_level` for each setting the write
+             *     leaves asking for a thinking level its model lacks, with what is sent instead, and
+             *     `registry_reload` when this process could not reload the registry after the write: it serves
+             *     the old registry, and its exporters send no text, until a reload succeeds (the poll tries
+             *     every 2 seconds). The write was applied. Left out when none.
              */
             warnings?: components["schemas"]["CheckResult"][];
         };
@@ -9193,6 +11040,61 @@ export interface components {
             api_key: components["schemas"]["APIKey"];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
+        /** @description The keys a batch revokes. */
+        KeyIDs: {
+            /** @description The ids of the keys, from `GET /admin/v1/keys`, each named once. */
+            ids: string[];
+        };
+        /** @description The keys a batch gives one role, and the role. */
+        KeyRoleUpdate: {
+            /** @description The ids of the keys, from `GET /admin/v1/keys`, each named once. */
+            ids: string[];
+            role: components["schemas"]["Role4Key"];
+        };
+        /** @description The answer of a key batch. */
+        KeyBatchResult: {
+            /** @description The set the changes share when two or more keys changed, with `id` 0 on a dry run; null otherwise. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description Every key named, in the order of `ids`, as it is after the write. */
+            keys: components["schemas"]["APIKey"][];
+            /** @description One change per key that changed, in the order of `ids`; `id` 0 on a dry run. Empty when none did. */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
+        /** @description The renames of `POST /admin/v1/renames`, every object of one kind. */
+        RenameManyRequest: {
+            kind: components["schemas"]["ObjectKind"];
+            renames: components["schemas"]["RenamePair"][];
+        };
+        /** @description One rename of a bulk rename. */
+        RenamePair: {
+            /** @description The object's name now. */
+            from: string;
+            /** @description Its new name, under the name rule of its kind, as on a create. */
+            to: string;
+        };
+        /** @description The new name of what a rename renames. */
+        RenameRequest: {
+            /**
+             * @description The new name, under the name rule of what is renamed, as on a create. A key's, an operation's, a
+             *     model's or a group's name is 1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`, starting with
+             *     a letter or digit; a prompt's is up to 256 characters, such segments joined by `/`.
+             */
+            to: string;
+        };
+        /** @description The answer of a key rename. */
+        KeyRenameResult: {
+            /** @description The set the changes share when the rename wrote two or more, with `id` 0 on a dry run; null otherwise. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            key: components["schemas"]["APIKey"];
+            /**
+             * @description The key's change first, with `renamed_from`; then each budget
+             *     the rename rewrote, by name, with a quota's delete right before
+             *     its create under the new name. `id` 0 on a dry run.
+             */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
         PutSecretRequest: {
             value: string;
         };
@@ -9210,6 +11112,29 @@ export interface components {
             warning?: string;
             /** @description On a dry run only, the change the write would make, with `id` 0. */
             change?: components["schemas"]["Change"];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
+        /** @description A new vendor key. It is never shown again. */
+        VendorKeyRequest: {
+            /** @description The key. */
+            value: string;
+            /**
+             * @description List the vendor's models with the key before storing it. false stores it unchecked.
+             * @default true
+             */
+            check: boolean;
+        };
+        /** @description The answer to a vendor key write. It never holds the key. */
+        VendorKeyResult: {
+            /** @description The change of the vendor's key secret; on a dry run, the change the write would make, with `id` 0. */
+            change: components["schemas"]["Change"];
+            /**
+             * @description True when the vendor listed its models with the new key. False
+             *     when `check` was false or bobr cannot list this vendor.
+             */
+            checked: boolean;
+            /** @description The other vendors whose `key_ref` is the same secret, sorted; they send the new key too. Empty when none. */
+            also_used_by: string[];
             warnings?: components["schemas"]["ReloadWarnings"];
         };
         /** @description A secret as listed. Its value is never shown. */
@@ -9245,6 +11170,8 @@ export interface components {
             changes: components["schemas"]["Change"][];
             /** @description Pass as `cursor` for the next page; empty on the last page. */
             next_cursor: string;
+            /** @description The change sets the page's changes belong to, in id order; present with `collapse` or `change_set`. */
+            change_sets?: components["schemas"]["ChangeSet"][];
         };
         CaptureText: {
             request: string;
@@ -9703,6 +11630,14 @@ export interface components {
             response_format?: "url" | "b64_json";
             background?: string;
             output_format?: string;
+            /** @description The compression of a `jpeg` or `webp` image, 0 to 100 (OpenAI's default is 100). It changes the image's bytes, never its price. Like `moderation`, `style` and `user`, it is sent only where the vendor takes it; where it does not, the call is served without it. */
+            output_compression?: number;
+            /** @description The moderation level, such as `low` or `auto`. */
+            moderation?: string;
+            /** @description The legacy style, such as `vivid` or `natural`. Generations only; an edit ignores it. */
+            style?: string;
+            /** @description Your end user's id, which the vendor may use to detect abuse. */
+            user?: string;
             /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. An adapter that knows its vendor takes none skips that vendor before the call. The `openai` adapter sends it as is, so a host that answers 400 naming it is skipped, but a host that ignores fields it does not know answers its default shape; route such a model only to hosts that take it. */
             aspect_ratio?: string;
             /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is handled as for `aspect_ratio`. */
@@ -9726,6 +11661,12 @@ export interface components {
             response_format?: "url" | "b64_json";
             background?: string;
             output_format?: string;
+            /** @description The compression of a `jpeg` or `webp` image, 0 to 100 (OpenAI's default is 100). It changes the image's bytes, never its price. Like `moderation` and `user`, it is sent only where the vendor takes it; where it does not, the call is served without it. */
+            output_compression?: number;
+            /** @description The moderation level, such as `low` or `auto`. */
+            moderation?: string;
+            /** @description Your end user's id, which the vendor may use to detect abuse. */
+            user?: string;
             /** @description The image's aspect ratio as `W:H`, each side a whole number from 1 to 9999. An adapter that knows its vendor takes none skips that vendor before the call. The `openai` adapter sends it as is, so a host that answers 400 naming it is skipped, but a host that ignores fields it does not know answers its default shape; route such a model only to hosts that take it. */
             aspect_ratio?: string;
             /** @description The vendor's resolution class, such as `1k` or `2K`. A vendor that takes none is handled as for `aspect_ratio`. */
@@ -10088,6 +12029,193 @@ export interface components {
             credential?: string;
             reason: string;
         };
+        /** @description What a tenant data delete removed, or on a dry run would remove, by kind, and the usage rows a `keep=usage` delete kept. Every count is present. */
+        TenantDeletion: {
+            /**
+             * Format: int64
+             * @description Ledger rows, every attempt. 0 with `keep=usage`, which keeps them.
+             */
+            calls: number;
+            /**
+             * Format: int64
+             * @description Ledger rows kept as usage records with their content cleared, with `keep=usage`; 0 without it.
+             */
+            kept_calls: number;
+            /**
+             * Format: int64
+             * @description Stored text of its calls and of its traces' spans.
+             */
+            captures: number;
+            /**
+             * Format: int64
+             * @description Prompt-prefix records of its calls.
+             */
+            call_prefixes: number;
+            /**
+             * Format: int64
+             * @description Per-item answers of its evaluation calls.
+             */
+            call_verdicts: number;
+            /**
+             * Format: int64
+             * @description Scores on its calls, traces, spans, sessions and eval results.
+             */
+            scores: number;
+            /**
+             * Format: int64
+             * @description Label queue items on them.
+             */
+            label_items: number;
+            /**
+             * Format: int64
+             * @description A/B outcomes that name the tenant.
+             */
+            outcomes: number;
+            /**
+             * Format: int64
+             * @description Imported eval runs that name the tenant, and the runs made from them.
+             */
+            eval_runs: number;
+            /**
+             * Format: int64
+             * @description The results of those runs, and the results on its calls, traces and sessions.
+             */
+            eval_results: number;
+            /**
+             * Format: int64
+             * @description Whole traces.
+             */
+            traces: number;
+            /**
+             * Format: int64
+             * @description Their spans, and the tenant's spans in another tenant's trace.
+             */
+            spans: number;
+            /**
+             * Format: int64
+             * @description Comments on its traces, spans and sessions.
+             */
+            comments: number;
+            /**
+             * Format: int64
+             * @description Media of its traces, and of its spans in another tenant's trace.
+             */
+            media: number;
+            /**
+             * Format: int64
+             * @description Prompt archive versions that name the tenant.
+             */
+            prompt_versions: number;
+            /**
+             * Format: int64
+             * @description Archived A/B experiments that name the tenant, with their readouts and assignments.
+             */
+            ab_archive: number;
+            /**
+             * Format: int64
+             * @description Its own vendor keys, live and revoked.
+             */
+            tenant_keys: number;
+            /**
+             * Format: int64
+             * @description Its stored picks.
+             */
+            picks: number;
+            /**
+             * Format: int64
+             * @description Response cache entries, as a cache purge of the tenant selects them.
+             */
+            cache_entries: number;
+            /**
+             * Format: int64
+             * @description Its rows of batch jobs deleted, with their request and result. Those that had ended (succeeded, failed or canceled), and those still queued, which the delete canceled first; each job's counts move those to canceled, and its total and totals stay.
+             */
+            batch_rows: number;
+        };
+        TenantDeleteResult: {
+            tenant: string;
+            /**
+             * @description What the delete kept, as `keep` asked, on a dry run too; absent when it kept nothing.
+             * @enum {string}
+             */
+            keep?: "usage";
+            dry_run: boolean;
+            counts: components["schemas"]["TenantDeletion"];
+            /**
+             * Format: int64
+             * @description The run's last `tenant_deletion` change, with stage `done`; absent on a dry run.
+             */
+            change_id?: number;
+            /** @description True when the run's last step found none of the kinds `remaining` counts (with `keep=usage`, nothing of the tenant but its kept usage rows); false when rows of those kinds came in while it ran, which `remaining` counts. It does not look at captures or trace summaries, so stop the tenant's traffic and revoke the keys bound to it, and wait a minute so queued captures and span exports land, before the delete. When it is false, run the delete again. Absent on a dry run. */
+            complete?: boolean;
+            remaining?: components["schemas"]["TenantRemaining"];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
+        /** @description What of the tenant a delete found left at its end, each kind looked up by the tenant. It does not look at captures, trace summaries, or spans of traces summed up since they came. Absent on a dry run. */
+        TenantRemaining: {
+            /**
+             * Format: int64
+             * @description Ledger rows. With `keep=usage`, the kept rows that still hold content, such as a call written after the delete passed its time.
+             */
+            calls: number;
+            /**
+             * Format: int64
+             * @description Spans of the tenant in traces not summed up yet, such as an agent or tool span that came after the delete's trace step.
+             */
+            spans: number;
+            /**
+             * Format: int64
+             * @description Eval runs that name the tenant.
+             */
+            eval_runs: number;
+            /**
+             * Format: int64
+             * @description Its own vendor keys.
+             */
+            tenant_keys: number;
+            /**
+             * Format: int64
+             * @description Its stored picks.
+             */
+            picks: number;
+            /**
+             * Format: int64
+             * @description Response cache entries.
+             */
+            cache_entries: number;
+            /**
+             * Format: int64
+             * @description Its batch rows left, such as rows still running, and every row of a job with a vendor batch that has not ended, until that batch ends, and at most 7 days and 6 hours after it was sent; the request and result of those rows that have ended are already gone. A delete takes them only once those have ended; run it again then.
+             */
+            batch_rows: number;
+        };
+        SessionScoreDeleteResult: {
+            tenant: string;
+            session: string;
+            dry_run: boolean;
+            counts: {
+                /**
+                 * Format: int64
+                 * @description Scores on the session, the tenant's calls and traces in it, and its imported results.
+                 */
+                scores: number;
+                /**
+                 * Format: int64
+                 * @description Results of the session in the runs an import tagged with the tenant, and the runs made from them.
+                 */
+                eval_results: number;
+                /**
+                 * Format: int64
+                 * @description Label queue items on those results.
+                 */
+                label_items: number;
+            };
+            /**
+             * Format: int64
+             * @description The `tenant_deletion` change the delete wrote; absent on a dry run.
+             */
+            change_id?: number;
+        };
         TenantKeyPut: {
             /** @description The vendor key, printable ASCII. It is never shown again. */
             key: string;
@@ -10227,7 +12355,7 @@ export interface components {
         VendorCatalog: {
             /** @description The catalog provider whose offers this vendor serves, such as `demo-a`. */
             provider?: string;
-            /** @description The lister. Absent means the one named like the adapter; `off` means none. */
+            /** @description The lister. Absent means the one named like the adapter, and none when no lister has that name; `off` means none. Any other value names a lister (`openai` and `anthropic` ship), and a write that names one that does not exist is refused. */
             list?: string;
             /**
              * @description Absent or `catalog` lets prices come from the catalog; `manual` never writes them.
@@ -10255,6 +12383,38 @@ export interface components {
             notify?: string[];
             /** @description The most the project's move evals spend in one UTC calendar month. 0 or absent means 100. */
             eval_monthly_cap_usd?: number;
+            /** @description The project's upstream rules. A kind left unset is `ask`. */
+            upstream?: components["schemas"]["UpstreamRules"];
+        };
+        /**
+         * @description What bobr does with each kind of change it finds upstream: `ask`
+         *     (the change waits in the inbox and nothing changes until a person
+         *     applies it), `auto` (bobr applies it as an audited change and lists
+         *     it with an undo) or `ignore`. A vendor's rule for a kind wins over the
+         *     project's; a kind neither sets is `ask`. Retirements and ids a vendor
+         *     no longer lists have no rule: they always show.
+         */
+        UpstreamRules: {
+            /**
+             * @description A vendor's price for a model in use changed. A price set by hand always asks.
+             * @enum {string}
+             */
+            price_change?: "ask" | "auto" | "ignore";
+            /**
+             * @description A vendor lists a newer version of a model in use. `auto` adds the model and never moves an operation.
+             * @enum {string}
+             */
+            new_version?: "ask" | "auto" | "ignore";
+            /**
+             * @description A vendor lists a model it did not list before.
+             * @enum {string}
+             */
+            new_model?: "ask" | "auto" | "ignore";
+            /**
+             * @description A model's context window or max output changed. A change of a feature, such as tool use, always asks.
+             * @enum {string}
+             */
+            limits_change?: "ask" | "auto" | "ignore";
         };
         /** @description One identity, a model as the public knows it, the same on every vendor. */
         CatalogModel: {
@@ -10355,7 +12515,10 @@ export interface components {
             payload_sha256?: string;
             /**
              * @description models, offers, models_created, models_changed, offers_created,
-             *     offers_changed, missing, listings, matched, unmatched.
+             *     offers_changed, missing, listings, matched, unmatched; and
+             *     prices_held for an ok or dry run: the offers whose price the price
+             *     guards held while the run wrote the rest. Each keeps its stored
+             *     price, under an open `guard` item.
              */
             counts?: {
                 [key: string]: number;
@@ -10424,6 +12587,10 @@ export interface components {
             resolved_at?: string;
             resolved_by?: string;
             reason?: string;
+            /** @description The item in one sentence, the words the inbox shows for it. Only the list answers it. */
+            sentence?: string;
+            /** @description An unmatched item, in the list only. True when a route entry of the caller's project sends the id at its vendor, false when none does; absent when the project's routes could not be read. */
+            routed?: boolean;
         };
         /** @description One family switch. */
         Move: {
@@ -10639,6 +12806,37 @@ export interface components {
             last_status: "" | "running" | "ok" | "failed" | "guarded" | "dry_run" | "not_modified";
             /** @description Empty when it runs; else `offline`, `disabled`, or another reason it does not. */
             skipped: string;
+            /**
+             * @description True when the caller may change this source with
+             *     `PUT /admin/v1/catalog/sources/{name}`: an admin of the catalog
+             *     admin project. Always false in `GET /admin/v1/catalog/status`.
+             */
+            editable: boolean;
+            /**
+             * @description On the `vendors` source only: each vendor of the caller's project
+             *     that it lists, by name, with how that vendor's own list went.
+             */
+            vendors?: components["schemas"]["CatalogVendorListState"][];
+        };
+        /** @description How one vendor's own model list went in the `vendors` source. */
+        CatalogVendorListState: {
+            vendor: string;
+            /**
+             * Format: date-time
+             * @description When its list was last tried (that run's start); absent when never.
+             */
+            last_run?: string;
+            /**
+             * Format: date-time
+             * @description When it last listed; absent when never.
+             */
+            last_ok_at?: string;
+            /** @description Failed lists in a row. */
+            failures: number;
+            /** @description Why its last list failed; empty when it listed. */
+            last_error: string;
+            /** @description The ids it lists now (its listings not gone). */
+            listed: number;
         };
         CatalogSourceList: {
             sources: components["schemas"]["CatalogSourceInfo"][];
@@ -10669,6 +12867,129 @@ export interface components {
         ListingList: {
             listings: components["schemas"]["Listing"][];
         };
+        /** @description One id a vendor lists or listed, and where the project stands with it. */
+        VendorListedModel: {
+            id: string;
+            /** @description The first model, by name, whose route sends this id at the vendor; empty when none. */
+            model: string;
+            /** @enum {string} */
+            status: "new" | "in_use" | "available" | "price_changed" | "retiring" | "gone";
+            /** Format: date-time */
+            first_seen: string;
+            /** @description The catalog offer's price at the vendor's catalog provider; null when none. */
+            price: components["schemas"]["Price"] | null;
+            context_window: number;
+        };
+        VendorListedModelList: {
+            vendor: string;
+            /** Format: date-time */
+            listed_at: string | null;
+            models: components["schemas"]["VendorListedModel"][];
+            /**
+             * @description Why bobr does not list this vendor's models, a phrase for a person:
+             *     `its catalog.list is off`, `this vendor's adapter cannot list
+             *     models; set catalog.list to a lister it serves, such as openai, to
+             *     list it`, or `it has no catalog block; add one to list it`. Absent
+             *     when bobr lists them. Ids listed before stay in `models`.
+             */
+            not_listed?: string;
+        };
+        AddVendorModelsRequest: {
+            models: {
+                id: string;
+                /** @description The new model's name. Empty makes one from the id, else `<name>-<vendor>` when taken. */
+                name?: string;
+                /** @description A model to copy. Empty builds the model from the catalog. */
+                from?: string;
+            }[];
+        };
+        AddVendorModelsResult: {
+            created: {
+                name: string;
+                vendor_model: string;
+                price_confirmed: boolean;
+            }[];
+            /** @description The change set of the write when it added two or more models (a dry run's has id 0); null for one model. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
+        };
+        /** @description One model of the project, and where it stands upstream. */
+        ModelUpstreamState: {
+            model: string;
+            /** @enum {string} */
+            state: "up_to_date" | "newer_version" | "price_changed" | "retiring";
+            /**
+             * @description The open inbox item behind `newer_version` or `price_changed`; empty otherwise, and for a newer version
+             *     that was already added, which no item waits for.
+             */
+            item_id: string;
+            /** @description YYYY-MM-DD, UTC, when `state` is `retiring`; empty otherwise. */
+            retires_at: string;
+            /** @description The vendor's newer id when `state` is `newer_version`; empty otherwise. */
+            newer: string;
+            /** @description The vendor that lists the newer id when `state` is `newer_version`; empty otherwise. */
+            vendor: string;
+            /**
+             * @description When `state` is `newer_version`, the model other than this one that already sends the newer id at
+             *     `vendor`, which Replace can switch to; empty when none does.
+             */
+            new_model: string;
+            /** @enum {string} */
+            price: "follows" | "not_confirmed" | "set_by_hand" | "none";
+            /** @description The vendor of the first route entry when `price` is `follows` or `not_confirmed`; empty otherwise. */
+            price_vendor: string;
+        };
+        ModelUpstreamStateList: {
+            models: components["schemas"]["ModelUpstreamState"][];
+        };
+        /** @description One kind's inbox items updated in the window. */
+        UpstreamKindStats: {
+            /** @enum {string} */
+            kind: "price_change" | "new_version" | "new_model" | "limits_change";
+            /** @description Items of this kind updated in the window: the sum of the six counts. */
+            seen: number;
+            /** @description Open, waiting for a decision. */
+            waiting: number;
+            /** @description Applied by a person. */
+            applied: number;
+            /** @description Applied by bobr under an automatic rule. */
+            auto_applied: number;
+            /** @description Dismissed by a person. */
+            dismissed: number;
+            /** @description Closed by bobr itself, with no resolver, because the change no longer asks anything (a model already sends the id, or a newer change replaced it). */
+            closed_by_bobr: number;
+            /** @description Applied automatically, then undone by a person. */
+            undone: number;
+        };
+        UpstreamStats: {
+            /** @description The window, in days back from now. */
+            days: number;
+            kinds: components["schemas"]["UpstreamKindStats"][];
+        };
+        UpstreamVendorList: {
+            /** @description Every vendor of the project, by name. */
+            vendors: components["schemas"]["UpstreamVendorSeen"][];
+        };
+        /**
+         * @description A vendor and the newest upstream change bobr stored about it. The `last_change_*` keys are absent when
+         *     bobr stored none.
+         */
+        UpstreamVendorSeen: {
+            vendor: string;
+            /**
+             * Format: date-time
+             * @description When bobr saw the change, the item's `created_at`.
+             */
+            last_change_at?: string;
+            /** @enum {string} */
+            last_change_kind?: "price_change" | "new_version" | "new_model" | "limits_change";
+            last_change_state?: components["schemas"]["InboxState"];
+            /** @description The item's sentence, as the inbox shows it. */
+            last_change_title?: string;
+            /** @description Who applied, dismissed or undid the change. Absent while it is open, and when bobr applied it or closed it itself. */
+            last_change_resolved_by?: string;
+        };
         ReviewList: {
             items: components["schemas"]["ReviewItem"][];
         };
@@ -10680,7 +13001,7 @@ export interface components {
             item: components["schemas"]["ReviewItem"];
             /** @description The registry change accepting it made; null for none. */
             change: components["schemas"]["Change"] | null;
-            /** @description The run accepting it made; null for none. */
+            /** @description The run accepting it made; null for none (a held price's accept writes the price without a run). */
             run: components["schemas"]["CatalogRun"] | null;
             warnings?: components["schemas"]["ReloadWarnings"];
         };
@@ -10776,12 +13097,240 @@ export interface components {
             change: components["schemas"]["Change"];
             notice: components["schemas"]["Notice"] | null;
             would_hold: string[];
+            /**
+             * @description The store's advisory checks of the family write, a dry run's too:
+             *     one `thinking_level` for each setting the move leaves asking for a
+             *     thinking level the family's new model lacks, with what is sent
+             *     instead. Empty when there are none.
+             */
+            warnings: components["schemas"]["CheckResult"][];
         };
         NoticeList: {
             /** @description Newest first. */
             notices: components["schemas"]["Notice"][];
             /** @description Empty on the last page. */
             next_cursor: string;
+        };
+        /**
+         * @description An inbox item's kind. It decides the item's group, the form of its id and its actions.
+         * @enum {string}
+         */
+        InboxKind: "price_change" | "new_version" | "new_model" | "limits_change" | "retiring" | "gone" | "catalog_review" | "family_move" | "source_failing" | "vendor_key" | "price_drift" | "budget" | "alert" | "eval_gate" | "judge_labels" | "thinking_level";
+        /**
+         * @description `open` needs a person. `auto_applied` bobr applied on its own. `applied` a person applied from the inbox.
+         *     `dismissed` a person dismissed, or bobr did (no `resolved_by`) because it no longer applies, such as a price
+         *     change a newer one replaced. `undone` an applied item a person undid.
+         * @enum {string}
+         */
+        InboxState: "open" | "auto_applied" | "applied" | "dismissed" | "undone";
+        InboxRef: {
+            /** @description operation, model, vendor, family, budget, alert, judge, eval_run, source, group, variant, override, settings or rate_limit. */
+            kind: string;
+            name: string;
+        };
+        /** @description One field an item changes, as a person reads it. */
+        InboxChange: {
+            field: string;
+            before: string;
+            after: string;
+        };
+        /** @description What acting on the item would touch. */
+        InboxImpact: {
+            /** @description The operations whose model the item changes. */
+            operations: number;
+            /**
+             * Format: int64
+             * @description Last week's calls at this model, at every vendor.
+             */
+            calls_7d: number;
+            /** @description Those calls as billed; null when a call's price is unknown. */
+            cost_usd_7d: number | null;
+            /** @description Those calls at the new price; null when it is unknown. */
+            new_cost_usd_7d: number | null;
+        };
+        InboxItem: {
+            /** @description The item's key, stable for its life, like `price_change:small-1:fake-a:3f9a0c1b2d4e`. */
+            id: string;
+            kind: components["schemas"]["InboxKind"];
+            /**
+             * @description The inbox tab the kind belongs to.
+             * @enum {string}
+             */
+            group: "models" | "vendors" | "spend" | "quality" | "config";
+            state: components["schemas"]["InboxState"];
+            /** @description One plain sentence. */
+            title: string;
+            /** @description More sentences under the title, one line each. A held catalog source's item says what its last run would have written and what releasing it does. */
+            lines?: string[];
+            subject: components["schemas"]["InboxRef"];
+            /** @description What acting on the item would change. */
+            touches: components["schemas"]["InboxRef"][];
+            /** @description The first is the main one. An applied item offers `undo` when it has changes to undo; a dismissed or undone item offers none. */
+            actions: ("apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo" | "dismiss" | "review_switch" | "open" | "fix_levels" | "release_source")[];
+            /** @description bobr guessed, like a newer version found by its name. */
+            guess?: boolean;
+            vendor?: string;
+            /** @description The registry model the item is about. */
+            model?: string;
+            /** @description The registry model the item added, once added. */
+            new_model?: string;
+            /** @description The vendor's model id the item is about. */
+            vendor_model?: string;
+            /** @description False when the price was copied and no catalog lists it yet. */
+            price_confirmed?: boolean;
+            price_before?: components["schemas"]["Price"];
+            price_after?: components["schemas"]["Price"];
+            /** @description The price the item changes was set by a person. */
+            set_by_hand?: boolean;
+            /**
+             * Format: date
+             * @description When it takes effect, like a retirement date.
+             */
+            due?: string;
+            changes?: components["schemas"]["InboxChange"][];
+            impact?: components["schemas"]["InboxImpact"];
+            /** @description The audited changes that applied it; undo reverts them. */
+            change_ids?: number[];
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description A derived item's is its `created_at`.
+             */
+            updated_at: string;
+            /** @description Who applied, dismissed or undid it; absent for bobr. */
+            resolved_by?: string;
+        };
+        /** @description The whole inbox's totals, whatever the filters. */
+        InboxCounts: {
+            /** @description Items that need a person. */
+            open: number;
+            /** @description Items bobr applied on its own, updated in the last 7 days. */
+            auto_applied: number;
+            dismissed: number;
+            /** @description Open items per kind; a kind with none is left out. */
+            by_kind: {
+                [key: string]: number;
+            };
+            /** @description Open items per group; a group with none is left out. */
+            by_group: {
+                [key: string]: number;
+            };
+        };
+        InboxList: {
+            /** @description Newest first. */
+            items: components["schemas"]["InboxItem"][];
+            counts: components["schemas"]["InboxCounts"];
+            /** @description Empty on the last page. */
+            next_cursor: string;
+            /** @description The kinds whose items could not be read now; the list holds every other kind. */
+            unavailable: components["schemas"]["InboxKind"][];
+            /**
+             * @description True when the read of stored items reached its cap of 1,000, so older stored items of this state and
+             *     these kinds may be left out. Ask for one `kind` to list more of that kind. Derived items are never cut.
+             */
+            truncated: boolean;
+            /**
+             * @description The open `unmatched` items of the catalog's review queue the project sees whose id no route of the
+             *     project sends at that vendor. The inbox leaves them out: they wait in the review queue
+             *     (`GET /admin/v1/catalog/review`). An id a `new_model` or `new_version` item names is not counted. 0 when
+             *     none, whatever `state`, `kind` and `limit` ask.
+             */
+            review_unrouted: number;
+            /**
+             * @description The open `guard` items of the catalog's review queue about one offer's price a catalog source held whose
+             *     offer no model of the project uses. The inbox leaves them out: they wait in the review queue. 0 when
+             *     none, whatever `state`, `kind` and `limit` ask.
+             */
+            review_unrouted_prices: number;
+        };
+        InboxDismissRequest: {
+            ids: string[];
+            /**
+             * @description Restore dismissed items instead.
+             * @default false
+             */
+            undo: boolean;
+        };
+        InboxDismissResult: {
+            items: components["schemas"]["InboxItem"][];
+        };
+        InboxActRequest: {
+            id: string;
+            /**
+             * @description `apply_price` and `follow_price` take an open `price_change` item; `add_model` an open `new_version` or
+             *     `new_model` item; `undo` an `applied` or `auto_applied` item that lists it; `apply_limits` an open
+             *     `limits_change` item; `release_source` an open `catalog_review` item of a held catalog source, in the
+             *     catalog admin project.
+             * @enum {string}
+             */
+            action: "apply_price" | "follow_price" | "add_model" | "apply_limits" | "undo" | "release_source";
+        };
+        InboxActResult: {
+            item: components["schemas"]["InboxItem"];
+            /** @description The audited changes the action wrote, in the order it wrote them; a dry run's are unsaved. Empty when it changed nothing. */
+            changes: components["schemas"]["Change"][];
+            warnings: components["schemas"]["CheckResult"][];
+        };
+        InboxActManyRequest: {
+            acts: components["schemas"]["InboxActPick"][];
+        };
+        InboxActPick: {
+            id: string;
+            /**
+             * @description The action to carry out on the item; it must be one the item offers.
+             * @enum {string}
+             */
+            action: "apply_price" | "follow_price" | "add_model" | "apply_limits";
+        };
+        InboxActManyResult: {
+            /** @description Each item after its action, in the order asked. */
+            items: components["schemas"]["InboxItem"][];
+            /** @description The audited changes, in the order asked; a dry run's are unsaved. An item whose action changed nothing has none. */
+            changes: components["schemas"]["Change"][];
+            /** @description The set written, or on a dry run the set it would write (id 0). Null when fewer than two objects changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            warnings: components["schemas"]["CheckResult"][];
+        };
+        ThinkingMismatches: {
+            /** @description In order of kind, name and variant. */
+            mismatches: components["schemas"]["ThinkingMismatch"][];
+        };
+        ThinkingMismatch: {
+            /** @enum {string} */
+            kind: "operation" | "override";
+            name: string;
+            /** @description The variant, or empty for an operation with no variants and for an override. */
+            variant: string;
+            level: components["schemas"]["ThinkingLevel"];
+            /** @description Where the level is set, like "group support" or "the project defaults". */
+            level_from: string;
+            /** @description The model it runs. */
+            model: string;
+            /** @description The family the setting names, or empty when it names a model. */
+            family: string;
+            /** @description Where the model is set. */
+            model_from: string;
+            /** @description The object itself sets the level (an operation's settings or one of its variants', or the override's). */
+            own_level: boolean;
+            /** @description The object itself sets the model. */
+            own_model: boolean;
+            /** @description The levels the model has; empty when it has no thinking control. */
+            levels: components["schemas"]["ThinkingLevel"][];
+            /** @description The level a form proposes in its place; empty when the model has no thinking control. */
+            nearest: string;
+            /** @description What each entry of the model's route is sent, in route order. */
+            sent: components["schemas"]["ThinkingSent"][];
+            /** @description The mismatch in one sentence, with what is sent. */
+            message: string;
+        };
+        ThinkingSent: {
+            vendor: string;
+            vendor_model: string;
+            /** @description The entry's tier, 0 for the route's first, as call rows count it. */
+            tier: number;
+            /** @description The level sent; empty when no thinking control is sent. */
+            level: string;
         };
         /**
          * @description A dimension a budget splits its count by. A bucket name lists its dimensions in this order, such as `tenant=t1,vendor=fake-a`.
@@ -10835,6 +13384,70 @@ export interface components {
             tenant?: string[];
             /** @description Who paid the call, the values of the call row's `payer`. */
             payer?: ("operator" | "tenant")[];
+            /**
+             * @description The key or person that made the call: an API key's name, or a
+             *     person's email when they call from the app. Each at most 128
+             *     printable characters, with no comma. A caller is not a bobr
+             *     object, so it is not checked to exist.
+             */
+            caller?: string[];
+        };
+        /**
+         * @description What a quota does at its limit: `block` refuses the call (a hard
+         *     budget), `switch` runs it on the quota's `switch_to` model, and
+         *     `alert` lets it go and only alerts (observe mode).
+         * @enum {string}
+         */
+        QuotaAction: "block" | "switch" | "alert";
+        /**
+         * @description One quota: a budget limited to one caller or one tenant. Exactly one
+         *     of `caller` and `tenant` is set.
+         */
+        Quota: {
+            /** @description The budget that holds the quota, like `quota.caller.ci-bot`. */
+            budget: string;
+            /** @description The key or person the quota limits. Absent on a tenant's quota. */
+            caller?: string;
+            /** @description The tenant the quota limits. Absent on a caller's quota. */
+            tenant?: string;
+            limit_usd: number;
+            /** @enum {string} */
+            window: "day" | "month";
+            /** @description The share of the limit that alerts; 0.8 when the budget names none. */
+            alert_at: number;
+            at_limit: components["schemas"]["QuotaAction"];
+            /** @description The model calls run on once the quota is spent. Only with at_limit switch. */
+            switch_to?: string;
+            /** @description Spent in the current window. */
+            spent_usd: number;
+            /** @description spent_usd over limit_usd; above 1 past the limit. */
+            share: number;
+        };
+        QuotaList: {
+            quotas: components["schemas"]["Quota"][];
+        };
+        /** @description One quota for each caller and tenant named, at most 1,000 names in all. */
+        QuotaRequest: {
+            /** @description Keys or people, by the name calls record as their caller. */
+            callers?: string[];
+            tenants?: string[];
+            limit_usd: number;
+            /** @enum {string} */
+            window: "day" | "month";
+            /** @description The share of the limit that alerts. Default 0.8. */
+            alert_at?: number;
+            at_limit: components["schemas"]["QuotaAction"];
+            /** @description The cheaper model. Required with at_limit switch, refused otherwise. */
+            switch_to?: string;
+        };
+        QuotaSetResult: {
+            /** @description The change set the write made; null when fewer than two budgets changed. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description One per caller and tenant named, callers first, in the order of the request. */
+            quotas: components["schemas"]["Quota"][];
+            /** @description The budgets that changed; [] when none did. */
+            changes: components["schemas"]["Change"][];
+            warnings?: components["schemas"]["ReloadWarnings"];
         };
         /**
          * @description A budget object: a cap on what one slice of traffic spends, per
@@ -10895,6 +13508,26 @@ export interface components {
              *     the current window.
              */
             exempt?: components["schemas"]["BudgetExemption"][];
+            /**
+             * @description Renames this budget counts across: scope field (`vendor`, `model`,
+             *     `group`, `operation` or `caller`) -> former name -> current name.
+             *     Ledger rows written under a former name count, and fall in
+             *     buckets, as the current name; so do match, exclude and exempt. A
+             *     rename adds the entries: renaming an API key adds its former name
+             *     under `caller`. A budget with none counts as before. Each name
+             *     must be valid for its field: an object name of 1 to 128
+             *     characters of `a-z`, `0-9`, `.`, `_` and `-` for vendor, model,
+             *     group and operation, and 1 to 128 printable characters with no
+             *     comma for a caller. A former name is never its own current name
+             *     nor another entry's current name, and there are at most 1,000
+             *     names in all (`invalid`). Adding an entry recounts the current
+             *     window.
+             */
+            former_names?: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             note?: string;
         };
         /** @description Calls on these models do not count toward the budget while they start before `until`. */
@@ -10910,6 +13543,16 @@ export interface components {
          * @enum {string}
          */
         RateLimitMode: "enforce" | "observe";
+        /**
+         * @description Where a rate limit counts. `call` (default): each gateway call once,
+         *     before any vendor is picked; a full bucket waits up to `wait_ms` or
+         *     refuses the call. `entry`: each try, from any call, at the route
+         *     entries that name it in their `rate_limit`; a full bucket leaves that
+         *     entry out of the call and the next entry serves it. It never waits,
+         *     so `wait_ms` must be 0 and `mode` `enforce`.
+         * @enum {string}
+         */
+        RateLimitAt: "call" | "entry";
         /**
          * @description Only with `split_by: [tenant]`: whether a call that names no tenant
          *     is counted, in bucket `tenant=` (`count`), or not (`skip`). Default
@@ -10934,7 +13577,10 @@ export interface components {
          *     `match` and `exclude` is refused. A project holds at most 100 rate
          *     limits. Writing a rate limit needs `admin`, except a PATCH that
          *     changes only `bucket_limits` by a key holding the grant
-         *     `rate-limits:<name>`.
+         *     `rate-limits:<name>`. With `at: entry` it counts the tries at the
+         *     route entries that name it instead of calls (see `at`); a route entry
+         *     names it, so it cannot be deleted or set back to `at: call` while
+         *     one does (`conflict`, `invalid`).
          */
         RateLimitSpec: {
             match?: components["schemas"]["RateLimitScope"];
@@ -10960,6 +13606,7 @@ export interface components {
             wait_ms?: number;
             no_tenant?: components["schemas"]["RateLimitNoTenant"];
             mode?: components["schemas"]["RateLimitMode"];
+            at?: components["schemas"]["RateLimitAt"];
             note?: string;
         };
         /** @description The resolver moved the call to a cheaper model because the budgets named were spent with no vendor left. */
@@ -11186,6 +13833,34 @@ export interface components {
         CapacityList: {
             members: components["schemas"]["CapacityMember"][];
             holds: components["schemas"]["VendorHold"][];
+            /**
+             * @description The circuits open on the operator's key in the process that
+             *     answered, by vendor, then model. Empty when none is open. A
+             *     tenant key's circuits are not listed.
+             */
+            circuits: components["schemas"]["OpenCircuit"][];
+        };
+        /**
+         * @description One open circuit: bobr sends no call of `model` to `vendor` until
+         *     `until`, then lets one call through to try the vendor again. With
+         *     no `model`, a billing or key failure stopped every model of the
+         *     vendor.
+         */
+        OpenCircuit: {
+            /** @description The model whose calls stop. Left out when every model of the vendor stops. */
+            model?: string;
+            vendor: string;
+            /**
+             * Format: date-time
+             * @description When the wait ends.
+             */
+            until: string;
+            /**
+             * @description The wait is over: the next call, or the one in flight, tries
+             *     the vendor again. A success closes the circuit; a failure opens
+             *     it again.
+             */
+            trial: boolean;
         };
         CapacityReset: {
             vendor: string;
@@ -11969,10 +14644,15 @@ export interface components {
             model?: string;
             recorded_run?: string;
             recorded_candidate?: string;
+            ran?: components["schemas"]["CandidateRan"];
         };
         /**
          * @description What starting a run asks for. `files` holds, by name, the text of each
-         *     file a candidate names (`file:` and `settings:<file>`).
+         *     file a candidate names (`file:` and `settings:<file>`). A split it names
+         *     is used as it is. A run of kind `run` that names none runs on the split
+         *     its suite's gate reads (`gate.split`, default `holdout`), so its result
+         *     can be decided, or on `all` when the dataset has no case on that split;
+         *     every other kind that names none runs on `all`.
          */
         StartRun: {
             kind?: components["schemas"]["RunKind"];
@@ -12000,6 +14680,24 @@ export interface components {
             };
             calls?: components["schemas"]["RunCalls"] | null;
             parent?: string;
+        };
+        /**
+         * @description What starting a run would do, answered by `POST /admin/v1/eval/runs?dry_run=true`: the run as it
+         *     would start (not stored, `id` empty), what it would test with `cases` the cases it would score (on
+         *     the run's split, at most its sample, 0 for a run that reads calls), `items`, the cases times the
+         *     candidates times the repeats, and `notes`, what a person should know before starting it.
+         */
+        EvalRunPreview: {
+            run: components["schemas"]["EvalRun"];
+            tested: components["schemas"]["RunTested"];
+            items: number;
+            /**
+             * @description Lines in plain words, absent when there is none: that the dataset has no case on the split the
+             *     suite's gate reads, so a run that named no split runs on `all`, and that its result will read
+             *     undecided because the run's split is not the gate's, because it scores fewer cases than the gate's
+             *     `min_n`, or because no check of the suite counts.
+             */
+            notes?: string[];
         };
         /** @description The calls a backfill or online run scores. */
         RunCalls: {
@@ -12061,6 +14759,219 @@ export interface components {
             judges?: {
                 [key: string]: components["schemas"]["RunJudge"];
             };
+        };
+        /**
+         * @description What one side of a run ran, resolved when the run started. A rescore generates nothing: each side keeps
+         *     what its parent run recorded for it, or, when the parent recorded nothing, `source` `recorded` with
+         *     `recorded_run` naming the parent and no model or prompt. A run started before it was recorded has
+         *     none: a reader says "not recorded".
+         */
+        CandidateRan: {
+            /**
+             * @description Where the answers came from - `gateway` (generated through the gateway: variant, stable, settings,
+             *     model and file candidates), `recorded` (read from recorded outputs: recorded and recorded_run
+             *     candidates) or `runner` (generated by a client runner).
+             * @enum {string}
+             */
+            source: "gateway" | "recorded" | "runner";
+            operation?: string;
+            /** @description The operation's variant the settings came from. */
+            variant?: string;
+            model?: string;
+            /** Format: int64 */
+            model_version?: number;
+            /** @description The vendor order, first tier first. */
+            vendors?: string[];
+            /** @description The level the settings ask. */
+            thinking?: components["schemas"]["ThinkingLevel"];
+            /** @description The level the model is sent - the asked level mapped to what the model supports. */
+            thinking_sent?: components["schemas"]["ThinkingLevel"];
+            max_tokens?: number;
+            temperature?: number;
+            prompt?: string;
+            /** Format: int64 */
+            prompt_version?: number;
+            prompt_label?: string;
+            config_hash?: string;
+            runner?: string;
+            /** @description The run whose recorded answers it read - a recorded_run candidate's run, or a rescore's parent. */
+            recorded_run?: string;
+            /**
+             * @description Why it could not be resolved when the run started - for a rescore, when its parent run started, whose
+             *     record it keeps. The fields above it are then empty.
+             */
+            error?: string;
+        };
+        /** @description One line of a verdict - a code a page can word, the fields it needs, and the gate's own text. */
+        VerdictReason: {
+            /**
+             * @description One per line the gate writes, and two for verdicts only - `no_bar` (a lone candidate and no min)
+             *     and `is_baseline` (the baseline, with no min). `no_candidate` is the gate route's only and never in
+             *     a verdict.
+             * @enum {string}
+             */
+            code: "run_running" | "run_paused_daily_cap" | "run_paused" | "run_cap_reached" | "run_stopped" | "run_failed" | "run_status" | "imported_run" | "baseline_imported" | "wrong_split" | "no_suite" | "judge_not_counted" | "no_score_counts" | "no_candidate" | "no_summary" | "grader_errors" | "generation_errors" | "too_few_cases" | "code_checks" | "diff" | "score_vs_min" | "limits_not_measured" | "cost_over" | "latency_over" | "no_bar" | "is_baseline";
+            /** @description The gate's own line. */
+            text: string;
+            /**
+             * @description What the line does to the verdict - `blocks` keeps it undecided, `fails` makes it failed, `info`
+             *     explains and decides nothing.
+             * @enum {string}
+             */
+            effect: "blocks" | "fails" | "info";
+            /** @description The side it is about - grader_errors, generation_errors, baseline_imported. */
+            candidate?: string;
+            /** @description judge_not_counted. */
+            judge?: string;
+            /**
+             * Format: int64
+             * @description judge_not_counted.
+             */
+            judge_version?: number;
+            /** @description judge_not_counted - advisory or uncalibrated. */
+            judge_status?: components["schemas"]["JudgeStatus"];
+            /** @description The calibration's reason, the stop reason or the run status. */
+            why?: string;
+            /** @description Errors (grader_errors, generation_errors); cases (too_few_cases). */
+            count?: number;
+            /** @description Items (grader_errors, generation_errors). */
+            of?: number;
+            /** @description The number held to `limit` - an error share, a diff, a score, a cost, a p95 in ms. */
+            value?: number;
+            /** @description The bar - max_grader_errors, max_errors, min_n, max_drop, min, max_cost_usd, max_latency_ms. */
+            limit?: number;
+            /** @description wrong_split - the run's split. */
+            split?: components["schemas"]["EvalSplit"];
+            /** @description wrong_split - the split the gate reads. */
+            want_split?: components["schemas"]["EvalSplit"];
+            /**
+             * Format: date-time
+             * @description run_paused_daily_cap.
+             */
+            until?: string;
+        };
+        /**
+         * @description One candidate's result: passed, failed or undecided, against what (the baseline, the suite's min, or
+         *     nothing) and by how much. `sentence` says it in words; `reasons` say why, one line of the gate each.
+         */
+        RunVerdict: {
+            candidate: string;
+            /** @enum {string} */
+            role: "baseline" | "candidate";
+            /** @enum {string} */
+            result: "passed" | "failed" | "undecided";
+            /**
+             * @description `baseline` - the candidate minus the baseline, against the gate's max_drop; `min` - the candidate's
+             *     own score, against the suite's gate.min; `none` - no bar: the baseline itself, or a lone candidate of
+             *     a suite with no min.
+             * @enum {string}
+             */
+            against: "baseline" | "min" | "none";
+            baseline?: string;
+            /**
+             * @description The score read - the full score, or the code checks alone when a judge does not count. Absent when
+             *     no score counts.
+             * @enum {string}
+             */
+            measure?: "score" | "code_score";
+            /** @description The cases the reading is over. */
+            n: number;
+            /** @description This side's score on `measure`, with its 95% interval in `low` and `high`. */
+            score: number | null;
+            low: number | null;
+            high: number | null;
+            baseline_score?: number;
+            /** @description This side minus the baseline, with its 95% interval in `diff_low` and `diff_high`. */
+            diff?: number;
+            diff_low?: number;
+            diff_high?: number;
+            /** @description Set when `against` is baseline. */
+            max_drop?: number;
+            /** @description The suite's gate.min, when set. */
+            min?: number;
+            min_n: number;
+            /** @description Absent when this run generated none. */
+            cost_per_item_usd?: number;
+            baseline_cost_per_item_usd?: number;
+            /** Format: int64 */
+            latency_p95_ms?: number;
+            /** Format: int64 */
+            baseline_latency_p95_ms?: number;
+            /**
+             * @description About how many more scored cases would settle an undecided verdict. Absent when nothing is estimated:
+             *     no case yet, or an estimate past 1,000,000 cases (the reading sits too close to its line to settle).
+             */
+            need_more?: number;
+            sentence: string;
+            reasons: components["schemas"]["VerdictReason"][];
+        };
+        /** @description One check of the run's suite, in words. */
+        RunCheck: {
+            name: string;
+            /** @description The scorer type. */
+            type: components["schemas"]["ScorerType"];
+            /** @enum {string} */
+            kind: "code" | "judge";
+            /** @description What it checks, one sentence. */
+            says: string;
+            required: boolean;
+            sufficient: boolean;
+            weight?: number;
+            judge?: string;
+            /** Format: int64 */
+            judge_version?: number;
+            judge_status?: components["schemas"]["JudgeStatus"];
+            /** @description The judge's model, or its panel's. */
+            judge_models?: string[];
+            /** @description Its scores count - a code check always, a judge at status gate. */
+            counts: boolean;
+            /** @description A judge's rubric criteria - each question and its choices. */
+            criteria?: components["schemas"]["Criterion"][];
+        };
+        /** @description One candidate of the run and what it ran. */
+        RunSide: {
+            candidate: string;
+            /** @enum {string} */
+            role: "baseline" | "candidate";
+            kind: components["schemas"]["CandidateKind"];
+            ran?: components["schemas"]["CandidateRan"];
+        };
+        /** @description What a run tested - the operation, the data, the checks and the sides. */
+        RunTested: {
+            operation?: string;
+            /**
+             * @description The operation's name now, when it was renamed since the run; absent when it keeps the name.
+             *     `operation` stays the name the run ran under. Only `GET /admin/v1/eval/runs/{id}` fills it.
+             */
+            operation_now?: string;
+            subject?: components["schemas"]["EvalSubject"];
+            dataset?: string;
+            /** Format: date-time */
+            dataset_as_of?: string;
+            split: components["schemas"]["EvalSplit"];
+            /** @description Distinct cases with a result in this run. */
+            cases: number;
+            /** @description Cases in the dataset at `dataset_as_of`, every split. Absent with no dataset, or when the dataset was deleted since. */
+            dataset_cases?: number;
+            sample_n?: number;
+            repeats: number;
+            /** @description The suite's item_pass, its default filled. */
+            item_pass: number;
+            /** Format: int64 */
+            suite_version?: number;
+            /** @description The suite's gate with its defaults filled. Absent with no suite. */
+            gate?: components["schemas"]["GateSpec"];
+            checks: components["schemas"]["RunCheck"][];
+            sides: components["schemas"]["RunSide"][];
+        };
+        /**
+         * @description A run as `GET /admin/v1/eval/runs/{id}` answers it - every field of the run, what it tested and a result
+         *     for each candidate. `tested` and `verdicts` are computed when read, so older runs have them too; a field
+         *     is left out until the server computes it.
+         */
+        EvalRunDetail: components["schemas"]["EvalRun"] & {
+            tested?: components["schemas"]["RunTested"];
+            verdicts?: components["schemas"]["RunVerdict"][];
         };
         /** @description One judge as a run copied it. */
         RunJudge: {
@@ -12191,6 +15102,38 @@ export interface components {
             /** Format: int64 */
             latency_p95_ms: number;
         };
+        /** @description A run's results by check - the answer of `GET /admin/v1/eval/runs/{id}/checks`. */
+        RunCheckResults: {
+            run: string;
+            /** @description The value a case needs on a check to pass - the suite's item_pass, 0.5 by default. */
+            item_pass: number;
+            checks: components["schemas"]["RunCheckRow"][];
+        };
+        /**
+         * @description One check - a scorer, one criterion of a judge, people's labels or an app's scores - with one side per
+         *     candidate in the run's order.
+         */
+        RunCheckRow: {
+            /** @description The scorer's name; for people's labels, the rubric's. */
+            name: string;
+            /** @description The criterion of a judge or a rubric; absent on a code check. */
+            criterion?: string;
+            /** @enum {string} */
+            kind: "code" | "judge" | "people" | "feedback" | "imported";
+            sides: components["schemas"]["RunCheckSide"][];
+        };
+        /** @description One candidate's numbers on one check. */
+        RunCheckSide: {
+            candidate: string;
+            /** @description The cases with a scored value on this check. */
+            cases: number;
+            /** @description The cases whose value, the mean over their scored repeats, is at least item_pass. */
+            passed: number;
+            /** @description The cases with a grader error on this check in any repeat. */
+            errors: number;
+            /** @description The mean of the case values; null when no case scored. */
+            mean: number | null;
+        };
         /** @description The candidate minus the baseline over the cases both scored, with a 95% interval. */
         PairedDiff: {
             candidate: string;
@@ -12232,7 +15175,7 @@ export interface components {
         GateDecision: {
             answer: components["schemas"]["GateAnswer"];
             reasons?: string[];
-            /** @description About how many more scored cases would settle it. */
+            /** @description About how many more scored cases would settle it. Absent when nothing is estimated - no case yet, or an estimate past 1,000,000 cases. */
             need_more?: number;
         };
         /** @description One output waiting for people's labels on one rubric. */
@@ -12256,13 +15199,25 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
-        /** @description One rubric's counts of label items. */
+        /** @description One rubric's counts of label items, and the judges of the rubric that still need held-out labels. */
         LabelQueue: {
             rubric: string;
             pending: number;
             done: number;
             skipped: number;
             locked: number;
+            /**
+             * @description The classify judges of the rubric, not run by a runner, that still need held-out labels before their
+             *     scores can count, by name, each with the `to_go` of its overview (`GET /admin/v1/eval/judges/{name}`).
+             *     Empty when none does. About half of what people label is held out.
+             */
+            judges: components["schemas"]["LabelQueueJudge"][];
+        };
+        /** @description A judge of a label queue's rubric and the held-out labels it still needs. */
+        LabelQueueJudge: {
+            judge: string;
+            /** @description The held-out labels still needed, the judge overview's `trust.to_go`. */
+            to_go: number;
         };
         /** @description An item to label, with its text. It never holds the judge's choice. */
         LabelTask: {
@@ -12298,6 +15253,58 @@ export interface components {
             reason?: string;
             /** Format: date-time */
             created_at: string;
+        };
+        /**
+         * @description Where a judge chose differently from people on its newest calibration that has a run: of its current version,
+         *     else of an older version. A demotion's advisory copy has no run, so a judge demoted since keeps the list of the
+         *     calibration run the copy came from.
+         */
+        JudgeDisagreements: {
+            judge: string;
+            /**
+             * Format: int64
+             * @description The judge version the calibration measured; the current version when there is no calibration.
+             */
+            version: number;
+            /**
+             * Format: int64
+             * @description The judge's current version. `version` is older when the current version has no calibration run yet.
+             */
+            current_version: number;
+            /** @description The calibration run read. Absent when the judge has no calibration, or when that run or its labelled examples are gone. */
+            run?: string;
+            /**
+             * Format: date-time
+             * @description When that calibration was measured. Absent only when the judge was never calibrated.
+             */
+            calibrated_at?: string;
+            /** @description The (example, criterion) pairs with both people's consensus and the judge's choice. */
+            compared: number;
+            agreed: number;
+            /** @description Held-out disagreements left out because this caller may not see held-out cases. */
+            hidden: number;
+            examples: components["schemas"]["Disagreement"][];
+        };
+        /** @description One labelled example and criterion where the judge chose differently from people. */
+        Disagreement: {
+            case: string;
+            /**
+             * @description The example's label split.
+             * @enum {string}
+             */
+            split: "dev" | "holdout";
+            criterion: string;
+            /** @description The first line of what was asked. */
+            input: string;
+            /** @description The first line of the answer the judge and people judged. */
+            answer: string;
+            /** @description People's choice - the one most of their labels picked. */
+            people_choice: string;
+            judge_choice: string;
+            /** @description The judge's reason for its choice. Absent when it gave none, or once the result's output has expired. */
+            reason?: string;
+            /** @description The calibration run's result id. `GET /admin/v1/eval/runs/{id}/results/{case}` with `run` and `case` shows the example in full. */
+            result: string;
         };
         /** @description A calibration's numbers. `choice_keys` holds each criterion's choice keys as calibrated. */
         CalibrationMetrics: {
@@ -12365,6 +15372,27 @@ export interface components {
             /** @description The write's change, with `id` 0 on a dry run; null when nothing changed. */
             change: components["schemas"]["Change"] | null;
         };
+        /** @description The datasets a batch deletes. */
+        DatasetNames: {
+            /** @description The datasets' names, each named once. */
+            names: string[];
+        };
+        /** @description The description a batch gives every dataset it names. */
+        DatasetDescriptionUpdate: {
+            /** @description The datasets' names, each named once. A labels dataset is refused. */
+            names: string[];
+            /** @description The new description, text with no control characters but newline and tab. Empty clears it. */
+            description: string;
+        };
+        /** @description The answer of a dataset batch. */
+        DatasetBatchResult: {
+            /** @description The set the changes share when two or more datasets changed, with `id` 0 on a dry run; null otherwise. It cannot be undone. */
+            change_set: components["schemas"]["ChangeSet"] | null;
+            /** @description One change per dataset that changed, in the order of `names`; `id` 0 on a dry run. */
+            changes: components["schemas"]["Change"][];
+            /** @description Each dataset already as asked, left as it was, as "dataset <name>". Always empty on a delete. */
+            unchanged: string[];
+        };
         CaseList: {
             cases: components["schemas"]["Case"][];
             /** @description Pass as `cursor` for the next page; absent on the last. */
@@ -12428,9 +15456,60 @@ export interface components {
             to?: string;
         };
         RunList: {
-            runs: components["schemas"]["EvalRun"][];
+            runs: components["schemas"]["RunListItem"][];
             /** @description Pass as `cursor` for the next page; absent on the last. */
             next_cursor?: string;
+        };
+        /**
+         * @description One row of the runs list - every field of the run, the operation its suite tests, and its headline
+         *     verdict - the first candidate's result against the baseline, else the baseline's own. A calibration
+         *     run has no verdict. The run's cost is its `spent_usd`.
+         */
+        RunListItem: components["schemas"]["EvalRun"] & {
+            /**
+             * @description The operation its suite tests, under its current name: a run
+             *     made before the operation was renamed answers the new name,
+             *     while its `specs` keep the name it ran with.
+             */
+            operation?: string;
+            verdict?: components["schemas"]["RunVerdict"];
+        };
+        /** @description A page of one judge version's verdicts, newest first. */
+        JudgeVerdicts: {
+            judge: string;
+            /**
+             * Format: int64
+             * @description The judge version read.
+             */
+            version: number;
+            verdicts: components["schemas"]["JudgeVerdict"][];
+            /** @description Pass as `cursor` for the next page; absent on the last. */
+            next_cursor?: string;
+        };
+        /** @description One score a judge gave. */
+        JudgeVerdict: {
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: int64
+             * @description The judge version that gave it.
+             */
+            version: number;
+            run?: string;
+            /** @description Absent on a score on no result, and on a held-out case for a caller that may not see it. */
+            case?: string;
+            candidate?: string;
+            call?: string;
+            criterion?: string;
+            choice?: string;
+            value?: number;
+            state: components["schemas"]["ScoreState"];
+            /** @description The judge's reason; absent once the judged result's output expired, as on a run's cases. */
+            reason?: string;
+            /** @description The first line of the answer it judged; absent once the output expired. */
+            answer?: string;
+            /** @description The case is held out. */
+            held_out?: boolean;
         };
         ResultList: {
             results: components["schemas"]["EvalResult"][];
@@ -12440,6 +15519,75 @@ export interface components {
         CaseExplain: {
             case: components["schemas"]["Case"];
             results: components["schemas"]["EvalResult"][];
+        };
+        /** @description One page of a run's cases, by case id, and the counts of every case the caller sees. */
+        RunCasePage: {
+            /**
+             * @description The score each answer's `score` and `passed`, the counts and `show` read, as the run's verdicts read it:
+             *     the full score, or the code checks alone while a judge does not count and the suite has a code check.
+             * @enum {string}
+             */
+            measure: "score" | "code_score";
+            counts: components["schemas"]["RunCaseCounts"];
+            cases: components["schemas"]["RunCaseRow"][];
+            /** @description Pass it as `cursor` for the next page; absent on the last page. */
+            next_cursor?: string;
+        };
+        /**
+         * @description The run's cases the caller sees, whatever `show` is: all of them, those whose pass or fail changed against
+         *     the baseline, those a candidate failed, and those with a generation error or a grader error. `hidden`
+         *     counts the held-out cases a caller that may not see held-out detail does not see; they are in no other count.
+         */
+        RunCaseCounts: {
+            all: number;
+            changed: number;
+            failed: number;
+            errors: number;
+            hidden: number;
+        };
+        /** @description One case of a run - its question and expected answer on one line each, and each candidate's answer. */
+        RunCaseRow: {
+            case: string;
+            split: components["schemas"]["EvalSplit"];
+            /** @description The first line of the case's last user message; empty for a run with no dataset. */
+            input: string;
+            /** @description The case's expected value on one line. */
+            expected?: string;
+            /** @description A candidate's pass or fail differs from the baseline's. */
+            changed: boolean;
+            /** @description One per candidate with a result of the case, in the run's candidate order. */
+            answers: components["schemas"]["CaseAnswer"][];
+        };
+        /** @description One candidate's answer to one case. `score` and `passed` read every repeat; the rest is repeat 0's. */
+        CaseAnswer: {
+            candidate: string;
+            /** @description Repeat 0's result id. */
+            result?: string;
+            status: components["schemas"]["ResultStatus"];
+            /** @description The first line of the answer; empty when it has none or its output expired. */
+            first_line: string;
+            /** @description The mean of its scored repeats, on the page's `measure`. */
+            score: number | null;
+            /** @description The score is at least the suite's item_pass; null when no repeat scored. */
+            passed: boolean | null;
+            /** @description The counted checks scored below the suite's item_pass, as name, or name/criterion for a judge's criterion. */
+            failed?: string[];
+            /**
+             * @description The counted checks that could not grade the answer, as name, or name/criterion for a judge's criterion.
+             *     While the page's `measure` is `code_score` a judge's checks are not counted and are in neither list.
+             */
+            grader_errors?: string[];
+            /** @description The error kind of a generation that failed. */
+            error?: string;
+            /** @description Why each judge scored the answer as it did. */
+            reasons?: components["schemas"]["JudgeReason"][];
+        };
+        /** @description Why a judge scored an answer as it did, labelled with the judge and its choice. */
+        JudgeReason: {
+            judge: string;
+            criterion?: string;
+            choice?: string;
+            reason: string;
         };
         RunDiff: {
             /** @description The run's id, so a client can name the run in its next step. Always set. */
@@ -12593,13 +15741,96 @@ export interface components {
             calibration: components["schemas"]["Calibration"] | null;
             history: components["schemas"]["Calibration"][];
         };
+        /**
+         * @description What a judge's page leads with - whether its scores count and why (`trust`), what it judges (`what`), the
+         *     suites whose scorers name it (`used_by`), and its calibration answer for the numbers.
+         */
+        JudgeOverview: {
+            judge: string;
+            /**
+             * Format: int64
+             * @description The judge's current version.
+             */
+            version: number;
+            trust: components["schemas"]["JudgeTrust"];
+            what: components["schemas"]["JudgeWhat"];
+            /** @description The live suites with a scorer that names this judge, sorted. */
+            used_by: string[];
+            calibration: components["schemas"]["CalibrationAnswer"];
+        };
+        /**
+         * @description Whether a judge's scores count, why, and what is left to do. The numbers are the current version's
+         *     newest calibration's, even when a model change has made the status uncalibrated since.
+         */
+        JudgeTrust: {
+            /** @description The status is `gate`, so the judge's scores count toward a run's result. */
+            counts: boolean;
+            status: components["schemas"]["JudgeStatus"];
+            /** @description Why the status is what it is, as the calibration says it. */
+            reason?: string;
+            /**
+             * @description The held-out labels the status rule compares with `min_labels` - the fewest of any criterion. With no
+             *     calibration of this version, the held-out labels people gave so far, as a calibration would count them.
+             */
+            labels: number;
+            /** @description Of `labels`, the ones where the judge chose what people chose, on that same criterion. */
+            agreed: number;
+            /** @description The held-out labels each criterion needs, from the rubric's calibration bar (default 30). */
+            min_labels: number;
+            /** @description The lowest kappa lower bound of any criterion - the number held to `min_kappa`. Null with no calibration, or when a criterion has none. */
+            kappa: number | null;
+            /**
+             * @description The kappa of the criterion whose lower bound is `kappa`: the point estimate `bobr judge status` prints
+             *     before its interval. Null when `kappa` is null.
+             */
+            kappa_estimate: number | null;
+            /** @description The kappa lower bound each criterion needs, from the rubric's calibration bar (default 0.6). */
+            min_kappa: number;
+            /** @description The labelled examples in `labels.<rubric>` now, both label splits. */
+            labels_now: number;
+            /**
+             * @description The held-out labels still needed - `min_labels` minus `labels`, at least 0. 0 with no `calibrated_at`
+             *     means the judge has the labels it needs and calibrating is the next step.
+             */
+            to_go: number;
+            /**
+             * Format: date-time
+             * @description When the version's newest calibration that has a run was measured. A demotion's advisory copy has no run,
+             *     so a judge demoted since keeps the time of the calibration the copy came from. Absent when the version
+             *     was never calibrated.
+             */
+            calibrated_at?: string;
+            /** @description That calibration's run. */
+            run?: string;
+        };
+        /** @description What a judge judges, and the model, panel or runner that answers for it. */
+        JudgeWhat: {
+            rubric: string;
+            /** Format: int64 */
+            rubric_version: number;
+            /** @description The rubric's questions, each with its choices. */
+            criteria: components["schemas"]["Criterion"][];
+            /** @description "classify" grades one answer; "pairwise" compares two. */
+            kind: string;
+            model?: string;
+            panel?: string[];
+            runner?: string;
+            thinking?: components["schemas"]["ThinkingLevel"];
+            /** @description The judge gives a short reason before each choice. */
+            reasoning: boolean;
+        };
         LabelQueueList: {
             queues: components["schemas"]["LabelQueue"][];
         };
-        /** @description The outputs to label - a run's results, or the operation's calls. */
+        /** @description The outputs to label - a run's results (all, or those of some cases), the operation's calls, or traces. */
         EnqueueLabelsRequest: {
             rubric: string;
             run?: string;
+            /**
+             * @description With `run`: only the results of these case ids. A case id the run has no result for adds
+             *     nothing. Absent or empty: every result of the run.
+             */
+            cases?: string[];
             calls?: components["schemas"]["EnqueueCalls"];
             traces?: components["schemas"]["TraceLabelSource"];
         };
@@ -13588,7 +16819,7 @@ export interface components {
              * @description Absent means now.
              */
             until?: string;
-            /** @description Stored on the `trace_deletion` change. */
+            /** @description An optional note, stored on the `trace_deletion` change. */
             reason?: string;
             dry_run?: boolean;
         };
@@ -14086,6 +17317,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -14117,6 +17349,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -14151,6 +17384,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -14175,6 +17409,7 @@ export interface components {
                 "X-Bobr-Call-Id": components["headers"]["CallId"];
                 "X-Bobr-Trace-Id": components["headers"]["TraceId"];
                 "X-Bobr-Thinking-Override": components["headers"]["ThinkingOverride"];
+                "X-Bobr-Renamed": components["headers"]["Renamed"];
                 "X-Bobr-Attempts": components["headers"]["Attempts"];
                 "X-Bobr-Attempts-Total": components["headers"]["AttemptsTotal"];
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -14266,7 +17501,10 @@ export interface components {
         Since: string;
         /** @description Only rows that started before this time. */
         Until: string;
-        /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
+        /**
+         * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+         *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+         */
         Reason: string;
         /**
          * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
@@ -14346,24 +17584,27 @@ export interface components {
          */
         RealtimeDeadlineHeader: number;
         /**
-         * @description Streams: per attempt, the most milliseconds until the first content;
-         *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
-         *     moves the call to the next vendor. After the first content a breach
-         *     cannot happen. Any other value than a whole number from 1 to 600000
+         * @description Streams: per attempt, the most milliseconds until the first content
+         *     (text or a tool call delta); the shortest of this and the route
+         *     vendor's `timeout_ms` and `first_answer_ms` wins; a breach moves the
+         *     call to the next vendor. After the first content a breach cannot happen. The route
+         *     vendor's `first_token_ms` bounds the wait for any output, reasoning
+         *     included. Any other value than a whole number from 1 to 600000
          *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
          *     bad one.
          */
         FirstTokenDeadlineHeader: number;
         /**
          * @description Streams: per attempt, the longest gap between two chunks; the shorter
-         *     of this and the server's idle timeout wins. It is counted from the
-         *     vendor's first chunk; the wait for it is bounded by
-         *     `X-Bobr-First-Token-Deadline-Ms`, the route vendor's `timeout_ms` and
-         *     the server's idle timeout. A breach before the first content moves the
-         *     call to the next vendor; after it, the stream ends with a `timeout`
-         *     error event. Any other value than a whole number from 1 to 600000
-         *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
-         *     bad one.
+         *     of this and the server's idle timeout wins, and from the vendor's
+         *     first output (reasoning included) the route vendor's `idle_ms` when
+         *     shorter. It is counted from the vendor's first chunk; the wait for it
+         *     is bounded by `X-Bobr-First-Token-Deadline-Ms`, the route vendor's
+         *     `timeout_ms`, `first_token_ms` and `first_answer_ms` and the server's
+         *     idle timeout. A breach before the first content moves the call to the
+         *     next vendor; after it, the stream ends with a `timeout` error event.
+         *     Any other value than a whole number from 1 to 600000 answers 400
+         *     `invalid`. Other routes ignore a valid value and refuse a bad one.
          */
         IdleDeadlineHeader: number;
         /**
@@ -14508,6 +17749,15 @@ export interface components {
          */
         ThinkingOverride: string;
         /**
+         * @description Present when the request named an operation, a model or a prompt by
+         *     a former name: one value each, like `operation support.reply is now
+         *     support.answer`. The request ran on the current name. On every
+         *     answer of the call, an error and a stream's start included, on a
+         *     prompt read, and on a picks route, which also takes a group's former
+         *     name.
+         */
+        Renamed: string;
+        /**
          * @description Sent by the call routes when the call asked with
          *     `X-Bobr-Attempts: 1`: the call's attempts, in attempt order, as the
          *     base64url (RFC 4648 section 5, no padding) of a JSON array of
@@ -14555,8 +17805,8 @@ export interface components {
          *     itself held the call back (`limited`, `circuit_open`, `rate_limited`):
          *     it waits out `Retry-After` and no vendor was billed. `false` on every other error
          *     of a call: bobr has already tried what its route allows. `false` too
-         *     when a route entry's retries already waited out its `retry_ms`,
-         *     whatever the kind. OpenAI's and
+         *     when a route entry's `retry_ms` ran out in the call, stopping a
+         *     retry, whatever the kind. OpenAI's and
          *     Anthropic's own SDKs obey this header before their status rules.
          */
         ShouldRetry: "true" | "false";
@@ -14705,9 +17955,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -14765,9 +18018,12 @@ export interface operations {
                 /** @description Delete only when the stored version is this one. */
                 expected_version?: number;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -14819,9 +18075,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -14864,9 +18123,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -14899,11 +18161,294 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    renameObject: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameRequest"];
+            };
+        };
+        responses: {
+            /** @description The rename's change set and changes, or on a dry run, what it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenameResult"];
+                };
+            };
+            /**
+             * @description The kind is not one the route takes (`an override cannot be
+             *     renamed yet`), `to` is missing, breaks the kind's name rule or is
+             *     the object's own name, the budget is a quota's (`budget
+             *     quota.caller.ci-bot is a quota, named after its caller or tenant;
+             *     it cannot be renamed`), or `to` starts with `quota.` (`budget names
+             *     that start with "quota." are kept for quotas; pick another name`).
+             *     Code `invalid`. Nothing was written.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The new name is taken (live, deleted, or a former name of another
+             *     live object), a write expected another version, or the vendor
+             *     holds tenant keys that are not revoked, each sealed to the
+             *     vendor's name (`vendor fake-a holds 2 tenant keys, each sealed to
+             *     the vendor's name; revoke them, rename the vendor, then add them
+             *     again under the new name`). Code `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    renameObjects: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameManyRequest"];
+            };
+        };
+        responses: {
+            /** @description The renames' change set and changes, or on a dry run, what they would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenameResult"];
+                };
+            };
+            /**
+             * @description `kind` is missing or not a kind the route takes, `renames` is
+             *     empty or holds more than 200 pairs, an object is renamed twice,
+             *     two renames give one name, a new name is one another rename
+             *     moves away from (`operation support.reply would be named
+             *     support.draft, which another rename moves away: rename in two
+             *     steps`), or one rename is refused as the one-object route refuses
+             *     it, its message after `renaming <kind> <from> to "<to>": `. Code
+             *     `invalid`. Nothing was written.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description A new name is taken (live, deleted, or a former name of another
+             *     live object), a write expected another version, or a vendor holds
+             *     tenant keys that are not revoked, as the one-object route answers
+             *     them. Code `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    duplicateModel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The new model's name. */
+                    to: string;
+                    /** @description The new model's catalog identity, like "acme/large-1". Left out, the source's. */
+                    catalog?: string;
+                    /** @description Vendor name to the new model's id at that vendor. Each vendor must be in the route, and each id not empty. */
+                    vendor_models?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The new model and its change; `warnings` holds each id kept and a catalog change to check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WriteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    replaceModel: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelReplaceRequest"];
+            };
+        };
+        responses: {
+            /** @description The comparison, each place, and the changes made (or that a dry run would make). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelReplaceResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listObjectReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: components["parameters"]["Kind"];
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The references, empty when nothing names the object. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listChanges: {
         parameters: {
             query?: {
                 kind?: components["schemas"]["Kind"];
                 name?: string;
+                /** @description Only the changes of this change set. */
+                change_set?: number;
+                /** @description Each change set appears once, as its newest change. */
+                collapse?: "sets";
                 /** @description Page size. Default 50, max 500. */
                 limit?: components["parameters"]["Limit"];
                 /** @description Opaque, the `next_cursor` of the previous page. */
@@ -14935,9 +18480,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -14959,6 +18507,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WriteResult"] | components["schemas"]["NoChange"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    revertChangeSet: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+                /** @description Undo even when an object changed after the set, writing its state from before the set. */
+                force?: boolean;
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The undo's change set and changes, or on a dry run, what it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetResult"];
                 };
             };
             400: components["responses"]["Invalid"];
@@ -15037,9 +18629,12 @@ export interface operations {
                 dry_run?: components["parameters"]["DryRun"];
                 prune?: boolean;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15072,6 +18667,106 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    listChangeSets: {
+        parameters: {
+            query?: {
+                /** @description Only the sets of this actor, matched exactly. At most 256 bytes. */
+                actor?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of change sets, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    writeChangeSet: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSetWrite"];
+            };
+        };
+        responses: {
+            /** @description The set and its changes, or on a dry run the ones it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getChangeSet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The set and its changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetDetail"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listKeys: {
         parameters: {
             query?: never;
@@ -15100,9 +18795,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15149,9 +18847,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15195,6 +18896,223 @@ export interface operations {
             };
         };
     };
+    renameKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameRequest"];
+            };
+        };
+        responses: {
+            /** @description The key as it is after the rename, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyRenameResult"];
+                };
+            };
+            /**
+             * @description The new name is the key's own name, or breaks the rule of a key
+             *     name (1 to 128 characters of `a-z`, `0-9`, `.`, `_` and `-`,
+             *     starting with a letter or digit, as on a create), or the key is
+             *     revoked (a revoked key keeps its name). Code `invalid`. Nothing
+             *     was written.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description The key does not exist in the project; a key of another project
+             *     counts as missing. Code `not_found`.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description Another key has the new name, revoked keys included, since key
+             *     names are never reused in a project; or the new name is a former
+             *     name of another key, whose budgets count the calls made under
+             *     it; or a budget the rename rewrites cannot take the change. Code
+             *     `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokeKeys: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyIDs"];
+            };
+        };
+        responses: {
+            /** @description Every key named, as it is after the write, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A key named does not exist in the project; a key of another
+             *     project counts as missing. Code `not_found`. Nothing was written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The batch would leave the project with no live admin key. Code
+             *     `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateKeys: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KeyRoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Every key named, as it is after the write, and the changes it made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A key named does not exist in the project; a key of another
+             *     project counts as missing. Code `not_found`. Nothing was written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The batch would leave the project with no live admin key. Code
+             *     `conflict`. Nothing was written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listSecrets: {
         parameters: {
             query?: never;
@@ -15223,9 +19141,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15265,9 +19186,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -15433,8 +19357,8 @@ export interface operations {
     getSpend: {
         parameters: {
             query?: {
-                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment` and `tenant`, rows without one sum under an empty key. */
-                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant";
+                /** @description The dimension each row sums. For `day`, the key is the UTC date as YYYY-MM-DD. For `tier`, the key is the tier number, 0 for the first tier. For `run`, `experiment`, `tenant` and `caller`, rows without one sum under an empty key. */
+                by?: "group" | "operation" | "model" | "vendor" | "tier" | "status" | "day" | "run" | "lane" | "experiment" | "source" | "variant" | "payer" | "tenant" | "caller";
                 /** @description Split every row by UTC day and set its `day`. Not allowed with `by=day` (`invalid`). */
                 interval?: "day";
                 /** @description Only rows that started at or after this time. */
@@ -15455,6 +19379,8 @@ export interface operations {
                 payer?: "operator" | "tenant";
                 /** @description Only calls of this tenant. */
                 tenant?: string;
+                /** @description Only calls of this caller, the key or person that made them. */
+                caller?: string;
                 /** @description The keys kept, the costliest first; the rest is the others row. Not used with `by=day`. */
                 limit?: number;
             };
@@ -15481,12 +19407,16 @@ export interface operations {
     resolve: {
         parameters: {
             query?: {
+                /**
+                 * @description The operation the call names. A former name of a renamed operation stands for the operation it was
+                 *     renamed to, as on a call.
+                 */
                 operation?: string;
                 /**
                  * @description The model in the request body. It is used when the call names no operation, one the registry does
                  *     not know, or one still in group `unsorted`: there it beats the project defaults and the group, and
-                 *     a model set on the operation, a variant or an override beats it. A model's alias stands for that
-                 *     model, and an `@<level>` suffix is checked as on a call.
+                 *     a model set on the operation, a variant or an override beats it. A model's alias or former name
+                 *     stands for that model, and an `@<level>` suffix is checked as on a call.
                  */
                 model?: string;
                 /** @description The kind of call, as the call's route would give it. */
@@ -15738,24 +19668,27 @@ export interface operations {
                  */
                 "X-Bobr-Reserve-Ms"?: components["parameters"]["ReserveHeader"];
                 /**
-                 * @description Streams: per attempt, the most milliseconds until the first content;
-                 *     the shorter of this and the route vendor's `timeout_ms` wins; a breach
-                 *     moves the call to the next vendor. After the first content a breach
-                 *     cannot happen. Any other value than a whole number from 1 to 600000
+                 * @description Streams: per attempt, the most milliseconds until the first content
+                 *     (text or a tool call delta); the shortest of this and the route
+                 *     vendor's `timeout_ms` and `first_answer_ms` wins; a breach moves the
+                 *     call to the next vendor. After the first content a breach cannot happen. The route
+                 *     vendor's `first_token_ms` bounds the wait for any output, reasoning
+                 *     included. Any other value than a whole number from 1 to 600000
                  *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
                  *     bad one.
                  */
                 "X-Bobr-First-Token-Deadline-Ms"?: components["parameters"]["FirstTokenDeadlineHeader"];
                 /**
                  * @description Streams: per attempt, the longest gap between two chunks; the shorter
-                 *     of this and the server's idle timeout wins. It is counted from the
-                 *     vendor's first chunk; the wait for it is bounded by
-                 *     `X-Bobr-First-Token-Deadline-Ms`, the route vendor's `timeout_ms` and
-                 *     the server's idle timeout. A breach before the first content moves the
-                 *     call to the next vendor; after it, the stream ends with a `timeout`
-                 *     error event. Any other value than a whole number from 1 to 600000
-                 *     answers 400 `invalid`. Other routes ignore a valid value and refuse a
-                 *     bad one.
+                 *     of this and the server's idle timeout wins, and from the vendor's
+                 *     first output (reasoning included) the route vendor's `idle_ms` when
+                 *     shorter. It is counted from the vendor's first chunk; the wait for it
+                 *     is bounded by `X-Bobr-First-Token-Deadline-Ms`, the route vendor's
+                 *     `timeout_ms`, `first_token_ms` and `first_answer_ms` and the server's
+                 *     idle timeout. A breach before the first content moves the call to the
+                 *     next vendor; after it, the stream ends with a `timeout` error event.
+                 *     Any other value than a whole number from 1 to 600000 answers 400
+                 *     `invalid`. Other routes ignore a valid value and refuse a bad one.
                  */
                 "X-Bobr-Idle-Deadline-Ms"?: components["parameters"]["IdleDeadlineHeader"];
                 /**
@@ -15799,6 +19732,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -15949,6 +19883,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -16076,6 +20011,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -16213,6 +20149,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -16379,6 +20316,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -16515,6 +20453,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cache": components["headers"]["Cache"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
@@ -16682,6 +20621,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -16820,6 +20760,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -16953,6 +20894,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17044,6 +20986,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Rate-Wait": components["headers"]["RateWait"];
                     "X-Bobr-Rate-Limit": components["headers"]["RateLimit"];
                     [name: string]: unknown;
@@ -17174,6 +21117,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17301,6 +21245,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17428,6 +21373,7 @@ export interface operations {
                     "X-Bobr-Call-Id": components["headers"]["CallId"];
                     "X-Bobr-Vendor": components["headers"]["Vendor"];
                     "X-Bobr-Model": components["headers"]["Model"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     "X-Bobr-Variant": components["headers"]["Variant"];
                     "X-Bobr-Cost": components["headers"]["Cost"];
                     "X-Bobr-Fell-Back": components["headers"]["FellBack"];
@@ -17516,6 +21462,52 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    rotateVendorKey: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The vendor's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VendorKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored; on a dry run, nothing was stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorKeyResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listAdapters: {
         parameters: {
             query?: never;
@@ -17532,6 +21524,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdapterInfo"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listThinkingLevels: {
+        parameters: {
+            query?: {
+                /** @description A model's or a family's name; answer that one alone. */
+                model?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every chat model and family, or the one asked for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThinkingLevels"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -17688,9 +21706,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17732,9 +21753,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17814,9 +21838,12 @@ export interface operations {
                  */
                 at?: string;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17859,9 +21886,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17900,9 +21930,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17943,9 +21976,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -17980,10 +22016,170 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    renameDataset: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The dataset's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameRequest"];
+            };
+        };
+        responses: {
+            /** @description The rename's change set and changes, or on a dry run, what it would write. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenameResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    deleteDatasets: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetNames"];
+            };
+        };
+        responses: {
+            /** @description The changes the delete made, and their set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A dataset named does not exist. Code `not_found`. Nothing was
+             *     written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateDatasets: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetDescriptionUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changes the write made, their set, and the datasets already as asked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetBatchResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /**
+             * @description A dataset named does not exist. Code `not_found`. Nothing was
+             *     written.
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listRuns: {
         parameters: {
             query?: {
                 suite?: string;
+                /**
+                 * @description Only the runs whose suite tests this operation, under its name or a
+                 *     former name it was renamed from. Not an object name is 400.
+                 */
+                operation?: string;
                 kind?: components["schemas"]["RunKind"];
                 status?: components["schemas"]["RunStatus"];
                 /** @description Only the runs of this tenant. Absent or empty lists every run. A key bound to a tenant may not use this route. */
@@ -17999,7 +22195,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The runs. */
+            /** @description The runs, each with the operation it tested and its headline result. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -18016,7 +22212,16 @@ export interface operations {
     };
     startRun: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description true answers a preview of the run - its candidates with what each
+                 *     would run, what it would test, how many cases and items, its cap,
+                 *     and whether the day's test cap would pause it - and writes nothing:
+                 *     no run, no spend. It refuses what a start refuses, with the same
+                 *     errors.
+                 */
+                dry_run?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18027,6 +22232,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A preview (`dry_run=true`) - nothing was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRunPreview"];
+                };
+            };
             /** @description The run, as started. */
             201: {
                 headers: {
@@ -18054,13 +22268,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, with its summary once it has ended. */
+            /** @description The run, with its summary once it has ended, what it tested and each candidate's result. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EvalRun"];
+                    "application/json": components["schemas"]["EvalRunDetail"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -18189,6 +22403,40 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listRunCases: {
+        parameters: {
+            query?: {
+                /** @description Which cases to list. Absent means all. */
+                show?: "all" | "changed" | "failed" | "errors";
+                /** @description The `next_cursor` of the page before. */
+                cursor?: string;
+                /** @description Page size, 1 to 200. Absent means 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the run's cases and the counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCasePage"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     diffRun: {
         parameters: {
             query?: never;
@@ -18245,9 +22493,44 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    rescoreRun: {
+    getRunChecks: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                /** @description The run's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run's results by check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCheckResults"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    rescoreRun: {
+        parameters: {
+            query?: {
+                /**
+                 * @description true answers a preview of the rescore - the run as it would start,
+                 *     what it would score, how many cases and items (an answer whose
+                 *     output has expired by then is skipped), its cap, and whether the
+                 *     day's test cap would pause it - and writes nothing. It refuses what
+                 *     the rescore refuses, with the same errors.
+                 */
+                dry_run?: boolean;
+            };
             header?: never;
             path: {
                 /** @description The run's id. */
@@ -18261,6 +22544,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description A preview (`dry_run=true`) - nothing was started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvalRunPreview"];
+                };
+            };
             /** @description The rescore run, as started. */
             201: {
                 headers: {
@@ -18436,6 +22728,32 @@ export interface operations {
             };
         };
     };
+    getJudge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The judge's overview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     getCalibration: {
         parameters: {
             query?: never;
@@ -18462,6 +22780,40 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listJudgeVerdicts: {
+        parameters: {
+            query?: {
+                /** @description The judge version to read. Default the judge's current version. */
+                version?: number;
+                /** @description Answer the verdicts older than this one; the `next_cursor` of the page before. */
+                cursor?: string;
+                /** @description Page size. Default 20, max 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the judge version's verdicts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeVerdicts"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     calibrateJudge: {
         parameters: {
             query?: never;
@@ -18483,7 +22835,10 @@ export interface operations {
                     "application/json": components["schemas"]["CalibrationAnswer"];
                 };
             };
-            /** @description The calibration run is still going. */
+            /**
+             * @description The calibration run is still going: the one this request started, or a calibration of the judge's current
+             *     version that was already running or paused, which this request answers instead of starting a second one.
+             */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -18492,6 +22847,36 @@ export interface operations {
                     "application/json": components["schemas"]["EvalRun"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listJudgeDisagreements: {
+        parameters: {
+            query?: {
+                /** @description The most examples to list. Default 20, max 200. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The judge's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The disagreements. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JudgeDisagreements"];
+                };
+            };
+            400: components["responses"]["Invalid"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -18823,9 +23208,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -18867,9 +23255,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -18911,9 +23302,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -18951,9 +23345,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19067,9 +23464,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19152,9 +23552,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19196,9 +23599,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19238,9 +23644,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19508,9 +23917,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19554,9 +23966,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19595,9 +24010,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19668,6 +24086,92 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    deleteTenantData: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+                /** @description `usage` keeps the tenant's ledger rows as usage records, their content cleared. Any other value is refused with 400; without it the ledger rows go too. */
+                keep?: "usage";
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What was deleted, or on a dry run what would be. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantDeleteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    deleteSessionScores: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description The tenant, as `X-Bobr-Tenant` names it. */
+                tenant: components["parameters"]["TenantName"];
+                /** @description The session, as `X-Bobr-Session` names it. */
+                session: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The scores deleted, or on a dry run those that would be. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionScoreDeleteResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listProjectTenantKeys: {
         parameters: {
             query?: {
@@ -19720,6 +24224,7 @@ export interface operations {
             /** @description One page of picks. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19738,9 +24243,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19760,6 +24268,7 @@ export interface operations {
             /** @description The stored pick and its change. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19783,9 +24292,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19801,6 +24313,7 @@ export interface operations {
             /** @description The removed pick and its change. */
             200: {
                 headers: {
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -19935,9 +24448,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -19973,6 +24489,142 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    upstreamVendorModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vendor's ids. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorListedModelList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    addVendorModels: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description An optional note on each change, at most 1,000 bytes. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path: {
+                /** @description 1-128 characters of a-z, 0-9, ".", "_" and "-", starting with a letter or digit; a prompt or prompt_labels name is 1-256 characters of such segments joined by "/", sent as %2F. The settings object is named "project". */
+                name: components["parameters"]["ObjectName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddVendorModelsRequest"];
+            };
+        };
+        responses: {
+            /** @description The models built, and their changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddVendorModelsResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    upstreamModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The models. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelUpstreamStateList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    upstreamStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpstreamStats"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listUpstreamVendors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The vendors. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpstreamVendorList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     catalogFamily: {
@@ -20034,9 +24686,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20080,9 +24735,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20241,6 +24899,8 @@ export interface operations {
                 /** @description Absent means all. */
                 status?: "open" | "accepted" | "rejected" | "closed" | "all";
                 kind?: "unmatched" | "conflict" | "tie" | "hold" | "probe" | "guard";
+                /** @description Only the `guard` items of this catalog source, every one (no cap of 500). An item of another kind names no source, so it is never listed. */
+                source?: string;
             };
             header?: never;
             path?: never;
@@ -20269,9 +24929,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20314,9 +24977,12 @@ export interface operations {
                 /** @description Reopen a rejected `unmatched` item instead of rejecting. */
                 undo?: boolean;
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20490,9 +25156,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20534,9 +25203,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20630,6 +25302,174 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listInbox: {
+        parameters: {
+            query?: {
+                /** @description The state to list. Default `open`. */
+                state?: components["schemas"]["InboxState"];
+                /** @description Only these kinds. Repeat it for more than one. */
+                kind?: components["schemas"]["InboxKind"][];
+                /** @description Only items updated at or after this time. */
+                since?: string;
+                /** @description Page size. Default 50, max 500. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque, the `next_cursor` of the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the inbox, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    dismissInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxDismissRequest"];
+            };
+        };
+        responses: {
+            /** @description The items, in the order of `ids`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDismissResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    actInbox: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description Why. Optional; at most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxActRequest"];
+            };
+        };
+        responses: {
+            /** @description The item after the action, the changes it wrote and the registry's warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxActResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    actInboxMany: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /** @description Why. Optional; at most 1,000 bytes of valid UTF-8, with no control characters. */
+                "X-Bobr-Reason"?: string;
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InboxActManyRequest"];
+            };
+        };
+        responses: {
+            /** @description The items after their actions, in the order asked, the changes, the set and the registry's warnings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxActManyResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    listThinkingMismatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every mismatch, in order of kind, name and variant; an empty list when there is none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThinkingMismatches"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listPrompts: {
         parameters: {
             query?: {
@@ -20663,6 +25503,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listPromptVariables: {
+        parameters: {
+            query?: {
+                /** @description Only prompts whose name starts with this. */
+                prefix?: string;
+                /** @description Read each prompt at this label's version; prompts without it are left out. `latest` is the newest version. */
+                label?: string;
+                /** @description Only prompts whose newest version has this tag. */
+                tag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The variables, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptVariableList"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getPrompt: {
@@ -20796,9 +25666,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20842,9 +25715,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -20943,9 +25819,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -21079,9 +25958,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -21167,6 +26049,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -21177,6 +26060,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -21249,6 +26133,7 @@ export interface operations {
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -21259,6 +26144,7 @@ export interface operations {
             304: {
                 headers: {
                     ETag: components["headers"]["ETag"];
+                    "X-Bobr-Renamed": components["headers"]["Renamed"];
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -21864,9 +26750,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -22638,9 +27527,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -22888,9 +27780,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23163,9 +28058,12 @@ export interface operations {
     recountBudget: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23253,6 +28151,70 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listQuotas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quotas, sorted by budget name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    putQuotas: {
+        parameters: {
+            query?: {
+                /** @description Validate and answer what would happen, without writing. */
+                dry_run?: components["parameters"]["DryRun"];
+            };
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
+                /**
+                 * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
+                 *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
+                 *     email. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-On-Behalf-Of"?: components["parameters"]["OnBehalfOf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuotaRequest"];
+            };
+        };
+        responses: {
+            /** @description Written; on a dry run, nothing was written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuotaSetResult"];
+                };
+            };
+            400: components["responses"]["Invalid"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
     listBudgetAlerts: {
         parameters: {
             query?: {
@@ -23289,9 +28251,9 @@ export interface operations {
     listCapacity: {
         parameters: {
             query?: {
-                /** @description Only the members of this model's pools. */
+                /** @description Only the members of this model's pools, and the circuits that stop its calls. */
                 model?: string;
-                /** @description Only this vendor's members. */
+                /** @description Only this vendor's members, holds and circuits. */
                 vendor?: string;
             };
             header?: never;
@@ -23300,7 +28262,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The members and the holds. */
+            /** @description The members, the holds and the open circuits. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -23321,9 +28283,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23362,9 +28327,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23403,9 +28371,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -23884,9 +28855,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own
@@ -24165,9 +29139,12 @@ export interface operations {
                 /** @description Validate and answer what would happen, without writing. */
                 dry_run?: components["parameters"]["DryRun"];
             };
-            header: {
-                /** @description Why this write is made. Stored on the change. At most 1,000 bytes of valid UTF-8, with no control characters. */
-                "X-Bobr-Reason": components["parameters"]["Reason"];
+            header?: {
+                /**
+                 * @description An optional note on the change: why it is made. Stored on the change as its `reason`, which is
+                 *     empty when the write sends none. At most 1,000 bytes of valid UTF-8, with no control characters.
+                 */
+                "X-Bobr-Reason"?: components["parameters"]["Reason"];
                 /**
                  * @description The issue or person the change is for. Stored on the change. Required for the `change` role: a `change`
                  *     key's write without it answers 400 `invalid`, and a signed-in person's write without it is for their own

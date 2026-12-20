@@ -33,7 +33,7 @@ Give each app its own `call` key, each coding agent a `change` key, and keep `ad
 `bobr key create` makes a key. It prints the key once: bobr stores only its SHA-256, so nobody can show it again. Create a `call` key for an app:
 
 ```sh test
-out=$(bobr key create app-1 --role call --reason "docs: a key for app 1" --json)
+out=$(bobr key create app-1 --role call --note "docs: a key for app 1" --json)
 CALL_KEY=$(echo "$out" | jq -r .key)
 echo "$out" | jq -r '.api_key.name, .api_key.role'
 ```
@@ -71,7 +71,7 @@ BOBR_KEY=$CALL_KEY bobr key list --json
 }
 ```
 
-`bobr key list` shows every key of the project by name, role and prefix, never the key. `bobr key revoke <id>` revokes one: once it answers, every bobr process on the database refuses the key's next request, because each process checks the key against the database on every request, however many keys call it. The one exception is a database that fails: when a process's key check query fails or does not answer within a second, that process serves the live keys it last loaded, less any it has found revoked, to the requests that query was for and for the next 2 seconds, and checks again after that ([Two processes on one database](two-processes.md#how-the-two-work-on-one-database)). A tenant's own vendor key revoked with `bobr tenant-key revoke` stops the same way: each process checks a tenant key against the database before a call runs on it, with the same exception ([Tenancy](../tenancy.md#when-a-tenants-key-fails)). bobr refuses to revoke a project's last admin key. A `call` or `change` key can also be bound to one tenant with `--tenant`, so it calls only as that tenant.
+`bobr key list` shows every key of the project by name, role and prefix, never the key, and when each was last used, to about a minute: a key nobody has used for a long time is one to revoke. `bobr key revoke <id>` revokes one: once it answers, every bobr process on the database refuses the key's next request, because each process checks the key against the database on every request, however many keys call it. The one exception is a database that fails: when a process's key check query fails or does not answer within a second, that process serves the live keys it last loaded, less any it has found revoked, to the requests that query was for and for the next 2 seconds, and checks again after that ([Two processes on one database](two-processes.md#how-the-two-work-on-one-database)). A tenant's own vendor key revoked with `bobr tenant-key revoke` stops the same way: each process checks a tenant key against the database before a call runs on it, with the same exception ([Tenancy](../tenancy.md#when-a-tenants-key-fails)). bobr refuses to revoke a project's last admin key. A `call` or `change` key can also be bound to one tenant with `--tenant`, so it calls only as that tenant.
 
 ## Creating projects
 
@@ -113,7 +113,7 @@ bobr can keep the request and response text of a call, its capture, so you can r
 Any `read` key can read a call's capture. Only an `admin` may change `sensitive` or a capture setting, in either direction. To keep no text of an operation, turn its capture off, with an `admin` key:
 
 ```sh test
-bobr set operation support.triage --patch '{"settings": {"capture": false}}' --reason "docs: keep no text of triage"
+bobr set operation support.triage --patch '{"settings": {"capture": false}}' --note "docs: keep no text of triage"
 ```
 
 ```text output
@@ -121,6 +121,10 @@ operation support.triage is now version 2 (change <any>)
 ```
 
 Mark an operation sensitive when its text must never be stored anywhere: no capture, no response cache, no text in logs ([Capture, sensitive and zero-retention calls](../concepts/capture-and-sensitive-calls.md)).
+
+## Deleting a customer's data
+
+When a customer of your product leaves or asks to be erased, an `admin` key, or a `call` or `change` key with the grant `tenant_data`, deletes everything its tenant owns in a project with `bobr tenant delete`: its ledger rows and captures, its traces, the scores on its sessions, its imported feedback, prompt archive versions, A/B outcomes, tenant keys, picks, cache entries and its batch rows (a row still queued is canceled first). `bobr tenant delete-session-scores` deletes the scores of one session only. Both count first with `--dry-run`, need a note, run again safely, and write a `tenant_deletion` change that records who, why and how much. When you bill or limit by the ledger, `bobr tenant delete --keep-usage` keeps the tenant's ledger rows as usage records (time, operation, model, vendor, tokens and cost) and clears every column that can hold its content. Neither is an MCP tool. Give the backend that erases customers a key with the grant rather than an admin key: the grant opens only these two deletes, which also remove the tenant's own vendor keys, and a key bound to a tenant can never carry it. [Deleting a tenant's data](../tenancy.md#deleting-a-tenants-data) says what goes and what stays.
 
 ## Signing in to the app
 
@@ -136,7 +140,7 @@ Without OpenID Connect, the app signs in with a key of role `read` or higher, pa
 Then the app signs in only that way. Nobody can sign in until the project's members name them: a lowercase email, or `@` and a domain for everyone at that domain, each with a role. An email's own entry wins over its domain's, and someone no entry matches cannot sign in. Before the first sign-in, name yourself with an admin key:
 
 ```sh
-bobr member set <email|@domain> --role read|change|admin --reason "first admin"
+bobr member set <email|@domain> --role read|change|admin --note "first admin"
 ```
 
 `bobr member list` shows the members and `bobr member delete` removes one. When sign-in is on and no project has members, `bobr serve` logs a warning when it starts.

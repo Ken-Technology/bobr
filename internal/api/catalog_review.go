@@ -5,6 +5,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 
 	"github.com/Ken-Technology/bobr/internal/core"
+	"github.com/Ken-Technology/bobr/internal/inbox"
 	"github.com/Ken-Technology/bobr/internal/modelcat"
 )
 
@@ -33,14 +35,15 @@ type reviewResult struct {
 	Warnings []core.CheckResult `json:"warnings,omitempty"` // registry_reload when the reload after an accept failed
 }
 
-// catalogReview lists the project's review items and the server's: GET /admin/v1/catalog/review.
+// catalogReview lists the project's review items and the server's: GET /admin/v1/catalog/review. With source, it
+// lists only the guard items of that catalog source, every one, as a held source's inbox item opens it.
 func (a *API) catalogReview(w http.ResponseWriter, r *http.Request) {
 	cat := a.catalogService(w, r)
 	if cat == nil {
 		return
 	}
 	q := r.URL.Query()
-	status, kind := q.Get("status"), q.Get("kind")
+	status, kind, source := q.Get("status"), q.Get("kind"), q.Get("source")
 	if status == "" {
 		status = "all"
 	}
@@ -53,7 +56,16 @@ func (a *API) catalogReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project := principal(r).Project
-	items, err := a.p.Store.ListReview(r.Context(), core.ReviewQuery{Project: project, Status: status, Kind: kind})
+	query := core.ReviewQuery{Project: project, Status: status, Kind: kind}
+	if source != "" {
+		// A held source's items, every one. Only a guard item names a source, so the read takes guard items alone,
+		// not every unmatched id of every gateway.
+		query.All, query.Kind = true, cmp.Or(kind, "guard")
+	}
+	items, err := a.p.Store.ListReview(r.Context(), query)
+	if err == nil && source != "" {
+		items = slices.DeleteFunc(items, func(it core.ReviewItem) bool { return it.Kind != "guard" || guardSourceOf(it) != source })
+	}
 	if err == nil {
 		items, err = cat.WithSuggestions(r.Context(), project, items)
 	}
@@ -61,9 +73,23 @@ func (a *API) catalogReview(w http.ResponseWriter, r *http.Request) {
 		a.writeStoreError(w, FormatAdmin, err)
 		return
 	}
+	snap, ok := a.readSnapshot(project)
+	if !ok {
+		snap = nil // the routes are not known: routed stays unset
+	}
+	inbox.DescribeReview(items, snap)
 	writeJSON(w, http.StatusOK, struct {
 		Items []core.ReviewItem `json:"items"`
 	}{items})
+}
+
+// guardSourceOf is the source a guard item's details name; "" for none.
+func guardSourceOf(it core.ReviewItem) string {
+	var d struct {
+		Source string `json:"source"`
+	}
+	_ = json.Unmarshal(it.Details, &d)
+	return d.Source
 }
 
 // reviewAction reads what an accept and a reject share: the id, the audit headers and the body, which it
@@ -120,8 +146,8 @@ func (a *API) openItem(w http.ResponseWriter, r *http.Request, cat *modelcat.Ser
 }
 
 // acceptReview does what an item proposes: POST /admin/v1/catalog/review/{id}/accept. An unmatched id gets the
-// vendor's map entry (one audited vendor write), a guard runs its source again with the guards skipped, and any
-// other kind is only closed.
+// vendor's map entry (one audited vendor write), a guard runs its source again with the guards skipped (a held
+// price's writes that price and answers no run), and any other kind is only closed.
 func (a *API) acceptReview(w http.ResponseWriter, r *http.Request) {
 	cat := a.catalogService(w, r)
 	if cat == nil {
@@ -158,7 +184,8 @@ func (a *API) acceptReview(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if item.Kind == "guard" {
 		var run core.CatalogRun
-		if run, res.Item, err = cat.AcceptGuard(r.Context(), act, item); err == nil {
+		// A held price's accept writes its price and makes no run: run stays null.
+		if run, res.Item, err = cat.AcceptGuard(r.Context(), act, item); err == nil && run.ID != 0 {
 			res.Run = &run
 		}
 	} else {

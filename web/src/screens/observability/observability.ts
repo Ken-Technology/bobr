@@ -81,7 +81,7 @@ export function useObservability(): Obs {
     const base = latest(object, written.current);
     const body = { spec: withObservability((base?.spec ?? {}) as unknown as SettingsSpec, change), expected_version: base?.version ?? 0 };
     try {
-      const res = await api.send<{ object?: ApiObject }>('PUT', SETTINGS_PATH, body, { reason: reason.trim() });
+      const res = await api.send<{ object?: ApiObject }>('PUT', SETTINGS_PATH, body, { reason: reason.trim() || undefined });
       written.current = latest(res?.object, written.current);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -167,10 +167,10 @@ export function testAnswer(t: { ok: boolean; status: number; message?: string })
 export const NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 export const BAD_NAME = 'A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.';
 
-// reasonProblem says why reason cannot be sent: it is required, and it travels in a header as its
-// UTF-8 bytes, so any language fits but a control character does not.
+// reasonProblem says why a note cannot be sent. An empty note is fine: it is sent as no header. A note
+// travels in a header as its UTF-8 bytes, so any language fits but a control character does not.
 export function reasonProblem(reason: string): string | undefined {
-  if (!reason.trim()) return 'Say why you make this change.';
+  if (!reason.trim()) return undefined;
   const bad = [...reason].find((c) => {
     const n = c.codePointAt(0)!;
     return n === 0x7f || n < 0x20; // a tab too: the server refuses every control character

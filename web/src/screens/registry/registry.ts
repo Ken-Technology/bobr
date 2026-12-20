@@ -6,11 +6,19 @@
 // lines a change shows.
 import { ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { count } from '../../lib/format';
+import { SETTING_KEYS, type SettingKey } from '../../lib/objects';
+import { type LevelSource, levelsOf as modelLevels, type Refused } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
+import type { Problem } from '../../ui/formContext';
+import { LEVEL_WORDS } from '../../ui/ThinkingSelect';
 import type {
-  ApiObject, GroupSpec, ModelSpec, ObjectKind, OperationSpec, Role4Key, RouteVendor, Settings, SettingsSpec, ThinkingLevel, Tier, Variant,
+  ApiObject, GroupSpec, ModelSpec, ObjectKind, OperationSpec, RouteVendor, Settings, SettingsSpec, ThinkingLevel, Tier, Variant,
 } from '../../api/types';
+
+// The change helpers live in lib/objects.ts, beside the object editor; they are exported here too.
+export {
+  changedPaths, changeLines, editRole, headerProblem, NAME, type PathChange, priceUsd, SETTING_KEYS, type SettingKey, valueText,
+} from '../../lib/objects';
 
 export interface Registry {
   operations: ApiObject[];
@@ -80,11 +88,44 @@ export function served(r: Pick<Registry, 'models' | 'families'>, name: string | 
   return { model: name, spec: o ? specOf<ModelSpec>(o) : undefined };
 }
 
+// levelSource is the registry as the thinking refusal rule reads it (lib/thinking operationRefusals).
+export function levelSource(r: Registry): LevelSource {
+  return {
+    group: (name) => specOf<GroupSpec>(byName(r.groups, name)).settings,
+    defaults: () => (r.settings ? specOf<SettingsSpec>(r.settings).defaults : undefined),
+    levels: (name) => {
+      const s = served(r, name);
+      return s.spec && s.model ? { model: s.model, family: s.family, levels: modelLevels(s.spec) } : undefined;
+    },
+    operation: (name) => {
+      const o = byName(r.operations, name);
+      return o && specOf<OperationSpec>(o);
+    },
+  };
+}
+
+const orWords = (ws: string[]) => (ws.length < 2 ? ws.join('') : `${ws.slice(0, -1).join(', ')} or ${ws[ws.length - 1]}`);
+
+// refusalProblem is a refused level for a person, under the field that sets it: "small-2 does not have Medium. Pick
+// None or Low, or clear the level." or "small-1 has no thinking control. Clear the thinking level to save." A
+// variant's own level names the variant first.
+export function refusalProblem(x: Refused): Exclude<Problem, string> {
+  const word = (l: string) => LEVEL_WORDS[l] ?? l;
+  const why = x.levels.length
+    ? `${x.model} does not have ${word(x.level)}. Pick ${orWords(x.levels.map(word))}, or clear the level.`
+    : `${x.model} has no thinking control. Clear the thinking level to save.`;
+  return { field: x.field, message: x.field.startsWith('variants.') ? `Variant ${x.variant}: ${why}` : why };
+}
+
+// refusalProblems is the problems of refused levels, one per field: each variant that takes the operation's level
+// is refused on its own, but the field to fix, and what to pick, is the same.
+export function refusalProblems(xs: Refused[]): Exclude<Problem, string>[] {
+  return xs.filter((x, i) => xs.findIndex((y) => y.field === x.field) === i).map(refusalProblem);
+}
+
 export type Source = 'variant' | 'operation' | 'group' | 'project';
-export type SettingKey = 'model' | 'vendors' | 'thinking' | 'max_tokens' | 'temperature' | 'prompt' | 'cache' | 'capture' | 'eval_gate';
 export interface Effective { value: unknown; source: Source }
 
-export const SETTING_KEYS: SettingKey[] = ['model', 'vendors', 'thinking', 'max_tokens', 'temperature', 'prompt', 'cache', 'capture', 'eval_gate'];
 export const THINKING_LADDER: ThinkingLevel[] = ['none', 'minimal', 'low', 'medium', 'high', 'max'];
 
 // isSet mirrors the server: an empty string or list, a max_tokens of 0 and an absent pointer are not set.
@@ -141,7 +182,7 @@ export function effectiveRoute(model: ModelSpec | undefined, vendors?: string[])
 }
 
 // syncRoute is route without its flex and batch entries; route itself when it has none.
-function syncRoute(route: Tier[]): Tier[] {
+export function syncRoute(route: Tier[]): Tier[] {
   const live = (v: RouteVendor) => !v.lane || v.lane === 'sync';
   if (route.every((t) => (t.vendors ?? []).every(live))) return route;
   return route.map((t) => ({ ...t, vendors: (t.vendors ?? []).filter(live) })).filter((t) => t.vendors.length > 0);
@@ -179,165 +220,10 @@ export function modelsRun(v: OpView): Set<string> {
   return out;
 }
 
-export interface PathChange { path: string; before?: unknown; after?: unknown }
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-// stable is JSON with each object's keys sorted: the server's stored copy (Postgres jsonb) orders keys its own way.
-const stable = (v: unknown) =>
-  JSON.stringify(v, (_k, x: unknown) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
-const same = (a: unknown, b: unknown) => stable(a) === stable(b);
-
-function walk(before: unknown, after: unknown, at: string, out: PathChange[]): void {
-  const b = before === null ? undefined : before;
-  const a = after === null ? undefined : after;
-  if ((isObject(b) || isObject(a)) && (isObject(b) || b === undefined) && (isObject(a) || a === undefined)) {
-    const bo = (b ?? {}) as Record<string, unknown>;
-    const ao = (a ?? {}) as Record<string, unknown>;
-    for (const k of new Set([...Object.keys(bo), ...Object.keys(ao)])) walk(bo[k], ao[k], at ? `${at}.${k}` : k, out);
-    return;
-  }
-  if (same(b, a)) return;
-  const c: PathChange = { path: at };
-  if (b !== undefined) c.before = b;
-  if (a !== undefined) c.after = a;
-  out.push(c);
-}
-
-// changedPaths is the leaves that differ, in dot form and sorted by path. Arrays compare whole, with no regard
-// to the key order of the objects in them.
-export function changedPaths(before: unknown, after: unknown): PathChange[] {
-  const out: PathChange[] = [];
-  walk(before, after, '', out);
-  return out.sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0));
-}
-
-// valueText writes a value in a change line: a string as it is, anything else as JSON.
-export function valueText(v: unknown): string {
-  return typeof v === 'string' ? v : JSON.stringify(v);
-}
-
-const cents = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-const underCent = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
-
-// priceUsd is a model's price, per 1M tokens or per unit: two decimals from a cent up, more only when the
-// price has them, "$0.20", "$1.60", "$0.075"; under a cent its significant digits, "$0.0042"; 0 is "$0.00".
-export function priceUsd(usd: number): string {
-  const a = Math.abs(usd);
-  return (usd < 0 ? '-' : '') + '$' + (a === 0 || a >= 0.01 ? cents : underCent).format(a);
-}
-
 // routeText is a route's vendors, each tier's joined with commas and the tiers in order: "fake-a, fake-b → fake-c".
 export function routeText(route: Tier[] | undefined): string {
   return (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))].join(', ')).filter(Boolean).join(' → ');
 }
-
-const words = (key: string) => key.replace(/_/g, ' ');
-const namesText = (v: unknown) => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v.join(', ') : valueText(v));
-
-// fieldWords names the paths a change line says in words, as Catalog's lines do, with how their values read:
-// a model's types ("types: chat, rerank") and prices ("input price: $2.50 to $3.00"), and a setting of an
-// operation, group or override ("max tokens: 1,024 to 2,048") or of the project ("default thinking"). Any
-// other path keeps its dot form and raw values.
-function fieldWords(c: PathChange): { name: string; value(v: unknown): string } | undefined {
-  if (c.path === 'types') return { name: 'types', value: namesText };
-  const price = /^price\.([a-z_]+)$/.exec(c.path);
-  if (price && [c.before, c.after].every((v) => v === undefined || typeof v === 'number')) {
-    return { name: `${words(price[1])} price`, value: (v) => priceUsd(v as number) };
-  }
-  const setting = /^(settings|defaults)\.([a-z_]+)$/.exec(c.path);
-  if (setting && (SETTING_KEYS as string[]).includes(setting[2])) {
-    const key = setting[2];
-    return {
-      name: (setting[1] === 'defaults' ? 'default ' : '') + words(key),
-      value: (v) => (key === 'max_tokens' && typeof v === 'number' ? count(v) : namesText(v)),
-    };
-  }
-  return undefined;
-}
-
-// changeLines says what a change did: "Created", "Deleted", or one line per changed leaf.
-export function changeLines(before: unknown, after: unknown, revertOf?: number): string[] {
-  const lines = revertOf ? [`Reverted change ${revertOf}`] : [];
-  if (before === null || before === undefined) return [...lines, 'Created'];
-  if (after === null || after === undefined) return [...lines, 'Deleted'];
-  for (const c of changedPaths(before, after)) {
-    const f = fieldWords(c);
-    const name = f?.name ?? c.path;
-    const text = f?.value ?? valueText;
-    if (c.before === undefined) lines.push(`${name}: set to ${text(c.after)}`);
-    else if (c.after === undefined) lines.push(`${name}: removed (was ${text(c.before)})`);
-    else lines.push(`${name}: ${text(c.before)} to ${text(c.after)}`);
-  }
-  return lines;
-}
-
-// CHANGE_KINDS are the kinds a change key may write, as the server's changeRoleKinds lists them
-// (internal/core/registry.go); every other kind (vendor, settings, catalog_source, budget, rate_limit) needs admin.
-const CHANGE_KINDS = new Set<string>([
-  'model', 'group', 'operation', 'override', 'family', 'prompt', 'prompt_labels', 'experiment', 'rubric', 'judge', 'suite', 'alert',
-]);
-
-// editRole is the role a write of kind needs on this screen. The server also asks for admin on
-// any write that changes sensitive or a capture setting; the screen shows that refusal.
-export function editRole(kind: string): Role4Key {
-  return CHANGE_KINDS.has(kind) ? 'change' : 'admin';
-}
-
-// TEMPLATES are a new object's starting spec: the smallest the server accepts, to fill in.
-export const TEMPLATES: Record<ObjectKind, unknown> = {
-  operation: { group: '', type: 'chat' },
-  model: { types: ['chat'], route: [{ vendors: [{ vendor: '', vendor_model: '' }] }] },
-  vendor: { adapter: 'openai', base_url: 'https://' },
-  group: {},
-  override: { tenant: '', operation: '' },
-  experiment: { operation: '', primary: { metric: 'cost_per_call' } },
-  settings: {},
-
-  // evals: the rubric, judge and suite kinds.
-  rubric: { criteria: [{ name: '', question: '', choices: [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }] }] },
-  judge: { rubric: '', kind: 'classify', model: '' },
-  suite: { operation: '', dataset: '', scorers: [] },
-
-  // catalog: the family and catalog_source kinds.
-  family: { catalog_family: '', current: '' },
-  catalog_source: { kind: 'file', location: '' },
-
-  // prompts: the prompt and prompt_labels kinds.
-  prompt: { type: 'text', text: '' },
-  prompt_labels: { labels: {} },
-
-  // budgets: the budget kind.
-  budget: { limit: 100 },
-
-  // observability: the alert kind.
-  alert: { measure: '', window: '5m', condition: { op: '>', value: 0 } },
-
-  // rate limits: the rate_limit kind.
-  rate_limit: { rpm: 60 },
-};
-
-// MAX_HEADER is the most UTF-8 bytes the server takes in X-Bobr-Reason and X-Bobr-On-Behalf-Of,
-// after it trims the ends (maxAuditField in internal/api/objects.go).
-const MAX_HEADER = 1000;
-
-// headerProblem says why s cannot travel in a request header, or undefined when it can. The
-// reason and on-behalf-of go in headers as their UTF-8 bytes, so any language fits, up to 1,000
-// bytes; a control character, a tab too, does not: the server refuses every one (plainText in
-// internal/api/call.go).
-export function headerProblem(s: string): string | undefined {
-  const bytes = new TextEncoder().encode(s.trim()).length;
-  if (bytes > MAX_HEADER) {
-    return `Too long: a request header holds at most ${count(MAX_HEADER)} bytes, and this is ${count(bytes)}. Shorten it.`;
-  }
-  const bad = [...s].find((c) => {
-    const n = c.codePointAt(0)!;
-    return n === 0x7f || n < 0x20;
-  });
-  return bad === undefined ? undefined : `A request header cannot carry "${bad}". Remove line breaks, tabs and other control characters.`;
-}
-
-// NAME is what the server accepts as an object name.
-export const NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 
 // initials are two letters for an avatar: "ana@example.com" is AN, "Ana Moss" is AM.
 export function initials(name: string): string {
@@ -359,18 +245,19 @@ export interface Badge { text: string; title?: string }
 
 const ON_REQUEST = 'Asked for on each call that needs it';
 
-// claimBadges are the badges of what a vendor, route entry or key declares: zdr, then no training,
-// then one per region. An account claim's title is its evidence.
+// claimBadges are the badges of what a vendor, route entry or key declares: zero retention, then no training, then one
+// per region, in words. Each title gives the stored key and value, and an account claim's its evidence.
 export function claimBadges(p: VendorPrivacy | undefined): Badge[] {
   if (!p) return [];
   const out: Badge[] = [];
-  const claim = (level: string | undefined, words: string) => {
-    if (level === 'account') out.push({ text: `${words} account`, title: p.evidence ? `Evidence: ${p.evidence}` : undefined });
-    else if (level === 'request') out.push({ text: `${words} on request`, title: ON_REQUEST });
+  const claim = (key: 'zdr' | 'no_training', words: string) => {
+    const level = p[key];
+    if (level === 'account') out.push({ text: words, title: `${key}: account${p.evidence ? `. Evidence: ${p.evidence}` : ''}` });
+    else if (level === 'request') out.push({ text: `${words} on request`, title: `${key}: request. ${ON_REQUEST}` });
   };
-  claim(p.zdr, 'ZDR');
-  claim(p.no_training, 'no training');
-  for (const r of p.regions ?? []) out.push({ text: `region ${r}` });
+  claim('zdr', 'Zero retention');
+  claim('no_training', 'No training');
+  for (const r of p.regions ?? []) out.push({ text: `Region ${r}`, title: `regions: ${r}` });
   return out;
 }
 
@@ -404,6 +291,49 @@ export function privacyText(n: PrivacyNeed | undefined): string {
   if (n?.no_training) items.push('no-training');
   for (const r of n?.regions ?? []) items.push(`region=${r}`);
   return items.join(', ');
+}
+
+// needWords is a requirement in the X-Bobr-Privacy form ("zdr, no-training, region=eu"), as the server and
+// privacyText write it, in words: "zero data retention, no training, region eu".
+export function needWords(need: string): string {
+  return need.split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+    if (x === 'zdr') return 'zero data retention';
+    if (x === 'no-training') return 'no training';
+    if (x.startsWith('region=')) return `region ${x.slice(7)}`;
+    return x;
+  }).join(', ');
+}
+
+// unmetHeadline is the first line of a privacy check's unmet pair: who asks, what happens to the calls, what is asked.
+export function unmetHeadline(u: { override?: string; operation: string; need: string }): string {
+  const asks = needWords(u.need);
+  return u.override
+    ? `No vendor on the route meets override \`${u.override}\`, so the calls it covers are refused. It asks for ${asks}.`
+    : `No vendor on the route meets what \`${u.operation}\` asks for, so its calls are refused. It asks for ${asks}.`;
+}
+
+const CLAIM: Record<string, string> = { zdr: 'zero data retention', 'no-training': 'no training' };
+
+// reasonWords is one reason of an unmet pair as a sentence. The server writes "<vendor> (<why>)"
+// (internal/core/privacy.go): "fake-z (region: eu-west-1 is not in ap)" is "`fake-z` is in eu-west-1, outside ap.".
+// A why of another form keeps its words; a reason with no vendor in front stays as it is.
+export function reasonWords(reason: string): string {
+  const m = /^(\S+) \((.+)\)$/.exec(reason);
+  if (!m) return reason;
+  const v = `\`${m[1]}\``;
+  const why = m[2];
+  const item = /^(zdr|no-training): (.+)$/.exec(why);
+  if (item) {
+    const claim = CLAIM[item[1]];
+    if (item[2] === 'not declared') return `${v} has not declared ${claim}.`;
+    const adapter = /^on request, but adapter (\S+) does not send request fields$/.exec(item[2]);
+    if (adapter) return `${v} declares ${claim} only on request, and its adapter \`${adapter[1]}\` does not send request fields.`;
+    if (item[2] === 'on request, but no request fields are declared') return `${v} declares ${claim} only on request, and names no request fields to ask for it.`;
+  }
+  if (why === 'region: none declared') return `${v} declares no region.`;
+  const region = /^region: (\S+) is not in (.+)$/.exec(why);
+  if (region) return `${v} is in ${region[1]}, outside ${region[2]}.`;
+  return `${v}: ${why}.`;
 }
 
 // levelsOf are the settings of each level an operation (or one variant) reads, widest first.

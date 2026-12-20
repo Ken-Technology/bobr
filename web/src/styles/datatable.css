@@ -1,0 +1,98 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* DataTable (ui/DataTable.tsx): a real table with sortable headers, a checkbox column and rows that open.
+   Without a sticky header the table scrolls sideways inside its wrapper when it is wider than the page;
+   a sticky header needs the page to be its scroll box, so that table must fit. */
+.dtbl-wrap{min-width:0}
+.dtbl-wrap.x{overflow-x:auto}
+.dtbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
+.dtbl th,.dtbl td{padding:0 10px;text-align:left;vertical-align:middle;font-weight:400}
+.dtbl th:first-child,.dtbl td:first-child{padding-left:16px}
+.dtbl th:last-child,.dtbl td:last-child{padding-right:16px}
+.dtbl .r{text-align:right}
+
+/* the header: group names over the column names */
+.dtbl thead th,.dtbl thead td{height:36px;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap;border-bottom:1px solid var(--line)}
+.dtbl .dtbl-grp th,.dtbl .dtbl-grp td{height:28px;padding-top:6px;font-size:11.5px;color:var(--faint);border-bottom:0}
+.dtbl .dtbl-grp th{border-bottom:2px solid var(--line)}
+.dtbl.sticky thead{position:sticky;top:0;z-index:2}
+.dtbl.sticky thead th,.dtbl.sticky thead td{background:var(--surface)}
+.dtbl-sort{display:inline-flex;align-items:center;gap:3px;height:24px;margin:0 -4px;padding:0 4px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;white-space:nowrap;transition:color 150ms var(--ease)}
+.dtbl-sort:hover,.dtbl-sort.on{color:var(--text-2)}
+.dtbl-sort svg{opacity:0;transition:opacity 150ms var(--ease)}
+.dtbl-sort:hover svg,.dtbl-sort:focus-visible svg,.dtbl-sort.on svg{opacity:1}
+[aria-sort="ascending"] > .dtbl-sort svg{transform:rotate(180deg)}
+/* in a right-aligned column the arrow goes first, so the name lines up with the numbers under it */
+.dtbl .r .dtbl-sort{flex-direction:row-reverse}
+
+/* the checkbox column */
+.dtbl .dtbl-ckcol{width:40px}
+.dtbl .dtbl-ck{width:40px;padding-right:0;cursor:pointer;user-select:none}
+.dtbl .dtbl-ck input{display:block;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
+.dtbl .dtbl-ck input:disabled{opacity:.35;cursor:default}
+.dtbl .dtbl-ck:has(input:disabled){cursor:default}
+
+/* the rows */
+.dtbl tbody th,.dtbl tbody td{height:46px;padding-top:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.dtbl tbody tr:last-child > *{border-bottom:0}
+.dtbl-row{transition:background-color 150ms var(--ease)}
+.dtbl.click .dtbl-row{cursor:pointer}
+.dtbl.click .dtbl-row:hover{background:var(--hover)}
+.dtbl .dtbl-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.dtbl .dtbl-row.sel{background:var(--violet-row)}
+.dtbl .dtbl-row.on{background:var(--sel)}
+.dtbl .dtbl-row.on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
+.dtbl .dtbl-title{color:var(--text)}
+/* a cell's label is for the phone card; on a wide screen its column header says it */
+.dtbl .dtbl-lbl{display:none}
+.dtbl .dtbl-lg{color:var(--faint)}
+
+/* nothing to show, the next rows, the footer */
+.dtbl .dtbl-empty td{height:auto;padding:40px 16px;text-align:center;color:var(--muted)}
+.dtbl .dtbl-more td{height:auto;padding:12px 16px}
+.dtbl .dtbl-more div{display:flex;align-items:center;justify-content:center;gap:12px;font-size:12.5px;color:var(--muted)}
+.dtbl tfoot td{padding:12px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+
+/* a phone: a bar with the select-all box and the sort buttons, then one card per row */
+@media (max-width:767px){
+  .dtbl-wrap.x{overflow-x:visible}
+  .dtbl,.dtbl thead,.dtbl tbody,.dtbl tfoot,.dtbl tfoot tr,.dtbl tfoot td{display:block}
+  .dtbl.nohd thead,.dtbl .dtbl-grp{display:none}
+  .dtbl .dtbl-hd{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line)}
+  /* most header cells are hidden here, so a sticky bar paints its own background or the cards show through it */
+  .dtbl.sticky .dtbl-hd{background:var(--surface)}
+  .dtbl .dtbl-hd > *{display:none;height:auto;padding:0;border:0}
+  .dtbl .dtbl-hd > .dtbl-ck{order:-1;display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin:0 4px 0 -8px;padding:0}
+  .dtbl.has-sort .dtbl-hd::before{content:"Sort";margin-right:2px;font-size:12.5px;color:var(--muted)}
+  .dtbl .dtbl-hd > .can-sort{display:block}
+  .dtbl .dtbl-hd > .can-sort.hide-phone{display:none}
+  .dtbl .dtbl-hd .dtbl-sort{height:28px;margin:0;padding:0 10px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;flex-direction:row}
+  .dtbl .dtbl-hd .dtbl-sort.on{background:var(--sel);box-shadow:none}
+  .dtbl .dtbl-hd .dtbl-sort svg{display:none}
+  .dtbl .dtbl-hd .dtbl-sort.on svg{display:block}
+  .dtbl tbody tr{display:block}
+  .dtbl .dtbl-row{position:relative;display:flex;flex-direction:column;gap:3px;padding:11px 16px;border-bottom:1px solid var(--line)}
+  .dtbl tbody tr:last-child{border-bottom:0}
+  .dtbl.can-sel .dtbl-row{padding-left:46px}
+  .dtbl .dtbl-row > th,.dtbl .dtbl-row > td{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);column-gap:12px;height:auto;padding:0;border:0;text-align:left;font-size:13px;min-width:0}
+  .dtbl .dtbl-row > .dtbl-title{display:block;margin-bottom:2px;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+  .dtbl .dtbl-row > .dtbl-ck{position:absolute;top:4px;left:6px;display:flex;align-items:center;justify-content:center;width:36px;height:40px}
+  .dtbl .dtbl-row.on{box-shadow:inset 2px 0 0 var(--violet)}
+  .dtbl .dtbl-row.on > :first-child{box-shadow:none}
+  .dtbl .dtbl-lbl{display:block;color:var(--muted)}
+  .dtbl .dtbl-v{min-width:0;overflow-wrap:anywhere}
+  .dtbl .dtbl-empty td,.dtbl .dtbl-more td{display:block;border-bottom:0}
+  /* a card with an aside: the title and the aside share the first line, every other line spans both */
+  .dtbl .dtbl-row:has(> .dtbl-aside){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:3px;align-content:start}
+  .dtbl .dtbl-row:has(> .dtbl-aside) > *{grid-column:1 / -1}
+  .dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-title{grid-column:1;grid-row:1}
+  /* the checkbox stays in the left gutter: placed on grid lines, a positioned cell is positioned inside the padding, over the title */
+  .dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ck{grid-column:auto;grid-row:auto}
+  /* the aside reads as the value and then its header in lower case: "10 cases", "$49.08 saved" */
+  .dtbl .dtbl-row > .dtbl-aside{display:flex;flex-direction:row-reverse;align-items:baseline;gap:4px;grid-column:2;grid-row:1;justify-self:end;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .dtbl .dtbl-aside .dtbl-lbl{text-transform:lowercase}
+}
+
+/* an empty cell (DataTable's cellOrNone): an en dash, faint, so it does not read as a minus sign */
+.none{color:var(--faint)}

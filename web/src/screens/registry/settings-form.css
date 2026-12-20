@@ -1,0 +1,65 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The settings form (SettingsForm.tsx). Every rule sits under .sf, the form's root, so nothing reaches another screen. */
+.sf{display:flex;flex-direction:column;gap:20px;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
+
+/* a block: its title, one line of what it is for, then its fields */
+.sf .sf-block{display:flex;flex-direction:column;min-width:0}
+.sf .sf-block{padding-top:4px}
+.sf .sf-block + .sf-block{padding-top:20px;border-top:1px solid var(--line)}
+.sf .sf-block h4{margin:0;font-size:13px;font-weight:600;color:var(--text)}
+.sf .sf-bd{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted)}
+.sf .sf-fields{display:flex;flex-direction:column;gap:16px;margin-top:12px}
+/* a row list's add button: its icon starts at the fields' left edge, the ghost button's padding hanging outside */
+.sf .rowlist-add{margin-left:-10px}
+
+/* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
+.sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
+
+/* a field: label, what it is, the control, notes, then where its value comes from */
+.sf .sf-f{gap:5px}
+.sf .sf-l{font-size:13px;font-weight:500;color:var(--text-2)}
+.sf .sf-what{max-width:64ch;margin-top:-2px;font-size:12.5px;line-height:1.4;color:var(--muted)}
+.sf .sf-note{font-size:12.5px;line-height:1.4;color:var(--muted)}
+.sf .sf-src{display:flex;align-items:center;gap:4px;min-height:24px;font-size:12.5px;line-height:1.4;color:var(--faint);overflow-wrap:anywhere}
+.sf .sf-src > span{min-width:0}
+/* On a desktop the line of where a value comes from sits right of the label, so a field is a row shorter. */
+@media (min-width:768px){
+  .sf .sf-f{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:16px;align-items:baseline}
+  .sf .sf-f > *{grid-column:1 / -1}
+  .sf .sf-f > :is(label,.sf-l):first-child{grid-column:1;grid-row:1;white-space:nowrap}
+  .sf .sf-f > .sf-src{grid-column:2;grid-row:1;justify-self:end;max-width:min(42ch,100%);min-height:0;text-align:right}
+}
+.sf .sf-x{width:24px;height:24px;border-radius:6px}
+.sf .sf-x svg{width:13px;height:13px}
+
+/* the prompt: the picker, then by label or by a pinned version */
+.sf .sf-pr{display:flex;gap:8px;min-width:0;flex-wrap:wrap}
+.sf .sf-by{flex:0 0 160px;width:160px}
+.sf .sf-pv{flex:1 1 160px;min-width:0;max-width:none}
+/* A picked value that names a stored object (a group, a model, a prompt, a label, a vendor) is in mono, as names are
+   everywhere else; a placeholder stays sans. OperationForm's own pickers sit in .of, outside .sf. */
+:is(.sf,.of) .sf-name .combo-in:not(:placeholder-shown),:is(.sf,.of) select.sf-name:not(.sel-ph){font-family:var(--mono);font-size:12.5px}
+
+/* the cache block set here: its fields, set off from the Inherit / Set here choice */
+.sf .sf-sub{display:flex;flex-direction:column;gap:18px;min-width:0;padding-left:14px;border-left:2px solid var(--line)}
+
+/* the privacy block: what the levels above require, then the requirements */
+.sf .sf-req{margin-bottom:-6px}
+
+/* a model callers may pick: the model, then whether only a tenant's own key may run it */
+.sf .sf-pick{display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;min-width:0}
+.sf .sf-pick > .combo{flex:1 1 220px;min-width:0}
+.sf .sf-pick > .swt-row{flex:0 1 auto}
+.sf .sf-f > .rowlist,.sf .sf-f > .sf-flex{margin-top:6px}
+
+/* On a phone the line of where a value comes from sits right under the label, above what the field is. */
+@media (max-width:767px){
+  .sf .sf-f > :is(label,.sf-l):first-child{order:-2}
+  .sf .sf-f > .sf-src{order:-1;min-height:0}
+}
+@media (max-width:640px){
+  .sf .sf-by{flex-basis:100%;width:100%}
+  .sf .sf-sub{padding-left:10px}
+}

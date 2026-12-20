@@ -411,3 +411,20 @@ func TestImageShapeFieldsUnavailable(t *testing.T) {
 		}
 	}
 }
+
+// output_compression, moderation, style and user are not part of the wire protocol: the body leaves them out and
+// the call is served without them, as it was before bobr read them, never refused.
+func TestImageOptionalFieldsLeftOut(t *testing.T) {
+	ad := New(outbound.NewClient(false))
+	req := &core.ImageRequest{Prompt: "p", OutputFormat: "jpeg", OutputCompression: new(90), Moderation: "low", Style: "vivid", User: "u"}
+	srv, g := wireServer(t, answerJSON(200, `{"images":[{"b64_json":"aGk="}]}`))
+	if _, err := ad.Image(context.Background(), testTarget(srv.URL, "image-v1"), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, body := g.get(); string(body) != `{"model":"image-v1","prompt":"p","output_format":"jpeg"}` {
+		t.Fatalf("body %s", body)
+	}
+	if req.OutputCompression == nil || req.User != "u" {
+		t.Fatalf("the caller's request changed: %+v", req)
+	}
+}
