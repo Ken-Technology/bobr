@@ -556,9 +556,9 @@ func encodeUsage(ru core.Usage) usage {
 }
 
 // DecodeResponse reads an OpenAI chat completion, with Format "openai". Its error is always a
-// *core.VendorError. An answer with no choices (bad_output), or with no text and no tool call (refused
-// or empty_output), is an error that comes with the response all the same, because the vendor billed
-// it: the response carries the usage.
+// *core.VendorError. An answer with no choices, one the vendor ended as failed (core.FailedFinish), both
+// bad_output, or one with no text and no tool call (refused or empty_output), is an error that comes with the
+// response all the same, because the vendor billed it: the response carries the usage.
 func DecodeResponse(body []byte) (*core.Response, error) {
 	bad := func(kind core.ErrorKind, msg string) error {
 		return &core.VendorError{Kind: kind, HTTPStatus: 200, Message: msg}
@@ -573,6 +573,9 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 	}
 	ch := c.Choices[0]
 	out.FinishReason = ch.FinishReason
+	if ve := core.FailedFinish(out.FinishReason); ve != nil {
+		return out, ve
+	}
 	var text string
 	if json.Unmarshal(ch.Message.Content, &text) != nil {
 		var parts []struct {

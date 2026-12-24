@@ -251,10 +251,16 @@ func TestResponses(t *testing.T) {
 		"empty":          {`{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}]}`, core.ErrEmptyOutput},
 		"content filter": {`{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"content_filter"}]}`, core.ErrRefused},
 		"refusal":        {`{"choices":[{"message":{"role":"assistant","content":null,"refusal":"I can't."},"finish_reason":"stop"}]}`, core.ErrRefused},
+		"failed":         {`{"choices":[{"message":{"role":"assistant","content":"{\"name\":\"Jo"},"finish_reason":"error"}]}`, core.ErrBadOutput},
+		"schema failed":  {`{"choices":[{"message":{"role":"assistant","content":"{"},"finish_reason":"schema_enforcement_failed"}]}`, core.ErrBadOutput},
 	} {
 		resp, err := openai.DecodeResponse([]byte(c.body))
 		var ve *core.VendorError
-		if !errors.As(err, &ve) || ve.Kind != c.kind || ve.HTTPStatus != 200 {
+		status := 200
+		if name == "failed" || name == "schema failed" {
+			status = 0 // bobr's own words: the row keeps them whatever the call's capture
+		}
+		if !errors.As(err, &ve) || ve.Kind != c.kind || ve.HTTPStatus != status {
 			t.Errorf("%s: %v, want %s", name, err, c.kind)
 		}
 		// An answer the vendor billed comes back with the error; one bobr could not read does not.

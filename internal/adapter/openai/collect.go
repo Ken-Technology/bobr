@@ -116,6 +116,9 @@ func (a *Adapter) chatFromStream(ctx context.Context, t core.Target, req *core.R
 		return fail(&core.VendorError{Kind: core.ErrServer, HTTPStatus: http.StatusOK, Message: "the answer ended early"})
 	}
 	out.Usage = s.usageOr(usage)
+	if ve := core.FailedFinish(out.FinishReason); ve != nil {
+		return out, ve // as Chat's DecodeResponse: billed, not committed, so the route's rules pick what runs next
+	}
 	if thinking.Len() > 0 {
 		out.Content = append(out.Content, core.ContentPart{Type: core.PartThinking, Text: thinking.String()})
 	}

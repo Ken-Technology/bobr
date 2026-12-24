@@ -143,6 +143,23 @@ type Usage struct {
 	Facts             map[string]string `json:"facts,omitempty"`               // set by adapters only, never from request text; see ValidFacts
 }
 
+// FinishSchemaFailed is Anthropic's stop_reason for an answer that broke the call's schema (structured output or a
+// strict tool): the vendor says to discard the answer and run none of its tool calls.
+const FinishSchemaFailed = "schema_enforcement_failed"
+
+// FailedFinish is the bad_output of an answer the vendor itself ended as failed, and nil for every other finish
+// reason. The answer came with 200 and is billed, but its text may be cut short and its tool calls may be missing or
+// incomplete, so nothing of it is served. The finish reasons are FinishSchemaFailed and "error", which OpenAI-format
+// gateways answer for it and for any other answer that failed under way. The message is bobr's own words and the
+// error has no HTTPStatus, so the attempt's row keeps the reason where a vendor's text may not be kept.
+func FailedFinish(finish string) *VendorError {
+	switch finish {
+	case FinishSchemaFailed, "error":
+		return &VendorError{Kind: ErrBadOutput, Message: "bobr: the vendor ended its answer as failed, with finish reason " + finish}
+	}
+	return nil
+}
+
 // Response is the canonical chat response.
 type Response struct {
 	ID           string        `json:"id"`

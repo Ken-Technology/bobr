@@ -121,6 +121,9 @@ const defaultStreamIdle = 60 * time.Second
 // streamed, though an OpenAI-format vendor reports usage only in its last chunk: its usage is estimated
 // (estimateBroken). One that reached its end keeps the usage the vendor reported.
 //
+// A finish reason that says the answer failed (core.FailedFinish) is bad_output: uncommitted, the router may try
+// another vendor; after commit the caller's stream ends with its error event, never with a finish reason.
+//
 // A panic in the adapter's stream or in the sink ends the attempt as a server_error, committed or not, so the
 // attempt's row is written and the inbound route ends the stream with its error event. Only the panic's type and
 // the stack are logged: its value might hold request or answer text.
@@ -165,9 +168,10 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	var (
 		id, model, finish string
 		text              strings.Builder
-		thinking          int  // the bytes of thinking text
-		output            bool // the vendor sent content or reasoning text
-		ended             bool // the vendor's stream reached its end (io.EOF)
+		thinking          int               // the bytes of thinking text
+		output            bool              // the vendor sent content or reasoning text
+		ended             bool              // the vendor's stream reached its end (io.EOF)
+		failed            *core.VendorError // the vendor ended its answer as failed (core.FailedFinish)
 		usage             core.Usage
 		held              []*core.Chunk
 		calls             = map[int]*streamedCall{} // by ToolCallDelta.Index
@@ -177,7 +181,7 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 	}
 	// Runs after the recover below, so a panic after the first output is estimated too.
 	defer func() {
-		if out.Err != nil && (out.Committed || output && !ended) {
+		if out.Err != nil && (out.Committed || output) && !ended {
 			streamed := text.Len() + thinking
 			for _, sc := range calls {
 				streamed += sc.args.Len()
@@ -221,6 +225,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		if err == io.EOF {
 			ended = true
 			break
+		}
+		if err != nil && failed != nil {
+			break // only the usage was left to read: the answer had failed already
 		}
 		if err != nil {
 			if errors.As(err, &ve) && ve != nil {
@@ -266,6 +273,12 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		}
 		if c.Usage != nil {
 			mergeUsage(&usage, *c.Usage)
+		}
+		if failed == nil {
+			failed = core.FailedFinish(c.FinishReason)
+		}
+		if failed != nil {
+			continue // the caller sees no finish: the stream is read to its end for the usage alone
 		}
 		if !output && (text.Len() > 0 || thinking > 0 || len(calls) > 0) {
 			output = true
@@ -329,6 +342,9 @@ func (a *API) sendStream(ctx, call context.Context, ad core.Adapter, t core.Targ
 		// A cut that came with the first output, as the timer fired, does not say the vendor sent none.
 		out.Err.FirstToken = errors.Is(cause, errRouteFirstToken) && !output
 		out.Err.Thinking = errors.Is(cause, errRouteFirstAnswer) && thinking > 0
+	}
+	if out.Err == nil {
+		out.Err = failed
 	}
 	if out.Err == nil && !out.Committed {
 		if finish == "content_filter" {
