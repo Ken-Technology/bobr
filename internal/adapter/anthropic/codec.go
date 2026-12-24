@@ -319,7 +319,8 @@ type wireBlockHead struct {
 }
 
 // DecodeResponse reads an Anthropic Message, with Format "anthropic". Its error is always a
-// *core.VendorError. For empty_output and refused it returns the decoded response too, so the usage is kept.
+// *core.VendorError. For empty_output and refused it returns the decoded response too, so the usage is kept, and so
+// it does for an answer that broke its schema (core.FailedFinish), with none of its content.
 func DecodeResponse(body []byte) (*core.Response, error) {
 	bad := func(kind core.ErrorKind, msg string) error {
 		return &core.VendorError{Kind: kind, HTTPStatus: 200, Message: msg}
@@ -341,6 +342,10 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 			}
 			out.Extra[k] = v
 		}
+	}
+	out.FinishReason = wireFinish(m.StopReason)
+	if ve := core.FailedFinish(out.FinishReason); ve != nil {
+		return out, ve
 	}
 	textTools, tools, text := 0, 0, false
 	for _, raw := range m.Content {
@@ -379,7 +384,6 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 			out.Content = append(out.Content, core.ContentPart{Type: core.PartType(h.Type), Raw: raw})
 		}
 	}
-	out.FinishReason = wireFinish(m.StopReason)
 	if textTools > 0 && tools == 0 && out.FinishReason == "tool_calls" {
 		out.FinishReason = "stop" // the forced output tool is the answer's text, not a call to make
 	}
@@ -392,7 +396,8 @@ func DecodeResponse(body []byte) (*core.Response, error) {
 	return out, nil
 }
 
-// wireFinish maps an Anthropic stop_reason to a canonical finish reason.
+// wireFinish maps an Anthropic stop_reason to a canonical finish reason, or to core.FinishSchemaFailed, which fails
+// the attempt (core.FailedFinish).
 func wireFinish(stopReason string) string {
 	switch stopReason {
 	case "max_tokens", "model_context_window_exceeded":
@@ -401,6 +406,8 @@ func wireFinish(stopReason string) string {
 		return "tool_calls"
 	case "refusal":
 		return "content_filter"
+	case core.FinishSchemaFailed:
+		return core.FinishSchemaFailed
 	}
 	return "stop" // end_turn, stop_sequence, pause_turn, null and any value added later
 }

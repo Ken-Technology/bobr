@@ -317,6 +317,14 @@ func TestChatUpstreamStreamEnds(t *testing.T) {
 		t.Fatalf("answer %+v, err %v", resp, err)
 	}
 
+	// A finish chunk that says the answer failed is no whole answer: it fails uncommitted, billed, with none of its text.
+	fv.Script(raw(chunk(`{"content":"Hel"}`, ""), chunk(`{}`, "error"), "[DONE]"))
+	resp, err = openai.New(http.DefaultClient).Chat(context.Background(), upstreamTarget(fv), hello())
+	var failed *core.VendorError
+	if !errors.As(err, &failed) || failed.Kind != core.ErrBadOutput || failed.Committed || resp == nil || len(resp.Content) != 0 || resp.Usage.OutputTokens < 1 {
+		t.Fatalf("answer %+v, err %+v: want an uncommitted bad_output with the usage", resp, err)
+	}
+
 	fv.Script(fakevendor.Reply{Text: "one two", Stream: &fakevendor.StreamReply{Gap: 5 * time.Second}})
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()

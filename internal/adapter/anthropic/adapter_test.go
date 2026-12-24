@@ -101,6 +101,8 @@ func TestChat(t *testing.T) {
 
 const emptyEnd = `{"id":"m","type":"message","model":"x","content":[],"stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":0}}`
 const emptyRefusal = `{"id":"m","type":"message","model":"x","content":[],"stop_reason":"refusal","usage":{"input_tokens":3,"output_tokens":0}}`
+const schemaFailed = `{"id":"m","type":"message","model":"x","content":[{"type":"text","text":"{\"name\":\"Jo"},{"type":"tool_use","id":"tu_1","name":"lookup","input":{}}],"stop_reason":"schema_enforcement_failed","stop_details":null,"usage":{"input_tokens":3,"output_tokens":9}}`
+const schemaFailedEmpty = `{"id":"m","type":"message","model":"x","content":[],"stop_reason":"schema_enforcement_failed","usage":{"input_tokens":3,"output_tokens":9}}`
 const creditLow = `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}`
 const tooLong = `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`
 const noAdaptive = `{"type":"error","error":{"type":"invalid_request_error","message":"thinking.type: adaptive is not supported on this model"}}`
@@ -143,6 +145,8 @@ func TestChatFailures(t *testing.T) {
 		{name: "gateway timeout", reply: fakevendor.Reply{Status: 504}, kind: core.ErrTimeout, status: 504},
 		{name: "empty", reply: fakevendor.Reply{Body: emptyEnd}, kind: core.ErrEmptyOutput, status: 200, withUsage: true},
 		{name: "refusal", reply: fakevendor.Reply{Body: emptyRefusal}, kind: core.ErrRefused, status: 200, withUsage: true},
+		{name: "schema failed", reply: fakevendor.Reply{Body: schemaFailed}, kind: core.ErrBadOutput, suffix: "finish reason schema_enforcement_failed", withUsage: true},
+		{name: "schema failed, no content", reply: fakevendor.Reply{Body: schemaFailedEmpty}, kind: core.ErrBadOutput, suffix: "finish reason schema_enforcement_failed", withUsage: true},
 		{name: "not json", reply: fakevendor.Reply{Body: "not json"}, kind: core.ErrBadOutput, status: 200},
 		{name: "deadline", reply: fakevendor.Reply{Delay: time.Second}, timeout: 50 * time.Millisecond, kind: core.ErrTimeout, status: 0, message: "timed out"},
 	}
@@ -173,6 +177,9 @@ func TestChatFailures(t *testing.T) {
 			if c.withUsage {
 				if resp == nil || resp.Usage.InputTokens != 3 {
 					t.Fatalf("response = %+v, want one with input tokens 3", resp)
+				}
+				if len(resp.Content) != 0 || len(resp.ToolCalls) != 0 {
+					t.Fatalf("response = %+v, want none of the failed answer", resp)
 				}
 			} else if resp != nil {
 				t.Fatalf("response = %+v, want nil", resp)

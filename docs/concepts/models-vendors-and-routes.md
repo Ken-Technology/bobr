@@ -154,6 +154,8 @@ The gateway walks the route in order. Inside a tier it draws a vendor it has not
 | `rate_limit`, `server_error`, `timeout`, `empty_output`, `bad_output`, `billing`, `auth`, `context_length`, `unavailable`, `expired` (a vendor batch ended without answering), and the kinds bobr refuses before sending: `circuit_open`, `limited`, `budget`, `privacy` | try another vendor of the tier, then the next tier |
 | `refused`, `bad_request`, `canceled` | stop: another vendor would answer the same |
 
+An answer the vendor itself ends as failed is `bad_output` too, though it came with 200: Anthropic's stop reason `schema_enforcement_failed` (the answer broke the call's schema), or the finish reason `error` of an OpenAI-format gateway. None of its text or tool calls is served, and the attempt's row keeps the finish reason in its error message and the usage the vendor billed.
+
 An `on` rule can also say `retry` (the same vendor again, honoring `Retry-After`, at most twice unless the entry sets `retry_ms`) or `next_tier`. Every attempt is its own row in the [ledger](the-ledger.md), and an answer that needed more than one carries `X-Bobr-Fell-Back: true`.
 
 An operation can pick and order vendors of its model's route for itself: the `vendors` setting (`bobr op set support.triage --vendors fake-b,fake-a`) makes the route those vendors, in that order, one per tier, each with its route entry's own vendor model, price and rules. A name that is not in the model's route is refused when you write it.

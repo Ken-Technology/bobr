@@ -441,6 +441,7 @@ func TestBatchResultMap(t *testing.T) {
 		`{"custom_id":"ok","result":{"type":"succeeded","message":` + message(`[{"type":"text","text":"Fine."}]`, "end_turn") + `}}`,
 		`{"custom_id":"empty","result":{"type":"succeeded","message":` + message(`[]`, "end_turn") + `}}`,
 		`{"custom_id":"refusal","result":{"type":"succeeded","message":` + message(`[]`, "refusal") + `}}`,
+		`{"custom_id":"schema","result":{"type":"succeeded","message":` + message(`[{"type":"text","text":"{"}]`, "schema_enforcement_failed") + `}}`,
 		`{"custom_id":"nomessage","result":{"type":"succeeded"}}`,
 		erroredLine("invalid", "invalid_request_error", "max_tokens: too large"),
 		erroredLine("billing", "billing_error", "out of credit"),
@@ -466,7 +467,7 @@ func TestBatchResultMap(t *testing.T) {
 	if r := got["ok"]; r.Status != "succeeded" || r.Err != nil || r.Response == nil || r.Response.Content[0].Text != "Fine." || !usageIs(r.Usage, billed) {
 		t.Errorf("ok: %+v", r)
 	}
-	for id, kind := range map[string]core.ErrorKind{"empty": core.ErrEmptyOutput, "refusal": core.ErrRefused} {
+	for id, kind := range map[string]core.ErrorKind{"empty": core.ErrEmptyOutput, "refusal": core.ErrRefused, "schema": core.ErrBadOutput} {
 		if r := got[id]; r.Status != "errored" || r.Err == nil || r.Err.Kind != kind || r.Response == nil || !usageIs(r.Usage, billed) {
 			t.Errorf("%s: %+v", id, r)
 		}
