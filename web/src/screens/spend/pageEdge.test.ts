@@ -3,8 +3,10 @@
 
 import { describe, expect, it } from 'vitest';
 
-// The screens of Spend, Evals, Judges and Prompts > Variables keep the kit's page width (.content, styles/kit.css), so
-// every page body starts at the same left edge as Spend > Overview's.
+// No stylesheet of these screens gives the kit's page column (.content, styles/kit.css) another width: a page that
+// needs the full width asks the kit for it (content wide). Spend > Overview does: it has a toolbar under its header,
+// so its body starts at the toolbar's left edge, 20px, at every width, and its own class (sp-col) only brings it up
+// under the toolbar.
 const DIRS = ['spend', 'budgets', 'budget', 'keys', 'tenants', 'evals', 'judges', 'prompt-variables'];
 
 describe('page edge', () => {
@@ -20,5 +22,28 @@ describe('page edge', () => {
       }
     }
     expect(wide).toEqual([]);
+  });
+
+  it("starts Spend > Overview's column at its toolbar's left edge", async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '');
+    // The column is the kit's wide one (Spend.test.tsx finds it in the page): no width of its own, and the kit's
+    // gutters at its sides.
+    const kit = strip(fs.readFileSync(`${dir}/../../styles/kit.css`, 'utf8'));
+    const bar = strip(fs.readFileSync(`${dir}/../../styles/toolbar.css`, 'utf8'));
+    expect(kit).toMatch(/\.content\.wide\{max-width:none\}/);
+    // Those gutters are the toolbar's left edge, on a wide screen and on a phone: the left length of each padding.
+    const left = (css: string, rule: RegExp) => [...css.matchAll(rule)].map((m) => {
+      const lengths = m[1].trim().split(/\s+/);
+      return lengths[lengths.length === 4 ? 3 : Math.min(1, lengths.length - 1)];
+    });
+    const column = left(kit, /\.content\{[^}]*padding:([^;}]*)/g);
+    expect(column).toHaveLength(2); // 20px, and 16px on a phone
+    expect(left(bar, /\.tb\{[^}]*padding:([^;}]*)/g)).toEqual(column);
+    // The screen's sheet only sets how far under the toolbar the page starts, at every width.
+    const rules = [...strip(fs.readFileSync(`${dir}/spend.css`, 'utf8')).matchAll(/\.spend \.sp-col\{([^}]*)\}/g)].map((m) => m[1]);
+    expect(rules).toEqual(['padding-top:8px']);
   });
 });

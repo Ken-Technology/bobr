@@ -8,8 +8,9 @@ import type { APIKey, SpendReport } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { count, money, percent } from '../../lib/format';
 import { renderSettled } from '../../test/render';
+import { statusOf } from '../../ui/status';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
-import { type BudgetList, shownState, STATE_LABEL, STATE_WORDS, usedText } from '../budgets/budgets';
+import { type BudgetList, shownState, STATE_WORDS, usedText } from '../budgets/budgets';
 import { kindOf } from '../keys/spenders';
 import type { TraceSummary } from '../traces/list';
 import { agentRows, budgetRows, operationRows, tilesOf } from './summary';
@@ -117,7 +118,8 @@ describe("Home's summary on the demo", () => {
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), r.querySelector('.hm-used b')!.textContent, r.querySelector('.hm-used small')!.textContent])).toEqual(
       rows.map((b) => {
         const st = shownState(b.spec, b.state);
-        return [STATE_LABEL[st], b.name, percent(b.used), st === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[st]}`];
+        // the mark's name is the kit's word for a budget's state: a budget that is over says it is not blocking
+        return [statusOf(st, { of: 'budget' }).word, b.name, percent(b.used), st === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[st]}`];
       }));
     expect(rowsOf(name).some((r) => whyOf(r) !== undefined)).toBe(false);
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/budget/${rows[0].name}`);

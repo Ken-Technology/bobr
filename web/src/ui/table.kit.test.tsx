@@ -51,6 +51,20 @@ describe('the kit page\'s table group', () => {
     expect([...row.children].filter((c) => c.classList.contains('hide-phone'))).toHaveLength(1);
   });
 
+  it('shows a name that is not text held to its column\'s maxWidth with its chip, a row title, and a cell with no value', () => {
+    draw('DataTable: group rows, row height, a long value');
+    const table = screen.getByRole('table', { name: 'Chunks' });
+    const [long, short] = within(table).getAllByRole('row').slice(1);
+    const name = within(long).getByRole('rowheader');
+    expect(name.style.getPropertyValue('--cut')).toBe('460px');
+    expect(within(name).getByRole('link').getAttribute('title')).toMatch(/^invoke_agent support-bot.*\(tr_5e2f7b90\)$/);
+    expect(within(name).getByText('Catching up').className).toBe('chip run sm');
+    // The short row has no chunk and no model: dashes here, and marked to be left out of a phone row.
+    expect([...short.querySelectorAll('td.dtbl-nil')].map((c) => c.querySelector('.dtbl-lbl')!.textContent)).toEqual(['Chunk', 'Model']);
+    expect(long.querySelector('td.dtbl-nil')).toBeNull();
+    expect(long.querySelector('.dtbl-v.dtbl-held')!.closest('td')!.style.getPropertyValue('--cut')).toBe('120px');
+  });
+
   it('draws a total over a period as a plain number at the right, red only when it is the row\'s problem', () => {
     draw('DataTable');
     const table = screen.getByRole('table', { name: 'Operations' });
