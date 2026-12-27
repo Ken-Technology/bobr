@@ -10,16 +10,18 @@ import { AGENT_SPANS, AGENT_TRACE, feedbackFixtures, fixtures } from './fixtures
 import type { SpanDetail } from './traces';
 
 const HASH = `#/traces/t/${AGENT_TRACE}`;
-const [, , S3, , S5] = AGENT_SPANS;
+const [, S2, S3, , S5] = AGENT_SPANS;
 const spanRoute = (spanId: string, detail: SpanDetail): FixtureRoute => ({
   method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}/spans/${spanId}`, reply: () => ({ body: detail }),
 });
 
-// open presses the i-th row of the tree and waits for its panel.
+// open presses the i-th row of the tree and waits for its step, at the right of the split.
 async function open(user: ReturnType<typeof renderWithApp>['user'], i: number, name: string) {
   const list = await screen.findByRole('list', { name: 'Steps' });
   await user.click(within(list).getAllByRole('listitem')[i].querySelector<HTMLButtonElement>('button.tv-main')!);
-  return screen.findByRole('complementary', { name });
+  const step = await screen.findByRole('region', { name: 'Step' });
+  await within(step).findByRole('heading', { name, level: 2 });
+  return step;
 }
 
 describe('step detail: a span', () => {
@@ -47,8 +49,9 @@ describe('step detail: a span', () => {
     expect(within(tags).getByRole('link', { name: 'support-bot.chat' }).getAttribute('href')).toBe('#/operations/support-bot.chat');
     expect(within(tags).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect([...tags.querySelectorAll('a')].every((a) => a.classList.contains('chip') && a.classList.contains('ol'))).toBe(true);
-    // The panel has its own title, so the frame draws no header line and no second name.
-    expect(within(s2).queryByRole('heading', { name: 'chat', level: 2 })).toBeNull();
+    // The frame draws the step's header: its name as its row writes it, once, and its id to copy.
+    expect(within(s2).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['chat small-1']);
+    expect(within(s2).getByRole('button', { name: `Copy the span id ${S2.span_id}` })).toBeTruthy();
   });
 
   it("draws a model step's messages as cards and switches them to JSON", async () => {
@@ -149,10 +152,10 @@ describe('step detail: a span', () => {
 describe('step detail: a step that went through bobr', () => {
   it('opens the call in the same frame', async () => {
     const { user } = renderWithApp({ routes: [...fixtures, ...callFixtures], hash: HASH });
-    const list = await screen.findByRole('list', { name: 'Steps' });
-    await user.click(within(list).getAllByRole('listitem')[5].querySelector<HTMLButtonElement>('button.tv-main')!);
-    await waitFor(() => expect(document.querySelector('.cpanel .cp-t')?.textContent).toContain('support.reply'));
-    const panel = document.querySelector<HTMLElement>('.cpanel')!;
+    // The step keeps its row's name; the operation it ran for is one of its tags.
+    const panel = await open(user, 5, 'chat large-1');
+    await within(panel).findByRole('link', { name: 'support.reply' });
+    expect(within(panel).getByRole('link', { name: 'Open call' })).toBeTruthy();
     expect(within(panel).getByRole('tablist', { name: 'Step' })).toBeTruthy();
     expect(within(within(panel).getByRole('region', { name: 'Attributes' })).getByRole('heading', { name: 'Attempts' })).toBeTruthy();
     // The step keeps the row's measures and says the records it ran for, as linked tags.

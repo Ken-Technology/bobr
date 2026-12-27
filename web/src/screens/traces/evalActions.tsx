@@ -3,13 +3,19 @@
 
 // EvalActions are the trace and session views' two ways into evals: add the trace (or the session's traces)
 // to a dataset of the same subject through the audited from-traces route, or send it to the label queue of a
-// rubric of the same subject. Both are off on anything sensitive: no dataset or label keeps its text.
-import { useState } from 'react';
+// rubric of the same subject. Each is a button with a popover under it that lists the datasets or the rubrics;
+// the list is read only once the popover opens. A pick that worked closes the popover and says its answer in a
+// toast; the API's error stays in the popover. Both are off on anything sensitive: no dataset or label keeps
+// its text.
+import { type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
+import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { Button, ErrorState, Icon, Panel } from '../../ui/kit';
+import { Button, ErrorState, Icon, type IconName } from '../../ui/kit';
+import { Popover, type PopoverButton } from '../../ui/Popover';
+import { toast } from '../../ui/Toast';
 
 type S = components['schemas'];
 type Subject = 'trace' | 'session';
@@ -18,81 +24,90 @@ type Choice = { name: string; note?: string };
 const DATASETS = '/admin/v1/eval/datasets';
 const RUBRICS = '/admin/v1/objects/rubric';
 
-// Pick is a panel that lists the choices and runs act on the one picked, showing its answer or the API's error.
-function Pick({ title, choices, empty, act, onClose }: {
-  title: string; choices?: Choice[]; empty: string; act(name: string): Promise<string>; onClose(): void;
-}) {
-  const [state, setState] = useState<{ busy?: boolean; done?: string; error?: unknown }>({});
+// Choices are a pick's rows, inside its popover: act runs on the one pressed. A pick that worked closes the
+// popover and says its answer in a toast; the API's error stays here, under the rows.
+function Choices({ choices, empty, act, close }: { choices?: Choice[]; empty: string; act(name: string): Promise<string>; close(): void }) {
+  const [state, setState] = useState<{ busy?: boolean; error?: unknown }>({});
   const run = async (name: string) => {
     setState({ busy: true });
     try {
-      setState({ done: await act(name) });
+      const done = await act(name);
+      close();
+      toast(done);
     } catch (error) {
       setState({ error });
     }
   };
   return (
-    <Panel title={title} onClose={onClose}>
-      {!choices && <div aria-busy="true" aria-label="Loading" />}
-      {choices && !choices.length && <p className="muted">{empty}</p>}
+    <>
+      {!choices && <div className="ev-wait" aria-busy="true" aria-label="Loading" />}
+      {choices && !choices.length && <p className="muted ev-none">{empty}</p>}
       {choices?.map((c) => (
         <button key={c.name} type="button" className="menu-row" disabled={state.busy} onClick={() => void run(c.name)}>
-          <span className="mono">{c.name}</span>
+          <span className="mono pop-t">{c.name}</span>
           {c.note && <span className="muted">{c.note}</span>}
         </button>
       ))}
-      {state.done && <p role="status">{state.done}</p>}
       {state.error !== undefined && <ErrorState error={state.error} />}
-    </Panel>
+    </>
   );
 }
 
-function DatasetPick({ subject, traceIds, name, onClose }: { subject: Subject; traceIds: string[]; name: string; onClose(): void }) {
+function DatasetPick({ subject, traceIds, name, close }: { subject: Subject; traceIds: string[]; name: string; close(): void }) {
   const list = useApi<S['DatasetList']>(DATASETS);
   // A labels dataset of the subject is left out: from-traces adds only to a cases dataset.
   const choices = list.data?.datasets.filter((d) => d.subject === subject && d.kind !== 'labels').map((d) => ({ name: d.name, note: `${d.cases} cases` }));
   const act = async (dataset: string) => {
     const c = await api.send<S['TraceCaseCounts']>('POST', `${DATASETS}/${encodeURIComponent(dataset)}/from-traces`,
       { trace_ids: traceIds } satisfies S['TraceCaseSource'], { reason: `add ${subject} ${name} from the app` });
-    const skipped = Object.entries(c.skipped ?? {}).map(([why, n]) => `, skipped: ${why} ${n}`).join('');
-    return `Added ${c.added}, changed ${c.changed}, unchanged ${c.unchanged}${skipped}`;
+    const skipped = Object.entries(c.skipped ?? {}).map(([why, n]) => `, ${count(n)} skipped (${why.replace(/_/g, ' ')})`).join('');
+    return `Added ${count(c.added)} to ${dataset}. ${count(c.changed)} changed, ${count(c.unchanged)} unchanged${skipped}.`;
   };
-  return (
-    <Pick title={`Add ${subject} to dataset`} choices={choices} act={act} onClose={onClose}
-      empty={`No ${subject} datasets yet: bobr dataset create <name> --subject ${subject}`} />
-  );
+  return <Choices choices={choices} act={act} close={close} empty={`No ${subject} datasets yet: bobr dataset create <name> --subject ${subject}`} />;
 }
 
-function RubricPick({ subject, traceIds, onClose }: { subject: Subject; traceIds: string[]; onClose(): void }) {
+function RubricPick({ subject, traceIds, close }: { subject: Subject; traceIds: string[]; close(): void }) {
   const list = useApi<ApiObject[]>(RUBRICS);
   const choices = list.data?.filter((o) => (o.spec as { subject?: string }).subject === subject).map((o) => ({ name: o.name }));
   const act = async (rubric: string) => {
     const r = await api.send<S['EnqueueLabelsResult']>('POST', '/admin/v1/eval/labels/enqueue',
       { rubric, traces: { trace_ids: traceIds } } satisfies S['EnqueueLabelsRequest']);
-    return r.added > 0 ? 'Queued' : r.duplicates > 0 ? 'Already queued' : 'Skipped';
+    if (r.added > 0) return `Queued ${count(r.added)} ${r.added === 1 ? 'trace' : 'traces'} for ${rubric}.`;
+    return r.duplicates > 0 ? `Queued nothing for ${rubric}: it is already in the queue.` : `Queued nothing for ${rubric}: it was skipped.`;
   };
-  return <Pick title="Send to labels" choices={choices} act={act} onClose={onClose} empty={`No ${subject} rubrics yet`} />;
+  return <Choices choices={choices} act={act} close={close} empty={`No ${subject} rubrics yet`} />;
+}
+
+// Action is one of the two buttons and the popover under it. A sensitive trace turns the button off.
+function Action({ label, icon, off, children }: { label: string; icon: IconName; off?: string; children(close: () => void): ReactNode }) {
+  return (
+    <Popover label={label} role="dialog" align="end" className="ev-pop"
+      button={(b: PopoverButton) => (
+        <Button {...b} size="sm" icon={icon} disabled={!!off} title={off} aria-label={label}>
+          <span className="hide-phone">{label}</span>
+        </Button>
+      )}>
+      {children}
+    </Popover>
+  );
 }
 
 export function EvalActions({ subject, traceIds, sensitive, name }: { subject: Subject; traceIds: string[]; sensitive: boolean; name: string }) {
-  const [open, setOpen] = useState<'dataset' | 'labels' | null>(null);
   const why = sensitive ? `Sensitive ${subject}: no dataset or label keeps its text` : undefined;
-  const close = () => setOpen(null);
   return (
     <>
       {why && (
-        <span className="muted ev-why" title={why}>
-          <Icon name="lock" size={14} /> <span className="hide-phone">{why}</span><span className="only-phone">Sensitive</span>
+        // The sentence is the note's name, so a screen reader says it where only the short form is drawn.
+        <span className="muted ev-why" role="note" aria-label={why} title={why}>
+          <Icon name="lock" size={14} /> <span className="ev-why-l">{why}</span><span className="ev-why-s">Sensitive</span>
         </span>
       )}
-      <Button size="sm" icon="layers" disabled={sensitive} title={why} aria-label={`Add ${subject} to dataset`} onClick={() => setOpen('dataset')}>
-        <span className="hide-phone">{`Add ${subject} to dataset`}</span>
-      </Button>
-      <Button size="sm" icon="label" disabled={sensitive} title={why} aria-label="Send to labels" onClick={() => setOpen('labels')}>
-        <span className="hide-phone">Send to labels</span>
-      </Button>
-      {open === 'dataset' && <DatasetPick subject={subject} traceIds={traceIds} name={name || traceIds[0]} onClose={close} />}
-      {open === 'labels' && <RubricPick subject={subject} traceIds={traceIds} onClose={close} />}
+      <Action label={`Add ${subject} to dataset`} icon="layers" off={why}>
+        {(close) => <DatasetPick subject={subject} traceIds={traceIds} name={name || traceIds[0]} close={close} />}
+      </Action>
+      <Action label="Send to labels" icon="label" off={why}>
+        {(close) => <RubricPick subject={subject} traceIds={traceIds} close={close} />}
+      </Action>
     </>
   );
 }
