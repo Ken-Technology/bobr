@@ -62,7 +62,8 @@ describe('prompts list', () => {
 
     const reply = rowOf('reply-system');
     expect([...reply.querySelectorAll('.pill')].map((p) => p.textContent)).toEqual(['production v1', 'staging v2']);
-    expect(reply.querySelector('.pill')!.className).toContain('gr'); // production is green
+    // A label is a name, not a state: production is the filled grey chip, the others are outlined, none is green.
+    expect([...reply.querySelectorAll('.pill')].map((p) => p.className)).toEqual(['pill nt mono', 'pill ol mono']);
     expect(reply.textContent).toContain('v3');
     expect(reply.textContent).toContain('by ana@example.com');
     expect(reply.textContent).toContain('support.reply');

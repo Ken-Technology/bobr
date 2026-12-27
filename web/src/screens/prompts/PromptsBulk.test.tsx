@@ -34,23 +34,23 @@ describe('prompts bulk', () => {
     const drawer = screen.getByRole('dialog', { name: 'Move a label · 2 prompts' });
     expect(within(drawer).getByText('Pick a label.')).toBeTruthy();
     await user.selectOptions(within(drawer).getByLabelText('Label'), 'staging');
-    expect(within(drawer).getByRole('button', { name: "Point it at each prompt's newest version" }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(drawer).getByRole('button', { name: "Move it to each prompt's newest version" }).getAttribute('aria-pressed')).toBe('true');
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
     expect([...review.querySelectorAll(':scope > li')].map((li) => li.textContent)).toEqual([
-      'support/reply-systemPointed staging at v3 (was v2).',
-      'support/tonePointed staging at v1.',
+      'support/reply-systemMoved staging to v3 (was v2).',
+      'support/tonePut staging on v1.',
     ]);
     expect(within(review).getAllByText('staging').every((s) => s.className === 'mono')).toBe(true);
     expect(JSON.parse(seen[0].body!)).toEqual({
-      title: 'Point staging at the newest version of 2 prompts',
+      title: 'Move the label staging to the newest version of 2 prompts',
       writes: [
         { kind: 'prompt_labels', name: 'support/reply-system', patch: { labels: { staging: 3 } } },
         { kind: 'prompt_labels', name: 'support/tone', patch: { labels: { staging: 1 } } },
       ],
     });
     await user.click(within(drawer).getByRole('button', { name: 'Apply 2 changes' }));
-    const done = await screen.findByText(/^Pointed staging at the newest version of 2 prompts\./);
+    const done = await screen.findByText(/^Moved the label staging to the newest version of 2 prompts\./);
     expect(done.closest('[role="status"]')!.textContent).toContain('One entry in history.');
     await waitFor(() => expect(pills('reply-system')).toEqual(['production v1', 'staging v3']));
     expect(pills('tone')).toEqual(['production v1', 'staging v1']);
@@ -74,7 +74,7 @@ describe('prompts bulk', () => {
       { kind: 'prompt_labels', name: 'support/reply-system', patch: { labels: { staging: null } } },
     ]);
     await user.click(within(drawer).getByRole('button', { name: 'Apply 2 changes' }));
-    expect(await screen.findByText(/^Removed label staging from 2 prompts\./)).toBeTruthy();
+    expect(await screen.findByText(/^Removed the label staging from 2 prompts\./)).toBeTruthy();
     await waitFor(() => expect(pills('reply-system')).toEqual(['production v1']));
   });
 
