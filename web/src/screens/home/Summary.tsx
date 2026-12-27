@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Home's four summary tables: at most five rows each and a link to the whole list. Every table starts with the
-// row's status, then its name, a linked name with a card, and a row that is not green says why in a pill after it. The keys and the budgets are the
-// get-started row's reads; the other reads are made here, after the row's.
+// row's status, then its name, a linked name with a card, and a row that is not green says why in a pill after it.
+// The keys and the budgets are the get-started row's reads; the other reads are made here, after the row's.
 import { type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useCallback } from 'react';
 import type { APIKey, SpendReport } from '../../api/types';
 import { ago, count, dateShort, money, NONE, percent, utcStamp } from '../../lib/format';
@@ -92,7 +92,8 @@ function OpModel({ name }: { name: string }): ReactElement | null {
   const groups = useObjects('group');
   const settings = useObjects('settings');
   const families = useObjects('family');
-  if (!operations.data) return operations.error === undefined ? null : <span className="none hide-phone">{NONE}</span>;
+  // A group's or the project's model is not known before those lists answer: no dash that a tag then replaces.
+  if ([operations, groups, settings].some((r) => r.data === undefined && r.error === undefined)) return null;
   const model = modelOf(name, operations.data, groups.data, settings.data);
   if (!model) return <span className="none hide-phone">{NONE}</span>;
   return families.data?.some((f) => f.name === model)
