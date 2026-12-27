@@ -35,12 +35,13 @@ import { type ListField, useListTools } from '../../ui/listTools';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
-import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
+import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import {
   type CalibrationAnswer,
   codeChecksWords,
+  fmtBetween,
   fmtInterval,
   fmtScore,
   headline,
@@ -53,6 +54,7 @@ import {
   trendText,
 } from './evals';
 import type { RunListItem } from './runs';
+import { ResultWord } from './ResultWord';
 import { ResultMark } from './RunResult';
 import { runHref } from './RunState';
 import { StartRun } from './StartRun';
@@ -160,18 +162,18 @@ function useCalibrations(judges: string[]): Record<string, JudgeRead> {
   return reads;
 }
 
-// JudgeChip is one judge in a suite's row: the kit's status mark for how far it is trusted, its name as the
-// kit's link to its page, and the kit's word for that state ("Trusted", "Not trusted yet", "Not calibrated") in
-// plain text, as the Judges tab says it. The mark alone holds the state's color, so there is no chip around the
-// three. The reason the calibration gave is the title, and the judge's own page says it whole. A calibration that
-// could not be read leaves the name alone.
+// JudgeChip is one judge in a suite's row: the judge as its tag, the shape a judge has in every list's cell (the
+// kind's icon and the name, the whole tag the link to its page), then the kit's word for how far it is trusted
+// ("Trusted", "Not trusted yet", "Not calibrated") in plain text in the secondary tone, as the Judges tab says
+// it. No mark: the row's one mark is the suite's last result, so the row says one state in color. The reason the
+// calibration gave is the word's title, and the judge's own page says it whole. A calibration that could not be
+// read leaves the tag alone.
 function JudgeChip({ name, read }: { name: string; read?: JudgeRead }) {
   const { data } = read ?? {};
   return (
-    <span className="su-jc" title={data?.reason}>
-      {data && <StatusMark value={data.status} size={14} aria-hidden="true" />}
-      <EntityLink kind="judge" name={name} className="su-jn" />
-      {data && <span className="su-jw">{statusOf(data.status).word}</span>}
+    <span className="su-jc">
+      <EntityLink kind="judge" name={name} variant="tag" className="sm su-jn" />
+      {data && <span className="su-jw" title={data.reason}>{statusOf(data.status).word}</span>}
     </span>
   );
 }
@@ -187,20 +189,25 @@ function Judges({ names, reads }: { names: string[]; reads: Record<string, Judge
   );
 }
 
-// LastResult is a done run's result on one line, a link to the run: the verdict's word as the kit says it
-// (Passed, Failed, Undecided), the score the verdict read and its interval, and "code checks" when that score is
-// the code checks' alone. The verdict's sentence, which names the candidate, is the link's title and the run
-// page's lead. A run an older server lists has no verdict: then the headline candidate's score and interval.
+// LastResult is a done run's result on one line, a link to the run: the result as the runs list says it
+// (ResultWord: Passed or Failed, Undecided in the secondary tone), then the score the verdict read, its range in
+// words ("between 0.847 and 0.995", the bracket form a report prints on hover), and "code checks" when that score
+// is the code checks' alone. The verdict's sentence, which names the candidate, is the link's title and the run
+// page's lead. A run an older server lists has no verdict: then the headline candidate's score and range.
 function LastResult({ run }: { run: RunListItem }) {
   const v = run.verdict;
   const c = headline(run);
-  const between = v ? fmtInterval(v.low, v.high) : fmtInterval(c?.low, c?.high);
+  const [low, high] = v ? [v.low, v.high] : [c?.low, c?.high];
+  const rest = (
+    <>
+      <b>{fmtScore(v ? v.score : c?.score)}</b>
+      <span className="su-ri" title={fmtInterval(low, high)}>{fmtBetween(low, high)}</span>
+      {v?.measure === 'code_score' && <span className="su-rm">code checks</span>}
+    </>
+  );
   return (
     <a className="su-res" href={runHref(run.id)} title={v?.sentence ?? `Run ${run.id}`}>
-      {v && <span className="su-rw">{statusOf(v.result).word}</span>}
-      <b>{fmtScore(v ? v.score : c?.score)}</b>
-      <span className="muted su-ri">{between}</span>
-      {v?.measure === 'code_score' && <span className="muted su-rm">code checks</span>}
+      {v ? <ResultWord word={statusOf(v.result).word} quiet={v.result === 'undecided'}>{rest}</ResultWord> : <span className="resw"><span className="resw-d">{rest}</span></span>}
     </a>
   );
 }

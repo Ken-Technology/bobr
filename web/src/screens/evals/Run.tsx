@@ -7,8 +7,10 @@
 // to a section changes that section's file, not this one.
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../api/client';
+import { utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { Chip } from '../../ui/Chip';
 import { Button, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
 import type { EvalRunDetail, GateDecision, RunDiff } from './evals';
 import { kindWords } from './runs';
@@ -24,11 +26,23 @@ import { RUN_POLL, useLastData, useWhileRunning } from './useWhileRunning';
 
 const EVALS = { label: 'Evals', href: '#/evals' };
 
-// titleOf is what a run is, the page's title: "Eval run", "Pairwise run", "Rescore run", "Calibration run",
-// "Imported run"; "Run" while it is still being read. The run's id is the chip beside it.
+// titleOf is a run's own name, the page's title: the suite it ran and when it started, "support-quality, Dec 27,
+// 17:26 UTC", in UTC as the runs list's Started column is. A run of no suite is named by what it is and when:
+// "Calibration run, Nov 24, 08:58 UTC", "Imported run, Dec 26, 20:26 UTC". "Run" while it is still being read.
+// The run's id is the chip beside it.
 function titleOf(run: EvalRunDetail | undefined): string {
   if (!run) return 'Run';
-  return run.kind === 'import' ? 'Imported run' : `${kindWords(run)} run`;
+  const when = `${utcStamp(run.created_at)} UTC`;
+  if (run.suite) return `${run.suite}, ${when}`;
+  return `${run.kind === 'import' ? 'Imported run' : `${kindWords(run)} run`}, ${when}`;
+}
+
+// kindFact is what kind of run a suite's run is, in the line under the bar, where the title names the suite: a
+// rescore, a pairwise run. A plain eval run says nothing: that is what a suite's run is. A run of no suite has
+// its kind in its title.
+function kindFact(run: EvalRunDetail): string | undefined {
+  const kind = kindWords(run);
+  return run.suite && kind !== 'Eval' ? kind : undefined;
 }
 
 // RefreshFailed says a read again of the run failed while the page shows the run as it read it last.
@@ -123,9 +137,10 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
     );
   }
 
-  // The title and the crumb line name the same thing, the run: the title says what it is, the chip beside it holds
-  // its id (and copies it), and the crumb line ends with that id. The suite it ran is the crumb before it, a link
-  // to the suite's runs; an import and a calibration have none.
+  // The title and the crumb line name the same thing, the run: the title is its own name (the suite and when it
+  // started), the chip beside it holds its id (and copies it), and the crumb line ends with that id. The suite it
+  // ran is the crumb before it, a link to the suite's runs; an import and a calibration have none.
+  const kind = run && kindFact(run);
   const crumbs = run?.suite ? [EVALS, { label: run.suite, href: `${href('evals')}?suite=${encodeURIComponent(run.suite)}` }] : [EVALS];
 
   return (
@@ -137,8 +152,9 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
         label={id}
         idChip={id}
         status={run && <RunState run={run} progress={progress} words />}
-        // Why the run stopped, whole, in the line under the bar: the bar has no room for a sentence.
-        facts={run?.stop_reason ? <RunWhy run={run} whole /> : undefined}
+        // The line under the bar: what kind of run it is when the title does not say, and why the run stopped,
+        // whole: the bar has no room for a sentence.
+        facts={run && (kind || run.stop_reason) ? <>{kind && <Chip className="ev-kind">{kind}</Chip>}{run.stop_reason && <RunWhy run={run} whole />}</> : undefined}
         actions={run && <RunActions run={run} onChanged={runAnswer.reload} />}
       />
       <div className="scroll">{body}</div>

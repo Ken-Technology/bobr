@@ -739,9 +739,9 @@ describe('a run', () => {
     expect(within(row.closest('table') as HTMLElement).getAllByRole('columnheader').map((h) => h.textContent))
       .toEqual(['Candidate', 'Score', 'Passed', 'Notes', 'Cost', 'Latency']);
     expect(within(row).getByText('0.939')).toBeTruthy();
-    expect(within(row).getByText('[0.804, 0.983]')).toBeTruthy();
+    expect(within(row).getByText('between 0.804 and 0.983').getAttribute('title')).toBe('[0.804, 0.983]');
     expect(within(row).getByText('31 of 33 passed')).toBeTruthy();
-    expect(within(row).getByText('code 1.000 [0.898, 1.000]')).toBeTruthy();
+    expect(within(row).getByText('code 1.000, between 0.898 and 1.000')).toBeTruthy();
     expect(within(row).getByText('1 grader error').getAttribute('data-tone')).toBe('warn');
     expect(candidateCell(row, 'Notes').textContent).toBe('1 grader error');
     expect(candidateCell(row, 'Cost').textContent).toBe(money(0.0712));
@@ -766,11 +766,11 @@ describe('a run', () => {
     const lead = (await screen.findByText('code checks, which the result reads')).closest('.ev-dl') as HTMLElement;
     // A diff that rounds to nothing has no sign, as the kit's delta writes a change.
     expect(within(lead).getByText('0.000')).toBeTruthy();
-    expect(within(lead).getByText('[0.000, 0.000]')).toBeTruthy();
+    expect(within(lead).getByText('between 0.000 and 0.000')).toBeTruthy();
     expect(within(lead).getByText('on 33 cases')).toBeTruthy();
     const card = lead.closest('.card') as HTMLElement;
     expect(within(card).getAllByText('No clear difference').map((e) => e.getAttribute('data-tone'))).toEqual(['none', 'none']);
-    expect(within(card).getByText('All checks, not counted: +0.030 [\u22120.061, 0.121] on 33 cases')).toBeTruthy();
+    expect(within(card).getByText('All checks, not counted: +0.030, between \u22120.061 and 0.121, on 33 cases')).toBeTruthy();
     expect(within(card).getByText('Flips on all checks')).toBeTruthy();
     for (const c of ['c12', 'c14', 'c18']) {
       expect(within(card).getByRole('link', { name: c }).getAttribute('href')).toBe(`#/evals/runs/run-q2?case=${c}`);

@@ -17,6 +17,7 @@ import {
   type EvalRun,
   type EvalRunDetail,
   fmtDiff,
+  fmtBetween,
   fmtInterval,
   fmtScore,
   type GateDecision,
@@ -78,7 +79,7 @@ function candidateColumns(imported: boolean): Column<CandidateSummary>[] {
       cell: (c) => (c.score === null ? null : (
         <span className="ev-cs">
           <b>{fmtScore(c.score)}</b>
-          {has(c.low) && has(c.high) && <span className="muted">{fmtInterval(c.low, c.high)}</span>}
+          {has(c.low) && has(c.high) && <span className="muted" title={fmtInterval(c.low, c.high)}>{fmtBetween(c.low, c.high)}</span>}
           <Bar c={c} />
         </span>
       )),
@@ -88,7 +89,11 @@ function candidateColumns(imported: boolean): Column<CandidateSummary>[] {
       cell: (c) => (
         <span className="ev-cp">
           <span>{`${count(c.passed)} of ${count(c.scored)} passed`}</span>
-          {c.code_scored > 0 && <span className="muted">{`code ${fmtScore(c.code_score)} ${fmtInterval(c.code_low, c.code_high)}`}</span>}
+          {c.code_scored > 0 && (
+            <span className="muted" title={`code ${fmtScore(c.code_score)} ${fmtInterval(c.code_low, c.code_high)}`}>
+              {has(c.code_low) && has(c.code_high) ? `code ${fmtScore(c.code_score)}, ${fmtBetween(c.code_low, c.code_high)}` : `code ${fmtScore(c.code_score)}`}
+            </span>
+          )}
         </span>
       ),
     },
@@ -167,7 +172,7 @@ function DiffBlock({ run, d, code, onCode }: { run: EvalRun; d: PairedDiff; code
         <span className="mono">{`${d.candidate} vs ${d.baseline}`}</span>
         {onCode && <span className="muted">{codeLeads ? 'code checks, which the result reads' : 'all checks, not counted'}</span>}
         <b>{fmtDiff(lead.diff)}</b>
-        <span className="muted">{fmtInterval(lead.low, lead.high)}</span>
+        <span className="muted" title={fmtInterval(lead.low, lead.high)}>{fmtBetween(lead.low, lead.high)}</span>
         <span className="muted">{`on ${plural(lead.n, 'case')}`}</span>
         <DiffRead d={lead} />
       </div>
@@ -175,7 +180,7 @@ function DiffBlock({ run, d, code, onCode }: { run: EvalRun; d: PairedDiff; code
       {rest && (
         <>
           <div className="ev-dl ev-dc">
-            <span>{`${codeLeads ? 'All checks, not counted:' : 'Code score'} ${fmtDiff(rest.diff)} ${fmtInterval(rest.low, rest.high)} on ${plural(rest.n, 'case')}`}</span>
+            <span title={`${fmtDiff(rest.diff)} ${fmtInterval(rest.low, rest.high)}`}>{`${codeLeads ? 'All checks, not counted:' : 'Code score'} ${fmtDiff(rest.diff)}, ${fmtBetween(rest.low, rest.high)}, on ${plural(rest.n, 'case')}`}</span>
             <DiffRead d={rest} />
           </div>
           <Flips run={run} d={rest} what={codeLeads ? 'all' : 'code'} />

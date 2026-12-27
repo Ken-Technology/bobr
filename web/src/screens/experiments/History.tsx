@@ -167,7 +167,8 @@ function PointTable({ points, arms, metric, phase }: { points: S['ReportPoint'][
     { key: 'change', header: 'Change', align: 'right', mono: true, phone: 'end', cell: (r) => (finite(r.c?.change) ? change(metric, dp, r.c.change) : null) },
     {
       key: 'interval', header: 'Interval', align: 'right', mono: true, phone: 'line', phoneLabel: true,
-      cell: (r) => (hasInterval(r.c) ? `[${change(metric, dp, r.c.low)}, ${change(metric, dp, r.c.high)}]` : 'no interval'),
+      // The interval as its two ends in words, as the experiment's page says one.
+      cell: (r) => (hasInterval(r.c) ? `${change(metric, dp, r.c.low)} to ${change(metric, dp, r.c.high)}` : 'no interval'),
     },
   ];
   return <DataTable label={`${metric} by hour, phase ${phase}`} rows={rows} columns={columns} rowKey={(r) => `${r.hour} ${r.arm}`} />;

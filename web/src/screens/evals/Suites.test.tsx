@@ -146,7 +146,11 @@ describe('suites tab', () => {
     expect(mark.closest('td')!.className).toContain('dtbl-ic');
     const last = value(row, 'Last result');
     const link = within(last).getByRole('link');
-    expect([...link.children].map((c) => c.textContent)).toEqual(['Failed', '0.912', '[0.800, 0.970]']);
+    // The result is the part the runs list draws: the word, then the score and its range in words, with the
+    // bracket form a report prints on hover.
+    expect([...link.querySelectorAll('.resw-w, .resw-d > *')].map((c) => c.textContent)).toEqual(['Failed', '0.912', 'between 0.800 and 0.970']);
+    expect(link.querySelector('.resw')!.classList.contains('quiet')).toBe(false);
+    expect(link.querySelector('.su-ri')!.getAttribute('title')).toBe('[0.800, 0.970]');
     expect(link.getAttribute('href')).toBe('#/evals/runs/run-q2');
     // The sentence names the candidate: it is the link's title, and the run page's lead.
     expect(link.getAttribute('title')).toBe(v.sentence);
@@ -156,7 +160,7 @@ describe('suites tab', () => {
     at('#/suites', [answer('GET', '/admin/v1/eval/runs', { runs: [runs['run-q2']] })]);
     const last = value(await findSuite('support-quality'), 'Last result');
     expect(await within(last).findByText('0.970', { selector: '.su-res b' })).toBeTruthy();
-    expect(within(last).getByText('[0.847, 0.995]')).toBeTruthy();
+    expect(within(last).getByText('between 0.847 and 0.995').getAttribute('title')).toBe('[0.847, 0.995]');
     expect(within(last).queryByText(/^(Passed|Failed|Undecided)$/)).toBeNull();
     expect(within(last).queryByText('code checks')).toBeNull();
     expect(within(await findSuite('support-quality')).getByRole('img', { name: 'No verdict' }).getAttribute('data-tone')).toBe('none');
@@ -166,13 +170,19 @@ describe('suites tab', () => {
     at('#/suites');
     const mark = async (name: string, word: string) => within(await findSuite(name)).findByRole('img', { name: word });
     expect((await mark('support-quality', 'Passed')).getAttribute('data-tone')).toBe('ok');
-    // An undecided result is neither a warning nor stale: the empty ring, not the amber dash.
+    // An undecided result is neither a warning nor stale: the grey dash in a circle, not the amber dash, and not
+    // the empty ring, which reads as a radio button beside the row's checkbox.
     expect((await mark('support-smoke', 'Undecided')).getAttribute('data-tone')).toBe('none');
     expect((await mark('support-pairwise', 'Undecided')).getAttribute('data-tone')).toBe('none');
-    // The word is the kit's, as text in the cell: no pill and no second mark.
+    expect((await mark('support-smoke', 'Undecided')).className).toBe('resw-und');
+    expect((await mark('support-smoke', 'Undecided')).querySelector('svg')).toBeTruthy();
+    // The word is the kit's, as text in the cell: no pill and no second mark. Undecided stands back.
     expect(table().querySelector('.pill.green, .pill.red, .pill.amber')).toBeNull();
-    const word = async (name: string) => value(await findSuite(name), 'Last result').querySelector('.su-rw')?.textContent;
+    const word = async (name: string) => value(await findSuite(name), 'Last result').querySelector('.resw-w')?.textContent;
     expect([await word('support-quality'), await word('support-smoke'), await word('support-pairwise')]).toEqual(['Passed', 'Undecided', 'Undecided']);
+    const quiet = async (name: string) => value(await findSuite(name), 'Last result').querySelector('.resw')!.classList.contains('quiet');
+    expect([await quiet('support-quality'), await quiet('support-smoke')]).toEqual([false, true]);
+    expect(value(await findSuite('support-quality'), 'Last result').querySelector('[role="img"]')).toBeNull();
     // run-q2's score is the code checks' alone, and the cell says so.
     expect(within(value(await findSuite('support-quality'), 'Last result')).getByText('code checks')).toBeTruthy();
     expect(within(value(await findSuite('support-smoke'), 'Last result')).queryByText('code checks')).toBeNull();
@@ -240,24 +250,26 @@ describe('suites tab', () => {
     expect(smoke.querySelector('svg')).toBeNull();
   });
 
-  it('shows each judge as its mark, its name as a link to its page and the word the Judges tab says', async () => {
+  it('shows each judge as its tag, the link to its page, and the word the Judges tab says in plain text', async () => {
     at('#/suites');
     const chip = async (name: string, judge: string) =>
       (await within(await findSuite(name)).findByRole('link', { name: judge })).closest('.su-jc') as HTMLElement;
     const helpful = await chip('support-quality', 'helpful');
     expect(await within(helpful).findByText('Not trusted yet')).toBeTruthy();
-    // The judge is the kit's entity link, as everywhere a judge is named: a link, in the text face. Its state is
-    // said once in color, by the mark; the word beside it is plain text, so there is no chip around them.
+    // The judge is the kit's tag for a judge, the shape it has in every list's cell: one outlined chip with the
+    // kind's icon, the whole chip the link, the name in the text face. The row's one mark is the suite's last
+    // result, so the judge's state is a plain word in the secondary tone, with why on hover: no second mark.
     const link = within(helpful).getByRole('link', { name: 'helpful' });
     expect(link.getAttribute('href')).toBe('#/judges/helpful');
-    expect(link.className.split(' ')).toEqual(['ent', 'su-jn']);
+    expect(link.className.split(' ')).toEqual(['chip', 'ol', 'sm', 'su-jn']);
+    expect(link.querySelector('svg')).toBeTruthy();
     expect(helpful.className).toBe('su-jc');
-    expect(helpful.querySelector('.pill, .chip, .mono')).toBeNull();
-    expect(helpful.querySelector('.si')!.getAttribute('data-tone')).toBe('warn');
-    expect(helpful.getAttribute('title')).toBe('too few held-out labels');
+    expect(helpful.querySelector('.pill, .mono, .si')).toBeNull();
+    expect(within(helpful).getByText('Not trusted yet').getAttribute('title')).toBe('too few held-out labels');
+    expect(within(helpful).getByText('Not trusted yet').className).toBe('su-jw');
     const pair = await chip('support-pairwise', 'helpful-pair');
     expect(await within(pair).findByText('Not calibrated')).toBeTruthy();
-    expect(pair.querySelector('.si')!.getAttribute('data-tone')).toBe('none');
+    expect(pair.querySelector('.si')).toBeNull();
     // A suite with no judge shows the table's dash.
     expect(value(await findSuite('support-smoke'), 'Judges').textContent).toBe(NONE);
   });
@@ -266,8 +278,8 @@ describe('suites tab', () => {
     at('#/suites', [answer('GET', '/admin/v1/eval/judges/helpful/calibration', { judge: 'helpful', version: 3, status: 'gate', calibration: null, history: [] })]);
     const quality = await findSuite('support-quality');
     const helpful = (await within(quality).findByRole('link', { name: 'helpful' })).closest('.su-jc') as HTMLElement;
-    expect(await within(helpful).findByText('Trusted')).toBeTruthy();
-    expect(helpful.querySelector('.si')!.getAttribute('data-tone')).toBe('ok');
+    expect((await within(helpful).findByText('Trusted')).className).toBe('su-jw');
+    expect(helpful.querySelector('.si')).toBeNull();
   });
 
   it('names the first judge of a suite and cuts the rest to "+N"', async () => {

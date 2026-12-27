@@ -273,7 +273,7 @@ function Banner({ r }: { r: Report }) {
     const n = (v?: number) => guardNum(g, v);
     return (
       <div className="exp-banner exp-warn" role="status">
-        {`Guardrail broken: ${g.metric} on ${g.variant}, change ${n(g.change)} [${n(g.low)}, ${n(g.high)}], limit ${n(g.max_worse)}.`}
+        {`Guardrail broken: ${g.metric} on ${g.variant}, change ${n(g.change)}, between ${n(g.low)} and ${n(g.high)}, limit ${n(g.max_worse)}.`}
       </div>
     );
   }
@@ -462,7 +462,7 @@ const GUARD_COLUMNS: Column<Guard>[] = [
       return (
         <span className="exp-gchg">
           <span>{n(g.change)}</span>{' '}
-          {interval ? <span className="muted">{`[${n(g.low)}, ${n(g.high)}]`}</span> : <span className="exp-none">no interval</span>}
+          {interval ? <span className="muted" title={`${n(g.change)} [${n(g.low)}, ${n(g.high)}]`}>{`${n(g.low)} to ${n(g.high)}`}</span> : <span className="exp-none">no interval</span>}
         </span>
       );
     },
@@ -497,7 +497,7 @@ const DIFF_COLUMNS: Column<Diff>[] = [
   { key: 'diff', header: 'Paired diff', align: 'right', phone: 'line', phoneLabel: true, cell: (x) => (fin(x.diff) ? diffNum(x.diff) : null) },
   {
     key: 'interval', header: 'Interval', align: 'right', phone: 'line', phoneLabel: true,
-    cell: (x) => (fin(x.low) && fin(x.high) ? `[${diffNum(x.low)}, ${diffNum(x.high)}]` : <span className="exp-none">no interval</span>),
+    cell: (x) => (fin(x.low) && fin(x.high) ? <span title={`[${diffNum(x.low)}, ${diffNum(x.high)}]`}>{`${diffNum(x.low)} to ${diffNum(x.high)}`}</span> : <span className="exp-none">no interval</span>),
   },
   { key: 'cases', header: 'Cases', align: 'right', phone: 'line', phoneLabel: true, cell: (x) => (fin(x.n) ? count(x.n) : null) },
 ];
