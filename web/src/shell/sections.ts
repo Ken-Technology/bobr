@@ -58,6 +58,9 @@ export const SECTIONS: Section[] = [
       { path: 'models', label: 'Models' },
       { path: 'vendors', label: 'Vendors' },
       { path: 'catalog', label: 'Catalog' },
+      // What follows the catalog for the project: its families, and what the catalog would not decide alone.
+      { path: 'families', label: 'Families' },
+      { path: 'review', label: 'Review' },
     ],
   },
   // group 3: what it does

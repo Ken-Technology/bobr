@@ -1,23 +1,24 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One family: where it stands now, the timeline of its moves with the messages each sent, and
-// Move and Revert.
+// One family: its header with its state, its version and its facts as chips, where it stands now, the timeline
+// of its moves with the messages each sent, and Move, the page's one filled button, with Revert in the More menu.
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import { ago } from '../../lib/format';
+import { ago, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
-import { statusOf } from '../../ui/status';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
 import {
   byMove, catalogFamilyHref, catalogHref, changeText, editRole, evalText, familyNotices, familyPath, familySpec, familyState, objectPath,
 } from './families';
 import { FollowPanel, FollowSwitch, MovePanel, RevertPanel } from './Forms';
+import { KeyValues } from '../../ui/ValueRows';
 import type { ApiObject, FamilyStatus, Follow, Move, MoveList, Notice, NoticeList } from './types';
 
 const PAGE = 100;
@@ -90,18 +91,16 @@ function Message({ n }: { n: Notice }) {
   );
 }
 
-// MoveEntry is one move, its status mark first; current marks the move the family runs now. The words of a
-// move's status are the kit's. A reverted move is amber here, as this page has always drawn it: it is what a
-// person looks at in the timeline, not something switched off.
+// MoveEntry is one move, its status mark first; current marks the move the family runs now. The mark and its
+// words are the kit's for the move's status: green for a move that stands, the grey slash for one taken back.
 function MoveEntry({ m, current, notices }: { m: Move; current: boolean; notices: Notice[] }) {
   const evals = m.evals ?? [];
-  const read = statusOf(m.status);
   return (
     <div className="fm-move">
-      <StatusMark className="fm-mark" size={14} tone={m.status === 'reverted' ? 'warn' : read.tone} label={read.word} />
+      <StatusMark className="fm-mark" size={14} value={m.status} />
       <div className="fm-move-b">
         <div className="fm-move-h">
-          <span className="mono fm-move-t">{`${m.from_model} -> ${m.to_model}`}</span>
+          <span className="mono fm-move-t">{`${m.from_model} → ${m.to_model}`}</span>
           <a className="ent mono" href={catalogHref(m.to_catalog)}>{m.to_catalog}</a>
           {current && <Chip size="sm">Current</Chip>}
         </div>
@@ -153,23 +152,47 @@ export function FamilyPage({ name }: { name: string }) {
   // The family's state, as the list's mark and its words. The mark carries the name, so a screen reader says the
   // state once, and a phone keeps the mark and leaves the words out.
   const state = spec && status.data ? familyState(spec, status.data) : undefined;
-  // While the page shows an error it draws no panel, so it offers no button that opens one.
+  // Revert is in the More menu at all times, off with its reason while the family has no move that stands.
+  const revertable = last?.status === 'moved' ? last : undefined;
+  // While the page shows an error it draws no dialog, so it offers no button that opens one.
   const header = (
     <PageHeader
-      icon="book"
+      icon="graph"
       className="fm-page-hdr"
       crumbs={[{ label: 'Families', href: href('families') }]}
       title={name}
-      status={state && (
-        <span className="fm-state">
-          <StatusIcon tone={state.tone} label={state.label} />
-          <span className="fm-state-w" aria-hidden="true">{state.label}</span>
-        </span>
+      status={(o || state) && (
+        <>
+          {o && <Chip mono aria-label={`Version ${o.version}`} title={`Version ${o.version}`}>v{o.version}</Chip>}
+          {state && (
+            <span className="fm-state">
+              <StatusIcon tone={state.tone} label={state.label} />
+              <span className="fm-state-w" aria-hidden="true">{state.label}</span>
+            </span>
+          )}
+        </>
+      )}
+      // The facts: the model it runs, the catalog family it follows, whether only an admin changes it, and its
+      // last change. Each chip says what it is by its icon or its words.
+      facts={!failed && o && spec && (
+        <>
+          <EntityLink kind="model" name={spec.current} variant="tag" />
+          <Chip outline mono icon="book" href={catalogFamilyHref(spec.catalog_family)} aria-label={`Catalog family ${spec.catalog_family}`}>
+            {spec.catalog_family}
+          </Chip>
+          {spec.locked && <Chip icon="lock">Locked</Chip>}
+          <Chip icon="clock">{`Updated ${ago(o.updated_at)} by ${o.updated_by}`}</Chip>
+        </>
       )}
       actions={!failed && editor && (
         <>
-          <Button size="sm" onClick={() => setOpen({ what: 'move' })}>Move</Button>
-          {last?.status === 'moved' && <Button size="sm" icon="undo" onClick={() => setOpen({ what: 'revert', last })}>Revert</Button>}
+          <MoreMenu label={`More for family ${name}`} items={[{
+            key: 'revert', label: 'Revert the last move', icon: 'undo',
+            hint: revertable ? `Back to ${revertable.from_model}` : undefined,
+            disabled: !revertable, reason: 'The family has no move to revert.',
+            run: () => revertable && setOpen({ what: 'revert', last: revertable }),
+          }]} />
+          <Button size="sm" variant="primary" onClick={() => setOpen({ what: 'move' })}>Move</Button>
         </>
       )}
     />
@@ -178,7 +201,7 @@ export function FamilyPage({ name }: { name: string }) {
     return (
       <>
         {header}
-        <EmptyState icon="layers" title={`No family named ${name}`} action={<Button href={href('families')}>All families</Button>}>
+        <EmptyState icon="graph" title={`No family named ${name}`} action={<Button href={href('families')}>All families</Button>}>
           No family of this project has this name.
         </EmptyState>
       </>
@@ -191,7 +214,7 @@ export function FamilyPage({ name }: { name: string }) {
   const mine = familyNotices(notices.pages?.notices ?? [], name);
   const grouped = byMove(list, mine);
   let timeline;
-  if (moves.error) timeline = <p className="fm-note fm-bad">{messageOf(moves.error)}</p>;
+  if (moves.error) timeline = <p className="fm-note field-err" role="alert">{messageOf(moves.error)}</p>;
   else if (!moves.data) timeline = null;
   else if (!list.length) {
     timeline = (
@@ -209,57 +232,46 @@ export function FamilyPage({ name }: { name: string }) {
         <div className="content">
           <Card>
             <CardHeader title="Now" />
-            <dl className="fm-kv">
-              <div><dt>Current model</dt><dd><EntityLink kind="model" name={spec.current} variant="tag" /></dd></div>
-              <div><dt>Catalog family</dt><dd><a className="ent" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a></dd></div>
-              <div>
-                <dt>Follow</dt>
-                <dd>
+            <KeyValues plain className="fm-now" rows={[
+              ['Current model', <EntityLink kind="model" name={spec.current} variant="tag" />],
+              // A catalog family is an id, lab/line: the code font, as the catalog's own pages write it.
+              ['Catalog family', <a className="ent mono" href={catalogFamilyHref(spec.catalog_family)}>{spec.catalog_family}</a>],
+              ['Follow', (
+                <>
                   <FollowSwitch name={name} spec={spec} onPick={(to) => setOpen({ what: 'follow', to })} />
                   {spec.locked && <p className="fm-sub">Locked: only an admin changes, moves or reverts it.</p>}
-                </dd>
-              </div>
-              <div>
-                <dt>Newest served</dt>
-                <dd>{s.newest_served ? <a className="ent mono" href={catalogHref(s.newest_served)}>{s.newest_served}</a> : <span className="muted">None</span>}</dd>
-              </div>
-              <div>
-                <dt>Waiting</dt>
-                <dd>
-                  {s.waiting ? (
-                    <>
-                      <span className="fm-wait">
-                        <StatusMark value="waiting" size={14} />
-                        <a className="ent mono" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a>
-                      </span>
-                      <p className="fm-sub">{s.waiting.reason}</p>
-                    </>
-                  ) : <span className="muted">Nothing waits</span>}
-                </dd>
-              </div>
-              <div>
-                <dt>Skipped</dt>
-                <dd>
-                  {s.skipped?.length ? (
-                    <>
-                      <span className="fm-ids">
-                        {s.skipped.map((id) => <a key={id} className="ent mono" href={catalogHref(id)}>{id}</a>)}
-                      </span>
-                      <p className="fm-sub">The catalog never moves back to these by itself.</p>
-                    </>
-                  ) : <span className="muted">None</span>}
-                </dd>
-              </div>
-            </dl>
+                </>
+              )],
+              ['Newest served', s.newest_served
+                ? <a className="ent mono" href={catalogHref(s.newest_served)}>{s.newest_served}</a>
+                : <span className="none">{NONE}</span>],
+              ['Waiting', s.waiting ? (
+                <>
+                  <span className="fm-wait">
+                    <StatusMark value="waiting" size={14} />
+                    <a className="ent mono" href={catalogHref(s.waiting.model)}>{s.waiting.model}</a>
+                  </span>
+                  <p className="fm-sub">{s.waiting.reason}</p>
+                </>
+              ) : <span className="muted">Nothing waits</span>],
+              ['Skipped', s.skipped?.length ? (
+                <>
+                  <span className="fm-ids">
+                    {s.skipped.map((id) => <a key={id} className="ent mono" href={catalogHref(id)}>{id}</a>)}
+                  </span>
+                  <p className="fm-sub">The catalog never moves back to these by itself.</p>
+                </>
+              ) : <span className="none">{NONE}</span>],
+            ]} />
           </Card>
           <Card className="fm-gap">
             <CardHeader title="Moves" />
             <div className="fm-line">{timeline}</div>
-            {notices.pages?.error !== undefined && <p className="fm-note fm-bad">{messageOf(notices.pages.error)}</p>}
+            {notices.pages?.error !== undefined && <p className="fm-note field-err" role="alert">{messageOf(notices.pages.error)}</p>}
             {notices.pages?.next && (
               <div className="fm-more">
                 <Button size="sm" variant="ghost" disabled={notices.busy} onClick={notices.more}>Load more messages</Button>
-                {notices.pages.more !== undefined && <span className="fm-bad">{messageOf(notices.pages.more)}</span>}
+                {notices.pages.more !== undefined && <span className="field-err" role="alert">{messageOf(notices.pages.more)}</span>}
               </div>
             )}
           </Card>
