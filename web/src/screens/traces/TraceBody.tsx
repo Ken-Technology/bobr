@@ -1,14 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// TraceBody is one trace's steps and the step picked among them, for the trace page and for the trace
-// beside its list. It holds the open folds and the pick, which every view shares: the tree, the timeline,
-// the steps table and the agent graph. focus is the address's ?span=<id>: it picks the step whose span
-// id, call node id or call id is <id> and opens the folds that hide it. On the page the picked step opens
-// a side panel over the view. Beside the list (mode "peek") the steps are a column and the picked step
-// is drawn next to it; there a trace always shows a step, its first row until one is picked. On a phone
-// the column gives way to a step picker ("Step 3 of 6", previous and next, and the steps as its menu), so
-// the picked step is the first thing on the screen.
+// TraceBody is one trace's steps and the step picked among them, in one layout for the trace's own page and
+// for the trace beside its list: the steps are a column at the left and the picked step is drawn next to it.
+// A trace always shows a step, its first row until one is picked. The column's title line holds the view
+// switch: the tree, the timeline, on the trace's own page the step totals, and with two steps or more the
+// agent graph. The step totals and the graph take the whole body: neither shows one step. It holds the open
+// folds and the pick, which every view shares. focus is the address's ?span=<id>: it picks the step whose
+// span id, call node id or call id is <id> and opens the folds that hide it. On a phone the column gives way
+// to a step picker ("Step 3 of 6", previous and next, and the steps as its menu), so the picked step is the
+// first thing on the screen.
 // The tree is one tab stop. Up and Down move between its rows, Home and End go to the first and the last,
 // Left folds the steps under a row or goes to its parent, Right unfolds them or goes to the first of them,
 // and Enter picks the row.
@@ -16,13 +17,13 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { Icon, IconButton, Kbd, Panel } from '../../ui/kit';
+import { Icon, IconButton, Segmented } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
-import { CallPanel } from '../calls/CallPanel';
+import { toast } from '../../ui/Toast';
 import type { StepTab } from '../calls/CallParts';
 import '../calls/calls.css';
 import { Graph } from './Graph';
-import { CallHolder, type Step, StepDetail } from './StepDetail';
+import { type Step, StepDetail } from './StepDetail';
 import { Steps } from './Steps';
 import { Timeline } from './Timeline';
 import { buildTree, FOLD, type TraceDetail, type TreeItem } from './traces';
@@ -30,9 +31,26 @@ import { rowOf, type StepItem, StepName, stepStatus, TreeRow } from './TreeRow';
 import './traces.css';
 
 const SETTINGS = '/admin/v1/objects/settings/project';
-const ALL: StepTab[] = ['input', 'output', 'attributes', 'feedback'];
 
 export type TraceLayout = 'tree' | 'timeline' | 'steps' | 'graph';
+
+// VIEWS are the ways to see a trace's steps, as the switch over them offers them.
+const VIEWS: { value: TraceLayout; label: ReactNode; title: string }[] = [
+  { value: 'tree', label: <Icon name="tree" size={14} />, title: 'Tree' },
+  { value: 'timeline', label: <Icon name="timeline" size={14} />, title: 'Timeline' },
+  { value: 'steps', label: <Icon name="table" size={14} />, title: 'Step totals' },
+  { value: 'graph', label: <Icon name="graph" size={14} />, title: 'Graph' },
+];
+
+// copyLink puts the address of the page on the clipboard and says so, or says it could not.
+export function copyLink() {
+  const done = () => toast('Copied the link to this trace.');
+  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
+  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+  if (!clipboard?.writeText) failed();
+  else clipboard.writeText(location.href).then(done, failed);
+}
+
 type Selection = { kind: 'span'; spanId: string } | { kind: 'call'; callId: string } | null;
 
 // selectionOf is what pressing a row selects: a call node, and a span merged with one, open the call.
@@ -92,12 +110,6 @@ function aroundOf(detail: TraceDetail): Map<string, Around> {
   return out;
 }
 
-// titleOf is a step's name as its row writes it, in plain text: the side panel is named by a string.
-function titleOf(name: string, item?: StepItem): string {
-  const row = item && rowOf(item);
-  return row?.model ? `${row.name} ${row.model}` : row?.name ?? name;
-}
-
 // whyOf says in a sentence why the trace failed: its first failing step and what it said.
 function whyOf(detail: TraceDetail): string | undefined {
   const [first, ...more] = detail.failing ?? [];
@@ -124,15 +136,16 @@ function shown(rows: TreeItem[], shut: Set<string>): TreeItem[] {
   return out;
 }
 
-export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab, onStep, onOpenStep }: {
+export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, onTab, sections, onStep, onOpenStep }: {
   traceId: string;
   detail: TraceDetail;
   view: TraceLayout;
+  onView(view: TraceLayout): void; // the switch in the steps column's title line was pressed
+  totals?: boolean; // the switch offers the step totals too: the trace's own page
   focus: string;
-  mode: 'page' | 'peek';
-  head?: ReactNode; // the steps column's title line, beside the list
   tab?: StepTab;
   onTab?(tab: StepTab): void;
+  sections?: StepTab[]; // the picked step's sections that start open; StepDetail's own choice without it
   onStep?(id: string): void; // a row was picked: its span id, or its call's id
   onOpenStep(id: string): void; // the graph opened a run
 }): ReactElement {
@@ -143,18 +156,18 @@ export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab
   useEffect(() => {
     const step = focus ? stepOf(detail, focus) : null;
     if (!step) {
-      // Beside the list, an address without a step is the trace's first step again (Back from a picked step).
-      if (mode === 'peek' && !focus) setPicked(null);
+      // An address without a step is the trace's first step again (Back from a picked step).
+      if (!focus) setPicked(null);
       return;
     }
     setPicked(step.sel);
     if (step.folds.length) setOpen((o) => new Set([...o, ...step.folds]));
-  }, [focus, detail, mode]);
+  }, [focus, detail]);
   const all = useMemo(() => buildTree(detail, open), [detail, open]);
   const rows = useMemo(() => shown(all, shut), [all, shut]);
   const around = useMemo(() => aroundOf(detail), [detail]);
   const first = all[0];
-  const sel = picked ?? (mode === 'peek' && first ? selectionOf(first) : null);
+  const sel = picked ?? (first ? selectionOf(first) : null);
   const span = sel?.kind === 'span' ? detail.spans.find((s) => s.span_id === sel.spanId) : undefined;
   // A trace still running often has no root span stored yet (a root is exported last): the tree's
   // first root stands in for it, so scores and comments on the trace still show on a step and can be added.
@@ -169,7 +182,6 @@ export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab
   const more = item ? around.get(idOf(item)) : undefined;
   const step: Step | undefined = span ? { kind: 'span', traceId, trace, span, item, agent: more?.agent, below: more?.below }
     : sel?.kind === 'call' ? { kind: 'call', callId: sel.callId, traceUrl, item, agent: more?.agent } : undefined;
-  const close = () => setPicked(null);
   // On a phone the steps are the menu of the step picker.
   const [menu, setMenu] = useState(false);
   const pick = (to: TreeItem) => {
@@ -221,7 +233,7 @@ export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab
   const stepsId = useId();
   let steps: ReactNode;
   if (view === 'timeline') steps = <Timeline detail={detail} selected={isSel} onSelect={pick} below={(i) => around.get(idOf(i))?.below ?? 0} />;
-  else if (view === 'steps') steps = <Steps steps={detail.steps} />;
+  else if (view === 'steps') steps = <Steps steps={detail.steps} onTree={() => onView('tree')} />;
   else if (view === 'graph') steps = <Graph traceId={traceId} onOpenStep={onOpenStep} />;
   else {
     steps = (
@@ -244,38 +256,28 @@ export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab
     );
   }
 
-  if (mode === 'page') {
-    return (
-      <div className="tv-body">
-        {steps}
-        {/* The graph has a panel of its own; the pick waits for the other views. */}
-        {view !== 'graph' && step?.kind === 'span' && (
-          <Panel key={step.span.span_id} className="tv-panel" title={titleOf(step.span.name, item)} onClose={close} actions={<Kbd className="hide-phone">Esc</Kbd>}>
-            <StepDetail step={step} header={false} open={ALL} />
-          </Panel>
-        )}
-        {/* The call panel's title is styled under .calls-page; tv-cp is display: contents. */}
-        {view !== 'graph' && step?.kind === 'call' && (
-          <div className="calls-page tv-cp">
-            {item
-              ? <CallHolder id={step.callId} item={item} agent={step.agent}><CallPanel key={step.callId} id={step.callId} traceUrl={step.traceUrl} onClose={close} /></CallHolder>
-              : <CallPanel key={step.callId} id={step.callId} traceUrl={step.traceUrl} onClose={close} />}
-          </div>
-        )}
-      </div>
-    );
-  }
-  // Beside the list. The body carries the trace page's class, so the tree's, the timeline's and the
-  // graph's rules reach it here; the graph takes the whole body. The picker steps through the rows of
-  // the tree, whichever view the column shows.
+  // The body carries the trace page's class, so the tree's, the timeline's and the graph's rules reach it
+  // beside the list too. The picker steps through the rows of the tree, whichever view the column shows.
   const list = all.filter((i): i is StepItem => i.kind !== 'more');
   const n = item ? list.indexOf(item) : -1;
   const row = item && rowOf(item);
   const why = whyOf(detail);
+  // Step totals and the graph take the whole body: neither shows one step.
+  const whole = view === 'graph' || view === 'steps';
+  // The graph needs two steps, counted as the callers count them.
+  const graph = detail.spans.length + detail.calls.length >= 2;
+  const views = VIEWS.filter((v) => (v.value !== 'steps' || totals) && (v.value !== 'graph' || graph));
+  const head = (
+    <div className="trb-head">
+      Steps
+      <span className="sd-sp" />
+      <Segmented<TraceLayout> iconOnly label="View" value={view} options={views} onChange={onView} />
+    </div>
+  );
   return (
-    <div className={`traces-page trb${view === 'graph' ? ' all' : ''}${menu ? ' picking' : ''}`}>
+    <div className={`traces-page trb${whole ? ' all' : ''}${menu ? ' picking' : ''}`}>
       {why && <p className="trb-why top">{why}</p>}
-      {view !== 'graph' && row && (
+      {!whole && row && (
         <div className="trb-pick">
           <button type="button" className="trb-pick-b" aria-expanded={menu} aria-controls={stepsId} onClick={() => setMenu(!menu)}>
             <StatusMark {...stepStatus(row, more?.below)} />
@@ -288,9 +290,9 @@ export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab
         </div>
       )}
       <div className="trb-steps" id={stepsId}>{head}{why && <p className="trb-why">{why}</p>}{steps}</div>
-      {view !== 'graph' && step && (
+      {!whole && step && (
         <section ref={box} className="trb-detail" aria-label="Step">
-          <StepDetail key={stepKey} step={step} tab={tab} onTab={onTab} />
+          <StepDetail key={stepKey} step={step} tab={tab} onTab={onTab} open={sections} />
         </section>
       )}
     </div>

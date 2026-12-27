@@ -56,7 +56,7 @@ describe('trace view: timeline', () => {
     const s3 = rowsOf(list)[2];
     await user.click(within(s3).getByRole('button'));
     expect(within(s3).getByRole('button').getAttribute('aria-pressed')).toBe('true');
-    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+    expect(await within(await screen.findByRole('region', { name: 'Step' })).findByRole('heading', { name: 'execute_tool lookup_order', level: 2 })).toBeTruthy();
   });
 
   it('a short step is still 0.5% wide', async () => {

@@ -81,7 +81,7 @@ describe('sections', () => {
 
   it('keep the paths of the tabs that moved', () => {
     expect(sectionOf('keys')?.key).toBe('agents');
-    expect(sectionOf('analytics')?.key).toBe('monitoring');
+    expect(sectionOf('dashboards')?.key).toBe('monitoring');
     expect(sectionOf('alerts')?.key).toBe('monitoring');
     expect(sectionOf('channels')?.key).toBe('settings');
   });
