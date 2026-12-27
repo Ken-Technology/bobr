@@ -20,10 +20,12 @@ import '../styles/filterbuilder.css';
 // by hand for a duration) is shown as typed. first is the value the panel starts on: the
 // pick of a list of values (the failed ones, not the first of the list), or the text in the value box. typed
 // marks a key that is only typed, or written by the page's search field: it names its chips and is not in the
-// field list.
+// field list. free makes a field's values a list of suggestions: the panel draws a text box that offers them
+// and takes any other value too, for names that come and go (a suite's runs outlive the suite), where a pick
+// alone could never name the ones that are gone.
 export type FilterField = Facet & {
   ops?: Filter['op'][]; negatable?: boolean; number?: boolean; many?: boolean;
-  format?: (value: string) => string; first?: string; typed?: boolean;
+  format?: (value: string) => string; first?: string; typed?: boolean; free?: boolean;
 };
 
 // The word or the sign a chip and the operator list show; the text keeps >= and <=.
@@ -72,8 +74,11 @@ function shownValue(field: FilterField, v: string): string {
   }
 }
 
-// startOf is the text the value box of a field starts with: its first value, for a field without a list.
-const startOf = (f: FilterField | undefined): string => (f && !f.values ? f.first ?? '' : '');
+// picked says a field's value is a pick from its list: it has values, and they are not only suggestions.
+const picked = (f: FilterField | undefined): f is FilterField & { values: string[] } => !!f?.values && !f.free;
+
+// startOf is the text the value box of a field starts with: its first value, for a field whose value is typed.
+const startOf = (f: FilterField | undefined): string => (f && !picked(f) ? f.first ?? '' : '');
 
 // FilterBuilder is the "Add filter" button of a list's toolbar, the small panel it opens (field, operator,
 // value, and the same filter as text) and the row of chips that shows every term of the filter text. value is
@@ -114,6 +119,7 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
   // The chip whose remove button takes the focus once the text has changed; -1 is the Add filter button.
   const focusAt = useRef<number | undefined>(undefined);
   const errId = useId();
+  const listId = useId();
 
   const shut = () => {
     setOpen(false);
@@ -193,7 +199,9 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
   const ops = field ? choices(field) : [];
   const op = ops.find((o) => o.id === opId) ?? ops[0];
   const firstOf = (vs: string[]) => (field?.first !== undefined && vs.includes(field.first) ? field.first : vs[0] ?? '');
-  const val = field?.values ? (field.values.includes(text) ? text : firstOf(field.values)) : text.trim();
+  const val = picked(field) ? (field.values.includes(text) ? text : firstOf(field.values)) : text.trim();
+  // The values a typed field suggests under its box: the browser's own list, as a select's is.
+  const suggested = field?.free && field.values?.length ? field.values : undefined;
   const numeric = !!field?.number || (!!op && op.op !== 'eq' && op.op !== 'prefix');
   const why = !field || val === '' ? undefined : numeric && !isFilterNumber(val) ? `${field.label} takes a number.` : field.check?.(val);
   const draft: Filter | undefined = !field || !op || val === '' || why ? undefined
@@ -249,13 +257,19 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
                 <Select className="fbld-k" aria-label="Field" value={field.key} options={offered.map((f) => ({ value: f.key, label: f.label }))}
                   onChange={(k) => { setKey(k); setOpId(''); setText(startOf(offered.find((f) => f.key === k))); }} />
                 <Select className="fbld-o" aria-label="Operator" value={op.id} options={ops.map((o) => ({ value: o.id, label: o.word }))} onChange={setOpId} />
-                {field.values ? (
+                {picked(field) ? (
                   <Select className="fbld-v" aria-label="Value" value={val} options={field.values.map((v) => ({ value: v, label: shownValue(field, v) }))}
                     onChange={setText} />
                 ) : (
                   <input className="input fbld-v" aria-label="Value" value={text} inputMode={numeric ? 'decimal' : undefined} autoComplete="off"
                     spellCheck={false} aria-invalid={why ? true : undefined} aria-describedby={why ? errId : undefined}
-                    onChange={(e) => setText(e.target.value)} />
+                    list={suggested ? listId : undefined} onChange={(e) => setText(e.target.value)} />
+                )}
+                {suggested && (
+                  <datalist id={listId}>
+                    {/* A value with a word of its own says it beside the value; the box takes the value. */}
+                    {suggested.map((v) => <option key={v} value={v} label={shownValue(field, v) === v ? undefined : shownValue(field, v)} />)}
+                  </datalist>
                 )}
                 {/* Outline: the one filled button is the page's own. */}
                 <Button type="submit" disabled={!draft}>Add</Button>
