@@ -274,6 +274,17 @@ describe('vendor list: its states', () => {
     expect(await within(sheet).findByRole('group', { name: 'Start from a preset' })).toBeTruthy();
   });
 
+  it.each(['#/vendors?q=groq', '#/vendors?adapter=openai'])('keeps New vendor on a project with no vendor, whatever filter the address holds: %s', async (hash) => {
+    const { user } = await renderSettled({ routes: [none, ...all], hash });
+    // Nothing is there to match: the list says there is no vendor, not that none matches, and holds the button.
+    expect(screen.queryByText('No vendors match')).toBeNull();
+    const make = within(emptyOf('No vendors yet')).getByRole('button', { name: 'New vendor' });
+    expect(screen.getAllByRole('button', { name: 'New vendor' })).toEqual([make]);
+    expect([...page().querySelectorAll('.btn.pri')]).toEqual([make]);
+    await user.click(make);
+    expect(await screen.findByRole('dialog', { name: 'New vendor' })).toBeTruthy();
+  });
+
   it('keeps New vendor in the header while a filter matches none of the vendors there are', async () => {
     await renderSettled({ routes: all, hash: '#/vendors?q=nothing-like-it' });
     expect(emptyOf('No vendors match')).toBeTruthy();

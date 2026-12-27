@@ -7,8 +7,12 @@
 // run recovered (its root went on after the refund failed), but for one, which is named apart from its root span
 // and failed itself. sess-50 also has a failed call outside any trace.
 // The newest is the agent run fixtures.ts stores in full; it builds every other row's trace from its
-// row. Only fixtures mode and tests load this file.
+// row. A run's model calls are rows of the demo's ledger (src/fixtures/ledger.ts), as bobr ingests them from the
+// run's spans, and so are the sessions' calls outside any trace: the Calls page lists under a trace the calls its
+// row counts, at the cost its row says. Only fixtures mode and tests load this file.
 import type { CallRow } from '../../api/types';
+import { callerOf, opNamed } from '../../fixtures/demo';
+import { buildCall, ingestedRow, NONE, RATE_LIMIT, setFixed } from '../../fixtures/ledger';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { callRowsOf } from '../calls/fixtures';
 import type { SessionDetail, SessionSummary, SessionTrace, TraceSummary, UserSummary } from './list';
@@ -33,9 +37,35 @@ export function summary(n: number, over: Partial<TraceSummary> = {}): TraceSumma
 
 // AGENT_TRACE is the agent run fixtures.ts stores in full: the trace of support.reply call 23 of the
 // calls fixtures, which the run made through the gateway 1,460 ms in, so the run starts at AGENT_START,
-// to the second.
+// to the second. The trace's other row is the run's own model call, which started after the run did.
 export const AGENT_TRACE = '4bf92f3577b34da6a3ce000000000017';
-export const AGENT_START = Math.floor((Math.min(...callRowsOf(AGENT_TRACE).map((r) => Date.parse(r.started_at!))) - 1460) / 1000) * 1000;
+export const AGENT_START = Math.floor((Math.min(...callRowsOf(AGENT_TRACE).filter((r) => r.source === 'gateway')
+  .map((r) => Date.parse(r.started_at!))) - 1460) / 1000) * 1000;
+
+// RUN_MS is how long the agent run took, and MODEL_CALLS when in it its two model calls started and ended: the
+// spans fixtures.ts stores. A listed run is the agent run stretched to its own duration.
+export const RUN_MS = 3700;
+const MODEL_CALLS: [span: number, model: string, from: number, to: number][] = [[2, 'small-1', 100, 900], [6, 'large-1', 1450, 3650]];
+
+// modelCalls are the two model calls run n of agent made at its vendor itself, as bobr ingested them from the
+// run's spans: a third of the run's tokens on the small model, the rest and what it read from the cache on the
+// large one, each priced from the price table.
+function modelCalls(n: number, traceId: string, agent: string, start: number, ms: number,
+  tokens: { input: number; read: number; output: number }): CallRow[] {
+  const at = (x: number) => start + Math.round((x * ms) / RUN_MS);
+  const first = { input_tokens: Math.round(tokens.input / 3), output_tokens: Math.round(tokens.output / 3) };
+  const rest = { input_tokens: tokens.input - first.input_tokens, cache_read_tokens: tokens.read, output_tokens: tokens.output - first.output_tokens };
+  return MODEL_CALLS.map(([span, model, from, to], i) => {
+    const row = ingestedRow({
+      id: `019b7681-0000-7000-8000-${(n * 16 + span).toString(16).padStart(12, '0')}`, op: `${agent}.chat`, type: 'chat', model, t: at(from),
+      traceId, n: 0, usage: { ...NONE, ...(i ? rest : first) }, ms: at(to) - at(from),
+    });
+    return { ...row, ttft_ms: Math.min(row.ttft_ms ?? 0, row.latency_ms ?? 0) };
+  });
+}
+const RUN_CALLS = new Map<string, CallRow[]>();
+// runCallsOf is the model calls of a listed run other than the agent run, in start order: none for any other trace.
+export const runCallsOf = (traceId: string): CallRow[] => RUN_CALLS.get(traceId) ?? [];
 
 // OWN_FAILED is the one failed run of the demo that failed itself: the trace is named shop.search by its app, its
 // root span is invoke_agent shop-search, and that span failed after the refund under it did. Its row says Error
@@ -45,20 +75,28 @@ const OWN_FAILED = 10;
 // The demo's traces, newest first, 45 minutes apart from the agent run, so all thirty fall in the last
 // day. Each opens as the agent run's spans (fixtures.ts): six with the failed refund, five without it.
 // The newest is the agent run itself, with its totals. A failed run's root went on after the refund, so the
-// run recovered; OWN_FAILED's root failed too.
+// run recovered; OWN_FAILED's root failed too. A run's calls, cost, operations and models are its two model
+// calls' (modelCalls).
 export const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
   const failed = i % 5 === 0;
   const own = i === OWN_FAILED;
   const anon = i % 7 === 6;
   const agent = i % 3 === 1 ? 'shop-search' : 'support-bot';
+  const id = summary(i + 1).trace_id;
+  const [start, ms] = [AGENT_START - i * 45 * 60_000, 800 + ((i * 337) % 5000)];
+  const tokens = { input: 400 + 37 * i, read: i % 3 ? 0 : 256, output: 120 + 11 * i };
+  const calls = i ? modelCalls(i + 1, id, agent, start, ms, tokens) : [];
+  if (i) RUN_CALLS.set(id, calls);
   return summary(i + 1, {
     name: own ? 'shop.search' : `invoke_agent ${agent}`, agents: [agent],
-    started_at: iso(AGENT_START - i * 45 * 60_000), duration_ms: 800 + ((i * 337) % 5000),
+    started_at: iso(start), duration_ms: ms,
     status: failed ? 'error' : 'ok', errors: failed ? (own ? 2 : 1) : 0,
     failed_steps: failed ? ['execute_tool refund', ...(own ? [`invoke_agent ${agent}`] : [])] : [],
     root_status: own ? 'error' : 'ok', ...(failed && { first_failed_step: 'execute_tool refund' }),
-    spans: failed ? 6 : 5, calls: 2, tools: failed ? ['lookup_order', 'refund'] : ['lookup_order'], cost_usd: 0.0012 * (1 + ((i * 7) % 11)),
-    input_tokens: 400 + 37 * i, cache_read_tokens: i % 3 ? 0 : 256, output_tokens: 120 + 11 * i,
+    spans: failed ? 6 : 5, calls: 2, tools: failed ? ['lookup_order', 'refund'] : ['lookup_order'],
+    cost_usd: Math.round(calls.reduce((a, r) => a + (r.cost_usd ?? 0), 0) * 1e9) / 1e9,
+    operations: [`${agent}.chat`], models: ['small-1', 'large-1'],
+    input_tokens: tokens.input, cache_read_tokens: tokens.read, output_tokens: tokens.output,
     user_id: anon ? undefined : i % 2 ? 'user-8' : 'user-7',
     session_id: anon ? undefined : i === 0 || i === 2 ? 'sess-42' : i % 2 ? 'sess-50' : undefined,
     environment: i % 6 === 3 ? 'staging' : '', tags: i % 4 === 0 ? ['beta'] : [],
@@ -73,17 +111,28 @@ export const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
   });
 });
 
-const CALL: CallRow = {
-  id: '019b7680-0064-7000-8000-0000000000a1', call_id: '019b7680-0064-7000-8000-0000000000a1', attempt: 1,
-  started_at: iso(AGENT_START - 3 * HOUR), operation: 'support.reply', model: 'small-1', vendor: 'fake-a', status: 'ok', cost_usd: 0.0021,
-};
+// A session's call outside any trace is a support.reply call of the ledger, n the number its tokens vary with,
+// as the session's page lists it: the row of its last attempt. Its app sent no spans, so its trace id is no
+// listed trace's and opens as bobr builds a trace from ledger rows.
+const REPLY = opNamed('support.reply');
+function outside(session: string, n: number, t: number, refused: boolean): CallRow[] {
+  return buildCall({
+    n, op: REPLY, id: (attempt) => `019b7680-0064-7000-8000-${(n * 16 + 1 + attempt).toString(16).padStart(12, '0')}`, t, caller: callerOf(REPLY),
+    traceId: `4bf92f3577b34da6a3ce5e55${n.toString(16).padStart(8, '0')}`, failures: refused ? REPLY.route.map(() => RATE_LIMIT) : [], cache: 'miss',
+    tenant: 'tenant-a', entity: `ticket-${5100 + n}`,
+  }).map((row) => ({ ...row, session_id: session }));
+}
+const CALL_ROWS = outside('sess-99', 10, AGENT_START - 3 * HOUR, false);
+const CALL = CALL_ROWS[CALL_ROWS.length - 1];
 
-// FAILED_CALL is sess-50's call outside any trace: fake-a refused it with a rate limit and nothing answered.
-const FAILED_CALL: CallRow = {
-  id: '019b7680-0064-7000-8000-0000000000b1', call_id: '019b7680-0064-7000-8000-0000000000b1', attempt: 1,
-  started_at: iso(AGENT_START - 2 * HOUR), operation: 'support.reply', model: 'small-1', vendor: 'fake-a', status: 'error',
-  error_kind: 'rate_limit', cost_usd: 0,
-};
+// FAILED_CALL is sess-50's call outside any trace: every vendor of its route refused it with a rate limit and
+// nothing answered.
+const FAILED_ROWS = outside('sess-50', 11, AGENT_START - 2 * HOUR, true);
+const FAILED_CALL = FAILED_ROWS[FAILED_ROWS.length - 1];
+
+// The runs' model calls and the sessions' own calls are rows of the demo's ledger.
+setFixed('traces', [...RUN_CALLS.values()].flat().concat(CALL_ROWS, FAILED_ROWS));
+
 // The calls outside any trace of the sessions that have some.
 const OUTSIDE: Record<string, CallRow[]> = { 'sess-99': [CALL], 'sess-50': [FAILED_CALL] };
 

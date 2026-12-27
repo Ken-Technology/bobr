@@ -372,7 +372,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
       {/* Delete from the More menu: the list opens after it, as after the form's own Delete. A vendor a model
           still routes to is refused, and the dialog says by which. */}
       {deleting && (
-        <DeleteObjectDialog kind="vendor" noun="vendor" object={o} onClose={() => setDeleting(false)}
+        <DeleteObjectDialog kind="vendor" noun="vendor" object={o} onClose={() => setDeleting(false)} onChanged={r.reload}
           onDeleted={() => {
             r.reload();
             navigate(href('vendors'));

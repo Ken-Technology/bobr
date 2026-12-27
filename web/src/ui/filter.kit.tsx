@@ -22,6 +22,10 @@ export const FIELDS: FilterField[] = [
   { key: 'text', label: 'Text', typed: true },
 ];
 
+// A field whose values are only suggested: the names a project has now, where a name that is gone is still
+// filtered by. Its box offers them and takes any other.
+const SUITE: FilterField = { key: 'suite', label: 'Suite', values: ['support-quality', 'support-smoke'], free: true };
+
 // Auto opens the builder inside it when the address ends in ?open=<id>, for a screenshot of the open state.
 // The toolbar's kit group uses it too; press names the button to press when the builder's is not the first.
 export function Auto({ id, note, press, children }: { id: string; note: string; press?: string; children: ReactNode }) {
@@ -73,6 +77,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </Auto>
         <Auto id="filter-number" note="A number field: Add waits for a value">
           <Builder fields={[FIELDS[1], FIELDS[5]]} start="" />
+        </Auto>
+        <Auto id="filter-free" note="A field whose values are suggestions: the box offers them and takes a name the list does not hold">
+          <Builder fields={[SUITE, FIELDS[0]]} start="suite:gone-suite" />
         </Auto>
       </div>
     ),

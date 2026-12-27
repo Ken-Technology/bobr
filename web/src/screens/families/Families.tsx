@@ -153,8 +153,10 @@ export function FamilyList() {
         <SearchField {...tools.search} placeholder="Search families" help />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
+      {/* A project with no family says so whatever filter the address holds: nothing is there to match, and the
+          empty state holds New family, which the header then leaves out. */}
       <ListBody label="Families" density={density} loading={list.loading && !list.data} error={list.error} onRetry={list.reload}
-        {...tools.body}
+        {...tools.body} filtered={tools.body.filtered && !none}
         empty={{
           icon: 'graph',
           title: 'No families yet',

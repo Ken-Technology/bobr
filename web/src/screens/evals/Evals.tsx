@@ -99,19 +99,18 @@ const KEEP = ['range', 'order'];
 
 const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
 
-// useFields is FIELDS with the project's suites, and the operations they test, as the values Suite and Operation
-// offer: a pick from a list, as every other list's filter is, in place of a name typed from memory. A value the
-// address holds is always one of them, so a link to a suite since deleted still shows its chip. While the suites
-// are not read, and when they cannot be, both fields take a typed name as before.
-function useFields(filters: Filters): FilterField[] {
+// useFields is FIELDS with the project's suites, and the operations they test, as the names Suite and Operation
+// suggest under their box, in place of a name typed from memory. They are suggestions and no more (free): a run
+// outlives its suite, and an operation may have runs no suite tests now, so the box takes any name, as the
+// address does. While the suites are not read, and when they cannot be, both fields are a plain box as before.
+function useFields(): FilterField[] {
   const suites = useObjects('suite').data;
-  const { suite, operation } = filters;
   return useMemo(() => {
     if (!suites?.length) return FIELDS;
-    const names = uniq([...suites.map((o) => o.name), suite]);
-    const operations = uniq([...suites.map((o) => (o.spec as Partial<SuiteSpec> | undefined)?.operation), operation]);
-    return FIELDS.map((f) => (f.key === 'suite' ? { ...f, values: names } : f.key === 'operation' && operations.length ? { ...f, values: operations } : f));
-  }, [suites, suite, operation]);
+    const names = uniq(suites.map((o) => o.name));
+    const operations = uniq(suites.map((o) => (o.spec as Partial<SuiteSpec> | undefined)?.operation));
+    return FIELDS.map((f) => (f.key === 'suite' ? { ...f, values: names, free: true } : f.key === 'operation' && operations.length ? { ...f, values: operations, free: true } : f));
+  }, [suites]);
 }
 
 // Search is the toolbar's search field over ?q=. Each keystroke narrows the loaded runs at once and writes the
@@ -140,13 +139,22 @@ function Started({ at, dated }: { at: string; dated: boolean }) {
 }
 
 const byStart = (a: RunListItem, b: RunListItem) => Date.parse(a.created_at) - Date.parse(b.created_at);
-const byCost = (a: RunListItem, b: RunListItem) => (a.spent_usd ?? 0) - (b.spent_usd ?? 0);
+// costOf is a run's cost as its cell shows it: undefined where the cell is a dash (an imported run whose tool
+// wrote none), which is no $0.00.
+const costOf = (r: RunListItem): number | undefined => (recorded(r.spent_usd, r.kind === 'import') ? r.spent_usd : undefined);
+// byCost orders the runs by cost. A run with no recorded cost comes after every run that has one, whichever way
+// the column is ordered: the table turns the answer around for highest first (desc), so it is turned here first.
+const byCost = (desc: boolean) => (a: RunListItem, b: RunListItem): number => {
+  const [x, y] = [costOf(a), costOf(b)];
+  if (x === undefined || y === undefined) return x === y ? 0 : (x === undefined) === desc ? -1 : 1;
+  return x - y;
+};
 
 // columnsOf are the table's columns. A run that is not done says so in words: on a wide screen after its id, on a
 // phone before its result in the row's second line, where a long stop reason has the room to wrap (phone). A chip
 // says what it is, so none shows its column's label there. dated is false while the rows sit under their day:
-// Started is then the time alone.
-function columnsOf(phone: boolean, dated: boolean): Column<RunListItem>[] {
+// Started is then the time alone. desc says the list is ordered highest first, which Cost's order reads.
+function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunListItem>[] {
   return [
     {
       key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
@@ -185,8 +193,11 @@ function columnsOf(phone: boolean, dated: boolean): Column<RunListItem>[] {
     {
       // phone is said here, not left to the default: a table that places any column with phone leaves one past
       // the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
-      key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, sort: byCost, sortFirst: 'desc',
-      cell: (r) => (recorded(r.spent_usd, r.kind === 'import') ? <CostChip usd={r.spent_usd} /> : null),
+      key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, sort: byCost(desc), sortFirst: 'desc',
+      cell: (r) => {
+        const usd = costOf(r);
+        return usd === undefined ? null : <CostChip usd={usd} />;
+      },
     },
     {
       key: 'started', header: 'Started (UTC)', label: 'Started', align: 'right', phone: 'end', sort: byStart, sortFirst: 'desc',
@@ -203,7 +214,7 @@ export function Evals(): ReactElement {
   const range = RUN_RANGES.find((r) => r.value === query.get('range')) ?? RUN_RANGES[0];
   const sort = sortOf(query.get('order'));
   const q = address.q.trim();
-  const fields = useFields(address.filters);
+  const fields = useFields();
   const pages = useRunPages(address.filters);
   const mayRun = can(useSession(), 'change');
   const phone = usePhone();
@@ -261,7 +272,8 @@ export function Evals(): ReactElement {
   };
 
   const sorted = sort.key === 'started';
-  const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted), [phone, sorted]));
+  const desc = sort.dir === 'desc';
+  const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted, desc), [phone, sorted, desc]));
   const filtered = Object.keys(address.filters).length > 0;
   // narrowed: a filter, a search or a range could be why the list is empty, so the toolbar stays to change it.
   const narrowed = filtered || q !== '' || range.value !== 'all';

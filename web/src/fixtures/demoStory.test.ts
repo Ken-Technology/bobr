@@ -1,0 +1,354 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The demo is one invented project: a number two pages show is the same number. Each test asks the routes two pages
+// read, as `pnpm demo` answers them (install.ts builds the transport), and compares the answers. Nothing is drawn.
+// The emptied demo comes last: its one write stays for as long as the transport lives.
+import { afterAll, describe, expect, it } from 'vitest';
+import { api } from '../api/client';
+import type { APIKey, ApiObject, CallRow, Quota, SpendReport, SpendRow } from '../api/types';
+import { callerTerm, errorsSpec, tileSpec, twoWeeksStart } from '../screens/agents/agent';
+import type { QueryResult, QuerySpec } from '../screens/analytics/analytics';
+import type { Job } from '../screens/batch-jobs/batch';
+import type { BudgetStatus } from '../screens/budgets/budgets';
+import { tileSpec as homeTiles } from '../screens/home/summary';
+import { kindOf, monthStart, OWN_CALLERS, weekStart } from '../screens/keys/spenders';
+import type { SessionDetail, SessionSummary, TraceSummary, UserSummary } from '../screens/traces/list';
+import { demoParts, demoRoutes } from './install';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const now = new Date();
+const week = weekStart(now);
+// The end of the hour now is in: where a query with no until ends.
+const hourEnd = new Date(Math.floor(now.getTime() / HOUR) * HOUR + HOUR).toISOString();
+
+const spend = (q: Record<string, string>) => api.get<SpendReport>('/admin/v1/spend', { limit: '1000', ...q });
+const query = (spec: QuerySpec) => api.send<QueryResult>('POST', '/admin/v1/query', spec);
+// valueOf reads a measure of a row of an answer by its column.
+function valueOf(r: QueryResult, values: (number | null)[] | undefined, measure: string): number {
+  return values?.[r.columns.filter((c) => c.kind === 'measure').findIndex((c) => c.name === measure)] ?? 0;
+}
+
+// listed is every row the Calls list would load for q, page after page.
+async function listed(q: Record<string, string>): Promise<CallRow[]> {
+  const out: CallRow[] = [];
+  for (let cursor = ''; ;) {
+    const page = await api.get<{ calls: CallRow[]; next_cursor: string }>('/admin/v1/calls', { limit: '500', ...q, ...(cursor && { cursor }) });
+    out.push(...page.calls);
+    cursor = page.next_cursor;
+    if (!cursor) return out;
+  }
+}
+const callsOf = (rows: CallRow[]) => new Set(rows.map((r) => r.call_id)).size;
+const costOf = (rows: { cost_usd?: number }[]) => rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0);
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+describe('the demo is one project on every page', () => {
+  it('answers the spend report and a query with the same calls, dollars and errors, grouped or not', async () => {
+    const whole = await query({ measures: ['calls', 'cost_usd'], since: week });
+    for (const by of ['caller', 'operation', 'vendor', 'model', 'group', 'tenant', 'payer', 'variant']) {
+      const report = await spend({ by, since: week });
+      const asked = await query({ measures: ['calls', 'cost_usd'], by: [by], since: week, limit: 50 });
+      const errors = await query({ measures: ['errors'], by: [by], since: week, limit: 50 });
+      expect(report.rows.length, by).toBeGreaterThan(0);
+      expect(asked.rows.map((r) => r.keys[0]).sort(), by).toEqual(report.rows.map((r) => r.key).sort());
+      for (const row of report.rows) {
+        const q = asked.rows.find((r) => r.keys[0] === row.key)!;
+        expect(valueOf(asked, q.values, 'calls'), `${by} ${row.key} calls`).toBe(row.calls);
+        expect(valueOf(asked, q.values, 'cost_usd'), `${by} ${row.key} cost`).toBeCloseTo(row.cost_usd, 6);
+        expect(errors.rows.find((r) => r.keys[0] === row.key)?.values[0] ?? 0, `${by} ${row.key} errors`).toBe(row.errors);
+      }
+      // The same total whatever it is grouped by, and the rows add up to it.
+      expect(report.total.calls, by).toBe(valueOf(whole, whole.totals.values, 'calls'));
+      expect(report.total.cost_usd, by).toBeCloseTo(valueOf(whole, whole.totals.values, 'cost_usd'), 6);
+      expect(sum(report.rows.map((r) => r.calls)), by).toBe(report.total.calls);
+      expect(sum(asked.rows.map((r) => valueOf(asked, r.values, 'calls'))), by).toBe(valueOf(asked, asked.totals.values, 'calls'));
+    }
+  });
+
+  it("shows an agent's page the numbers its own lists add up to", async () => {
+    for (const name of ['support-bot', 'checkout-web']) {
+      const tiles = await query(tileSpec(name, week));
+      const calls = valueOf(tiles, tiles.totals.values, 'calls');
+      expect(calls, name).toBeGreaterThan(0);
+      // Calls by operation, and Spend by day: this week is the last 7 of its 14 days.
+      const ops = await spend({ by: 'operation', caller: name, since: week });
+      expect(sum(ops.rows.map((r) => r.calls)), name).toBe(calls);
+      const days = await spend({ by: 'caller', caller: name, interval: 'day', since: twoWeeksStart(now) });
+      const thisWeek = days.rows.filter((r) => r.day! >= week.slice(0, 10));
+      expect(costOf(thisWeek), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 6);
+      // The tile's link: the caller's calls of the week on the Calls page.
+      const range = { since: week, until: new Date(Math.floor(now.getTime() / DAY) * DAY + DAY).toISOString() };
+      const rows = await listed({ q: callerTerm(name), ...range });
+      expect(callsOf(rows), name).toBe(calls);
+      expect(costOf(rows), name).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 6);
+      // Errors by vendor, and the failed attempts its total opens.
+      const errors = await query(errorsSpec(name, week));
+      const failed = await listed({ q: `${callerTerm(name)} -status:ok`, ...range });
+      expect(failed.length, name).toBe(valueOf(errors, errors.totals.values, 'errors'));
+      expect(sum(errors.rows.map((r) => r.values[0] ?? 0)), name).toBe(failed.length);
+      for (const row of errors.rows) expect(failed.filter((r) => r.vendor === row.keys[0]).length, `${name} ${row.keys[0]}`).toBe(row.values[0]);
+    }
+  });
+
+  it("names in an agent's Recent calls only operations its Calls by operation chart names", async () => {
+    const keys = await api.get<APIKey[]>('/admin/v1/keys');
+    for (const k of keys.filter((x) => !x.revoked_at)) {
+      const recent = (await api.get<{ calls: CallRow[] }>('/admin/v1/calls', { q: callerTerm(k.name), limit: '100' })).calls;
+      const inWeek = recent.filter((r) => r.started_at! >= week);
+      const chart = (await spend({ by: 'operation', caller: k.name, since: week })).rows.filter((r) => r.calls > 0).map((r) => r.key);
+      for (const op of new Set(inWeek.map((r) => r.operation))) expect(chart, `${k.name} ${op}`).toContain(op);
+      // Every call the list names is this caller's.
+      expect(recent.every((r) => r.caller === k.name), k.name).toBe(true);
+    }
+  });
+
+  it('dates a key no later than its first call, and its last use at its newest call', async () => {
+    const keys = await api.get<APIKey[]>('/admin/v1/keys');
+    let withCalls = 0;
+    for (const k of keys) {
+      const [newest] = (await api.get<{ calls: CallRow[] }>('/admin/v1/calls', { q: callerTerm(k.name), limit: '1' })).calls;
+      if (!newest) continue;
+      withCalls++;
+      expect(k.last_used_at, k.name).toBe(newest.started_at);
+      if (k.revoked_at) expect(Date.parse(newest.started_at!), k.name).toBeLessThan(Date.parse(k.revoked_at));
+      const days = (await spend({ by: 'caller', caller: k.name, interval: 'day', since: new Date(now.getTime() - 60 * DAY).toISOString() })).rows;
+      const first = days.filter((r) => r.calls > 0).map((r) => r.day!).sort()[0];
+      expect(first >= k.created_at.slice(0, 10), `${k.name} first spent on ${first}, made ${k.created_at}`).toBe(true);
+      const all = await listed({ q: callerTerm(k.name), since: new Date(now.getTime() - 60 * DAY).toISOString() });
+      expect(Math.min(...all.map((r) => Date.parse(r.started_at!))), k.name).toBeGreaterThanOrEqual(Date.parse(k.created_at));
+    }
+    // The two keys that call: the web checkout and the support bot.
+    expect(withCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it('counts a quota from the spend report, and has at most one agent over its quota, as Budgets shows it', async () => {
+    const keys = await api.get<APIKey[]>('/admin/v1/keys');
+    const { quotas } = await api.get<{ quotas: Quota[] }>('/admin/v1/quotas');
+    const { budgets } = await api.get<{ budgets: BudgetStatus[] }>('/admin/v1/budgets');
+    const agents = keys.filter((k) => kindOf(k) === 'agent').map((k) => k.name);
+    expect(quotas.filter((q) => q.share > 1 && agents.includes(q.caller ?? '')).length).toBeLessThanOrEqual(1);
+    for (const q of quotas) {
+      const row = budgets.find((b) => b.name === q.budget)!;
+      expect(row.spent, q.budget).toBe(q.spent_usd);
+      if (q.share > 1) expect(['over', 'exhausted'], q.budget).toContain(row.state);
+      const field = q.caller !== undefined ? 'caller' : 'tenant';
+      const since = q.window === 'day' ? new Date(Math.floor(now.getTime() / DAY) * DAY).toISOString() : monthStart(now);
+      const paid = await spend({ by: field, [field]: (q.caller ?? q.tenant)!, payer: 'operator', since });
+      expect(q.spent_usd, q.budget).toBeCloseTo(paid.total.cost_usd, 6);
+      // A quota that blocks stopped its caller: nothing was spent past the call that crossed it.
+      if (q.at_limit === 'block') expect(q.spent_usd, q.budget).toBeLessThan(q.limit_usd * 1.05);
+    }
+  });
+
+  it('counts a budget from the calls its scope names', async () => {
+    const { budgets } = await api.get<{ budgets: BudgetStatus[] }>('/admin/v1/budgets');
+    const own = budgets.filter((b) => !b.name.startsWith('quota.'));
+    expect(own.length).toBeGreaterThanOrEqual(5);
+    const MEASURES: Record<string, string[]> = { usd: ['cost_usd'], calls: ['calls'], tokens: ['input_tokens', 'output_tokens'] };
+    for (const b of own) {
+      // A budget counts the calls bobr made itself, not the rows ingest took in.
+      const terms = [
+        'trusted:true',
+        ...Object.entries(b.spec.match ?? {}).filter(([, v]) => v?.length).map(([k, v]) => `${k}:${v!.join(',')}`),
+        ...Object.entries(b.spec.exclude ?? {}).filter(([, v]) => v?.length).map(([k, v]) => `-${k}:${v!.join(',')}`),
+      ];
+      const measures = MEASURES[b.spec.metric ?? 'usd'];
+      const split = b.spec.split_by ?? [];
+      const r = await query({ measures, by: split, where: terms.join(' '), since: b.window_start, limit: 50 });
+      const total = (values: (number | null)[] | undefined) => sum(measures.map((m) => valueOf(r, values, m)));
+      expect(b.spent, b.name).toBeCloseTo(total(r.totals.values), 6);
+      if (!split.length) continue;
+      // A split budget: each bucket its page lists is the split's own row.
+      const page = await api.get<{ buckets: { bucket: string; spent: number }[] }>(`/admin/v1/budgets/${b.name}`, { limit: '100' });
+      expect(page.buckets.length, b.name).toBe(r.rows.length);
+      for (const bucket of page.buckets) {
+        const key = bucket.bucket.slice(bucket.bucket.indexOf('=') + 1);
+        expect(bucket.spent, bucket.bucket).toBeCloseTo(total(r.rows.find((x) => x.keys[0] === key)?.values), 6);
+      }
+    }
+  });
+
+  it("lists the calls of each batch job, in number and state as the job's page says", async () => {
+    const jobs: Job[] = [];
+    for (let cursor = ''; ;) {
+      const page = await api.get<{ jobs: Job[]; next_cursor?: string }>('/admin/v1/batch/jobs', cursor ? { cursor } : {});
+      jobs.push(...page.jobs);
+      cursor = page.next_cursor ?? '';
+      if (!cursor) break;
+    }
+    expect(jobs.length).toBeGreaterThanOrEqual(3);
+    for (const job of jobs) {
+      const rows = await listed({ job_id: job.id });
+      const last = new Map(rows.slice().sort((a, b) => (a.attempt ?? 0) - (b.attempt ?? 0)).map((r) => [r.call_id, r]));
+      expect(last.size, job.operation).toBe(job.counts.succeeded + job.counts.failed);
+      expect([...last.values()].filter((r) => r.status === 'ok').length, job.operation).toBe(job.counts.succeeded);
+      expect(rows.every((r) => r.operation === job.operation && r.job_id === job.id && Object.keys(job.by_lane).includes(r.lane ?? '')), job.operation).toBe(true);
+      expect(rows.every((r) => r.caller === job.created_by), job.operation).toBe(true);
+      if (job.state === 'completed' && !job.superseded_usd) expect(costOf(rows), job.operation).toBeCloseTo(job.cost_usd, 6);
+      // A job's calls are the project's: its spend report counts them under the job's operation.
+      const since = new Date(Date.parse(job.created_at) - DAY).toISOString();
+      const op = (await spend({ by: 'operation', operation: job.operation, since })).rows.find((r) => r.key === job.operation);
+      expect(op?.calls ?? 0, job.operation).toBeGreaterThanOrEqual(last.size);
+    }
+  });
+
+  it("opens from a chart's total and from a tile the calls it counted", async () => {
+    // A chart of calls by operation over the week, and the rows its expand panel lists.
+    const chart = await query({ measures: ['calls'], by: ['operation'], since: week, limit: 50 });
+    expect(sum(chart.rows.map((r) => r.values[0] ?? 0))).toBe(chart.totals.values[0]);
+    for (const row of chart.rows.slice(0, 3)) {
+      const rows = await listed({ q: `operation:${row.keys[0]}`, since: week, until: hourEnd });
+      expect(callsOf(rows), row.keys[0]).toBe(row.values[0]);
+    }
+    // Home's tiles: the last 24 hours.
+    const spec = homeTiles(now);
+    const tiles = await query(spec);
+    const day = await listed({ since: spec.since!, until: spec.until! });
+    expect(callsOf(day)).toBe(valueOf(tiles, tiles.totals.values, 'calls'));
+    expect(costOf(day)).toBeCloseTo(valueOf(tiles, tiles.totals.values, 'cost_usd'), 6);
+    // The same day by caller, as a dashboard grouped by caller draws it.
+    const byCaller = await query({ measures: ['calls'], by: ['caller'], since: spec.since, until: spec.until, limit: 50 });
+    for (const row of byCaller.rows) expect(callsOf(day.filter((r) => (r.caller ?? '') === row.keys[0])), `caller ${row.keys[0]}`).toBe(row.values[0]);
+  });
+
+  it('lists under a trace the calls the Calls page lists for it, and counts traces one way', async () => {
+    const { traces } = await api.get<{ traces: TraceSummary[] }>('/admin/v1/traces', { limit: '100' });
+    expect(traces.length).toBeGreaterThan(20);
+    for (const t of traces.slice(0, 8)) {
+      const rows = await listed({ q: `trace_id:${t.trace_id}` });
+      expect(callsOf(rows), t.trace_id).toBe(t.calls);
+      expect(costOf(rows), t.trace_id).toBeCloseTo(t.cost_usd, 6);
+      for (const op of new Set(rows.map((r) => r.operation!))) expect(t.operations, t.trace_id).toContain(op);
+      const detail = await api.get<{ trace: TraceSummary }>(`/admin/v1/traces/${t.trace_id}`);
+      expect([detail.trace.calls, detail.trace.cost_usd]).toEqual([t.calls, t.cost_usd]);
+    }
+    // A chart of traces counts what the list lists.
+    const since = new Date(now.getTime() - DAY).toISOString();
+    const counted = await query({ measures: ['traces'], since, until: hourEnd });
+    const inDay = await api.get<{ traces: TraceSummary[] }>('/admin/v1/traces', { limit: '100', since });
+    expect(counted.totals.values[0]).toBe(inDay.traces.length);
+    // A session and a user count the traces the list filters to them, and a session's own calls open.
+    const { sessions } = await api.get<{ sessions: SessionSummary[] }>('/admin/v1/sessions');
+    for (const s of sessions) {
+      const own = await api.get<{ traces: TraceSummary[] }>('/admin/v1/traces', { limit: '100', q: `session:${s.session_id}` });
+      expect(own.traces.length, s.session_id).toBe(s.traces);
+      const detail = await api.get<SessionDetail>(`/admin/v1/sessions/${s.session_id}`);
+      expect(s.calls, s.session_id).toBe(sum(own.traces.map((t) => t.calls)) + detail.calls.length);
+      for (const c of detail.calls) {
+        const call = await api.get<{ attempts: CallRow[] }>(`/admin/v1/calls/${c.call_id}`);
+        expect(call.attempts[0]).toMatchObject({ operation: c.operation, model: c.model, status: c.status });
+      }
+    }
+    const { users } = await api.get<{ users: UserSummary[] }>('/admin/v1/users');
+    for (const u of users) {
+      const own = await api.get<{ traces: TraceSummary[] }>('/admin/v1/traces', { limit: '100', q: `user:${u.user_id}` });
+      expect(own.traces.length, u.user_id).toBe(u.traces);
+    }
+  });
+
+  it('names only what the project has: its keys and people, its models, its vendors', async () => {
+    const keys = (await api.get<APIKey[]>('/admin/v1/keys')).map((k) => k.name);
+    const since = new Date(now.getTime() - 30 * DAY).toISOString();
+    const names = async (by: string) => (await spend({ by, since })).rows.map((r: SpendRow) => r.key).filter(Boolean);
+    for (const caller of await names('caller')) {
+      expect(keys.includes(caller) || OWN_CALLERS.includes(caller) || /^[a-z]+@example\.com$/.test(caller), caller).toBe(true);
+    }
+    const models = (await api.get<ApiObject[]>('/admin/v1/objects/model')).map((m) => m.name);
+    // A call through the gateway runs a model of the registry; an app that calls its vendor itself may run another.
+    const byModel = await query({ measures: ['calls'], by: ['model'], where: 'source:gateway', since: since, limit: 50 });
+    expect(byModel.rows.length).toBeGreaterThan(2);
+    for (const row of byModel.rows) expect(models, row.keys[0]).toContain(row.keys[0]);
+    const vendors = (await api.get<ApiObject[]>('/admin/v1/objects/vendor')).map((v) => v.name);
+    for (const vendor of await names('vendor')) expect(vendors, vendor).toContain(vendor);
+    // A call through the gateway runs an operation of the registry, or a batch job's.
+    const operations = (await api.get<ApiObject[]>('/admin/v1/objects/operation')).map((o) => o.name);
+    const jobs = (await api.get<{ jobs: Job[] }>('/admin/v1/batch/jobs', { operation: '' })).jobs.map((j) => j.operation);
+    const gateway = await query({ measures: ['calls'], by: ['operation'], where: 'source:gateway', since, limit: 50 });
+    for (const row of gateway.rows) expect([...operations, ...jobs, 'catalog.tag', 'docs.summarize'], row.keys[0]).toContain(row.keys[0]);
+  });
+});
+
+describe('a route of the demo has one owner', () => {
+  // A path the route answers: its own, or for a pattern its source with each group filled in.
+  const FILLS = ['operation', '1', '0'.repeat(32), '0'.repeat(16), '00000000-0000-0000-0000-000000000000'];
+  const GROUP = /\((?:[^()]|\([^()]*\))*\)/g;
+  function sample(path: string | RegExp): string {
+    if (typeof path === 'string') return path;
+    // An optional group (a query a path may end with) is left out; every other group takes a fill it accepts.
+    // A lookahead (the kinds a pattern leaves to another fixture) takes no part of the path.
+    const plain = path.source.replace(/^\^|\$$/g, '').replace(/\(\?!(?:[^()]|\([^()]*\))*\)/g, '').replace(/\((?:[^()]|\([^()]*\))*\)\?/g, '')
+      .replace(/\\\//g, '/');
+    return plain.replace(GROUP, (group) => {
+      const whole = new RegExp(`^${group}$`);
+      return [...FILLS, group.slice(1, -1).split('|')[0]].find((fill) => whole.test(fill)) ?? group;
+    }).replace(/\\([.?-])/g, '$1');
+  }
+  const answers = (path: string | RegExp, at: string) => (typeof path === 'string' ? path === at : path.test(at));
+
+  it('reads a sample path as each pattern would answer it', () => {
+    expect(sample('/admin/v1/keys')).toBe('/admin/v1/keys');
+    expect(sample(/^\/admin\/v1\/keys\/([^/]+)\/rename$/)).toBe('/admin/v1/keys/operation/rename');
+    expect(sample(/^\/admin\/v1\/changes\/(\d+)\/revert$/)).toBe('/admin/v1/changes/1/revert');
+  });
+
+  // A folder's own routes answer in the order its file lists them: two of them may answer one path. Two folders
+  // may not: which one answered would be the order the folders load in.
+  it('answers each path from one owner, whatever order the folders load in', () => {
+    expect(demoRoutes.length).toBeGreaterThan(150);
+    expect(Object.keys(demoParts)).toEqual(expect.arrayContaining(['alerts', 'analytics', 'calls', 'keys', 'registry', 'base']));
+    const twice: string[] = [];
+    for (const [owner, routes] of Object.entries(demoParts)) {
+      for (const r of routes) {
+        const at = sample(r.path);
+        expect(answers(r.path, at), `${r.method} ${String(r.path)} answers its own sample ${at}`).toBe(true);
+        const owners = Object.entries(demoParts).filter(([, other]) => other.some((x) => x.method === r.method && answers(x.path, at))).map(([name]) => name);
+        if (owners.length > 1) twice.push(`${r.method} ${at}: ${owners.join(' and ')} (${owner}: ${String(r.path)})`);
+      }
+    }
+    expect([...new Set(twice)]).toEqual([]);
+  });
+
+  it('fails when a second folder answers a path', () => {
+    const second = [{ method: 'POST', path: '/admin/v1/query', reply: () => ({ body: {} }) }];
+    const owners = Object.entries({ ...demoParts, other: second }).filter(([, routes]) => routes.some((x) => x.method === 'POST' && answers(x.path, '/admin/v1/query')));
+    expect(owners.map(([name]) => name)).toEqual(['alerts', 'other']);
+  });
+});
+
+describe('the emptied demo', () => {
+  const empty = () => history.replaceState(null, '', '/?fixture=empty');
+  afterAll(() => history.replaceState(null, '', '/'));
+
+  it('has no call, no spend, no trace and no budget on any page, and a query counts none', async () => {
+    empty();
+    const since = new Date(now.getTime() - 30 * DAY).toISOString();
+    expect((await spend({ by: 'caller', since })).rows).toEqual([]);
+    expect((await spend({ by: 'operation', since })).total.calls).toBe(0);
+    expect(await listed({ since })).toEqual([]);
+    for (const [path, list] of [['/admin/v1/traces', 'traces'], ['/admin/v1/sessions', 'sessions'], ['/admin/v1/users', 'users'],
+      ['/admin/v1/budgets', 'budgets'], ['/admin/v1/quotas', 'quotas'], ['/admin/v1/batch/jobs', 'jobs']]) {
+      expect((await api.get<Record<string, unknown[]>>(path))[list], path).toEqual([]);
+    }
+    expect(await api.get<APIKey[]>('/admin/v1/keys')).toEqual([]);
+    for (const spec of [{ measures: ['calls', 'cost_usd'], since }, { measures: ['calls'], by: ['caller'], since }, { measures: ['traces'], since }]) {
+      const r = await query(spec);
+      expect([r.rows, r.totals.values.every((v) => !v)]).toEqual([[], true]);
+    }
+  });
+
+  it('names only the key made in it, and the first call that key sends', async () => {
+    empty();
+    await api.send('POST', '/admin/v1/keys', { name: 'first-agent', role: 'call', client: 'codex' });
+    expect((await api.get<APIKey[]>('/admin/v1/keys')).map((k) => k.name)).toEqual(['first-agent']);
+    // The quickstart waits for the key's first call: its third read finds one.
+    const wait = () => api.get<{ calls: CallRow[] }>('/admin/v1/calls', { q: 'caller:first-agent', limit: '1' });
+    expect([(await wait()).calls.length, (await wait()).calls.length, (await wait()).calls.length]).toEqual([0, 0, 1]);
+    const all = await listed({});
+    expect(all.map((r) => r.caller)).toEqual(['first-agent']);
+    // The emptied project has no operation, model or vendor, so the call names none.
+    expect([all[0].operation, all[0].model, all[0].vendor]).toEqual([undefined, undefined, undefined]);
+    expect((await spend({ by: 'caller', since: new Date(now.getTime() - DAY).toISOString() })).rows).toEqual([]);
+  });
+});

@@ -154,8 +154,11 @@ export function FamilyPage({ name }: { name: string }) {
   // state once, and a phone keeps the mark and leaves the words out.
   const state = spec && status.data ? familyState(spec, status.data) : undefined;
   // Revert is in the More menu at all times, off with its reason while the family has no move that stands. Delete
-  // ends the menu, in red.
+  // ends the menu, in red. Until the moves are read the page does not know whether one stands, and the reason
+  // says that: a family that has a move is not said to have none.
   const revertable = last?.status === 'moved' ? last : undefined;
+  const noRevert = moves.error !== undefined ? `The moves were not read: ${messageOf(moves.error)}`
+    : moves.data === undefined ? 'Reading the moves.' : 'The family has no move to revert.';
   // While the page shows an error it draws no dialog, so it offers no button that opens one.
   const header = (
     <PageHeader
@@ -191,7 +194,7 @@ export function FamilyPage({ name }: { name: string }) {
           <MoreMenu label={`More for family ${name}`} items={[{
             key: 'revert', label: 'Revert the last move', icon: 'undo',
             hint: revertable ? `Back to ${revertable.from_model}` : undefined,
-            disabled: !revertable, reason: 'The family has no move to revert.',
+            disabled: !revertable, reason: noRevert,
             run: () => revertable && setOpen({ what: 'revert', last: revertable }),
           }, { key: 'delete', label: 'Delete', icon: 'trash', danger: true, run: () => setOpen({ what: 'delete' }) }]} />
           <Button size="sm" variant="primary" onClick={() => setOpen({ what: 'move' })}>Move</Button>
@@ -300,7 +303,8 @@ export function FamilyPage({ name }: { name: string }) {
       {open?.what === 'revert' && <RevertPanel name={name} last={open.last} onClose={() => setOpen(null)} onDone={reloadAll} />}
       {/* A deleted family has no page: the list opens, and the toast says what was deleted. */}
       {open?.what === 'delete' && (
-        <DeleteObjectDialog kind="family" noun="family" object={o} onClose={() => setOpen(null)} onDeleted={() => navigate(href('families'))} />
+        <DeleteObjectDialog kind="family" noun="family" object={o} onClose={() => setOpen(null)} onDeleted={() => navigate(href('families'))}
+          onChanged={reloadAll} />
       )}
     </>
   );

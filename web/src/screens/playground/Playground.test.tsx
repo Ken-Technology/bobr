@@ -10,6 +10,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { sectionOf } from '../../shell/sections';
 import { renderWithApp } from '../../test/render';
 import { CAPTURED, type ColumnError, GREETING, NAME, playgroundFixtures, SENSITIVE, SENSITIVE_CAPTURED, TRIAGE, V1, V2 } from './fixtures';
+import type { PromptVersion } from '../prompts/shared/types';
 import type { RunRequest } from './run';
 
 // jsdom has no layout: CodeMirror measures text through ranges, so they answer empty rects.
@@ -294,6 +295,64 @@ describe('playground', () => {
     await user.click(button('Run'));
     await waitFor(() => expect(runs(calls)).toHaveLength(1));
     expect((JSON.parse(runs(calls)[0].body!) as RunRequest).variables).toEqual({ product: 'Widget', customer_name: 'Ana' });
+  });
+
+  // The gateway counts a required variable that holds "" as given: only one that was never given is refused.
+  it('runs with a required variable typed and cleared, and sends it as an empty value', async () => {
+    const { user, calls } = await opened(playgroundFixtures());
+    await user.type(field('customer_name'), 'Ana');
+    await user.type(field('product'), 'W');
+    await user.clear(field('product'));
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    expect((JSON.parse(runs(calls)[0].body!) as RunRequest).variables).toEqual({ customer_name: 'Ana', product: '' });
+    expect(field('product').getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('runs with the empty value a call sent for a required variable', async () => {
+    const sent = { request: JSON.stringify({ format: 'native', messages: [], variables: { customer_name: 'Ana', product: '' } }), response: '', truncated: false };
+    const { user, calls } = await opened([{ method: 'GET', path: /\/capture$/, reply: () => ({ body: sent }) }, ...playgroundFixtures()]);
+    await loadFromCall(user);
+    expect(field('product').value).toBe('');
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    expect((JSON.parse(runs(calls)[0].body!) as RunRequest).variables).toEqual({ customer_name: 'Ana', product: '' });
+  });
+
+  it('leaves out the empty box of an optional variable, so its default fills it', async () => {
+    const routes = playgroundFixtures();
+    const read = routes.find((r) => r.method === 'GET' && typeof r.path !== 'string' && r.path.test('/admin/v1/prompts/x'))!;
+    // The version as the fixtures hold it, with one more variable: optional, with a default.
+    const withTone: FixtureRoute = {
+      ...read,
+      reply: async (req, m) => {
+        const res = await read.reply(req, m);
+        const body = res.body as PromptVersion;
+        if (!body.resolved) return res;
+        return { ...res, body: { ...body, resolved: { ...body.resolved, variables: [...(body.resolved.variables ?? []), { name: 'tone', required: false, default: 'warm' }] } } };
+      },
+    };
+    const { user, calls } = await opened([withTone, ...routes]);
+    expect(field('tone').placeholder).toBe('warm');
+    await user.type(field('tone'), 'c');
+    await user.clear(field('tone'));
+    await user.type(field('product'), 'Widget');
+    await user.type(field('customer_name'), 'Ana');
+    await user.click(button('Run'));
+    await waitFor(() => expect(runs(calls)).toHaveLength(1));
+    expect((JSON.parse(runs(calls)[0].body!) as RunRequest).variables).toEqual({ product: 'Widget', customer_name: 'Ana' });
+  });
+
+  it('still asks for a required variable that a cleared one sits beside', async () => {
+    const { user, calls } = await opened(playgroundFixtures());
+    await user.type(field('product'), 'W');
+    await user.clear(field('product'));
+    await user.click(button('Run'));
+    // customer_name was never given: the server would refuse the run for it, and for it alone.
+    expect(runs(calls)).toHaveLength(0);
+    expect(field('customer_name').closest('.field')!.querySelector('.field-err')?.textContent).toBe('The prompt needs a value here');
+    expect(field('product').getAttribute('aria-invalid')).toBeNull();
+    expect(document.activeElement).toBe(field('customer_name'));
   });
 
   it('runs two versions side by side', async () => {

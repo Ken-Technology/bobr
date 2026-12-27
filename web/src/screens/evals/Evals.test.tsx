@@ -35,15 +35,19 @@ function cell(row: HTMLElement, header: string): HTMLElement {
 const listCalls = (calls: ApiRequest[]) => calls.filter((c) => c.path === RUNS);
 type User = ReturnType<typeof at>['user'];
 const pick = (dialog: HTMLElement, name: string) => within(dialog).getByRole('combobox', { name }) as HTMLSelectElement;
+// valueBox is the panel's Value control: a text box (with or without a list of suggestions), or a select.
+const valueBox = (dialog: HTMLElement) => within(dialog).getByLabelText<HTMLInputElement | HTMLSelectElement>('Value');
+// suggested are the values a text box offers under it, in order.
+const suggested = (dialog: HTMLElement) => [...(document.getElementById(valueBox(dialog).getAttribute('list') ?? '')?.querySelectorAll('option') ?? [])].map((o) => o.value);
 // addFilter adds one filter through Add filter: a pick from the field's list, or a name typed in.
 async function addFilter(user: User, field: string, value: string): Promise<void> {
   await user.click(screen.getByRole('button', { name: 'Add filter' }));
   const dialog = screen.getByRole('dialog', { name: 'Add filter' });
   await user.selectOptions(pick(dialog, 'Field'), field);
-  const box = within(dialog).queryByRole('textbox', { name: 'Value' });
-  if (box) await user.type(box, `${value}{Enter}`);
+  const box = valueBox(dialog);
+  if (box.tagName === 'INPUT') await user.type(box, `${value}{Enter}`);
   else {
-    await user.selectOptions(pick(dialog, 'Value'), value);
+    await user.selectOptions(box, value);
     await user.click(within(dialog).getByRole('button', { name: 'Add' }));
   }
 }
@@ -191,7 +195,7 @@ describe('evals list', () => {
     expect([q.get('operation'), q.get('kind'), q.get('limit')]).toEqual(['support.reply', 'rescore', '50']);
   });
 
-  it('offers the fields the server filters by: the suites and their operations as picks, a status by its word', async () => {
+  it('offers the fields the server filters by: the suites and their operations as suggestions, a status by its word', async () => {
     const { user } = at('#/evals');
     await runRow('run-q2');
     await user.click(screen.getByRole('button', { name: 'Add filter' }));
@@ -200,13 +204,38 @@ describe('evals list', () => {
     await user.selectOptions(pick(dialog, 'Field'), 'status');
     expect([...pick(dialog, 'Value').options].map((o) => o.textContent)).toEqual(['Running', 'Paused', 'Done', 'Stopped', 'Failed']);
     expect(pick(dialog, 'Value').value).toBe('failed');
-    // A suite is picked from the project's suites, and an operation from the ones they test: no name typed from memory.
+    // A suite's box suggests the project's suites, and an operation's the ones they test: no name typed from
+    // memory. Neither picks one for the person: the box starts empty and Add waits.
     await user.selectOptions(pick(dialog, 'Field'), 'suite');
-    expect([...pick(dialog, 'Value').options].map((o) => o.textContent)).toEqual(['support-pairwise', 'support-quality', 'support-smoke']);
-    expect(within(dialog).queryByRole('textbox', { name: 'Value' })).toBeNull();
+    expect([valueBox(dialog).tagName, valueBox(dialog).value]).toEqual(['INPUT', '']);
+    expect(suggested(dialog)).toEqual(['support-pairwise', 'support-quality', 'support-smoke']);
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toHaveProperty('disabled', true);
     await user.selectOptions(pick(dialog, 'Field'), 'operation');
-    expect([...pick(dialog, 'Value').options].map((o) => o.textContent)).toEqual(['support.reply']);
+    expect(suggested(dialog)).toEqual(['support.reply']);
     expect(window.location.hash).toBe('#/evals');
+  });
+
+  // Runs outlive their suite, and an operation may have runs no current suite tests: the list of names is what
+  // the project has now, so the box takes a name it does not hold.
+  it('takes a typed name of a suite since deleted, and of an operation no suite tests now', async () => {
+    const { calls, user } = at('#/evals');
+    await runRow('run-q2');
+    await addFilter(user, 'suite', 'gone-suite');
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?suite=gone-suite'));
+    expect(chip('Suite is gone-suite')).toBeTruthy();
+    await waitFor(() => expect(listCalls(calls).at(-1)!.query.get('suite')).toBe('gone-suite'));
+    await addFilter(user, 'operation', 'support.classify');
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?suite=gone-suite&operation=support.classify'));
+    expect(chip('Operation is support.classify')).toBeTruthy();
+    await waitFor(() => expect(listCalls(calls).at(-1)!.query.get('operation')).toBe('support.classify'));
+    // The names typed are not suggested the next time: the list is the project's suites and their operations.
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add filter' });
+    await user.selectOptions(pick(dialog, 'Field'), 'suite');
+    expect(suggested(dialog)).toEqual(['support-pairwise', 'support-quality', 'support-smoke']);
+    // A name that is none is still refused.
+    await user.type(valueBox(dialog), 'no such suite');
+    expect(within(dialog).getByRole('alert').textContent).toBe('"no such suite" is not a suite name.');
   });
 
   it('keeps the chip of a suite the address names though no suite has the name', async () => {
@@ -478,6 +507,28 @@ describe('evals list', () => {
     expect(days().at(-1)).toBe(dayOf(runs['run-q3'].created_at, new Date()));
     // The order is the page's own: the server was not asked again.
     expect(listCalls(calls)).toHaveLength(asked);
+  });
+
+  // An imported run's 0 means its tool recorded no cost: its cell is a dash, and it is no $0.00 run.
+  it('keeps the runs with no recorded cost after every cost, whichever way Cost is ordered', async () => {
+    const [real, imported] = [runs['run-q2'], runs['run-imp-1']];
+    const list: RunListItem[] = [
+      { ...imported, id: 'run-imp-a' },
+      { ...real, id: 'run-free', spent_usd: 0 },
+      { ...real, id: 'run-dear', spent_usd: 0.5 },
+      { ...imported, id: 'run-imp-b' },
+      { ...imported, id: 'run-imp-paid', spent_usd: 0.25 },
+      { ...real, id: 'run-cheap', spent_usd: 0.01 },
+    ];
+    const { user } = at('#/evals?order=cost.desc', [paged(list)]);
+    expect(cell(await runRow('run-imp-a'), 'Cost').textContent).toBe(NONE);
+    expect(cell(await runRow('run-free'), 'Cost').textContent).toBe(money(0));
+    // Highest first: the $0.00 run is the last of the costs, and the two with none come after it.
+    expect(runIds()).toEqual(['run-dear', 'run-imp-paid', 'run-cheap', 'run-free', 'run-imp-a', 'run-imp-b']);
+    await user.click(within(runsTable()).getByRole('button', { name: 'Cost' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?order=cost.asc'));
+    // Lowest first: the $0.00 run leads, and the two with none are still at the end, in the order they had.
+    expect(runIds()).toEqual(['run-free', 'run-cheap', 'run-imp-paid', 'run-dear', 'run-imp-a', 'run-imp-b']);
   });
 
   it('narrows the runs to a range picked in the toolbar, kept in the address beside the filter', async () => {
