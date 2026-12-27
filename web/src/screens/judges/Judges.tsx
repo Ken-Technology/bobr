@@ -5,23 +5,32 @@
 // then what it judges, where it disagreed with people and its recent verdicts; under "The numbers" it
 // shows the status of each version and, for its newest calibration, kappa per criterion against the bar,
 // the confusion matrix, the bias checks, the people's own agreement and the drift. The list edits many judges
-// at once (JudgesBulk.tsx) and creates one with New judge; a filter in the address narrows it by kind, status,
-// rubric or text; a judge's page edits it with Edit judge (JudgeEditor.tsx) and calibrates it with Calibrate
+// at once (JudgesBulk.tsx) and creates one with New judge; its toolbar searches it and filters it by status, kind
+// and rubric, in the address; a judge's page edits it with Edit judge (JudgeEditor.tsx) and calibrates it with Calibrate
 // (Calibrate.tsx).
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { editRole } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
+import { Chip } from '../../ui/Chip';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
-import type { Facet, Filters } from '../../ui/filter';
-import { FilterBar } from '../../ui/FilterBar';
-import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill, Status } from '../../ui/kit';
-import { matchesText, useListFilter } from '../../ui/listFilter';
+import { EntityLink } from '../../ui/EntityLink';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { type ListField, useListTools } from '../../ui/listTools';
+import { SearchField } from '../../ui/SearchField';
+import { statusOf } from '../../ui/status';
+import { StatusMark } from '../../ui/StatusIcon';
+import { Toolbar } from '../../ui/Toolbar';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { JudgeDisagreements } from './JudgeDisagreements';
 import { EditJudgeButton, NewJudgeButton } from './JudgeEditor';
@@ -31,11 +40,11 @@ import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
 import {
   type Bar, barOf, type Calibration, type CalibrationAnswer, choiceOrder, type CriterionMetrics, type DriftPoint, driftPoints,
-  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, type JudgeStatus, kappaWords, labelsLine, type RubricObject,
-  type RubricSpec, statusTone, VERSION_WORDS, versionStatuses, weakestCriterion,
+  fewestLabels, fmtKappa, heldOutWords, type JudgeObject, type JudgeOverview, type JudgeSpec, kappaWords, labelsLine, type RubricObject,
+  type RubricSpec, versionStatuses, weakestCriterion,
 } from './judges';
 
-// The list reads at most this many calibrations at once; a row past it shows "-".
+// The list reads at most this many calibrations at once; a row past it says its status was not read.
 const MAX_READS = 50;
 // A judge's length bias is flagged above this difference.
 const LENGTH_FLAG = 0.2;
@@ -46,25 +55,18 @@ const rubricPath = (name: string) => `/admin/v1/objects/rubric/${encodeURICompon
 const pct = (n: number | null | undefined) => (n === null || n === undefined ? '-' : percent(n));
 const plural = (n: number, one: string) => `${count(n)} ${n === 1 ? one : `${one}s`}`;
 
-function StatusPill({ status }: { status: JudgeStatus }) {
-  return <Pill tone={statusTone(status)}>{status}</Pill>;
-}
-
-// Runs names what a judge runs: its model, its runner (never run here) or its panel.
+// Runs names what a judge runs: its model or its panel's models as tags, or its runner (never run here).
 function Runs({ spec }: { spec: JudgeSpec }) {
   if (spec.runner) {
     return (
       <>
-        <span className="mono jg-ell" title={`runner ${spec.runner}`}>runner {spec.runner}</span>
-        <Pill tone="outline" title="This version runs no runner judge">not run</Pill>
+        <span className="jg-ell" title={`runner ${spec.runner}`}>runner {spec.runner}</span>
+        <Chip size="sm" outline title="This version runs no runner judge">not run</Chip>
       </>
     );
   }
-  if (spec.panel?.length) {
-    const panel = `panel ${spec.panel.join(', ')}`;
-    return <span className="mono jg-ell" title={panel}>{panel}</span>;
-  }
-  return <span className="mono jg-ell" title={spec.model || undefined}>{spec.model || '-'}</span>;
+  const models = spec.panel?.length ? spec.panel : spec.model ? [spec.model] : [];
+  return <>{models.map((m) => <EntityLink key={m} kind="model" name={m} variant="tag" />)}</>;
 }
 
 // ---- the list ----
@@ -100,141 +102,135 @@ function useDetails(judges: JudgeObject[] | undefined): Details | undefined {
   return state && state.key === key ? state.details : undefined;
 }
 
-// statusCells is a judge's Status and Against the bar cells, from its calibration. Past MAX_READS it is "-".
-function statusCells(j: JudgeObject, index: number, details?: Details): { status: ReactNode; distance: ReactNode } {
-  let status: ReactNode;
-  let distance: ReactNode;
-  if (index >= MAX_READS) status = <span className="muted">-</span>;
-  else if (details) {
-    const a = details.cals.get(j.name);
-    if (!a) status = <span className="muted">-</span>;
-    else {
-      status = (
-        <>
-          <StatusPill status={a.status} />
-          {a.reason && <span className="muted jg-ell jg-reason">{a.reason}</span>}
-        </>
-      );
-      if (a.calibration) {
-        const bar = barOf(details.rubrics.get(j.spec.rubric));
-        const fewest = fewestLabels(a.calibration);
-        const weakest = weakestCriterion(a.calibration);
-        distance = (
-          <>
-            {fewest !== null && <span>{heldOutWords(fewest, a.min_labels ?? bar.min_labels)}</span>}
-            {weakest && <span className="muted">{kappaWords(weakest.kappa, weakest.kappa_lower, a.min_kappa ?? bar.min_kappa)}</span>}
-          </>
-        );
-      }
-    }
-  }
-  return { status, distance };
+// answerOf is a judge's calibration answer: undefined while the calibrations load, null when it was not read (the
+// judge is past MAX_READS, or its read failed).
+function answerOf(j: JudgeObject, index: number, details?: Details): CalibrationAnswer | null | undefined {
+  if (index >= MAX_READS) return null;
+  return details ? details.cals.get(j.name) ?? null : undefined;
 }
 
-// judgeColumns are the list's columns. order is each judge's place in the list, which decides whether its
-// calibration was read.
+// distance is the Against the bar cell: the fewest held-out labels and the weakest agreement against the rubric's
+// bar. With no calibration it is nothing, and the table draws its dash.
+function distance(a: CalibrationAnswer | null | undefined, rubric?: RubricSpec | null): ReactNode {
+  if (!a?.calibration) return undefined;
+  const bar = barOf(rubric);
+  const fewest = fewestLabels(a.calibration);
+  const weakest = weakestCriterion(a.calibration);
+  return (
+    <span className="jg-dist">
+      {fewest !== null && <span>{heldOutWords(fewest, a.min_labels ?? bar.min_labels)}</span>}
+      {weakest && <span className="muted">{kappaWords(weakest.kappa, weakest.kappa_lower, a.min_kappa ?? bar.min_kappa)}</span>}
+    </span>
+  );
+}
+
+// judgeColumns are the list's columns: the status mark first, then the name. order is each judge's place in the
+// list, which decides whether its calibration was read.
 function judgeColumns(order: Map<string, number>, details?: Details): Column<JudgeObject>[] {
-  const cells = (j: JudgeObject) => statusCells(j, order.get(j.name) ?? MAX_READS, details);
-  const wrap = (className: string, node: ReactNode) => (node === undefined ? undefined : <span className={className}>{node}</span>);
+  const read = (j: JudgeObject) => answerOf(j, order.get(j.name) ?? MAX_READS, details);
   return [
     {
-      // The space reads "helpful v2" to a screen reader and in the row's checkbox name; the flex row draws the gap.
-      key: 'judge', header: 'Judge', cell: (j) => (
-        <span className="jg-who">
-          <a className="ent mono jg-name" href={href('judges', j.name)}>{j.name}</a>{' '}
-          <span className="muted jg-v">v{j.version}</span>
-        </span>
-      ),
+      // As narrow as its icon: the header is for a screen reader and the columns menu.
+      key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      cell: (j) => {
+        const a = read(j);
+        if (a === undefined) return null;
+        if (a === null) return <StatusMark tone="none" label="Status not read" />;
+        // The kit's mark and word for the status (ui/status.ts), then the server's reason.
+        return <StatusMark value={a.status} label={a.reason ? `${statusOf(a.status).word}: ${a.reason}` : undefined} />;
+      },
     },
-    { key: 'kind', header: 'Kind', hidePhone: true, cell: (j) => <span className="muted">{j.spec.kind}</span> },
-    { key: 'runs', header: 'Runs', cell: (j) => <span className="jg-runs"><Runs spec={j.spec} /></span> },
-    { key: 'rubric', header: 'Rubric', mono: true, hidePhone: true, cell: (j) => <span className="jg-ell">{j.spec.rubric}</span> },
-    // A cell with nothing to show is left empty, so the table draws its dash rather than a blank under a label.
-    { key: 'status', header: 'Status', cell: (j) => wrap('jg-status', cells(j).status) },
-    { key: 'dist', header: 'Against the bar', cell: (j) => wrap('jg-dist', cells(j).distance) },
+    {
+      // The space reads "helpful v2" to a screen reader and in the row's checkbox name; the flex row draws the gap.
+      key: 'judge', header: 'Judge', hideable: false, cell: (j) => {
+        const a = read(j);
+        return (
+          <span className="jg-who">
+            <a className="ent jg-name" href={href('judges', j.name)}>{j.name}</a>{' '}
+            <span className="muted jg-v">v{j.version}</span>{' '}
+            {a?.reason && <Chip size="sm" tone={a.status === 'advisory' ? 'warn' : 'neutral'} className="jg-why" title={a.reason}>{a.reason}</Chip>}
+          </span>
+        );
+      },
+    },
+    { key: 'kind', header: 'Kind', phone: 'hide', cell: (j) => <span className="muted">{j.spec.kind}</span> },
+    // A judge that names no model, panel or runner has nothing here: null, so the table draws its dash.
+    { key: 'runs', header: 'Runs', phone: 'line', phoneLabel: false, cell: (j) => (j.spec.runner || j.spec.model || j.spec.panel?.length ? <span className="jg-runs"><Runs spec={j.spec} /></span> : null) },
+    // Plain text: the one link that carries a judge's name is its own, and a rubric is often named as its judge.
+    { key: 'rubric', header: 'Rubric', phone: 'hide', cell: (j) => j.spec.rubric },
+    { key: 'dist', header: 'Against the bar', phone: 'line', phoneLabel: false, cell: (j) => distance(read(j), details?.rubrics.get(j.spec.rubric)) },
   ];
 }
 
 const KINDS = ['classify', 'pairwise'];
 const STATUSES = ['uncalibrated', 'advisory', 'gate'];
-
-// judgeMatches says whether a judge passes the list's filter. Its status is known once its calibration is read,
-// which the list does for the first MAX_READS judges, so a status filter keeps no other judge.
-function judgeMatches(j: JudgeObject, f: Filters, q: string, details?: Details): boolean {
-  if (f.kind && j.spec.kind !== f.kind) return false;
-  if (f.rubric && j.spec.rubric !== f.rubric) return false;
-  if (f.status && details?.cals.get(j.name)?.status !== f.status) return false;
-  return matchesText(q, j.name, j.spec.rubric, j.spec.model, j.spec.runner, ...(j.spec.panel ?? []));
-}
+// A status in the filter reads as it does beside its mark: "Not trusted yet" for advisory.
+const STATUS_WORDS = Object.fromEntries(STATUSES.map((s) => [s, statusOf(s).word]));
+// What the plain words of the search look in.
+const judgeText = (j: JudgeObject) => [j.name, j.spec.rubric, j.spec.model, j.spec.runner, ...(j.spec.panel ?? [])];
 
 export function JudgeList() {
   const { data, error, reload } = useApi<JudgeObject[]>('/admin/v1/objects/judge');
   const judges = useMemo(() => (data ? [...data].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) : undefined), [data]);
   const details = useDetails(judges);
-  // A person with the change role ticks judges; the bar above the table holds the list's actions.
-  const changer = can(useSession(), 'change');
-  const facets: Facet[] = [
-    { key: 'kind', label: 'kind', values: KINDS },
-    { key: 'status', label: 'status', values: STATUSES },
-    { key: 'rubric', label: 'rubric', values: [...new Set((judges ?? []).map((j) => j.spec.rubric))].sort() },
-  ];
-  const filter = useListFilter('judges', facets);
-  const shown = (judges ?? []).filter((j) => judgeMatches(j, filter.filters, filter.q, details));
-  // A status filter waits for the calibrations, so it never says "No judges match." before they come.
-  const waiting = !!filter.filters.status && !details && !!judges?.length;
-  const sel = useSelection(filter.scope, judges ? shown.map((j) => j.name) : undefined);
-  const picked = shown.filter((j) => sel.selected.has(j.name));
-  const bulk = useBulk({ noun: 'judges', actions: judgeActions(), picked, onClear: sel.clear, reload });
+  // A person with the change role ticks judges; the bar docked under the list holds the list's actions.
+  const session = useSession();
+  const changer = can(session, 'change');
+  // New judge draws nothing for a role that may not write a judge: the empty state then has no action.
+  const mayCreate = can(session, editRole('judge'));
+  const rubrics = useMemo(() => [...new Set((judges ?? []).map((j) => j.spec.rubric))].sort(), [judges]);
+  // A judge's status is known once its calibration is read, which the list does for the first MAX_READS judges:
+  // a judge with none has no value, so a status filter never keeps it.
+  const fields = useMemo<ListField<JudgeObject>[]>(() => [
+    { key: 'status', label: 'Status', values: STATUSES, words: STATUS_WORDS, first: 'advisory', get: (j) => details?.cals.get(j.name)?.status },
+    { key: 'kind', label: 'Kind', values: KINDS, get: (j) => j.spec.kind },
+    { key: 'rubric', label: 'Rubric', values: rubrics, get: (j) => j.spec.rubric },
+  ], [details, rubrics]);
+  const tools = useListTools({ path: 'judges', rows: judges, fields, text: judgeText, noun: ['judge', 'judges'] });
+  const byStatus = /(^|\s)-?status:/.test(tools.builder.value);
+  // A status filter waits for the calibrations, so it never says "No judges match" before they come.
+  const waiting = byStatus && !details && !!judges?.length;
+  const sel = useSelection(tools.scope, judges ? tools.rows.map((j) => j.name) : undefined);
+  const picked = tools.rows.filter((j) => sel.selected.has(j.name));
+  const bulk = useBulk({ noun: 'judges', actions: judgeActions(), picked, onClear: sel.clear, reload, dock: 'foot' });
   const order = useMemo(() => new Map((judges ?? []).map((j, i) => [j.name, i])), [judges]);
-  const banner = changer ? bulk.banner : null;
-  const empty = (
-    <EmptyState title="No judges yet">
-      {changer
-        ? 'A judge grades answers with a rubric. Create one with New judge.'
-        : 'A judge grades answers with a rubric. Someone with the change role creates one here.'}
-    </EmptyState>
-  );
-  let body;
-  // A reload after a bulk write keeps the rows it has until the answer comes.
-  if (error) body = <ErrorState error={error} onRetry={reload} />;
-  else if (!judges) body = null;
-  else if (!judges.length && !banner) body = empty;
-  else {
-    // A delete that emptied the list keeps its banner, and its undo, above the empty state. The banner stays in
-    // one place either way, so an undo that brings the rows back keeps what the banner says.
-    body = (
-      <div className="scroll">
-        <div className="content">
-          {banner}
-          {judges.length ? (
-            <>
-              <div className="jg-filter">
-                <FilterBar facets={facets} value={filter.filters} free={filter.q} placeholder="Filter judges" onChange={filter.onChange} />
-                {filter.filters.status && judges.length > MAX_READS && (
-                  <p className="jg-fnote">
-                    Status is read for the first {count(MAX_READS)} judges by name; a judge past them never matches a status filter.
-                  </p>
-                )}
-              </div>
-              <Card className="jg-list">
-                {changer && bulk.bar}
-                {!waiting && (
-                  <DataTable label="Judges" rows={shown} columns={judgeColumns(order, details)} rowKey={(j) => j.name}
-                    selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined}
-                    empty={<EmptyState title="No judges match." action={<a className="link" href={filter.clear}>Clear the filter</a>} />} />
-                )}
-              </Card>
-            </>
-          ) : empty}
-          {bulk.drawer}
-        </div>
-      </div>
-    );
-  }
+  const columns = useMemo(() => judgeColumns(order, details), [order, details]);
+  const cols = useColumns('judges', columns);
+  const [density, setDensity] = useDensity('judges');
+  // With no judge at all the page is its empty state, whatever filter the address holds: New judge sits there,
+  // and there is nothing to search.
+  const none = !!judges && judges.length === 0;
   return (
     <>
-      <SectionHeader tab="judges" actions={<NewJudgeButton />} />
-      {body}
+      <SectionHeader tab="judges" actions={none ? undefined : <NewJudgeButton />} />
+      {!none && (
+        <Toolbar label="Judges" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+          <SearchField {...tools.search} placeholder="Search judges" help />
+          <FilterBuilder {...tools.builder} />
+        </Toolbar>
+      )}
+      {byStatus && (judges?.length ?? 0) > MAX_READS && (
+        <p className="jg-fnote">Status is read for the first {count(MAX_READS)} judges by name; a judge past them never matches a status filter.</p>
+      )}
+      {changer && bulk.banner}
+      {/* A reload after a bulk write keeps the rows it has until the answer comes. */}
+      <ListBody label="Judges" density={density} loading={(!judges && !error) || waiting} error={error} onRetry={reload} {...tools.body}
+        filtered={tools.body.filtered && !none}
+        empty={{
+          icon: 'scale', title: 'No judges yet',
+          body: mayCreate
+            ? 'A judge grades answers with a rubric, so an eval can score what code cannot check.'
+            : 'A judge grades answers with a rubric. Someone with the change role creates one here.',
+          // NewJudgeButton draws its editor beside its button, so here inside the empty state (a sheet has no
+          // portal): .jg-new gives the editor back the page's alignment and text colour.
+          action: mayCreate ? <span className="jg-new"><NewJudgeButton /></span> : undefined,
+        }}>
+        <DataTable label="Judges" rows={tools.rows} columns={cols.columns} rowKey={(j) => j.name} stickyHeader density={density}
+          selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
+      </ListBody>
+      {/* The bar of the ticked judges is docked under the list (dock "foot"), and stays while the rows scroll. */}
+      {changer && bulk.bar}
+      {bulk.drawer}
     </>
   );
 }
@@ -248,7 +244,7 @@ function Versions({ answer }: { answer: CalibrationAnswer }) {
       {versionStatuses(answer).map((v) => (
         <div key={v.version} className="jg-ver">
           <span className="mono jg-vn">v{v.version}</span>
-          <Pill tone={statusTone(v.status)}>{VERSION_WORDS[v.status]}</Pill>
+          <StatusMark value={v.status} word />
           <span className="muted jg-ell">{v.reason}</span>
           <span className="muted jg-r">{v.calibrated ? `Calibrated ${dateShort(v.calibrated)}` : 'Never calibrated'}</span>
         </div>
@@ -390,7 +386,7 @@ function Check({ label, hint, value, status }: { label: string; hint: string; va
         <span className="muted jg-hint">{hint}</span>
       </span>
       <span className="mono jg-r">{value}</span>
-      <span className="jg-r">{status && <Status tone={status.tone}>{status.text}</Status>}</span>
+      <span className="jg-r">{status && <StatusMark tone={status.tone} word={status.text} />}</span>
     </div>
   );
 }
@@ -539,16 +535,16 @@ function NotCalibrated({ overview }: { overview: JudgeOverview }) {
     <Card>
       <CardHeader title="Calibration" />
       {what.runner ? (
-        <EmptyState title="Not run">
+        <EmptyState icon="scale" title="Not run">
           This version runs no runner judge: a run or calibration that uses it is refused.{' '}
           {mayCalibrate ? 'Pick a model or a panel with Edit judge to calibrate it.' : (
             <>Name a <code className="mono">model</code> or a <code className="mono">panel</code> to calibrate it.</>
           )}
         </EmptyState>
       ) : what.kind === 'pairwise' ? (
-        <EmptyState title="No numbers">A judge that compares two answers is not calibrated yet, so it has no numbers to show.</EmptyState>
+        <EmptyState icon="scale" title="No numbers">A judge that compares two answers is not calibrated yet, so it has no numbers to show.</EmptyState>
       ) : (
-        <EmptyState title="Not calibrated yet">
+        <EmptyState icon="scale" title="Not calibrated yet">
           Label outputs in <a className="link" href={href('labels', what.rubric)}>Labels</a>, then{' '}
           {mayCalibrate ? (
             'calibrate it with Calibrate at the top of the page.'
@@ -569,7 +565,7 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
   // shows at the top.
   let body;
   if (error instanceof ApiError && error.status === 404) {
-    body = <EmptyState title={`No judge named ${name}`} action={<a className="link" href={href('judges')}>All judges</a>} />;
+    body = <EmptyState icon="scale" title={`No judge named ${name}`} action={<a className="link" href={href('judges')}>All judges</a>} />;
   } else if (error) {
     body = <ErrorState error={error} onRetry={reload} />;
   } else if (!o) {
@@ -611,12 +607,13 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
         icon="scale"
         crumbs={[{ label: 'Judges', href: href('judges') }]}
         title={name}
-        actions={o && !error && (
-          <span className="jg-hs">
-            <span className="mono muted">v{o.version}</span>
-            <EditJudgeButton name={name} onSaved={reload} />
+        status={o && !error && (
+          <span className="jg-hst">
+            <StatusMark value={o.trust.status} word />
+            <Chip size="sm" outline title={`Version ${count(o.version)}`}>v{o.version}</Chip>
           </span>
         )}
+        actions={o && !error && <EditJudgeButton name={name} onSaved={reload} />}
       />
       <div className="scroll">
         <div className="content jg-stack">{body}</div>

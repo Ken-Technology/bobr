@@ -33,6 +33,9 @@ const path = (name: string) => `/admin/v1/objects/rubric/${encodeURIComponent(na
 // distinct is the messages that are set, each once, in order.
 const distinct = (messages: (string | undefined)[]) => [...new Set(messages.filter((m): m is string => !!m))];
 
+// rubricReady says a new rubric's required fields are filled: it asks a question, and each question has its name.
+const rubricReady = (d: RubricSpec) => !!d.criteria?.length && d.criteria.every((c) => !!c.name);
+
 // RubricEditor edits the rubric called name, or creates one when name is absent. Delete is offered when
 // onDeleted is given.
 export function RubricEditor({ name, onClose, onSaved, onDeleted }: {
@@ -56,7 +59,7 @@ export function RubricEditor({ name, onClose, onSaved, onDeleted }: {
   }
   const users = name === undefined ? [] : usedBy(name, (judges.data ?? []) as unknown as JudgeObject[]);
   return (
-    <ObjectEditor<RubricSpec> kind="rubric" noun="rubric" object={object.data} wide initial={INITIAL} nameHint={NAME_HINT}
+    <ObjectEditor<RubricSpec> kind="rubric" noun="rubric" object={object.data} wide initial={INITIAL} nameHint={NAME_HINT} ready={rubricReady}
       problem={rubricProblem} describe={describeRubric} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}
       notice={(before, after) => {
         const said = [rubricNotice(before, after, users), ...rubricWarnings(after)].filter((t): t is string => !!t);

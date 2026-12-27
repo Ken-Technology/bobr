@@ -37,6 +37,9 @@ const tick = () => act(async () => {
   vi.advanceTimersByTime(3000);
 });
 
+// said is the toast with this text, if one is on screen.
+const said = (text: string) => [...document.querySelectorAll('.toast-m')].find((m) => m.textContent === text) ?? null;
+
 // never is helpful before its first calibration, with labelled answers to calibrate on.
 const never = {
   ...overviews.helpful,
@@ -46,6 +49,61 @@ const never = {
 
 describe('calibrate a judge from its page', () => {
   afterEach(() => vi.useRealTimers());
+
+  it('says in a toast that a longer calibration started, with its run one press away, then that it ended', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    const card = await trust();
+    await start(user, 'Calibrate tone v1?');
+    await within(card).findByText(/^Calibrating in run/);
+    const started = said('Started calibrating the judge tone.');
+    expect(started).toBeTruthy();
+    expect(within(started!.closest('.toast') as HTMLElement).getByRole('button', { name: 'Open the run' })).toBeTruthy();
+    await tick();
+    await tick();
+    await waitFor(() => expect(said('Calibrated the judge tone.')).toBeTruthy());
+    expect(said('Started calibrating the judge tone.')).toBeNull();
+  });
+
+  it('opens the run from the toast', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    await start(user, 'Calibrate tone v1?');
+    await user.click(await screen.findByRole('button', { name: 'Open the run' }));
+    expect(window.location.hash).toBe('#/evals/runs/run-cal-t5');
+    expect(said('Started calibrating the judge tone.')).toBeNull();
+  });
+
+  it('takes the started toast away when the judge\'s page is left', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/judges/tone' });
+    await start(user, 'Calibrate tone v1?');
+    await waitFor(() => expect(said('Started calibrating the judge tone.')).toBeTruthy());
+    // The list is the same screen, so only the page that started it takes the toast with it.
+    window.location.hash = '#/judges';
+    await screen.findByRole('table', { name: 'Judges' });
+    expect(said('Started calibrating the judge tone.')).toBeNull();
+  });
+
+  it('says in a toast that a calibration finished while it waited, with no run to open', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
+    await start(user, 'Calibrate helpful v2?');
+    await waitFor(() => expect(said('Calibrated the judge helpful.')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Open the run' })).toBeNull();
+  });
+
+  it('takes the started toast away when the run ends without a calibration, and leaves the reason to the card', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const failed = { ...toneRun('failed'), stop_reason: 'the judge model is not reachable' };
+    const { user } = renderWithApp({ routes: [{ method: 'GET', path: RUN, reply: () => ({ body: failed }) }, ...fixtures], hash: '#/judges/tone' });
+    const card = await trust();
+    await start(user, 'Calibrate tone v1?');
+    await within(card).findByText(/^Calibrating in run/);
+    expect(said('Started calibrating the judge tone.')).toBeTruthy();
+    await tick();
+    await within(card).findByText(/^The calibration run/);
+    expect(document.querySelector('.toast-m')).toBeNull();
+  });
 
   it('asks first, saying how many labelled answers and judge calls it takes', async () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: '#/judges/tone' });

@@ -32,6 +32,13 @@ afterEach(() => {
 const box = (re: RegExp) => screen.findByRole('checkbox', { name: re });
 const bar = () => screen.getByRole('group', { name: 'Selected judges' });
 const judge = (name: string) => (judgeObjects as JudgeObject[]).find((j) => j.name === name);
+// toastWith is the toast that says this. The list's footer count is a status too, so the role alone names two:
+// the toast is looked for among the toasts.
+const toastWith = (text: string) => waitFor(() => {
+  const t = [...document.querySelectorAll<HTMLElement>('.toasts .toast')].find((el) => el.textContent?.includes(text));
+  if (!t) throw new Error(`no toast says ${text}`);
+  return t;
+});
 
 describe('judges bulk edits', () => {
   it('sets max tokens and temperature on two judges in one change set, each a new uncalibrated version', async () => {
@@ -56,14 +63,14 @@ describe('judges bulk edits', () => {
     expect(within(list).getByText('tone')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
 
-    const status = await screen.findByRole('status');
+    const status = await toastWith('Set max tokens to 400 and temperature to 0 on 2 judges.');
     expect(status.textContent).toContain('Set max tokens to 400 and temperature to 0 on 2 judges.');
     expect(status.textContent).toContain('One entry in history.');
     expect(judge('helpful')).toMatchObject({ version: 3, spec: { model: 'small-2', max_tokens: 400, temperature: 0 } });
     expect(judge('tone')).toMatchObject({ version: 2, spec: { max_tokens: 400, temperature: 0 } });
     expect([...sets.values()].at(-1)!.set.title).toBe('Set max tokens to 400 and temperature to 0 on 2 judges');
     // The list reads the new versions: uncalibrated until calibrated again.
-    expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByText('uncalibrated')).toBeTruthy();
+    expect(await within((await screen.findByRole('link', { name: 'tone' })).closest('tr')!).findByRole('img', { name: /^Not calibrated/ })).toBeTruthy();
   });
 
   it('sets a model only on a judge that runs one model', async () => {
@@ -83,7 +90,7 @@ describe('judges bulk edits', () => {
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).queryByText('jury')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
-    const status = await screen.findByRole('status');
+    const status = await toastWith('Set the model to large-1 on 1 judge.');
     expect(status.textContent).toContain('Set the model to large-1 on 1 judge.');
     expect(within(status).getByText('large-1').className).toContain('mono');
     expect(judge('tone')!.spec.model).toBe('large-1');
@@ -123,7 +130,7 @@ describe('judges bulk edits', () => {
     expect(within(list).getByText('helpful-v2')).toBeTruthy();
     expect(within(list).getByText('support-quality')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
-    const status = await screen.findByRole('status');
+    const status = await toastWith('Renamed judge helpful to helpful-v2.');
     expect(status.textContent).toContain('Renamed judge helpful to helpful-v2.');
     expect(status.textContent).toContain('One entry in history.');
     expect(await screen.findByRole('link', { name: 'helpful-v2' })).toBeTruthy();
@@ -142,7 +149,7 @@ describe('judges bulk edits', () => {
     expect(dialog.textContent).toContain('Deletes spare, tone.');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Delete 2 judges' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Deleted 2 judges.');
+    expect((await toastWith('Deleted 2 judges.')).textContent).toContain('Deleted 2 judges.');
     expect(judgeObjects.map((j) => j.name)).toEqual(['helpful', 'helpful-pair']);
   });
 
@@ -159,14 +166,14 @@ describe('judges bulk edits', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Delete 2 judges' }));
     expect(await screen.findByText('No judges yet')).toBeTruthy();
-    const status = screen.getByRole('status');
+    const status = await toastWith('Deleted 2 judges. One entry in history.');
     expect(status.textContent).toContain('Deleted 2 judges. One entry in history.');
     await user.click(within(status).getByRole('button', { name: 'Undo all 2' }));
     const undo = await screen.findByRole('dialog', { name: 'Undo · Delete 2 judges' });
     await user.click(await within(undo).findByRole('button', { name: 'Undo 2 changes' }));
     // The rows come back under the same banner, which now says what the undo did and offers no second undo.
     expect(await screen.findByRole('link', { name: 'spare' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('Undid 2 changes.');
+    expect((await toastWith('Undid 2 changes.')).textContent).toContain('Undid 2 changes.');
     expect(screen.queryByRole('button', { name: 'Undo all 2' })).toBeNull();
   });
 

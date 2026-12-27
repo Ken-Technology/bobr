@@ -48,6 +48,9 @@ const TEMPLATES: { value: Template; label: string; hint: string }[] = [
 ];
 const rubricHint = (o: ApiObject) => rubricLine(o.spec as unknown as RubricSpec);
 
+// judgeReady says a new judge's required fields are filled: its rubric, and the model or the panel that grades.
+const judgeReady = (d: JudgeSpec) => !!d.rubric && (!!d.runner || !!d.model || !!d.panel?.length);
+
 // JudgeEditor creates a judge (no object, no name) or edits a stored one: object, or name, which it reads
 // first, with a loading panel of the same name meanwhile. onSaved gets the saved judge; Delete is offered
 // when onDeleted is given. The caller closes the drawer in onSaved and onDeleted.
@@ -72,7 +75,7 @@ export function JudgeEditor({ object, name, onClose, onSaved, onDeleted }: {
     );
   }
   return (
-    <ObjectEditor<JudgeSpec> kind="judge" noun="judge" object={stored} wide initial={INITIAL} nameHint={NAME_HINT}
+    <ObjectEditor<JudgeSpec> kind="judge" noun="judge" object={stored} wide initial={INITIAL} nameHint={NAME_HINT} ready={judgeReady}
       problem={judgeProblem} describe={describeJudge} onClose={onClose} onSaved={onSaved} {...(onDeleted ? { onDeleted } : {})}
       // A save makes the version one above the one the draft is based on: the stored one, or the latest one after
       // Load the latest version.
