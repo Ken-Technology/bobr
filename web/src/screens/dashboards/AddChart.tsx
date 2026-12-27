@@ -19,7 +19,7 @@ import { bysOf, TRACE_MEASURES, traceMeasure } from '../traces/list';
 import type { DashAddress } from './address';
 import { DASH_FIELDS } from './DashBar';
 import { DashChart } from './DashChart';
-import { subtitleOf } from './DashGrid';
+import { emptyOf, subtitleOf } from './DashGrid';
 import { planFor, type Scope, shapeOf, windowOf } from './plan';
 import type { ChartDef, DashboardChart } from './presets';
 import { useClock, useDashboard } from './useDashboard';
@@ -109,7 +109,7 @@ function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddr
       <p>{c ? `Over the dashboard's range${address.where.trim() ? ' and filter' : ''}, grouped as the chart is saved.` : 'Pick a metric to see the chart here.'}</p>
       {c && a && (
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope)} loading={a.loading} error={a.error}
-          empty={none ? (ofTraces(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
+          empty={none ? emptyOf(c, scope) : undefined}
           total={shape && c.type !== 'number' && shape.total !== null ? formatValue(shape.total, shape.unit) : undefined}>
           {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />}
         </ChartCard>

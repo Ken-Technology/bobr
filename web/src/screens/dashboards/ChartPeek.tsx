@@ -18,9 +18,8 @@ import { toast } from '../../ui/Toast';
 import { formatValue, OTHER } from '../analytics/analytics';
 import { groupCalls } from '../calls/calls';
 import { callColumns, callDay, callId } from '../calls/columns';
-import { traceMeasure } from '../traces/list';
 import { DashChart } from './DashChart';
-import { subtitleOf } from './DashGrid';
+import { emptyOf, subtitleOf } from './DashGrid';
 import { against, behind, type Open, peekRequests, type SeriesRow, seriesRows } from './peek';
 import { type Scope, shapeOf } from './plan';
 import type { ChartDef, Dashboard } from './presets';
@@ -112,7 +111,7 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
       <div className="dash-pk-body">
         {controls}
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope, byLabel)} loading={series.loading} error={series.error} onRetry={reload}
-          empty={none ? (traceMeasure(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
+          empty={none ? emptyOf(c, scope) : undefined}
           total={shape && c.type !== 'number' && shape.total !== null ? format(shape.total) : undefined} totalHref={whole?.href}>
           {shape && (
             <DashChart chart={c} shape={shape} scope={scope} buckets={p.buckets} now={now} height={260} selected={row?.key}

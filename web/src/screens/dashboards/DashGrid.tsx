@@ -8,7 +8,7 @@ import { ChartCard } from '../../ui/ChartCard';
 import { formatValue } from '../analytics/analytics';
 import { traceMeasure } from '../traces/list';
 import { DashChart, drillFor } from './DashChart';
-import { groupOf, type Plan, type Scope, shapeOf } from './plan';
+import { groupOf, type Plan, type Scope, shapeOf, whereOf } from './plan';
 import type { ChartDef } from './presets';
 import type { Answer } from './useDashboard';
 
@@ -18,6 +18,13 @@ export function subtitleOf(c: ChartDef, scope: Scope, byLabel?: string): string 
   const by = (c.query.measures?.length ?? 0) > 1 || c.type === 'number' ? undefined : groupOf(c, scope);
   const per = c.type === 'line' ? `per ${scope.interval}` : 'in this range';
   return by ? `By ${byLabel ?? by.replace(/_/g, ' ')}, ${per}` : per[0].toUpperCase() + per.slice(1);
+}
+
+// emptyOf says why a chart has nothing to draw: its filter, the dashboard's or its own, matches nothing, or the
+// range holds nothing. A stored dashboard has no page-wide empty state, so each card says it.
+export function emptyOf(c: ChartDef, scope: Scope): string {
+  const things = traceMeasure(c.query.measures?.[0] ?? '') ? 'traces' : 'calls';
+  return whereOf(c, scope) ? `No ${things} match this filter` : `No ${things} in this range`;
 }
 
 export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor, byLabel, cardActions, words }: {
@@ -41,7 +48,7 @@ export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor
         return (
           <ChartCard key={c.key} title={c.title} subtitle={subtitleOf(c, scope, byLabel)} span={c.span} expandHref={expandFor(c)}
             loading={a.loading} error={a.error} onRetry={reload}
-            empty={none ? (traceMeasure(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
+            empty={none ? emptyOf(c, scope) : undefined}
             // The value of the range, in the card's own header slot, a link to the calls behind the chart. A number
             // card says its value once, large, in its body, and a range with no value has none to head the card.
             total={shape && c.type !== 'number' && shape.total !== null ? formatValue(shape.total, shape.unit) : undefined}

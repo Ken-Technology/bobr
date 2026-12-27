@@ -297,7 +297,7 @@ describe("the project's own dashboards", () => {
     const { calls, user } = await renderSettled({ routes: withViews(shared('team', [quiet])), hash: '#/dashboards/team' });
     // Not the page-level empty state: the card says it has nothing, and keeps its menu.
     expect(cards()).toEqual(['Quiet']);
-    expect(within(box('Quiet')).getByText('No calls in this range')).toBeTruthy();
+    expect(within(box('Quiet')).getByText('No calls match this filter')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
     expect(filled()).toEqual(['Add chart']);
     await menu(user, 'More for Quiet', 'Edit chart');
@@ -312,7 +312,9 @@ describe("the project's own dashboards", () => {
     await renderSettled({ routes: withViews(shared('team', [calls1])), hash: '#/dashboards/team?where=operation%3Anothing.here' });
     expect(cards()).toEqual(['Calls']);
     expect(within(box('Calls')).getByRole('button', { name: 'More for Calls' })).toBeTruthy();
-    expect(screen.queryByText('No calls match this filter')).toBeNull();
+    // The card says it, in the page's words; the page has no empty state of its own, and no second Clear filter.
+    expect(within(box('Calls')).getByText('No calls match this filter')).toBeTruthy();
+    expect(screen.queryByText('Clear the filter to see every call in the range.')).toBeNull();
   });
 
   it('draw a key with no value as the dash, after the keys that have one, in the bar list, the table and the open chart', async () => {
