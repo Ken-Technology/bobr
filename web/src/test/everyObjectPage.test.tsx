@@ -19,7 +19,7 @@ const DEMO: FixtureRoute[] = Object.values(import.meta.glob<{ fixtures?: Fixture
 export const OBJECTS = [
   '#/operations/support.reply', '#/operations/support.reply/route', '#/operations/support.reply/changes',
   '#/models/large-1', '#/vendors/fake-a', '#/families/swift', '#/catalog/acme/swift-4',
-  '#/agents/support-bot', '#/tenants/tenant-7',
+  '#/agents/support-bot', '#/agents/support-bot/traces', '#/agents/support-bot/access', '#/tenants/tenant-7',
   '#/budget/quota.caller.pr-reviewer', '#/budget/tenant-cap', '#/budget/fake-a-monthly',
   '#/alerts/support-errors', '#/alerts/nightly-traffic',
   '#/prompts/support%2Freply-system', '#/prompts/support%2Freply-system?tab=diff', '#/prompts/support%2Freply-system?tab=labels', '#/prompts/support%2Freply-system?tab=bindings',

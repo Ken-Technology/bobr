@@ -113,7 +113,7 @@ Recently viewed is the last eight pages, kept in the browser per project and per
 | -- | -- | -- |
 | Home | Home | `#/home`, and an empty address |
 | Inbox | Inbox | `#/inbox`; `?state=auto_applied`, `?state=dismissed`, `&group=<group>`, `&kind=<kind>` |
-| Agents | Agents | `#/agents`, one agent at `#/agents/<name>`; Connect an agent at `#/agents?connect=`, one client's steps at `#/agents?connect=<client>` |
+| Agents | Agents | `#/agents`, one agent at `#/agents/<name>` with its tabs at `#/agents/<name>/traces` and `#/agents/<name>/access`; Connect an agent at `#/agents?connect=`, one client's steps at `#/agents?connect=<client>` |
 | Agents | API keys | `#/keys` |
 | Agents | People | `#/people` |
 | Operations | Operations | `#/operations`, `#/operations/<name>`, with `/route` and `/changes` |
