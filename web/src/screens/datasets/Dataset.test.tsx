@@ -357,8 +357,8 @@ describe('call viewer: scores and Add to dataset', () => {
     expect(await screen.findByText('No scores on this call.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Attempts' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Tokens' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Captured text' })).toBeTruthy();
-    expect(await screen.findByText('Request')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Input' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Output' })).toBeTruthy();
   });
 
   it('says when the scores cannot be read, and keeps the rest of the panel', async () => {
@@ -369,7 +369,7 @@ describe('call viewer: scores and Add to dataset', () => {
     const { calls, user } = renderWithApp({ routes: [failing, ...callRoutes([callRow()]), ...fixtures], hash: `#/calls/${CALL}` });
     expect(await screen.findByText(/Scores could not be read\./)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Attempts' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Captured text' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Input' })).toBeTruthy();
     const before = calls.filter((c) => c.path.endsWith('/scores')).length;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/scores')).length).toBe(before + 1));

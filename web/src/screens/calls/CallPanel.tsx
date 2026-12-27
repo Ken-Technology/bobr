@@ -1,22 +1,27 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One call's panel: its header and stats, the timeline of vendor attempts, the tokens, and the
-// captured text. Captured text comes from an outside caller: it is only ever React text, never
-// markup, a link or an image source.
-import { useId, useMemo, useState } from 'react';
+// One call's detail: its chips, its captured request and response as Input and Output, its attributes
+// (the header facts and stats, the route, the timeline of vendor attempts, the tokens) and its feedback,
+// drawn in the step frame (CallParts.tsx) the traces screen uses too. CallPanel is that detail in a side
+// panel. Captured text comes from an outside caller: it is only ever React text, never markup, a link or
+// an image source.
+import { type ReactElement, type ReactNode, useId, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText, ModelThinking, ThinkingLevels } from '../../api/types';
 import { duration, money, tokens, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
+import { StatusIcon } from '../../ui/StatusIcon';
 import { ValueRows } from '../../ui/ValueRows';
 import { tierName } from '../registry/Load';
 import type { TenantKeyList } from '../registry/registry';
 import { errorWords, finishNote, pickOf, span, statusOf, thinkingLine, traceLink, zeroRetention } from './calls';
+import { StepFrame, StepSection, type StepTab, TextSection } from './CallParts';
 import { CallRoute } from './CallRoute';
-import { LIMIT, type Parsed, parseRequest, parseResponse, type Turn } from './capture';
+import { parseRequest, parseResponse } from './capture';
 import { MediaFacts } from './MediaFacts';
 import { Verdicts } from './Verdicts';
 import { CallEval } from '../datasets/Dataset';
@@ -82,68 +87,6 @@ function Tokens({ a }: { a: CallRow }) {
   );
 }
 
-// Arguments draws a tool call's arguments as rows when they are a JSON object or list, and any other text as
-// it is. bobr re-encodes the arguments anyway; a tool result is shown exactly as it was sent.
-function Arguments({ text }: { text: string }) {
-  let v: unknown;
-  try {
-    v = JSON.parse(text);
-  } catch {
-    v = undefined;
-  }
-  return typeof v === 'object' && v !== null ? <ValueRows value={v} /> : <pre className="mono">{text}</pre>;
-}
-
-function TurnView({ t }: { t: Turn }) {
-  switch (t.kind) {
-    case 'thinking':
-      return (
-        <div className="tn">
-          <span className="role">{t.role}</span>
-          <details className="think">
-            <summary>Thinking</summary>
-            <div className="think-t">{t.text}</div>
-          </details>
-        </div>
-      );
-    case 'tool_call':
-    case 'tool_result':
-      return (
-        <div className="tn">
-          <span className="role">{t.role}</span>
-          <div className="tool">
-            <div className="lbl">{t.kind === 'tool_call' ? <>Calls <span className="mono">{t.name}</span></> : 'Tool result'}</div>
-            {t.kind === 'tool_call' ? <Arguments text={t.text} /> : <pre className="mono">{t.text}</pre>}
-          </div>
-        </div>
-      );
-    default:
-      return <div className="tn"><span className="role">{t.role}</span>{t.text}</div>;
-  }
-}
-
-function TextBox({ label, parsed }: { label: string; parsed: Parsed }) {
-  let body;
-  if ('raw' in parsed) {
-    body = (
-      <>
-        {parsed.raw ? <pre className="raw mono">{parsed.raw}</pre> : <div className="tn muted">Empty.</div>}
-        {parsed.cut && <div className="cut">Cut at {LIMIT.toLocaleString('en-US')} characters.</div>}
-      </>
-    );
-  } else if (!parsed.turns.length) {
-    body = <div className="tn muted">Empty.</div>;
-  } else {
-    body = parsed.turns.map((t, i) => <TurnView key={i} t={t} />);
-  }
-  return (
-    <div className="txt">
-      <div className="lbl">{label}</div>
-      {body}
-    </div>
-  );
-}
-
 function Note({ icon, title, children }: { icon: IconName; title: string; children?: string }) {
   return (
     <div className="ns">
@@ -203,8 +146,9 @@ function noText(last: CallRow): string {
   return last.status === 'refused' ? `The call was refused${why}.` : `The call failed${why}.`;
 }
 
-// Captured asks for the text only when no attempt is sensitive and one kept text.
-function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
+// useCaptured asks for the text only when no attempt is sensitive and one kept text. note says why there
+// is no text to show; wait is true while the text loads.
+function useCaptured(id: string, attempts: CallRow[]) {
   const sensitive = attempts.find((a) => a.sensitive);
   const kept = attempts.some((a) => a.has_capture);
   const capture = useApi<CaptureText & { truncated?: boolean }>(
@@ -213,33 +157,28 @@ function Captured({ id, attempts }: { id: string; attempts: CallRow[] }) {
   // Each text can be megabytes, and the list behind the panel draws it again often: parse once per answer.
   const request = useMemo(() => parseRequest(capture.data?.request ?? ''), [capture.data]);
   const response = useMemo(() => parseResponse(capture.data?.response ?? ''), [capture.data]);
-
+  let note: ReactNode;
   if (sensitive) {
-    return (
+    note = (
       <Note icon="lock" title="Not stored">
         {zeroRetention(sensitive)
           ? 'This call required zero retention. bobr keeps tokens, cost and timing for it, but never the request or response text.'
           : `${sensitive.operation} is marked sensitive. bobr keeps tokens, cost and timing for it, but never the request or response text.`}
       </Note>
     );
+  } else if (!kept) {
+    note = <Note icon="info" title="No text was kept">{noText(attempts[attempts.length - 1])}</Note>;
+  } else if (capture.error) {
+    note = is404(capture.error)
+      ? <Note icon="info" title="The text has expired">Captured text is kept for the number of days in the project's settings.</Note>
+      : <ErrorState className="cerr" error={capture.error} onRetry={capture.reload} />;
   }
-  if (!kept) return <Note icon="info" title="No text was kept">{noText(attempts[attempts.length - 1])}</Note>;
-  if (capture.error) {
-    if (is404(capture.error)) {
-      return <Note icon="info" title="The text has expired">Captured text is kept for the number of days in the project's settings.</Note>;
-    }
-    return <ErrorState className="cerr" error={capture.error} onRetry={capture.reload} />;
-  }
-  if (!capture.data) return null;
-  return (
-    <>
-      <TextBox label="Request" parsed={request} />
-      <TextBox label="Response" parsed={response} />
-      {capture.data.truncated && <p className="trunc">Cut to the capture size limit: the start was kept.</p>}
-    </>
-  );
+  const data = capture.data;
+  return { note, wait: !note && !data, request: data ? request : undefined, response: data ? response : undefined, truncated: !!data?.truncated };
 }
 
+// Detail is a call's attributes: when and who, the trace, the stats, the route, each vendor attempt, the
+// tokens, the media facts and, for an evaluation call, its verdicts.
 function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; traceUrl?: string }) {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
@@ -297,27 +236,79 @@ function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; t
             : <Verdicts callId={last.call_id || id} />}
         </>
       )}
-      <h3 className="ps-h">Captured text</h3>
-      <Captured id={id} attempts={attempts} />
-      <CallEval key={id} id={id} attempts={attempts} />
     </>
   );
 }
 
-// traceUrl is the project's observability.trace_url, read once by the screen.
-export function CallPanel({ id, traceUrl, onClose }: { id: string; traceUrl?: string; onClose(): void }) {
+const ALL: StepTab[] = ['input', 'output', 'attributes', 'feedback'];
+
+// useCall reads one call: its attempts in order, the last one, and whether no call has the id.
+export function useCall(id: string): { attempts: CallRow[]; last: CallRow | undefined; missing: boolean; error?: unknown; reload(): void } {
   const detail = useApi<CallDetail>(`/admin/v1/calls/${encodeURIComponent(id)}`);
-  const titleId = useId();
   const attempts = detail.data?.attempts ?? [];
+  return {
+    attempts, last: attempts[attempts.length - 1],
+    missing: Boolean((detail.data && !attempts.length) || is404(detail.error)), error: detail.error, reload: detail.reload,
+  };
+}
+export type Call = ReturnType<typeof useCall>;
+
+type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] };
+
+function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: { id: string; attempts: CallRow[] } & StepProps) {
+  const first = attempts[0];
   const last = attempts[attempts.length - 1];
-  const missing = (detail.data && !attempts.length) || is404(detail.error);
+  const st = statusOf(last);
+  const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
+  const u = last.usage ?? {};
+  const used = (u.input_tokens ?? 0) + (u.cache_read_tokens ?? 0) + (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0)
+    + (u.reasoning_tokens ?? 0) + (u.output_tokens ?? 0);
+  const text = useCaptured(id, attempts);
+  return (
+    // The call's own rules sit under .calls-page; sd-call is display: contents.
+    <div className="calls-page sd-call">
+      <StepFrame icon="calls" title={<span className="mono">{last.operation}</span>} idChip={first.call_id || id} header={header}
+        tab={tab} onTab={onTab} open={open} lead={text.note}
+        meta={<>
+          {header && <span className="sd-st"><StatusIcon tone={st.tone} label={st.text} />{st.text}</span>}
+          <DurationChip ms={span(first, last)} />
+          {used > 0 && <TokensChip n={used} />}
+          <CostChip usd={cost} />
+          {last.model && <Chip mono>{last.model}</Chip>}
+          {last.vendor && <Chip>{last.vendor}</Chip>}
+        </>}>
+        <TextSection tab="input" parsed={text.request} wait={text.wait} />
+        <TextSection tab="output" parsed={text.response} wait={text.wait}
+          note={text.truncated && 'Cut to the capture size limit: the start was kept.'} />
+        <StepSection tab="attributes" title="Attributes"><Detail id={id} attempts={attempts} traceUrl={traceUrl} /></StepSection>
+        <StepSection tab="feedback" title="Feedback"><CallEval key={id} id={id} attempts={attempts} /></StepSection>
+      </StepFrame>
+    </div>
+  );
+}
 
-  let body;
-  if (missing) body = <EmptyState title="No call with this id." />;
-  else if (detail.error) body = <ErrorState error={detail.error} onRetry={detail.reload} />;
-  else if (last) body = <Detail id={id} attempts={attempts} traceUrl={traceUrl} />;
+// CallView is a call's detail from a call already read: "No call with this id.", the read's error, or
+// the step frame. traceUrl is the project's observability.trace_url, read once by the screen.
+export function CallView({ id, call, ...step }: { id: string; call: Call } & StepProps): ReactElement | null {
+  if (call.missing) return <EmptyState title="No call with this id." />;
+  if (call.error) return <ErrorState error={call.error} onRetry={call.reload} />;
+  if (!call.last) return null;
+  // A new call starts a new detail (its key), so no tab, fold or format of the last one shows under it.
+  return <CallBody key={id} id={id} attempts={call.attempts} {...step} />;
+}
 
-  const st = last && statusOf(last);
+// CallStep reads the call and draws it: a trace's step that went through bobr.
+export function CallStep({ id, ...step }: { id: string } & StepProps): ReactElement | null {
+  const call = useCall(id);
+  return <CallView id={id} call={call} {...step} />;
+}
+
+// CallPanel is the call in a side panel, named by its operation, with every section open: a call is
+// opened for its attempts and route as often as for its text.
+export function CallPanel({ id, traceUrl, onClose }: { id: string; traceUrl?: string; onClose(): void }): ReactElement {
+  const call = useCall(id);
+  const titleId = useId();
+  const st = call.last && statusOf(call.last);
   return (
     <Panel
       className="cpanel"
@@ -326,11 +317,11 @@ export function CallPanel({ id, traceUrl, onClose }: { id: string; traceUrl?: st
       actions={<Kbd className="hide-phone">Esc</Kbd>}
       title={
         <span id={titleId} className="cp-t">
-          {last ? <><span className="mono">{last.operation}</span><Status tone={st!.tone}>{st!.text}</Status></> : 'Call'}
+          {call.last ? <><span className="mono">{call.last.operation}</span><Status tone={st!.tone}>{st!.text}</Status></> : 'Call'}
         </span>
       }
     >
-      {body}
+      <CallView id={id} call={call} traceUrl={traceUrl} header={false} open={ALL} />
     </Panel>
   );
 }

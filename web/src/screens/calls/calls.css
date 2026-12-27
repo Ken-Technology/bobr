@@ -1,7 +1,8 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The calls screen. Every rule sits under .calls-page, so nothing reaches the other screens. */
+/* The calls screen. Every rule sits under .calls-page, or under .sd, a step's detail, which the traces screen
+   draws too, so nothing else reaches the other screens. */
 .calls-page{display:flex;flex-direction:column;flex:1;min-height:0}
 .calls-page .calls{position:relative}
 .calls-page .calls-bar{display:flex;align-items:flex-start;gap:8px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
@@ -85,20 +86,38 @@
 .calls-page details > summary:hover{color:var(--text)}
 .calls-page .vusage{margin-top:10px}
 .calls-page .vusage .vrows{margin:8px 0 0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;max-height:260px;overflow:auto}
-.calls-page .txt{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);margin-bottom:16px;overflow:hidden}
-.calls-page .txt > .lbl{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--well)}
-.calls-page .txt .tn{padding:10px 12px;font-size:13.5px;line-height:1.6;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere}
-.calls-page .txt .tn + .tn{border-top:1px dashed var(--line)}
-.calls-page .txt .role{display:block;font-size:12px;color:var(--muted);margin-bottom:2px}
-.calls-page .txt .think-t{margin-top:4px;color:var(--muted)}
-.calls-page .txt .tool{border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden;white-space:normal}
-.calls-page .txt .tool .lbl{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);background:var(--well)}
-.calls-page .txt .tool .lbl .mono{color:var(--text-2)}
-.calls-page .txt pre{margin:0;font-size:12.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.calls-page .txt .tool pre,.calls-page .txt .tool .vrows{padding:8px 10px}
-.calls-page .txt .raw{padding:10px 12px;max-height:420px;overflow:auto;color:var(--text-2)}
-.calls-page .txt .cut{padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
-.calls-page .trunc{margin:-6px 0 16px;font-size:12.5px;color:var(--muted)}
+/* a step's detail (CallParts.tsx): a call here, a trace's span in the traces screen. Its root .sd has no side
+   padding: the panel or the peek column that holds it pads it. */
+.sd{display:flex;flex-direction:column;min-width:0}
+.sd-h{display:flex;align-items:center;gap:10px;min-width:0;padding-top:14px}
+.sd-h h2{margin:0;min-width:0;font-size:15px;font-weight:600;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-kind{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--hover);color:var(--text-2);flex:none}
+.sd-sp{flex:1}
+.sd-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 0 4px}
+/* a chip longer than the line (a model's id on a phone) is cut at the line's end, never wider than the step */
+.sd .sd-meta > *{flex:0 1 auto;min-width:0;overflow:hidden}
+.sd-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
+/* the tabs stay at the top of what scrolls the step while its sections scroll under them, on the color of what
+   holds the step: the page's surface, or --sd-bg where the holder says so (the call's side panel here, the
+   span's in traces.css, whose surface is the sheet's). They stick under the padding of the box that scrolls: the
+   band of their own color above them covers that padding, and what sits before the tabs is drawn over the band. */
+.sd-top{position:relative;z-index:3;display:flex;flex-direction:column;min-width:0}
+.sd-tabs.btabs{position:sticky;top:0;z-index:2;flex:none;background:var(--sd-bg,var(--surface));box-shadow:inset 0 -1px 0 var(--line),0 -24px 0 var(--sd-bg,var(--surface))}
+.cpanel .sd{--sd-bg:var(--sheet)}
+/* a note that leads a call (no text is kept) sits between the chips and the tabs */
+.sd .sd-top > .ns{margin:6px 0 10px}
+.sd-secs{display:flex;flex-direction:column;padding:4px 0 32px}
+.sd .sd-sec .fsec-h h3{font-size:13.5px}
+.sd-fmt{flex:none}
+.sd-empty{margin:0;font-size:12.5px;color:var(--muted)}
+.sd-wait{min-height:96px}
+.sd-rows{padding:10px 12px;max-height:420px;overflow:auto;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+.sd-think{padding:8px 12px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+.sd-think > summary{font-size:12.5px;color:var(--muted);cursor:pointer;width:max-content}
+.sd-think > div{margin-top:6px;color:var(--muted);line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.sd-sub{margin:16px 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
+/* a call's detail carries the calls screen's class itself, so its rules reach it on any screen */
+.calls-page.sd-call{display:contents}
 .calls-page .ns{display:flex;gap:10px;align-items:flex-start;padding:14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);margin-bottom:16px}
 .calls-page .ns svg{color:var(--muted);margin-top:2px}
 .calls-page .ns b{display:block;font-weight:500;color:var(--text)}
@@ -145,4 +164,6 @@
   .calls-page .pstats{grid-template-columns:1fr 1fr 1.4fr}
   .calls-page .pstats b{font-size:14px}
   .calls-page .toks{grid-template-columns:repeat(2,1fr)}
+  .sd-h{flex-wrap:wrap}
+  .sd-h h2{flex:1 1 0}
 }
