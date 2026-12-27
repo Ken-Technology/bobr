@@ -909,6 +909,7 @@ describe('new suite: start from a template', () => {
     const drawer = await form();
     expectFormFirst(drawer);
     expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('agent-limits');
+    expect(drawer.querySelector('.oe-sub')?.textContent).toBe('From the template Agent trace limits');
     expect(names(drawer)).toEqual(['no-loops', 'limits']);
     // A suite of traces needs no operation and no dataset, so the filled button is live before anything is typed.
     expect(button(drawer, 'Review and create').disabled).toBe(false);

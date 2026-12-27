@@ -104,8 +104,8 @@ export function EditSuiteButton({ suite, onSaved }: EditSuiteButtonProps): React
 const suiteReady = (draft: SuiteSpec) => subjectOf(draft) !== 'call' || (!!draft.operation && !!draft.dataset);
 
 // SuiteEditor creates a suite (object absent) or edits a stored one. A new suite starts on the template step: a
-// card picks the template the form opens filled from, and Empty suite opens it empty; Review and create waits for
-// what the suite tests. onSaved gets the saved suite; Delete is offered when onDeleted is given.
+// card picks the template the form opens filled from (it says which beside its title), and Empty suite opens it
+// empty; Review and create waits for what the suite tests. onSaved gets the saved suite; Delete is offered when onDeleted is given.
 export function SuiteEditor({ object, onClose, onSaved, onDeleted }: {
   object?: ApiObject;
   onClose(): void;
@@ -126,7 +126,7 @@ export function SuiteEditor({ object, onClose, onSaved, onDeleted }: {
   const template = start === 'scratch' ? undefined : start;
   return (
     <ObjectEditor<SuiteSpec> kind="suite" noun="suite" object={object} wide initial={template?.initial ?? INITIAL} suggestedName={template?.name}
-      ready={suiteReady} nameHint={NAME_HINT} problem={suiteProblems} notice={notice} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
+      sub={template && `From the template ${template.title}`} ready={suiteReady} nameHint={NAME_HINT} problem={suiteProblems} notice={notice} onClose={onClose} onSaved={onSaved} onDeleted={onDeleted}>
       {(draft, set, ctx) => <SuiteForm draft={draft} set={set} ctx={ctx} />}
     </ObjectEditor>
   );

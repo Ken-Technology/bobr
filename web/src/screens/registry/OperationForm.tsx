@@ -264,7 +264,8 @@ function VariantTable({ r, draft, set, ctx, admin, refused }: {
 // Settings cards.
 // A new operation with no fixed name starts on the template step: a card picks the template the form opens filled
 // from (in group, else in unsorted, where an operation needs no group object), and Empty operation opens it empty.
-// Review and create waits for a group and a type, which every template brings.
+// A template's form says beside its title which one it came from. Review and create waits for a group and a type,
+// which every template brings.
 export function OperationEditor(p: {
   r: Registry;
   object?: ApiObject;
@@ -323,7 +324,7 @@ export function OperationEditor(p: {
 
   return (
     <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} wide initial={initial} suggestedName={template?.name}
-      ready={(d) => !!d.group && !!d.type}
+      sub={template && `From the template ${template.title}`} ready={(d) => !!d.group && !!d.type}
       nameHint={NAME_HINT}
       name={p.name} notice={notice} onClose={p.onClose}
       problem={(d, name, base) => [...operationProblems(d, base), ...refusalProblems(operationRefusals(levelSource(r), name, d, base))]}

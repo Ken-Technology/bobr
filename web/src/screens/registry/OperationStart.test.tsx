@@ -73,6 +73,8 @@ describe('new operation: start from a template', () => {
     const name = within(drawer).getByLabelText('Name') as HTMLInputElement;
     expect(name.value).toBe('tickets.classify');
     expect(name.readOnly).toBe(false);
+    // Beside the title, outside the dialog's name: which template filled the form.
+    expect(drawer.querySelector('.oe-sub')?.textContent).toBe('From the template Classifier');
     // The template filled every required field, so the filled button is live before anything is typed.
     expect(go(drawer).disabled).toBe(false);
     // The form took the step's place, so the focus is in its first field.
@@ -101,6 +103,7 @@ describe('new operation: start from a template', () => {
     const drawer = await form();
     expectFormFirst(drawer);
     expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('');
+    expect(drawer.querySelector('.oe-sub')).toBeNull();
     expect(go(drawer).disabled).toBe(true);
     expect(go(drawer).title).toBe('Give it a name first.');
     await user.type(within(drawer).getByLabelText('Name'), 'mail.route');

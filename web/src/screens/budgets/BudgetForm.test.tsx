@@ -1002,6 +1002,7 @@ describe('new budget: start from a template', () => {
     const drawer = await form();
     expectFormFirst(drawer);
     expect((within(drawer).getByLabelText('Name') as HTMLInputElement).value).toBe('project-monthly');
+    expect(drawer.querySelector('.oe-sub')?.textContent).toBe('From the template Project cap, watch only');
     expect((within(drawer).getByRole('spinbutton', { name: 'Limit' }) as HTMLInputElement).value).toBe('500');
     expect(radio(drawer, 'Watch only').getAttribute('aria-checked')).toBe('true');
     // The template set the limit, the one required field, so the filled button is live before anything is typed.
@@ -1030,6 +1031,7 @@ describe('new budget: start from a template', () => {
     const { user, calls } = renderWithApp({ hash: '#/budgets', routes: routes() });
     const drawer = await openNew(user);
     await user.type(within(drawer).getByLabelText('Name'), 'reply-cap');
+    expect(drawer.querySelector('.oe-sub')).toBeNull();
     expect(button(drawer, 'Review and create').disabled).toBe(true);
     expect(button(drawer, 'Review and create').title).toBe('Fill in the required fields first.');
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Limit' }), '5');
