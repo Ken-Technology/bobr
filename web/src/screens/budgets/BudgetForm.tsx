@@ -14,10 +14,11 @@ import type { ApiObject } from '../../api/types';
 import { patch, specKey, unlessDefault, useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { Chip } from '../../ui/Chip';
 import { MultiSelect, Combobox, type Option } from '../../ui/Combobox';
 import { DateField } from '../../ui/DateField';
-import { NumberField, RowList, Section, Select, Switch, Term, TextArea } from '../../ui/form';
-import { Button, ErrorState, Field, Icon, IconButton, Panel, Pill, Segmented } from '../../ui/kit';
+import { NumberField, RowList, Section, Select, Switch, TextArea } from '../../ui/form';
+import { Button, ErrorState, Field, Icon, IconButton, Panel, Segmented } from '../../ui/kit';
 import { type FormContext, useFormProblem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import {
@@ -48,9 +49,9 @@ const DIMS: Dim[] = ['operation', 'group', 'model', 'vendor', 'tenant'];
 const MAX_SPLIT = 2;
 const MAX_ALERTS = 5;
 const MAX_OWN = 1000;
-const RECOUNT_HELP = 'Saving a change here makes bobr count the current window again from the calls it logged. '
-  + 'The budget reads Catching up for a few seconds, and calls keep going meanwhile.';
-const RECOUNTS = <Term className="bud-rc" help={RECOUNT_HELP}>Recounts when changed</Term>;
+// RECOUNTS ends the hint of a section whose fields start a recount when changed, a plain sentence as the rest of
+// the hint is. The review says what a recount does (notice), once the change is made.
+const RECOUNTS = ' A change here recounts the window.';
 const OPTIONAL = <span className="bud-opt">optional</span>;
 const DEFAULT_ALERTS = [0.8];
 const MAX_EXEMPT = 20;
@@ -125,7 +126,7 @@ export function BudgetForm({ draft, set, ctx }: BudgetFormProps): ReactElement {
 
   return (
     <div className="bud-form">
-      <Section title="What it counts" hint="The calls this budget adds up. With no condition, it counts every call in the project." aside={RECOUNTS}>
+      <Section title="What it counts" hint={`The calls this budget adds up. With no condition, it counts every call in the project.${RECOUNTS}`}>
         <ScopeRows field="match" label="Count calls where" add="Add a condition" scope={draft.match} empty="No condition: every call counts."
           many="A call must match every line. Inside one line, any of the values matches." error={errorFor('match')}
           onChange={(match) => set(patch(draft, { match }))} />
@@ -151,7 +152,7 @@ export function BudgetForm({ draft, set, ctx }: BudgetFormProps): ReactElement {
         <OwnLimits draft={draft} set={set} unitText={base} error={errorFor('bucket_limits')} />
       </Section>
 
-      <Section title="Window" hint="The stretch of time the limit covers. When a window ends, the count starts again from zero." aside={RECOUNTS}>
+      <Section title="Window" hint={`The stretch of time the limit covers. When a window ends, the count starts again from zero.${RECOUNTS}`}>
         <div className="field" data-field="window">
           <Label text="Starts over" />
           <Segmented<Window> label="Starts over" value={window}
@@ -180,8 +181,8 @@ export function BudgetForm({ draft, set, ctx }: BudgetFormProps): ReactElement {
         <WhenSpent draft={draft} set={set} stored={stored} errorFor={errorFor} />
       </Section>
 
-      <Section title="Exemptions" hint="Models that don't count toward this budget until a date, such as one a vendor gives free during a trial."
-        aside={RECOUNTS}>
+      <Section title="Exemptions"
+        hint={`Models that don't count toward this budget until a date, such as one a vendor gives free during a trial.${RECOUNTS}`}>
         <Exemptions draft={draft} set={set} stored={stored} errorFor={errorFor} />
       </Section>
 
@@ -348,7 +349,7 @@ function Exemptions({ draft, set, stored, errorFor }: {
               <DateField aria-label={`Until ${i + 1}`} value={day} min={held ? undefined : first} data-field={`exempt.${i}.until`}
                 aria-invalid={bad(i, 'until') || undefined} aria-describedby={bad(i, 'until') ? `${id}-n` : undefined}
                 onChange={(d) => setRow(keep({ ...e, until: d ? untilOf(e, d) : '' }))} />
-              <span className="bud-ex-s">{state && <Pill tone={state === 'Active' ? 'green' : 'neutral'}>{state}</Pill>}</span>
+              <span className="bud-ex-s">{state && <Chip size="sm" tone={state === 'Active' ? 'ok' : 'neutral'}>{state}</Chip>}</span>
             </div>
           );
         }} />
@@ -798,7 +799,7 @@ function Notify({ value, error, onChange }: { value: string[]; error?: string; o
         onChange={onChange} />
       {error && <div className="field-err" id={`${id}-e`}>{error}</div>}
       <div className="field-hint" id={`${id}-n`}>
-        With none, alerts show only in bobr. Channels (Slack or a webhook) are set on the <a href={href('observability', 'channels')}>Observability</a> page.
+        With none, alerts show only in bobr. Channels (Slack or a webhook) are set under Settings &gt; Notifications &gt; <a href={href('channels')}>Channels</a>.
       </div>
     </div>
   );
@@ -844,6 +845,14 @@ function channelsOf(settings: ApiObject[] | undefined): string[] | undefined {
   return Object.keys(spec?.observability?.channels ?? {});
 }
 
+// EMPTY_START is the step of a new budget that opens the empty form, as a key beside the templates' own.
+export const EMPTY_START = 'empty';
+
+// startOf is what a step's key opens: the empty form, the template with that key, or nothing, the template step.
+function startOf(key: string | undefined): BudgetTemplate | 'scratch' | undefined {
+  return key === EMPTY_START ? 'scratch' : BUDGET_TEMPLATES.find((t) => t.key === key);
+}
+
 // BudgetEditor is the drawer that creates and edits a budget: the budget form in ObjectEditor, the budget in
 // words above it, then a review that says the change, whether saving starts a recount, and what the budget
 // would have done (the preview). object is the stored budget; without it, name reads the stored budget
@@ -852,9 +861,14 @@ function channelsOf(settings: ApiObject[] | undefined): string[] | undefined {
 // limit. With onDeleted, a stored budget can be deleted from the More menu.
 // Save sends the whole spec with the version the drawer opened at, so a budget changed by someone else
 // meanwhile is refused (409), not overwritten.
-export function BudgetEditor({ object, name, onClose, onSaved, onDeleted }: {
+// With onStart the caller keeps a new budget's step, in the address: start is the key of the template the form is
+// filled from, EMPTY_START for the empty form, and anything else (nothing, a key no template has) the template
+// step; onStart is told the pick. Without it the editor keeps the step itself.
+export function BudgetEditor({ object, name, start: asked, onStart, onClose, onSaved, onDeleted }: {
   object?: ApiObject;
   name?: string;
+  start?: string;
+  onStart?(key: string): void;
   onClose(): void;
   onSaved(saved: ApiObject): void;
   onDeleted?(): void;
@@ -865,7 +879,9 @@ export function BudgetEditor({ object, name, onClose, onSaved, onDeleted }: {
   const channels = useMemo(() => channelsOf(settings.data), [settings.data]);
   // start is what a new budget starts from: undefined while the template step is open, then the template picked, or
   // 'scratch'. A stored budget, given or read by name, has no step.
-  const [start, setStart] = useState<BudgetTemplate | 'scratch' | undefined>(object || name !== undefined ? 'scratch' : undefined);
+  const [own, setOwn] = useState<BudgetTemplate | 'scratch' | undefined>(object || name !== undefined ? 'scratch' : undefined);
+  const start = onStart && !object && name === undefined ? startOf(asked) : own;
+  const pick = (key: string) => (onStart ? onStart(key) : setOwn(startOf(key)));
   const stored = object ?? read.data;
   if (!stored && name !== undefined) {
     return (
@@ -881,8 +897,7 @@ export function BudgetEditor({ object, name, onClose, onSaved, onDeleted }: {
     return (
       <TemplateStart title="New budget" question="What should it limit?"
         lede="A template fills the limit, the window and what happens when it is spent. Everything stays editable before you create it."
-        templates={BUDGET_TEMPLATES} onPick={(key) => setStart(BUDGET_TEMPLATES.find((t) => t.key === key))}
-        scratch="Empty budget" onScratch={() => setStart('scratch')} onClose={onClose} />
+        templates={BUDGET_TEMPLATES} onPick={pick} scratch="Empty budget" onScratch={() => pick(EMPTY_START)} onClose={onClose} />
     );
   }
   const template = start === 'scratch' ? undefined : start;
