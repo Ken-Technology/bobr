@@ -3,10 +3,12 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import type { Change } from '../../api/types';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as evalFixtures, suiteObjects } from '../evals/fixtures';
+import { datasetLines } from './DatasetsBulk';
 import { cases, datasets, fixtures } from './fixtures';
 
 const routes: FixtureRoute[] = [...changeSetFixtures, ...fixtures, ...evalFixtures];
@@ -301,6 +303,11 @@ describe('datasets bulk actions', () => {
     const link = await screen.findByRole('link', { name: 'support-gold' });
     expect(link.getAttribute('href')).toBe('#/datasets/support-gold');
     expect(link.closest('tr')!.querySelector('input[type=checkbox]')).toBeTruthy();
+  });
+
+  it('says of an empty dataset that it has no cases, while it is still there', () => {
+    const before = { description: '', cases: 0, dev: 0, holdout: 0 };
+    expect(datasetLines({ kind: 'dataset', name: 'empty-set', before, after: null } as unknown as Change)?.at(-1)).toBe('It has no cases.');
   });
 
   it('shows no checkboxes to a read person', async () => {
