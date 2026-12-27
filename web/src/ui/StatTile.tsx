@@ -41,7 +41,8 @@ export function StatTile({ label, value, delta, hint, href, loading }: {
       )}
     </>
   );
-  const cls = !loading && value === NONE ? 'tile empty' : 'tile';
+  // Not "empty": that class is the kit's empty state, which centers what it holds.
+  const cls = !loading && value === NONE ? 'tile blank' : 'tile';
   return href
     ? <a className={cls} href={href} aria-label={name} aria-busy={loading || undefined}>{body}</a>
     : <div className={cls} role="group" aria-label={name} aria-busy={loading || undefined}>{body}</div>;

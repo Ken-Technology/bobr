@@ -6,7 +6,7 @@ import { type ReactNode, useState } from 'react';
 import { ApiError } from '../api/client';
 import { count, duration, money, NONE, percent } from '../lib/format';
 import { ChartCard } from './ChartCard';
-import { Button, Field } from './kit';
+import { Button, EmptyState, Field } from './kit';
 import { RadioCards } from './RadioCards';
 import { Snippet } from './Snippet';
 import { StatTile } from './StatTile';
@@ -104,7 +104,10 @@ function Charts() {
           onRetry={() => setSaid('Tried Fallback rate again')}>
           <Plot />
         </ChartCard>
-        <ChartCard title="Tokens" subtitle="Nothing to draw" empty="No calls in this range."><Plot /></ChartCard>
+        <ChartCard title="Tokens" subtitle="Nothing to draw"
+          empty={<EmptyState className="sm" icon="chart" title="No calls in this range">Send a call and its tokens chart here.</EmptyState>}>
+          <Plot />
+        </ChartCard>
         <ChartCard title="No subtitle, no expand"><Plot /></ChartCard>
         <ChartCard title="Calls" subtitle="A card that spans both columns" span={2} onExpand={() => setSaid('Expanded Calls')}><Plot /></ChartCard>
       </div>

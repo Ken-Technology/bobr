@@ -22,13 +22,13 @@ export function TemplateGrid({ label, templates, onPick, scratch }: {
       <div className="tpl-col" role="group" aria-labelledby={`${id}-t`}>
         <h3 id={`${id}-t`}>{label}</h3>
         <div className="tgrid">
-          {templates.map((t) => (
-            <button key={t.key} type="button" className="tcard" aria-labelledby={`${id}-${t.key}-t`} aria-describedby={`${id}-${t.key}-h`}
+          {templates.map((t, i) => (
+            <button key={t.key} type="button" className="tcard" aria-labelledby={`${id}-${i}-t`} aria-describedby={`${id}-${i}-h`}
               onClick={() => onPick(t.key)}>
               {t.icon && <span className="tcard-kind"><Icon name={t.icon} size={18} /></span>}
               <span className="tcard-t">
-                <b id={`${id}-${t.key}-t`}>{t.title}</b>
-                <small id={`${id}-${t.key}-h`}>{t.hint}</small>
+                <b id={`${id}-${i}-t`}>{t.title}</b>
+                <small id={`${id}-${i}-h`}>{t.hint}</small>
               </span>
             </button>
           ))}

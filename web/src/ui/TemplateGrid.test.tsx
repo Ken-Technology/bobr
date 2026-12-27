@@ -37,6 +37,12 @@ describe('TemplateGrid', () => {
     expect(onPick).toHaveBeenLastCalledWith('chat');
   });
 
+  it('names a template whose key has a space in it', () => {
+    render(<TemplateGrid label="Start from a template" templates={[{ key: 'chat reply', title: 'Chat reply', hint: 'Answers a person.' }]} onPick={() => undefined} />);
+    const card = screen.getByRole('button', { name: 'Chat reply' });
+    expect(document.getElementById(card.getAttribute('aria-describedby')!)!.textContent).toBe('Answers a person.');
+  });
+
   it('puts "from scratch" in a column of its own, after the templates, only when asked', async () => {
     const onPick = vi.fn();
     const scratch = vi.fn();

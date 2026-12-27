@@ -24,12 +24,12 @@ export function RadioCards<T extends string>({ label, value, onChange, options }
   const name = useId();
   return (
     <div className="rcards" role="radiogroup" aria-label={label}>
-      {options.map((o) => {
+      {options.map((o, i) => {
         const on = o.value === value;
         const off = o.disabled !== undefined;
         const note = o.disabled ?? o.hint;
-        const titleId = `${name}-${o.value}-t`;
-        const noteId = `${name}-${o.value}-n`;
+        const titleId = `${name}-${i}-t`;
+        const noteId = `${name}-${i}-n`;
         return (
           <div key={o.value} className={cx('rcard', on && 'on', off && 'off')}>
             <label className="rcard-h">

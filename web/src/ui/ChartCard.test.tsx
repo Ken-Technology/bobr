@@ -58,7 +58,8 @@ describe('ChartCard', () => {
         <span>the plot</span>
       </ChartCard>,
     );
-    expect(screen.getByText('Too many queries at once. Try again in a second.')).toBeTruthy();
+    // The kit's error state, in its small form for a card.
+    expect(screen.getByText('Too many queries at once. Try again in a second.').closest('.empty')!.className).toBe('empty cc-state sm');
     expect(screen.queryByText('the plot')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);

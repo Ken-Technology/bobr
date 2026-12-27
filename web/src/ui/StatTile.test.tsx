@@ -22,13 +22,13 @@ describe('StatTile', () => {
     const tile = screen.getByRole('group', { name: 'Calls, 3,902' });
     expect(tile.querySelector('.tile-l svg')).toBeNull();
     expect(tile.querySelector('.tile-d')).toBeNull();
-    expect(tile.classList.contains('empty')).toBe(false);
+    expect(tile.className).toBe('tile');
     expect(screen.queryByRole('link')).toBeNull();
   });
 
   it('draws a number that is not there faint', () => {
     render(<StatTile label="p95 latency" value={NONE} hint="No calls yet today" />);
-    expect(screen.getByRole('group', { name: /^p95 latency/ }).className).toBe('tile empty');
+    expect(screen.getByRole('group', { name: /^p95 latency/ }).className).toBe('tile blank');
   });
 
   it('colors a change by what it means: green for good, red for bad, plain otherwise', () => {

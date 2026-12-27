@@ -91,6 +91,12 @@ describe('RadioCards', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('names a radio whose value has a space in it', () => {
+    render(<RadioCards label="Kind" value="a b" onChange={() => undefined} options={[{ value: 'a b', title: 'Two words', hint: 'A hint.' }]} />);
+    const radio = screen.getByRole('radio', { name: 'Two words' });
+    expect(document.getElementById(radio.getAttribute('aria-describedby')!)!.textContent).toBe('A hint.');
+  });
+
   it('keeps two groups on a page apart', async () => {
     const user = userEvent.setup();
     render(<><Harness first="webhook" /><Harness first="webhook" /></>);

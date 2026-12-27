@@ -43,14 +43,14 @@ export function ChartCard({ title, subtitle, onExpand, expandHref, legend, actio
         <span className="cc-sp" />
         {actions}
         {expandHref ? (
-          <a className="ibtn" href={expandHref} aria-label={`Expand ${title}`} title="Expand">
+          <a className="ibtn" href={expandHref} aria-label={`Expand ${title}`} title={`Expand ${title}`}>
             <Icon name="expand" />
           </a>
         ) : onExpand && <IconButton icon="expand" label={`Expand ${title}`} onClick={() => onExpand()} />}
       </div>
       <div className="cc-b">
         {loading ? <div className="cc-load" role="status" aria-label={`Loading ${title}`} />
-          : failed ? <ErrorState className="cc-state" error={error} onRetry={onRetry} />
+          : failed ? <ErrorState className="cc-state sm" error={error} onRetry={onRetry} />
             : blank ? <div className="cc-state">{empty}</div>
               : children}
       </div>
