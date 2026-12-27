@@ -13,6 +13,14 @@ import { amountOf } from './budget';
 import { budgetAlerts, budgetDetailFixtures, budgetDetails } from './fixtures';
 import * as detail from './index';
 
+// cssOf is a stylesheet of this screen, with its comments removed.
+async function cssOf(file: string): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/${file}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // routesAt answers the detail and, behind it, the list's routes (the drawer reads the stored budget) and
@@ -84,9 +92,8 @@ describe('budget detail screen', () => {
     expect(screen.getByText(`Resets ${MONTHS[resets.getUTCMonth()]} 1, 00:00 UTC`)).toBeTruthy();
     expect(screen.getByText('82% of $5.00 used')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'fake-a-monthly' })).toBeTruthy();
-    expect(screen.getByText('soft')).toBeTruthy();
-    expect(screen.getByText('soft').className).toBe('pill nt');
-    expect(screen.getByText('alert')).toBeTruthy();
+    expect(screen.getByText('Soft', { selector: '.bdt-badges *' }).className).toBe('chip sm ol');
+    expect(screen.getByText('Alert', { selector: '.bdt-badges .bud-st' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Budgets', current: false }).getAttribute('href')).toBe('#/budgets');
     const current = [...document.querySelectorAll('a[aria-current="page"]')];
     expect(current.length).toBeGreaterThan(0);
@@ -97,8 +104,7 @@ describe('budget detail screen', () => {
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt(now) });
     expect(await screen.findByText('When spent, calls run on small-1')).toBeTruthy();
     expect(screen.getByText('Limit $3.00 per bucket')).toBeTruthy();
-    expect(screen.getByText('hard')).toBeTruthy();
-    expect(screen.getByText('hard').className).toBe('pill nt');
+    expect(screen.getByText('Hard', { selector: '.bdt-badges *' }).className).toBe('chip sm ol');
 
     cleanup();
     renderWithApp({ hash: '#/budget/fc', routes: routesAt(now) });
@@ -110,10 +116,63 @@ describe('budget detail screen', () => {
 
   it('says the state the list says: a spent budget that switches to a cheaper model is over, not blocking', async () => {
     renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
-    const st = await screen.findByText('over, not blocking', { selector: '.bdt-badges .st' });
-    expect(st.className).toBe('st warn');
-    expect(screen.getAllByText('over, not blocking', { selector: '.bdt-s .st' }).length).toBeGreaterThan(0);
+    const st = await screen.findByText('Over, not blocking', { selector: '.bdt-badges .bud-st' });
+    expect(st.querySelector('[data-tone]')!.getAttribute('data-tone')).toBe('warn');
+    // The word is on the page, so the mark beside it is decoration: hidden from a screen reader, and no image.
+    expect(st.querySelector('[data-tone]')!.getAttribute('aria-hidden')).toBe('true');
+    expect(st.querySelector('[role="img"]')).toBeNull();
+    // Its tooltip is the state's sentence, as on the list.
+    expect(st.getAttribute('title')).toMatch(/^Over, not blocking: spent, but its calls still go through/);
+    expect(screen.getAllByText('Over, not blocking', { selector: '.bdt-s .bud-st' }).length).toBeGreaterThan(0);
     expect(document.querySelector('.bud-fill.fail')).toBeNull();
+    expect(document.querySelector('.bdt [data-tone="fail"]')).toBeNull();
+  });
+
+  it('opens with the new header: the crumb to Budgets, the state and the type beside the title, Edit as the one filled button', async () => {
+    renderWithApp({ hash: '#/budget/fake-a-monthly', routes: routesAt() });
+    await screen.findByText('Limit $5.00 per month');
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getByRole('link', { name: 'Budgets' }).getAttribute('href')).toBe('#/budgets');
+    expect(crumbs.textContent).toBe('demo/Spend/Budgets/fake-a-monthly');
+    const bar = header.querySelector('.hdr-bar') as HTMLElement;
+    expect(within(bar).getByRole('heading', { name: 'fake-a-monthly' })).toBeTruthy();
+    expect([...bar.querySelectorAll('.bdt-badges > *')].map((x) => x.textContent)).toEqual(['Alert', 'Soft']);
+    expect(bar.querySelector('.idchip')).toBeNull();
+    expect(bar.querySelector('.pill')).toBeNull();
+    const edit = within(bar).getByRole('button', { name: 'Edit' });
+    expect(edit.classList.contains('pri')).toBe(true);
+    expect(document.querySelectorAll('.bdt .btn.pri')).toHaveLength(1);
+    // The page's column is the kit's (1064px, 20px at the sides): the sheet sets neither its width nor its padding.
+    expect(document.querySelector('.bdt .scroll > .content.bdt-page')).not.toBeNull();
+    const css = await cssOf('budget.css');
+    expect(/\.bdt \.bdt-page\{([^}]*)\}/.exec(css)![1]).not.toMatch(/max-width|padding/);
+    // Violet is left for the open bucket's row alone: the selection.
+    expect(css.match(/var\(--violet\)/g)).toHaveLength(1);
+    expect(css).toMatch(/\.bdt \.g-burn\{[^}]*stroke:var\(--series-1\)/);
+  });
+
+  it('shows all buckets from a link in the color of the text, the kit\'s sentence link', async () => {
+    renderWithApp({ hash: '#/budget/tenant-cap?bucket=tenant%3Dt-big', routes: routesAt() });
+    expect((await screen.findByRole('link', { name: 'Show all buckets' })).className).toBe('link');
+    expect(await cssOf('budget.css')).not.toMatch(/bdt-asked a/);
+  });
+
+  it('says in a small state that a split budget has no bucket yet, and that no alert fired yet', async () => {
+    const routes = routesAt();
+    const bare = heldDetail(routes, () => false, Promise.resolve(), (b) => ({ ...b, buckets: [], next_cursor: undefined, bucket_counts: {} }));
+    const quiet: FixtureRoute = { method: 'GET', path: '/admin/v1/budget-alerts', reply: () => ({ body: { alerts: [], next_before: 0 } }) };
+    renderWithApp({ hash: '#/budget/tenant-cap', routes: [bare, quiet, ...routes] });
+    const none = (await screen.findByText('No buckets yet')).closest('.empty') as HTMLElement;
+    expect(none.className).toBe('empty sm');
+    expect(none.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(none).getByText('A bucket shows here once a call this budget counts is made in this window.')).toBeTruthy();
+    expect(card('Buckets').contains(none)).toBe(true);
+    const calm = (await screen.findByText('No alerts yet')).closest('.empty') as HTMLElement;
+    expect(calm.className).toBe('empty sm');
+    expect(within(calm).getByText('A line shows here each time this budget passes an alert mark.')).toBeTruthy();
+    // Nothing a person can press makes a bucket or an alert: neither state has an action.
+    expect(none.querySelector('a,button') ?? calm.querySelector('a,button')).toBeNull();
   });
 
   it('draws the burn chart with the forecast', async () => {
@@ -334,12 +393,14 @@ describe('budget detail screen', () => {
     const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     await user.click(within(explain).getByRole('button', { name: 'Copy SQL' }));
     expect(write).toHaveBeenCalledWith(sql);
-    expect(await within(explain).findByText('Copied')).toBeTruthy();
+    // It says so in a toast, not in a line of the card.
+    expect((await screen.findByText('Copied the query.')).closest('.toasts')).not.toBeNull();
+    expect(within(explain).queryByRole('status')).toBeNull();
 
     // A clipboard that refuses: the SQL is selected instead.
     write.mockRejectedValue(new Error('denied'));
     await user.click(within(explain).getByRole('button', { name: 'Copy SQL' }));
-    expect(await within(explain).findByText('Selected: copy it with your keyboard')).toBeTruthy();
+    expect((await screen.findByText('Selected the query, so copy it with your keyboard.')).closest('.toasts')).not.toBeNull();
     expect(window.getSelection()?.rangeCount).toBe(1);
 
     cleanup();
@@ -416,13 +477,16 @@ describe('budget detail screen', () => {
     expect(await screen.findByText(NO_DRIFT)).toBeTruthy();
     fail = false;
     await user.click(within(card('Alerts')).getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('No alerts yet.')).toBeTruthy();
+    expect(await screen.findByText('No alerts yet')).toBeTruthy();
   });
 
   it('says when the budget does not exist', async () => {
     renderWithApp({ hash: '#/budget/nope', routes: routesAt() });
     expect(await screen.findByText('No budget named nope')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All budgets' }).getAttribute('href')).toBe('#/budgets');
+    expect(screen.getByText('It may have been renamed or deleted.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All budgets' }).className).toBe('btn out');
+    expect(screen.getByText('No budget named nope').closest('.empty')!.querySelector('.empty-i svg')).not.toBeNull();
     expect(screen.queryByRole('heading', { name: 'Alerts' })).toBeNull();
   });
 
