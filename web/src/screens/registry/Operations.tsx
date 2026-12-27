@@ -508,7 +508,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
         )}
       />
       {!bare && (
-        <Toolbar label="Operations" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <Toolbar label="Operations" filters={type ? 1 : 0} onClear={tools.clear} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           {types.length > 0 && (
             <Segmented label="Types" value={type} onChange={setType}
               options={[

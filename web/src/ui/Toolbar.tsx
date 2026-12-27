@@ -35,6 +35,11 @@ import '../styles/toolbar.css';
 // sheet sorts is marked data-sort-in, and draws no bar of sort buttons over its rows. A phone's toolbar with no
 // search has nothing to fold around: it wraps as a wide one does.
 //
+// pageSwitch says the toolbar's switch is one between pages (Traces, Sessions, Users), not a scope of this list.
+// It stands where a scope stands, and its box says pages in data-slot. On a phone it is navigation, so it stays
+// on the page, in a row of its own over the search, and is not in the Filters sheet. It is no filter: a page
+// does not count it in filters.
+//
 // Beside an open peek, which is under any ancestor marked data-peek, only the search stays: the end box and
 // every part with the class pk-hide are gone (the view picker, the range chip, the search field's picker and
 // help, Add filter and its chips mark themselves; a screen marks its scope switch), and summary, a muted line
@@ -71,19 +76,19 @@ function blank(node: ReactNode): boolean {
 // the row (the row height) draws itself whole there.
 export const InFilters = createContext(false);
 
-type Slot = 'scope' | 'view' | 'range' | 'quick' | 'search' | 'filter' | 'act' | 'group';
-const RANK: Record<Slot, number> = { scope: 0, view: 1, range: 2, quick: 3, search: 4, filter: 5, act: 6, group: 7 };
+type Slot = 'pages' | 'scope' | 'view' | 'range' | 'quick' | 'search' | 'filter' | 'act' | 'group';
+const RANK: Record<Slot, number> = { pages: 0, scope: 1, view: 2, range: 3, quick: 4, search: 5, filter: 6, act: 7, group: 8 };
 // NAMES is what the sheet writes over a part; a quick filter and a group menu say what they are themselves.
 const NAMES: Partial<Record<Slot, string>> = { scope: 'Show', view: 'View', range: 'Time range', filter: 'Filters' };
 
-// slotOf reads which part a box holds from what its child drew.
-function slotOf(box: Element): Slot {
+// slotOf reads which part a box holds from what its child drew. pages says a switch there is one between pages.
+function slotOf(box: Element, pages: boolean): Slot {
   const has = (what: string) => box.querySelector(`:scope > ${what}`) !== null;
   if (has('.srch')) return 'search';
   if (has('.fbld-wrap') || has('.tb-chips')) return 'filter';
   if (has('.pop-wrap > .pick[aria-label^="View"]')) return 'view';
   if (has('.pop-wrap > .pick[aria-label^="Time range"]')) return 'range';
-  if (has('.seg')) return 'scope';
+  if (has('.seg')) return pages ? 'pages' : 'scope';
   if (has('.tb-group') || /^group/i.test(box.querySelector(':scope > .pop-wrap > .btn')?.textContent ?? '')) return 'group';
   if (has(':is(button,a).btn')) return 'act';
   return 'quick';
@@ -117,8 +122,9 @@ function partsOf(children: ReactNode, under = ''): Part[] {
   return out;
 }
 
-export function Toolbar({ label, children, end, summary, onSummary, filters, onClear, className, ...rest }: {
+export function Toolbar({ label, children, end, summary, onSummary, filters, onClear, pageSwitch = false, className, ...rest }: {
   label: string; children: ReactNode; end?: ReactNode; summary?: ReactNode; onSummary?(): void;
+  pageSwitch?: boolean; // the switch here moves between pages: a phone keeps it on the page, over the search
   filters?: number; // what narrows the list besides the filter's chips, for the phone's count: a scope off its default
   onClear?(): void; // what the sheet's Clear filters does; without it, what the filter's own Clear all does
 } & HTMLAttributes<HTMLDivElement>) {
@@ -142,7 +148,7 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
   useLayoutEffect(() => {
     const next: Record<string, Slot> = {};
     for (const [key, box] of boxes.current) {
-      next[key] = slotOf(box);
+      next[key] = slotOf(box, pageSwitch);
       box.setAttribute('data-slot', next[key]);
     }
     if (drawn(written, slots, phone) !== drawn(written, next, phone)) setSlots(next);
@@ -173,13 +179,14 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
   );
   const groups = parts.filter((p) => p.slot === 'group');
   const row = parts.filter((p) => p.slot !== 'group');
-  const search = row.filter((p) => p.slot === 'search');
-  const others = [...row.filter((p) => p.slot !== 'search'), ...groups];
+  // What a folded row keeps on the page: a switch between pages, then the search.
+  const kept = [...row.filter((p) => p.slot === 'pages'), ...row.filter((p) => p.slot === 'search')];
+  const others = [...row.filter((p) => !kept.includes(p)), ...groups];
   // The row is one list in both shapes, so a part that changes place as the row folds stays the part it was.
   // Until the sheet opens a folded row keeps the other parts, drawn by nothing (toolbar.css): the filter's chips
   // are counted from them.
   const FILTERS = 'filters';
-  const inRow: (Placed | typeof FILTERS)[] = !folded ? row : open ? [...search, FILTERS] : [...search, FILTERS, ...others];
+  const inRow: (Placed | typeof FILTERS)[] = !folded ? row : open ? [...kept, FILTERS] : [...kept, FILTERS, ...others];
   const set = chips + (filters ?? 0);
   // clear is Clear filters: the page's own, else the filter's own Clear all, or its one chip's remove.
   const clear = () => {

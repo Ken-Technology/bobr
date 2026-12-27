@@ -168,7 +168,8 @@ func (s *PG) viewRefusal(ctx context.Context, v core.View, wasRead bool) error {
 	return core.Errorf(core.ErrConflict, "view %s was changed by another write at the same time; send it again", v.Name)
 }
 
-// DeleteView deletes one view; owner "" is a shared one. No such view is ErrNotFound.
+// DeleteView deletes one view; owner "" is a shared one. No such view is ErrNotFound; an owner's view that is not
+// there while the project has a shared one of the name is ErrConflict, as TakeView says.
 func (s *PG) DeleteView(ctx context.Context, project, owner, name string) error {
 	_, err := s.TakeView(ctx, project, owner, name, nil)
 	return err
@@ -177,6 +178,9 @@ func (s *PG) DeleteView(ctx context.Context, project, owner, name string) error 
 // TakeView deletes one view and answers it as it was stored; owner "" is a shared one. With readAt it deletes only
 // the view that was read, the one whose UpdatedAt is still readAt: a view written since is ErrConflict and stays.
 // No such view is ErrNotFound, with readAt too: a view deleted since it was read is gone, as the caller wants it.
+// One case is not "no such view": an owner who has no view of the name while the project has a shared one. GET at
+// the owner's address answers that shared view, so it is the one the caller means, and the delete is ErrConflict
+// with the sentence a write there gets: it names shared=true, and nothing is deleted.
 func (s *PG) TakeView(ctx context.Context, project, owner, name string, readAt *time.Time) (core.View, error) {
 	v, err := scanView(s.pool.QueryRow(ctx, `DELETE FROM views WHERE project = $1 AND owner = $2 AND name = $3
 		AND ($4::timestamptz IS NULL OR updated_at = $4) RETURNING `+viewColumns, project, owner, name, readAt))
@@ -184,15 +188,17 @@ func (s *PG) TakeView(ctx context.Context, project, owner, name string, readAt *
 		return v, err
 	}
 	// The read comes after the refused delete, so it only words the error.
-	var stored bool
-	if readAt != nil {
-		if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM views WHERE project = $1 AND owner = $2 AND name = $3)`,
-			project, owner, name).Scan(&stored); err != nil {
-			return core.View{}, err
-		}
+	var stored, shared bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM views WHERE project = $1 AND owner = $2 AND name = $3),
+		EXISTS (SELECT 1 FROM views WHERE project = $1 AND owner = '' AND name = $3)`,
+		project, owner, name).Scan(&stored, &shared); err != nil {
+		return core.View{}, err
 	}
-	if stored {
+	switch {
+	case stored && readAt != nil:
 		return core.View{}, core.Errorf(core.ErrConflict, "view %s was changed by another write since it was read", name)
+	case !stored && shared && owner != "":
+		return core.View{}, core.Errorf(core.ErrConflict, "view %s is the project's shared view, not your own: send the delete with shared=true", name)
 	}
 	return core.View{}, core.Errorf(core.ErrNotFound, "view %s not found", name)
 }

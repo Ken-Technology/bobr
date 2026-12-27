@@ -606,7 +606,7 @@ These commands send spans to your trace backend, report on the ledger, and watch
 | `bobr view save <name>` | read (change with `--shared`) | save a query as a view, your own or the project's; with `--expected-updated-at`, only over the view you read | `bobr view save errs --measure error_rate --by vendor --since 24h` |
 | `bobr view list` | read | the presets, the shared views and your own | `bobr view list` |
 | `bobr view show <name>` | read | one view: your own, else the shared one, else the preset | `bobr view show errs --json` |
-| `bobr view delete <name>` | read (change with `--shared`) | delete a view; presets stay | `bobr view delete errs` |
+| `bobr view delete <name>` | read (change with `--shared`) | delete a view; presets stay, and a name that is only the project's shared view is refused until `--shared` | `bobr view delete errs` |
 | `bobr alert status` | read | each alert's state per series: ok, pending or firing | `bobr alert status support-errors` |
 | `bobr alert events <name>` | read | an alert's state changes, newest first, with what each channel answered | `bobr alert events support-errors --limit 20` |
 | `bobr alert mute <name>` | change | mute an alert for 1 minute to 30 days | `bobr alert mute support-errors --for 2h --note "known incident"` |

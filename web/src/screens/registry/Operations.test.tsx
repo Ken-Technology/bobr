@@ -4,7 +4,7 @@
 // The operations list as a list page: one toolbar over one table with a row per group, the status mark first, the
 // numbers of the last 24 hours, Group by, a group's line when the list shows one group, the list's states, and a
 // create that opens what it made.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
@@ -196,6 +196,22 @@ describe('the operations list', () => {
     expect(screen.queryByRole('button', { name: /^Remove filter: Type/ })).toBeNull();
     await user.click(within(types).getByRole('button', { name: /^All/ }));
     await waitFor(() => expect(window.location.hash).toBe('#/operations?group=support'));
+  });
+
+  it('on a phone the Filters button counts the type the switch holds, which has no chip, and Clear filters takes it away', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes: all(), hash: '#/operations?type=embedding' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(within(within(sheet).getByRole('group', { name: 'Types' })).getByRole('button', { name: /^Embedding/ }).getAttribute('aria-pressed')).toBe('true');
+      expect(sheet.querySelectorAll('.fchip')).toHaveLength(0);
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      await waitFor(() => expect(window.location.hash).toBe('#/operations'));
+      expect(screen.getByRole('button', { name: 'Filters', hidden: true }).textContent).toBe('Filters');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says a type of the address the project has no operation of as a chip, as the switch has no option for it', async () => {

@@ -342,7 +342,7 @@ A view whose page is `dashboard` is a dashboard: it holds no query of its own bu
 
 `GET /admin/v1/views/NAME` without `shared=true` answers the project's shared view when you have none of that name. A write to that address with the shared view's `updated_at` as `expected_updated_at` answers 409 `conflict` and says the view is the project's: send it again with `shared=true` (`--shared`).
 
-`DELETE /admin/v1/views/NAME` answers `{"name", "deleted", "view"}`, where `view` is the view as it was stored, so a client can put back exactly what it deleted. With `?expected_updated_at=TIME`, the `updated_at` the client read, it deletes only that view: one written since answers 409 `conflict` and stays.
+`DELETE /admin/v1/views/NAME` answers `{"name", "deleted", "view"}`, where `view` is the view as it was stored, so a client can put back exactly what it deleted. With `?expected_updated_at=TIME`, the `updated_at` the client read, it deletes only that view: one written since answers 409 `conflict` and stays. A delete without `shared=true` of a name you have no view of, while the project has a shared one, answers 409 `conflict` as the write does, and deletes nothing: "view NAME is the project's shared view, not your own: send the delete with shared=true". `bobr view delete NAME` and the MCP tool `view_delete` print that sentence; `--shared` (`"shared": true`) deletes the project's view. A name neither you nor the project has answers 404.
 
 A dashboard and a view of one query never replace each other: saving one under the name the other has, for the same owner, answers 409 `conflict` and says which the stored one is. Pick another name, or delete the stored one first.
 

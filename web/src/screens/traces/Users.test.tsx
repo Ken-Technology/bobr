@@ -182,6 +182,47 @@ describe('users', () => {
     expect(empty.querySelector('.empty-a > *')!.classList.contains('pri')).toBe(false); // the header's "Send a call" is the filled one
   });
 
+  it('on a phone the switch between traces, sessions and users stays on the page, over the search', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes, hash: '#/traces/users' });
+      await screen.findByRole('table', { name: 'Users' });
+      const bar = screen.getByRole('toolbar', { name: 'Users' });
+      await waitFor(() => expect([...bar.children].slice(0, 3).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['pages', 'search', 'btn out tb-f']));
+      const scope = within(bar).getByRole('group', { name: 'Scope' });
+      await user.click(within(bar).getByRole('button', { name: 'Filters' }));
+      expect(within(screen.getByRole('dialog', { name: 'Filters' })).queryByRole('group', { name: 'Scope' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await user.click(within(scope).getByRole('button', { name: 'All' }));
+      expect(location.hash).toBe('#/traces');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says a range the server refuses in the list\'s place, with a way to reset it that keeps the filter', async () => {
+    // Date.parse reads a day alone; the server takes RFC 3339 only. The users route reads no filter, so a
+    // refusal is of the range, whatever the filter the browser applies.
+    const message = 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/users',
+      reply: (req) => (req.query.get('since') === '2026-11-20' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { users: [U7, U8] } }),
+    };
+    const { user } = renderWithApp({ routes: [strict, routes[1]], hash: '#/traces/users?since=2026-11-20&q=errors%3A%3E0' });
+    const state = (await screen.findByText('This range was refused')).closest<HTMLElement>('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('This filter was refused')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    const reset = within(state).getByRole('link', { name: 'Reset the range' });
+    expect(reset.getAttribute('href')).toBe('#/traces/users?q=errors%3A%3E0');
+    await user.click(reset);
+    const table = await screen.findByRole('table', { name: 'Users' });
+    expect(rowsOf(table)).toHaveLength(1); // user-7, the one with errors
+    expect(screen.queryByText('This range was refused')).toBeNull();
+  });
+
   it('another range whose first page fails takes the rows of the range before away, and says what went wrong', async () => {
     let fail = false;
     const flaky: FixtureRoute = {

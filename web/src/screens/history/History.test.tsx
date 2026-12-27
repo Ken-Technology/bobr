@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { Change, ChangeSet } from '../../api/types';
@@ -117,6 +117,21 @@ describe('Settings > History', () => {
     expect(within(table.closest('.lbody') as HTMLElement).getByText('3 changes')).toBeTruthy();
     // The old page's cards are gone, and so is its line of words over them.
     expect(document.querySelector('.chg, .hs-bar, .hs-lede')).toBeNull();
+  });
+
+  it('on a phone the Filters button counts "Made by bobr", and Clear filters shows every change again', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = await renderSettled({ routes: routes(), hash: '#/history?actor=upstream' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(within(within(sheet).getByRole('group', { name: 'Whose changes' })).getByRole('button', { name: 'Made by bobr' }).getAttribute('aria-pressed')).toBe('true');
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      await waitFor(() => expect(location.hash).toBe('#/history'));
+      expect(screen.getByRole('button', { name: 'Filters', hidden: true }).textContent).toBe('Filters');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("opens a set beside the list, to each object's change", async () => {

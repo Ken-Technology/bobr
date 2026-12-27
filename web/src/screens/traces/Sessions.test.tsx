@@ -349,6 +349,61 @@ describe('sessions', () => {
     expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: /^Remove filter:/ })).toBeTruthy();
   });
 
+  it('on a phone the switch between traces, sessions and users stays on the page, over the search', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes: [list, detail], hash: '#/traces/sessions' });
+      await screen.findByRole('table', { name: 'Sessions' });
+      const bar = screen.getByRole('toolbar', { name: 'Sessions' });
+      await waitFor(() => expect([...bar.children].slice(0, 3).map((c) => (c as HTMLElement).dataset.slot ?? c.className)).toEqual(['pages', 'search', 'btn out tb-f']));
+      const scope = within(bar).getByRole('group', { name: 'Scope' });
+      await user.click(within(bar).getByRole('button', { name: 'Filters' }));
+      expect(within(screen.getByRole('dialog', { name: 'Filters' })).queryByRole('group', { name: 'Scope' })).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Done' }));
+      await user.click(within(scope).getByRole('button', { name: 'Users' }));
+      expect(location.hash).toBe('#/traces/users');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says a range the server refuses in the list\'s place, with a way to reset it: the server\'s sentence, not a filter\'s', async () => {
+    // Date.parse reads a day alone; the server takes RFC 3339 only.
+    const message = 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/sessions',
+      reply: (req) => (req.query.get('since') === '2026-11-20' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { sessions: [S42] } }),
+    };
+    const { user } = renderWithApp({ routes: [strict, detail], hash: '#/traces/sessions?since=2026-11-20' });
+    const state = (await screen.findByText('This range was refused')).closest<HTMLElement>('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    // Said once, as a state of the list: not the load error with "Try again", and not a filter's refusal.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('This filter was refused')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    const reset = within(state).getByRole('link', { name: 'Reset the range' });
+    expect(reset.getAttribute('href')).toBe('#/traces/sessions');
+    await user.click(reset);
+    expect(await screen.findByRole('table', { name: 'Sessions' })).toBeTruthy();
+    expect(screen.queryByText('This range was refused')).toBeNull();
+  });
+
+  it('a refused range beside a filter says the list was refused, and the reset keeps the filter', async () => {
+    const message = 'until must be an RFC 3339 time, like 2026-01-02T15:04:05Z';
+    const strict: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/sessions',
+      reply: (req) => (req.query.get('until') === '2026-11-25' ? { status: 400, body: { error: { code: 'invalid', message } } } : { body: { sessions: [S42] } }),
+    };
+    renderWithApp({ routes: [strict, detail], hash: '#/traces/sessions?until=2026-11-25&q=user%3Auser-7' });
+    const state = (await screen.findByText('This list was refused')).closest<HTMLElement>('.empty')!;
+    expect(state.querySelector('.empty-b')?.textContent).toBe(message);
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    // The filter's chip stays in the toolbar, and the reset lists the last 24 hours under it.
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: /^Remove filter:/ })).toBeTruthy();
+    expect(within(state).getByRole('link', { name: 'Reset the range' }).getAttribute('href')).toBe('#/traces/sessions?q=user%3Auser-7');
+  });
+
   it('a filter refused after rows were shown takes those rows away: they answered another filter', async () => {
     const picky: FixtureRoute = {
       method: 'GET', path: '/admin/v1/sessions',
