@@ -40,6 +40,19 @@ function stats(ops: CacheOperationStats[] = [CLASSIFY, REPLY]): FixtureRoute {
   };
 }
 
+// EVER is where all time starts, as the page asks for it.
+const EVER = '1970-01-01T00:00:00Z';
+
+// statsOnlyEver answers every range with no operation and all time with ops: a project whose cache was last
+// used before the range.
+function statsOnlyEver(ops: CacheOperationStats[] = [CLASSIFY, REPLY]): FixtureRoute {
+  return {
+    method: 'GET',
+    path: '/admin/v1/cache/stats',
+    reply: (req) => ({ body: { since: req.query.get('since')!, until: req.query.get('until')!, operations: req.query.get('since') === EVER ? ops : [] } satisfies CacheStats }),
+  };
+}
+
 function resolve(scope: 'tenant' | 'project' | 'fail'): FixtureRoute {
   return {
     method: 'GET',
@@ -82,6 +95,9 @@ const bar = () => screen.getByRole('toolbar', { name: 'Response cache' });
 const path = () => window.location.hash.split('?')[0];
 const param = (key: string) => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get(key);
 const peekOf = (operation: string) => screen.findByRole('complementary', { name: operation });
+// reasonsOf is the peek's bypass reasons, rows of a reason and its count; pairs reads such rows.
+const reasonsOf = (panel: HTMLElement) => within(panel).getByRole('region', { name: 'Bypass reasons' }).querySelector<HTMLElement>('dl')!;
+const pairs = (dl: HTMLElement) => [...dl.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]);
 
 describe('cache: responses', () => {
   beforeEach(() => {
@@ -104,17 +120,17 @@ describe('cache: responses', () => {
     expect(within(t).getByRole('columnheader', { name: 'Saved' }).getAttribute('aria-sort')).toBe('descending');
     expect(names()).toEqual(['support.reply', 'support.classify']);
     expect(rowOf('support.reply').querySelector('.mono')).toBeNull();   // a name is plain text
-    expect(within(rowOf('support.reply')).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/cache/support.reply?window=7d');
-    // The reason is a line of its own under the count, with its code on hover.
-    expect([cells(rowOf('support.reply'))[3], cells(rowOf('support.classify'))[3]]).toEqual(
-      ['10the request has tools', '8the request samples above temperature 0']);
-    expect(rowOf('support.reply').querySelector('.cr-why')!.getAttribute('title')).toBe('tools');
+    expect(within(rowOf('support.reply')).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/cache/support.reply');
+    // Bypasses is the count alone, on one line: the reasons are in the peek.
+    expect([cells(rowOf('support.reply'))[3], cells(rowOf('support.classify'))[3]]).toEqual(['10', '8']);
+    expect(list().textContent).not.toContain('the request has tools');
+    expect(rowOf('support.reply').querySelector('small')).toBeNull();
     expect(cells(rowOf('support.reply')).slice(6)).toEqual(['25%', '$4.50']);   // 10 of 10 + 30
     expect(screen.getByText('2 operations')).toBeTruthy();                      // the list body's count
   });
 
   it('switches between the two caches in the toolbar, with no second row of tabs', async () => {
-    const { user } = renderWithApp({ routes: [stats()], hash: '#/cache?window=24h' });
+    const { user } = renderWithApp({ routes: [stats()], hash: '#/cache?range=24h' });
     await table();
     const scope = within(bar()).getByRole('group', { name: 'Scope' });
     expect(within(scope).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual(
@@ -123,7 +139,7 @@ describe('cache: responses', () => {
     expect(document.querySelector('.tabs.subnav')).toBeNull();   // the header's tabs are the only row
     expect(document.querySelector('.btn.pri')).toBeNull();       // no filled button on this page
     await user.click(within(scope).getByRole('button', { name: 'Responses' }));
-    expect(window.location.hash).toBe('#/cache?window=24h');     // the one that is on does nothing
+    expect(window.location.hash).toBe('#/cache?range=24h');      // the one that is on does nothing
     await user.click(within(scope).getByRole('button', { name: 'Prompt cache' }));
     expect(window.location.hash).toBe('#/prompt-cache');
   });
@@ -149,17 +165,59 @@ describe('cache: responses', () => {
     expect(pageStats(calls)[0].query.get('until')).toBe('2026-11-25T12:00:00Z');
 
     await user.click(within(bar()).getByRole('button', { name: 'Time range: Last 7 days' }));
-    await user.click(await screen.findByRole('menuitemradio', { name: 'Last 24 hours' }));
-    expect(window.location.hash).toBe('#/cache?window=24h');
+    // The list Calls and Traces have, then the kit's custom range.
+    expect(screen.getAllByRole('menuitemradio').map((r) => r.textContent)).toEqual(['Last hour', 'Last 24 hours', 'Last 7 days', 'Last 30 days', 'All time']);
+    expect(screen.getByRole('menuitem', { name: 'Custom range' })).toBeTruthy();
+    await user.click(screen.getByRole('menuitemradio', { name: 'Last 24 hours' }));
+    expect(window.location.hash).toBe('#/cache?range=24h');
     await waitFor(() => expect(pageStats(calls).at(-1)!.query.get('since')).toBe('2026-11-24T12:00:00Z'));
     expect(pageStats(calls).at(-1)!.query.get('until')).toBe('2026-11-25T12:00:00Z');
     expect(within(bar()).getByRole('button', { name: 'Time range: Last 24 hours' })).toBeTruthy();
 
-    cleanup();
-    const again = renderWithApp({ routes: [stats()], hash: '#/cache?window=30d' });
+    // 7 days is the page's own range: the address says nothing of it.
+    await user.click(within(bar()).getByRole('button', { name: 'Time range: Last 24 hours' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Last 7 days' }));
+    expect(window.location.hash).toBe('#/cache');
+
+    await user.click(within(bar()).getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Last hour' }));
+    expect(window.location.hash).toBe('#/cache?range=1h');
+    await waitFor(() => expect(pageStats(calls).at(-1)!.query.get('since')).toBe('2026-11-25T11:00:00Z'));
+
+    await user.click(within(bar()).getByRole('button', { name: 'Time range: Last hour' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'All time' }));
+    expect(window.location.hash).toBe('#/cache?range=all');
+    await waitFor(() => expect(pageStats(calls).at(-1)!.query.get('since')).toBe(EVER));
+    expect(pageStats(calls).at(-1)!.query.get('until')).toBe('2026-11-25T12:00:00Z');
+  });
+
+  it('still opens the range of an address written with ?window=, and writes it as ?range= from there on', async () => {
+    const { calls, user } = renderWithApp({ routes: [stats(), resolve('tenant')], hash: '#/cache?window=30d' });
     await table();
-    expect(pageStats(again.calls)[0].query.get('since')).toBe('2026-10-26T12:00:00Z');
+    expect(pageStats(calls)[0].query.get('since')).toBe('2026-10-26T12:00:00Z');
     expect(within(bar()).getByRole('button', { name: 'Time range: Last 30 days' })).toBeTruthy();
+    await user.click(rowOf('support.reply'));
+    expect(window.location.hash).toBe('#/cache/support.reply?range=30d');
+  });
+
+  it('takes a custom range from the chip, keeps it in the address as since and until, and asks for it', async () => {
+    const { calls, user } = renderWithApp({ routes: [stats()], hash: '#/cache' });
+    await table();
+    await user.click(within(bar()).getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Custom range' }));
+    const panel = screen.getByRole('dialog', { name: 'Time range' });
+    await user.type(within(panel).getByLabelText('From'), '2026-11-20T00:00');
+    await user.type(within(panel).getByLabelText('To'), '2026-11-22T06:30');
+    await user.click(within(panel).getByRole('button', { name: 'Apply' }));
+    expect([path(), param('since'), param('until'), param('range')]).toEqual(['#/cache', '2026-11-20T00:00:00Z', '2026-11-22T06:30:00Z', null]);
+    await waitFor(() => expect(pageStats(calls).at(-1)!.query.get('since')).toBe('2026-11-20T00:00:00Z'));
+    expect(pageStats(calls).at(-1)!.query.get('until')).toBe('2026-11-22T06:30:00Z');
+    // The dates are one more row of the chip, the one that is on.
+    await user.click(within(bar()).getByRole('button', { name: /^Time range: Nov 20/ }));
+    expect(screen.getByRole('menuitemradio', { name: 'Nov 20, 00:00 - Nov 22, 06:30 UTC' }).getAttribute('aria-checked')).toBe('true');
+    // A named range takes the dates' place.
+    await user.click(screen.getByRole('menuitemradio', { name: 'Last 30 days' }));
+    expect(window.location.hash).toBe('#/cache?range=30d');
   });
 
   it('searches the operations by name in the address, and says when none matches', async () => {
@@ -189,7 +247,7 @@ describe('cache: responses', () => {
     expect(bar().textContent).toContain('the call is sensitive');           // the builder's chip, in the reason's words
 
     await user.click(rowOf('support.reply'));
-    expect([path(), param('reason'), param('window')]).toEqual(['#/cache/support.reply', 'sensitive', '7d']);
+    expect([path(), param('reason'), param('range')]).toEqual(['#/cache/support.reply', 'sensitive', null]);
     const panel = await peekOf('support.reply');
     expect(within(panel).getByText('1 of 1')).toBeTruthy();
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
@@ -205,19 +263,59 @@ describe('cache: responses', () => {
     expect(param('q')).toBe('calls:>=100');
   });
 
-  it('sorts by a header', async () => {
-    const { user } = renderWithApp({ routes: [stats()], hash: '#/cache' });
+  it('sorts by a header, and keeps the sort in the address', async () => {
+    const { user } = renderWithApp({ routes: [stats(), resolve('tenant')], hash: '#/cache?range=24h' });
     const t = await table();
     // A total's first press puts the highest first; a name's, A first.
     await user.click(within(t).getByRole('button', { name: 'Calls' }));
     expect(within(t).getByRole('columnheader', { name: 'Calls' }).getAttribute('aria-sort')).toBe('descending');
     expect(within(t).getByRole('columnheader', { name: 'Saved' }).getAttribute('aria-sort')).toBeNull();
     expect(names()).toEqual(['support.classify', 'support.reply']);   // 100, 50
+    expect([path(), param('sort'), param('range')]).toEqual(['#/cache', '-calls', '24h']);
     await user.click(within(t).getByRole('button', { name: 'Calls' }));
     expect(names()).toEqual(['support.reply', 'support.classify']);
+    expect(param('sort')).toBe('calls');
     await user.click(within(t).getByRole('button', { name: 'Operation' }));
     expect(within(t).getByRole('columnheader', { name: 'Operation' }).getAttribute('aria-sort')).toBe('ascending');
     expect(names()).toEqual(['support.classify', 'support.reply']);
+    expect(param('sort')).toBe('operation');
+
+    // The sort stays through a search, a filter cleared and an open row, and Back undoes one press.
+    await user.type(screen.getByRole('textbox', { name: 'Search operations' }), 'support');
+    expect([param('q'), param('sort'), param('range')]).toEqual(['support', 'operation', '24h']);
+    await user.click(rowOf('support.reply'));
+    expect([path(), param('sort')]).toEqual(['#/cache/support.reply', 'operation']);
+    expect(within(await peekOf('support.reply')).getByText('2 of 2')).toBeTruthy();
+
+    // The most saved first is the page's own order: the address says nothing of it.
+    await user.click(within(list()).getByRole('button', { name: 'Saved' }));
+    expect(within(list()).getByRole('columnheader', { name: 'Saved' }).getAttribute('aria-sort')).toBe('descending');
+    expect(param('sort')).toBeNull();
+  });
+
+  it('opens sorted as the address says, and by the most saved for a column it does not have', async () => {
+    renderWithApp({ routes: [stats()], hash: '#/cache?sort=-calls' });
+    const t = await table();
+    expect(within(t).getByRole('columnheader', { name: 'Calls' }).getAttribute('aria-sort')).toBe('descending');
+    expect(names()).toEqual(['support.classify', 'support.reply']);
+    expect(within(rowOf('support.reply')).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/cache/support.reply?sort=-calls');
+
+    cleanup();
+    renderWithApp({ routes: [stats()], hash: '#/cache?sort=-price' });
+    expect(within(await table()).getByRole('columnheader', { name: 'Saved' }).getAttribute('aria-sort')).toBe('descending');
+    expect(names()).toEqual(['support.reply', 'support.classify']);
+  });
+
+  // The stylesheet is read from disk: Vitest hands a test every stylesheet as an empty string.
+  it('draws the sort arrow after the label, as Traces does, also in a column of numbers', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/cache.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.cr \.dtbl \.r \.dtbl-sort\{flex-direction:row\}/);
+    // The page hand-rolls no part the kit has: no red label of its own, no list or warning box of its own.
+    expect(css).not.toMatch(/cr-danger|cr-warn|cr-err|cr-reasons|cr-why/);
+    expect(css).not.toContain('--red');
   });
 
   it('hides a column from the columns menu and keeps it hidden, and has the row height', async () => {
@@ -245,11 +343,17 @@ describe('cache: responses', () => {
     await table();
 
     await user.click(rowOf('support.reply'));
-    expect(window.location.hash).toBe('#/cache/support.reply?window=7d');
+    expect(window.location.hash).toBe('#/cache/support.reply');
     const panel = await peekOf('support.reply');
     expect(rowOf('support.reply').getAttribute('aria-current')).toBe('true');
     expect(within(panel).getByText('1 of 2')).toBeTruthy();
-    expect(within(panel).getByRole('link', { name: 'Open operation' }).getAttribute('href')).toBe('#/operations/support.reply');
+    // The way to the operation's page is an action of the peek's bar, a button as the other peeks' are, not a fact
+    // beside the name.
+    const openOp = within(panel).getByRole('link', { name: 'Open operation' });
+    expect(openOp.getAttribute('href')).toBe('#/operations/support.reply');
+    expect(openOp.className).toBe('btn out sm');
+    expect(openOp.closest('.pk-meta')).toBeNull();
+    expect(panel.querySelector('.pk-meta')).toBeNull();
 
     // Nov 18 from 12:00 to Nov 25 at 12:00: eight UTC days, asked together.
     const days = calls.filter((c) => c.path === '/admin/v1/cache/stats' && c.query.get('operation') === 'support.reply');
@@ -272,13 +376,15 @@ describe('cache: responses', () => {
     // The legend holds the range's totals, which a phone's row leaves out.
     expect(within(panel).getByRole('list', { name: 'Legend' }).textContent).toContain('Bypasses, 10');
 
-    const reasons = within(within(panel).getByRole('list', { name: 'Bypass reasons' })).getAllByRole('listitem');
-    expect(reasons.map((li) => li.textContent)).toEqual(['the request has tools7', 'the call is sensitive3']);
+    // The reasons are the kit's rows of a key and a value: the reason in words, then its count.
+    const reasons = reasonsOf(panel);
+    expect(reasons.classList.contains('kv')).toBe(true);
+    expect(pairs(reasons)).toEqual([['the request has tools', '7'], ['the call is sensitive', '3']]);
     expect(within(panel).queryByText('tools')).toBeNull(); // the code itself is on hover only
     expect(within(panel).getByText('the request has tools').getAttribute('title')).toBe('tools');
 
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
-    expect(window.location.hash).toBe('#/cache?window=7d');
+    expect(window.location.hash).toBe('#/cache');
   });
 
   it('walks the rows with Previous and Next in the order the table shows, in place of the address, and closes on Escape', async () => {
@@ -292,7 +398,7 @@ describe('cache: responses', () => {
 
     const steps = window.history.length;
     await user.click(within(panel).getByRole('button', { name: 'Next' }));
-    expect(window.location.hash).toBe('#/cache/support.classify?window=7d');
+    expect(window.location.hash).toBe('#/cache/support.classify');
     expect(window.history.length).toBe(steps);                       // Next replaces the address
     const next = await peekOf('support.classify');
     expect(next).toBe(panel);                                        // the peek is not drawn anew
@@ -313,7 +419,7 @@ describe('cache: responses', () => {
 
     await user.click(next);
     await user.keyboard('{Escape}');
-    expect([path(), param('q'), param('window')]).toEqual(['#/cache', 'reply', '7d']);
+    expect([path(), param('q'), param('sort')]).toEqual(['#/cache', 'reply', 'operation']);
   });
 
   it('keeps the range in reach in the peek, and copies its link', async () => {
@@ -324,7 +430,7 @@ describe('cache: responses', () => {
     expect(within(panel.querySelector<HTMLElement>('.ph')!).queryByRole('button', { name: /^Time range/ })).toBeNull();
     await user.click(within(within(panel).getByRole('region', { name: 'Daily status mix' })).getByRole('button', { name: 'Time range: Last 7 days' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 30 days' }));
-    expect(window.location.hash).toBe('#/cache/support.reply?window=30d');
+    expect(window.location.hash).toBe('#/cache/support.reply?range=30d');
     expect(await within(await peekOf('support.reply')).findByRole('button', { name: 'Time range: Last 30 days' })).toBeTruthy();
     await waitFor(() => expect(pageStats(calls).at(-1)!.query.get('since')).toBe('2026-10-26T12:00:00Z'));
 
@@ -347,7 +453,7 @@ describe('cache: responses', () => {
     expect(await screen.findByText('the ledger did not answer')).toBeTruthy();
     await within(panel).findByRole('table', { name: 'Daily status mix' });
     expect(within(panel).queryByText('No call bypassed the cache in this range.')).toBeNull();
-    expect(within(panel).queryByRole('list', { name: 'Bypass reasons' })).toBeNull();
+    expect(within(panel).getByRole('region', { name: 'Bypass reasons' }).querySelector('dl')).toBeNull();
   });
 
   it("counts an operation's calls in its drawer when every one was off", async () => {
@@ -362,7 +468,10 @@ describe('cache: responses', () => {
 
   it("warns when the operation's answers are shared by every tenant", async () => {
     const { calls } = renderWithApp({ routes: [stats(), resolve('project')], hash: '#/cache/support.reply?window=7d' });
-    expect(await within(await peekOf('support.reply')).findByText(WARNING)).toBeTruthy();
+    const warning = await within(await peekOf('support.reply')).findByText(WARNING);
+    // The kit's warning note: the amber tint, an icon, and the words in the text's own color.
+    expect(warning.closest('.note')!.className).toBe('note warn cr-shared');
+    expect(warning.closest('.note')!.querySelector('svg')).toBeTruthy();
     const asked = calls.find((c) => c.path === '/admin/v1/resolve')!;
     expect(asked.query.get('operation')).toBe('support.reply');
     expect(asked.query.get('fallback')).toBe('true');
@@ -370,7 +479,7 @@ describe('cache: responses', () => {
     for (const scope of ['tenant', 'fail'] as const) {
       cleanup();
       renderWithApp({ routes: [stats(), resolve(scope)], hash: '#/cache/support.reply?window=7d' });
-      await within(await peekOf('support.reply')).findByRole('list', { name: 'Bypass reasons' });
+      await waitFor(async () => expect(reasonsOf(await peekOf('support.reply'))).toBeTruthy());
       await expect(screen.findByText(WARNING, {}, { timeout: 150 })).rejects.toThrow();
       expect(screen.queryByText('the registry did not answer')).toBeNull();
     }
@@ -383,9 +492,10 @@ describe('cache: responses', () => {
     await user.click(await within(panel).findByRole('button', { name: 'Check' }));
     const purgeButton = await within(panel).findByRole('button', { name: 'Purge 3 entries' });
     expect(purgeButton.hasAttribute('disabled')).toBe(false);
+    // The purge itself is the kit's danger button, never the filled one and no class of the page's own.
+    expect(purgeButton.className).toBe('btn gh dng sm');
     await user.click(purgeButton);
-    // The page says so in a toast, not inside the peek. The second button is not the filled one.
-    expect(purgeButton.classList.contains('pri')).toBe(false);
+    // The page says so in a toast, not inside the peek.
     expect((await within(document.querySelector<HTMLElement>('.toasts')!).findByText('Purged 3 entries of support.reply (change 77).')).closest('[role="status"]')).toBeTruthy();
     expect(within(panel).queryByText(/Deleted|Purged/)).toBeNull();
     expect(writes).toHaveLength(2);
@@ -418,7 +528,7 @@ describe('cache: responses', () => {
     expect(await screen.findByText('Purged 3 entries of support.reply (change 77).')).toBeTruthy();
     expect(within(panel).queryByText('3 entries would be deleted')).toBeNull();
     expect((within(panel).getByLabelText('Note (optional)') as HTMLTextAreaElement | HTMLInputElement).value).toBe('');
-    expect(window.location.hash).toBe('#/cache/support.reply?window=7d');
+    expect(window.location.hash).toBe('#/cache/support.reply?window=7d');   // a purge leaves the address as it is
     expect(writes).toHaveLength(2);
     expect(writes[1].query.has('dry_run')).toBe(false);
     expect(writes[1].headers['X-Bobr-Reason']).toBe('stale answers after the prompt fix');
@@ -436,7 +546,10 @@ describe('cache: responses', () => {
     await user.type(await within(panel).findByLabelText('Note (optional)'), 'clean up');
     await user.click(within(panel).getByRole('button', { name: 'Check' }));
     expect(await within(panel).findByText('the reason is too long')).toBeTruthy();
-    expect(within(panel).getByText('the reason is too long').getAttribute('role')).toBe('alert');
+    // The kit's note, as an alert: no red line of the page's own.
+    const failed = within(panel).getByRole('alert');
+    expect(failed.textContent).toBe('the reason is too long');
+    expect(failed.className).toBe('note warn');
     expect(document.querySelector('.toast')).toBeNull();          // a failure stays in the form
     expect(within(panel).queryByRole('button', { name: /^Purge/ })).toBeNull();
   });
@@ -444,7 +557,7 @@ describe('cache: responses', () => {
   it('hides Purge from a reader', async () => {
     renderWithApp({ routes: [signedInAs('read'), stats(), resolve('tenant')], hash: '#/cache/support.reply?window=7d' });
     const panel = await peekOf('support.reply');
-    await within(panel).findByRole('list', { name: 'Bypass reasons' });
+    await waitFor(() => expect(reasonsOf(panel)).toBeTruthy());
     expect(within(panel).queryByRole('button', { name: 'Check' })).toBeNull();
     expect(within(panel).queryByLabelText('Note (optional)')).toBeNull();
     expect(within(panel).queryByText('Purge')).toBeNull();
@@ -457,31 +570,78 @@ describe('cache: responses', () => {
       reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'GET /admin/v1/cache/stats is not built yet' } } }),
     };
     renderWithApp({ routes: [stub], hash: '#/cache' });
-    expect(await screen.findByText("The response cache's stats are not on this server yet.")).toBeTruthy();
+    // A title without a period, one sentence, an icon and the one way on.
+    expect(await screen.findByText('Response cache stats are not on this server yet')).toBeTruthy();
+    expect(screen.getByText('This server does not report what the response cache saved yet.')).toBeTruthy();
     expect(document.querySelector('.cr-state .empty-i svg')).toBeTruthy();
-    expect(screen.queryByRole('group', { name: /^Hit rate/ })).toBeNull();          // no tiles, no action
-    expect(document.querySelector('.cr-state .empty-a')).toBeNull();
+    expect(screen.queryByRole('group', { name: /^Hit rate/ })).toBeNull();          // no tiles
+    const back = screen.getByRole('link', { name: 'Back to Calls' });
+    expect([back.getAttribute('href'), back.className]).toEqual(['#/calls', 'btn pri']);
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
     expect(screen.queryByText('GET /admin/v1/cache/stats is not built yet')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  it('shows an empty state with one action when no call used the cache', async () => {
+  it('shows the first-run state, with one filled action and no tiles, when no call ever used the cache', async () => {
     // Every call of support.off was off and nothing is stored: it is not a use of the cache.
-    renderWithApp({ routes: [stats([op('support.idle'), op('support.off', { calls: 10, statuses: { off: 10 } })])], hash: '#/cache' });
-    expect(await screen.findByText('No cached calls in this range')).toBeTruthy();
+    const { calls } = renderWithApp({ routes: [stats([op('support.idle'), op('support.off', { calls: 10, statuses: { off: 10 } })])], hash: '#/cache' });
+    expect(await screen.findByText('No cached calls yet')).toBeTruthy();
     expect(screen.getByText('Open an operation, press Edit on its Settings card, and turn on Response cache under Cache.')).toBeTruthy();
     expect(document.querySelector('.empty .empty-i svg')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open Operations' }).getAttribute('href')).toBe('#/operations');
-    expect(screen.getByRole('group', { name: `Hit rate, ${NONE}` }).classList.contains('blank')).toBe(true);
+    const action = screen.getByRole('link', { name: 'Open Operations' });
+    expect([action.getAttribute('href'), action.className]).toEqual(['#/operations', 'btn pri']);   // the kit's Button, filled
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
+    // Five tiles of nothing say nothing: an empty project has none.
+    expect(screen.queryByRole('group', { name: /^(Hit rate|Saved|Time saved|Entries|Size)/ })).toBeNull();
+    expect(document.querySelector('.cr-tiles')).toBeNull();
     expect(document.body.textContent).not.toContain('bobr op set');
     expect(screen.queryByRole('table', { name: 'Operations' })).toBeNull();
+    // The page looked over all time before it said "yet".
+    expect(pageStats(calls).map((c) => c.query.get('since'))).toEqual(['2026-11-18T12:00:00Z', EVER]);
   });
 
   // What the emptied demo answers: no operation at all.
-  it('shows the same empty state when the server lists no operation', async () => {
+  it('shows the same first-run state when the server lists no operation', async () => {
     renderWithApp({ routes: [stats([])], hash: '#/cache' });
-    expect(await screen.findByText('No cached calls in this range')).toBeTruthy();
+    expect(await screen.findByText('No cached calls yet')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open Operations' })).toBeTruthy();
+    expect(document.querySelector('.cr-tiles')).toBeNull();
+  });
+
+  it('says a range with no cached call is narrowed, never the first-run state, and offers a wider one', async () => {
+    const { user } = renderWithApp({ routes: [statsOnlyEver()], hash: '#/cache?range=24h&sort=-calls' });
+    expect(await screen.findByText('No cached calls in this range')).toBeTruthy();
+    expect(screen.getByText('No call used the response cache in the last 24 hours.')).toBeTruthy();
+    expect(screen.queryByText('No cached calls yet')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open Operations' })).toBeNull();
+    expect(document.querySelector('.cr-tiles')).toBeNull();
+    const wider = screen.getByRole('link', { name: 'Show the last 30 days' });
+    expect([wider.getAttribute('href'), wider.className]).toEqual(['#/cache?range=30d&sort=-calls', 'btn pri']);
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
+
+    // 30 days hold nothing either: all time is the next to look in, and there the rows are.
+    await user.click(wider);
+    const all = await screen.findByRole('link', { name: 'Show all time' });
+    expect(screen.getByText('No call used the response cache in the last 30 days.')).toBeTruthy();
+    expect(all.getAttribute('href')).toBe('#/cache?range=all&sort=-calls');
+    await user.click(all);
+    await table();
+    expect(names()).toEqual(['support.classify', 'support.reply']);
+    expect(screen.getByRole('group', { name: 'Saved, $5.70' })).toBeTruthy();
+  });
+
+  it('says the same of custom dates with no cached call', async () => {
+    renderWithApp({ routes: [statsOnlyEver()], hash: '#/cache?since=2026-11-20T00:00:00Z&until=2026-11-22T00:00:00Z' });
+    expect(await screen.findByText('No cached calls in this range')).toBeTruthy();
+    expect(screen.getByText('No call used the response cache in this range.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Show all time' }).getAttribute('href')).toBe('#/cache?range=all');
+  });
+
+  it('asks once for all time, and says "yet" there with no wider range to offer', async () => {
+    const { calls } = renderWithApp({ routes: [stats([])], hash: '#/cache?range=all' });
+    expect(await screen.findByText('No cached calls yet')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /^Show/ })).toBeNull();
+    expect(pageStats(calls).map((c) => c.query.get('since'))).toEqual([EVER]);
   });
 
   it('shows any other error with a retry', async () => {
@@ -544,6 +704,15 @@ describe('cache: demo fixtures', () => {
     const next = await statsOf(crWindow('7d', new Date()));
     expect(next.operations.find((o) => o.operation === 'support.reply')!.calls)
       .not.toBe(first.operations.find((o) => o.operation === 'support.reply')!.calls);
+  });
+
+  it('hold 90 days of calls, so all time is those days and not every day since 1970', async () => {
+    const until = '2026-11-25T12:00:00Z';
+    const ever = await statsOf({ since: '1970-01-01T00:00:00Z', until });
+    const held = await statsOf({ since: '2026-08-27T00:00:00Z', until });   // 90 UTC days before Nov 25
+    expect(ever.operations).toEqual(held.operations);
+    const month = await statsOf(crWindow('30d', new Date()));
+    expect(ever.operations[0].calls).toBeGreaterThan(month.operations[0].calls);
   });
 
   it('count a purge on a dry run, and empty the operation on a real one', async () => {
