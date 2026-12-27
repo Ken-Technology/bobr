@@ -135,10 +135,10 @@ describe('analytics', () => {
     expect([...rows[8].querySelectorAll('td')].map((td) => td.textContent)).toEqual(['k9', '$100.00', '2.0%']);
     expect([...rows[9].querySelectorAll('td')].map((td) => td.textContent)).toEqual(['Others', '$500.00', '10%']);
 
-    const lines = [...chart.querySelectorAll('polyline[data-series]')];
+    const lines = [...chart.querySelectorAll('path[data-series]')];
     expect(lines.map((l) => l.getAttribute('data-series'))).toEqual(['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', '_other']);
-    expect(chart.querySelector('[data-series="_other"]')!.classList.contains('an-other')).toBe(true);
-    expect(chart.querySelector('[data-series="k1"]')!.classList.contains('an-s1')).toBe(true);
+    expect(chart.querySelector('[data-series="_other"]')!.classList.contains('ch-other')).toBe(true);
+    expect(chart.querySelector('[data-series="k1"]')!.classList.contains('ch-s1')).toBe(true);
     expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent))
       .toEqual(['k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7', 'k8', 'Others']);
 
@@ -146,14 +146,14 @@ describe('analytics', () => {
     expect(rows[2].getAttribute('aria-selected')).toBe('true');
     expect(rows[0].getAttribute('aria-selected')).toBe('false');
     const k3 = chart.querySelector('[data-series="k3"]')!;
-    expect(k3.classList.contains('an-selected')).toBe(true);
-    expect(chart.querySelector('[data-series="k1"]')!.classList.contains('an-faded')).toBe(true);
-    expect(chart.querySelectorAll('polyline')[8]).toBe(k3); // drawn last, on top
+    expect(k3.classList.contains('ch-selected')).toBe(true);
+    expect(chart.querySelector('[data-series="k1"]')!.classList.contains('ch-faded')).toBe(true);
+    expect(chart.querySelectorAll('path[data-series]')[8]).toBe(k3); // drawn last, on top
 
     await user.click(screen.getByRole('button', { name: 'k3' }));
     expect(rows[2].getAttribute('aria-selected')).toBe('false');
-    expect(chart.querySelector('.an-selected')).toBeNull();
-    expect(chart.querySelector('.an-faded')).toBeNull();
+    expect(chart.querySelector('.ch-selected')).toBeNull();
+    expect(chart.querySelector('.ch-faded')).toBeNull();
   });
 
   it("shows a bucket's values on hover, highest first", async () => {
@@ -163,13 +163,13 @@ describe('analytics', () => {
     plot.getBoundingClientRect = () => ({ left: 0, width: 230, top: 0, height: 236, right: 230, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
     await user.pointer({ target: plot, coords: { clientX: 220 } });
 
-    const tip = document.querySelector('.an-tip.on')!;
+    const tip = document.querySelector('.ch-tip.on')!;
     expect(tip).toBeTruthy();
     const values = [...tip.querySelectorAll('.r')].map((r) => r.textContent);
     expect(values[0]).toBe('k1$675.00'); // 3/4 of $900
     expect(values[1]).toBe('k2$600.00');
     expect(values).toContain('Others$450.00'); // k9 and _other: 3/4 of $600
-    expect(document.querySelector('line.an-hair')).toBeTruthy();
+    expect(document.querySelector('line.ch-hair')).toBeTruthy();
   });
 
   it('keeps the last answer on screen while the next view loads', async () => {
@@ -333,26 +333,27 @@ describe('analytics', () => {
     // runner cannot run out a findBy's 1 s first.
     await renderSettled({ routes: fixtures, hash: '#/analytics?range=7d&by=model' });
     const chart = screen.getByRole('img', { name: 'Cost by model, last 7 days' });
-    const count = (el: Element) => el.getAttribute('points')!.split(' ').length;
-    const solid = [...chart.querySelectorAll('polyline[data-series]')];
-    const open = [...chart.querySelectorAll('polyline[data-open]')];
+    const points = (el: Element) => el.getAttribute('d')!.split(/[ML]/).filter(Boolean);
+    const count = (el: Element) => points(el).length;
+    const solid = [...chart.querySelectorAll('path[data-series]')];
+    const open = [...chart.querySelectorAll('path[data-open]')];
     expect(solid.length).toBeGreaterThan(0);
     expect(open.map((l) => l.getAttribute('data-open'))).toEqual(solid.map((l) => l.getAttribute('data-series')));
     // Six whole days solid, then a dashed segment from yesterday to today.
     for (const l of solid) expect(count(l)).toBe(6);
     for (const l of open) {
       expect(count(l)).toBe(2);
-      expect(l.classList.contains('an-open')).toBe(true);
+      expect(l.classList.contains('ch-open')).toBe(true);
     }
-    expect(open[0].getAttribute('points')!.split(' ')[0]).toBe(solid[0].getAttribute('points')!.split(' ')[5]);
+    expect(points(open[0])[0]).toBe(points(solid[0])[5]);
   });
 
   it('draws a range that ended solid to its end', async () => {
     renderWithApp({ routes: fixtures, hash: '#/analytics?by=model&since=2026-11-17T00%3A00%3A00Z&until=2026-11-24T00%3A00%3A00Z' });
     const chart = await screen.findByRole('img', { name: /^Cost by model/ });
-    expect(chart.querySelectorAll('polyline[data-series]').length).toBeGreaterThan(0);
-    expect(chart.querySelectorAll('polyline[data-open]')).toHaveLength(0);
-    for (const l of chart.querySelectorAll('polyline[data-series]')) expect(l.getAttribute('points')!.split(' ')).toHaveLength(7);
+    expect(chart.querySelectorAll('path[data-series]').length).toBeGreaterThan(0);
+    expect(chart.querySelectorAll('path[data-open]')).toHaveLength(0);
+    for (const l of chart.querySelectorAll('path[data-series]')) expect(l.getAttribute('d')!.match(/[ML]/g)).toHaveLength(7);
   });
 
   it('labels each day bucket with its UTC date west of UTC', async () => {
@@ -363,7 +364,7 @@ describe('analytics', () => {
       const chart = await screen.findByRole('img', { name: 'Cost by operation, last 7 days' });
 
       // The buckets start at UTC midnight, Nov 18 to Nov 24, which is the evening before in Los Angeles.
-      const ticks = [...chart.querySelectorAll('text.an-x')].map((t) => t.textContent);
+      const ticks = [...chart.querySelectorAll('text.ch-x')].map((t) => t.textContent);
       expect(ticks[0]).toBe('Nov 18');
       expect(ticks[ticks.length - 1]).toBe('Nov 24');
 
@@ -371,7 +372,7 @@ describe('analytics', () => {
       const plot = chart.querySelector('rect')!;
       plot.getBoundingClientRect = () => ({ left: 0, width: 60, top: 0, height: 236, right: 60, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
       await user.pointer({ target: plot, coords: { clientX: 60 } });
-      expect(document.querySelector('.an-tip.on .d')!.textContent).toBe('Nov 24, so far'); // today, still open
+      expect(document.querySelector('.ch-tip.on .d')!.textContent).toBe('Nov 24, so far'); // today, still open
     } finally {
       if (tz === undefined) delete process.env.TZ;
       else process.env.TZ = tz;
