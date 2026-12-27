@@ -7,6 +7,8 @@ import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { fixtures as callFixtures } from '../calls/fixtures';
 import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, at, FEEDBACK_TRACE, fixtures } from './fixtures';
 import { TRACES } from './fixtures_list';
+import { failedIn, summaryStatus } from './list';
+import { traceStatus } from './TraceBody';
 import { buildTree, type CallNode, FOLD, splitPrompt, TRACE_ID, type TraceDetail, type TraceSpan, type TreeItem, treeRows } from './traces';
 
 describe('treeRows', () => {
@@ -161,7 +163,14 @@ describe('demo fixtures', () => {
       expect(d.spans).toHaveLength(t.spans);
       expect(d.spans.filter((s) => s.status === 'error')).toHaveLength(t.errors);
       const [root, ...rest] = d.spans;
-      expect(root).toMatchObject({ span_id: t.root_span_id, name: t.name, latency_ms: t.duration_ms, cost_usd: t.cost_usd, service: t.agents[0] });
+      // The root span is named by its agent; a trace its app named otherwise says so on the root.
+      const rootName = `invoke_agent ${t.agents[0]}`;
+      expect(root).toMatchObject({ span_id: t.root_span_id, name: rootName, latency_ms: t.duration_ms, cost_usd: t.cost_usd, service: t.agents[0] });
+      expect(root.trace_name).toBe(t.name === rootName ? undefined : t.name);
+      // The row and the opened trace say one status, and the row's chip is the step the opened trace names first.
+      expect(summaryStatus(t), t.name).toBe(traceStatus(d).value);
+      expect(failedIn(t)?.step).toBe(d.failing[0]?.name);
+      expect(t.root_status).toBe(root.status === 'error' ? 'error' : 'ok');
       expect(Date.parse(root.started_at)).toBe(Date.parse(t.started_at));
       expect(rest.reduce((sum, s) => sum + s.cost_usd, 0)).toBeCloseTo(t.cost_usd, 9);
       for (const s of d.spans) expect((await get(fixtures, `/admin/v1/traces/${t.trace_id}/spans/${s.span_id}`)).status).toBe(200);

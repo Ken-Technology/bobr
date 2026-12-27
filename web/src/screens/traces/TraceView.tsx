@@ -17,12 +17,12 @@ import { ApiError } from '../../api/client';
 import { count } from '../../lib/format';
 import { href, navigate, replaceHash, useRoute } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
-import { Button, EmptyState, ErrorState, Icon, IconButton, PageHeader } from '../../ui/kit';
+import { Button, EmptyState, ErrorState, IconButton, PageHeader } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
 import { STEP_TABS, type StepTab, stepTabOf } from '../calls/CallParts';
 import { EvalActions } from './evalActions';
 import { at, traceTokens } from './list';
-import { copyLink, TraceBody, type TraceLayout, traceStatus } from './TraceBody';
+import { copyLink, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
@@ -66,13 +66,7 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
         {t.session_id && <span className="tv-meta-k">Session <a className="ent" href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a></span>}
         {t.tags?.map((tag) => <Chip key={tag} size="sm" outline>{tag}</Chip>)}
       </div>
-      {(t.stale || t.truncated) && (
-        <p className="tv-notes">
-          <span className="tv-notes-i"><Icon name="warn" size={14} /></span>
-          {t.stale && <span>Summary not built yet; numbers may still change</span>}
-          {t.truncated && <span>{`Only the first ${count(t.spans)} steps are kept`}</span>}
-        </p>
-      )}
+      <TraceNotes t={t} />
     </>
   );
 }

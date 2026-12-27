@@ -29,7 +29,7 @@
 .of .of-tog.on{background:var(--sel);box-shadow:inset 0 0 0 1px var(--text-2)}
 .of .of-row.on td{border-bottom:0}
 .of .of-ownrow td{padding:2px 0 16px;border-top:0}
-.of .of-own{padding:12px 0 4px 14px;border-left:2px solid var(--violet-tint)}
+.of .of-own{padding:12px 0 4px 14px;border-left:2px solid var(--line)}
 .of .of-add{align-self:flex-start}
 
 /* the review's notices, one paragraph each */

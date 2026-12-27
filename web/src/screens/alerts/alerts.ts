@@ -10,6 +10,7 @@ import type { ApiObject } from '../../api/types';
 import { count, decimal, duration, money, percent } from '../../lib/format';
 import { parseTerm, splitTerms } from '../../ui/filter';
 import type { ListField } from '../../ui/listTools';
+import { statusOf } from '../../ui/status';
 
 type S = components['schemas'];
 export type AlertSpec = S['AlertSpec'];
@@ -118,15 +119,27 @@ export function minutesWords(w: string): string {
   return `${Number.isInteger(m) ? count(m) : decimal(m)} ${m === 1 ? 'minute' : 'minutes'}`;
 }
 
+// lastWords is a window in the unit it is written in, as the sentence says it and the form's window field shows
+// it: whole hours written as hours are hours ("2h" is "2 hours"), anything else is minutes ("60m" is "60 minutes",
+// "90s" is "1.5 minutes"). One that does not read stays as written.
+export function lastWords(w: string): string {
+  const hours = /^(\d+)h$/.exec(w);
+  if (!hours) return minutesWords(w);
+  const n = Number(hours[1]);
+  return `${count(n)} ${n === 1 ? 'hour' : 'hours'}`;
+}
+
 // sentence is the rule as a sentence: "Cost is over $5.00 in the last 60 minutes", "Calls are under 1 in the last
-// 60 minutes", and with compare "Cost change is over 50% against the 60 minutes before". The list, the peek and
+// 2 hours", and with compare "Cost change is over 50% against the hour before". The list, the peek and
 // the search read it; the form writes it with its fields in place of the values, and reads it back under them.
 export function sentence(spec: AlertSpec): string {
   const title = measureTitle(spec.measure);
   const op = OVER[spec.condition.op] ?? spec.condition.op;
-  const window = minutesWords(spec.window);
-  if (spec.compare === 'previous') return `${title} change is ${op} ${compareValue(spec.condition.value)} against the ${window} before`;
-  if (spec.compare === 'week') return `${title} change is ${op} ${compareValue(spec.condition.value)} against the same ${window} a week ago`;
+  const window = lastWords(spec.window);
+  // After "the", one hour is "the hour before", not "the 1 hour before".
+  const one = window.replace(/^1 /, '');
+  if (spec.compare === 'previous') return `${title} change is ${op} ${compareValue(spec.condition.value)} against the ${one} before`;
+  if (spec.compare === 'week') return `${title} change is ${op} ${compareValue(spec.condition.value)} against the same ${one} a week ago`;
   return `${title} ${title.endsWith('s') ? 'are' : 'is'} ${op} ${formatValue(spec.condition.value, spec.measure)} in the last ${window}`;
 }
 
@@ -152,36 +165,32 @@ export function isMuted(spec: AlertSpec, now: Date): boolean {
   return !!spec.muted_until && Date.parse(spec.muted_until) > now.getTime();
 }
 
-// The status word ui/status.ts reads for each state of the series: StatusMark draws its mark. No data has none.
-const WORDS: Record<Worst, { text: string; status?: string }> = {
-  firing: { text: 'Firing', status: 'firing' },
-  pending: { text: 'Pending', status: 'pending' },
-  ok: { text: 'OK', status: 'ok' },
-  none: { text: 'No data' },
-};
+// stateWord is an alert's status as a person reads it, in the kit's words (ui/status.ts): a series' state, an
+// event's ("OK", "Pending", "Firing", "Resolved"), "Off", "Bad filter", and "No data" for none.
+export const stateWord = (status: string): string => statusOf(status, { of: 'alert' }).word;
 
 // stateOf is an alert's state: text is the word a person reads, status the word ui/status.ts draws the mark
 // of (undefined is the empty ring), muted whether it is muted now. Off, Not evaluated and Bad filter come
 // before the series' worst state. A null states, which a Go nil slice would send, is no series.
 export function stateOf(a: AlertStatus, now: Date): { text: string; status: string | undefined; muted: boolean } {
   const muted = isMuted(a.spec, now);
-  if (a.spec.disabled) return { text: 'Off', status: 'off', muted };
-  if (a.over_limit) return { text: 'Not evaluated', status: undefined, muted };
-  if (a.where_error) return { text: 'Bad filter', status: 'bad_filter', muted };
-  const w = WORDS[worstState(a.states ?? [])];
-  return { text: w.text, status: w.status, muted };
+  if (a.spec.disabled) return { text: stateWord('off'), status: 'off', muted };
+  if (a.over_limit) return { text: stateWord('not_evaluated'), status: undefined, muted };
+  if (a.where_error) return { text: stateWord('bad_filter'), status: 'bad_filter', muted };
+  const worst = worstState(a.states ?? []);
+  return { text: stateWord(worst), status: worst === 'none' ? undefined : worst, muted };
 }
 
 // Where a state sits in the list. The order is the list's own and not the mark's color: a bad filter is drawn
 // as failing, and still sits with pending, under what is firing now.
-const ORDER: Record<string, number> = { Firing: 0, Pending: 1, 'Bad filter': 1, OK: 2 };
+const ORDER: Record<string, number> = { firing: 0, pending: 1, bad_filter: 1, ok: 2 };
 
 // sortAlerts is the list's order: firing first, then pending and a bad filter, then ok, then no
 // data, not evaluated and off, a muted alert after the others of its state, and by name within.
 export function sortAlerts(alerts: AlertStatus[], now: Date): AlertStatus[] {
   const rank = (a: AlertStatus) => {
     const s = stateOf(a, now);
-    return (ORDER[s.text] ?? 3) * 2 + (s.muted ? 1 : 0);
+    return (ORDER[s.status ?? ''] ?? 3) * 2 + (s.muted ? 1 : 0);
   };
   return [...alerts].sort((x, y) => rank(x) - rank(y) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
 }
@@ -189,10 +198,9 @@ export function sortAlerts(alerts: AlertStatus[], now: Date): AlertStatus[] {
 // StateKey is the one state the list filters an alert by. The first three are what a person looks for:
 // firing and not muted, muted and on, off.
 export type StateKey = 'firing' | 'pending' | 'ok' | 'muted' | 'off' | 'no_data' | 'bad_filter' | 'not_evaluated';
-const STATE_WORDS: Record<StateKey, string> = {
-  firing: 'Firing', pending: 'Pending', ok: 'OK', muted: 'Muted', off: 'Off', no_data: 'No data', bad_filter: 'Bad filter', not_evaluated: 'Not evaluated',
-};
-const STATE_KEYS = Object.keys(STATE_WORDS) as StateKey[];
+const STATE_KEYS: StateKey[] = ['firing', 'pending', 'ok', 'muted', 'off', 'no_data', 'bad_filter', 'not_evaluated'];
+// Each state in the kit's words. The kit's word for a series with nothing to judge is under "none".
+const STATE_WORDS = Object.fromEntries(STATE_KEYS.map((k) => [k, stateWord(k === 'no_data' ? 'none' : k)])) as Record<StateKey, string>;
 
 // stateKey is an alert's state for the filter: off when it is disabled, else muted while it is muted, else
 // what stateOf says.
@@ -233,14 +241,30 @@ export function alertText(a: AlertStatus): (string | undefined)[] {
   return [a.name, sentence(a.spec), a.spec.where, ...(a.spec.notify ?? [])];
 }
 
-// stateTally counts what the list's state switch used to count, for the footer: "2 firing, 1 muted, 1 off".
-// A state no alert is in is left out; with none of the three it is ''.
+// stateTally counts the states a person looks for, for the footer, as the rows' marks show them: "2 firing, 1 of
+// them muted, 1 off". Firing is every alert whose mark is the firing one, muted or not, so the count is the count
+// of those marks; "of them muted" says how many of these tell nobody ("1 firing and muted" when all do). An alert
+// that is muted and not firing is counted after them ("1 muted", or "1 more muted" after muted firing ones), and
+// one that is off last. A state no alert is in is left out; with none it is ''.
 export function stateTally(alerts: AlertStatus[], now: Date): string {
-  return (['firing', 'muted', 'off'] as const)
-    .map((key) => ({ key, n: alerts.filter((a) => stateKey(a, now) === key).length }))
-    .filter((x) => x.n > 0)
-    .map((x) => `${count(x.n)} ${STATE_WORDS[x.key].toLowerCase()}`)
-    .join(', ');
+  let firing = 0;
+  let firingMuted = 0;
+  let muted = 0;
+  let off = 0;
+  for (const a of alerts) {
+    const s = stateOf(a, now);
+    if (s.status === 'off') off += 1;
+    else if (s.status === 'firing') {
+      firing += 1;
+      if (s.muted) firingMuted += 1;
+    } else if (s.muted) muted += 1;
+  }
+  const parts: string[] = [];
+  if (firing && firingMuted === firing) parts.push(`${count(firing)} firing and muted`);
+  else if (firing) parts.push(`${count(firing)} firing`, ...(firingMuted ? [`${count(firingMuted)} of them muted`] : []));
+  if (muted) parts.push(`${count(muted)} ${firingMuted ? 'more muted' : 'muted'}`);
+  if (off) parts.push(`${count(off)} off`);
+  return parts.join(', ');
 }
 
 // The dimensions of a filter that are a record with a page of its own.

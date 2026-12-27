@@ -110,7 +110,8 @@ function title(it: InboxItem, action: ActName): string {
   }
 }
 
-// doneText is the status line once the action applied; after is the item as the server answered it.
+// doneText is the toast once the action applied, a sentence that starts with its verb as every toast does; after is
+// the item as the server answered it.
 function doneText(it: InboxItem, after: InboxItem, action: ActName): string {
   switch (action) {
     case 'apply_price': return `Applied the new price to ${modelOf(it)}.`;
