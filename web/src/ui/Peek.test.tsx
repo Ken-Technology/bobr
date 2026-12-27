@@ -6,8 +6,9 @@ import { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Dialog } from './form';
-import { Panel } from './kit';
+import { IdChip, Panel } from './kit';
 import { Peek, PeekLayout } from './Peek';
+import { StatusIcon } from './StatusIcon';
 
 // jsdom lays nothing out, so the layout rules are read from the stylesheet, without its comments.
 async function sheet(name: string): Promise<string> {
@@ -194,26 +195,68 @@ describe('Peek', () => {
     expect(screen.getByRole('complementary', { name: 'support.reply' }).classList.contains('wide')).toBe(true);
   });
 
-  it('keeps 120px of its title, or all of a shorter one: the position gives way first, then the keys, then the labels of its actions', async () => {
+  it('lays its bar out as previous and next, position, status, title, id chip and meta, then Copy link, the full page and close', async () => {
+    const onCopyLink = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Peek title="invoke_agent support-bot" position="1 of 14" onClose={nothing} onPrev={nothing} onNext={nothing}
+        status={<StatusIcon tone="warn" label="Recovered" />} idChip="tr_8f3a61c2" meta="Dec 27, 00:40"
+        expandHref="#/traces/t/tr_8f3a61c2" onCopyLink={onCopyLink} actions={<button type="button">Add to dataset</button>}>
+        x
+      </Peek>,
+    );
+    const bar = document.querySelector('.peek .ph')!;
+    // Every control and every fact of the bar, in the order a person reads them and Tab walks them.
+    const parts = [...bar.querySelectorAll('button, a, kbd, .pk-pos, .pk-st, .pk-t, .pk-meta')].map((el) =>
+      el.getAttribute('aria-label') ?? (el.matches('.pk-st') ? `status ${el.querySelector('[role="img"]')!.getAttribute('aria-label')}` : el.textContent));
+    expect(parts).toEqual([
+      'Previous', 'K', 'Next', 'J', '1 of 14', 'status Recovered', 'invoke_agent support-bot', 'Copy the id tr_8f3a61c2', 'Dec 27, 00:40',
+      'Add to dataset', 'Copy link', 'Open full page', 'Close',
+    ]);
+    // The peek's name is its title alone: the status, the id and the meta are not part of it.
+    expect(screen.getByRole('complementary', { name: 'invoke_agent support-bot' })).toBeTruthy();
+    expect(bar.querySelector('.pk-keys')!.getAttribute('aria-hidden')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(onCopyLink).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws an id that is a node as it is, and leaves out what it was not given', () => {
+    const { rerender } = render(<Peek title="A cached answer" onClose={nothing} idChip={<IdChip value="key_4c1e9a02" label="key id" />}>x</Peek>);
+    expect(screen.getByRole('button', { name: 'Copy the key id key_4c1e9a02' }).parentElement!.className).toBe('pk-id');
+    rerender(<Peek title="A cached answer" onClose={nothing}>x</Peek>);
+    const bar = document.querySelector('.peek .ph')!;
+    expect(bar.querySelector('.pk-id, .pk-meta, .pk-st, .pk-pos, .pk-nav, .pk-link, .pk-back')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+  });
+
+  it('gives way in order when the bar is narrow: meta, keys, position, the id chip, action labels, and the title last', async () => {
     const css = await sheet('peek.css');
-    // The title's place holds the title, the keys and the position, drawn from the right. What has no room beside
-    // the title wraps to a second line, which is cut off, so a position is whole or gone and its room is the title's.
-    expect(css).toContain('.peek .ph-t{display:flex;flex-direction:row-reverse;flex-wrap:wrap;align-content:flex-start;height:28px;min-width:min-content;margin:0 8px;font-size:14px;font-weight:600;line-height:28px}');
-    // The title's own box fills its place and is counted as at most 120px wide, so its place never gets less.
-    expect(css).toContain('.pk-tw{flex:1 1 0;min-width:auto}');
-    expect(css).toContain('.pk-t{display:block;min-width:100%;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
-    expect(css).toContain('.peek .pk-nav{order:-1;display:inline-flex;align-items:center;gap:2px;flex:none}');
-    // A text button among the actions shrinks with an ellipsis once those are gone.
-    expect(css).toContain('.peek .ph > .btn{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;align-content:center}');
-    render(<Peek title="support.reply" position="1,204 of 12,930" onClose={nothing} onNext={nothing}>x</Peek>);
-    // In the page the title comes first, then the keys and the position, the first to wrap away.
-    const place = document.querySelector('.peek .ph-t')!;
-    expect(Array.from(place.children).map((el) => el.className)).toEqual(['pk-tw', 'pk-keys', 'pk-pos']);
-    expect(place.textContent).toBe('support.replyJK1,204 of 12,930');
-    expect(place.querySelector('.pk-keys')!.getAttribute('aria-hidden')).toBe('true');
-    // The name of the peek is its title alone.
-    expect(screen.getByRole('complementary', { name: 'support.reply' })).toBeTruthy();
-    expect(Array.from(document.querySelectorAll('.pk-nav button')).map((b) => b.getAttribute('aria-label'))).toEqual(['Previous', 'Next']);
+    // The title's place is a size container: the keys and the position follow the peek's own width.
+    expect(css).toMatch(/\.peek \.ph-t\{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:min\(240px,50%\);[^}]*container-type:inline-size/);
+    expect(css).toContain('@container (max-width:519px){\n  .pk-keys{display:none}\n}');
+    expect(css).toContain('@container (max-width:439px){\n  .pk-pos{display:none}\n}');
+    // The meta is whole or gone: its box wraps it to a second line, which is cut off.
+    expect(css).toContain('.pk-go{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;flex:0 1 auto;height:28px;min-width:0;overflow:hidden}');
+    expect(css).toContain('.pk-meta{flex-shrink:1000000}');
+    // The id chip is cut down to 56px before the title is cut at all, and the title may be cut to nothing.
+    expect(css).toContain('.pk-id > *{flex:0 1000 auto;min-width:56px;margin-left:8px}');
+    expect(css).toContain('.pk-t{flex:0 1 auto;min-width:0;margin-left:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    // A text button among the actions shrinks with an ellipsis, and keeps 36px.
+    expect(css).toContain('.peek .ph > .btn{display:block;flex:0 1000 auto;min-width:36px;overflow:hidden;text-overflow:ellipsis;align-content:center}');
+    // Close and the icons are flex:none items of the bar (kit.css, .ibtn), so nothing pushes them out of it.
+    expect(await sheet('kit.css')).toMatch(/\.ibtn\{[^}]*flex:none\}/);
+  });
+
+  it('gives a phone a bar of two lines: the id and the meta under the title, text actions whole and 36px tall', async () => {
+    const css = await sheet('peek.css');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.peek .ph{flex-wrap:wrap;align-items:flex-start;height:auto;min-height:48px;');
+    expect(phone).toContain('.pk-keys,.pk-pos,.pk-link{display:none}');
+    expect(phone).toContain('.pk-brk{display:block;flex-basis:100%;height:0}');
+    // Two text actions were 20px stubs showing only an ellipsis: on a phone they have a line of their own.
+    expect(phone).toContain('.pk-ab{display:block;flex-basis:100%;height:0;order:2}');
+    expect(phone).toMatch(/\.peek \.ph > \.btn\{order:3;flex:0 1 auto;height:36px;min-height:36px;/);
+    expect(phone).toContain('.peek .ph .ibtn{width:40px;height:40px}');
   });
 });
 
@@ -325,7 +368,7 @@ describe('Peek and the focus', () => {
 
     await user.keyboard('{Enter}');
     expect(document.activeElement).toBe(titleOf('support.reply'));
-    await user.tab();
+    // The title comes after previous and next, so Tab from it goes on to close.
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
     await user.keyboard('{Enter}');
@@ -345,9 +388,59 @@ describe('Peek and the focus', () => {
     await user.keyboard('k');
     expect(screen.getByRole('complementary', { name: 'support.classify' })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy the id' }));
-    // It still closes back to the row that opened it.
+  });
+
+  it('gives the focus to the row shown last on close, not to the row first opened', async () => {
+    const user = userEvent.setup();
+    render(<List rows={ROWS} />);
+    row('support.reply').focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('j');
+    await user.keyboard('j');
+    expect(screen.getByRole('complementary', { name: 'docs.extract' })).toBeTruthy();
     await user.keyboard('{Escape}');
-    expect(document.activeElement).toBe(row('support.reply'));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(document.activeElement).toBe(row('docs.extract'));
+  });
+
+  it('gives the focus to the row shown last when a toolbar stands above the list too', async () => {
+    const user = userEvent.setup();
+    function WithBar() {
+      const [at, setAt] = useState<string>();
+      const i = at === undefined ? -1 : ROWS.indexOf(at);
+      const peek = at !== undefined && (
+        <Peek title={at} onClose={() => setAt(undefined)} onNext={i < ROWS.length - 1 ? () => setAt(ROWS[i + 1]) : undefined}>x</Peek>
+      );
+      return (
+        <PeekLayout peek={peek} toolbar={<div role="toolbar" aria-label="Traces">Search</div>}>
+          {ROWS.map((r) => <button key={r} type="button" aria-current={r === at ? 'true' : undefined} onClick={() => setAt(r)}>{`Open ${r}`}</button>)}
+        </PeekLayout>
+      );
+    }
+    render(<WithBar />);
+    row('support.reply').focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('j');
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(row('support.classify'));
+  });
+
+  it('gives the focus back to what opened it when no row is marked', async () => {
+    const user = userEvent.setup();
+    function Alone() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>Open the peek</button>
+          {open && <Peek title="A cached answer" onClose={() => setOpen(false)}>x</Peek>}
+        </>
+      );
+    }
+    render(<Alone />);
+    screen.getByRole('button', { name: 'Open the peek' }).focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open the peek' }));
   });
 
   it.each([['aria-current' as const], ['data-active' as const]])(
@@ -402,12 +495,60 @@ describe('PeekLayout', () => {
     expect(root.lastElementChild!.classList.contains('peek')).toBe(true);
   });
 
+  it('draws a toolbar above the list inside itself, so the toolbar knows a peek is open', () => {
+    // The toolbar stood outside the layout, so its pk-hide parts never folded beside a peek.
+    const bar = (
+      <div role="toolbar" aria-label="Traces">
+        <input aria-label="Search traces" />
+        <button type="button" className="pk-hide">Add filter</button>
+      </div>
+    );
+    const { container, rerender } = render(<PeekLayout toolbar={bar}><table aria-label="Traces" /></PeekLayout>);
+    const root = container.querySelector('.peek-layout')!;
+    const toolbar = screen.getByRole('toolbar', { name: 'Traces' });
+    expect(toolbar.closest('.peek-layout')).toBe(root);
+    expect(toolbar.closest('[data-peek]')).toBeNull();
+    // The toolbar, then the list, in one column; the peek beside both.
+    expect([...root.children].map((el) => el.className)).toEqual(['peek-side']);
+    expect([...root.firstElementChild!.children].map((el) => el.className)).toEqual(['peek-tb', 'peek-list']);
+    rerender(<PeekLayout toolbar={bar} peek={<Peek title="support.reply" onClose={nothing}>x</Peek>}><table aria-label="Traces" /></PeekLayout>);
+    expect(screen.getByRole('button', { name: 'Add filter' }).closest('[data-peek]')).toBe(root);
+    expect([...root.children].map((el) => el.classList[0])).toEqual(['peek-side', 'panel']);
+    expect(root.querySelector('.peek-side > .peek-list table')).toBeTruthy();
+  });
+
   it('keeps only the kept columns beside a peek, narrows the list for a wide one, and gives a phone the peek alone', async () => {
     // The table's own sheet hides the cells a peek leaves no room for; the layout's marks are the ones it reads.
     expect(await sheet('datatable.css')).toContain('.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > :not([data-keep]){display:none}');
     const css = await sheet('peek.css');
     expect(css).toContain('.peek-layout[data-peek] .pk-hide{display:none !important}');
     expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}');
-    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.peek-layout[data-peek] > .peek-list{display:none}');
+    expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-side{flex:0 0 304px}');
+  });
+
+  it('covers the list below 1150px, where the two have no room side by side, with a back chevron to return', async () => {
+    // Between 768px and 1150px the picked step was 40 to 250px wide, and at 768px Close was off screen.
+    const css = await sheet('peek.css');
+    const narrow = css.slice(css.indexOf('@media (max-width:1149px)'), css.indexOf('@media (max-width:767px)'));
+    expect(narrow).toContain('.peek-layout[data-peek] > .peek-list,.peek-layout[data-peek] > .peek-side{display:none}');
+    expect(narrow).toContain('.peek-layout > .panel.peek,.peek-layout > .panel.peek.wide{flex:1 1 auto;border-left:0}');
+    expect(narrow).toContain('.peek-layout > .panel.peek .pk-back{display:inline-flex}');
+    // Anywhere else the chevron is not drawn.
+    expect(css).toContain('.pk-back{display:none}');
+    // On a phone the chevron is the close, so the cross gives its room to the title.
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.peek-layout > .panel.peek .ph > .ibtn[aria-label="Close"]{display:none}');
+  });
+
+  it('has the back chevron only for a peek in a layout, and it closes the peek', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<Peek title="support.reply" onClose={onClose}>x</Peek>);
+    expect(screen.queryByRole('button', { name: 'Back to the list' })).toBeNull();
+    rerender(<PeekLayout peek={<Peek title="support.reply" onClose={onClose} onNext={nothing}>x</Peek>}><table aria-label="Traces" /></PeekLayout>);
+    const back = screen.getByRole('button', { name: 'Back to the list' });
+    // It is first in the bar, before previous and next.
+    expect(document.querySelector('.peek .ph')!.querySelector('button')).toBe(back);
+    await user.click(back);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

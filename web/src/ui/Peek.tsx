@@ -3,10 +3,14 @@
 
 // Peek is a detail beside its list: a trace, a call, a chart's calls. It is kit's side Panel (so Escape
 // and the close button are Panel's, and panels opened over each other still close one at a time) with
-// what a list needs in its header: previous and next, where the row is in the list, a link to the full
-// page when the thing has one, and the J and K keys. PeekLayout holds the list and its peek side by side.
-import { type HTMLAttributes, type ReactElement, type ReactNode, useId, useLayoutEffect, useState } from 'react';
-import { Icon, IconButton, Kbd, Panel } from './kit';
+// what a list needs in its bar: previous and next, where the row is in the list, the record's status, name
+// and id, a link to copy, a link to the full page when the thing has one, and the J and K keys. PeekLayout
+// holds a toolbar, the list and its peek.
+// A peek does not navigate: it calls onPrev, onNext and onClose and the screen changes the address. A
+// screen pushes a history entry when a peek opens and replaces the address on previous and next (and on
+// a step or a tab inside it), so Back closes the peek and never replays every row a person moved through.
+import { createContext, type HTMLAttributes, type ReactElement, type ReactNode, useContext, useId, useLayoutEffect, useState } from 'react';
+import { Icon, IconButton, IdChip, Kbd, Panel } from './kit';
 import '../styles/peek.css';
 
 function cx(...names: (string | false | undefined)[]): string {
@@ -33,9 +37,20 @@ function byKeyboard(el: Element | null): el is HTMLElement {
   }
 }
 
+// InLayout says a peek is drawn inside a PeekLayout, where it may cover its list and needs a way back.
+const InLayout = createContext(false);
+
 // Peek draws inside a PeekLayout beside the list: size md is 452px and the list keeps the rest, wide takes
-// the rest and the list narrows to its kept columns. Outside one it floats over the page as a side Panel
-// does. J calls onNext and K onPrev on the peek opened last only, the one Escape would close: one under
+// the rest and the list narrows to its kept columns. Below 1150px it covers the list, and its bar starts
+// with a back chevron that closes it. Outside a PeekLayout it floats over the page as a side Panel does.
+// The bar reads, from the left: previous and next (with K and J beside them), position ("2 of 14"),
+// status (a StatusIcon), the title, idChip (an id as text is drawn as a copy chip; a node is drawn as it
+// is) and meta (a start time, a user); then, at the right, the caller's actions, Copy link (with
+// onCopyLink), the link to the full page (with expandHref) and Close. When the bar is too narrow the meta
+// goes first, then the keys, then the position; the id chip is cut to its first letters; the labels of the
+// actions are cut; and last the title is cut with an ellipsis. Close never leaves the bar. On a phone the
+// id chip, the meta and the text actions sit on a second line, full size.
+// J calls onNext and K onPrev on the peek opened last only, the one Escape would close: one under
 // another peek or panel stays as it is. A key typed in a field, held with Ctrl, Cmd or Alt, or already
 // used does nothing; neither does one pressed while a dialog or drawer (aria-modal) is open over the
 // page, or while the focus is in a popover, a menu or a list of choices that is not the peek itself. A
@@ -43,9 +58,10 @@ function byKeyboard(el: Element | null): el is HTMLElement {
 // body's padding and lays it out as a row, for a tree beside a detail.
 // Opened with the keyboard (Enter on a row), it takes the focus to its title; opened with a mouse press
 // it leaves the focus where it is. J and K leave the focus where it is inside the peek. When it closes
-// with the focus inside it, or on nothing, the focus goes back to what had it on open, or, when that has
-// left the page, to the row the list marks with aria-current or data-active.
-export function Peek({ title, onClose, onPrev, onNext, position, expandHref, actions, size = 'md', children, className, ...rest }: {
+// with the focus inside it, or on nothing, the focus goes to the row the list marks with aria-current or
+// data-active, which is the row shown last, not the one first opened; with no such row, to what had the
+// focus on open.
+export function Peek({ title, onClose, onPrev, onNext, position, expandHref, actions, status, idChip, meta, onCopyLink, size = 'md', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   onPrev?(): void;
@@ -53,10 +69,15 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
   position?: string;
   expandHref?: string;
   actions?: ReactNode;
+  status?: ReactNode;
+  idChip?: ReactNode;
+  meta?: ReactNode;
+  onCopyLink?(): void;
   size?: 'md' | 'wide';
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const titleId = useId();
+  const inLayout = useContext(InLayout);
   const [opener] = useState(() => {
     const el = document.activeElement;
     return { el, keys: byKeyboard(el) };
@@ -70,8 +91,11 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
     return () => {
       const at = document.activeElement;
       if (at && at !== document.body && !peek.contains(at)) return;
+      // The list is the layout's own: beside the peek, or under the toolbar in .peek-side.
+      const layout = peek.parentElement;
+      const shown = layout?.querySelector<HTMLElement>(`:scope > .peek-list ${PICKED}`) ?? layout?.querySelector<HTMLElement>(`:scope > .peek-side > .peek-list ${PICKED}`);
       const from = opener.el instanceof HTMLElement && opener.el !== document.body && opener.el.isConnected ? opener.el : null;
-      (from ?? peek.parentElement?.querySelector<HTMLElement>(`:scope > .peek-list ${PICKED}`))?.focus();
+      (shown ?? from)?.focus();
     };
   }, [titleId, opener]);
   const onKey = (e: KeyboardEvent) => {
@@ -88,6 +112,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
     move();
   };
   const moves = Boolean(onPrev || onNext || position);
+  const has = (v: ReactNode) => v !== undefined && v !== null && v !== false && v !== '';
   return (
     <Panel
       {...rest}
@@ -98,22 +123,30 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
       className={cx('peek', className)}
       title={
         <>
-          <span className="pk-tw"><span id={titleId} className="pk-t" tabIndex={-1}>{title}</span></span>
-          {moves && <span className="pk-keys" aria-hidden="true"><Kbd>J</Kbd><Kbd>K</Kbd></span>}
-          {position && <span className="pk-pos">{position}</span>}
+          {inLayout && <IconButton icon="chevl" label="Back to the list" className="pk-back" onClick={onClose} />}
+          {moves && (
+            <span className="pk-nav">
+              <IconButton icon="chev" label="Previous" className="pk-prev" disabled={!onPrev} onClick={() => onPrev?.()} />
+              <span className="pk-go pk-keys" aria-hidden="true"><Kbd>K</Kbd></span>
+              <IconButton icon="chev" label="Next" disabled={!onNext} onClick={() => onNext?.()} />
+              <span className="pk-go pk-keys" aria-hidden="true"><Kbd>J</Kbd></span>
+            </span>
+          )}
+          {position && <span className="pk-go pk-pos"><span>{position}</span></span>}
+          {has(status) && <span className="pk-st">{status}</span>}
+          <span id={titleId} className="pk-t" tabIndex={-1}>{title}</span>
+          {has(idChip) && <span className="pk-id">{typeof idChip === 'string' ? <IdChip value={idChip} /> : idChip}</span>}
+          {has(meta) && <span className="pk-go pk-meta"><span>{meta}</span></span>}
+          <span className="pk-brk" />
         </>
       }
       actions={
         <>
-          {moves && (
-            <span className="pk-nav">
-              <IconButton icon="chev" label="Previous" className="pk-prev" disabled={!onPrev} onClick={() => onPrev?.()} />
-              <IconButton icon="chev" label="Next" disabled={!onNext} onClick={() => onNext?.()} />
-            </span>
-          )}
+          <span className="pk-ab" />
           {actions}
+          {onCopyLink && <IconButton icon="link" label="Copy link" className="pk-link" onClick={() => onCopyLink()} />}
           {expandHref && (
-            <a className="ibtn" href={expandHref} aria-label="Open full page" title="Open full page">
+            <a className="ibtn pk-full" href={expandHref} aria-label="Open full page" title="Open full page">
               <Icon name="expand" />
             </a>
           )}
@@ -125,15 +158,24 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
   );
 }
 
-// PeekLayout is a list (children) and the detail beside it (peek). While a peek is open its root carries
-// data-peek: a table in the list keeps only the cells marked data-keep (datatable.css), and anything with
-// the class pk-hide is hidden. On a phone the peek covers the list.
-export function PeekLayout({ peek, children }: { peek?: ReactNode; children: ReactNode }): ReactElement {
+// PeekLayout is a toolbar, a list (children) and the detail beside it (peek). While a peek is open its root
+// carries data-peek: a table in the list keeps only the cells marked data-keep (datatable.css), and anything
+// with the class pk-hide is hidden, so a toolbar passed as toolbar folds to what fits the narrowed list. The
+// toolbar is drawn above the list inside the layout: with a wide peek open it is as narrow as the list and
+// the peek runs the full height beside both. Below 1150px, and on a phone, the peek covers the toolbar and
+// the list; its back chevron returns to them.
+export function PeekLayout({ peek, toolbar, children }: { peek?: ReactNode; toolbar?: ReactNode; children: ReactNode }): ReactElement {
   const open = peek !== undefined && peek !== null && peek !== false;
+  const bar = toolbar !== undefined && toolbar !== null && toolbar !== false;
+  const list = <div className="peek-list">{children}</div>;
+  // The peek is a child of the layout's own element, with nothing between them: React takes a removed child
+  // out before it updates its siblings, so a closing peek still finds the row the list marks as shown.
   return (
-    <div className="peek-layout" data-peek={open ? '' : undefined}>
-      <div className="peek-list">{children}</div>
-      {open && peek}
-    </div>
+    <InLayout.Provider value={true}>
+      <div className="peek-layout" data-peek={open ? '' : undefined}>
+        {bar ? <div className="peek-side"><div className="peek-tb">{toolbar}</div>{list}</div> : list}
+        {open && peek}
+      </div>
+    </InLayout.Provider>
   );
 }

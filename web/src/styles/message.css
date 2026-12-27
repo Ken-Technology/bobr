@@ -2,27 +2,47 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* MessageCard: a card per message. The header holds the role's tile, its name, who sent it and the copy button; the
-   body starts under the name, 38px in. The tile is neutral: a role is a kind, not a status. */
+   body starts at the card's own edge, under the role's tile, so the text keeps the column's width. The tile is
+   neutral: a role is a kind, not a status. */
 .msg{min-width:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card)}
 .msg-h{display:flex;align-items:center;gap:8px;height:36px;padding:0 4px 0 10px;min-width:0}
-/* What is too long for the header is cut with an ellipsis, so the copy button stays in the card: the name gives way
-   first, then the meta, then the role. */
-.msg-h b{flex:0 1 auto;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msg-h small{flex:0 1000000000000 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msg-kind{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none}
-.msg-meta{display:block;flex:0 1000000 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* What is too long for the header is cut with an ellipsis and never dropped, so the copy button stays in the card
+   and every part stays readable: the name gives way first, then the meta, then the role, and each keeps its floor
+   (56px, or 72px for the role) or all of a shorter text. A part's box (.msg-cut) holds the text twice more, unseen,
+   from data-t: once cut at the floor, which is the least the box may be, and once free to wrap, which is its full
+   width. The text itself takes no room of its own and fills the box, in the box's font. */
+.msg-cut{display:block;flex:0 1 auto;min-width:auto}
+.msg-cut::before,.msg-cut::after{content:attr(data-t);display:block;height:0;overflow:hidden;visibility:hidden}
+.msg-cut::before{max-width:56px;white-space:nowrap}
+.msg-cut::after{overflow-wrap:anywhere}
+.msg-cut > *{display:block;width:0;min-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;letter-spacing:inherit;color:inherit}
+.msg-cut-r{font-size:13px;font-weight:600}
+.msg-cut-r::before{max-width:72px}
+.msg-cut-n{flex-shrink:1000000;font-family:var(--mono);font-size:12px;letter-spacing:-.01em;font-variant-numeric:normal;color:var(--muted)}
+.msg-cut-m{flex-shrink:1000;font-size:12px;color:var(--muted)}
 .msg-meta > * + *{margin-left:6px}
+.msg-open b{font-size:13px;font-weight:600}
+.msg-kind{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none}
 .msg-sp{flex:1}
 .msg-copy{flex:none;width:26px;height:26px;border-radius:6px}
 .msg-copy svg{width:14px;height:14px}
+.msg-less svg{transform:rotate(180deg)}
 /* "Copied", for a screen reader only */
 .msg-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.msg-b{margin:0;padding:0 12px 12px 38px;font-size:13.5px;line-height:1.55;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere}
-pre.msg-code{margin:2px 12px 12px 38px;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-family:var(--mono);font-size:12.5px;line-height:1.6;font-variant-numeric:normal}
+.msg-b{margin:0;padding:0 12px 12px;font-size:13.5px;line-height:1.55;color:var(--text-2);white-space:pre-wrap;overflow-wrap:anywhere}
+pre.msg-code{margin:2px 12px 12px;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-family:var(--mono);font-size:12.5px;line-height:1.6;font-variant-numeric:normal}
+/* rows of keys and values: text that was JSON, and a message's other keys under its text, past a hairline */
+.msg-rows,.msg-x{white-space:normal}
+.msg-x{margin:0 12px;padding:10px 0 12px;border-top:1px solid var(--line)}
+/* a folded card is one line: the role, then the start of its text, and the copy button */
+.msg.one{display:flex;align-items:center;height:36px;padding-right:4px}
+.msg-open{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:36px;padding:0 4px 0 10px;border:0;border-radius:10px;background:transparent;text-align:left}
+.msg-open b{flex:none}
+.msg-line{flex:1;min-width:0;font-size:13.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-open:hover .msg-line{color:var(--text-2)}
 
-/* a phone: the body starts at the card's edge, and the copy button has room for a thumb */
+/* a phone: the copy button has room for a thumb, and a code block scrolls sideways and keeps its lines */
 @media (max-width:767px){
-  .msg-b{padding-left:12px}
-  pre.msg-code{margin-left:12px}
   .msg-copy{width:36px;height:36px}
+  pre.msg-code{white-space:pre;overflow-wrap:normal;overflow-x:auto;font-size:12px}
 }

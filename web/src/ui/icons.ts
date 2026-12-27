@@ -70,6 +70,14 @@ export const ICONS = {
   tokens: '<circle cx="9" cy="9" r="6"/><path d="M14.6 9.4A6 6 0 1 1 9.4 14.6"/>',
   rows: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18"/>',
   inbox: '<path d="M3 13h5l1.5 3h5l1.5-3h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/>',
+  // The icons the screens built on the first slice wished for: a step tree's three views, a link to copy, the way
+  // back from a peek that covers its list, and a trace.
+  tree: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  timeline: '<path d="M4 6h9M8 12h10M12 18h8"/>',
+  graph: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.3 10.9 7.4-3.8M8.3 13.1l7.4 3.8"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  chevl: '<path d="m15 6-6 6 6 6"/>',
+  trace: '<circle cx="6" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M6 7v8a4 4 0 0 0 4 4h6M6 9a3 3 0 0 0 3 3h7"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

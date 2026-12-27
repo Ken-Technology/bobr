@@ -6,28 +6,38 @@ import { count, duration, money, tokens } from '../lib/format';
 import { Icon, type IconName } from './Icon';
 import '../styles/chip.css';
 
+type Tone = 'neutral' | 'ok' | 'warn' | 'fail';
+type Size = 'md' | 'sm';
+
 // Chip is one measure or tag of a row, in a small box: neutral unless tone says it passes (ok), warns (warn) or is
-// the row's problem (fail). mono sets an id or a model id in the code font.
-export function Chip({ icon, tone = 'neutral', mono, className, children, ...rest }:
-  { icon?: IconName; tone?: 'neutral' | 'ok' | 'warn' | 'fail'; mono?: boolean } & HTMLAttributes<HTMLSpanElement>) {
-  return (
-    <span {...rest} className={['chip', tone !== 'neutral' && tone, mono && 'mono', className].filter(Boolean).join(' ')}>
+// the row's problem (fail): a failing step's duration is a red chip, and so is its reason ("timeout"); a reason
+// that only warns ("retried") is amber. mono sets an id or a model id in the code font. size sm is the 20px chip
+// of a tree row, where a line of chips must not wrap. outline draws a tag (a label, an environment) as a hairline
+// box with no fill. With href the whole chip is a link, as a record's tag is (EntityLink's variant "tag" draws
+// those; an href here is for a record EntityLink has no kind for).
+export function Chip({ icon, tone = 'neutral', mono, size = 'md', outline, href, className, children, ...rest }:
+  { icon?: IconName; tone?: Tone; mono?: boolean; size?: Size; outline?: boolean; href?: string } & HTMLAttributes<HTMLSpanElement>) {
+  const cls = ['chip', tone !== 'neutral' && tone, size === 'sm' && 'sm', outline && 'ol', mono && 'mono', className].filter(Boolean).join(' ');
+  const inside = (
+    <>
       {icon && <Icon name={icon} size={12} />}
       {children}
-    </span>
+    </>
   );
+  return href === undefined ? <span {...rest} className={cls}>{inside}</span> : <a {...(rest as HTMLAttributes<HTMLElement>)} href={href} className={cls}>{inside}</a>;
 }
 
-// DurationChip is how long something took. With slowMs it is red from that many milliseconds up.
-export function DurationChip({ ms, slowMs }: { ms: number; slowMs?: number }) {
-  return <Chip icon="clock" tone={slowMs !== undefined && ms >= slowMs ? 'fail' : 'neutral'}>{duration(ms)}</Chip>;
+// DurationChip is how long something took. It is red when fail says the time is the row's problem (the step
+// failed), or with slowMs from that many milliseconds up.
+export function DurationChip({ ms, slowMs, fail, size }: { ms: number; slowMs?: number; fail?: boolean; size?: Size }) {
+  return <Chip icon="clock" size={size} tone={fail || (slowMs !== undefined && ms >= slowMs) ? 'fail' : 'neutral'}>{duration(ms)}</Chip>;
 }
 
 // TokensChip is a token count, short ("1.2k"); its tooltip and a screen reader get the whole count and the unit.
-export function TokensChip({ n }: { n: number }) {
+export function TokensChip({ n, size }: { n: number; size?: Size }) {
   const unit = n === 1 ? 'token' : 'tokens';
   return (
-    <Chip icon="coin" title={`${count(n)} ${unit}`}>
+    <Chip icon="tokens" size={size} title={`${count(n)} ${unit}`}>
       {tokens(n)}
       <span className="chip-sr"> {unit}</span>
     </Chip>
@@ -35,6 +45,6 @@ export function TokensChip({ n }: { n: number }) {
 }
 
 // CostChip is an amount in dollars, red when the cost is the row's problem.
-export function CostChip({ usd, fail }: { usd: number; fail?: boolean }) {
-  return <Chip tone={fail ? 'fail' : 'neutral'}>{money(usd)}</Chip>;
+export function CostChip({ usd, fail, size }: { usd: number; fail?: boolean; size?: Size }) {
+  return <Chip size={size} tone={fail ? 'fail' : 'neutral'}>{money(usd)}</Chip>;
 }
