@@ -100,7 +100,8 @@ describe("the project's own dashboards", () => {
       [undefined, ['calls'], ['vendor'], 'operation:support.*', undefined],
       [undefined, ['calls', 'ttft_p95_ms'], ['operation'], 'operation:support.*', undefined],
     ]);
-    expect(within(screen.getByRole('list', { name: 'Calls by vendor' })).getAllByRole('listitem')).toHaveLength(3);
+    // The support operations' models route to two vendors.
+    expect(within(screen.getByRole('list', { name: 'Calls by vendor' })).getAllByRole('listitem')).toHaveLength(2);
     // support.classify streams nothing: its row says it has no time to first token, and draws a dash, not 0 ms.
     const ttft = within(screen.getByRole('list', { name: 'TTFT p95 by operation' }));
     expect(ttft.getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual([

@@ -12,7 +12,8 @@ import { fixtures } from '../calls/fixtures';
 
 const CALLS = '/admin/v1/calls';
 const poll = async (caller: string, limit = 1) => (await api.get<CallList>(CALLS, { q: `caller:${caller}`, limit })).calls;
-const all = async () => (await api.get<CallList>(CALLS, { limit: 500 })).calls;
+// The newest two hours: the project's history goes on past the 500 rows a page holds.
+const all = async () => (await api.get<CallList>(CALLS, { limit: 500, since: new Date(Date.now() - 2 * 3_600_000).toISOString() })).calls;
 
 describe("the demo's first call", () => {
   beforeEach(() => setTransport(fixtureTransport(fixtures)));

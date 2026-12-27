@@ -31,7 +31,7 @@ describe('the demo quota routes', () => {
   });
 
   it('list the seeds with what each spent this month, on calls the operator paid', async () => {
-    setTransport(fixtureTransport(quotaFixtures()));
+    setTransport(fixtureTransport(quotaFixtures(true, true)));
     const qs = await list();
     expect(qs.map((q) => [q.budget, q.limit_usd, q.at_limit])).toEqual([
       [quotaBudgetName('caller', 'ana@example.com'), 5, 'block'], ['quota.caller.checkout-web', 8000, 'block'], ['quota.caller.evals', 50, 'alert'],
@@ -41,10 +41,20 @@ describe('the demo quota routes', () => {
     expect(web.spent_usd).toBeCloseTo(operatorSpend('caller', 'checkout-web', MONTH), 6);
     expect(web.share).toBeCloseTo(web.spent_usd / 8000, 9);
     expect(qs.find((q) => q.caller === 'support-bot')!.switch_to).toBe('small-1');
-    // A person past a small quota, and bobr's own eval caller and a tenant with no calls.
+    // A person a small quota stopped at the call that used it up, and bobr's own eval caller and a tenant with no calls.
     expect(qs.find((q) => q.caller === 'ana@example.com')!.share).toBeGreaterThanOrEqual(1);
+    expect(qs.find((q) => q.caller === 'ana@example.com')!.share).toBeLessThan(1.05);
     expect(qs.find((q) => q.caller === 'evals')).toMatchObject({ window: 'day', spent_usd: 0 });
     expect(qs.find((q) => q.tenant === 'tenant-9')).toMatchObject({ spent_usd: 0, share: 0 });
+  });
+
+  it("spend at a steady invented pace in a screen's test, where a new quota can be one its caller is past", async () => {
+    setTransport(fixtureTransport(quotaFixtures()));
+    const qs = await list();
+    // 14 and a half days of the month at $90 a day, and half a day at nothing.
+    expect(qs.find((q) => q.caller === 'checkout-web')).toMatchObject({ spent_usd: 1305, share: 1305 / 8000 });
+    expect(qs.find((q) => q.caller === 'ana@example.com')!.spent_usd).toBe(870);
+    expect(qs.find((q) => q.caller === 'evals')).toMatchObject({ window: 'day', spent_usd: 0 });
   });
 
   it('write one set for many, nothing on a dry run, and leave a quota already as asked', async () => {

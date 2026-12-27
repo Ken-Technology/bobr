@@ -3,13 +3,18 @@
 
 // Invented budgets for `pnpm demo` and the tests: one in each state, a split one, an observe one and
 // one with a forecast. Times are relative to now. budgetFixtures() makes a fresh store, so a test's
-// writes stay in that test. Only fixtures mode and the tests import this file.
+// writes stay in that test. In the demo the budgets are the demo project's own (ledger): what each has spent is
+// what the calls its scope names add up to in the demo's ledger (src/fixtures/ledger.ts), its limit is set from
+// that so the budget keeps its state on any day, and the preview replays the ledger. Only fixtures mode and the
+// tests import this file.
 import type { ApiRequest } from '../../api/client';
 import type { ApiObject, Change, NoChange, WriteResult } from '../../api/types';
 import { registerSetKind, setKindObject, writeSetKind } from '../../fixtures/changeSets';
+import { BORN, fieldOf, scan } from '../../fixtures/ledger';
 import { registerRenamer } from '../../fixtures/renames';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { NAME } from '../../lib/objects';
+import { dayEnd } from '../budget/budget';
 import { quotaBudgets, quotaShaped } from '../keys/quotaFixtures';
 import {
   type BudgetLevel, type BudgetList, type BudgetPreview, type BudgetPreviewBucket, type BudgetSpec, type BudgetStatus, bucketTotal, scopeWords, ticks,
@@ -49,8 +54,84 @@ export function withDefaults(spec: BudgetSpec): BudgetSpec {
   };
 }
 
-// storedBudgets are the budget objects as an admin wrote them, with their versions.
-export function storedBudgets(now = new Date()): Record<string, { version: number; spec: BudgetSpec }> {
+const FIELDS = ['vendor', 'model', 'group', 'operation', 'tenant', 'payer', 'caller'] as const;
+
+// A Counted is what a budget counted, by bucket ('' when it does not split): each trusted row of the ledger in its
+// scope with what it adds, oldest first. untrusted is what the rows ingest took in would have added: a budget
+// leaves them out and says how much that is.
+export interface Counted { buckets: Map<string, { t: number; v: number }[]>; untrusted: number }
+
+// counted reads the demo's ledger as a budget counts: the rows from since up to until that spec's match names and
+// its exclude does not, in dollars, in calls (a call counts once, with its last attempt) or in input and output
+// tokens. now is the time the ledger is read at.
+export function counted(spec: BudgetSpec, since: number, until: number, now: number): Counted {
+  const out: Counted = { buckets: new Map(), untrusted: 0 };
+  const split = spec.split_by ?? [];
+  scan(since, until, now, (e) => {
+    const r = e.row;
+    for (const f of FIELDS) {
+      const want = (spec.match as Record<string, string[] | undefined> | undefined)?.[f];
+      const not = (spec.exclude as Record<string, string[] | undefined> | undefined)?.[f];
+      if ((want?.length && !want.includes(fieldOf(r, f))) || not?.includes(fieldOf(r, f))) return;
+    }
+    const v = spec.metric === 'calls' ? (e.last ? 1 : 0) : spec.metric === 'tokens' ? (r.usage?.input_tokens ?? 0) + (r.usage?.output_tokens ?? 0) : r.cost_usd ?? 0;
+    if (!v) return;
+    if (!r.trusted) {
+      out.untrusted += v;
+      return;
+    }
+    const bucket = split.map((d) => `${d}=${fieldOf(r, d)}`).join(',');
+    const rows = out.buckets.get(bucket) ?? [];
+    if (!rows.length) out.buckets.set(bucket, rows);
+    rows.push({ t: e.t, v });
+  });
+  for (const rows of out.buckets.values()) rows.sort((a, b) => a.t - b.t);
+  return out;
+}
+
+// spentOf is what a bucket's rows add up to, to a billionth.
+export const spentOf = (rows: { v: number }[] = []) => Math.round(rows.reduce((a, r) => a + r.v, 0) * 1e9) / 1e9;
+
+// SHARES is the share of its limit each of the demo's budgets has used, which says its state: one past its alert
+// line, one with room and a forecast, one over, one still counting, one that only watches and is over.
+const SHARES: Record<string, number> = { 'fake-a-monthly': 0.85, fc: 0.6, 'metered-op': 1.3, 'new-one': 0.12, watch: 1.1 };
+
+// round3 is v to three digits, as a person would write a limit; whole, at least 1 and no fraction.
+function round3(v: number, whole: boolean): number {
+  if (!(v > 0)) return 0;
+  const r = Number(v.toPrecision(3));
+  return whole ? Math.max(1, Math.round(r)) : r;
+}
+
+// ownLimits sets each of the demo's budgets a limit its spend so far has used the share SHARES says of. tenant-cap
+// has a limit a tenant: the tenant that spends most has a higher one of its own and is close to it, the next is
+// past the alert line, so no tenant's calls have been switched to the cheaper model yet. A budget whose scope has
+// spent nothing yet keeps the limit written above.
+function ownLimits(st: Record<string, { version: number; spec: BudgetSpec }>, now: Date): void {
+  for (const [name, b] of Object.entries(st)) {
+    const full = withDefaults(b.spec);
+    const c = counted(full, windowOf(full, now).start.getTime(), now.getTime(), now.getTime());
+    if (name === 'tenant-cap') {
+      const tenants = [...c.buckets].map(([bucket, rows]) => [bucket.slice(bucket.indexOf('=') + 1), spentOf(rows)] as const).sort((x, y) => y[1] - x[1]);
+      if (tenants.length > 1) {
+        b.spec.limit = round3(tenants[1][1] / 0.85, false) || b.spec.limit;
+        b.spec.bucket_limits = { [tenants[0][0]]: round3(tenants[0][1] / 0.92, false) || b.spec.limit };
+      }
+      continue;
+    }
+    b.spec.limit = round3(spentOf(c.buckets.get('')) / SHARES[name], full.metric !== 'usd') || b.spec.limit;
+  }
+}
+
+// storedBudgets are the budget objects as an admin wrote them, with their versions. With ledger they are the
+// demo's own: the same scopes, each limit set from what the demo's calls spent (ownLimits).
+export function storedBudgets(now = new Date(), ledger = false): Record<string, { version: number; spec: BudgetSpec }> {
+  const st = writtenBudgets(now);
+  if (ledger) ownLimits(st, now);
+  return st;
+}
+
+function writtenBudgets(now: Date): Record<string, { version: number; spec: BudgetSpec }> {
   return {
     'fake-a-monthly': {
       version: 3,
@@ -96,8 +177,45 @@ function status(name: string, spec: BudgetSpec, now: Date, s: { counting?: boole
   };
 }
 
-// budgetList is the list the screen reads, by name. A test changes one budget and keeps the rest.
-export function budgetList(now = new Date()): BudgetStatus[] {
+// bucketLimit is the limit of one bucket of a split budget: its own when the budget splits one way and names it.
+export function bucketLimit(spec: BudgetSpec, bucket: string): number {
+  const value = bucket.slice(bucket.indexOf('=') + 1);
+  return (spec.split_by?.length === 1 ? spec.bucket_limits?.[value] : undefined) ?? spec.limit;
+}
+
+// ownList is the demo's own list: each budget with what the demo's calls spent in its window, the share of its
+// limit that is, and the state that follows. A split budget's row is its buckets' sum, as far along as its
+// fullest bucket. new-one was just made and is still counting. fc's forecast is its last three days' pace.
+function ownList(now: Date): BudgetStatus[] {
+  const t = now.getTime();
+  return Object.entries(storedBudgets(now, true)).map(([name, { spec }]) => {
+    const full = withDefaults(spec);
+    const c = counted(full, windowOf(full, now).start.getTime(), t, t);
+    const buckets = [...c.buckets].map(([bucket, rows]) => ({ spent: spentOf(rows), limit: bucketLimit(full, bucket) }));
+    const spent = Math.round(buckets.reduce((a, b) => a + b.spent, 0) * 1e9) / 1e9;
+    const counts: Record<string, number> = {};
+    for (const b of buckets) counts[levelOf(full, b.spent / b.limit)] = (counts[levelOf(full, b.spent / b.limit)] ?? 0) + 1;
+    const row = status(name, spec, now, {
+      counting: name === 'new-one', spent, used: Math.max(0, ...buckets.map((b) => b.spent / b.limit)),
+      counts: name === 'new-one' ? { counting: 1 } : buckets.length ? counts : { ok: 1 },
+    });
+    if (name === 'fc') {
+      const pace = spentOf(counted(full, t - 3 * DAY, t, t).buckets.get('')) / 3;
+      const remaining = Math.max(0, row.limit - spent);
+      if (pace > 0) {
+        row.forecast = {
+          bucket: '', spent, remaining, rate_per_day: pace, since: at(now, -3), runs_out_at: at(now, remaining / pace), runs_out_in_window: true,
+        };
+      }
+    }
+    return row;
+  }).sort((a, b) => (a.name < b.name ? -1 : 1));
+}
+
+// budgetList is the list the screen reads, by name. A test changes one budget and keeps the rest. With ledger it
+// is the demo's own (ownList).
+export function budgetList(now = new Date(), ledger = false): BudgetStatus[] {
+  if (ledger) return ownList(now);
   const st = storedBudgets(now);
   const fc = status('fc', st.fc.spec, now, { spent: 300, used: 0.6, counts: { ok: 1 } });
   fc.forecast = {
@@ -169,8 +287,62 @@ function invalid(message: string) {
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
+// dayOf is the YYYY-MM-DD day t falls in, in timeZone.
+function dayOf(t: number, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(t));
+  const p = (type: string) => parts.find((x) => x.type === type)?.value ?? '';
+  return `${p('year')}-${p('month')}-${p('day')}`;
+}
+
+// replayed is one bucket of a window as the preview answers it, from the rows it counted: what it spent, its spend
+// at the end of each day, when it crossed each alert line and its limit, and how many calls came after that.
+export function replayed(bucket: string, rows: { t: number; v: number }[], spec: BudgetSpec): BudgetPreviewBucket {
+  const full = withDefaults(spec);
+  const limit = bucketLimit(full, bucket);
+  const zone = full.timezone || 'UTC';
+  const iso = (t: number) => new Date(t).toISOString();
+  const crossed: BudgetPreviewBucket['crossed'] = [];
+  const days = new Map<string, number>();
+  let [sum, after, day, dayEnds] = [0, 0, '', -Infinity];
+  let exhausted: string | undefined;
+  for (const { t, v } of rows) {
+    const before = sum;
+    sum += v;
+    for (const f of ticks(full)) if (before < f * limit && sum >= f * limit) crossed.push({ fraction: f, at: iso(t) });
+    if (before >= limit) after++;
+    else if (sum >= limit) exhausted = iso(t);
+    while (t >= dayEnds) {
+      day = dayOf(Math.max(t, dayEnds), zone);
+      dayEnds = dayEnd(day, zone);
+    }
+    days.set(day, Math.round(sum * 1e9) / 1e9);
+  }
+  return {
+    bucket, spent: Math.round(sum * 1e9) / 1e9, limit, crossed, days: [...days].map(([d, spent]) => ({ day: d, spent })),
+    ...(exhausted ? { exhausted_at: exhausted } : {}), calls_after_limit: after,
+  };
+}
+
+// replay is the preview of spec over the demo's ledger, as the server replays a budget over the calls it has: the
+// window now is in up to now, and the whole window before it, bucket by bucket.
+export function replay(spec: BudgetSpec, now: Date): BudgetPreview {
+  const full = withDefaults(spec);
+  const t = now.getTime();
+  return {
+    windows: (full.window === 'total' ? [0] : [0, 1]).map((back) => {
+      const w = windowOf(full, now, back);
+      const c = counted(full, w.start.getTime(), Math.min(w.end?.getTime() ?? t, t), t);
+      const names = full.split_by?.length ? [...c.buckets.keys()].sort() : [''];
+      return {
+        start: w.start.toISOString(), ...(w.end ? { end: w.end.toISOString() } : {}),
+        buckets: names.map((bucket) => replayed(bucket, c.buckets.get(bucket) ?? [], full)),
+      };
+    }),
+  };
+}
+
 // levelOf is the state a budget reads from the share of its limit it used, as the server's bucketLevel reads it.
-function levelOf(spec: BudgetSpec, used: number): BudgetLevel {
+export function levelOf(spec: BudgetSpec, used: number): BudgetLevel {
   if (used >= 1) return spec.hard || used === 1 ? 'exhausted' : 'over';
   return used >= Math.min(...ticks(spec)) ? 'alert' : 'ok';
 }
@@ -178,10 +350,19 @@ function levelOf(spec: BudgetSpec, used: number): BudgetLevel {
 // budgetFixtures answers the list, the objects, their writes, deletes and renames, and the preview from a fresh
 // store, and registers that store for the change sets (the last call's store is the one a set writes into).
 // A PUT answers as the server does: the note is optional (none stores an empty reason), a stale
-// expected_version is 409, the same spec is no change, and a dry run writes nothing.
-export function budgetFixtures(now = new Date()): FixtureRoute[] {
-  const objects = new Map(Object.entries(storedBudgets(now)));
-  const list = budgetList(now);
+// expected_version is 409, the same spec is no change, and a dry run writes nothing. With ledger the budgets are
+// the demo's own and the preview replays the demo's ledger. They are read from the ledger at the first request,
+// when every fixture has put its calls there, not when this is called.
+export function budgetFixtures(now = new Date(), ledger = false): FixtureRoute[] {
+  const objects = new Map(ledger ? [] : Object.entries(storedBudgets(now)));
+  const list = ledger ? [] : budgetList(now);
+  let read = !ledger;
+  const load = () => {
+    if (read) return;
+    read = true;
+    for (const [name, o] of Object.entries(storedBudgets(now, true))) objects.set(name, o);
+    list.push(...budgetList(now, true));
+  };
   let nextChange = 400;
   const nameOf = (m: RegExpMatchArray | null) => decodeURIComponent(m![1]);
 
@@ -214,10 +395,12 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
 
   registerSetKind('budget', {
     get: (name) => {
+      load();
       const o = objects.get(name);
       return o && { version: o.version, spec: clone(o.spec) };
     },
     write: (name, spec, meta) => {
+      load();
       const was = objects.get(name);
       const version = (was?.version ?? 0) + 1;
       const c: Change = {
@@ -236,6 +419,7 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
   // keeps its spend, a quota keeps its name, and "quota." starts only a quota's name. The list is in name order, so
   // the row moves. A bulk rename of budgets renames each one here (registerRenamer).
   function rename(req: ApiRequest, name: string) {
+    load();
     const to = String((JSON.parse(req.body ?? '{}') as { to?: unknown }).to ?? '');
     if (!to) return invalid("to is required: the object's new name");
     if (!NAME.test(to)) return invalid(`budget name "${to}" must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
@@ -275,7 +459,7 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
   // writeQuota writes a quota's budget through the change sets' budget kind, which keeps quotas in the quota store.
   const writeQuota = (name: string, spec: BudgetSpec | null, reason: string) => writeSetKind('', reason, [{ kind: 'budget', name, spec, reason }]).changes[0];
 
-  return [
+  const routes: FixtureRoute[] = [
     {
       method: 'GET', path: '/admin/v1/budgets',
       reply: () => ({ body: { budgets: [...clone(list), ...quotaRows()].sort((a, b) => (a.name < b.name ? -1 : 1)) } satisfies BudgetList }),
@@ -379,11 +563,19 @@ export function budgetFixtures(now = new Date()): FixtureRoute[] {
       reply: (req) => {
         const spec = JSON.parse(req.body ?? '{}') as BudgetSpec;
         if (typeof spec.limit !== 'number' || spec.limit <= 0) return invalid('limit must be above 0');
+        if (ledger) return { body: replay(spec, now) };
         const same = list.find((b) => scopeWords(b.spec) === scopeWords(spec));
         return { body: previewOf(spec, now, same?.spent, same ? bucketTotal(same.bucket_counts) : undefined) };
       },
     },
   ];
+  return routes.map((r) => ({
+    ...r,
+    reply: (req, m) => {
+      load();
+      return r.reply(req, m);
+    },
+  }));
 }
 
 // channelSettings answers the settings list, for tests, with the project's notification channels: the demo
@@ -398,4 +590,5 @@ export function channelSettings(channels: string[] = ['ops-hook']): FixtureRoute
   return { method: 'GET', path: '/admin/v1/objects/settings', reply: () => ({ body: [project] }) };
 }
 
-export const fixtures: FixtureRoute[] = budgetFixtures();
+// The demo's budgets, at the time its ledger starts from.
+export const fixtures: FixtureRoute[] = budgetFixtures(new Date(BORN), true);
