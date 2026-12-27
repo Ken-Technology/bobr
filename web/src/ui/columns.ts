@@ -6,6 +6,8 @@
 // shows and hides the same columns at once. It returns the columns to draw and the props of the list's ColumnsMenu.
 // The menu names a column by its label, else its text header, else its key. A column with no name at all (an empty
 // header and no label: a row's actions) cannot be hidden, as a box without a name would hide it.
+// useDensity is the list's row height, kept the same way: comfortable until a person picks compact in the
+// LayoutMenu beside the columns menu.
 import { useMemo } from 'react';
 import { stored, useStored } from '../lib/stored';
 import type { ColumnsMenuProps } from './ColumnsMenu';
@@ -13,6 +15,9 @@ import type { Column } from './DataTable';
 
 // What DataTable's Column gains with the refreshed table (its own task): read through a wider type until both are in.
 type Wide<R> = Column<R> & { label?: string; hideable?: boolean; icon?: boolean };
+
+// Density is a list's row height: DataTable's density prop takes the same two words.
+export type Density = 'comfortable' | 'compact';
 
 const NONE: string[] = [];
 
@@ -49,4 +54,11 @@ export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: 
       },
     };
   }, [columns, saved, save, key]);
+}
+
+// useDensity is the row height of a list and the function that sets it, for every table that shares the id. A
+// stored value that is neither word is comfortable.
+export function useDensity(listId: string): [Density, (d: Density) => void] {
+  const [saved, save] = useStored<Density>(`bobr-density:${listId}`, 'comfortable');
+  return [saved === 'compact' ? 'compact' : 'comfortable', save];
 }

@@ -41,15 +41,21 @@ const VIEWS = [
   { name: 'slow-support-replies-over-two-seconds', owner: 'ana' },
 ];
 
-// Picker keeps the open view and the list as a page does; saving adds a view, deleting drops it.
-function Picker({ canChange, dirty, start = 'weekly-errors' }: { canChange: boolean; dirty?: boolean; start?: string }) {
+// Picker keeps the open view and the list as a page does; saving adds a view, deleting drops it. The page's
+// default view is "All traces", and a dashboard has the name cost-by-vendor.
+function Picker({ canChange, dirty: changed, start = 'weekly-errors' }: { canChange: boolean; dirty?: boolean; start?: string | null }) {
   const [views, setViews] = useState(VIEWS);
-  const [current, setCurrent] = useState<string | undefined>(start);
+  const [current, setCurrent] = useState<string | undefined>(start ?? undefined);
+  const [dirty, setDirty] = useState(changed);
   return (
-    <ViewPicker views={views} me="ana" canChange={canChange} current={current} dirty={dirty} onPick={(name) => setCurrent(name)}
+    <ViewPicker views={views} me="ana" canChange={canChange} current={current} dirty={dirty} defaultLabel="All traces"
+      onDefault={() => { setCurrent(undefined); setDirty(false); }}
+      taken={(name) => (name === 'cost-by-vendor' ? 'Cost by vendor is a dashboard. Pick another name.' : undefined)}
+      onPick={(name) => { setCurrent(name); setDirty(false); }}
       onSave={async (name, shared) => {
         setViews((all) => [...all.filter((v) => !(v.name === name && v.owner === (shared ? '' : 'ana'))), { name, owner: shared ? '' : 'ana' }]);
         setCurrent(name);
+        setDirty(false);
       }}
       onDelete={async (name, shared) => setViews((all) => all.filter((v) => !(v.name === name && v.owner === (shared ? '' : 'ana'))))} />
   );
@@ -61,11 +67,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
     render: () => (
       <>
         <div className="kit-row">
+          <Auto id="views-default" note="no view open: the default view's name on the button, and first in the menu with the tick">
+            <Picker canChange start={null} />
+          </Auto>
           <Auto id="views" note="the open view on the button; two groups, a tick on the open view, delete beside what this role may delete">
             <Picker canChange />
           </Auto>
-          <Auto id="views-dirty" note="the page was changed since the view was opened: a dot before the chevron">
-            <Picker canChange dirty />
+          <Auto id="views-dirty" note="the page was changed since the view was opened: it stays lit with the word changed, and the menu offers Save changes and Save as new">
+            <Picker canChange dirty start="my-costs" />
           </Auto>
           <Auto id="views-read" note="a role that cannot change: no delete on shared views, no Shared box when saving">
             <Picker canChange={false} start="my-costs" />
@@ -78,11 +87,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <Auto id="views-delete" then="Delete weekly-errors" note="delete asks in the row first">
             <Picker canChange />
           </Auto>
-          <Auto id="views-save" then="Save current as a view" note="the save form: a name, Shared, Cancel and Save">
+          <Auto id="views-save" then="Save current as a view" note="the save form: a plain name (try Failed traces, or Cost by vendor, which a dashboard has), Shared, Cancel and Save">
             <Picker canChange />
           </Auto>
           <Auto id="views-none" note="no view open, none saved, and the list did not load">
-            <ViewPicker views={[]} me="ana" canChange={false} error={new Error('offline')} onPick={() => undefined} onSave={async () => undefined} />
+            <ViewPicker views={[]} me="ana" canChange={false} defaultLabel="All traces" error={new Error('offline')} onPick={() => undefined} onSave={async () => undefined} />
           </Auto>
         </div>
       </>

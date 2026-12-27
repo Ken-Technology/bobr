@@ -79,7 +79,7 @@ describe('MoreMenu', () => {
     const user = userEvent.setup();
     render(<MoreMenu items={items()} placement="up" label="More actions" />);
     await user.click(screen.getByRole('button', { name: 'More actions' }));
-    expect(screen.getByRole('menu', { name: 'More actions' }).className).toBe('more-list up');
+    expect(screen.getByRole('menu', { name: 'More actions' }).className).toBe('more-list flip');
   });
 
   it('draws nothing without items', () => {

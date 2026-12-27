@@ -9,7 +9,8 @@
 // used (preventDefault) is left alone, as ui/kit.tsx's Panel leaves it. A press on a part of it that takes no focus
 // (a label, a separator, its padding) puts the focus on the panel itself. Children that are a function get close,
 // to call when something was chosen. It never sticks out at a side of the screen, and it opens on the other side of
-// its button when it would leave the bottom of the window (the top, for placement up). A row's text in a
+// its button when it would leave the bottom of the window (the top, for placement up); drawn above its button it
+// has the class flip, never up, which is a screen's own. A row's text in a
 // span.pop-t ends in an ellipsis when it is too long for the panel. A caller that passes open decides when it is
 // open, and hears each wish to open or close through onOpenChange.
 import { type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
@@ -96,7 +97,7 @@ export function Popover({ label, button, children, role = 'menu', align = 'start
       const toUp = (placement === 'up') !== other;
       // The class is set here too, before the focus moves in: a row focused in a panel that is still off the screen
       // would scroll the page to it.
-      p.classList.toggle('up', toUp);
+      p.classList.toggle('flip', toUp);
       setUp(toUp);
       p.style.removeProperty('translate');
       const r = p.getBoundingClientRect();
@@ -154,7 +155,7 @@ export function Popover({ label, button, children, role = 'menu', align = 'start
     <div className={cls('pop-wrap', className)} ref={wrap} onKeyDown={open ? onKey : undefined}>
       {button({ 'aria-haspopup': role, 'aria-expanded': open, onClick: () => setOpen(!open) })}
       {open && (
-        <div ref={panel} className={cls('pop', align === 'end' && 'end', up && 'up')} role={role} aria-label={label} tabIndex={-1} onMouseDown={onPanelDown}>
+        <div ref={panel} className={cls('pop', align === 'end' && 'end', up && 'flip')} role={role} aria-label={label} tabIndex={-1} onMouseDown={onPanelDown}>
           {typeof children === 'function' ? children(close) : children}
         </div>
       )}
