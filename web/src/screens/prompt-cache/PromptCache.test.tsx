@@ -339,12 +339,13 @@ describe('prompt cache', () => {
     // The row pressed is the one marked open: the Hot one, not the Warm one.
     expect(rowIn('support.reply', 'Hot').getAttribute('aria-current')).toBe('true');
     expect(rowIn('support.reply', 'Warm').getAttribute('aria-current')).toBeNull();
-    // The way to the operation's page is an action of the peek's bar, a button as the other peeks' are, not a fact
-    // beside the name.
-    const openOp = within(drawer).getByRole('link', { name: 'Open operation' });
-    expect(openOp.getAttribute('href')).toBe('#/operations/support.reply');
-    expect(openOp.className).toBe('btn out sm');
+    // The operation's page is the peek's full page, the link of its bar as a trace's peek has one, not a fact
+    // beside the name: the bar keeps its room for the position.
+    const full = within(drawer).getByRole('link', { name: 'Open full page' });
+    expect(full.getAttribute('href')).toBe('#/operations/support.reply');
+    expect(full.className).toBe('ibtn pk-full');
     expect(drawer.querySelector('.pk-meta')).toBeNull();
+    expect(within(drawer).queryByText('Open operation')).toBeNull();
     const daily = within(drawer).getByRole('region', { name: 'Daily read share' });
     // One chart, its days in the hidden table: Achieved in ink, Modeled, and Predicted as the dashed line.
     const shares = await within(daily).findByRole('table', { name: 'Daily read share' });
@@ -502,15 +503,21 @@ describe('prompt cache', () => {
     expect(within(misses).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  // The stylesheet names only the screen's own pc- classes: the kit's parts are the kit's to style.
-  it('styles only its own pc- classes', async () => {
+  // The stylesheet names only the screen's own pc- classes: the kit's parts are the kit's to style. One rule is
+  // let through, by its whole text: the sort arrow after its label, as on Traces, which the kit draws before the
+  // label of a column of numbers. The list had no sortable column when this test was written.
+  it('styles only its own pc- classes, and the side of the sort arrow', async () => {
     // Vitest hands a test every stylesheet as an empty string, so this one is read from disk. The app's
     // types leave Node's out, hence the module name in a variable and the one function named.
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const css = fs.readFileSync(`${dir}/prompt-cache.css`, 'utf8');
-    const classes = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
+    const ARROW = '.pc .dtbl .r .dtbl-sort{flex-direction:row;margin-right:-19px}';
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(rules.split(ARROW)).toHaveLength(2);                        // there, once
+    expect(rules).toMatch(/@media \(min-width:768px\)\{\s*\.pc \.dtbl \.r \.dtbl-sort\{/);   // not on a phone's sort chips
+    const classes = [...rules.replace(ARROW, '').matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
     expect(classes).toContain('pc-who');
     expect(classes.filter((c) => c !== 'pc' && !c.startsWith('pc-'))).toEqual([]);
     expect(css).not.toContain('violet');

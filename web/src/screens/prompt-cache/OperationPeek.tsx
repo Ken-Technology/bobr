@@ -15,7 +15,7 @@ import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { Section } from '../../ui/form';
-import { Button, ErrorState } from '../../ui/kit';
+import { ErrorState } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
@@ -71,8 +71,7 @@ export interface OperationPeekProps {
   onNext?(): void;
   onClose(): void;
   // The page's range chip: the toolbar's is hidden beside a peek. It heads the chart, which is drawn per day of
-  // the range. In the peek's bar it would push the button to the operation's page out of a 452px bar, and cut
-  // the name on a phone.
+  // the range. In the peek's bar it would push the position out of a 452px bar, and cut the name on a phone.
   actions?: ReactNode;
 }
 
@@ -87,9 +86,10 @@ export function OperationPeek({ operation, rows, since, until, plans, position, 
   const variants = new Set([...(rows ?? []), ...(dayRows ?? [])].map((r) => r.variant));
 
   return (
-    // The way to the operation's own page is an action of the bar, a small button as the other peeks' are.
+    // The operation's own page is the peek's full page: the bar's link, as a trace's peek has its trace page. A
+    // button with words there would take the room of the position ("2 of 8") in a 452px bar.
     <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
-      actions={<Button size="sm" href={entityHref('operation', operation)}>Open operation</Button>}>
+      expandHref={entityHref('operation', operation)}>
       {pcNotBuilt(daily.error) ? (
         <Section title="Daily read share" aside={actions}>{failure(daily.error, daily.reload)}</Section>
       ) : (

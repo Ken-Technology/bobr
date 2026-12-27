@@ -13,8 +13,12 @@
 /* the note beside a count: the partial share */
 .cr .cr-note{font-size:12px;color:var(--muted)}
 /* The sort arrow sits after its label in every column, as on Traces. The kit puts it before the label of a
-   column of numbers, which this list is made of. */
-.cr .dtbl .r .dtbl-sort{flex-direction:row}
+   column of numbers, which this list is made of, so the label lines up with the numbers under it: here the
+   arrow hangs in the cell's padding instead (its 12px and the 3px gap, past the button's own 4px), and the label
+   still does. A phone's sort chips are the kit's as they are. */
+@media (min-width:768px){
+  .cr .dtbl .r .dtbl-sort{flex-direction:row;margin-right:-19px}
+}
 
 /* the peek */
 /* the kit's warning note, with the room under it that the line after it needs */
@@ -28,4 +32,6 @@
 
 @media (max-width:767px){
   .cr .cr-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px 16px}
+  /* five tiles in two columns: the last takes the row, not half of it beside a hole */
+  .cr .cr-tiles > :last-child:nth-child(odd){grid-column:1 / -1}
 }

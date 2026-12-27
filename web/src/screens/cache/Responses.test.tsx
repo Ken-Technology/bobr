@@ -312,7 +312,8 @@ describe('cache: responses', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const css = fs.readFileSync(`${dir}/cache.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(css).toMatch(/\.cr \.dtbl \.r \.dtbl-sort\{flex-direction:row\}/);
+    // The arrow hangs in the cell's padding, so the label still lines up with the numbers under it.
+    expect(css).toMatch(/@media \(min-width:768px\)\{\s*\.cr \.dtbl \.r \.dtbl-sort\{flex-direction:row;margin-right:-19px\}/);
     // The page hand-rolls no part the kit has: no red label of its own, no list or warning box of its own.
     expect(css).not.toMatch(/cr-danger|cr-warn|cr-err|cr-reasons|cr-why/);
     expect(css).not.toContain('--red');
@@ -347,13 +348,13 @@ describe('cache: responses', () => {
     const panel = await peekOf('support.reply');
     expect(rowOf('support.reply').getAttribute('aria-current')).toBe('true');
     expect(within(panel).getByText('1 of 2')).toBeTruthy();
-    // The way to the operation's page is an action of the peek's bar, a button as the other peeks' are, not a fact
-    // beside the name.
-    const openOp = within(panel).getByRole('link', { name: 'Open operation' });
-    expect(openOp.getAttribute('href')).toBe('#/operations/support.reply');
-    expect(openOp.className).toBe('btn out sm');
-    expect(openOp.closest('.pk-meta')).toBeNull();
+    // The operation's page is the peek's full page, the link of its bar as a trace's peek has one, not a fact
+    // beside the name: the bar keeps its room for the position.
+    const full = within(panel).getByRole('link', { name: 'Open full page' });
+    expect(full.getAttribute('href')).toBe('#/operations/support.reply');
+    expect(full.className).toBe('ibtn pk-full');
     expect(panel.querySelector('.pk-meta')).toBeNull();
+    expect(within(panel).queryByText('Open operation')).toBeNull();
 
     // Nov 18 from 12:00 to Nov 25 at 12:00: eight UTC days, asked together.
     const days = calls.filter((c) => c.path === '/admin/v1/cache/stats' && c.query.get('operation') === 'support.reply');

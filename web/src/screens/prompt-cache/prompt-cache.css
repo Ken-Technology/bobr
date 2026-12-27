@@ -11,6 +11,14 @@
 /* a plan's levers, in a row of the list and in the peek's history */
 .pc .pc-chips{display:flex;flex-wrap:wrap;gap:4px 6px}
 
+/* The sort arrow sits after its label in every column, as on Traces and on the response cache's list. The kit
+   puts it before the label of a column of numbers, so the label lines up with the numbers under it: here the arrow
+   hangs in the cell's padding instead (its 12px and the 3px gap, past the button's own 4px), and the label still
+   does. A phone's sort chips are the kit's as they are. This is the one rule here that names a part of the kit. */
+@media (min-width:768px){
+  .pc .dtbl .r .dtbl-sort{flex-direction:row;margin-right:-19px}
+}
+
 /* the peek */
 .pc .pc-none{margin:0;font-size:13px;color:var(--muted)}
 .pc .pc-fail{padding:12px}
