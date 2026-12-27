@@ -8,6 +8,7 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import { dayText } from './catalog';
+import { fixtures as registry } from '../registry/fixtures';
 import { diffAnswer, fixtures, identityAnswer, modelsAnswer } from './fixtures';
 
 const MODELS = '/admin/v1/catalog/models';
@@ -49,7 +50,7 @@ describe('catalog list', () => {
     expect(within(row).getByRole('img', { name: 'Preview' })).toBeTruthy();
     expect(within(row).getByText('Preview')).toBeTruthy();
     // The release date is written as the app writes a date, the stored day in its hover.
-    expect([...row.querySelectorAll('.dtbl-v')].map((v) => v.textContent)).toEqual(['nimbus/cirrus', dayText('2026-10-02'), '128k']);
+    expect(cells(row as HTMLElement).filter((c) => c && c !== '–')).toEqual(['nimbus/cirrus-1', 'nimbus/cirrus', dayText('2026-10-02'), '128k']);
     expect(within(row).getByText(dayText('2026-10-02')).getAttribute('title')).toBe('2026-10-02');
     // A catalog family is a link in the code font to the catalog filtered by it, as the Families list draws one.
     const family = within(row).getByRole('link', { name: 'nimbus/cirrus' });
@@ -65,6 +66,53 @@ describe('catalog list', () => {
     expect(within(row).getByRole('link', { name: 'nimbus/cirrus-1' }).textContent).toBe('nimbus/cirrus-1');
     // The list creates nothing: no filled button on the page.
     expect(screen.getByRole('main').querySelector('.btn.pri')).toBeNull();
+  });
+
+  // What the project has of each identity: the vendors of its own that list it, the model of its own that is it,
+  // and what that model bills. The list's own answer holds none of it, so a row says only what the project's data has.
+  it("shows the project's vendors that list an identity, its own model of it and that model's price", async () => {
+    renderWithApp({ routes: [...fixtures, ...registry], hash: '#/catalog' });
+    const table = await screen.findByRole('table', { name: 'Identities' });
+    await within(table).findByRole('link', { name: 'large-1' });
+    // A header's help mark says what the column is; the name is what comes before it.
+    const heads = [...table.querySelectorAll('tr.dtbl-hd > th')].map((h) => h.textContent?.replace(/Help.*$/, ''));
+    expect(heads).toEqual(['Status', 'Identity', 'Family', 'Vendors', 'Your model', 'In, per 1M', 'Out, per 1M', 'Released', 'Context']);
+    const at = (id: string, header: string) => rowOf(id).children[heads.indexOf(header)] as HTMLElement;
+    // acme/swift-3 is large-1, which three vendors of the project list.
+    const vendors = within(at('acme/swift-3', 'Vendors')).getAllByRole('link');
+    expect(vendors.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c'],
+    ]);
+    // Each is the kit's tag for its kind, as the Models list draws a route's vendors and every list a model.
+    expect(vendors.every((a) => a.classList.contains('chip') && a.classList.contains('ol') && a.querySelector('svg') !== null)).toBe(true);
+    const model = within(at('acme/swift-3', 'Your model')).getByRole('link', { name: 'large-1' });
+    expect([model.getAttribute('href'), model.classList.contains('chip')]).toEqual(['#/models/large-1', true]);
+    // The price is the model's, a plain number at the right, in the Models list's own words and rounding.
+    const value = (id: string, header: string) => at(id, header).querySelector('.dtbl-v')?.textContent ?? at(id, header).textContent;
+    expect([value('acme/swift-3', 'In, per 1M'), value('acme/swift-3', 'Out, per 1M')]).toEqual(['$3.00', '$15.00']);
+    expect(at('acme/swift-3', 'In, per 1M').classList.contains('r')).toBe(true);
+    expect(at('acme/swift-3', 'In, per 1M').querySelector('.chip')).toBeNull();
+    // An identity no model of the project is has vendors and no model: its price is on its own page, with the offers.
+    expect(within(at('acme/swift-4', 'Vendors')).getAllByRole('link').map((a) => a.textContent)).toEqual(['fake-a']);
+    expect([value('acme/swift-4', 'Your model'), value('acme/swift-4', 'In, per 1M')]).toEqual(['–', '–']);
+    // fake-a dropped acme/swift-2 from its list, and nothing of the project lists acme/swift-1.
+    expect([value('acme/swift-2', 'Vendors'), value('acme/swift-1', 'Vendors')]).toEqual(['–', '–']);
+    expect(within(at('nimbus/cirrus-1', 'Vendors')).getAllByRole('link').map((a) => a.textContent)).toEqual(['fake-c']);
+  });
+
+  it('keeps a phone row to two lines: the model joins the family and the context, the vendors and the price stay off', async () => {
+    renderWithApp({ routes: [...fixtures, ...registry], hash: '#/catalog' });
+    const table = await screen.findByRole('table', { name: 'Identities' });
+    expect([...table.querySelectorAll('tr.dtbl-hd > th.hide-phone')].map((h) => h.textContent?.replace(/Help.*$/, ''))).toEqual(['Vendors', 'In, per 1M', 'Out, per 1M']);
+    expect(within(screen.getByRole('columnheader', { name: /^Vendors/ })).getByText('The vendors of this project whose own list has the identity now.')).toBeTruthy();
+  });
+
+  it('leaves those cells empty, and keeps the list, when the project cannot be read', async () => {
+    const down = (path: string): FixtureRoute => ({ method: 'GET', path, reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) });
+    renderWithApp({ routes: [down('/admin/v1/catalog/listings'), down('/admin/v1/objects/model'), ...fixtures, ...registry], hash: '#/catalog' });
+    await screen.findByRole('link', { name: 'acme/swift-3' });
+    expect(listed()).toHaveLength(5);
+    expect(cells(rowOf('acme/swift-3') as HTMLElement).filter((c) => c && c !== '–')).toEqual(['acme/swift-3', 'acme/swift', dayText('2026-11-20'), '200k']);
   });
 
   it('sends the search and the filters from the address', async () => {

@@ -71,3 +71,6 @@
   .ct .ct-tl li{grid-template-columns:84px 12px minmax(0,1fr);row-gap:0;padding:6px 0}
   .ct .ct-tl-end{grid-column:3;justify-content:flex-start}
 }
+/* A row's tags (the project's vendors that list the identity, its model of it) on one line, as a route's are on the
+   Models list. */
+.ct .ct-tags{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
