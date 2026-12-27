@@ -5,12 +5,15 @@ import { describe, expect, it } from 'vitest';
 import {
   buckets,
   drillHref,
+  drillQuery,
   type Filter,
   fixView,
   formatValue,
   fromSaved,
   isPreset,
   lastOpen,
+  linesFrom,
+  measureAt,
   measureLabel,
   openSaved,
   type QueryResult,
@@ -24,6 +27,7 @@ import {
   termOf,
   titleFor,
   titleOf,
+  totalOf,
   type View,
   viewFrom,
   viewQuery,
@@ -713,5 +717,118 @@ describe('the demo fixture of task 20', () => {
     expect(answer({ saved: 'board' }, Date.now(), [board])).toEqual({
       status: 400, body: { error: { code: 'invalid', message: 'view board is a dashboard: it holds charts, not one query' } },
     });
+  });
+});
+
+describe('the readers by column', () => {
+  const bks = buckets('2026-11-24T08:00:00Z', '2026-11-24T11:00:00Z', 'hour');
+  const cols = (by: boolean, ...measures: [string, boolean][]): QueryResult['columns'] => [
+    ...(by ? [{ name: 'vendor', kind: 'key' as const }] : []),
+    { name: 'hour', kind: 'time' as const },
+    ...measures.map(([name, additive]) => ({ name, kind: 'measure' as const, unit: additive ? 'count' : 'ratio', additive })),
+  ];
+  const res = (columns: QueryResult['columns'], rows: QueryRow[], totals: QueryRow = { keys: [], values: [] }): QueryResult =>
+    ({ columns, rows, totals, filters: [], source: 'raw', approximate: false });
+
+  it('finds a measure among the values by its column', () => {
+    const r = res(cols(true, ['calls', true], ['error_rate', false]), []);
+    expect(measureAt(r, 'calls')).toBe(0);
+    expect(measureAt(r, 'error_rate')).toBe(1);
+    // A measure the answer does not name, or none asked for, is the first.
+    expect(measureAt(r, 'cost_usd')).toBe(0);
+    expect(measureAt(r)).toBe(0);
+  });
+
+  it('reads an answer with no grouping as one line, keyed by nothing', () => {
+    const r = res(cols(false, ['calls', true]), [
+      { keys: ['2026-11-24T08:00:00Z'], values: [5] },
+      { keys: ['2026-11-24T10:00:00Z'], values: [7] },
+    ]);
+    expect(linesFrom(r, bks)).toEqual([{ key: '', values: [5, 0, 7] }]);
+  });
+
+  it('reads the asked measure of several, one line per key, Others last', () => {
+    const r = res(cols(true, ['calls', true], ['error_rate', false]), [
+      { keys: ['_other', '2026-11-24T08:00:00Z'], values: [9, 0.5] },
+      { keys: ['fake-a', '2026-11-24T08:00:00Z'], values: [5, 0.1] },
+      { keys: ['fake-a', '2026-11-24T10:00:00.000Z'], values: [7, null] },
+      { keys: ['fake-b', '2026-11-24T09:00:00Z'], values: [2, 0.25] },
+      { keys: ['fake-b', '2026-11-25T09:00:00Z'], values: [4, 0.75] },
+    ]);
+    expect(linesFrom(r, bks, 'calls')).toEqual([
+      { key: 'fake-a', values: [5, 0, 7] },
+      { key: 'fake-b', values: [0, 2, 0] },
+      { key: '_other', values: [9, 0, 0] },
+    ]);
+    // A measure that does not add up has a gap where a bucket has no row or no value, never a 0.
+    expect(linesFrom(r, bks, 'error_rate')).toEqual([
+      { key: 'fake-a', values: [0.1, null, null] },
+      { key: 'fake-b', values: [null, 0.25, null] },
+      { key: '_other', values: [0.5, null, null] },
+    ]);
+  });
+
+  it('reads an answer that names no column as a key and a time', () => {
+    const r = res([], [{ keys: ['fake-a', '2026-11-24T09:00:00Z'], values: [3] }, { keys: ['2026-11-24T08:00:00Z'], values: [1] }]);
+    expect(linesFrom(r, bks)).toEqual([{ key: 'fake-a', values: [0, 3, 0] }, { key: '', values: [1, 0, 0] }]);
+  });
+
+  it('reads the window before from the same rows, when asked', () => {
+    const r = res(cols(false, ['calls', true], ['error_rate', false]), [
+      { keys: ['2026-11-24T08:00:00Z'], values: [5, 0.1], previous: [4, 0.2], delta: [1, -0.1] },
+      { keys: ['2026-11-24T10:00:00Z'], values: [7, 0.3], previous: [0, null], delta: [7, 0.3] },
+    ]);
+    expect(linesFrom(r, bks, 'calls', true)).toEqual([{ key: '', values: [4, 0, 0] }]);
+    expect(linesFrom(r, bks, 'error_rate', true)).toEqual([{ key: '', values: [0.2, null, null] }]);
+    // The values themselves are untouched by it.
+    expect(linesFrom(r, bks, 'calls')).toEqual([{ key: '', values: [5, 0, 7] }]);
+  });
+
+  it('reads the totals of a measure, with the window before when the answer has it', () => {
+    const c = cols(true, ['calls', true], ['error_rate', false]);
+    expect(totalOf(res(c, [], { keys: [], values: [40, 0.02] }), 'error_rate')).toEqual({ value: 0.02 });
+    expect(totalOf(res(c, [], { keys: [], values: [40, 0.02], previous: [30, 0.04], delta: [10, -0.02] }), 'error_rate')).toEqual({ value: 0.02, previous: 0.04 });
+    expect(totalOf(res(c, [], { keys: [], values: [40, 0.02], previous: [30, null] }), 'error_rate')).toEqual({ value: 0.02 });
+    expect(totalOf(res(c, []), 'calls')).toEqual({ value: 0 });
+  });
+
+  it('reads the table of the asked measure', () => {
+    const r: QueryResult = {
+      columns: [{ name: 'vendor', kind: 'key' }, { name: 'calls', kind: 'measure', unit: 'count', additive: true },
+        { name: 'cost_usd', kind: 'measure', unit: 'usd', additive: true }],
+      rows: [{ keys: ['fake-a'], values: [30, 3], previous: [20, 1], delta: [10, 2] }, { keys: ['fake-b'], values: [10, 1] }],
+      totals: { keys: [], values: [40, 4] }, filters: [], source: 'raw', approximate: false,
+    };
+    expect(tableFrom(r, true, 'cost_usd')).toEqual([
+      { key: 'fake-a', label: 'fake-a', value: 3, share: 0.75, previous: 1, delta: 2 },
+      { key: 'fake-b', label: 'fake-b', value: 1, share: 0.25 },
+    ]);
+    // Without a measure, the first, as before.
+    expect(tableFrom(r).map((x) => x.value)).toEqual([30, 10]);
+  });
+});
+
+describe('the drill-through query', () => {
+  const W = { since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z' };
+
+  it('is what the link holds', () => {
+    const o = { where: 'operation:support.*', by: ['vendor'], keys: ['fake-a'], measure: 'errors', ...W };
+    expect(drillQuery(o)).toEqual({ q: 'operation:support.* vendor:fake-a -status:ok', ...W });
+    const e = encodeURIComponent;
+    expect(drillHref(o)).toBe(`#/calls?q=${e('operation:support.* vendor:fake-a -status:ok')}&since=${e(W.since)}&until=${e(W.until)}`);
+  });
+
+  it('narrows to a bucket', () => {
+    expect(drillQuery({ by: ['vendor'], keys: ['fake-a'], measure: 'calls', ...W, bucket: { start: '2026-11-24T09:00:00Z', interval: 'hour' } }))
+      .toEqual({ q: 'vendor:fake-a', since: '2026-11-24T09:00:00Z', until: '2026-11-24T10:00:00Z' });
+  });
+
+  it('lists the other keys for Others, when it knows the named ones', () => {
+    const o = { by: ['vendor'], keys: ['_other'], measure: 'cost_usd', ...W };
+    expect(drillQuery({ ...o, others: ['fake-a', 'red owl'] }).q).toBe('-vendor:fake-a,"red owl"');
+    expect(drillQuery({ ...o, where: 'op:a', measure: 'errors', others: ['fake-a'] }).q).toBe('op:a -vendor:fake-a -status:ok');
+    // With no named keys, as before: no term, every call of the window.
+    expect(drillQuery(o).q).toBe('');
+    expect(drillQuery({ ...o, others: [] }).q).toBe('');
   });
 });
