@@ -262,6 +262,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
               columns={[STATE, NAME, { key: 'id', header: 'Trace', cell: (r) => `${r.id}-${r.id}-${r.id}`, mono: true, maxWidth: '140px' }, STARTED, TOOK, TOKENS, COST, MODEL]} />
           </It>
         </div>
+        <div className="kit-row">
+          <It note="maxWidth also holds a cell that draws its own link: the name and the chip after it share 460px here in place of 320px. rowTitle gives the row's link the page's own tooltip. A cell with no value is the faint dash under its header, and on a phone it is left out with its label: the second row has no Chunk and no Model.">
+            <DataTable rows={[LONG, RUNS[1]]} rowKey={id} label="Chunks" rowHref={(r) => `#/kit/table?run=${r.id}`} rowTitle={(r) => `${r.name} (${r.id})`}
+              columns={[STATE, { ...NAME, maxWidth: '460px', cell: (r) => <span className="mono">{r.name}</span>, after: (r) => (r === LONG ? <Chip size="sm" tone="run">Catching up</Chip> : undefined) },
+                { key: 'chunk', header: 'Chunk', cell: (r) => (r === LONG ? 'chunk-2' : undefined) },
+                { key: 'model', header: 'Model', cell: (r) => (r === LONG ? <ModelTag model={r.model} /> : null), maxWidth: '120px', phoneLabel: false }, STARTED, TOOK]} />
+          </It>
+        </div>
       </>
     ),
   },
