@@ -35,10 +35,22 @@ describe('the total in a card\'s header', () => {
     expect(p.querySelector('span')!.getAttribute('title')).toBe('70,468,950');
   });
 
-  it('writes money, a ratio and a time as every list does, whatever their size', () => {
-    expect(drawn(1_234_567.5, 'usd').textContent).toBe('$1,234,567.50');
+  it('writes an amount of a million or more short too, with the whole amount in its title', () => {
+    const p = drawn(1_234_567.5, 'usd');
+    expect(p.textContent).toBe('$1.2M');
+    expect(p.querySelector('span')!.getAttribute('title')).toBe('$1,234,567.50');
+    expect(drawn(-2_500_000, 'usd').textContent).toBe('-$2.5M');
+  });
+
+  it('leaves an amount under a million whole, cents and all', () => {
+    expect(drawn(999_999.5, 'usd').textContent).toBe('$999,999.50');
+    expect(drawn(999_999.5, 'usd').querySelector('[title]')).toBeNull();
+    expect(drawn(0.0042, 'usd').textContent).toBe('$0.0042');
+  });
+
+  it('writes a ratio and a time as every list does, whatever their size', () => {
     expect(drawn(0.25, 'ratio').textContent).toBe('25%');
     expect(drawn(2_000_000, 'ms').textContent).toBe('2000 s');
-    expect(drawn(1_234_567.5, 'usd').querySelector('[title]')).toBeNull();
+    expect(drawn(2_000_000, 'ms').querySelector('[title]')).toBeNull();
   });
 });

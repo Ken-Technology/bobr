@@ -3,9 +3,10 @@
 
 // The total in a card's header: the value of the range. A count of a million or more is written short, with
 // four digits and its unit ("724.9M", "1.235B"), so it reads beside an axis that says "6M"; the whole number is
-// its title. Every other value is written whole, as the lists write it: an amount keeps its cents.
+// its title. An amount of a million or more is short too ("$1.2M", lib/format.ts writes it), with the whole
+// amount, cents and all, in its title. Every other value is written whole, as the lists write it.
 import type { ReactNode } from 'react';
-import { sig4 } from '../../lib/format';
+import { compactMoney, sig4 } from '../../lib/format';
 import { formatValue, type Unit } from '../analytics/analytics';
 
 const MILLION = 1e6;
@@ -23,6 +24,6 @@ export function shortCount(n: number): string | undefined {
 // headTotal is what a card's header shows for v in unit.
 export function headTotal(v: number, unit: Unit): ReactNode {
   const whole = formatValue(v, unit);
-  const short = unit === 'count' ? shortCount(v) : undefined;
-  return short ? <span title={whole}>{short}</span> : whole;
+  const short = unit === 'count' ? shortCount(v) : unit === 'usd' ? compactMoney(v) : undefined;
+  return short && short !== whole ? <span title={whole}>{short}</span> : whole;
 }

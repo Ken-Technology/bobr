@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The kit page's group "controls": a button that is a link, the pill's tones, a note line, the switch in its two
-// sizes and a More menu with a row that is off. Each entry shows every state once.
+// The kit page's group "controls": the button in its variants, a button that is a link, the pill's tones, a note
+// line, the switch in its two sizes and a More menu with a row that is off. Each entry shows every state once.
 import { type ReactNode, useState } from 'react';
 import { Button, Icon, Pill, Segmented } from './kit';
 import { MoreMenu } from './MoreMenu';
@@ -75,6 +75,27 @@ function Menu() {
 
 export const kit: { title: string; render(): ReactNode }[] = [
   {
+    title: 'Button: its variants',
+    render: () => (
+      <div className="kit-row">
+        <It note="primary, outline (the default), ghost and danger: a ghost button in the failing red, for an action that takes something away for good">
+          <span className="chips" style={{ gap: 8 }}>
+            <Button variant="primary">Send a call</Button>
+            <Button icon="plus">New alert</Button>
+            <Button variant="ghost">See all</Button>
+            <Button variant="danger">Revoke key</Button>
+          </span>
+        </It>
+        <It note="danger with an icon, small, and off: faint like any button that is off">
+          <span className="chips" style={{ gap: 8 }}>
+            <Button variant="danger" icon="trash">Delete view</Button>
+            <Button variant="danger" size="sm" disabled title="This is the key you are signed in with.">Revoke</Button>
+          </span>
+        </It>
+      </div>
+    ),
+  },
+  {
     title: 'Button as a link',
     render: () => (
       <div className="kit-row">
@@ -83,6 +104,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <Button href="#/kit/controls" variant="primary">Send a call</Button>
             <Button href="#/kit/controls" icon="plus">New alert</Button>
             <Button href="#/kit/controls" variant="ghost" size="sm">See all</Button>
+            <Button href="#/kit/controls" variant="danger">Revoke key</Button>
           </span>
         </It>
         <It note="newTab opens a new tab; the caller picks the icon">

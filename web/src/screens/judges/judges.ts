@@ -4,7 +4,7 @@
 // The judges screen's types and pure helpers. Every number comes from the API as it is: these
 // helpers only pick the lowest of numbers the API gave, compare counts and bounds with the
 // rubric's bar to explain a status the API already gave, and word whether a judge's scores count.
-import { count } from '../../lib/format';
+import { count, twoDecimals } from '../../lib/format';
 import type { components, operations } from '../../api/schema';
 
 type S = components['schemas'];
@@ -48,7 +48,7 @@ export function statusTone(status: JudgeStatus): 'green' | 'amber' | 'neutral' {
 
 // fmtKappa writes a kappa, an alpha or a difference with 2 decimals; null is "-".
 export function fmtKappa(n: number | null | undefined): string {
-  return n === null || n === undefined ? '-' : n.toFixed(2);
+  return n === null || n === undefined ? '-' : twoDecimals(n);
 }
 
 // heldOutWords says held-out labels against the bar: "19 of 30 held-out labels" while short, and "34 held-out labels

@@ -18,33 +18,9 @@
 .dr .dr-wait{height:236px;border-radius:10px;background:var(--well)}
 .dr .dr-card + .dr-card{margin-top:16px}
 
-/* vendor colors: the kit's series colors, by the vendor's place among every vendor of the answer */
-.dr .dr-c0{--dr-c:var(--series-1)}
-.dr .dr-c1{--dr-c:var(--series-2)}
-.dr .dr-c2{--dr-c:var(--series-3)}
-.dr .dr-c3{--dr-c:var(--series-4)}
-.dr .dr-c4{--dr-c:var(--series-5)}
-.dr .dr-c5{--dr-c:var(--series-6)}
-.dr .dr-c6{--dr-c:var(--series-7)}
-.dr .dr-c7{--dr-c:var(--series-8)}
-
-/* chart and flags */
+/* chart and flags: the kit's line chart beside the days each flag fell on */
 .dr .dr-body{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:8px}
-.dr .dr-chart-wrap{padding:4px 4px 8px;min-width:0}
-.dr .dr-chart svg{display:block;width:100%;overflow:visible}
-.dr .dr-chart text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
-.dr .dr-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
-.dr .dr-band{fill:var(--dr-c);opacity:.12}
-.dr .dr-line{fill:none;stroke:var(--dr-c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.dr .dr-dot{fill:var(--dr-c)}
-.dr .dr-shift{fill:var(--well);stroke:var(--dr-c);stroke-width:2.5}
-.dr .dr-legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:0 8px 0 36px;font-size:12px;color:var(--muted)}
-.dr .dr-legend span{display:inline-flex;align-items:center;gap:6px}
-.dr .dr-legend i{display:inline-block;width:14px;height:2px;border-radius:2px;background:var(--dr-c,var(--faint))}
-/* the band key holds each vendor's tint, as its band in the chart */
-.dr .dr-legend i.dr-key-band{display:inline-flex;height:10px;background:none;overflow:hidden}
-.dr .dr-legend i.dr-key-band b{flex:1;background:var(--dr-c);opacity:.3}
-.dr .dr-legend i.dr-key-shift{width:10px;height:10px;border-radius:50%;background:none;box-shadow:inset 0 0 0 2px var(--text-2)}
+.dr .dr-chart{min-width:0}
 .dr .dr-flags{list-style:none;margin:0;padding:8px 0;display:flex;flex-direction:column;gap:12px;font-size:12.5px}
 .dr .dr-flags li{display:flex;flex-direction:column;gap:4px}
 .dr .dr-v{font-weight:500}

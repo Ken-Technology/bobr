@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Section } from './form';
 import { Chip } from './Chip';
-import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
+import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, landing, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -282,6 +282,49 @@ describe('kit', () => {
     expect(document.activeElement).toBe(heading);
     // The heading takes the focus from a script only: it is no stop for Tab.
     expect(heading.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('says in one place where a lost focus lands: the open sheet\'s title, else the first row that can take it, else the heading', () => {
+    const { container, unmount } = render(
+      <main>
+        <section className="view">
+          <header className="hdr"><h1 className="title">Traces</h1></header>
+          <table className="dtbl">
+            <tbody>
+              <tr className="dtbl-row" hidden><td><a className="dtbl-link" href="#/traces/t/tr_0">a hidden row</a></td></tr>
+              <tr className="dtbl-row"><td><a className="dtbl-link" href="#/traces/t/tr_1">invoke_agent support-bot</a></td></tr>
+            </tbody>
+          </table>
+        </section>
+      </main>,
+    );
+    const page = container.querySelector('.view')!;
+    // A row out of sight takes no focus: the first one shown does, by its link.
+    expect(landing(page)).toBe(screen.getByRole('link', { name: 'invoke_agent support-bot' }));
+    // With no page named it is the app's main, so a toast and a closing panel land on one place.
+    expect(landing()).toBe(landing(page));
+    unmount();
+
+    // A plain table counts by its first row that is a stop for Tab, and a page with no row by its heading.
+    const plain = render(<main><h1>Alerts</h1><table><tbody><tr><td>no stop</td></tr><tr tabIndex={0}><td>old-check</td></tr></tbody></table></main>);
+    expect(landing()).toBe(screen.getAllByRole('row')[1]);
+    plain.unmount();
+    const bare = render(<main><h1>Alerts</h1></main>);
+    expect(landing()).toBe(screen.getByRole('heading', { name: 'Alerts' }));
+    expect(screen.getByRole('heading', { name: 'Alerts' }).getAttribute('tabindex')).toBe('-1');
+    bare.unmount();
+
+    // Under an open sheet the page is inert: the sheet's title is the place, whatever the page holds.
+    render(
+      <main>
+        <section className="view">
+          <h1>Budgets</h1>
+          <table><tbody><tr tabIndex={0}><td>team-a</td></tr></tbody></table>
+          <Panel modal title="Edit team-a" onClose={() => undefined}><button type="button">Save</button></Panel>
+        </section>
+      </main>,
+    );
+    expect(landing()).toBe(screen.getByRole('dialog', { name: 'Edit team-a' }).querySelector('.ph-t'));
   });
 
   it('gives the focus back to what opened a side panel, and leaves it alone when it is elsewhere on the page', async () => {
