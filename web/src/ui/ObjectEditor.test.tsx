@@ -564,6 +564,37 @@ describe('ObjectEditor', () => {
     });
   });
 
+  it('says the latest version already holds the changes when it does, and puts the focus on the title, not on a button that is off', async () => {
+    // Someone else saved the same limit meanwhile: on top of version 4 the draft changes nothing.
+    const latest = { ...STORED, version: 4, spec: { ...(STORED.spec as object), limit: 150 } as unknown as ApiObject['spec'], updated_by: 'bo@example.com' };
+    const { user } = await setup({ put: () => conflict('budget support-cap is at version 4, not 3'), get: () => ({ body: latest }) });
+    await setLimit(user, '150');
+    await review(user);
+    await user.click(await within(sheet()).findByRole('button', { name: 'Load the latest version' }));
+    const note = await within(footer()).findByText(/Loaded version 4/);
+    expect(note.textContent).toMatch(/by bo@example\.com\. It already holds your changes: nothing is left to save\.$/);
+    expect(note.textContent).not.toMatch(/review them again/);
+    expect(limit().value).toBe('150');
+    // Review changes has nothing to review, so it is off and cannot take the focus: the sheet's title does.
+    expect(goButton().disabled).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(sheet().querySelector('.ph-t')));
+    expect(sheet().querySelector('.ph-t')!.textContent).toMatch(/support-cap/);
+    // A change after that is reviewed against version 4.
+    await setLimit(user, '175');
+    expect(goButton().disabled).toBe(false);
+  });
+
+  it('puts the focus on the title when Create it again leaves required fields to fill, not on a button that is off', async () => {
+    const notFound = { status: 404, body: { error: { code: 'not_found', message: 'budget support-cap not found' } } };
+    const { user } = await setup({ put: () => notFound, props: { ready: (d) => d.window === 'day' } });
+    await setLimit(user, '150');
+    await review(user);
+    await user.click(await within(sheet()).findByRole('button', { name: 'Create it again' }));
+    expect(screen.getByRole('dialog', { name: /New budget/ })).toBeTruthy();
+    expect(goButton().disabled).toBe(true);
+    await waitFor(() => expect(document.activeElement).toBe(sheet().querySelector('.ph-t')));
+  });
+
   it('says an object someone deleted meanwhile is gone, and creates it again from the draft', async () => {
     const notFound = { status: 404, body: { error: { code: 'not_found', message: 'budget support-cap not found' } } };
     const { user, calls, onSaved } = await setup({
@@ -1791,10 +1822,12 @@ describe('the editor on a sheet', () => {
   it('says Close to a reader, with no filled button', async () => {
     await setup({ me: { ...ADMIN, role: 'read' } });
     const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
-    // The bar's one outline button says Close, and so does the sheet's own chevron.
+    // The bar's one outline button says Close. The sheet's own chevron is still drawn, for the pointer: a screen
+    // reader and the Tab key get one Close, not two.
     const acts = [...dialog.querySelectorAll<HTMLElement>('.sht > .ph-acts > .btn')];
     expect(acts.map((b) => [b.textContent, b.className])).toEqual([['Close', 'btn out']]);
-    expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
+    expect(within(dialog).getAllByRole('button', { name: 'Close' })).toEqual(acts);
+    expect(dialog.querySelector('.ph-x')).toBeTruthy();
     expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Review changes' })).toBeNull();
   });
@@ -2043,6 +2076,9 @@ describe('the editor\'s bar and its filled button', () => {
       .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8');
     // The dividing line under the Name row is the row's own: the form's first section draws none above it.
     expect(css).toContain('.oe-sheet .oe-name-sec{border-bottom:1px solid var(--line)}');
+    // One line between Name and the form's first section, not two: the kit keeps the line of a section that is
+    // first in a wrapper after a section, and the Name row is one.
+    expect(css).toContain('.oe-sheet .oe-name-sec ~ .oe-fields > .fsec:first-child{border-top:0}');
   });
 
   it('draws its caller\'s line beside a new object\'s title: where a template came from', async () => {
@@ -2053,8 +2089,23 @@ describe('the editor\'s bar and its filled button', () => {
     expect(screen.getByRole('dialog', { name: 'New budget' })).toBe(sheet());
     // The review has its own short title: the line is the form's.
     await review(user);
-    await screen.findByRole('dialog', { name: 'Review changes' });
+    await screen.findByRole('dialog', { name: 'Review the budget' });
     expect(sheet().querySelector('.sht-sub')).toBeNull();
+  });
+
+  it('titles the review of a new object by what is made, and of a stored one by its changes', async () => {
+    // Nothing of a new object changes: the step reviews the object, as its button says it creates one.
+    const made = await setup({ props: { object: undefined, initial: { limit: 50 }, suggestedName: 'support-cap-2' } });
+    await review(made.user);
+    const dialog = await screen.findByRole('dialog', { name: 'Review the budget' });
+    expect(dialog.querySelector('.sht-t')!.textContent).toBe('Review the budget');
+    expect(screen.queryByRole('dialog', { name: 'Review changes' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Create budget' })).toBeTruthy();
+    made.unmount();
+    const stored = await setup();
+    await setLimit(stored.user, '120');
+    await review(stored.user);
+    expect((await screen.findByRole('dialog', { name: 'Review changes' })).querySelector('.sht-t')!.textContent).toBe('Review changes');
   });
 
   it('draws its caller\'s line after a stored object\'s version, and no line when there is neither', async () => {
@@ -2110,7 +2161,7 @@ describe('the editor\'s bar and its filled button', () => {
     await user.type(name, 'x');
     expect(name.value).toBe('team-a');
     h.release();
-    await screen.findByRole('dialog', { name: 'Review changes' });
+    await screen.findByRole('dialog', { name: 'Review the budget' });
   });
 
   it('says the stored version beside the title, not on a line across the form', async () => {

@@ -42,7 +42,7 @@ The server checks the role on every request, so the CLI, the MCP server and the 
 
 ## Keys
 
-Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Spend > Keys and agents, or an agent's `change` key with Connect an agent there; the app also shows the key only once.
+Create a key for an agent that may change operations but not vendors or keys. The answer holds the key this once: bobr stores only its SHA-256. In the app, an admin makes a key of any role with New key on Agents, or an agent's `change` key with Connect an agent there; the app also shows the key only once.
 
 ```sh test
 out=$(bobr key create agent-1 --role change --note "docs: a key for an agent" --json)
@@ -97,7 +97,7 @@ bobr key create agent-1 --role read --note "docs: the same name again" --json
 
 Two names are bobr's own and never a key's: `evals` and `catalog`, the callers of its eval runs and catalog probes.
 
-`bobr key revoke <id>` stops a key at once, as does ticking the key in the app's [Keys and agents](../surfaces/app.md) table, under Spend, and choosing Revoke; that table lists the same keys for an admin, each with its spend this month. Revoke the agent's key, with the id the create printed:
+`bobr key revoke <id>` stops a key at once, as does ticking the key on the Agents or API keys tab of the app's [Agents](../surfaces/app.md) section and choosing Revoke; between them those tabs list the same keys for an admin, each with its spend this month. Revoke the agent's key, with the id the create printed:
 
 ```sh test
 bobr key revoke "$agent_id" --note "docs: the agent is done"

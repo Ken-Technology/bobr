@@ -7,6 +7,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
 import { count, dateShort, delta, duration, timeOfDay } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { useRoute } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
@@ -341,8 +342,8 @@ function settingsChanges(before: S['Phase'], after: S['Phase']): string[] {
     const was = (before.variants.find((x) => x.name === v.name)?.settings ?? {}) as Record<string, unknown>;
     const now = (v.settings ?? {}) as Record<string, unknown>;
     for (const k of [...new Set([...Object.keys(was), ...Object.keys(now)])]) {
-      const a = was[k];
-      const b = now[k];
+      const a = lookup(was, k);
+      const b = lookup(now, k);
       if (JSON.stringify(a) === JSON.stringify(b)) continue;
       if (a === undefined) out.push(`${v.name} ${k} set to ${settingText(b)}`);
       else if (b === undefined) out.push(`${v.name} ${k} cleared`);

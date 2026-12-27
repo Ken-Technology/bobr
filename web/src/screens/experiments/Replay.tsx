@@ -31,7 +31,7 @@ const MAX_SAMPLE = 1000;
 // shares says each arm's share of the calls, control first: the server's cases come sorted by name, its candidates in
 // the arms' order.
 function shares(plan: ReplayResponse): string {
-  const order = plan.candidates.map(arm).filter((a) => a in plan.cases);
+  const order = plan.candidates.map(arm).filter((a) => Object.hasOwn(plan.cases, a));
   const rest = Object.keys(plan.cases).filter((a) => !order.includes(a));
   return andList([...order, ...rest].map((a) => `${count(plan.cases[a])} for ${a}`));
 }

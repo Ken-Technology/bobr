@@ -676,4 +676,33 @@ describe('FoldSection', () => {
     rerender(fold(() => undefined));
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
   });
+
+  it('stays open under a press while a problem names one of its fields, and closes on one after', async () => {
+    const user = userEvent.setup();
+    const problem = (f: string) => (f === 'variants' ? 'Add a variant, or remove the split.' : undefined);
+    const fold = (errorFor: (f: string) => string | undefined) => <FoldSection title="Variants" held={0} fields={['variants']} errorFor={errorFor}>rows</FoldSection>;
+    const { rerender } = render(fold(problem));
+    await user.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    rerender(fold(() => undefined));
+    await user.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('is the kit\'s Section and nothing of its own: no class, and no rule here for a closed fold or a first section\'s line', async () => {
+    render(<FoldSection title="Variants" held={0} fields={[]} className="sf-sec">rows</FoldSection>);
+    expect(screen.getByRole('region', { name: 'Variants' }).className).toBe('fsec fold closed sf-sec');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const own = fs.readFileSync(`${dir}/settings-form.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The kit owns both now (sheet.css, form.css): a closed fold takes the sheet's width, and the first section of
+    // the settings keeps its line after the operation's own section.
+    expect(own).not.toMatch(/sf-fold(?!s)/);
+    expect(own).not.toContain('grid-template-columns');
+    expect(own).not.toMatch(/\.sf-sec:first-child/);
+    const read = (name: string) => fs.readFileSync(`${dir}/../../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(read('sheet.css')).toContain('.panel.sht .fsec.fold.closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding:8px 0}');
+    expect(read('form.css')).toContain('.fsec:first-child:not(:where(.fsec ~ * > .fsec)){padding-top:4px;border-top:0}');
+  });
 });

@@ -287,16 +287,16 @@ To delete a whole tenant's traces with the rest of its data, ledger rows include
 
 ## The app
 
-The web app's **Traces** page, a tab of Calls, lists traces with a filter box that takes the trace filter. A text search shows each trace's matches as chips that open the trace at that step. It has three parts: All (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
+The web app's **Traces** page, a tab of Calls, lists traces with a search field that takes the trace filter and **Add filter**, which builds its terms. A text search shows each trace's matches as chips that open the trace at that step. A row opens its trace beside the list. It has three parts: All (`#/traces`), Sessions (`#/traces/sessions`) and Users (`#/traces/users`).
 - A session (`#/traces/sessions/<id>`) shows its traces in order, with their input and output, then its calls outside traces.
 - A user (`#/traces/users/<id>`) shows their totals and sessions.
-- A trace (`#/traces/t/<trace_id>`) has its failed steps marked, and four tabs:
+- A trace (`#/traces/t/<trace_id>`) has its failed steps marked, and a switch over its steps with four views:
   - **Tree**: the spans and call nodes;
   - **Timeline**: each step on a time axis;
-  - **Steps**: each step name's count, errors, p95, total time and cost;
+  - **Step totals**: each step name's count, errors, p95, total time and cost;
   - **Graph**: the steps as a graph, aggregated or expanded, shown when the trace has two or more steps.
 
-  A side panel shows the selected span's input and output, media, attributes and events, and its scores and comments with forms to add them.
+  Beside the tree and the timeline, the selected step shows its input and output, media, attributes and events, and its scores and comments with forms to add them, under the tabs Input, Output, Attributes and Feedback.
 
 ## The agent graph
 
@@ -326,7 +326,7 @@ bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736
 bobr traces graph 4bf92f3577b34da6a3ce929d0e0e4736 --mode expanded --json
 ```
 
-In the app, a trace's **Graph** tab draws the same graph, Aggregated or Expanded. A failed step and a failing edge are in the error color, and a loop has its mark and a back arc. Drag to pan, use the wheel or a pinch to zoom, and Fit to see the whole graph. Selecting a node shows its numbers and runs, and a run opens the **Tree** with that span selected.
+In the app, a trace's **Graph** view draws the same graph, Aggregated or Expanded. A failed step and a failing edge are in the error color, and a loop has its mark and a back arc. Drag to pan, use the wheel or a pinch to zoom, and Fit to see the whole graph. Selecting a node shows its numbers and runs, and a run opens the **Tree** with that span selected.
 
 ## Full-text search
 

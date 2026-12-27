@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
 import type { ApiObject, SpendRow } from '../../api/types';
-import { failing, isNotBuilt, overridesFor, type Pick, pickId, scopeText, since30, staleFrom, summarize, type TenantKeyItem } from './tenants';
+import { failing, isNotBuilt, overridesFor, type Pick, pickId, scopeText, since30, staleFrom, summarize, type TenantKeyItem, type TenantRow, tenantState } from './tenants';
 
 function key(tenant: string, health?: TenantKeyItem['health']): TenantKeyItem {
   return {
@@ -137,5 +137,27 @@ describe('tenants: summarize', () => {
     expect(acme).toMatchObject({ tenant: 'acme', costUSD: 3 });
     expect(acme.tenantUSD).toBeUndefined();
     expect(acme.operatorUSD).toBeUndefined();
+  });
+});
+
+describe('tenantState', () => {
+  const row = (r: Partial<TenantRow> = {}): TenantRow => ({ tenant: 'acme', calls: 60, costUSD: 3, keys: 1, failingKeys: 0, picks: 2, stalePicks: 0, privacy: false, ...r });
+  const quota = (share: number, at_limit: 'block' | 'alert' | 'switch') => ({ share, at_limit });
+
+  it('names the worst thing about a tenant: a quota that blocks, a failing key, a spent quota, a stale pick', () => {
+    const all = row({ failingKeys: 2, stalePicks: 1 });
+    expect(tenantState(all, quota(1.2, 'block'))).toEqual({ state: 'blocked', tone: 'fail', label: 'Blocked: its quota is used up' });
+    expect(tenantState(all, quota(1.2, 'alert'))).toEqual({ state: 'failing', tone: 'fail', label: '2 keys failing' });
+    expect(tenantState(row({ failingKeys: 1 }))).toMatchObject({ state: 'failing', label: '1 key failing' });
+    expect(tenantState(row({ stalePicks: 1 }), quota(1, 'switch'))).toEqual({ state: 'over', tone: 'warn', label: 'Over its quota' });
+    expect(tenantState(row({ stalePicks: 1 }), quota(0.4, 'block'))).toEqual({ state: 'stale', tone: 'warn', label: '1 stale pick' });
+    expect(tenantState(row({ stalePicks: 3 }))).toMatchObject({ label: '3 stale picks' });
+  });
+
+  it('is active with calls in the last 30 days, idle with none, and says nothing when the calls could not be read', () => {
+    expect(tenantState(row())).toEqual({ state: 'active', tone: 'ok', label: 'Active: 60 calls in 30 days' });
+    expect(tenantState(row({ calls: 1 }))).toMatchObject({ label: 'Active: 1 call in 30 days' });
+    expect(tenantState(row({ calls: 0 }))).toEqual({ state: 'idle', tone: 'none', label: 'Idle: no calls in 30 days' });
+    expect(tenantState(row({ calls: undefined }))).toEqual({ state: 'idle', tone: 'none', label: 'No status' });
   });
 });
