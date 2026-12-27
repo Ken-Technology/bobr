@@ -925,8 +925,8 @@ describe('review screen', () => {
   });
 
   it('marks a decided item with its status mark, and says the word in its line, with no dot', async () => {
-    const closed = { id: 40, project: 'demo', kind: 'hold', subject: 'family:x:a/b', details: {}, status: 'closed', opened_at: '2026-11-20T08:00:00Z', resolved_at: '2026-11-21T08:00:00Z' };
-    const accepted = { ...closed, id: 41, subject: 'family:y:a/c', status: 'accepted' };
+    const closed = { id: 40, project: 'demo', kind: 'hold', subject: 'family:x:a/b', details: {}, status: 'closed', opened_at: '2026-11-20T08:00:00Z', resolved_at: '2026-11-21T08:00:00Z', resolved_by: 'catalog' };
+    const accepted = { ...closed, id: 41, subject: 'family:y:a/c', status: 'accepted', resolved_by: 'ana@example.com' };
     const rejected = { ...closed, id: 42, subject: 'family:z:a/d', status: 'rejected' };
     renderWithApp({ hash: '#/review?status=all', routes: reviewRoutes({ items: [closed, accepted, rejected] as unknown as ReviewItem[] }) });
     await findItem('family:x:a/b');
@@ -935,7 +935,8 @@ describe('review screen', () => {
     expect(markOf('family:z:a/d')).toEqual(['Rejected', 'off']);
     expect(markOf('family:x:a/b')).toEqual(['Closed by bobr', 'off']);
     const resOf = (subject: string) => itemOf(subject).querySelector('.rv-res') as HTMLElement;
-    expect(resOf('family:y:a/c').textContent).toMatch(/^Accepted · /);
+    expect(resOf('family:y:a/c').textContent).toMatch(/^Accepted by ana@example\.com · /);
+    // bobr closed it itself: the server's name for that (catalog) is not a second "by".
     expect(resOf('family:x:a/b').textContent).toMatch(/^Closed by bobr · /);
     expect(resOf('family:x:a/b').querySelector('time')?.getAttribute('datetime')).toBe('2026-11-21T08:00:00Z');
     // One mark a row: the line does not draw it again.

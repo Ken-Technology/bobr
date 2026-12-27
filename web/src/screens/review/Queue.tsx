@@ -323,7 +323,8 @@ function What({ item, editor }: { item: ReviewItem; editor: boolean }) {
       {!isOpen && (
         <div className="rv-line rv-res">
           {markOf(item).word}
-          {item.resolved_by && ` by ${cut(item.resolved_by)}`}
+          {/* An item bobr closed itself already says who: the server's name for that (catalog) is no second "by". */}
+          {item.status !== 'closed' && item.resolved_by && ` by ${cut(item.resolved_by)}`}
           {item.resolved_at && <> · <time dateTime={item.resolved_at}>{ago(item.resolved_at)}</time></>}
         </div>
       )}
