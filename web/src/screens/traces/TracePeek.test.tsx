@@ -412,7 +412,10 @@ describe('trace peek', () => {
   });
 
   it('a row whose trace is gone says the same, and the rows around it are still a key away', async () => {
-    const gone: FixtureRoute = { method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`, reply: () => ({ status: 404, body: { error: { code: 'not_found', message: `trace ${AGENT_TRACE} is not stored` } } }) };
+    const gone: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`,
+      reply: () => ({ status: 404, body: { error: { code: 'not_found', message: `trace ${AGENT_TRACE} is not stored` } } }),
+    };
     const { user } = renderWithApp({ routes: [gone, ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
     const p = await screen.findByRole('complementary', { name: 'Trace not found' });
     expect(within(p).getByText(/^1 of \d+$/)).toBeTruthy();
