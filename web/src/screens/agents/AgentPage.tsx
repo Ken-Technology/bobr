@@ -5,7 +5,7 @@
 // one, whether the list calls it an agent or an API key. Its actions are the list's own drawers
 // (keys/KeysBulk.tsx), opened for this one key. It is an admin's page: only an admin reads the keys, so anyone
 // else gets one state that says so (AdminOnly).
-import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { code } from '../../lib/describeChange';
@@ -245,11 +245,28 @@ function AdminOnly({ name }: { name: string }) {
 }
 
 // AgentPage is #/agents/<name>: the key's page for an admin, and for anyone else the one state that says so.
+// The screen is one component for every name, so an address that moves to another agent would keep what the last
+// one left: its open drawer, its toast with Undo, its clock. page counts the agents the screen went through, and
+// each is drawn as a page of its own. The page's own moves are not another agent: the key renamed here, and an id
+// or a former name sent on to the key's name, say where they go first (follow), and the page goes on under it.
 export function AgentPage({ name }: { name: string }): ReactElement {
-  return can(useSession(), 'admin') ? <KeyPage name={name} /> : <AdminOnly name={name} />;
+  const admin = can(useSession(), 'admin');
+  const [page, setPage] = useState({ name, n: 0 });
+  const next = useRef<{ from: string; to: string } | undefined>(undefined);
+  const moved = page.name !== name;
+  if (moved) setPage({ name, n: next.current?.from === page.name && next.current.to === name ? page.n : page.n + 1 });
+  // A move that was followed is used up once its address is drawn.
+  useEffect(() => {
+    next.current = undefined;
+  }, [name]);
+  const follow = useCallback((from: string, to: string) => {
+    next.current = { from, to };
+  }, []);
+  return admin ? <KeyPage key={page.n} name={name} onMove={follow} /> : <AdminOnly key={page.n} name={name} />;
 }
 
-function KeyPage({ name }: { name: string }): ReactElement {
+// onMove hears where the page is about to send its own address, before it does: from the name it has to the next.
+function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: string): void }): ReactElement {
   // The page opened now: the week, the state and the links read one clock.
   const [now] = useState(() => new Date());
   const since = useMemo(() => weekStart(now), [now]);
@@ -270,8 +287,11 @@ function KeyPage({ name }: { name: string }): ReactElement {
   // page of the key's name, the one address a page has.
   const byId = named ? undefined : list?.find((k) => k.id === name);
   useEffect(() => {
-    if (byId) replaceHash(href('agents', byId.name));
-  }, [byId]);
+    if (!byId) return;
+    onMove(name, byId.name);
+    replaceHash(href('agents', byId.name));
+    // name is the address this effect leaves.
+  }, [byId, onMove]);
   const key = named ?? (renamed?.to === name ? list?.find((k) => k.id === renamed.id) : undefined);
   // An address that holds the name a key had before a rename (a bookmark, Recently viewed) is sent on to the key's
   // page, which says so: movedTo is the name it has now. The rows are asked whatever the address names, so nothing
@@ -283,10 +303,11 @@ function KeyPage({ name }: { name: string }): ReactElement {
   }, [list, key, byId, changes.items, name]);
   useEffect(() => {
     if (movedTo === undefined) return;
+    onMove(name, movedTo);
     replaceHash(href('agents', movedTo));
     toast({ message: <ChangeLine text={`Opened ${code(movedTo)}, the new name of the key ${code(name)}.`} /> });
     // name is the address this effect leaves: it runs once per move.
-  }, [movedTo]);
+  }, [movedTo, onMove]);
   // The same names are the same list from draw to draw: the reads that hold it are not asked again when the keys
   // or the rows are read again and say what they said.
   const formerKey = key ? formerNames(changes.items, key.name).join('\n') : '';
@@ -310,11 +331,12 @@ function KeyPage({ name }: { name: string }): ReactElement {
       target: (s) => ({ kind: 'key', id: s.key!.id, name: s.name }), oneAtATime: true,
       onRenamed: (to) => {
         setRenamed({ id: row.id, to });
+        onMove(row.name, to);
         replaceHash(href('agents', to));
       },
     });
     return keyActions({ admin: true, quotas: quotas.data }).map((a) => (a.key === 'rename' ? rename : a)).filter((a) => !a.why?.([row]));
-  }, [live, row, quotas.data]);
+  }, [live, row, quotas.data, onMove]);
   const act = (k: string) => actions.find((a) => a.key === k);
   // A new action takes the last toast away as its drawer opens, as the list does.
   const start = (action: ListAction<Spender>) => {

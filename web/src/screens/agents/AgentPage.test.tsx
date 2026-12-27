@@ -395,6 +395,27 @@ describe("an agent's page", () => {
     expect(own).not.toContain('.card-h');
   });
 
+  it("starts another agent's page clean: not the drawer or the toast of the agent it came from", async () => {
+    const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+    // A drawer left open on one agent is not open on the next, where it would still change the first.
+    await user.click(within(card('What it may do')).getByRole('button', { name: 'Change role' }));
+    expect(screen.getByRole('dialog', { name: 'Change role · support-bot' })).toBeTruthy();
+    await act(async () => navigate('#/agents/ci-deploy'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'ci-deploy' })).toBeTruthy());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Nor is the toast of what was applied there, with its Undo.
+    await act(async () => navigate('#/agents/support-bot'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'support-bot' })).toBeTruthy());
+    await user.click(within(card('Key')).getByRole('button', { name: 'Revoke' }));
+    const dialog = screen.getByRole('dialog', { name: 'Revoke · support-bot' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Revoke support-bot' }));
+    expect((await toast()).textContent).toContain('Revoked');
+    await act(async () => navigate('#/agents/ci-deploy'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'ci-deploy' })).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('.toast[role="status"]')).toBeNull());
+  });
+
   it('revokes from the page and stays', async () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     await user.click(within(card('Key')).getByRole('button', { name: 'Revoke' }));
