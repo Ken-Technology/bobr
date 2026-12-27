@@ -132,6 +132,11 @@ describe("an operation's header", () => {
     for (const a of families) expect(a.className).toBe('ent');
   });
 
+  it('keeps no status line of its own: a save is said by the toast', async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply' });
+    expect(document.querySelector('.rg-done')).toBeNull();
+  });
+
   it('says a name no operation has with an icon, one sentence and the way back', async () => {
     await renderSettled({ routes: all, hash: '#/operations/never.was' });
     const empty = (await screen.findByText('No operation named never.was.')).closest('.empty') as HTMLElement;

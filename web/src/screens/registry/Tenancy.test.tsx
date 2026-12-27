@@ -418,8 +418,6 @@ describe('tenancy: the operation form', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit privacy and picks of support.private' }));
     const drawer = await screen.findByRole('dialog', { name: 'operation support.private' });
     expectFormFirst(drawer);
-    // Opening the drawer clears what the last save said.
-    expect(document.querySelector('.rg-done')?.textContent).toBe('');
     return drawer;
   };
   // save reviews the change and saves it with no note; it answers the review's lines.
@@ -431,8 +429,9 @@ describe('tenancy: the operation form', () => {
     expect(drawer.textContent).not.toMatch(/[{}]|"\w+":/);
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    // The page says what was saved, and the card's Edit has the focus back.
-    expect(screen.getByText('Saved the privacy and picks of support.private.', { selector: '[role="status"]' })).toBeTruthy();
+    // The editor's toast says what was saved, once, and the card's Edit has the focus back.
+    expect([...document.querySelectorAll('.toasts [role="status"]')].map((el) => el.textContent)).toContain('Saved the operation support.private.');
+    expect(document.querySelector('.rg-done')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit privacy and picks of support.private' }));
     return lines;
   };

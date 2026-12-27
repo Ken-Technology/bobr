@@ -486,17 +486,12 @@ function Route({ r, v }: { r: Registry; v: OpView }) {
 
 export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab: OpTab }) {
   const session = useSession();
-  // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants.
+  // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants. A save from
+  // it, or from the privacy drawer, is said once, by the editor's toast.
   const [editor, setEditor] = useState<{ focus?: 'model' | 'thinking' | 'variants' } | null>(null);
   const [tenancy, setTenancy] = useState(false);
-  // said is what the last save of the privacy drawer did, in the status line. Opening a drawer clears it.
-  // A save of the operation itself is said once, by the editor's toast.
-  const [said, setSaid] = useState('');
   const canEdit = can(session, editRole('operation'));
-  const openEditor = (focus?: 'model' | 'thinking' | 'variants') => {
-    setSaid('');
-    setEditor({ focus });
-  };
+  const openEditor = (focus?: 'model' | 'thinking' | 'variants') => setEditor({ focus });
   const o = byName(r.operations, name);
   const [renaming, setRenaming] = useState(false);
   // movedTo is the name a rename, or a revert or an undo of one, gave the operation. The page waits until the
@@ -550,10 +545,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       tabs={o && <Tabs value={tab} tabs={tabs} />}
       actions={o && canEdit && (
         <>
-          <Button size="sm" onClick={() => {
-            setSaid('');
-            setRenaming(true);
-          }}>Rename</Button>
+          <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
           <Button size="sm" variant="primary" onClick={() => openEditor()}>Edit</Button>
         </>
       )}
@@ -578,7 +570,6 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       {header}
       <div className="scroll">
         <div className="content">
-          <p className="rg-done" role="status">{said}</p>
           {notice && <SetApplied message={notice.message} result={notice.result} onClose={() => setNotice(undefined)} onUndone={undone} />}
           <dl className="props">
             <div><dt>Group</dt><dd><EntityLink kind="group" name={v.spec.group} preview={false} /></dd></div>
@@ -593,10 +584,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
               r={r}
               v={v}
               onOperation={canEdit ? openEditor : undefined}
-              onTenancy={canEdit ? () => {
-                setSaid('');
-                setTenancy(true);
-              } : undefined}
+              onTenancy={canEdit ? () => setTenancy(true) : undefined}
             />
           )}
           {tab === 'route' && <Route r={r} v={v} />}
@@ -608,10 +596,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       </div>
       {tenancy && (
         <PrivacyEditor r={r} object={o} onClose={() => setTenancy(false)}
-          onSaved={() => {
-            setSaid(`Saved the privacy and picks of ${name}.`);
-            r.reload();
-          }} />
+          onSaved={() => r.reload()} />
       )}
       {editor && (
         <OperationEditor r={r} object={o} focus={editor.focus} onClose={() => setEditor(null)}

@@ -186,10 +186,10 @@ describe('operation form', () => {
     expect(lines).toEqual(said('operation', REPLY, { ...REPLY, no_batch: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({ spec: { ...REPLY, no_batch: true }, expected_version: 3 });
-    // The save is said once, by the toast: the page's own status line stays empty.
+    // The save is said once, by the toast: the page has no status line of its own.
     expect(screen.getAllByRole('status').map((el) => el.textContent).filter(Boolean)).toEqual(['Saved the operation support.reply.']);
     expect(screen.getByText('support.reply', { selector: '.toast .mono, .toast code' })).toBeTruthy();
-    expect(document.querySelector('.rg-done')?.textContent).toBe('');
+    expect(document.querySelector('.rg-done')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' }));
   });
 
