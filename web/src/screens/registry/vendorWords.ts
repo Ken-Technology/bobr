@@ -5,6 +5,7 @@
 // levels of a privacy claim. The values are the API's (VendorSpec, Dialect and VendorPrivacy in api/openapi.yaml,
 // and docs/adapters/dialects-and-presets.md); the words are what a person reads.
 import type { VendorSpec } from '../../api/types';
+import { NOT_SET } from '../../ui/form';
 import type { VendorPrivacy } from './registry';
 
 type Dialect = NonNullable<VendorSpec['dialect']>;
@@ -26,11 +27,11 @@ export const DIALECT: Record<keyof Dialect, [string, string][]> = {
     ['none', 'None: no thinking field'],
   ],
   stream_usage: [['include_usage', 'Asked for in stream options'], ['always', 'Sent by the host unasked'], ['none', 'None: the host refuses stream options']],
-  cost_field: [['', 'None'], ['openrouter', 'OpenRouter cost']],
+  cost_field: [['', NOT_SET], ['openrouter', 'OpenRouter cost']],
   image_options: [['top_level', "At the body's top level"], ['provider_options', 'Under providerOptions, per model maker']],
   image_api: [['images', 'The images endpoint'], ['chat', 'Chat completions with image output']],
   image_inputs: [['image_url', 'As image URL objects'], ['url', 'As URL objects, with no mask']],
-  speed: [['', 'None: the host has no fast mode'], ['provider_options', 'In providerOptions.gateway']],
+  speed: [['', `${NOT_SET}: the host has no fast mode`], ['provider_options', 'In providerOptions.gateway']],
   upstream: [['as_asked', 'A stream when the caller streams'], ['stream', 'Always a stream, answered whole when not streamed']],
 };
 

@@ -4,36 +4,34 @@
 // Timeline draws every row of the trace tree as a bar on one time axis, from the trace's first
 // start to its last end, in start order. A span merged with its call node ("through bobr") is one
 // bar, as in the tree; nothing folds. Pressing a bar selects its step, as a tree row does. A row starts
-// with the step's status, the mark its tree row carries.
+// with the step's status, the mark its tree row carries, and names the step as that row does: a model step
+// with the model it called.
 import { type CSSProperties, useMemo } from 'react';
 import { duration } from '../../lib/format';
 import { StatusMark } from '../../ui/StatusIcon';
 import { buildTree, type TraceDetail, type TreeItem } from './traces';
-import { rowOf, stepStatus } from './TreeRow';
+import { rowOf, StepName, type StepRow, stepStatus } from './TreeRow';
 
 // MIN_WIDTH is the narrowest bar, in percent of the axis, so a short step stays visible.
 export const MIN_WIDTH = 0.5;
 const TICKS = [0, 0.25, 0.5, 0.75, 1];
 
 type Row = Exclude<TreeItem, { kind: 'more' }>;
-interface Bar { item: Row; key: string; name: string; start: number; end: number; ms: number; failed: boolean }
+interface Bar { item: Row; key: string; row: StepRow; start: number; end: number }
 
 const at = (iso: unknown) => (typeof iso === 'string' && Date.parse(iso)) || 0;
 
-// barOf is a row's name, start and end in ms, and latency: a span's own (merged or not), a call
-// node's start plus its latency.
+// barOf is a row as the tree reads it (its name, its time, whether it failed), with its start and end in ms:
+// a span's own (merged or not), a call node's start plus its latency.
 function barOf(item: Row): Bar {
+  const row = rowOf(item);
   if (item.kind === 'call') {
-    const n = item.node;
-    const start = at(n.started_at);
-    return { item, key: `c:${n.node_id}`, name: n.operation, start, end: start + n.latency_ms, ms: n.latency_ms, failed: n.status === 'error' };
+    const start = at(item.node.started_at);
+    return { item, key: `c:${item.node.node_id}`, row, start, end: start + row.ms };
   }
   const s = item.span;
   const start = at(s.started_at);
-  return {
-    item, key: `s:${s.span_id}`, name: s.name, start, end: at(s.ended_at) || start + s.latency_ms, ms: s.latency_ms,
-    failed: s.status === 'error' || item.call?.status === 'error',
-  };
+  return { item, key: `s:${s.span_id}`, row, start, end: at(s.ended_at) || start + row.ms };
 }
 
 // below says how many steps under a row failed, for the mark of a step that went on after them.
@@ -54,7 +52,7 @@ export function Timeline({ detail, selected, onSelect, below }: {
   // A bar starts at its offset from the first start and is its latency wide, both in percent of
   // the axis; a bar widened to MIN_WIDTH at the very end moves left to stay on the axis.
   const place = (b: Bar): CSSProperties => {
-    const width = Math.max((b.ms / total) * 100, MIN_WIDTH);
+    const width = Math.max((b.row.ms / total) * 100, MIN_WIDTH);
     return { left: `${Math.min(((b.start - first) / total) * 100, 100 - width)}%`, width: `${width}%` };
   };
   return (
@@ -69,12 +67,12 @@ export function Timeline({ detail, selected, onSelect, below }: {
         {bars.map((b) => {
           const on = selected(b.item);
           return (
-            <li key={b.key} className={`tv-tm-row${b.failed ? ' failed' : ''}${on ? ' sel' : ''}`}>
+            <li key={b.key} className={`tv-tm-row${b.row.failed ? ' failed' : ''}${on ? ' sel' : ''}`}>
               <button type="button" aria-pressed={on} onClick={() => onSelect(b.item)}>
                 <span className="tv-tm-label">
-                  <StatusMark {...stepStatus(rowOf(b.item), below?.(b.item))} size={14} className="tv-tm-si" />
-                  <span className="tv-tm-name">{b.name}</span>
-                  <span className="tv-tm-ms">{duration(b.ms)}</span>
+                  <StatusMark {...stepStatus(b.row, below?.(b.item))} size={14} className="tv-tm-si" />
+                  <span className="tv-tm-name"><StepName row={b.row} /></span>
+                  <span className="tv-tm-ms">{duration(b.row.ms)}</span>
                 </span>
                 <span className="tv-tm-track"><span className="tv-tm-bar" style={place(b)} /></span>
               </button>

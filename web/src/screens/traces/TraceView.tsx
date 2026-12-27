@@ -9,7 +9,7 @@
 // Back leaves the trace; a run opened from the graph adds an entry, so Back returns to the graph.
 // Before the split the view was tab= (timeline, steps, graph) and a span= always opened the tree: such an
 // address still opens what it did.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { count } from '../../lib/format';
 import { href, navigate, replaceHash, useRoute } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
@@ -18,7 +18,7 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { STEP_TABS, type StepTab, stepTabOf } from '../calls/CallParts';
 import { EvalActions } from './evalActions';
 import { at, traceTokens } from './list';
-import { copyLink, TraceBody, type TraceLayout } from './TraceBody';
+import { copyLink, TraceBody, type TraceLayout, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
@@ -88,6 +88,8 @@ export function TraceView({ traceId }: { traceId: string }) {
   }, [traceId, tick]);
   const current = answer?.id === traceId && answer.tick === tick ? answer : undefined;
   const trace = current?.data?.trace;
+  // The trace's one status, its root step's: the word in the header, and what the root's row says as its tooltip.
+  const status = useMemo(() => current?.data && traceStatus(current.data), [current?.data]);
   const { query } = useRoute();
   const steps = current?.data ? current.data.spans.length + current.data.calls.length : 0;
   // The graph needs two steps.
@@ -121,7 +123,7 @@ export function TraceView({ traceId }: { traceId: string }) {
   return (
     <div className="traces-page tv-page">
       <PageHeader className="tv-hdr" icon="trace" title={trace?.name || traceId} crumbs={CRUMBS} idChip={trace?.name ? trace.trace_id : undefined}
-        status={trace && <StatusMark value={trace.status} ended word />}
+        status={status && <StatusMark value={status.value} ended={status.ended} word title={status.label} />}
         actions={trace && (
           <>
             <IconButton icon="link" label="Copy link" onClick={copyLink} />
