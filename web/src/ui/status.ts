@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One status for the whole app: statusOf reads a status string as the API sends it (a call's, a span's, a
-// trace's, an attempt's, an alert's, a run's, a batch job's, an experiment's, a budget's) and answers the
-// tone StatusIcon draws and the word a person reads. A screen never maps a status itself, so one failed trace is not a red cross in the
-// list, "No status" on its step and "error" on its page.
+// trace's, an attempt's, an alert's, a run's, a batch job's, an experiment's, a budget's, a key's, a model's upstream
+// and in the catalog, a family's move, a review item's) and answers the tone StatusIcon draws and the word a
+// person reads. A screen never maps a status itself, so one failed trace is not a red cross in the list, "No
+// status" on its step and "error" on its page.
 //   <StatusIcon {...statusOf(span.status, { ended: span.end_time !== undefined })} />   (label is the word)
+// The tones follow the design system: green is running or passing, amber a warning or stale, red failing, and
+// grey what is off (the slash) or neutral (the empty ring). A state a screen works out itself (an agent is stale
+// by its last call) uses the same words: statusOf('stale'), or StatusMark's tone and word.
 
 // StatusTone is what the mark looks like: ok a green check, fail a red cross, warn an amber dash, run a
 // spinning ring, off a grey slash (revoked, paused, disabled) and none an empty ring.
@@ -58,18 +62,32 @@ const READ: Record<string, StatusRead> = {
   reused: { tone: 'ok', word: 'Reused' },
   skipped: { tone: 'off', word: 'Skipped' },
   grader_error: { tone: 'warn', word: 'Grader error' },
-  // a budget: red only while it blocks calls
+  // a budget: red only while it blocks calls. within and near are how the home page says ok and alert.
   blocking: { tone: 'fail', word: 'Blocking' },
   over: { tone: 'warn', word: 'Over' },
   exhausted: { tone: 'warn', word: 'Over' },
   alert: { tone: 'warn', word: 'Alert' },
   counting: { tone: 'run', word: 'Catching up' },
-  // an upstream check, a notification, a model's life
+  within: { tone: 'ok', word: 'Within its limit' },
+  near: { tone: 'warn', word: 'Near its limit' },
+  // an upstream check, a notification
   dry_run: { tone: 'ok', word: 'Dry run' },
   not_found: { tone: 'fail', word: 'Not found' },
-  deprecated: { tone: 'warn', word: 'Deprecated' },
+  // a model's upstream state: every state but "up to date" waits on a person
+  up_to_date: { tone: 'ok', word: 'Up to date' },
+  newer_version: { tone: 'warn', word: 'Newer version' },
+  price_changed: { tone: 'warn', word: 'Price changed' },
   retiring: { tone: 'warn', word: 'Retiring' },
+  // a catalog model's life: ga is generally available
+  ga: { tone: 'ok', word: 'Available' },
+  preview: { tone: 'warn', word: 'Preview' },
+  deprecated: { tone: 'warn', word: 'Deprecated' },
   retired: { tone: 'off', word: 'Retired' },
+  // an id a vendor lists, and where the project stands with it
+  new: { tone: 'none', word: 'New' },
+  in_use: { tone: 'none', word: 'In use' },
+  available: { tone: 'none', word: 'Available' },
+  gone: { tone: 'off', word: 'Gone' },
   // a suggestion in the inbox or the review queue, a family's move
   open: { tone: 'none', word: 'Open' },
   applied: { tone: 'ok', word: 'Applied' },
@@ -82,11 +100,16 @@ const READ: Record<string, StatusRead> = {
   moved: { tone: 'ok', word: 'Moved' },
   reverted: { tone: 'off', word: 'Reverted' },
   waiting: { tone: 'warn', word: 'Waiting' },
-  // a key
+  // a key or an agent: stale made no call for a while, blocked is at its quota, idle and unused ask nothing
   active: { tone: 'ok', word: 'Active' },
+  idle: { tone: 'none', word: 'Idle' },
+  stale: { tone: 'warn', word: 'Stale' },
+  blocked: { tone: 'fail', word: 'Blocked' },
+  unused: { tone: 'none', word: 'Unused' },
   verified: { tone: 'ok', word: 'Verified' },
   unverified: { tone: 'none', word: 'Unverified' },
-  // an alert, a message it sent
+  // an alert, a message it sent. One whose filter is bad judges nothing until a person fixes it: failing.
+  bad_filter: { tone: 'fail', word: 'Bad filter' },
   firing: { tone: 'fail', word: 'Firing' },
   pending: { tone: 'warn', word: 'Pending' },
   resolved: { tone: 'ok', word: 'Resolved' },
@@ -100,12 +123,13 @@ const READ: Record<string, StatusRead> = {
 
 // StatusKind is what a status is the status of, where a word reads differently there than for a call. An
 // alert that is not firing and a budget inside its limit are "OK", not "Success", and an alert with no
-// series to judge has "No data".
-export type StatusKind = 'alert' | 'budget';
+// series to judge has "No data". The review queue closes an item itself: "Closed by bobr".
+export type StatusKind = 'alert' | 'budget' | 'review';
 
 const READ_OF: Record<StatusKind, Record<string, StatusRead>> = {
   alert: { ok: { tone: 'ok', word: 'OK' }, none: { tone: 'none', word: 'No data' } },
   budget: { ok: { tone: 'ok', word: 'OK' } },
+  review: { closed: { tone: 'off', word: 'Closed by bobr' } },
 };
 
 // The values that say no status was set: a span's "unset", an empty string, nothing.

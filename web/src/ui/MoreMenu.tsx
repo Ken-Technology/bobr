@@ -5,12 +5,19 @@
 // and Delete, so they stay out of the way of the form. Each row is named by its label, with its hint as its
 // description. The arrows move between the rows; Escape closes the menu, gives the focus back to the
 // button and goes no further, so a drawer around it stays open; Tab and a press outside close it.
-// placement up opens it above the button, for a footer. Styled by styles/menu.css.
+// placement up opens it above the button, for a footer. A row that is disabled is drawn faint and runs nothing,
+// and the menu stays open on a press of it; it still takes the focus, so the arrows stop on it and a screen
+// reader meets it. Its reason says why: as its tooltip, and as its description on the page. Styled by
+// styles/menu.css.
 import { type KeyboardEvent, type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import '../styles/menu.css';
 import { Icon, IconButton, type IconName } from './kit';
 
-export interface MoreItem { key: string; label: string; hint?: string; icon?: IconName; danger?: boolean; run(): void }
+export interface MoreItem {
+  key: string; label: string; hint?: string; icon?: IconName; danger?: boolean; run(): void;
+  // disabled turns the row off; reason says why it is off ("Only an admin can revoke a key.").
+  disabled?: boolean; reason?: string;
+}
 
 export function MoreMenu({ items, label = 'More', placement = 'down' }: { items: MoreItem[]; label?: string; placement?: 'down' | 'up' }): ReactElement {
   const [open, setOpen] = useState(false);
@@ -56,20 +63,27 @@ export function MoreMenu({ items, label = 'More', placement = 'down' }: { items:
       <IconButton icon="more" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} />
       {open && (
         <div className={placement === 'up' ? 'more-list flip' : 'more-list'} role="menu" aria-label={label}>
-          {items.map((it) => (
-            <button key={it.key} type="button" role="menuitem" tabIndex={-1} className={it.danger ? 'menu-row danger' : 'menu-row'}
-              aria-labelledby={`${uid}-${it.key}`} aria-describedby={it.hint ? `${uid}-${it.key}-hint` : undefined}
-              onClick={() => {
-                close();
-                it.run();
-              }}>
-              {it.icon && <Icon name={it.icon} size={14} />}
-              <span className="more-t">
-                <span id={`${uid}-${it.key}`}>{it.label}</span>
-                {it.hint && <small id={`${uid}-${it.key}-hint`}>{it.hint}</small>}
-              </span>
-            </button>
-          ))}
+          {items.map((it) => {
+            // What says more about the row: why it is off, or else its hint.
+            const more = it.disabled && it.reason ? it.reason : it.hint;
+            return (
+              <button key={it.key} type="button" role="menuitem" tabIndex={-1}
+                className={['menu-row', it.danger && 'danger', it.disabled && 'more-off'].filter(Boolean).join(' ')}
+                aria-disabled={it.disabled || undefined} title={it.disabled ? it.reason : undefined}
+                aria-labelledby={`${uid}-${it.key}`} aria-describedby={more ? `${uid}-${it.key}-hint` : undefined}
+                onClick={() => {
+                  if (it.disabled) return;
+                  close();
+                  it.run();
+                }}>
+                {it.icon && <Icon name={it.icon} size={14} />}
+                <span className="more-t">
+                  <span id={`${uid}-${it.key}`}>{it.label}</span>
+                  {more && <small id={`${uid}-${it.key}-hint`}>{more}</small>}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

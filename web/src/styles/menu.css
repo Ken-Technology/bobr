@@ -13,3 +13,6 @@
 .more-t small{font-size:12px;color:var(--muted);white-space:normal}
 .more-list .danger,.more-list .danger svg{color:var(--red)}
 .more-list .danger:hover{background:var(--red-bg)}
+/* a row that is off (MoreItem.disabled): faint whatever it was, a danger row too, with no hover; it keeps the focus ring */
+.more-list .more-off,.more-list .more-off svg,.more-list .more-off small{color:color-mix(in srgb,var(--text) 40%,transparent)}
+.more-list .more-off,.more-list .more-off:hover{background:transparent;cursor:default}
