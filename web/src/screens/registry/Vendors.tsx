@@ -229,12 +229,17 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   const cols = useColumns('vendors', columns);
   const [density, setDensity] = useDensity('vendors');
   const about = 'A vendor is an AI provider bobr sends calls to: its address, and the secret that holds its key.';
+  // read: every list answered. none: the project has no vendor, whatever filter the address holds.
+  const read = !r.loading && r.error === undefined;
+  const none = read && r.vendors.length === 0;
 
   return (
     <>
       {/* The page's one filled button, with the plus every create button has. It opens the presets as cards, with
-          "Empty vendor" beside them. */}
-      <SectionHeader tab="vendors" counts={{ models: r.loading || r.error !== undefined ? undefined : r.models.length, vendors: r.loading || r.error !== undefined ? undefined : r.vendors.length }} actions={admin && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>New vendor</Button>} />
+          "Empty vendor" beside them. A project with no vendor has it in the empty state, so the header does not
+          offer it a second time: it comes to the header with the first vendor, as on the Traces list. */}
+      <SectionHeader tab="vendors" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
+        actions={admin && !none && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>New vendor</Button>} />
       <Toolbar label="Vendors" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <SearchField {...tools.search} placeholder="Search vendors" help />
         <FilterBuilder {...tools.builder} />
@@ -246,8 +251,8 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
         empty={{
           icon: 'vendor', title: 'No vendors yet',
           body: admin ? about : `${about} An admin adds one with New vendor.`,
-          // Outline: the header holds the page's filled button.
-          action: admin ? <Button onClick={() => setAdding(true)}>New vendor</Button> : undefined,
+          // Filled: with no vendor this is the page's one filled button, and the header draws none.
+          action: admin ? <Button variant="primary" icon="plus" onClick={() => setAdding(true)}>New vendor</Button> : undefined,
         }}>
         <DataTable label="Vendors" rows={tools.rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}
           sort={sort} onSort={(next) => navigate(orderHref(window.location.hash, orderOf(next, FIRST)))} rowHref={(o) => href('vendors', o.name)}

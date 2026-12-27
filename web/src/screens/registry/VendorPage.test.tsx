@@ -465,16 +465,33 @@ describe("a vendor's header, its column and its empty states", () => {
     expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
     // The button reads Edit, as on the operation's and the model's pages; a screen reader hears which vendor.
     expect(buttons[1].textContent).toBe('Edit');
-    // The rarer actions are one menu: Privacy, Mapping for a mapped vendor, Rotate key, Rename.
+    // The rarer actions are one menu: Privacy, Mapping for a mapped vendor, Rotate key, Rename, and Delete last.
     await user.click(more('fake-j'));
-    expect(screen.getAllByRole('menuitem').map((i) => i.querySelector('.more-t > span')?.textContent)).toEqual(['Privacy', 'Mapping', 'Rotate key', 'Rename']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.querySelector('.more-t > span')?.textContent)).toEqual(['Privacy', 'Mapping', 'Rotate key', 'Rename', 'Delete']);
   });
 
   it('leaves Mapping out of the menu of a vendor that is not mapped, and holds one filled button on the page', async () => {
     const { user } = await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
     expect(document.querySelectorAll('.rg .btn.pri')).toHaveLength(1);
     await user.click(more('fake-a'));
-    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Privacy', 'Rotate key', 'Rename']);
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Privacy', 'Rotate key', 'Rename', 'Delete']);
+  });
+
+  it('deletes the vendor from the More menu after a red confirm, says so in a toast and opens the list', async () => {
+    const del: FixtureRoute = {
+      method: 'DELETE', path: '/admin/v1/objects/vendor/fake-c',
+      reply: () => ({ body: { object: null, change: { id: 701, project: 'demo', kind: 'vendor', name: 'fake-c', version: 3, before: {}, after: null } } }),
+    };
+    const { user, calls } = await renderSettled({ routes: [del, ...checked], hash: '#/vendors/fake-c' });
+    await user.click(more('fake-c'));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Delete vendor fake-c?' });
+    const go = within(confirm).getByRole('button', { name: 'Delete vendor' });
+    expect(go.className).toBe('btn pri danger');
+    await user.click(go);
+    await waitFor(() => expect(window.location.hash).toBe('#/vendors'));
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/objects/vendor/fake-c']);
+    expect([...document.querySelectorAll('.toasts .toast-m')].map((m) => m.textContent)).toContain('Deleted the vendor fake-c.');
   });
 
   it("says in the header how the last check of the vendor's model list went", async () => {

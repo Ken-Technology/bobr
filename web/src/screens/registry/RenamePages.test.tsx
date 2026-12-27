@@ -113,14 +113,18 @@ describe('a page that renames its object', () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
     await rename(user, 'Rename · model embed-1', 'embed-3', 'Apply 2 changes');
     await waitFor(() => expect(location.hash).toBe('#/models/embed-3'));
-    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-1 to embed-3. Calls to embed-1 still run here. One entry in history.');
-    const line = (await screen.findByText(/^Renamed model/)).closest('[role="status"]') as HTMLElement;
+    // The one sentence the operation's rename says, with the model's article. That calls to the old name still
+    // run is the header's Formerly fact.
+    expect(await notice(/^Renamed the model/)).toBe('Renamed the model embed-1 to embed-3. One entry in history.');
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('embed-1');
+    const line = (await screen.findByText(/^Renamed the model/)).closest('[role="status"]') as HTMLElement;
+    expect(within(line).queryByRole('button', { name: 'Undo' })).toBeNull();
     await user.click(within(line).getByRole('button', { name: 'Undo all 2' }));
     const dialog = await screen.findByRole('dialog', { name: 'Undo · Rename model embed-1 to embed-3' });
     await user.click(await within(dialog).findByRole('button', { name: 'Undo 2 changes' }));
     await waitFor(() => expect(location.hash).toBe('#/models/embed-1'));
     expect(await screen.findByRole('heading', { level: 1, name: 'embed-1' })).toBeTruthy();
-    expect(await notice(/^Renamed model/)).toBe('Renamed model embed-3 back to embed-1. One entry in history.');
+    expect(await notice(/^Renamed the model/)).toBe('Renamed the model embed-3 back to embed-1. One entry in history.');
     expect(screen.queryByText(/No model named/)).toBeNull();
   });
 
@@ -142,17 +146,62 @@ describe('a page that renames its object', () => {
     expect(await notice(/back to/)).toBe('Renamed the operation support.answer back to support.reply.');
   });
 
+  it('says a model renamed alone as the operation is: one sentence with Undo on the toast, which follows the name back', async () => {
+    const { user, calls } = await renderSettled({ routes: demo, hash: '#/models/included-1' });
+    await rename(user, 'Rename · model included-1', 'included-2', 'Apply 1 change');
+    await waitFor(() => expect(location.hash).toBe('#/models/included-2'));
+    const said = await toastOf('Renamed the model included-1 to included-2.');
+    expect(toasts().filter((t) => t?.startsWith('Renamed'))).toEqual(['Renamed the model included-1 to included-2.']);
+    expect(screen.queryByRole('button', { name: /^Undo all/ })).toBeNull();
+    await user.click(within(said).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(location.hash).toBe('#/models/included-1'));
+    expect(calls.filter((c) => c.method === 'POST' && /^\/admin\/v1\/changes\/\d+\/revert$/.test(c.path))).toHaveLength(1);
+    expect(await screen.findByRole('heading', { level: 1, name: 'included-1' })).toBeTruthy();
+    await toastOf('Renamed the model included-2 back to included-1.');
+    expect(toasts()).not.toContain('Renamed the model included-1 to included-2.');
+    expect(screen.queryByText(/No model named/)).toBeNull();
+  });
+
+  it('says a vendor renamed alone the same way, and its Undo follows the name back', async () => {
+    const { user } = await renderSettled({ routes: vendorDemo, hash: '#/vendors/fake-j' });
+    await rename(user, 'Rename · vendor fake-j', 'fake-k', 'Apply 1 change');
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-k'));
+    const said = await toastOf('Renamed the vendor fake-j to fake-k.');
+    expect(screen.queryByText(/To undo it/)).toBeNull();
+    await user.click(within(said).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors/fake-j'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'fake-j' })).toBeTruthy();
+    await toastOf('Renamed the vendor fake-k back to fake-j.');
+    expect(screen.queryByText(/No vendor named/)).toBeNull();
+  });
+
   it("follows a vendor back after the revert of its rename", async () => {
     const { user } = await renderSettled({ routes: vendorDemo, hash: '#/vendors/fake-j' });
     await rename(user, 'Rename · vendor fake-j', 'fake-k', 'Apply 1 change');
     await waitFor(() => expect(location.hash).toBe('#/vendors/fake-k'));
-    expect(await notice(/^Renamed vendor/)).toBe('Renamed vendor fake-j to fake-k. To undo it, revert the rename under History.');
-    const entry = await entryOf('Renamed from fake-j.');
+    await toastOf('Renamed the vendor fake-j to fake-k.');
+    // The newest entry: the test before this one renamed the same vendor and took it back.
+    const entry = (await screen.findAllByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from fake-j.'))[0].closest('.chg') as HTMLElement;
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(location.hash).toBe('#/vendors/fake-j'));
-    expect(await notice(/^Renamed vendor/)).toBe('Renamed vendor fake-k back to fake-j.');
+    expect(await notice(/^Renamed the vendor/)).toBe('Renamed the vendor fake-k back to fake-j.');
+    expect(toasts()).not.toContain('Renamed the vendor fake-j to fake-k.');
     expect(screen.queryByText(/No vendor named/)).toBeNull();
+  });
+
+  // Last of the vendor's tests: the refusal leaves the demo's vendor under its new name.
+  it('says where the revert is when the Undo of a vendor rename is refused', async () => {
+    const refuse: FixtureRoute = {
+      method: 'POST', path: /^\/admin\/v1\/changes\/\d+\/revert$/,
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'vendor fake-k was changed since.' } } }),
+    };
+    const { user } = await renderSettled({ routes: [refuse, ...vendorDemo], hash: '#/vendors/fake-j' });
+    await rename(user, 'Rename · vendor fake-j', 'fake-k', 'Apply 1 change');
+    const said = await toastOf('Renamed the vendor fake-j to fake-k.');
+    await user.click(within(said).getByRole('button', { name: 'Undo' }));
+    await toastOf('The rename was not undone: vendor fake-k was changed since. Revert it under History.');
+    expect(location.hash).toBe('#/vendors/fake-k');
   });
 });
 

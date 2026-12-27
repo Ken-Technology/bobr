@@ -735,6 +735,37 @@ describe('families', () => {
     expect(within(header).queryByRole('button', { name: 'Revert' })).toBeNull();
   });
 
+  it('deletes the family from the More menu after a red confirm, says so in a toast and opens the list without it', async () => {
+    const writes: ApiRequest[] = [];
+    const { user } = renderWithApp({ routes: [signedInAs('admin'), ...familyRoutes(familyData(), writes)], hash: '#/families/swift' });
+    await screen.findByText('Moved by a person');
+    const rows = await more(user);
+    // Delete ends the menu, in red, after Revert.
+    expect(rows.map((r) => r.querySelector('.more-t > span')?.textContent)).toEqual(['Revert the last move', 'Delete']);
+    expect(rows[1].classList.contains('danger')).toBe(true);
+    await user.click(rows[1]);
+    const confirm = panelOf('Delete family swift?');
+    const go = within(confirm).getByRole('button', { name: 'Delete family' });
+    expect(go.className).toBe('btn pri danger');
+    await user.click(go);
+    await waitFor(() => expect(window.location.hash).toBe('#/families'));
+    expect(writes.filter((w) => w.method === 'DELETE').map((w) => [w.path, w.query.get('expected_version')])).toEqual([['/admin/v1/objects/family/swift', '4']]);
+    await toastOf('Deleted the family swift.');
+    await screen.findByRole('link', { name: 'locked-swift' });
+    expect(screen.queryByRole('link', { name: 'swift' })).toBeNull();
+  });
+
+  it('keeps the delete dialog open with what the server says when it refuses', async () => {
+    const refused = error('DELETE', '/admin/v1/objects/family/swift', 409, 'conflict', 'family swift is still used by operation support.reply');
+    const { user } = renderWithApp({ routes: [signedInAs('admin'), refused, ...familyRoutes()], hash: '#/families/swift' });
+    await screen.findByText('Moved by a person');
+    await user.click((await more(user))[1]);
+    const confirm = panelOf('Delete family swift?');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete family' }));
+    expect((await within(confirm).findByRole('alert')).textContent).toBe('family swift is still used by operation support.reply');
+    expect(window.location.hash).toBe('#/families/swift');
+  });
+
   it('keeps Revert in the More menu, off with its reason while no move stands', async () => {
     const { user } = renderWithApp({ routes: [signedInAs('admin'), ...familyRoutes()], hash: '#/families/swift' });
     await screen.findByText('Moved by a person');

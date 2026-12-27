@@ -256,18 +256,28 @@ describe('vendor list: its states', () => {
     await waitFor(() => expect(names()).toHaveLength(4));
   });
 
-  it('gives an admin an empty list with New vendor one press away, and still one filled button', async () => {
+  it('gives an admin an empty list whose own New vendor is the one filled button: the header does not repeat it', async () => {
     const { user } = await renderSettled({ routes: [none, ...all], hash: '#/vendors' });
     const empty = emptyOf('No vendors yet');
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe(ABOUT);
     expect(screen.getByRole('toolbar', { name: 'Vendors' })).toBeTruthy();
+    // As the Traces list does it: the empty state holds the filled button, with the plus every create button has,
+    // and the header waits for the first vendor before it offers New vendor too.
     const make = within(empty).getByRole('button', { name: 'New vendor' });
-    expect(make.classList.contains('pri')).toBe(false);
-    expect(page().querySelectorAll('.btn.pri')).toHaveLength(1);
+    expect(make.className).toBe('btn pri');
+    expect(make.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(screen.getAllByRole('button', { name: 'New vendor' })).toEqual([make]);
+    expect([...page().querySelectorAll('.btn.pri')]).toEqual([make]);
     await user.click(make);
     const sheet = await screen.findByRole('dialog', { name: 'New vendor' });
     expect(await within(sheet).findByRole('group', { name: 'Start from a preset' })).toBeTruthy();
+  });
+
+  it('keeps New vendor in the header while a filter matches none of the vendors there are', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors?q=nothing-like-it' });
+    expect(emptyOf('No vendors match')).toBeTruthy();
+    expect(document.querySelector('header.hdr')!.querySelector('.btn.pri')?.textContent).toBe('New vendor');
   });
 
   it('tells a person who may not add a vendor who may', async () => {

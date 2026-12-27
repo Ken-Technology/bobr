@@ -214,7 +214,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
   const sel = useSelection(tools.scope, rows.map((o) => o.name));
   const picked = rows.filter((o) => sel.selected.has(o.name));
   const bulk = useBulk({ noun: 'models', actions: canEdit ? modelActions(r) : [], picked, onClear: sel.clear, reload: r.reload, dock: 'foot' });
-  // none: the project has no model. The header and the toolbar stay, as on every list; the list body says so.
+  // none: the project has no model. The toolbar stays, as on every list; the list body says so and holds the button.
   const none = read && r.models.length === 0;
   // The scope switch reads the type off the filter's terms and writes it back first, so the address reads
   // ?type=chat&vendor=fake-c; picking a type takes any other term of the type away.
@@ -224,11 +224,12 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
     [t ? termOf({ key: 'type', op: 'eq', values: [t] }) : '', ...terms.filter((term) => parseTerm(term)?.key !== 'type')].filter(Boolean).join(' '),
   );
   // A model is added from its catalog page (Add to project), so the page's one filled button goes there, with the
-  // plus every create button has. The empty list's own is an outline: the header holds the filled one.
+  // plus every create button has. A project with no model has it in the empty state, so the header does not offer
+  // it a second time: it comes to the header with the first model, as on the Traces list.
   return (
     <>
       <SectionHeader tab="models" counts={{ models: read ? r.models.length : undefined, vendors: read ? r.vendors.length : undefined }}
-        actions={canEdit ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
+        actions={canEdit && !none ? <Button variant="primary" size="sm" icon="plus" href={href('catalog')}>Add a model</Button> : undefined} />
       {bulk.banner}
       <Toolbar label="Models" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         {/* A switch with All alone picks nothing: a project with no model has none. */}
@@ -251,7 +252,7 @@ export function ModelList({ r, query }: { r: Registry; query: URLSearchParams })
         empty={{
           icon: 'model', title: 'No models yet',
           body: canEdit ? 'Open a model in the Catalog and pick Add to project.' : 'A person with the change role adds models from the Catalog.',
-          action: canEdit ? <Button href={href('catalog')}>Add a model</Button> : undefined,
+          action: canEdit ? <Button variant="primary" icon="plus" href={href('catalog')}>Add a model</Button> : undefined,
         }}>
         <DataTable label="Models" rows={rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}
           sort={sort} onSort={setSort} rowHref={(o) => href('models', o.name)}

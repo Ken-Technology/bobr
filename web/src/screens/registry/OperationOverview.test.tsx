@@ -3,7 +3,7 @@
 
 // An operation's Overview on the demo's own fixtures: the order of its cards, and the names on it that are links.
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import type { ApiObject } from '../../api/types';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -147,9 +147,39 @@ describe("an operation's header", () => {
     expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
     expect([...document.querySelectorAll('.rg .btn.pri')].map((b) => b.textContent)).toEqual(['Edit']);
     await user.click(buttons[0]);
-    expect(within(screen.getByRole('menu', { name: 'More for operation support.reply' })).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename']);
+    expect(within(screen.getByRole('menu', { name: 'More for operation support.reply' })).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Delete']);
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
     expect(screen.getByRole('dialog', { name: 'Rename · operation support.reply' })).toBeTruthy();
+  });
+
+  it('asks before Delete in the More menu, and says in the dialog what still uses an operation the server will not delete', async () => {
+    // support.reply runs an experiment, so the server refuses: the page stays, and nothing is said in a toast.
+    const { user, calls } = await renderSettled({ routes: all, hash: '#/operations/support.reply' });
+    await user.click(screen.getByRole('button', { name: 'More for operation support.reply' }));
+    const item = screen.getByRole('menuitem', { name: 'Delete' });
+    expect(item.classList.contains('danger')).toBe(true);
+    await user.click(item);
+    const confirm = await screen.findByRole('dialog', { name: 'Delete operation support.reply?' });
+    const go = within(confirm).getByRole('button', { name: 'Delete operation' });
+    expect(go.className).toBe('btn pri danger');
+    await user.click(go);
+    expect((await within(confirm).findByRole('alert')).textContent).toMatch(/^operation support\.reply is still used by experiment reply-thinking/);
+    expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual(['/admin/v1/objects/operation/support.reply']);
+    expect(window.location.hash).toBe('#/operations/support.reply');
+    expect(document.querySelector('.toasts .toast-m')).toBeNull();
+  });
+
+  it('opens the list after a delete from the More menu, with a toast that names the operation', async () => {
+    const del: FixtureRoute = {
+      method: 'DELETE', path: '/admin/v1/objects/operation/billing.note',
+      reply: () => ({ body: { object: null, change: { id: 702, project: 'demo', kind: 'operation', name: 'billing.note', version: 3, before: {}, after: null } } }),
+    };
+    const { user } = await renderSettled({ routes: [del, ...all], hash: '#/operations/billing.note' });
+    await user.click(screen.getByRole('button', { name: 'More for operation billing.note' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete operation billing.note?' })).getByRole('button', { name: 'Delete operation' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/operations'));
+    expect([...document.querySelectorAll('.toasts .toast-m')].map((m) => m.textContent)).toEqual(['Deleted the operation billing.note.']);
   });
 
   it('sits in the kit\'s detail column, with no class of its own on it', async () => {

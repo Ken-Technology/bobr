@@ -412,9 +412,12 @@ describe('the operations list', () => {
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe('An operation added here takes what the group sets.');
     const add = within(empty).getByRole('button', { name: 'New operation in spare' });
-    // Outline: the header's New operation is the page's one filled button.
-    expect([add.textContent, add.classList.contains('pri')]).toEqual(['New operation', false]);
-    expect(document.querySelectorAll('.rg .btn.pri')).toHaveLength(1);
+    // The empty group's own New operation is the page's one filled button, with its plus. The header's would open
+    // the same form on the same group, so it is not drawn a second time; New group stays there.
+    expect([add.textContent, add.className]).toEqual(['New operation', 'btn pri']);
+    expect(add.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(headerButtons().map((b) => b.textContent)).toEqual(['New group']);
+    expect([...document.querySelectorAll('.rg .btn.pri')]).toEqual([add]);
     await user.click(add);
     const form = await newForm(user);
     await user.type(within(form).getByLabelText('Name'), 'spare.first');
