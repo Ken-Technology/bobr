@@ -305,6 +305,22 @@ describe('batch jobs', () => {
     expect(escalated.children[0].textContent).toBe('10:04:00');
   });
 
+  it('a job of another day keeps the seconds of its events: steps seconds apart do not read as one minute', async () => {
+    const d = data();
+    const esc = d.escalated;
+    // The job ran yesterday, and two of its events are 40 seconds apart in one minute.
+    const at = (kind: string, iso: string) => {
+      esc.events.find((e) => e.kind === kind)!.at = iso;
+    };
+    at('planned', '2026-11-25T10:00:05Z');
+    at('submitted', '2026-11-25T10:00:45Z');
+    vi.setSystemTime(new Date(NOW.getTime() + 24 * 3_600_000));
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${esc.job.id}` });
+    const events = within(await screen.findByRole('table', { name: 'Events' }));
+    const timeOf = (kind: string) => events.getByText(kind).closest('tr')!.children[0].textContent;
+    expect([timeOf('Planned'), timeOf('Submitted'), timeOf('Escalated')]).toEqual(['Nov 25, 10:00:05', 'Nov 25, 10:00:45', 'Nov 25, 10:04:00']);
+  });
+
   it("draws the rows done as the kit's Progress, in the list and on the job's page, with no bar of its own", async () => {
     const d = data();
     renderWithApp({ routes: batchRoutes(d), hash: '#/batch' });

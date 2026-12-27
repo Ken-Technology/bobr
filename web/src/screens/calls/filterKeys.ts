@@ -11,6 +11,7 @@
 import { count, duration, money } from '../../lib/format';
 import type { FilterField } from '../../ui/FilterBuilder';
 import { type Filter, isFilterNumber, parseTerm, splitTerms, withoutTerm, withTerm } from '../../ui/filter';
+import { needsValue } from '../../ui/listTools';
 import { statusOf } from '../../ui/status';
 
 const TEXT: Filter['op'][] = ['eq', 'prefix'];
@@ -89,6 +90,19 @@ export function startsTerm(word: string): boolean {
   const body = word.startsWith('-') ? word.slice(1) : word;
   const colon = body.indexOf(':');
   return colon > 0 && knownKey(body.slice(0, colon));
+}
+
+// keyLabel is a key of the filter in words, as its chip says it; the page's own keys are said by their name
+// ("Since"). undefined for a word that is no key.
+const keyLabel = (key: string): string | undefined =>
+  CALL_FIELDS.find((f) => f.key === key)?.label ?? (OWN_KEYS.includes(key) ? key[0].toUpperCase() + key.slice(1) : undefined);
+
+// keyNeedsValue says a typed text holds a key of the filter with its colon and no value, which is what the key
+// menu writes before the value is typed: "Status needs a value." (the kit's needsValue). Such a word is half a
+// term. The search field says the sentence on a commit and applies nothing: it is neither a filter nor a value
+// to search the operation for. undefined when every key has its value.
+export function keyNeedsValue(typed: string): string | undefined {
+  return needsValue(typed, keyLabel);
 }
 
 // refusedLine is the server's answer to a filter it refuses, as one line under the search field. For a key it
