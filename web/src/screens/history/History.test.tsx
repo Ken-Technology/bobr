@@ -159,9 +159,10 @@ describe('Settings > History', () => {
     expect(within(panel).getByLabelText('About this change').textContent)
       .toBe('Objectmodel small-1Made byBObo@example.comWhenDec 15, 10:00:00 UTCVersion5Notenew price');
     expect(within(within(panel).getByRole('list', { name: 'What changed' })).getByText(REVERT_LINE)).toBeTruthy();
-    // One diff of the fields the change changed, a line for each side, and no Before and After apart.
+    // One diff of the fields the change changed: the field's place, then its old value and its new one on one line,
+    // and no Before and After apart.
     const fields = within(panel).getByRole('heading', { name: 'Changed fields' }).closest('section') as HTMLElement;
-    expect(fields.querySelector('.cdiff')!.textContent).toBe('price › input−Before: 0.2+After: 0.25');
+    expect(fields.querySelector('.hs-diff')!.textContent).toBe('price › inputBefore: 0.2 → After: 0.25');
     expect(within(panel).queryByRole('heading', { name: /^(Before|After)$/ })).toBeNull();
     expect(within(panel).getByText('3 of 3')).toBeTruthy();
     expect((within(panel).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
@@ -169,6 +170,15 @@ describe('Settings > History', () => {
     await user.click(within(panel).getByRole('button', { name: 'Previous' }));
     expect(location.hash).toBe('#/history?set=12');
     expect(await peek('Move 2 operations to search')).toBeTruthy();
+  });
+
+  // The kit's list gives a leading icon 66px on a list with no tick boxes: 44px in, then 6px before the name's
+  // own 10px. The column takes that width from the stylesheet, so the icon never runs into the sentence.
+  it('gives the leading icon the room the other lists give one: the column sets no narrower width of its own', async () => {
+    await renderSettled({ routes: routes(), hash: '#/history' });
+    const table = await screen.findByRole('table', { name: 'Changes' });
+    const icon = table.querySelector('col.dtbl-iccol') as HTMLElement;
+    expect(icon.style.width).toBe('');
   });
 
   it('says a change created or deleted its object in place of a side it does not have', async () => {

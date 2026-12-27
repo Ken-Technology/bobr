@@ -161,7 +161,9 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
   const columns: Column<Entry>[] = [
     // The kind of change, as its icon. The column is as narrow as that, so its header is for a screen reader and the
     // columns menu. The widths are the table's layout (history.css): the change has none, so it takes what is left.
-    { key: 'state', header: <span className="sr">Action</span>, label: 'Action', icon: true, keep: true, hideable: false, width: '46px',
+    // The icon's column takes its width there too, the one the kit's list gives a leading icon: a narrower one of
+    // its own would push the icon into the sentence.
+    { key: 'state', header: <span className="sr">Action</span>, label: 'Action', icon: true, keep: true, hideable: false,
       cell: (e) => <ActionMark c={e.c} set={e.set} /> },
     // What changed: a set's title, or a change's first sentence on one line, its tooltip holding all of it. The
     // sentence draws its names in the code font and links none: the row itself is the link. Beside an open change the
