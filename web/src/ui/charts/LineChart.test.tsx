@@ -21,9 +21,21 @@ const texts = (sel: string) => [...plot().querySelectorAll(sel)].map((t) => t.te
 // The plot is 720 wide in jsdom; this says where it sits, so a pointer lands on a bucket.
 const place = () => vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 600, height: 236, right: 600, bottom: 236, x: 0, y: 0, toJSON: () => ({}) });
 const hit = () => plot().querySelector('rect.ch-hit')!;
+// jsdom has no ResizeObserver: this one reports the plot's width as soon as it observes it.
+const sized = (width: number) => vi.stubGlobal('ResizeObserver', class {
+  constructor(private cb: ResizeObserverCallback) {}
+  observe() {
+    this.cb([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+  }
+  unobserve() {}
+  disconnect() {}
+});
 
 describe('LineChart', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
 
   it('draws a line per series, colored by its place or its tone, and names each in the legend', () => {
     draw();
@@ -152,29 +164,30 @@ describe('LineChart', () => {
   });
 
   it('is as wide as its box: under 520px it is 190 high with three x labels', () => {
-    // jsdom has no ResizeObserver: this one reports the plot's width as soon as it observes it.
-    class Sized {
-      cb: ResizeObserverCallback;
-      constructor(cb: ResizeObserverCallback) {
-        this.cb = cb;
-      }
-      observe() {
-        this.cb([{ contentRect: { width: 358 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
-      }
-      unobserve() {}
-      disconnect() {}
-    }
-    vi.stubGlobal('ResizeObserver', Sized);
-    try {
-      const { rerender } = draw();
-      expect(plot().getAttribute('width')).toBe('358');
-      expect(plot().getAttribute('height')).toBe('190');
-      expect(texts('text.ch-x')).toEqual(['Nov 18', 'Nov 21', 'Nov 24']);
-      rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" height={168} />);
-      expect(plot().getAttribute('height')).toBe('168');
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    sized(358);
+    const { rerender } = draw();
+    expect(plot().getAttribute('width')).toBe('358');
+    expect(plot().getAttribute('height')).toBe('190');
+    expect(texts('text.ch-x')).toEqual(['Nov 18', 'Nov 21', 'Nov 24']);
+    rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" height={168} />);
+    expect(plot().getAttribute('height')).toBe('168');
+  });
+
+  it('keeps the tooltip inside the plot: right of the hairline, left of it, or at the right edge when neither fits', () => {
+    place();
+    const left = (c: HTMLElement) => (c.querySelector('.ch-tip.on') as HTMLElement).style.left;
+    // 720 wide, the plot from 44 to 714: Nov 18 is at 44, Nov 24 at 714.
+    const wide = draw();
+    fireEvent.pointerMove(hit(), { clientX: 0 });
+    expect(left(wide.container)).toBe('60px');
+    fireEvent.pointerMove(hit(), { clientX: 600 });
+    expect(left(wide.container)).toBe('518px');
+    wide.unmount();
+    // 310 wide, as in a card on a phone: Nov 21 is at 174, with no room for 196px on either side.
+    sized(310);
+    const phone = draw();
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect(left(phone.container)).toBe('114px');
   });
 
   it('is as high as told, 236 otherwise, and leaves the legend out when told', () => {

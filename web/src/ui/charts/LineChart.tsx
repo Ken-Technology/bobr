@@ -128,8 +128,9 @@ export function LineChart({ series, buckets, format, threshold, height, label, a
     const v = r.s.points[h] ?? null;
     return v === null ? [] : [{ ...r, v }];
   }).sort((a, b) => b.v - a.v);
-  // The tooltip sits 16px right of the hairline, or 196px left of it near the right edge.
-  const tipLeft = (cx: number) => (cx + 212 <= W || cx < 196 ? cx + 16 : cx - 196);
+  // The tooltip sits 16px right of the hairline, or 196px left of it near the right edge. In a plot too
+  // narrow for either it keeps to the right edge, over the hairline, so it is not cut off.
+  const tipLeft = (cx: number) => (cx + 212 <= W ? cx + 16 : cx >= 196 ? cx - 196 : Math.max(0, W - 196));
   return (
     <div className="ch">
       <div className="ch-plot" ref={box}>
