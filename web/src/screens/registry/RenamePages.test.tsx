@@ -18,10 +18,10 @@ import { fixtures } from './fixtures';
 const demo = [...changeSetFixtures, ...fixtures];
 const vendorDemo = [...changeSetFixtures, ...vendorModelRoutes(), ...fixtures, ...capacity, ...catalog, ...spend];
 
-// rename picks the page's Rename (a button on an operation's page, an item of the More menu on a model's or a
-// vendor's), types the new name, asks for the review and applies it.
+// rename picks the page's Rename (an item of the page's More menu, or a button on a page that has none), types the
+// new name, asks for the review and applies it.
 async function rename(user: UserEvent, dialogName: string, to: string, apply: string) {
-  const more = screen.queryByRole('button', { name: /^More for (model|vendor) / });
+  const more = screen.queryByRole('button', { name: /^More for (operation|model|vendor) / });
   if (more) {
     await user.click(more);
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -39,6 +39,9 @@ async function rename(user: UserEvent, dialogName: string, to: string, apply: st
 
 // notice is the text of the line over the page whose words match words (SetApplied's .set-done-t).
 const notice = async (words: RegExp) => (await screen.findByText(words)).closest('.set-done-t')?.textContent;
+// toasts is what the toasts on the page say, oldest first; toastOf is the toast that says text.
+const toasts = () => [...document.querySelectorAll('.toasts .toast-m')].map((m) => m.textContent);
+const toastOf = async (text: string) => (await screen.findByText((_, el) => !!el?.classList.contains('toast-m') && el.textContent === text)).closest('[role="status"]') as HTMLElement;
 
 // entryOf is the history entry whose first sentence is text.
 const entryOf = async (text: string) =>
@@ -73,14 +76,37 @@ describe("an object's history and the sets of its changes", () => {
 });
 
 describe('a page that renames its object', () => {
-  it('says what a rename made alone did, and where to undo it', async () => {
-    const { user } = await renderSettled({ routes: demo, hash: '#/operations/search.rerank' });
+  it('says what a rename made alone did in one sentence, with Undo on the toast, which reverts it and follows the name back', async () => {
+    const { user, calls } = await renderSettled({ routes: demo, hash: '#/operations/search.rerank' });
     await rename(user, 'Rename · operation search.rerank', 'search.rank', 'Apply 1 change');
     await waitFor(() => expect(location.hash).toBe('#/operations/search.rank'));
-    expect(await notice(/^Renamed operation/))
-      .toBe('Renamed operation search.rerank to search.rank. Calls to search.rerank still run here. To undo it, revert the rename on the Changes tab.');
+    const said = await toastOf('Renamed the operation search.rerank to search.rank.');
+    // A rename made alone is no set: its Undo is the revert of that one change, not Undo all.
     expect(screen.queryByRole('button', { name: /^Undo all/ })).toBeNull();
-    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('search.rerank');
+    // The header's facts say the former name, and in words that calls to it still run here.
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('search.rerank, which calls can still use');
+    await user.click(within(said).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(location.hash).toBe('#/operations/search.rerank'));
+    expect(calls.filter((c) => c.method === 'POST' && /^\/admin\/v1\/changes\/\d+\/revert$/.test(c.path))).toHaveLength(1);
+    expect(await screen.findByRole('heading', { level: 1, name: 'search.rerank' })).toBeTruthy();
+    await toastOf('Renamed the operation search.rank back to search.rerank.');
+    expect(toasts()).not.toContain('Renamed the operation search.rerank to search.rank.');
+    expect(screen.queryByText(/No operation named/)).toBeNull();
+  });
+
+  it('says a refused Undo in one toast, with where the revert is, and stays on the renamed page', async () => {
+    // The server refuses the revert, with a sentence that ends in its own period.
+    const refuse: FixtureRoute = {
+      method: 'POST', path: /^\/admin\/v1\/changes\/\d+\/revert$/,
+      reply: () => ({ status: 409, body: { error: { code: 'conflict', message: 'operation billing.note was changed since.' } } }),
+    };
+    const { user } = await renderSettled({ routes: [refuse, ...demo], hash: '#/operations/billing.note' });
+    await rename(user, 'Rename · operation billing.note', 'billing.memo', 'Apply 1 change');
+    const said = await toastOf('Renamed the operation billing.note to billing.memo.');
+    await user.click(within(said).getByRole('button', { name: 'Undo' }));
+    await toastOf('The rename was not undone: operation billing.note was changed since. Revert it on the Changes tab.');
+    expect(location.hash).toBe('#/operations/billing.memo');
+    expect(screen.getByRole('heading', { level: 1, name: 'billing.memo' })).toBeTruthy();
   });
 
   it('offers Undo all for a rename made in a set, and follows the name back after it', async () => {
@@ -102,13 +128,18 @@ describe('a page that renames its object', () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/operations/support.reply/changes' });
     await rename(user, 'Rename · operation support.reply', 'support.answer', 'Apply 3 changes');
     await waitFor(() => expect(location.hash).toBe('#/operations/support.answer/changes'));
+    // A rename made in a set is said with Undo all for the set, and no Undo of its own.
+    expect(await notice(/^Renamed the operation/)).toBe('Renamed the operation support.reply to support.answer. One entry in history.');
+    const line = (await screen.findByText(/^Renamed the operation/)).closest('[role="status"]') as HTMLElement;
+    expect(within(line).getByRole('button', { name: 'Undo all 3' })).toBeTruthy();
+    expect(within(line).queryByRole('button', { name: 'Undo' })).toBeNull();
     const entry = await entryOf('Renamed from support.reply.');
     await user.click(await within(entry).findByRole('button', { name: 'Undo all 3' }));
     const dialog = await screen.findByRole('dialog', { name: 'Undo · Rename operation support.reply to support.answer' });
     await user.click(await within(dialog).findByRole('button', { name: 'Undo 3 changes' }));
     await waitFor(() => expect(location.hash).toBe('#/operations/support.reply/changes'));
     expect(await screen.findByRole('heading', { level: 1, name: 'support.reply' })).toBeTruthy();
-    expect(await notice(/^Renamed operation/)).toBe('Renamed operation support.answer back to support.reply.');
+    expect(await notice(/back to/)).toBe('Renamed the operation support.answer back to support.reply.');
   });
 
   it("follows a vendor back after the revert of its rename", async () => {
@@ -132,13 +163,13 @@ describe('an address that names a former name', () => {
     await renderSettled({ routes: demo, hash: '#/operations/lead.fit/route' });
     await waitFor(() => expect(location.hash).toBe('#/operations/lead.score/route'));
     expect(await notice(/is now called/)).toBe('Operation lead.fit is now called lead.score. Calls to lead.fit still run here.');
-    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('lead.fit');
+    expect(screen.getByText('Formerly').nextElementSibling?.textContent).toBe('lead.fit, which calls can still use');
     expect(screen.queryByText(/No operation named/)).toBeNull();
   });
 
   it('keeps the empty page for a name no object ever had', async () => {
     await renderSettled({ routes: demo, hash: '#/operations/never.was' });
-    expect(await screen.findByText('No operation named never.was.')).toBeTruthy();
+    expect(await screen.findByText('No operation named never.was')).toBeTruthy();
     expect(location.hash).toBe('#/operations/never.was');
   });
 });

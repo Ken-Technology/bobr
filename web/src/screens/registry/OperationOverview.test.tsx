@@ -25,7 +25,9 @@ const running: FixtureRoute = {
     },
   }),
 };
-const prop = (label: string) => within(document.querySelector('.props') as HTMLElement).getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement;
+// facts is the header's line of facts, a chip each; prop is the value a fact says after its label.
+const facts = () => document.querySelector('header.hdr .hdr-facts') as HTMLElement;
+const prop = (label: string) => within(facts()).getByText(label, { selector: '.op-fl' }).nextElementSibling as HTMLElement;
 const card = (title: string) => screen.getByRole('heading', { level: 2, name: title }).closest('.card') as HTMLElement;
 
 describe("an operation's overview", () => {
@@ -48,9 +50,19 @@ describe("an operation's overview", () => {
     expect(document.querySelector('.rg a.link, .rg button.link')).toBeNull();
   });
 
-  it('links its group in the facts strip', async () => {
+  it("links its group in the header's facts", async () => {
     await renderSettled({ routes: all, hash: '#/operations/support.reply' });
     expect(within(prop('Group')).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
+  });
+
+  it("says its facts in the header's line, the kit's, a chip each, and the version once, as the header's chip", async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply' });
+    expect([...facts().querySelectorAll('.op-fl')].map((l) => l.textContent)).toEqual(['Group', 'Type', 'Sensitive', 'Updated']);
+    expect([...facts().children].every((c) => c.classList.contains('chip'))).toBe(true);
+    expect(prop('Type').textContent).toBe('Chat');
+    expect(prop('Updated').textContent).toMatch(/^ops-agent, /);
+    // The page draws no strip of its own under the header.
+    expect(document.querySelector('.rg .props')).toBeNull();
   });
 
   it("links each override's tenant", async () => {
@@ -60,6 +72,21 @@ describe("an operation's overview", () => {
     expect(within(overrides).getByRole('link', { name: 'tenant-ap' }).getAttribute('href')).toBe('#/tenants/tenant-ap');
   });
 
+  it("draws the overrides as the kit's short table, and keeps what each sets on a phone", async () => {
+    await renderSettled({ routes: all, hash: '#/operations/support.reply' });
+    const table = within(card('Overrides')).getByRole('table', { name: 'Overrides' });
+    expect(table.classList.contains('brief')).toBe(true);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['For', 'Sets', '']);
+    const cells = [...table.querySelectorAll('tbody tr.ov-row')[0].children] as HTMLElement[];
+    expect(cells).toHaveLength(3);
+    // On a phone a row is one line: who it is for, what it sets (never left off), and Edit at its end.
+    expect(cells[0].classList.contains('dtbl-title')).toBe(true);
+    expect(cells[1].classList.contains('hide-phone')).toBe(false);
+    expect(cells[1].textContent).toContain('thinking low');
+    expect(cells[2].classList.contains('dtbl-aside')).toBe(true);
+    expect(within(cells[2]).getByRole('button', { name: 'Edit override tenant-7.support.reply' })).toBeTruthy();
+  });
+
   it("links an override's group", () => {
     const o = { kind: 'override', name: 'tenant-9.support', spec: { tenant: 'tenant-9', group: 'support', settings: { thinking: 'low' } } } as unknown as ApiObject;
     render(<OverrideRow o={o} />);
@@ -67,12 +94,12 @@ describe("an operation's overview", () => {
     expect(screen.getByRole('link', { name: 'tenant-9' }).closest('span')?.textContent).toBe('Tenant tenant-9 for group support');
   });
 
-  it('says Sensitive in words in the facts strip', async () => {
+  it("says Sensitive in words in the header's facts", async () => {
     await renderSettled({ routes: all, hash: '#/operations/support.reply' });
     expect(prop('Sensitive').textContent).toBe('No');
     window.location.hash = '#/operations/agents.plan';
     expect(await screen.findByText('Yes, never stored')).toBeTruthy();
-    expect(document.querySelector('.props svg')).toBeNull();
+    expect(facts().querySelector('svg')).toBeNull();
   });
 
   it('says under the thinking scale whose levels it draws', async () => {
@@ -98,14 +125,14 @@ describe("an operation's header", () => {
     const h1 = within(header()).getByRole('heading', { level: 1 });
     expect(h1.textContent).toBe('support.reply');
     expect(h1.querySelector('.mono')).toBeNull();
-    const version = prop('Version').textContent ?? ''; // "v4" in the facts strip
-    expect(version).toMatch(/^v\d+$/);
-    const chip = within(header()).getByRole('link', { name: `Version ${version.slice(1)}, open its changes` });
-    expect([chip.textContent, chip.className, chip.getAttribute('href')]).toEqual([version, 'chip mono', '#/operations/support.reply/changes']);
+    const chip = within(header()).getByRole('link', { name: /^Version \d+, open its changes$/ });
+    expect(chip.textContent).toMatch(/^v\d+$/);
+    expect(chip.getAttribute('aria-label')).toBe(`Version ${chip.textContent!.slice(1)}, open its changes`);
+    expect([chip.className, chip.getAttribute('href')]).toEqual(['chip mono', '#/operations/support.reply/changes']);
   });
 
-  it('has one row of tabs, in the header, and Edit as the one filled button of the page, last', async () => {
-    await renderSettled({ routes: all, hash: '#/operations/support.reply/route' });
+  it('has one row of tabs, in the header, a More menu that holds Rename, and Edit as the one filled button of the page, last', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/operations/support.reply/route' });
     for (const name of ['Overview', 'Route', 'Changes']) expect(screen.getAllByRole('link', { name })).toHaveLength(1);
     expect(within(tabRow()).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('aria-current')])).toEqual([
       ['Overview', '#/operations/support.reply', null],
@@ -114,10 +141,15 @@ describe("an operation's header", () => {
     ]);
     expect(tabRow().classList.contains('hide-phone')).toBe(false);
     expect(document.querySelector('.subtabs')).toBeNull();
+    // As the model's and the vendor's pages: the More menu first, then the one filled button.
     const buttons = [...header().querySelectorAll('.acts button')];
-    expect(buttons.map((b) => b.textContent)).toEqual(['Rename', 'Edit']);
+    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More for operation support.reply', 'Edit']);
     expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
     expect([...document.querySelectorAll('.rg .btn.pri')].map((b) => b.textContent)).toEqual(['Edit']);
+    await user.click(buttons[0]);
+    expect(within(screen.getByRole('menu', { name: 'More for operation support.reply' })).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename']);
+    await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
+    expect(screen.getByRole('dialog', { name: 'Rename · operation support.reply' })).toBeTruthy();
   });
 
   it('sits in the kit\'s detail column, with no class of its own on it', async () => {
@@ -137,13 +169,15 @@ describe("an operation's header", () => {
     expect(document.querySelector('.rg-done')).toBeNull();
   });
 
-  it('says a name no operation has with an icon, one sentence and the way back', async () => {
+  it('says a name no operation has as every missing object is said: an icon, a title with no period, one sentence and the way back', async () => {
     await renderSettled({ routes: all, hash: '#/operations/never.was' });
-    const empty = (await screen.findByText('No operation named never.was.')).closest('.empty') as HTMLElement;
+    const empty = (await screen.findByText('No operation named never.was')).closest('.empty') as HTMLElement;
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
-    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been deleted, or the address is mistyped.');
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted.');
+    // An outline button, as the lists' empty states have: the page has no filled button to stand beside it.
     const back = within(empty).getByRole('link', { name: 'All operations' });
-    expect([back.getAttribute('href'), back.className]).toEqual(['#/operations', 'btn pri']);
+    expect([back.getAttribute('href'), back.className]).toEqual(['#/operations', 'btn out']);
+    expect(document.querySelector('.rg .btn.pri')).toBeNull();
     // No operation, so no version, no tabs and no actions in the header.
     expect(header().querySelector('.acts')).toBeNull();
     expect(header().querySelector('.tabs')).toBeNull();
