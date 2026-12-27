@@ -20,37 +20,50 @@
 
 /* The summary tables, two across where two fit beside the sidebar. */
 .hm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 16px}
-/* why a row is not green. The pill keeps its words (a failed step's name): beside a long name the name is the
-   one cut, in the room the pill leaves. */
+/* why a row is not green. The pill keeps its words (a failed step's name), and so does the name: the two share a
+   line that wraps and shows its first row only, so in a row too narrow for both the pill moves to the second row,
+   out of sight, and the name stays whole. A name too long for the row by itself is cut with an ellipsis; the mark
+   before it and the name's card say what the pill said. */
 .hm-why{line-height:20px;white-space:nowrap}
+.hm-grid .dtbl .dtbl-name{flex-wrap:wrap;gap:0 6px;height:24px;max-width:none;overflow:hidden}
+.hm-grid .dtbl .dtbl-name > *{height:24px;line-height:24px}
+.hm-grid .dtbl .dtbl-n{max-width:100%}
 /* an agent's client: its icon, then its words */
 .hm-client{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .hm-client > svg{flex:none;color:var(--muted)}
+/* a tile is a link to its chart: the chevron that says so shows on a wide screen as it does on a phone, where no
+   pointer rests on a tile to bring it out */
+.hm-blk a .go{opacity:1}
 @media (max-width:1151px){
   .hm-grid{grid-template-columns:minmax(0,1fr)}
 }
 /* A table is as wide as its card: the name takes the room the other columns leave (never under 120px) and is
-   cut, as the kit's table does beside a peek, and the other cells stay on one line. */
+   cut, as the kit's table does beside a peek, and the other cells stay on one line. A number at the right keeps
+   20px clear of the words before it: a brief table's 12px between two cells lets "Claude Code" run into "973". */
 @media (min-width:768px){
   .hm-grid .dtbl td{white-space:nowrap}
-  .hm-grid .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0}
+  .hm-grid .dtbl .dtbl-row > .dtbl-title{width:100%;min-width:120px;max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hm-grid .dtbl :is(th,td):not(.r) + :is(th,td).r{padding-left:14px}
 }
 
-/* A budget's use, on one line: a short bar, the percent, then the amounts and the state, cut with an ellipsis
-   where the cell ends. The bar is the kit's meter (styles/meter.css), which is as wide as its box: this gives it
-   the width. */
-.hm-used{display:flex;align-items:center;gap:8px;width:230px}
-.hm-used b{flex:none;font-size:12.5px;font-weight:500}
-.hm-used small{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
-.hm-mtr{flex:none;width:56px}
-/* one table across: the cell has the room for most of the words */
+/* A budget's use: the bar across the cell, and under it the percent, the amounts and the state. The words are
+   whole: the line wraps where the cell ends. The bar is the kit's meter (styles/meter.css), which is as wide as
+   its box. */
+.hm-used{display:flex;flex-direction:column;gap:5px;width:216px;padding:7px 0}
+.hm-used-t{display:block;font-size:12px;line-height:1.4;white-space:normal;color:var(--muted)}
+.hm-used b{font-size:12.5px;font-weight:500;color:var(--text)}
+.hm-used small{font-size:inherit}
+.hm-mtr{flex:none;width:100%}
+/* a budget's row is two lines tall already, so its name wraps where the cell ends and is whole, not cut */
+.hm-grid .dtbl .hm-wrap{white-space:normal;overflow-wrap:anywhere}
+/* one table across: the cell has the room for the words on one line */
 @media (min-width:768px) and (max-width:1151px){
   .hm-used{width:380px}
 }
 
 @media (max-width:767px){
   /* a phone row keeps the short bar and the percent */
-  .hm-used{width:auto}
+  .hm-used{flex-direction:row;align-items:center;gap:8px;width:auto;padding:0}
   .hm-used small{display:none}
   .hm-mtr{width:44px}
   .hm-it{flex-wrap:wrap}

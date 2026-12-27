@@ -2,28 +2,31 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Home's four summary tables: at most five rows each and a link to the whole list. Every table starts with the
-// row's status, and a row that is not green says why in a pill after its name. The keys and the budgets are the
+// row's status, then its name, a linked name with a card, and a row that is not green says why in a pill after it. The keys and the budgets are the
 // get-started row's reads; the other reads are made here, after the row's.
-import { type ReactElement, type ReactNode, useCallback } from 'react';
+import { type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useCallback } from 'react';
 import type { APIKey, SpendReport } from '../../api/types';
-import { ago, count, dateShort, money, percent, utcStamp } from '../../lib/format';
+import { ago, count, dateShort, money, NONE, percent, utcStamp } from '../../lib/format';
+import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { Chip, CostChip, DurationChip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { entityHref } from '../../ui/EntityLink';
+import { entityHref, EntityLink } from '../../ui/EntityLink';
+import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
 import { Button, Card, EmptyState, ErrorState, Icon, type IconName } from '../../ui/kit';
 import { Meter } from '../../ui/Meter';
 import { StatusMark } from '../../ui/StatusIcon';
+import { callsHref as agentCalls } from '../agents/agent';
 import { clientIcon, clientLabel } from '../agents/clients';
 import { type QueryResult, useQuery } from '../analytics/analytics';
-import { blocks, type BudgetList, type BudgetStatus, fillTone, shownState, STATE_WORDS, ticks, usedText } from '../budgets/budgets';
+import { blocks, type BudgetList, type BudgetStatus, fillTone, shownState, STATE_SENTENCE, STATE_WORDS, ticks, usedText } from '../budgets/budgets';
 import { weekStart } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
 import { Block } from './Block';
 import { CONNECT, QUICKSTART, QUICKSTART_DOCS, tracePeek } from './links';
 import type { Read } from './Start';
-import { type AgentRow, agentRows, budgetRows, type OperationRow, operationRows, opsSpec, ROWS, tileSpec, type Why } from './summary';
+import { type AgentRow, agentRows, budgetRows, modelOf, type OperationRow, operationRows, opsSpec, ROWS, tileSpec, type Why } from './summary';
 
 interface TraceList { traces: TraceSummary[] }
 
@@ -45,8 +48,8 @@ export function useSummaryReads(admin: boolean, now: Date): {
 // The status column is as narrow as its icon, so its header is for a screen reader.
 const status = <span className="sr">Status</span>;
 
-// pill is why a row is not green, after its name. It keeps its words: where the two do not fit, the name is the
-// one cut (it is whole on the page the row opens).
+// pill is why a row is not green, after its name. It keeps its words, and so does the name: in a row too narrow for
+// both the pill is the one left out (home.css), and the row's mark and the name's card still say why.
 const pill = (why: Why | undefined, title?: string): ReactNode => why && <Chip size="sm" tone={why.tone} className="hm-why" title={title}>{why.text}</Chip>;
 
 // failed is a trace's pill as the trace list draws it: the failed step, or the first one and how many more.
@@ -56,10 +59,22 @@ function failed(steps: string[]): ReactNode {
   return pill({ text, tone: 'fail' }, `Failed ${steps.length === 1 ? 'step' : 'steps'}: ${steps.join(', ')}`);
 }
 
-// A name is text: the table cuts it, makes it the row's link (rowHref) and draws the pill after it.
-const AGENTS: Column<AgentRow>[] = [
+const callsWord = (n: number) => `${count(n)} ${n === 1 ? 'call' : 'calls'}`;
+
+// A name is the kit's linked name (EntityLink): the link to the record's page, with a card on hover and on keyboard
+// focus. An operation's and a model's card are the kit's own; an agent's, a trace's and a budget's are drawn here
+// from what the row already holds, so a card asks the server nothing. The table draws the pill after the name.
+// The column that names who sent the calls is "Caller", the word the call list has for it.
+const agents = (now: Date): Column<AgentRow>[] => [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (a) => <StatusMark value={a.status} label={a.label} /> },
-  { key: 'name', header: 'Agent', cell: (a) => a.name, after: (a) => pill(a.why) },
+  { key: 'name', header: 'Caller', after: (a) => pill(a.why),
+    cell: (a) => (
+      <EntityLink kind="agent" name={a.name} card={(
+        <HoverCard title={a.name} icon="bot" note={a.label} rows={a.client ? [['Client', clientLabel(a.client)]] : []}
+          chips={<><Chip size="sm">{callsWord(a.calls)} this week</Chip><Chip size="sm">{money(a.cost)} this week</Chip></>}
+          links={[{ label: 'Open agent', href: entityHref('agent', a.name) }, { label: 'Open its calls', href: agentCalls(a.name, [], now, { week: true }) }]} />
+      )} />
+    ) },
   // The client as the Agents list draws it: its icon and its words (agents/clients), never the slug a key holds.
   { key: 'client', header: 'Client', phone: 'hide',
     cell: (a) => a.client && <span className="hm-client"><Icon name={clientIcon(a.client)} size={14} />{clientLabel(a.client)}</span> },
@@ -67,21 +82,62 @@ const AGENTS: Column<AgentRow>[] = [
   { key: 'spend', header: 'Spend', align: 'right', phone: 'end', cell: (a) => money(a.cost) },
 ];
 
-// No Model column: the model an operation runs is worked out from the operation, its group and the project's
-// settings (registry opView), three lists Home reads none of, and the week's query names no model. The column
-// would cost new requests on every load of the page, and so would the count of the operations for "See all".
+// OpModel is the model an operation's calls run on, as its tag: the link to the model's page, with the kit's card.
+// A family is tagged as a family, as the Operations list tags it. The week's query names no model, so the cell
+// reads the registry's operations, groups, project settings and families: four lists every cell of the table
+// shares (lib/objects), read once the table has a row to show. An operation the registry does not hold, or one
+// no level gives a model, has the table's dash; while the lists load the cell is empty.
+function OpModel({ name }: { name: string }): ReactElement | null {
+  const operations = useObjects('operation');
+  const groups = useObjects('group');
+  const settings = useObjects('settings');
+  const families = useObjects('family');
+  if (!operations.data) return operations.error === undefined ? null : <span className="none hide-phone">{NONE}</span>;
+  const model = modelOf(name, operations.data, groups.data, settings.data);
+  if (!model) return <span className="none hide-phone">{NONE}</span>;
+  return families.data?.some((f) => f.name === model)
+    ? <EntityLink kind="family" name={model} variant="tag" title={`Family ${model}`} />
+    : <EntityLink kind="model" name={model} variant="tag" />;
+}
+
 const OPERATIONS: Column<OperationRow>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (o) => <StatusMark tone={o.tone} label={o.label} /> },
-  { key: 'name', header: 'Operation', cell: (o) => o.name, after: (o) => pill(o.why) },
+  { key: 'name', header: 'Operation', cell: (o) => <EntityLink kind="operation" name={o.name} />, after: (o) => pill(o.why) },
+  // A tag says what it is, so its header is left to a screen reader on a phone.
+  { key: 'model', header: 'Model', phone: 'line', phoneLabel: false, cell: (o) => <OpModel name={o.name} /> },
   { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', cell: (o) => count(o.calls) },
   { key: 'spend', header: 'Spend', align: 'right', phone: 'end', cell: (o) => money(o.cost) },
 ];
 
-// A trace's mark is the one its row in the trace list has (summaryStatus), where the row's link opens it: a trace
-// that went on after a failed step is amber "Recovered" in both, and red in neither.
+// plain is a click with no key held: the one a row answers. With a key held the browser opens the link's address.
+const plain = (e: ReactMouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && e.button === 0;
+
+// A trace's mark is the one its row in the trace list has (summaryStatus), where the row opens it: a trace
+// that went on after a failed step is amber "Recovered" in both, and red in neither. Its name links to the trace's
+// own page, the address a new tab opens; a plain click on it opens the trace beside the list, as a click anywhere
+// in its row does and as the trace list's own rows do.
 const TRACES: Column<TraceSummary>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (t) => <StatusMark value={summaryStatus(t)} /> },
-  { key: 'name', header: 'Trace', cell: (t) => t.name || t.trace_id, after: (t) => failed(t.failed_steps) },
+  { key: 'name', header: 'Trace', after: (t) => failed(t.failed_steps),
+    cell: (t) => (
+      <EntityLink kind="trace" name={t.trace_id} mono={!t.name}
+        onClick={(e) => {
+          if (!plain(e)) return;
+          e.preventDefault();
+          navigate(tracePeek(t.trace_id));
+        }}
+        card={(
+          <HoverCard title={t.name || t.trace_id} mono={!t.name} icon="trace" aside={<StatusMark value={summaryStatus(t)} word />}
+            chips={<><DurationChip ms={t.duration_ms} slowMs={5000} /><CostChip usd={t.cost_usd} /><Chip size="sm">{count(t.spans)} {t.spans === 1 ? 'step' : 'steps'}</Chip></>}
+            rows={[
+              ...(t.failed_steps.length ? [[t.failed_steps.length === 1 ? 'Failed step' : 'Failed steps', t.failed_steps.join(', ')] as HoverCardRow] : []),
+              ['Started', `${utcStamp(t.started_at, true)} UTC`],
+            ]}
+            links={[{ label: 'Open beside the list', href: tracePeek(t.trace_id) }, { label: 'Open trace', href: entityHref('trace', t.trace_id) }]} />
+        )}>
+        {t.name || t.trace_id}
+      </EntityLink>
+    ) },
   // A chip says what it is, so its header is left to a screen reader on a phone.
   { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={5000} /> },
   { key: 'cost', header: 'Cost', phone: 'hide', cell: (t) => <CostChip usd={t.cost_usd} /> },
@@ -90,23 +146,29 @@ const TRACES: Column<TraceSummary>[] = [
 ];
 
 const stateOf = (b: BudgetStatus) => shownState(b.spec, b.state);
+// usedWords is what a budget spent, then its state when it is not ok: "$5.02 of $5.00, blocking".
+const usedWords = (b: BudgetStatus) => (stateOf(b) === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[stateOf(b)]}`);
 
 const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (b) => <StatusMark value={stateOf(b)} of="budget" /> },
-  { key: 'name', header: 'Budget', cell: (b) => b.name },
-  // One line: the bar (the kit's meter, in the color the Budgets page gives the row: its state's, the one the mark
-  // beside it shows), the percent, then the amounts and the state, cut where the cell ends. The cut words are whole
-  // in their title, and on the budget's page.
-  { key: 'used', header: 'Used', phone: 'end', cell: (b) => {
-    const words = stateOf(b) === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[stateOf(b)]}`;
-    return (
-      <span className="hm-used">
-        <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state) || undefined} />
-        <b>{percent(b.used)}</b>
-        <small title={words}>{words}</small>
-      </span>
-    );
-  } },
+  { key: 'name', header: 'Budget',
+    cell: (b) => (
+      <EntityLink kind="budget" name={b.name} className="hm-wrap" card={(
+        <HoverCard title={b.name} icon="budget" aside={<StatusMark value={stateOf(b)} of="budget" word />}
+          chips={<Chip size="sm">{usedText(b)}</Chip>} note={STATE_SENTENCE[stateOf(b)]}
+          rows={b.resets_at ? [['Resets', dateShort(b.resets_at)]] : []}
+          links={[{ label: 'Open budget', href: entityHref('budget', b.name) }]} />
+      )} />
+    ) },
+  // The bar across the cell (the kit's meter, in the color the Budgets page gives the row: its state's, the one the
+  // mark beside it shows), and under it the percent, the amounts and the state, whole: the line wraps where the cell
+  // ends and is never cut. A phone row keeps the short bar and the percent (home.css).
+  { key: 'used', header: 'Used', phone: 'end', cell: (b) => (
+    <span className="hm-used">
+      <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec), b.state) || undefined} />
+      <span className="hm-used-t"><b>{percent(b.used)}</b> <small>{usedWords(b)}</small></span>
+    </span>
+  ) },
   { key: 'resets', header: 'Resets', align: 'right', phone: 'hide', cell: (b) => b.resets_at && dateShort(b.resets_at) },
 ];
 
@@ -123,7 +185,8 @@ function part(reads: Read<unknown>[], rows: number, empty: { icon: IconName; tit
 }
 
 // Summary draws nothing until every read has answered once, so the one block of a new project does not flash
-// before the tables. A row opens what its name links to, from anywhere in it and by Enter. started says the
+// before the tables. A row opens what its name links to, from anywhere in it and by Enter: the row is the tab stop,
+// and the right arrow goes on to the name's link, where the card opens. started says the
 // get-started row stands above: it marks the next step as the page's one filled thing, so the block of a new
 // project only links the written quickstart. Without the row the block offers the first call itself.
 export function Summary({ admin, now, keys, budgets, callers, operations, traces, started }: {
@@ -133,12 +196,12 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
   const reads: Read<unknown>[] = [operations, traces, budgets, ...(admin ? [keys, callers] : [])];
   if (reads.some((r) => r.loading && r.data === undefined)) return null;
 
-  const agents = admin ? agentRows(keys.data, callers.data, budgets.data, now) : [];
+  const rows = admin ? agentRows(keys.data, callers.data, budgets.data, now) : [];
   const ops = operationRows(operations.data);
   const recent = (traces.data?.traces ?? []).slice(0, ROWS);
   const caps = budgetRows(budgets.data);
 
-  if (!reads.some((r) => r.error !== undefined) && agents.length + ops.length + recent.length + caps.length === 0) {
+  if (!reads.some((r) => r.error !== undefined) && rows.length + ops.length + recent.length + caps.length === 0) {
     return (
       <Card>
         <EmptyState className="sm" icon="table" title="Nothing to list yet"
@@ -157,29 +220,29 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
     <div className="hm-grid">
       {admin && (
         <Block id="hm-agents" icon="bot" title="Agents" sub="by spend this week" all={{ href: href('agents') }}>
-          {part([keys, callers], agents.length,
+          {part([keys, callers], rows.length,
             { icon: 'bot', title: 'No agents yet', text: 'An agent is a key a coding tool or a script calls with.', action: 'Connect an agent', to: CONNECT },
-            <DataTable brief label="Agents by spend this week" rows={agents.slice(0, ROWS)} columns={AGENTS} rowKey={(a) => a.name}
-              rowHref={agentHref} onRowClick={(a) => navigate(agentHref(a))} />)}
+            <DataTable brief label="Agents by spend this week" rows={rows.slice(0, ROWS)} columns={agents(now)} rowKey={(a) => a.name}
+              onRowClick={(a) => navigate(agentHref(a))} />)}
         </Block>
       )}
       <Block id="hm-ops" icon="ops" title="Operations" sub="by spend this week" all={{ href: href('operations') }}>
         {part([operations], ops.length,
           { icon: 'ops', title: 'No spend this week', text: 'An operation shows here once it is called.', action: 'Open Operations', to: href('operations') },
           <DataTable brief label="Operations by spend this week" rows={ops} columns={OPERATIONS} rowKey={(o) => o.name}
-            rowHref={opHref} onRowClick={(o) => navigate(opHref(o))} />)}
+            onRowClick={(o) => navigate(opHref(o))} />)}
       </Block>
       <Block id="hm-traces" icon="trace" title="Recent traces" all={{ href: href('traces') }}>
         {part([traces], recent.length,
           { icon: 'trace', title: 'No traces yet', text: 'A trace lists once your app sends spans. A call on its own shows under Calls.', action: 'Open Traces', to: href('traces') },
           <DataTable brief label="Recent traces" rows={recent} columns={TRACES} rowKey={(t) => t.trace_id}
-            rowHref={traceHref} onRowClick={(t) => navigate(traceHref(t))} />)}
+            onRowClick={(t) => navigate(traceHref(t))} />)}
       </Block>
       <Block id="hm-budgets" icon="budget" title="Budgets" sub="nearest their limit" all={{ href: href('budgets') }}>
         {part([budgets], caps.length,
           { icon: 'budget', title: 'No budgets yet', text: 'A budget caps what an agent or an operation spends.', action: 'Set a budget', to: href('budgets') },
           <DataTable brief label="Budgets nearest their limit" rows={caps} columns={BUDGETS} rowKey={(b) => b.name}
-            rowHref={budgetHref} onRowClick={(b) => navigate(budgetHref(b))} />)}
+            onRowClick={(b) => navigate(budgetHref(b))} />)}
       </Block>
     </div>
   );
