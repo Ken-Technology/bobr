@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The alerts screen: #/alerts lists the project's alerts, #/alerts/<name> opens one in the side
+// The alerts screen, Monitoring > Alerts: #/alerts lists the project's alerts, #/alerts/<name> opens one in the side
 // panel. The rows are the shared table, filtered by state; a person who may change alerts ticks rows to
 // edit, rename or delete them together. An admin or the change role creates an alert with New alert, in
 // the alert form's drawer; a saved alert opens in its panel.
@@ -13,7 +13,7 @@ import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
+import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { Button, EmptyState, ErrorState, Segmented } from '../../ui/kit';
@@ -22,13 +22,6 @@ import { AlertPanel, State } from './AlertPanel';
 import { type AlertList, type AlertStatus, lastChange, ruleText, sortAlerts, stateOf, valueText, worstSeries } from './alerts';
 import { alertActions } from './AlertsBulk';
 import './alerts.css';
-
-// NOTIFICATION_TABS are the parts of Settings > Notifications: the alert rules here, and the
-// channels they send to.
-export const NOTIFICATION_TABS: { value: 'alerts' | 'channels'; label: string; href: string }[] = [
-  { value: 'alerts', label: 'Alert rules', href: href('alerts') },
-  { value: 'channels', label: 'Channels', href: href('channels') },
-];
 
 // cells are what a line shows past the state: the worst series' value, "<n> series" when there
 // are more, and the last change. A null states is no series.
@@ -126,7 +119,6 @@ export function Alerts({ openName }: { openName?: string }) {
   return (
     <div className="al">
       <SectionHeader tab="alerts" actions={newButton} />
-      <SubTabs label="Notifications" value="alerts" tabs={NOTIFICATION_TABS} />
       {body}
       {creating && (
         <AlertEditor onClose={() => setCreating(false)}

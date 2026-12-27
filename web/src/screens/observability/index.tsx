@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Settings > Integrations, #/observability: the exporters and the ingest. Its channels page,
-// #/channels, is a part of Settings > Notifications and lights that tab.
+// #/channels, is Settings > Notifications.
 import './observability.css';
 import type { ScreenDef } from '../../shell/screens';
 import { ChannelsPage } from './ChannelsPage';
@@ -10,5 +10,5 @@ import { Observability } from './Observability';
 
 export const screens: ScreenDef[] = [
   { path: 'observability', render: (rest) => <Observability tab={rest[0]} /> },
-  { path: 'channels', nav: 'alerts', render: () => <ChannelsPage /> },
+  { path: 'channels', render: () => <ChannelsPage /> },
 ];
