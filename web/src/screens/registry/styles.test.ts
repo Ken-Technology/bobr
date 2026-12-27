@@ -129,10 +129,10 @@ describe('registry stylesheets', () => {
     expect(css).not.toContain('.rg-upr');
   });
 
-  // A model page's More menu is the first of its header's actions. Opened leftward from its button, as a menu opens
-  // elsewhere, it would end past a phone's left edge; Edit and Replace everywhere to its right leave it room.
-  it("opens a header's first More menu rightward on a phone, inside the page", async () => {
-    expect(phone(await sheet('registry.css'))).toContain('.rg .hdr .acts > .more:first-child .more-list{right:auto;left:0}');
+  // A model page's header ends in its More menu and Edit, at the right of a phone. The menu opens leftward from its
+  // button, as the kit's does everywhere: a rule that opened it rightward would end it past the right edge.
+  it("leaves a header's More menu to open as the kit's does on a phone", async () => {
+    expect(await sheet('registry.css')).not.toContain('.more-list');
   });
 
   it("leaves the Models list's toolbar, its docked bar of ticked rows and its hidden status header to the kit", async () => {

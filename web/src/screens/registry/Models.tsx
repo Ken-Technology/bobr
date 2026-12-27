@@ -396,7 +396,7 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
             <MoreMenu label={`More for model ${name}`} items={[
               { key: 'rename', label: 'Rename', run: () => setRenaming(true) },
               { key: 'duplicate', label: 'Duplicate', run: () => setDuplicating(true) },
-              { key: 'replace', label: 'Replace everywhere', icon: 'fallback', run: () => navigate(replaceHref({ from: [name] })) },
+              { key: 'replace', label: 'Replace everywhere', run: () => navigate(replaceHref({ from: [name] })) },
             ]} />
             <Button size="sm" variant="primary" onClick={() => setEditing('form')}>Edit</Button>
           </>
