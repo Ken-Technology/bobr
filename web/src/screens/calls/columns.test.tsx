@@ -42,7 +42,7 @@ describe('the call columns, for any page that lists calls', () => {
     expect(whyOf(row({ status: 'refused', error_kind: 'limited' }))).toEqual({ tone: 'warn', text: "Over bobr's limit" });
     expect(whyOf(row({ status: 'refused' }))).toEqual({ tone: 'warn', text: 'Refused' });
     // A kind it has no words for stays as the ledger writes it.
-    expect(whyOf(row({ status: 'error', error_kind: 'new_kind' }))?.text).toBe('new_kind');
+    expect(whyOf(row({ status: 'error', error_kind: 'new_kind' as CallRow['error_kind'] }))?.text).toBe('new_kind');
   });
 
   it('without day rows writes the date with the time, and without onToggle draws no attempts button', () => {
@@ -50,6 +50,7 @@ describe('the call columns, for any page that lists calls', () => {
     const columns = callColumns({ now: NOW, href: (id) => `#/calls/${id}` });
     expect(columns.map((c) => c.key)).toEqual(['status', 'operation', 'started', 'duration', 'tokens', 'cost', 'model', 'vendor', 'caller', 'tier', 'attempt', 'cache', 'ttft']);
     expect(columns.find((c) => c.key === 'attempt')!.hideable).toBeUndefined();   // nothing in it to lose
+    expect(columns.filter((c) => c.hidden).map((c) => c.key)).toEqual(['cache', 'ttft']);   // off until a person turns them on
     render(<DataTable label="Calls" rows={rows} columns={columns} rowKey={callId} />);
     const table = screen.getByRole('table', { name: 'Calls' });
     expect(within(table).getByTitle('Nov 20, 14:03:27 UTC').textContent).toBe('Nov 20, 14:03:27');

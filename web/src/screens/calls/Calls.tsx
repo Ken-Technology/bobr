@@ -309,18 +309,6 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   }
   const filtered = !list.next && !onlyFailed && (narrowed || !!place.outcome);
 
-  // Load more by keyboard: while pages are left the button keeps the focus; when the last page takes the button
-  // away, the focus goes to the first row that page brought, not to the page's body.
-  const root = useRef<HTMLDivElement>(null);
-  const moreFrom = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    const from = moreFrom.current;
-    if (from === undefined || list.loading) return;
-    moreFrom.current = undefined;
-    const lost = !document.activeElement || document.activeElement === document.body;
-    if (lost && groups.length > from) root.current?.querySelectorAll<HTMLElement>('table[aria-label="Calls"] > tbody > .dtbl-row')[from]?.focus();
-  }, [list.loading, groups.length]);
-
   const toolbar = (
     <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={can(session, 'change')}
@@ -364,7 +352,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   );
 
   return (
-    <div className="calls-page" ref={root}>
+    <div className="calls-page">
       <SectionHeader tab="calls" />
       <PeekLayout toolbar={toolbar}>
         <ListBody label="Calls" density={density}
@@ -374,10 +362,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           // A refused filter is said under the search field, not in the list's place.
           error={list.error} onRetry={list.retry}
           count={groups.length} filtered={filtered} onClear={() => navigate(callHref(openId, []))} empty={empty}
-          onMore={list.next ? () => {
-            moreFrom.current = groups.length;
-            list.more();
-          } : undefined} busy={list.loading}>
+          // After "Load more" ListBody puts the focus on the first call the page brought.
+          onMore={list.next ? list.more : undefined} busy={list.loading}>
           <DataTable label="Calls" rows={groups} columns={cols.columns} rowKey={(g) => callId(g) || String(groups.indexOf(g))} stickyHeader density={density}
             groupBy={(g) => callDay(g, now)}
             onRowClick={(g) => { if (callId(g)) navigate(here(callId(g))); }} activeKey={openId}

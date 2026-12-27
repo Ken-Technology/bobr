@@ -86,6 +86,12 @@ async function openViews(user: UserEvent, name: string | RegExp = 'View: All cal
   await user.click(within(bar()).getByRole('button', { name }));
   return screen.findByRole('dialog', { name: 'Saved views' });
 }
+// showColumns turns on columns that start hidden (Cache, TTFT), from the columns menu.
+async function showColumns(user: UserEvent, ...names: string[]): Promise<void> {
+  await user.click(within(bar()).getByRole('button', { name: /^Columns/ }));
+  for (const name of names) await user.click(await screen.findByRole('checkbox', { name }));
+  await user.keyboard('{Escape}');
+}
 // settle puts text in the search field in one step and commits it with Enter. Text that holds a term is pasted,
 // not typed key by key: a slow run could pause 300 ms inside a half-typed word, and that word would be searched.
 async function settle(user: UserEvent, text: string): Promise<void> {
@@ -104,7 +110,8 @@ describe('calls', () => {
   it('draws a call as the trace list draws a trace: under its day, the status first, a plain name, chips', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });
     const a = await rowOf(/support\.reply/);
-    expect(heads()).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Model', 'Vendor', 'Caller', 'Tier', 'Attempt', 'Cache', 'TTFT']);
+    // Cache and TTFT start hidden: the columns menu turns them on.
+    expect(heads()).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Model', 'Vendor', 'Caller', 'Tier', 'Attempt']);
     expect(table().classList.contains('sticky')).toBe(true);
     expect(table().closest('.peek-list')).toBeTruthy();                       // the list side of the layout
     expect(bar().closest('.peek-tb')).toBeTruthy();                           // the toolbar in its slot
@@ -125,7 +132,7 @@ describe('calls', () => {
     expect([vendor.getAttribute('href'), vendor.classList.contains('mono')]).toEqual(['#/vendors/fake-b', false]);
     expect(within(cell(a, 'Vendor')).getByText('fallback').getAttribute('title')).toBe('Fell back after 2 attempts');
     expect(cell(a, 'Caller').textContent).toBe('–');                          // an empty cell is the table's dash
-    expect(said()).toBe('3 loaded');
+    expect(said()).toBe('3 calls');                                           // every call is loaded
     // No mono column, no dot and word, no legend, no line about stale.
     expect(table().querySelector('th.dtbl-title .mono')).toBeNull();
     expect(document.querySelector('.calls-page .legend2, .calls-page .calls-note, .calls-page .c-dot')).toBeNull();
@@ -136,7 +143,9 @@ describe('calls', () => {
   });
 
   it('puts a call on two lines on a phone: the time at the end of the first, then duration, cost and the vendor', async () => {
-    renderWithApp({ routes, hash: '#/calls' });
+    const { user } = renderWithApp({ routes, hash: '#/calls' });
+    await rowOf(/support\.reply/);
+    await showColumns(user, 'Cache', 'TTFT');
     const a = await rowOf(/support\.reply/);
     expect(td(a, 'Started (UTC)').classList.contains('dtbl-aside')).toBe(true);
     for (const h of ['Duration', 'Cost', 'Vendor']) expect(td(a, h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
@@ -150,7 +159,10 @@ describe('calls', () => {
 
   it('shows tier, attempt, cache, TTFT and the caller, and says what the short heads mean', async () => {
     const B2 = row({ id: B, call_id: B, operation: 'support.classify', model: 'small-1', vendor: 'fake-b', started_at: '2026-11-23T11:50:00Z', cache_status: 'hit', stream: true, ttft_ms: 420, caller: 'ci-bot' });
-    renderWithApp({ routes: [only([A2, A1, B2])], hash: '#/calls' });
+    const { user } = renderWithApp({ routes: [only([A2, A1, B2])], hash: '#/calls' });
+    await rowOf(/support\.reply/);
+    await showColumns(user, 'Cache', 'TTFT');
+    expect(heads().slice(-2)).toEqual(['Cache', 'TTFT']);
     const a = await rowOf(/support\.reply/);
     const b = await rowOf(/support\.classify/);
     expect(cell(a, 'Tier').textContent).toBe('1');
@@ -241,13 +253,13 @@ describe('calls', () => {
     const { user, calls } = renderWithApp({ routes: [paged], hash: '#/calls' });
     const a = await rowOf(/support\.reply/);
     expect(rows()).toHaveLength(3);
-    expect(said()).toBe('3 loaded');
+    expect(said()).toBe('3 loaded');                                              // the server has more
     expect(cell(a, 'Cost').textContent).toBe('$0.01');
     expect(screen.queryByRole('button', { name: 'Show attempts' })).toBeNull();   // call A has one row loaded
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows()).toHaveLength(4));   // A1 joins call A, D is new
-    expect(said()).toBe('4 loaded');
+    expect(said()).toBe('4 calls');                         // and that was the last page
     expect(cell(await rowOf(/support\.reply/), 'Cost').textContent).toBe('$0.02');
     expect(screen.getAllByRole('button', { name: 'Show attempts' })).toHaveLength(1);
     expect(lastList(calls).query.get('cursor')).toBe('p2');
@@ -400,11 +412,17 @@ describe('calls', () => {
   it('hides a column from the columns menu and keeps it hidden, and keeps the row height', async () => {
     const { user } = renderWithApp({ routes, hash: '#/calls' });
     await rowOf(/support\.reply/);
-    await user.click(within(bar()).getByRole('button', { name: 'Columns' }));
+    // Cache and TTFT start hidden, so the list fits a 1280px window.
+    await user.click(within(bar()).getByRole('button', { name: 'Columns, 2 hidden' }));
     await user.click(await screen.findByRole('checkbox', { name: 'Tokens' }));
     expect(within(table()).queryByRole('columnheader', { name: 'Tokens' })).toBeNull();
     expect(JSON.parse(localStorage.getItem('bobr-cols:calls')!)).toEqual(['tokens']);
-    expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Columns, 3 hidden' })).toBeTruthy();
+    // A column that starts hidden is turned on here, and that is kept too.
+    expect((screen.getByRole('checkbox', { name: 'Cache' }) as HTMLInputElement).checked).toBe(false);
+    await user.click(screen.getByRole('checkbox', { name: 'Cache' }));
+    expect(within(table()).getByRole('columnheader', { name: 'Cache' })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('bobr-cols:calls')!)).toEqual(['tokens', '+cache']);
     expect(screen.getByRole('checkbox', { name: 'Started' })).toBeTruthy();   // its menu name, without the unit
     // The status, the operation and the attempts cannot be hidden.
     for (const name of ['Status', 'Operation', 'Attempt']) expect((screen.getByRole('checkbox', { name }) as HTMLInputElement).disabled).toBe(true);
@@ -428,7 +446,7 @@ describe('calls: the toolbar', () => {
   it('holds the view, the range, the scope, the search, Add filter, the columns and the row height, in that order', async () => {
     renderWithApp({ routes: [...routes, viewsRoute()], hash: '#/calls' });
     await rowOf(/support\.reply/);
-    const order = ['View: All calls', 'Time range: All time', 'All', 'Failed', 'Search help', 'Add filter', 'Columns', 'Row height: Comfortable']
+    const order = ['View: All calls', 'Time range: All time', 'All', 'Failed', 'Search help', 'Add filter', 'Columns, 2 hidden', 'Row height: Comfortable']
       .map((name) => within(bar()).getByRole('button', { name }));
     order.slice(1).forEach((b, i) => expect(order[i].compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING, b.textContent ?? '').toBeTruthy());
     expect(order[3].compareDocumentPosition(search()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // the search after the scope

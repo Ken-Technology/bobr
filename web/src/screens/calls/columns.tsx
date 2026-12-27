@@ -130,8 +130,10 @@ export function callColumns({ href, days, open, onToggle }: CallColumnsOptions):
           </span>
         );
       } },
-    { key: 'cache', header: 'Cache', phone: 'hide', cell: (g) => cacheOf(g.latest) },
-    { key: 'ttft', header: <span title={TTFT_NOTE}>TTFT</span>, label: 'TTFT', align: 'right', phone: 'hide', cell: (g) => ttftOf(g.latest) },
+    // Cache and TTFT start hidden (the columns menu turns them on): only a project with the response cache on has
+    // the first and only a streamed call the second, and without them the list fits a 1280px window.
+    { key: 'cache', header: 'Cache', phone: 'hide', hidden: true, cell: (g) => cacheOf(g.latest) },
+    { key: 'ttft', header: <span title={TTFT_NOTE}>TTFT</span>, label: 'TTFT', align: 'right', phone: 'hide', hidden: true, cell: (g) => ttftOf(g.latest) },
   ];
 }
 
