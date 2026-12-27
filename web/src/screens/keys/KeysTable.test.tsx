@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, NONE } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
 import { renderSettled } from '../../test/render';
+import { errorWords } from '../calls/calls';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
 import { quotaBudgetName } from './quotaFixtures';
@@ -231,28 +232,72 @@ describe('agents, API keys and people', () => {
     const card = await screen.findByRole('dialog', { name: 'checkout-web' });
     expect(within(card).getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toBe('#/calls?q=caller%3Acheckout-web&since=2026-12-01&until=2027-01-01');
     expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/checkout-web');
-    // The role in the card is the word the row's chip has.
-    expect(card.textContent).toContain('RoleCall');
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/people' });
     expect(within(row('ana@example.com', 'People')).getByRole('link', { name: 'ana@example.com' }).getAttribute('href'))
       .toBe('#/calls?q=caller%3Aana%40example.com&since=2026-12-01&until=2027-01-01');
   });
 
-  it("places each cell in a phone's two-line row: the name and the spend first, Last used kept, Created left off", async () => {
+  it("says in a name's card what its row does not: its state, its quota's amounts under the bar and its last failure with its time", async () => {
+    const failed: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/calls',
+      reply: (req) => ({ body: { next_cursor: '', calls: req.query.get('q') === 'caller:support-bot -status:ok'
+        ? [{ id: 'r1', call_id: 'c1', caller: 'support-bot', status: 'error', error_kind: 'rate_limited', vendor: 'fake-a', attempt: 1, started_at: '2026-12-15T09:00:00Z' }] : [] } }),
+    };
+    const { calls } = await renderSettled({ routes: [failed, ...routes()], hash: '#/agents' });
+    // Nothing is asked for a card that is not open.
+    expect(calls.some((c) => c.path === '/admin/v1/calls')).toBe(false);
+    fireEvent.mouseEnter(within(row('support-bot')).getByRole('link', { name: 'support-bot' }));
+    const card = await screen.findByRole('dialog', { name: 'support-bot' });
+    const rows = () => Object.fromEntries([...card.querySelectorAll('.hc-row')].map((r) => [r.children[0].textContent, r.children[1].textContent]));
+    await waitFor(() => expect(rows()['Last failure']).toBe(`${errorWords('rate_limited')} on fake-a, 3 h ago`));
+    // The quota is the bar the row has, over the amounts the row's percent stands for, and what it does at its limit.
+    expect(within(card).getByRole('meter', { name: 'support-bot quota used' }).className).toBe('mtr sm qt-bar');
+    expect(rows()['Monthly quota']).toMatch(/^\$[\d,.]+ of \$3,000\.00$/);
+    expect(rows()['At the limit']).toMatch(/^Switch to /);
+    // Its state in words, which the row holds as an icon.
+    expect(card.querySelector('.hc-l')!.textContent).toBe(within(row('support-bot')).getByRole('img').getAttribute('aria-label'));
+    // What the row's own cells say is not said again: no chip of calls, spend or errors, no client and no role.
+    expect(card.querySelector('.hc-chips')).toBeNull();
+    expect(Object.keys(rows())).toEqual(['Monthly quota', 'At the limit', 'Last failure']);
+    expect(calls.filter((c) => c.path === '/admin/v1/calls').map((c) => [c.query.get('q'), c.query.get('limit')])).toEqual([['caller:support-bot -status:ok', '5']]);
+    cleanup();
+    // A key with no quota and no failed attempt says both.
+    await renderSettled({ routes: [failed, ...routes()], hash: '#/agents' });
+    fireEvent.mouseEnter(within(row('ci-deploy')).getByRole('link', { name: 'ci-deploy' }));
+    const other = await screen.findByRole('dialog', { name: 'ci-deploy' });
+    await waitFor(() => expect(other.textContent).toContain('Last failureNone kept'));
+    expect(other.textContent).toContain('QuotaNone: it may spend without a limit of its own');
+    expect(other.querySelector('[role="meter"]')).toBeNull();
+  });
+
+  it("places each cell in a phone's card of at most five lines: the name, the client and the role, the calls and the spend, the quota, the last use", async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     withCreated();
-    expect(within(table()).getByRole('columnheader', { name: /Last used/ }).classList.contains('hide-phone')).toBe(false);
-    expect(cell('support-bot', 'Last used').classList.contains('hide-phone')).toBe(false);
-    expect(cell('support-bot', 'Spend this month').classList.contains('dtbl-aside')).toBe(true);
-    // A second-line cell shows its label before its value.
-    for (const h of ['Last used', 'Client', 'Role', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']) {
-      expect([h, cell('support-bot', h).classList.contains('dtbl-named')]).toEqual([h, true]);
-    }
-    expect(cell('support-bot', 'Created').classList.contains('hide-phone')).toBe(true);
-    // The quota's link has no least width there.
+    const marks = (h: string) => ['dtbl-title', 'dtbl-aside', 'dtbl-named', 'hide-phone'].filter((c) => cell('support-bot', h).classList.contains(c)).join(' ');
+    expect(marks('Name')).toBe('dtbl-title');
+    // The client's icon, the role's chip, a number with its noun and the quota's bar say what they are: no label.
+    for (const h of ['Client', 'Role', 'Spend this month', 'Quota', 'Calls, 7 days']) expect([h, marks(h)]).toEqual([h, '']);
+    // The last use is a date, which a label names.
+    expect(marks('Last used')).toBe('dtbl-named');
+    // The error rate and who made the key are a wider screen's, and the key's page's.
+    for (const h of ['Error rate, 7 days', 'Created']) expect([h, marks(h)]).toEqual([h, 'hide-phone']);
+    // A number is followed by what it counts, where no header stands over it.
+    expect(cell('support-bot', 'Calls, 7 days').querySelector('.ky-n')!.getAttribute('data-unit')).toBe('calls, 7 days');
+    expect(cell('support-bot', 'Spend this month').querySelector('.ky-n')!.getAttribute('data-unit')).toBe('this month');
+    // A wide table shows the numbers alone.
+    expect(value('support-bot', 'Calls, 7 days')).toMatch(/^[\d,]+$/);
     const css = await cssOf('keys.css');
-    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toMatch(/\.ky \.ky-quota\{min-width:0\}/);
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('.ky-n::after');
+    // The quota's link has no least width there.
+    expect(phone).toMatch(/\.ky \.ky-quota\{min-width:0\}/);
+    // The lines in their order: the row's own break after the client and the role, then the numbers on one line,
+    // the quota on its own with its bar beside its words, and the dates last.
+    expect(phone).toMatch(/\.ky \.ky-n::after\{content:" " attr\(data-unit\)/);
+    expect(phone).toMatch(/\.dtbl-row::after\{content:"";order:5;flex-basis:100%/);
+    expect([...phone.matchAll(/td:has\(\.(ky-[a-z]+)\)\{order:(\d)/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['ky-n 6', 'ky-quota 7', 'ky-gone 8', 'ky-used 9']);
+    expect(phone).toMatch(/td:has\(\.ky-quota\) \.qt\{display:flex;flex-direction:row/);
     cleanup();
     // A kind says what it is by itself: no label before it.
     await renderSettled({ routes: routes(), hash: '#/people' });
@@ -294,7 +339,7 @@ describe('agents, API keys and people', () => {
   it('shows who revoked a key by the part before the @, and the whole address on its hover', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents?show=revoked' });
     const gone = cell('triage-agent', 'Revoked').querySelector('.dtbl-v')!.firstElementChild!;
-    expect(gone.className).toBe('ky-nw');
+    expect(gone.className).toBe('ky-nw ky-gone');
     expect(gone.textContent).toBe('Dec 12 by bo');
     expect(gone.getAttribute('title')).toMatch(/^Revoked Dec 12, 2026, \d{2}:\d{2} by bo@example\.com$/);
     // Right after the name.
@@ -421,7 +466,6 @@ describe('agents, API keys and people', () => {
     // The card's way to its calls lists them under both names.
     within(row('support-bot')).getByRole('link', { name: 'support-bot' }).focus();
     const tip = await screen.findByRole('dialog', { name: 'support-bot' });
-    expect(within(tip).getByText('4.0% errors')).toBeTruthy();
     expect(within(tip).getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot%2Chelper-old&/);
     // A key that was never renamed keeps the plain address.
     within(row('ci-deploy')).getByRole('link', { name: 'ci-deploy' }).focus();
@@ -671,7 +715,9 @@ describe('agents, API keys and people', () => {
     });
     await renderSettled({ routes: [quotaOf({}), ...routes()], hash: '#/agents' });
     expect(value('support-bot', 'Quota')).toBe('180% of $5.00, switched');
-    expect(cell('support-bot', 'Quota').querySelector('.qt.over')).not.toBeNull();
+    // Past its limit and letting the calls through is amber, as on Home: red is for a quota that blocks.
+    expect(cell('support-bot', 'Quota').querySelector('.qt')!.className).toBe('qt warn');
+    expect(cell('support-bot', 'Quota').querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
     expect(within(row('support-bot')).getByRole('img', { name: 'Idle: last used 1 h ago' })).toBeTruthy();
     // The model it switched to is in the cell's card, with the amounts.
     fireEvent.mouseEnter(within(cell('support-bot', 'Quota')).getByRole('link'));
@@ -682,6 +728,8 @@ describe('agents, API keys and people', () => {
     cleanup();
     await renderSettled({ routes: [quotaOf({ at_limit: 'block', switch_to: undefined }), ...routes()], hash: '#/agents' });
     expect(value('support-bot', 'Quota')).toBe('180% of $5.00, blocked');
+    expect(cell('support-bot', 'Quota').querySelector('.qt')!.className).toBe('qt over');
+    expect(cell('support-bot', 'Quota').querySelector('.mtr-fill')!.className).toBe('mtr-fill fail');
     expect(within(row('support-bot')).getByRole('img', { name: 'Blocked: its quota is used up' }).getAttribute('data-tone')).toBe('fail');
     // Amber from its alert on, before the limit.
     cleanup();
@@ -893,16 +941,6 @@ describe('a row, the sort and the footer of a tab', () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-
-  it('shows who made a key on a phone, in the second line of its row', async () => {
-    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
-    await renderSettled({ routes: routes(), hash: '#/agents' });
-    // No hover on a phone, so the whole address is written. The column is on without the columns menu.
-    const made = cell('ci-deploy', 'Created');
-    expect(made.classList.contains('hide-phone')).toBe(false);
-    expect(made.classList.contains('dtbl-named')).toBe(true);
-    expect(made.querySelector('.dtbl-v')!.textContent).toMatch(/^.+ by ana@example\.com$/);
   });
 
   it('writes a role as its word, in the cell, the filter and the drawer', async () => {

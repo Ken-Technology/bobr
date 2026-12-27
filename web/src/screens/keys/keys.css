@@ -23,6 +23,9 @@
 .ky .ky-more{font-size:12px;color:var(--muted)}
 /* the quota is one link, its bar over its line; the bar keeps a width in a cell that has none of its own */
 .ky .ky-quota{display:block;min-width:120px;max-width:180px;color:inherit;text-decoration:none}
+/* a name's card: the quota's bar over its amounts, the bar as wide as the card's column of values. The card is
+   drawn over the page, outside .ky. */
+.ky-cq{display:flex;flex-direction:column;gap:5px;padding-top:6px}
 
 /* the revoke drawer's words; the drawer draws in place, under .ky */
 .ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
@@ -38,4 +41,19 @@
 
 @media (max-width:767px){
   .ky .ky-quota{min-width:0}
+  /* A phone's card is at most five lines, in one order on the three tabs: the name with its status; the client and
+     the role; the calls and the spend, each number followed by what it counts, as the Operations list writes its
+     numbers; the quota, its bar beside its words; then the last use, and for a revoked key when it was revoked.
+     The kit's row wraps where a line is full, so the row's second break (its first is the kit's, under the name)
+     ends the client's line, and the quota and the dates each take a line of their own. */
+  .ky .ky-n::after{content:" " attr(data-unit);font-size:12.5px;font-weight:400;color:var(--muted)}
+  .ky .dtbl:not(.brief) .dtbl-row::after{content:"";order:5;flex-basis:100%;height:0;margin-top:-6px}
+  .ky .dtbl:not(.brief) .dtbl-row > td:has(.ky-n){order:6;color:var(--text)}
+  .ky .dtbl:not(.brief) .dtbl-row > td:has(.ky-quota){order:7}
+  .ky .dtbl:not(.brief) .dtbl-row > td:has(.ky-gone){order:8}
+  .ky .dtbl:not(.brief) .dtbl-row > td:has(.ky-used){order:9}
+  /* the quota on one line: a bar of one width in every card, then "86% of $2,300.00" */
+  .ky .dtbl:not(.brief) .dtbl-row > td:has(.ky-quota) .qt{display:flex;flex-direction:row;align-items:center;gap:10px}
+  .ky .dtbl:not(.brief) .dtbl-row > td:has(.ky-quota) .qt > .qt-bar[role="meter"]{flex:0 0 120px;width:120px}
+  .ky .dtbl:not(.brief) .dtbl-row > td:has(.ky-quota) .qt > .qt-t{flex:0 1 auto;min-width:0}
 }

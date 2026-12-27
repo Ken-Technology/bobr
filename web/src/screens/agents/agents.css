@@ -42,3 +42,9 @@
 .cn .cn-plain{margin:0;font-size:13px;color:var(--text-2)}
 .cn .cn-live{margin:0;font-size:13px}
 .cn .cn-live:not(:empty){margin-bottom:10px}
+/* "Just a key" is one choice among the clients' cards, so at rest it has their border and their ground: the kit
+   draws a card from scratch outlined in the stronger line, which read as the picked one beside six quiet cards.
+   The ring shows only once it is picked (.on, the kit's). */
+.cn .tcard.scratch:not(.on){background:var(--surface);box-shadow:var(--sh-card)}
+.cn .tcard.scratch:not(.on):hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}
+.cn .tcard.scratch .tcard-kind{background:var(--well)}

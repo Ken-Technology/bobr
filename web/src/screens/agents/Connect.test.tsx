@@ -111,6 +111,18 @@ describe('connect an agent: the grid', () => {
     expect(document.activeElement).toBe(picked);
   });
 
+  it('draws "Just a key" with the border of the cards beside it at rest: the ring is for the picked one', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const own = fs.readFileSync(`${dir}/agents.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const kit = fs.readFileSync(`${dir}/../../styles/cards.css`, 'utf8');
+    // What a client's card has at rest in the kit is what the scratch card has here, and the picked ring is left alone.
+    const rest = /\.tcard\{[^}]*background:(var\(--[a-z-]+\));[^}]*box-shadow:(var\(--[a-z-]+\))/.exec(kit)!;
+    expect(own).toContain(`.cn .tcard.scratch:not(.on){background:${rest[1]};box-shadow:${rest[2]}}`);
+    expect(own).not.toMatch(/\.tcard\.scratch\.on/);
+  });
+
   it('opens "Just a key" from the scratch card', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
     await user.click(screen.getByRole('button', { name: 'Just a key' }));
