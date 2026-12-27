@@ -6,7 +6,7 @@
 // the range, the grouping, the filter and the open chart.
 import type { ReactElement, ReactNode } from 'react';
 import { ApiError } from '../../api/client';
-import type { APIKey } from '../../api/types';
+import type { APIKey, CallList } from '../../api/types';
 import { delta, NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -15,9 +15,10 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { termOf } from '../../ui/filter';
 import { Button, EmptyState } from '../../ui/kit';
 import { StatTile } from '../../ui/StatTile';
-import { columnOf, drillHref, formatValue, totalOf } from '../analytics/analytics';
+import { columnOf, drillQuery, formatValue, totalOf } from '../analytics/analytics';
+import { FIRST_CALL } from '../calls/SendCall';
 import { kindOf } from '../keys/spenders';
-import { type DashAddress, dashHref, GROUP_OPTIONS } from './address';
+import { callsHref, type DashAddress, dashHref, GROUP_OPTIONS } from './address';
 import { ChartPeek } from './ChartPeek';
 import { DashBar, DashRange } from './DashBar';
 import { DashGrid } from './DashGrid';
@@ -65,7 +66,9 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   // own is the grouping with none in the address: the preset's, or each chart's own on a stored dashboard.
   const own = d.preset ? (d.by ?? 'none') : 'own';
   const group = a.group === undefined ? own : (a.group ?? 'none');
-  const groups = d.preset ? GROUP_OPTIONS : [{ value: 'own', label: 'As saved' }, ...GROUP_OPTIONS];
+  // Where the callers are the agents, the cards say "By agent": the bar's row for that grouping says Agent too.
+  const offered = agents.length ? GROUP_OPTIONS.map((o) => (o.value === 'caller' ? { ...o, label: 'Agent' } : o)) : GROUP_OPTIONS;
+  const groups = d.preset ? offered : [{ value: 'own', label: 'As saved' }, ...offered];
   const where = [agents.length ? termOf({ key: 'caller', op: 'eq', values: agents }) : '', a.where.trim()].filter(Boolean).join(' ');
   const scope: Scope = {
     ...windowOf(a, clock.now), by: group === 'own' ? undefined : group === 'none' ? null : group, where, compare: d.tiles.length > 0,
@@ -78,6 +81,13 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   // A filter the server refuses fails every request the same way: it is said once.
   const refused = answers.map((x) => x.error).find((e): e is ApiError => e instanceof ApiError && e.status === 400);
   const blank = !waiting && answers.length > 0 && answers.every((x) => x.data !== undefined && x.data.rows.length === 0);
+  // A preset with nothing to draw and no filter may be a project that has not sent a call yet: one call of any
+  // time is asked for, to know. Then the way on is the first call, not asking the range again. A project's own
+  // dashboard keeps its header's one filled button, Add chart, so it is not asked.
+  const unfiltered = blank && d.preset && !a.where.trim();
+  const ledger = useApi<CallList>(unfiltered ? '/admin/v1/calls' : null, { limit: 1 });
+  const asking = unfiltered && ledger.loading;
+  const first = unfiltered && ledger.data !== undefined && ledger.data.calls.length === 0;
   const byLabel = agents.length ? 'agent' : undefined;
   const words = a.since && a.until ? undefined : WORDS[a.range];
   // A change of range, grouping or filter keeps an open chart open.
@@ -85,6 +95,8 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   // Closing a chart, or stepping to another, drops how it compared and ranked.
   const shut = { chart: undefined, compare: undefined, order: undefined };
   const onRange = (range: string) => go({ range, since: undefined, until: undefined });
+  // A custom range from the chip is a fixed window, which wins over the range in the address.
+  const onDates = (since: string, until: string) => go({ since, until });
   const clear = <Button onClick={() => go({ where: '' })}>Clear filter</Button>;
   const refresh = () => {
     clock.refresh();
@@ -98,7 +110,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   // each one a person stepped through.
   const step = (to: ChartDef) => replaceHash(dashHref({ ...a, ...shut, chart: to.key }));
   // The open chart covers the dashboard's bar on a phone, so its own bar has the range chip too.
-  const range = <DashRange address={a} onRange={onRange} />;
+  const range = <DashRange address={a} onRange={onRange} onDates={onDates} />;
 
   return (
     <div className="dash">
@@ -106,7 +118,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
       <div className="dash-bar">
         {tabs}
         <DashBar address={a} group={group} groups={groups}
-          onRange={onRange}
+          onRange={onRange} onDates={onDates}
           onGroup={(g) => go({ group: g === own ? undefined : g === 'none' ? null : g })}
           onWhere={(w) => go({ where: w })} />
       </div>
@@ -114,6 +126,8 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
         {refused ? <EmptyState icon="warn" title="This filter cannot run" action={clear}>{refused.message}</EmptyState>
           : d.charts.length === 0 ? empty
           : blank && a.where.trim() ? <EmptyState icon="filter" title="No calls match this filter" action={clear}>Clear the filter to see every call in the range.</EmptyState>
+          : asking ? <div className="dash-wait" role="status" aria-label="Loading the dashboard" />
+          : first ? <EmptyState icon="chart" title="No calls yet" {...FIRST_CALL}>Every call that goes through the gateway is counted here within a minute.</EmptyState>
           : blank ? <EmptyState icon="chart" title="No calls in this range" action={<Button onClick={refresh}>Refresh</Button>}>Calls made through bobr show up here within a minute.</EmptyState>
           : (
             <>
@@ -131,7 +145,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                         value={t && res?.data ? formatValue(t.value, columnOf(res.data, m).unit) : NONE}
                         delta={change ? { text: change, tone: 'neutral' } : undefined}
                         hint={!change ? undefined : a.since && a.until ? 'vs the window before' : (VS[a.range] ?? 'vs the window before')}
-                        href={drillHref({ where, by: [], keys: [], measure: m, since: scope.since, until: scope.until })} />
+                        href={callsHref(drillQuery({ where, by: [], keys: [], measure: m, since: scope.since, until: scope.until }))} />
                     );
                   })}
                 </div>

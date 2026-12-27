@@ -376,7 +376,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           // A name in both groups is open as the person's own.
           if (name === place.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
-      <RangeChip label="Time range" value={dates ? 'dates' : (place.range ?? 'all')} options={ranges}
+      <RangeChip label="Time range" value={dates ? 'dates' : (place.range ?? 'all')} options={ranges} hour
+        onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === 'all' ? undefined : r, since: undefined, until: undefined })} />
       <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
         options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />

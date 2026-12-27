@@ -3,7 +3,8 @@
 
 // Settings > Access > Members and roles, #/access: who signs in to the project and with which role. Keys and
 // agents are under Agents. Edit opens the project settings form (ProjectForm.tsx) on the members and on what only
-// admins may change.
+// admins may change. With no member yet, the empty list's Add members is that button, filled, and the header draws
+// no Edit beside it.
 import { useState } from 'react';
 import type { SettingsSpec } from '../../api/types';
 import { can, useSession } from '../../session/session';
@@ -11,7 +12,7 @@ import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Chip } from '../../ui/Chip';
 import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
-import { ProjectEditor, type ProjectSection } from './ProjectForm';
+import { ProjectEditor, type ProjectSection, ROLE_LABEL } from './ProjectForm';
 import { editRole, type Registry, specOf } from './registry';
 
 // Member is a members key in words: an email as it is; "@example.com", which matches every email at that
@@ -35,6 +36,8 @@ export function AccessPage({ r }: { r: Registry }) {
   const [editing, setEditing] = useState(false);
   const s = specOf<SettingsSpec>(r.settings);
   const members = Object.entries(s.members ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
+  // adds: the empty list draws Add members, which opens the editor Edit opens.
+  const adds = admin && !keyOnly && members.length === 0;
   let body;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
   else if (r.loading) body = null;
@@ -50,16 +53,18 @@ export function AccessPage({ r }: { r: Registry }) {
                 {members.map(([who, role]) => (
                   <div key={who} className="rg-tr rg-member">
                     <Member who={who} />
-                    {/* Two looks, neither a colour: a role that changes things is filled, one that only reads is outlined. */}
-                    <Chip outline={role !== 'admin' && role !== 'change'}>{role}</Chip>
+                    {/* Two looks, neither a colour: a role that changes things is filled, one that only reads is outlined.
+                        It reads as the account menu and the members form name it: "Admin", "Read". */}
+                    <Chip outline={role !== 'admin' && role !== 'change'}>{ROLE_LABEL[role] ?? role}</Chip>
                   </div>
                 ))}
               </div>
             ) : (
               keyOnly
-                ? <EmptyState icon="users" title="No members yet.">{SSO_LATER}</EmptyState>
+                ? <EmptyState icon="users" title="No members yet">{SSO_LATER}</EmptyState>
                 : (
-                  <EmptyState icon="users" title="No one can sign in to this project yet." action={admin && <Button onClick={() => setEditing(true)}>Add members</Button>}>
+                  <EmptyState icon="users" title="No one can sign in to this project yet"
+                    action={admin && <Button variant="primary" onClick={() => setEditing(true)}>Add members</Button>}>
                     Add an email, or a whole domain, with a role.
                   </EmptyState>
                 )
@@ -76,7 +81,7 @@ export function AccessPage({ r }: { r: Registry }) {
     <>
       <SectionHeader
         tab="access"
-        actions={admin && !r.loading && !r.error && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+        actions={admin && !r.loading && !r.error && !adds && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
       />
       {body}
       {editing && <ProjectEditor object={r.settings} sections={ACCESS_SECTIONS} onClose={() => setEditing(false)} onSaved={() => r.reload()} />}

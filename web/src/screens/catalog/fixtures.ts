@@ -5,6 +5,7 @@
 // three vendors offering acme/swift-3 at large-1's prices (fake-a's lowered to the price its model list and the
 // inbox's large-1 item show), acme/swift-2 retiring, and a preview from
 // another lab. The builders let a test change one answer and keep the rest.
+import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { CatalogChange, CatalogDiff, CatalogModel, CatalogModelDetail, CatalogModelList, Listing, ListingList, Offer } from './types';
 
@@ -123,6 +124,8 @@ const notFound = (message: string) => ({ status: 404, body: { error: { code: 'no
 
 export const fixtures: FixtureRoute[] = [
   { method: 'GET', path: /^\/admin\/v1\/catalog\/models$/, reply: (req) => ({ body: modelsAnswer(req.query) }) },
+  // The catalog's size, which the Catalog tab's count is read from (shell/counts.tsx).
+  { method: 'GET', path: '/admin/v1/catalog/status', reply: () => ({ body: { ready: true, models: MODELS.length, offers: OFFERS.length, sources: [] } satisfies components['schemas']['CatalogStatus'] }) },
   {
     method: 'GET',
     path: /^\/admin\/v1\/catalog\/models\/([^/]+)\/([^/]+)$/,

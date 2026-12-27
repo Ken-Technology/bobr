@@ -59,9 +59,18 @@ export function Facts({ m, title = 'Facts', children }: { m: CatalogModel; title
 
 const OFFER_COLUMNS = ['Provider', 'Id', 'Input', 'Output', 'Cache', 'Context', 'Thinking', 'Status', 'Retires', 'Linked by'];
 
-function retires(o: Offer): string {
+// retires is when an offer retires and what follows it: "2026-12-14, successor acme/swift-3". The day is the first
+// line and the successor the second, on one line with an ellipsis where the column is narrow and all of it on the
+// hover, the way the shared table cuts a long cell: the ten columns then fit the card at 1280px.
+function retires(o: Offer): ReactNode {
   if (!o.retires_at) return '-';
-  return o.successor ? `${o.retires_at}, successor ${o.successor}` : o.retires_at;
+  if (!o.successor) return o.retires_at;
+  return (
+    <span className="ct-ret" title={`${o.retires_at}, successor ${o.successor}`}>
+      <span>{o.retires_at}, </span>
+      <span className="ct-cut">successor {o.successor}</span>
+    </span>
+  );
 }
 
 // Offers is a table, one row per offer; on a phone each row is a card, its cells labelled.

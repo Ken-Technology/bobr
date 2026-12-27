@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { type BudgetStatus, dateTime } from '../budgets/budgets';
 import {
-  alertWords, type BudgetAlert, type BudgetPreview, burnPoints, chartLabel, dayEnd, dayStart, DAY, delivery, focusOn, forecastLine, lookupBucket,
+  alertWords, alertBand, type BudgetAlert, type BudgetPreview, burnPoints, burnSeries, chartLabel, dayEnd, dayStart, DAY, delivery, focusOn, forecastLine, lookupBucket,
   windowEnd, windowText, bucketMatches, bucketParts, bucketText,
 } from './budget';
 
@@ -132,6 +132,65 @@ describe('budget detail rules', () => {
     // No forecast: the average since the window began, 4.1 over 24.5 days.
     const avg = forecastLine(month(), NOW)!;
     expect(avg[1].v).toBeCloseTo(4.1 + (4.1 / 24.5) * 5.5);
+  });
+
+  it('reads the burn and its forecast at even steps counted from now, with the ends of the window and of the forecast', () => {
+    const start = T('2026-11-01T00:00:00Z');
+    const end = T('2026-12-01T00:00:00Z');
+    const out = T('2026-11-28T18:00:00Z');
+    const points = burnPoints(month(), preview, NOW);
+    const s = burnSeries(points, [{ t: NOW, v: 4.1 }, { t: out, v: 5 }], start, end);
+    // A step a day from now (noon), back to the start and on to the end: so the lines are straight where they meet.
+    expect(s.times[0]).toBe(start);
+    expect(s.times.at(-1)).toBe(end);
+    expect(s.times).toEqual([...s.times].sort((a, b) => a - b));
+    const at = (t: number) => s.times.indexOf(t);
+    expect(at(NOW)).toBe(25);
+    expect(at(T('2026-11-01T12:00:00Z'))).toBe(1);
+    expect(at(T('2026-11-24T12:00:00Z'))).toBe(24);
+    expect(at(T('2026-11-26T12:00:00Z'))).toBe(26);
+    // The moment the forecast ends takes the place of the step nearest it, Nov 28 at noon.
+    expect(at(T('2026-11-28T12:00:00Z'))).toBe(-1);
+    expect(at(out)).toBe(28);
+    expect(s.times).toHaveLength(32);
+    // The spend is read off the line: flat at 0 until Nov 23, straight between a day's end and a crossing, up to now.
+    expect(s.spent[at(T('2026-11-10T12:00:00Z'))]).toBe(0);
+    expect(s.spent[at(T('2026-11-23T12:00:00Z'))]).toBeCloseTo(1.75);
+    expect(s.spent[at(T('2026-11-24T12:00:00Z'))]).toBeCloseTo(3.5 + (0.5 * 12) / 18);
+    expect(s.spent[at(NOW)]).toBe(4.1);
+    expect(s.spent.slice(at(NOW) + 1).every((v) => v === null)).toBe(true);
+    // The forecast starts where the spend is now, reaches the limit when it runs out, and stops there.
+    expect(s.forecast.slice(0, at(NOW)).every((v) => v === null)).toBe(true);
+    expect(s.forecast[at(NOW)]).toBe(4.1);
+    expect(s.forecast[at(T('2026-11-26T12:00:00Z'))]).toBeCloseTo(4.1 + (0.9 * 24) / 78);
+    expect(s.forecast[at(out)]).toBe(5);
+    expect(s.forecast.slice(at(out) + 1).every((v) => v === null)).toBe(true);
+
+    // No forecast: the series is all gaps. A day's window steps by the hour, a year's by more than a day.
+    const none = burnSeries(points, null, start, end);
+    expect(none.times).toHaveLength(32);
+    expect(none.forecast.every((v) => v === null)).toBe(true);
+    const day = burnSeries([{ t: start, v: 0 }, { t: start + DAY / 2, v: 1 }], null, start, start + DAY);
+    expect(day.times).toHaveLength(25);
+    expect(day.spent[6]).toBeCloseTo(0.5);
+    expect(day.spent[13]).toBeNull();
+    const year = burnSeries([{ t: start, v: 0 }, { t: start + 100 * DAY, v: 1 }], null, start, start + 365 * DAY);
+    expect(year.times.length).toBeLessThanOrEqual(42);
+    expect(year.times.at(-1)).toBe(start + 365 * DAY);
+    // A window that has only begun: its start and now, then the steps to its end.
+    const fresh = burnSeries([{ t: start, v: 0 }, { t: start, v: 0 }], null, start, end);
+    expect(fresh.times[0]).toBe(start);
+    expect(fresh.spent[0]).toBe(0);
+    expect(fresh.spent[1]).toBeNull();
+  });
+
+  it('says where the budget alerts as a band under the limit', () => {
+    expect(alertBand([0.8], 5)).toEqual({ from: 4, to: 5, label: 'Alerts from 80%' });
+    expect(alertBand([0.9, 0.7], 500)).toEqual({ from: 350, to: 500, label: 'Alerts at 70% and 90%' });
+    expect(alertBand([0.5, 0.75, 0.9], 10)?.label).toBe('Alerts at 50%, 75% and 90%');
+    // A mark at the limit is the limit's own line.
+    expect(alertBand([1], 5)).toBeUndefined();
+    expect(alertBand([], 5)).toBeUndefined();
   });
 
   it('forecasts nothing for a spent bucket, or an observe budget with no forecast', () => {

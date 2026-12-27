@@ -115,6 +115,7 @@ describe('Settings > History', () => {
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'wrong group');
     await user.click(within(dialog).getByRole('button', { name: 'Undo 2 changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Undid 2 changes. One entry in history.')).toBeTruthy();
     const undos = calls.filter((c) => c.path === '/admin/v1/change-sets/12/revert');
     expect(undos.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(undos[1].headers['X-Bobr-Reason']).toBe('wrong group');
@@ -130,7 +131,10 @@ describe('Settings > History', () => {
 
   it('says when ?set= names no set', async () => {
     await renderSettled({ routes: routes(), hash: '#/history?set=99' });
-    expect(screen.getByText('No change set 99.')).toBeTruthy();
+    const none = screen.getByText('No change set 99').closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(none).getByText('The link may be old, or the set may belong to another project.')).toBeTruthy();
+    expect(within(none).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['All changes', '#/history', 'btn pri']]);
   });
 
   it('keeps only what bobr changed by itself with ?actor=upstream', async () => {
@@ -155,6 +159,7 @@ describe('Settings > History', () => {
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'too early');
     await user.click(within(dialog).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Reverted the change to the model small-1.')).toBeTruthy();
     expect(reverts(calls).map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(reverts(calls)[1].headers['X-Bobr-Reason']).toBe('too early');
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/changes')).toHaveLength(2));
@@ -430,20 +435,61 @@ describe('Settings > History: the rest of what it says', () => {
     expect(document.body.textContent).not.toMatch(/the spec/); // the old words named a spec
   });
 
-  it('says when there is nothing to list', async () => {
+  // emptyState is the list's empty state by its title: its sentence, and its one button.
+  const emptyState = (title: string) => {
+    const box = screen.getByText(title).closest<HTMLElement>('.empty')!;
+    const buttons = box.querySelectorAll<HTMLElement>('.btn');
+    expect(buttons).toHaveLength(1);
+    return { box, says: box.querySelector('.empty-b')?.textContent, button: buttons[0] };
+  };
+
+  it('says when there is nothing to list, and leads to where a change is made', async () => {
     await renderSettled({ routes: [pageOf({ changes: [], next_cursor: '', change_sets: [] })], hash: '#/history' });
-    expect(screen.getByText('No changes yet.')).toBeTruthy();
+    const { box, says, button } = emptyState('No changes yet');
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(says).toBe('A change to an operation, a model or any other object of this project lists here, with its revert.');
+    expect(button.textContent).toBe('Open Operations');
+    expect(button.getAttribute('href')).toBe('#/operations');
+    expect(screen.queryByText('No changes yet.')).toBeNull(); // the plain line it was
   });
 
-  it('says when bobr changed nothing by itself, on the whole list or on the page read', async () => {
+  it('says when bobr changed nothing by itself, and leads to the page that says what it changes', async () => {
     const people = { changes: [PAGE.changes[2]], next_cursor: '', change_sets: [] };
     await renderSettled({ routes: [pageOf(people)], hash: '#/history?actor=upstream' });
-    expect(screen.getByText('bobr has changed nothing on its own yet.')).toBeTruthy();
-    cleanup();
-    // A full page of people's changes, with more after it.
+    const { box, says, button } = emptyState('bobr has changed nothing on its own yet');
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(says).toBe('What your rules let bobr apply by itself lists here, with its revert.');
+    expect(button.textContent).toBe('Open Upstream changes');
+    expect(button.getAttribute('href')).toBe('#/upstream');
+  });
+
+  it('says when bobr made none of the changes read so far, and loads more from there', async () => {
+    // A full page of people's changes, with more after it: one change by bobr.
     const full = Array.from({ length: 50 }, (_, i) => change(400 - i, 'model', 'small-1', { price: { input: i } }, { price: { input: i + 1 } }, { actor: 'bo@example.com' }));
-    await renderSettled({ routes: [pageOf({ changes: full, next_cursor: '351', change_sets: [] })], hash: '#/history?actor=upstream' });
-    expect(screen.getByText('bobr made none of the newest 50 changes.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+    const own = change(350, 'model', 'small-1', { price: { input: 0.5 } }, { price: { input: 0.75 } }, { actor: 'upstream', actor_kind: 'system' });
+    const { user } = await renderSettled({
+      routes: [pageOf({ changes: full, next_cursor: '351', change_sets: [] }, { changes: [own], next_cursor: '', change_sets: [] })], hash: '#/history?actor=upstream',
+    });
+    const { says, button } = emptyState('bobr made none of the newest 50 changes');
+    expect(says).toBe('Older changes are not loaded yet.');
+    expect(button.textContent).toBe('Load more');
+    // The one Load more is the empty state's: the list's foot draws no second one.
+    expect(screen.getAllByRole('button', { name: 'Load more' })).toHaveLength(1);
+    await user.click(button);
+    await waitFor(() => expect(document.querySelector('.hs-list .empty')).toBeNull());
+    expect(document.querySelectorAll('.hs-list .chg')).toHaveLength(1);
+  });
+
+  it('says in the empty state that more changes did not load', async () => {
+    const full = Array.from({ length: 50 }, (_, i) => change(400 - i, 'model', 'small-1', { price: { input: i } }, { price: { input: i + 1 } }, { actor: 'bo@example.com' }));
+    let asked = 0;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/changes',
+      reply: () => (asked++ === 0 ? { body: { changes: full, next_cursor: '351', change_sets: [] } } : { status: 500, body: { error: { code: 'internal', message: 'down' } } }),
+    };
+    const { user } = await renderSettled({ routes: [flaky], hash: '#/history?actor=upstream' });
+    await user.click(emptyState('bobr made none of the newest 50 changes').button);
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not load more changes.');
+    expect(emptyState('bobr made none of the newest 50 changes').button.textContent).toBe('Load more');
   });
 });

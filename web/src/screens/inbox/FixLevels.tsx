@@ -173,7 +173,7 @@ export function FixLevelsAction(p: ActionProps): ReactNode {
   if (!p.canChange) return null;
   return (
     <>
-      <Button size="sm" variant={p.item.actions[0] === 'fix_levels' ? 'primary' : 'outline'} onClick={() => setOpen(true)}>Fix levels</Button>
+      <Button size="sm" variant={p.item.actions[0] === 'fix_levels' && !p.outline ? 'primary' : 'outline'} onClick={() => setOpen(true)}>Fix levels</Button>
       {open && <FixDialog {...p} onClose={() => setOpen(false)} />}
     </>
   );
