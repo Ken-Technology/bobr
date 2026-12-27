@@ -770,7 +770,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
 
   return (
     <Sheet initialFocus={base ? 'title' : 'field'} title={titled} onClose={requestClose} cancelLabel={editable ? 'Cancel' : 'Close'}
-      primary={primary} footer={footer} size={p.wide ? 'wide' : 'md'} className="oe" aria-labelledby={titleId}
+      primary={primary} footer={footer} size={p.wide ? 'wide' : 'md'} className="oe oe-sheet" aria-labelledby={titleId}
       preview={p.preview && (
         <FormBoundary reset={key} noun={noun}>
           <Draw form={() => p.preview!(draft)} />

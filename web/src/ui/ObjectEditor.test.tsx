@@ -1731,8 +1731,8 @@ describe('object-editor.css', () => {
     // footer out of the drawer.
     expect(valueOf('.panel.oe .pbody', 'min-height')).toBe('0');
     // In a sheet the editor adds no scroll box of its own, and its footer sits in the sheet's footer slot.
-    expect(valueOf('.sht .oe-scroll', 'overflow')).toBe('visible');
-    expect(valueOf('.sht .oe-foot', 'border-top')).toBe('0');
+    expect(valueOf('.oe-sheet .oe-scroll', 'overflow')).toBe('visible');
+    expect(valueOf('.oe-sheet .oe-foot', 'border-top')).toBe('0');
   });
 });
 
@@ -1741,7 +1741,9 @@ describe('the editor on a sheet', () => {
     await setup();
     const dialog = screen.getByRole('dialog', { name: 'budget support-cap' });
     expect(dialog.closest('.sht')).not.toBeNull();
+    // oe is the editor's class, which the drawers of the screens share; oe-sheet marks the editor on its sheet.
     expect(dialog.classList.contains('oe')).toBe(true);
+    expect(dialog.classList.contains('oe-sheet')).toBe(true);
     const foot = footer();
     expect(dialog.contains(foot)).toBe(true);
     expect(foot.textContent).toContain('No changes yet');
