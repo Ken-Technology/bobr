@@ -1,25 +1,29 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One call's detail: its chips, its captured request and response as Input and Output, its attributes
-// (the header facts and stats, the route, the timeline of vendor attempts, the tokens) and its feedback,
-// drawn in the step frame (CallParts.tsx) the traces screen uses too. CallPanel is that detail in a side
-// panel. Captured text comes from an outside caller: it is only ever React text, never markup, a link or
-// an image source.
-import { type ReactElement, type ReactNode, useId, useMemo, useState } from 'react';
+// One call's detail: its chips and tags, its attempts, its captured request and response as Input and Output,
+// its attributes (the header facts and stats, the route, the tokens) and its feedback, drawn in the step frame
+// (CallParts.tsx) the traces screen uses too. CallPanel is that detail in a peek: beside the call list, or
+// floating over another page. Captured text comes from an outside caller: it is only ever React text, never
+// markup, a link or an image source.
+import { type ReactElement, type ReactNode, useContext, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
+import type { components } from '../../api/schema';
 import type { CallDetail, CallRow, CaptureText, ModelThinking, ThinkingLevels } from '../../api/types';
-import { duration, money, tokens, utcStamp } from '../../lib/format';
+import { count, duration, money, tokens, utcStamp, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
-import { Button, EmptyState, ErrorState, Icon, type IconName, Kbd, Panel, Pill, Status } from '../../ui/kit';
-import { StatusIcon } from '../../ui/StatusIcon';
-import { ValueRows } from '../../ui/ValueRows';
-import { tierName } from '../registry/Load';
+import { EntityLink } from '../../ui/EntityLink';
+import { Section } from '../../ui/form';
+import { Button, EmptyState, ErrorState, Icon, type IconName, IdChip, Pill, Status } from '../../ui/kit';
+import { Peek } from '../../ui/Peek';
+import { StatusMark } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
+import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import type { TenantKeyList } from '../registry/registry';
-import { errorWords, finishNote, pickOf, span, statusOf, thinkingLine, traceLink, zeroRetention } from './calls';
-import { StepFrame, StepSection, type StepTab, TextSection } from './CallParts';
+import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, zeroRetention } from './calls';
+import { StepFrame, StepHolder, StepSection, type StepTab, TextSection } from './CallParts';
 import { CallRoute } from './CallRoute';
 import { parseRequest, parseResponse } from './capture';
 import { MediaFacts } from './MediaFacts';
@@ -28,41 +32,89 @@ import { CallEval } from '../datasets/Dataset';
 
 const is404 = (e: unknown) => e instanceof ApiError && e.status === 404;
 
-// Attempt is one vendor attempt: its route entry, how it ended, the thinking level it ran with and what
-// its vendor was sent (model is the levels route's entry for its model, absent when not known), and its cost.
-function Attempt({ a, model }: { a: CallRow; model?: ModelThinking }) {
+type ModelOf = (a: CallRow) => ModelThinking | undefined;
+
+// attemptNotes are the lines only the call knows about an attempt: the thinking level it ran with and what
+// its vendor was sent (model is the levels route's entry for its model, absent when not known), and how it
+// ended in words, the finish note of an answer or the vendor's message of a failure. null when it has neither.
+function attemptNotes(a: CallRow, model?: ModelThinking): ReactNode {
   const ok = a.status === 'ok';
-  let line: string;
-  if (ok) line = `Answered in ${duration(a.latency_ms ?? 0)}`;
-  else if (a.status === 'refused') line = a.error_kind ? `Refused: ${errorWords(a.error_kind)}` : 'Refused';
-  else {
-    const http = a.http_status && a.http_status !== 200 ? ` (${a.http_status})` : '';
-    line = `${a.error_kind ? errorWords(a.error_kind) : 'Failed'}${http} after ${duration(a.latency_ms ?? 0)}`;
-  }
-  const note = ok ? finishNote(a.finish_reason) : a.error_message;
   const thinking = thinkingLine(a, model);
+  const note = ok ? finishNote(a.finish_reason) : a.error_message;
+  if (!thinking && !note) return null;
   return (
-    <div className="at">
-      <span className={ok ? 'nd ok' : 'nd x'}><Icon name={ok ? 'check' : 'x'} size={12} /></span>
-      <div>
-        <div className="t1">
-          {a.vendor} <span className="mono muted vm">{a.vendor_model}</span> <span className="tr">{tierName(a.tier ?? 0)}</span>
-        </div>
-        <div className="t2">{line}</div>
-        {thinking && (
-          <div className="t2 th">
-            {thinking.text}
-            {thinking.wire && <> <span className="mono muted">{thinking.wire}</span></>}
-          </div>
-        )}
-        {note && <div className={ok ? 't2 fn' : 't2 em'}>{note}</div>}
-      </div>
-      <div className="t3">{money(a.cost_usd ?? 0)}</div>
-    </div>
+    <>
+      {thinking && (
+        <span className="sd-at-l sd-at-th">
+          {thinking.text}
+          {thinking.wire && <> <span className="mono muted">{thinking.wire}</span></>}
+        </span>
+      )}
+      {note && <span className={ok ? 'sd-at-l sd-at-fn' : 'sd-at-l sd-at-em'}>{note}</span>}
+    </>
   );
 }
 
-function Tokens({ a }: { a: CallRow }) {
+// whyNot is why an attempt did not answer, for the chip in its row: the error kind in words with the HTTP
+// status when the vendor answered with one that is not 200 ("Rate limit (429)"), the status alone when the
+// row names no kind, '' for an answer and for a failure that says neither.
+function whyNot(a: CallRow): string {
+  if (a.status === 'ok') return '';
+  const http = a.http_status && a.http_status !== 200 ? a.http_status : undefined;
+  if (a.error_kind) return `${errorWords(a.error_kind)}${http ? ` (${http})` : ''}`;
+  return http ? `HTTP ${http}` : '';
+}
+
+// Attempts is the call's own ledger, the section that leads the step where no trace leads it with its own
+// (traces/StepDetail.tsx draws the same section from the trace's rows, and its styles are that section's):
+// one row per vendor attempt, with its status, its vendor and that vendor's model, its tier (counted from 0,
+// as the list counts them), how long it took, why it did not answer and what it cost, then the lines only
+// the call knows. It folds, and starts open: a call is opened for its attempts as often as for its text.
+function Attempts({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf }): ReactElement {
+  const n = attempts.length;
+  const rows: [string, ReactNode][] = attempts.map((a, i) => {
+    const why = whyNot(a);
+    return [
+      `Attempt ${count(i + 1)}, tier ${count(a.tier ?? 0)}`,
+      <span className="sd-at">
+        <StatusMark value={a.status} ended word />
+        {a.vendor && <EntityLink kind="vendor" name={a.vendor} />}
+        <span className="mono muted">{a.vendor_model}</span>
+        <span className="chips">
+          <DurationChip ms={a.latency_ms ?? 0} fail={a.status === 'error'} />
+          {why && <Chip tone={a.status === 'refused' ? 'warn' : 'fail'} title={a.error_kind || undefined}>{why}</Chip>}
+          {(a.cost_usd ?? 0) > 0 && <CostChip usd={a.cost_usd ?? 0} />}
+        </span>
+        {attemptNotes(a, modelOf(a))}
+      </span>,
+    ];
+  });
+  return (
+    <Section fold className="sd-sec sd-atts" title="Attempts" aside={<span className="sd-n">{`${count(n)} ${n === 1 ? 'attempt' : 'attempts'}`}</span>}>
+      <KeyValues plain className="sd-at-rows" rows={rows} />
+    </Section>
+  );
+}
+
+// AttemptNotes are those lines alone, for Attributes where a trace's own section leads the step: that section
+// has the attempts and not these lines. Nothing when no attempt has one.
+function AttemptNotes({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf }): ReactElement | null {
+  const rows: [string, ReactNode][] = [];
+  attempts.forEach((a, i) => {
+    const notes = attemptNotes(a, modelOf(a));
+    if (notes) rows.push([`Attempt ${count(i + 1)}`, <span className="sd-at">{notes}</span>]);
+  });
+  if (!rows.length) return null;
+  return (
+    <>
+      <h3 className="ps-h">Attempt notes</h3>
+      <KeyValues plain className="sd-at-rows sd-at-notes" rows={rows} />
+    </>
+  );
+}
+
+// tokenBoxes are the tokens an attempt used, a box a kind: cache writes only when it wrote any.
+function tokenBoxes(a: CallRow): [string, number][] {
   const u = a.usage ?? {};
   const writes = (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0);
   const boxes: [string, number][] = [
@@ -72,15 +124,20 @@ function Tokens({ a }: { a: CallRow }) {
     ['Thinking', u.reasoning_tokens ?? 0],
   ];
   if (writes > 0) boxes.push(['Cache writes', writes]);
+  return boxes;
+}
+
+function Tokens({ a }: { a: CallRow }) {
+  const raw = a.usage?.raw;
   return (
     <div className="tk">
       <div className="toks">
-        {boxes.map(([label, n]) => <div key={label}><small>{label}</small><b>{tokens(n)}</b></div>)}
+        {tokenBoxes(a).map(([label, n]) => <div key={label}><small>{label}</small><b>{tokens(n)}</b></div>)}
       </div>
-      {u.raw && (
+      {raw && (
         <details className="vusage">
           <summary>Vendor's usage</summary>
-          <ValueRows value={u.raw} />
+          <ValueRows value={raw} />
         </details>
       )}
     </div>
@@ -132,8 +189,8 @@ function TraceLine({ id, template }: { id: string; template?: string }) {
           {copied ? 'Copied' : 'Copy'}
         </Button>
       )}
-      {external && <a href={external} target="_blank" rel="noopener noreferrer">Open trace</a>}
-      {own && <a href={own}>Open trace</a>}
+      {external && <a className="link" href={external} target="_blank" rel="noopener noreferrer">Open trace</a>}
+      {own && <a className="link" href={own}>Open trace</a>}
     </div>
   );
 }
@@ -147,17 +204,20 @@ function noText(last: CallRow): string {
 }
 
 // useCaptured asks for the text only when no attempt is sensitive and one kept text. note says why there
-// is no text to show; wait is true while the text loads.
+// is no text to show, once, where it leads the step; empty is the one word each section then says in place
+// of "No input text.", which is left for text that was kept and holds none; wait is true while the text
+// loads; sent is the text itself, for the JSON side.
 function useCaptured(id: string, attempts: CallRow[]) {
   const sensitive = attempts.find((a) => a.sensitive);
   const kept = attempts.some((a) => a.has_capture);
   const capture = useApi<CaptureText & { truncated?: boolean }>(
     !sensitive && kept ? `/admin/v1/calls/${encodeURIComponent(id)}/capture` : null,
   );
-  // Each text can be megabytes, and the list behind the panel draws it again often: parse once per answer.
+  // Each text can be megabytes, and the list beside the peek draws it again often: parse once per answer.
   const request = useMemo(() => parseRequest(capture.data?.request ?? ''), [capture.data]);
   const response = useMemo(() => parseResponse(capture.data?.response ?? ''), [capture.data]);
   let note: ReactNode;
+  let empty: string | undefined;
   if (sensitive) {
     note = (
       <Note icon="lock" title="Not stored">
@@ -166,51 +226,74 @@ function useCaptured(id: string, attempts: CallRow[]) {
           : `${sensitive.operation} is marked sensitive. bobr keeps tokens, cost and timing for it, but never the request or response text.`}
       </Note>
     );
+    empty = 'Not stored.';
   } else if (!kept) {
     note = <Note icon="info" title="No text was kept">{noText(attempts[attempts.length - 1])}</Note>;
+    empty = 'Not kept.';
   } else if (capture.error) {
-    note = is404(capture.error)
+    const gone = is404(capture.error);
+    note = gone
       ? <Note icon="info" title="The text has expired">Captured text is kept for the number of days in the project's settings.</Note>
       : <ErrorState className="cerr" error={capture.error} onRetry={capture.reload} />;
+    empty = gone ? 'Expired.' : 'Not loaded.';
   }
   const data = capture.data;
-  return { note, wait: !note && !data, request: data ? request : undefined, response: data ? response : undefined, truncated: !!data?.truncated };
+  return {
+    note, empty, wait: !note && !data,
+    request: data ? request : undefined, response: data ? response : undefined,
+    // The text itself, for the JSON side: what was sent and what came back, whole.
+    sent: data ? { request: data.request || undefined, response: data.response || undefined } : undefined,
+    truncated: !!data?.truncated,
+  };
 }
 
-// Detail is a call's attributes: when and who, the trace, the stats, the route, each vendor attempt, the
-// tokens, the media facts and, for an evaluation call, its verdicts.
-function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; traceUrl?: string }) {
+// whoFacts are the facts on the first lines of a call's attributes: when it started, its id, who it ran for,
+// who paid, the privacy it asked for and whether it was met, and the model a pick chose.
+function whoFacts(id: string, first: CallRow, last: CallRow): ReactElement[] {
+  const pick = pickOf(last);
+  const facts: (ReactElement | false | undefined | '')[] = [
+    first.started_at && <span key="at">{`${utcStamp(first.started_at, true)} UTC`}</span>,
+    <span key="id" className="mono">{first.call_id || id}</span>,
+    last.tenant && <span key="tenant">Tenant <span className="mono">{last.tenant}</span></span>,
+    last.entity && <span key="entity">Entity <span className="mono">{last.entity}</span></span>,
+    last.payer === 'tenant'
+      ? <span key="payer">Paid by tenant <KeyHint tenant={last.tenant} id={last.tenant_key_id} /></span>
+      : <span key="payer">Paid by operator</span>,
+    last.privacy && (
+      <span key="privacy">
+        Privacy <span className="mono">{last.privacy}</span> <Status tone={last.privacy_met ? 'ok' : 'fail'}>{last.privacy_met ? 'met' : 'not met'}</Status>
+      </span>
+    ),
+    pick && (
+      <span key="pick">
+        Picked <span className="mono">{pick.picked}</span>
+        {pick.stale && <> <Pill tone="amber" title={`${last.model} ran: the pick is no longer allowed`}>stale</Pill></>}
+      </span>
+    ),
+  ];
+  return facts.filter((f): f is ReactElement => Boolean(f));
+}
+
+// factCount is how many facts a call's attributes hold, for the section's tab, as a span's step counts its own:
+// the first lines (whoFacts), the trace, the three stats, "Left out" and a box a kind of tokens. The route, the
+// media facts and the verdicts have reads and sections of their own and are not counted.
+function factCount(id: string, attempts: CallRow[]): number {
+  const first = attempts[0];
+  const last = attempts[attempts.length - 1];
+  return whoFacts(id, first, last).length + (last.trace_id || first.trace_id ? 1 : 0) + 3 + (last.left_out ? 1 : 0) + tokenBoxes(last).length;
+}
+
+// Detail is a call's attributes: when and who, the trace, the stats, the route, the tokens, the media facts
+// and, for an evaluation call, its verdicts. notes are the attempts' own lines, given where a trace's section
+// leads the step and they would otherwise be lost.
+function Detail({ id, attempts, traceUrl, notes }: { id: string; attempts: CallRow[]; traceUrl?: string; notes?: ReactNode }) {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
   const traceId = last.trace_id || first.trace_id;
   const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
-  const pick = pickOf(last);
-  // The vendors' words for the thinking levels, read once for every attempt. A failed read is not shown:
-  // each attempt's thinking line falls back to bobr's words.
-  const levels = useApi<ThinkingLevels>('/admin/v1/thinking/levels');
-  const modelOf = (a: CallRow) => levels.data?.models.find((m) => m.name === a.model);
   return (
     <>
-      <div className="pmeta">
-        {first.started_at && <span>{`${utcStamp(first.started_at, true)} UTC`}</span>}
-        <span className="mono">{first.call_id || id}</span>
-        {last.tenant && <span>Tenant <span className="mono">{last.tenant}</span></span>}
-        {last.entity && <span>Entity <span className="mono">{last.entity}</span></span>}
-        {last.payer === 'tenant'
-          ? <span>Paid by tenant <KeyHint tenant={last.tenant} id={last.tenant_key_id} /></span>
-          : <span>Paid by operator</span>}
-        {last.privacy && (
-          <span>
-            Privacy <span className="mono">{last.privacy}</span> <Status tone={last.privacy_met ? 'ok' : 'fail'}>{last.privacy_met ? 'met' : 'not met'}</Status>
-          </span>
-        )}
-        {pick && (
-          <span>
-            Picked <span className="mono">{pick.picked}</span>
-            {pick.stale && <> <Pill tone="amber" title={`${last.model} ran: the pick is no longer allowed`}>stale</Pill></>}
-          </span>
-        )}
-      </div>
+      <div className="pmeta">{whoFacts(id, first, last)}</div>
       {traceId && <TraceLine id={traceId} template={traceUrl} />}
       <div className="pstats">
         <div><small>Cost</small><b>{money(cost)}</b></div>
@@ -222,8 +305,7 @@ function Detail({ id, attempts, traceUrl }: { id: string; attempts: CallRow[]; t
         </div>
       </div>
       <CallRoute attempts={attempts} />
-      <h3 className="ps-h">Attempts</h3>
-      <div className="att">{attempts.map((a, i) => <Attempt key={a.id || i} a={a} model={modelOf(a)} />)}</div>
+      {notes}
       {last.left_out && <Note icon="info" title="Left out">{last.left_out}</Note>}
       <h3 className="ps-h">Tokens</h3>
       <Tokens a={last} />
@@ -255,33 +337,56 @@ export type Call = ReturnType<typeof useCall>;
 
 type StepProps = { traceUrl?: string; tab?: StepTab; onTab?(tab: StepTab): void; header?: boolean; open?: StepTab[] };
 
+// useScoreCount is how many scores a call has, for the Feedback tab: 0 when the route has none for it, and
+// undefined while it loads and when it cannot be read (the section then says so itself). The section's own part
+// (CallEval) reads the same route to draw them.
+function useScoreCount(callId: string): number | undefined {
+  const scores = useApi<components['schemas']['ScoreList']>(`/admin/v1/calls/${encodeURIComponent(callId)}/scores`);
+  if (scores.data) return scores.data.scores?.length ?? 0;
+  return is404(scores.error) ? 0 : undefined;
+}
+
 function CallBody({ id, attempts, traceUrl, tab, onTab, header = true, open }: { id: string; attempts: CallRow[] } & StepProps) {
   const first = attempts[0];
   const last = attempts[attempts.length - 1];
-  const st = statusOf(last);
   const cost = attempts.reduce((sum, a) => sum + (a.cost_usd ?? 0), 0);
   const u = last.usage ?? {};
   const used = (u.input_tokens ?? 0) + (u.cache_read_tokens ?? 0) + (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0)
     + (u.reasoning_tokens ?? 0) + (u.output_tokens ?? 0);
   const text = useCaptured(id, attempts);
+  // A trace that leads the step with its own Attempts section (StepHeld.lead) is the one place they show:
+  // the call then adds none, and keeps only its own lines about them, under Attributes.
+  const led = Boolean(useContext(StepHolder)?.lead);
+  // The vendors' words for the thinking levels, read once for every attempt. A failed read is not shown:
+  // each attempt's thinking line falls back to bobr's words.
+  const levels = useApi<ThinkingLevels>('/admin/v1/thinking/levels');
+  const modelOf: ModelOf = (a) => levels.data?.models.find((m) => m.name === a.model);
+  const scores = useScoreCount(first.call_id || id);
   return (
     // The call's own rules sit under .calls-page; sd-call is display: contents.
     <div className="calls-page sd-call">
-      <StepFrame icon="calls" title={<span className="mono">{last.operation}</span>} idChip={first.call_id || id} header={header}
-        tab={tab} onTab={onTab} open={open} lead={text.note}
+      <StepFrame icon="calls" title={last.operation || first.call_id || id} idChip={first.call_id || id} idLabel="call id" header={header}
+        tab={tab} onTab={onTab} open={open}
+        lead={<>{text.note}{!led && <Attempts attempts={attempts} modelOf={modelOf} />}</>}
         meta={<>
-          {header && <span className="sd-st"><StatusIcon tone={st.tone} label={st.text} />{st.text}</span>}
+          {header && <StatusMark className="sd-st" value={last.status} word />}
           <DurationChip ms={span(first, last)} />
           {used > 0 && <TokensChip n={used} />}
           <CostChip usd={cost} />
-          {last.model && <Chip mono>{last.model}</Chip>}
-          {last.vendor && <Chip>{last.vendor}</Chip>}
+        </>}
+        tags={<>
+          {last.operation && <EntityLink kind="operation" name={last.operation} variant="tag" />}
+          {last.model && <EntityLink kind="model" name={last.model} variant="tag" />}
+          {last.vendor && <EntityLink kind="vendor" name={last.vendor} variant="tag" />}
         </>}>
-        <TextSection tab="input" parsed={text.request} wait={text.wait} />
-        <TextSection tab="output" parsed={text.response} wait={text.wait}
+        <TextSection tab="input" parsed={text.request} sent={text.sent?.request} wait={text.wait} empty={text.empty} />
+        <TextSection tab="output" parsed={text.response} sent={text.sent?.response} wait={text.wait} empty={text.empty}
           note={text.truncated && 'Cut to the capture size limit: the start was kept.'} />
-        <StepSection tab="attributes" title="Attributes"><Detail id={id} attempts={attempts} traceUrl={traceUrl} /></StepSection>
-        <StepSection tab="feedback" title="Feedback"><CallEval key={id} id={id} attempts={attempts} /></StepSection>
+        {/* Each tab says how much its section holds, as on a span's step: the facts here, the scores there. */}
+        <StepSection tab="attributes" title="Attributes" count={factCount(id, attempts)}>
+          <Detail id={id} attempts={attempts} traceUrl={traceUrl} notes={led ? <AttemptNotes attempts={attempts} modelOf={modelOf} /> : undefined} />
+        </StepSection>
+        <StepSection tab="feedback" title="Feedback" count={scores}><CallEval key={id} id={id} attempts={attempts} /></StepSection>
       </StepFrame>
     </div>
   );
@@ -303,25 +408,35 @@ export function CallStep({ id, ...step }: { id: string } & StepProps): ReactElem
   return <CallView id={id} call={call} {...step} />;
 }
 
-// CallPanel is the call in a side panel, named by its operation, with every section open: a call is
-// opened for its attempts and route as often as for its text.
-export function CallPanel({ id, traceUrl, onClose }: { id: string; traceUrl?: string; onClose(): void }): ReactElement {
+// copyLink puts the address of the page on the clipboard and says so, or says it could not.
+function copyLink() {
+  const done = () => toast('Copied the link to this call.');
+  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
+  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+  if (!clipboard?.writeText) failed();
+  else clipboard.writeText(location.href).then(done, failed);
+}
+
+// CallPanel is the call in a peek, with every section open: a call is opened for its attempts and route as
+// often as for its text. Its bar is the trace peek's: the status mark, the name as the row that opened it
+// says it (a step's name under a StepHolder, else the operation, else the call id), the id to copy, the
+// start time and Copy link. onPrev, onNext and position come from a list that knows the call's place;
+// without them the bar has no moves.
+export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position }: {
+  id: string; traceUrl?: string; onClose(): void; onPrev?(): void; onNext?(): void; position?: string;
+}): ReactElement {
   const call = useCall(id);
-  const titleId = useId();
-  const st = call.last && statusOf(call.last);
+  const held = useContext(StepHolder);
+  const first = call.attempts[0];
+  const callId = first?.call_id || id;
   return (
-    <Panel
-      className="cpanel"
-      aria-labelledby={titleId}
-      onClose={onClose}
-      actions={<Kbd className="hide-phone">Esc</Kbd>}
-      title={
-        <span id={titleId} className="cp-t">
-          {call.last ? <><span className="mono">{call.last.operation}</span><Status tone={st!.tone}>{st!.text}</Status></> : 'Call'}
-        </span>
-      }
-    >
+    <Peek className="cpanel" onClose={onClose} onPrev={onPrev} onNext={onNext} position={position}
+      status={call.last && <StatusMark value={call.last.status} />}
+      title={<span className="cp-t">{held?.title ?? (call.last ? call.last.operation || callId : 'Call')}</span>}
+      idChip={<IdChip className="calls-id" value={callId} label="call id" />}
+      meta={first?.started_at ? <span title="Started, UTC">{utcWhen(first.started_at, new Date())}</span> : undefined}
+      onCopyLink={copyLink}>
       <CallView id={id} call={call} traceUrl={traceUrl} header={false} open={ALL} />
-    </Panel>
+    </Peek>
   );
 }

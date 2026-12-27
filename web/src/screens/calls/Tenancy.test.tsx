@@ -179,7 +179,8 @@ describe('calls: tenancy', () => {
     expect(within(link.closest('tr')!).getByRole('img', { name: 'Refused' })).toBeTruthy();
 
     window.location.hash = `#/calls/${A}`;
-    expect(await screen.findByText('Refused: No vendor meets the privacy need')).toBeTruthy();
+    const ledger = await screen.findByRole('region', { name: 'Attempts' });
+    expect(within(ledger).getByText('No vendor meets the privacy need').classList.contains('warn')).toBe(true);
     const m = meta();
     expect(within(m).getByText('region=eu').parentElement?.textContent).toBe('Privacy region=eu not met');
     const notMet = within(m).getByText('not met');

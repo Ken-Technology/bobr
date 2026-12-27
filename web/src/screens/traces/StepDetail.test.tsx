@@ -157,7 +157,9 @@ describe('step detail: a step that went through bobr', () => {
     await within(panel).findByRole('link', { name: 'support.reply' });
     expect(within(panel).getByRole('link', { name: 'Open call' })).toBeTruthy();
     expect(within(panel).getByRole('tablist', { name: 'Step' })).toBeTruthy();
-    expect(within(within(panel).getByRole('region', { name: 'Attributes' })).getByRole('heading', { name: 'Attempts' })).toBeTruthy();
+    // The trace's ledger leads the call; the call adds no second list of attempts under Attributes.
+    expect(within(panel).getAllByRole('region', { name: 'Attempts' })).toHaveLength(1);
+    expect(within(within(panel).getByRole('region', { name: 'Attributes' })).queryByRole('heading', { name: 'Attempts' })).toBeNull();
     // The step keeps the row's measures and says the records it ran for, as linked tags.
     const meta = panel.querySelector<HTMLElement>('.sd-meta')!;
     expect(within(meta).getByText('Success')).toBeTruthy();
