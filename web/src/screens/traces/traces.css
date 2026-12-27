@@ -85,9 +85,10 @@
 .traces-page .tv-tm-label{display:flex;align-items:center;gap:8px;min-width:0}
 .traces-page .tv-tm-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .traces-page .tv-tm-ms{flex:none;color:var(--muted)}
-/* a bar is a thin pill on its track, in the ink of the first series; a failed step's is red */
+/* a bar is a thin pill on its track (3px is half the track, so its ends are round), in the ink of the first series; a
+   failed step's is red, and so is its status mark, not its name */
 .traces-page .tv-tm-track{position:relative;height:6px;border-radius:99px;background:var(--track);overflow:hidden}
-.traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:99px;background:var(--series-1)}
+.traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--series-1)}
 .traces-page .tv-tm-row.failed .tv-tm-bar{background:var(--red-dot)}
 
 /* the step totals: the box the kit table's header sticks in */
