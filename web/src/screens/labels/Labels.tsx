@@ -438,7 +438,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
       <PageHeader
         icon="label"
         title={rubric}
-        crumbs={[{ label: 'Labels', href: href('labels') }]}
+        crumbs={[{ label: 'Label queues', href: href('labels') }]}
         actions={!missing && (
           <span className="lb-agree">
             <span className="muted hide-phone">Judge agrees with you</span>

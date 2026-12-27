@@ -493,7 +493,7 @@ describe('labels', () => {
     expect(window.location.hash).toBe('#/labels');
     expect(screen.getByRole('heading', { name: 'Evals' })).toBeTruthy();
     // The tab says how many queues there are, as every tab over a list does.
-    expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Labels 2' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Evals' })).getByRole('link', { name: 'Label queues 2' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('says in each row how many more held-out labels each judge of its rubric needs, the judge a link to its page', async () => {
