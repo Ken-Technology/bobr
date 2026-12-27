@@ -388,9 +388,10 @@ const openPanels: number[] = [];
 
 // landing is where the focus goes on a page when nothing else can take it back: the first row of its list (the
 // row itself when it takes the focus, else its link), or the page's heading, which takes the focus from a script
-// only.
+// only. A table that is not the kit's counts by its first row that is a stop for Tab, as Toast's landFocus
+// counts it, so the two never disagree about a page.
 function landing(page: ParentNode): HTMLElement | null {
-  const row = page.querySelector<HTMLElement>('.dtbl-row');
+  const row = page.querySelector<HTMLElement>('.dtbl-row') ?? page.querySelector<HTMLElement>('tbody tr[tabindex="0"]');
   const inRow = row?.matches('[tabindex]:not([tabindex="-1"])') ? row : row?.querySelector<HTMLElement>('a[href], button:not(:disabled)');
   if (inRow) return inRow;
   const heading = page.querySelector<HTMLElement>('.hdr .title, h1');
