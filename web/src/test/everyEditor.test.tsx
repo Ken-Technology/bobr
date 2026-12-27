@@ -93,9 +93,9 @@ const PATHS: Path[] = [
   { screen: 'registry', name: "change an operation's model", route: '#/operations/support.reply', open: (u) => editor(u, 'Change model', OP) },
   { screen: 'registry', name: "change an operation's thinking", route: '#/operations/support.reply', open: (u) => editor(u, 'Change thinking', OP) },
   { screen: 'registry', name: "edit an operation's settings", route: '#/operations/support.reply',
-    open: (u) => editor(u, 'Edit settings of support.reply', OP) },
+    open: (u) => editor(u, 'Change settings', OP) },
   { screen: 'registry', name: "an operation's privacy and picks", route: '#/operations/support.reply',
-    open: (u) => editor(u, 'Edit privacy and picks of support.reply', /support\.reply/) },
+    open: (u) => editor(u, 'Change privacy and picks', /support\.reply/) },
   { screen: 'registry', name: 'delete an operation, from its More menu', route: '#/operations/support.reply',
     open: async (u) => {
       const drawer = await editor(u, 'Edit', OP);

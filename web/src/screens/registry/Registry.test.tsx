@@ -975,10 +975,12 @@ describe('registry: screens', () => {
     renderWithApp({ routes: routes([], family), hash: '#/operations/support.reply' });
     const link = await screen.findByRole('link', { name: 'swift' });
     expect(link.getAttribute('href')).toBe('#/families/swift');
-    expect(link.closest('.model')?.textContent).toBe('Family swift, on swift-2');
+    // The Model card's lines: the model the family runs now, the family the operation names, and the route's vendors.
+    const lines = [...link.closest('dl')!.querySelectorAll('.rg-kvr')].map((r) => [r.querySelector('dt')?.textContent, r.querySelector('dd')?.textContent]);
+    expect(lines).toEqual([['Model', 'swift-2'], ['Family', 'swift'], ['Vendors', 'fake-a']]);
+    expect(link.className).toBe('chip ol');
     expect(screen.getByRole('link', { name: 'swift-2' }).getAttribute('href')).toBe('#/models/swift-2');
     expect(screen.queryByText('This model is not in the registry.')).toBeNull();
-    expect(screen.getByText(/^Served by/).textContent).toBe('Served by fake-a');
     expect([...document.querySelectorAll('.lad-l span.x')].map((x) => x.textContent)).toEqual(['None', 'Minimal', 'Medium', 'Max']);
 
     cleanup();
@@ -1239,7 +1241,7 @@ describe('registry: editing', () => {
     expect((await screen.findAllByRole('link', { name: 'large-1' })).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change model' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit privacy and picks of support.reply' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change privacy and picks' })).toBeNull();
   });
 
   it('creates an operation in a form: checks the name first, then writes with expected version 0 and no note', async () => {

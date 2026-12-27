@@ -50,7 +50,7 @@ describe('the model card of the registry lists', () => {
     expect([...line.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['4,690 calls, 24 hours', '$862.94', '4.1 s p95']);
     expect(line.querySelectorAll('.chip')[2].querySelector('svg')).toBeTruthy();
     expect(line.querySelector('.chip.fail, .chip.warn')).toBeNull();
-    expect(rows()).toEqual({ Type: 'Chat', Vendors: 'fake-a, fake-b', 'Fallback tiers': '1', Price: '$3.00 in, $15.00 out per 1M tokens' });
+    expect(rows()).toEqual({ Type: 'Chat', Vendors: 'fake-a, fake-b', 'Fallback tiers': '1', 'Per 1M tokens': '$3.00 in, $15.00 out' });
     expect(screen.getByRole('link', { name: 'Open model' }).getAttribute('href')).toBe('#/models/large-1');
     const calls = new URLSearchParams(screen.getByRole('link', { name: 'Calls, last 24 hours' }).getAttribute('href')!.split('?')[1]);
     expect(calls.get('model')).toBe('large-1');

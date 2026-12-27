@@ -26,6 +26,7 @@ export function modelDaySpec(now: number = Date.now()): QuerySpec {
   return { grain: 'calls', measures: ['calls', 'call_latency_p95_ms', 'cost_usd'], by: ['model'], since: dayStart(now), limit: TOP, order: '-calls' };
 }
 
+const PER_1M = ' per 1M tokens';
 const word = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // note is a line the list adds under the chips: where an operation takes the model from.
@@ -42,7 +43,10 @@ export function ModelCard({ r, name, note }: { r: Pick<Registry, 'models'>; name
   }
   if (m.route && m.route.length > 1) rows.push(['Fallback tiers', count(m.route.length - 1)]);
   const { prices } = listPrices(m);
-  if (prices.length) rows.push(['Price', priceText(prices)]);
+  // A price per 1M tokens says its unit in the row's label, so the value keeps one line: "$3.00 in, $15.00 out".
+  const price = prices.length ? priceText(prices) : '';
+  if (price.endsWith(PER_1M)) rows.push(['Per 1M tokens', price.slice(0, -PER_1M.length)]);
+  else if (price) rows.push(['Price', price]);
   if (day.error !== undefined) rows.push([`Last ${RANGE}`, <span className="faint">Could not be read</span>]);
 
   // No row is no call, unless the answer folded the rest into one row: then the model's numbers are not known.
