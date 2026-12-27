@@ -16,13 +16,22 @@ import { StatusIcon, StatusMark } from './StatusIcon';
 const ADDED: IconName[] = ['home', 'clock', 'coin', 'columns', 'filter', 'expand', 'terminal', 'grid', 'search', 'check-circle', 'x-circle', 'dash-circle', 'spinner'];
 // The icons the first screens wished for, and the ones the rebuilt screens asked for.
 const WISHED: IconName[] = ['tree', 'timeline', 'graph', 'link', 'chevl', 'trace', 'ext', 'arrow', 'warn', 'tool', 'tokens', 'rows', 'inbox'];
+// The icons the planners of the page tasks named.
+const PAGES: IconName[] = ['plug', 'code', 'braces', 'cursor', 'shield', 'arrowl', 'send', 'hash', 'globe', 'pause', 'play'];
 // Every status string a screen gets from the API, grouped as status.ts reads them.
 const STATUSES: [string, string[]][] = [
   ['a call, an attempt, a trace, a span', ['ok', 'error', 'refused']],
   ['a run', ['running', 'paused', 'done', 'stopped', 'failed']],
   ['a batch job', ['validating', 'in_progress', 'finalizing', 'completed', 'expired', 'cancelling', 'cancelled']],
-  ['an alert', ['firing', 'pending', 'resolved']],
+  ['an alert', ['firing', 'pending', 'resolved', 'bad_filter']],
   ['switched off', ['off', 'muted', 'revoked']],
+  ["a model's upstream state", ['up_to_date', 'newer_version', 'price_changed', 'retiring']],
+  ['a key or an agent', ['active', 'idle', 'stale', 'blocked', 'unused', 'revoked']],
+  ['a catalog model', ['ga', 'preview', 'deprecated', 'retired']],
+  ['an id a vendor lists', ['new', 'in_use', 'available', 'gone']],
+  ['an experiment', ['draft', 'running', 'stopped', 'concluded']],
+  ["a family's move, a review item", ['moved', 'reverted', 'open', 'accepted', 'rejected', 'closed']],
+  ['a budget', ['within', 'near', 'over', 'blocking', 'paused']],
 ];
 // Two cards a screen writes itself: it has the facts, the card only draws them.
 const TRACE_CARD = (
@@ -107,6 +116,18 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </It>
         </div>
         <div className="kit-row">
+          <It grow note="facts: one line of chips under the bar, for what the page is in numbers">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={ROOT}>
+                <PageHeader icon="trace" title="invoke_agent support-bot" idChip="tr_8f3a61c2"
+                  crumbs={[{ label: 'Traces', href: '#/kit/rows' }]} status={<StatusMark value="recovered" word />}
+                  facts={<><DurationChip ms={3700} /><TokensChip n={4100} dir="in" /><TokensChip n={1600} dir="out" /><CostChip usd={0.03} /><Chip>6 steps</Chip><EntityLink kind="agent" name="key_4c1e9a02" variant="tag">support-bot</EntityLink></>}
+                  actions={<Button variant="outline" size="sm" icon="link">Copy link</Button>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
           <It grow note="a long name cuts with an ellipsis in the line and in the title">
             <div className="kit-frame" style={{ maxWidth: 420 }}>
               <HeaderRoot.Provider value={null}>
@@ -171,6 +192,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
             </EmptyState>
           </div>
         </It>
+        <It grow note="a link that leaves the app (newTab) opens in a new tab and ends in the arrow">
+          <div className="kit-frame">
+            <EmptyState icon="calls" title="No calls yet" action={<Button variant="primary" href="#/kit/rows">Send a call</Button>}
+              link={{ label: 'Read the quickstart', href: 'https://example.com/docs/quickstart', newTab: true }}>
+              Calls appear here as soon as one goes through the gateway.
+            </EmptyState>
+          </div>
+        </It>
         <It grow note="a title alone, and the small form for a card (className sm)">
           <div className="kit-frame"><EmptyState title="No operations match" /></div>
           <div className="kit-frame"><EmptyState className="sm" icon="bell" title="No alerts fired">Nothing crossed a threshold this week.</EmptyState></div>
@@ -209,6 +238,17 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="a label that says more keeps the status's tone">
             <StatusMark value="recovered" label="Recovered: 1 step failed, retried" word />
           </It>
+          <It note="a tone and a word the screen worked out (tone, word): the status is not read">
+            <span className="chips" style={{ gap: 14 }}>
+              <StatusMark tone="ok" word="Active: called 2 min ago" /><StatusMark tone="warn" word="Stale: no calls in 7 days" />
+              <StatusMark tone="fail" word="Blocked: quota used up" /><StatusMark tone="off" word="Revoked Dec 9" />
+            </span>
+          </It>
+          <It note="read where it belongs (of): an alert's and a budget's ok, a review item bobr closed">
+            <span className="chips" style={{ gap: 14 }}>
+              <StatusMark value="ok" of="alert" word /><StatusMark value="none" of="alert" word /><StatusMark value="closed" of="review" word />
+            </span>
+          </It>
         </div>
         {STATUSES.map(([what, values]) => (
           <div className="kit-row" key={what}>
@@ -238,6 +278,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-row">
           <It note="a row's measures: duration, tokens, cost">
             <span className="chips"><DurationChip ms={820} /><TokensChip n={1204} /><TokensChip n={1} /><CostChip usd={0.0042} /></span>
+          </It>
+          <It note="tokens that say which way they went (dir)">
+            <span className="chips"><TokensChip n={4100} dir="in" /><TokensChip n={1600} dir="out" /><TokensChip n={920} dir="in" size="sm" /></span>
           </It>
           <It note="red only when it is the row's problem: slow, failed, or over its cost">
             <span className="chips"><DurationChip ms={5500} slowMs={5000} /><DurationChip ms={402} fail /><TokensChip n={3400000} /><CostChip usd={18.5} fail /></span>
@@ -286,6 +329,19 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <EntityLink kind="operation" name="support.reply" variant="tag" preview={false} />
               <EntityLink kind="model" name="large-1" variant="tag" preview={false} />
               <EntityLink kind="vendor" name="fake-a" variant="tag" preview={false} />
+            </span>
+          </It>
+          <It note="the kinds the rebuilt pages name: an agent by its key id, a user, a session, a suite, a family, a catalog model, a budget, a dataset, an experiment">
+            <span className="chips" style={{ gap: 6 }}>
+              <EntityLink kind="agent" name="key_4c1e9a02" variant="tag">support-bot</EntityLink>
+              <EntityLink kind="user" name="u-17" variant="tag" />
+              <EntityLink kind="session" name="s-9" variant="tag" />
+              <EntityLink kind="suite" name="support-quality" variant="tag" />
+              <EntityLink kind="family" name="large" variant="tag" />
+              <EntityLink kind="catalog" name="fake/large-1" variant="tag" />
+              <EntityLink kind="budget" name="quota.caller.support-bot" variant="tag" />
+              <EntityLink kind="dataset" name="support-cases" variant="tag" />
+              <EntityLink kind="experiment" name="reply-model" variant="tag" />
             </span>
           </It>
           <It note="a name or a tag with a card of the screen's own: rest on it, or reach it with Tab">
@@ -373,7 +429,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'Icons',
     render: () => (
       <div className="kit-row">
-        {[...ADDED, ...WISHED].map((name) => (
+        {[...ADDED, ...WISHED, ...PAGES].map((name) => (
           <It key={name} note={name}><Icon name={name} size={20} /></It>
         ))}
       </div>

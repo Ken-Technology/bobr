@@ -4,6 +4,7 @@
 // The component kit every screen uses, styled by the classes in styles/kit.css. Extra props go to
 // the underlying element.
 import {
+  type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
   cloneElement,
   createContext,
@@ -22,6 +23,7 @@ import {
 import { ApiError } from '../api/client';
 import { Icon, type IconName } from './Icon';
 import { useSideScroll } from './sideScroll';
+import '../styles/kit-more.css';
 
 export { Icon, Mark, type IconName } from './Icon';
 
@@ -36,13 +38,34 @@ const VARIANT = { primary: 'pri', outline: 'out', ghost: 'gh' } as const;
 // Button is the app's button. held holds it while another button of its form waits for the server
 // (Cancel while Save runs): it is aria-disabled, not disabled, so it keeps the focus, and a press, a
 // click or Enter in a field of its form, does nothing. It does not lift disabled.
-export function Button({ variant = 'outline', size = 'md', icon, className, type = 'button', held, onClick, children, ...rest }:
-  { variant?: 'primary' | 'outline' | 'ghost'; size?: 'md' | 'sm' | 'xs'; icon?: IconName; held?: boolean } & ButtonProps) {
-  return (
-    <button {...rest} type={type} className={cx('btn', VARIANT[variant], size !== 'md' && size, className)}
-      aria-disabled={held || rest['aria-disabled']} onClick={held ? (e) => e.preventDefault() : onClick}>
+// With href it is a link that looks like the button: an <a> with the same classes, the icon and the children,
+// for an action that is an address ("Send a call" opens #/quickstart). newTab opens it in a new tab. A link
+// cannot be disabled, so one that is disabled or held has no address, says aria-disabled and takes no press; a
+// held one keeps the focus, as a held button does.
+export function Button({ variant = 'outline', size = 'md', icon, className, type = 'button', held, onClick, children, href, newTab, ...rest }:
+  { variant?: 'primary' | 'outline' | 'ghost'; size?: 'md' | 'sm' | 'xs'; icon?: IconName; held?: boolean; href?: string; newTab?: boolean } & ButtonProps) {
+  const cls = cx('btn', VARIANT[variant], size !== 'md' && size, className);
+  const inside = (
+    <>
       {icon && <Icon name={icon} size={size === 'xs' ? 12 : 14} />}
       {children}
+    </>
+  );
+  if (href !== undefined) {
+    const { disabled, ...link } = rest as ButtonProps & AnchorHTMLAttributes<HTMLAnchorElement>;
+    const off = !!(held || disabled || link['aria-disabled'] === true || link['aria-disabled'] === 'true');
+    const press = (off ? (e) => e.preventDefault() : onClick) as AnchorHTMLAttributes<HTMLAnchorElement>['onClick'];
+    return (
+      <a {...(link as AnchorHTMLAttributes<HTMLAnchorElement>)} className={cls} href={off ? undefined : href} role={off ? 'link' : undefined}
+        aria-disabled={off || undefined} tabIndex={held ? 0 : link.tabIndex} target={newTab ? '_blank' : link.target} rel={newTab ? 'noreferrer' : link.rel} onClick={press}>
+        {inside}
+      </a>
+    );
+  }
+  return (
+    <button {...rest} type={type} className={cls}
+      aria-disabled={held || rest['aria-disabled']} onClick={held ? (e) => e.preventDefault() : onClick}>
+      {inside}
     </button>
   );
 }
@@ -56,7 +79,9 @@ export function IconButton({ icon, label, className, type = 'button', ...rest }:
   );
 }
 
-const PILL = { outline: 'ol', violet: 'vi', amber: 'am', green: 'gr', neutral: 'nt' } as const;
+// A pill's tones: red is for what is failing only, amber for a warning, green for what runs or passes, and violet
+// for what is selected.
+const PILL = { outline: 'ol', violet: 'vi', amber: 'am', green: 'gr', neutral: 'nt', red: 'rd' } as const;
 
 export function Pill({ tone = 'outline', className, ...rest }: { tone?: keyof typeof PILL } & HTMLAttributes<HTMLSpanElement>) {
   return <span {...rest} className={cx('pill', PILL[tone], className)} />;
@@ -83,17 +108,21 @@ export function CardHeader({ title, children, className, ...rest }: { title: Rea
 }
 
 // Segmented is a pill of buttons, one of them on. iconOnly makes each a square, named by its title. A row of chips wider than the screen scrolls sideways, shows the one that is on and fades at an edge with more past it (useSideScroll).
-export function Segmented<T extends string>({ value, options, onChange, iconOnly, label, className, ...rest }: {
+// size sm is the small switch of a card's or a section's head (Rendered / JSON, a tree's views): 26px high where
+// the default is 28px. On a phone every switch is 36px high, as high as a button there, whatever its size and
+// wherever it stands (styles/kit-more.css, by the class seg-md or seg-sm every Segmented carries).
+export function Segmented<T extends string>({ value, options, onChange, iconOnly, label, size = 'md', className, ...rest }: {
   value: T;
   options: { value: T; label: ReactNode; title?: string }[];
   onChange(v: T): void;
   iconOnly?: boolean;
   label: string;
+  size?: 'md' | 'sm';
 } & Omit<HTMLAttributes<HTMLDivElement>, 'onChange'>) {
   const row = useRef<HTMLDivElement>(null);
   const more = useSideScroll(row, 'button.on', value);
   return (
-    <div {...rest} ref={row} className={cx('seg', iconOnly && 'ic', className)} role="group" aria-label={label} data-more={more}>
+    <div {...rest} ref={row} className={cx('seg', iconOnly && 'ic', size === 'sm' ? 'seg-sm' : 'seg-md', className)} role="group" aria-label={label} data-more={more}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -201,8 +230,9 @@ export const HeaderRoot = createContext<{
 // document holds the name twice, in the line and in the h1: a test asks for the heading, not for the text. label is
 // that name, for the crumb line and for viewed, when the title holds more than it (a suite before a run's id, pills
 // after a prompt's name); without it the name is the title's text. A page with no name yet ends its line at the
-// last link.
-export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, idChip, status, className, ...rest }: {
+// last link. facts is one line of chips under the bar, for what the page is in numbers (a trace's time, tokens,
+// cost and steps): it is no part of the page's name, and a header without facts has no such line.
+export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, idChip, status, facts, className, ...rest }: {
   icon?: IconName;
   title: ReactNode;
   label?: string;
@@ -211,6 +241,7 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
   actions?: ReactNode;
   idChip?: string;
   status?: ReactNode;
+  facts?: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>) {
   const ctx = useContext(HeaderRoot);
   const h1 = useRef<HTMLHeadingElement>(null);
@@ -265,6 +296,7 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
         <span className="sp" />
         {actions && <div className="acts">{actions}</div>}
       </div>
+      {facts !== undefined && facts !== null && facts !== false && <div className="hdr-facts">{facts}</div>}
     </header>
   );
 }
@@ -479,13 +511,14 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
 }
 
 // EmptyState says a list or a page has nothing yet: an icon in a soft square, a title, one sentence (children), then
-// the one button (action) and at most one quiet link beside it. className "sm" is the small form for a card.
+// the one button (action) and at most one quiet link beside it. className "sm" is the small form for a card. A link
+// that leaves the app (the docs) says newTab: it opens in a new tab and ends in the arrow that says so.
 export function EmptyState({ icon, title, children, action, link, className, ...rest }: {
   icon?: IconName;
   title: string;
   children?: ReactNode;
   action?: ReactNode;
-  link?: { label: string; href: string };
+  link?: { label: string; href: string; newTab?: boolean };
 } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
   return (
     <div {...rest} className={cx('empty', className)}>
@@ -495,7 +528,12 @@ export function EmptyState({ icon, title, children, action, link, className, ...
       {(action || link) && (
         <div className="empty-a">
           {action}
-          {link && <a className="qlink" href={link.href}>{link.label}</a>}
+          {link && (
+            <a className="qlink" href={link.href} {...(link.newTab ? { target: '_blank', rel: 'noreferrer', title: 'Opens in a new tab' } : undefined)}>
+              {link.label}
+              {link.newTab && <Icon name="ext" size={14} />}
+            </a>
+          )}
         </div>
       )}
     </div>

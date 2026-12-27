@@ -10,8 +10,9 @@
 // their answers have a time to first chunk; support.classify and search.embed use the response cache,
 // and a few of their calls were cache hits. Every call has a trace id, and calls of one app request
 // share one. Six more rows were ingested from the OTLP spans of apps that call their vendors directly.
-// GET /admin/v1/calls answers q, the filter grammar, with a small parser of its own. Only fixtures
-// mode loads this file.
+// GET /admin/v1/calls answers q, the filter grammar, with a small parser of its own.
+// The quickstart's wait asks for the first call of a key it just made; its third such read answers one (firstCallOf).
+// Only fixtures mode loads this file.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { CallRow, CaptureText, Usage } from '../../api/types';
@@ -378,9 +379,40 @@ function whereOf(q: string): ((r: CallRow) => boolean) | string {
 
 const invalid = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
 
+// The quickstart (src/screens/quickstart) waits for the first call of the key it just made: it reads
+// q=caller:<name> with limit=1 every 3 seconds. Nobody runs the snippet in the demo, so the third such read for a
+// caller no row has makes a call by that caller arrive, as if the snippet had run: an ok agents.plan call, the
+// first chat operation of the demo's registry by name, which is the one the snippet names. The call stays in
+// the rows, so its page opens and the list shows it. A list a person filters by caller asks for more than one
+// row and counts for nothing.
+const ARRIVES_ON = 3;
+const asked = new Map<string, number>();
+let arrived = 0;
+const CALLER_TERM = /(?:^|\s)caller:([a-z0-9][a-z0-9._-]*)(?=\s|$)/;
+
+function firstCallOf(q: URLSearchParams): void {
+  const caller = q.get('limit') === '1' ? CALLER_TERM.exec(q.get('q') ?? '')?.[1] : undefined;
+  if (!caller || ROWS.some((r) => r.caller === caller)) return;
+  const reads = (asked.get(caller) ?? 0) + 1;
+  asked.set(caller, reads);
+  if (reads < ARRIVES_ON) return;
+  const o = OPS.find((x) => x.op === 'agents.plan')!;
+  const [vendor, vendorModel, tier] = o.route[0];
+  const id = uuid(0xb000 + arrived++);
+  const u: Usage = { ...NONE, input_tokens: 12, output_tokens: 9 };
+  const row: CallRow = {
+    id, call_id: id, project: 'demo', operation: o.op, group: o.group, type: o.type, model: o.model, model_version: 3, variant: 'default',
+    vendor, vendor_model: vendorModel, tier, attempt: 1, started_at: iso(Date.now()), source: 'gateway', trusted: true, cache_status: 'off',
+    payer: 'operator', caller, sensitive: true, status: 'ok', finish_reason: 'stop', usage: u, ...priced(o.model, u), latency_ms: 812,
+  };
+  ROWS.unshift(row);
+  BY_ID.set(id, [row]);
+}
+
 // listCalls answers GET /admin/v1/calls: newest first, with the API's filters and q, limit and cursor (an index).
 function listCalls(req: ApiRequest) {
   const q = req.query;
+  firstCallOf(q);
   let rows = ROWS;
   for (const k of EXACT) {
     const v = q.get(k);
