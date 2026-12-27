@@ -344,7 +344,7 @@ describe('a stored judge', () => {
     store({ ...judge('helpful')!, version: 4 });
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '0');
     await user.click(button(drawer, 'Review changes'));
-    await user.click(await within(footer(drawer)).findByRole('button', { name: 'Load the latest version' }));
+    await user.click(await within(drawer).findByRole('button', { name: 'Load the latest version' }));
     await within(drawer).findByText(/Loaded version 4/);
     await review(user, drawer);
     expect(drawer.textContent).toContain('Saving makes version 5 of this judge.');
@@ -483,7 +483,7 @@ describe('a stored judge', () => {
     await user.click(button(drawer, 'Review changes'));
     expect(await within(drawer).findByText(/Someone changed this judge since you opened it \(judge helpful is at version 3, not 2\)/)).toBeTruthy();
     expect(bodyOf(puts(calls)[0]).expected_version).toBe(2);
-    await user.click(within(footer(drawer)).getByRole('button', { name: 'Load the latest version' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Load the latest version' }));
     await review(user, drawer);
     // A save on top of the version it loaded makes the one after it.
     expect(drawer.textContent).toContain('Saving makes version 4 of this judge.');
@@ -496,7 +496,7 @@ describe('a stored judge', () => {
   it('writes nothing when it is closed with no change', async () => {
     const { user, calls } = renderWithApp({ hash: '#/judges/helpful', routes: routes() });
     const drawer = await openEdit(user, 'helpful');
-    await user.click(button(footer(drawer), 'Cancel'));
+    await user.click(button(drawer, 'Cancel'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
     expect(judge('helpful')!.version).toBe(2);

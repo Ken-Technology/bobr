@@ -20,12 +20,17 @@ const GROUPS: PaletteGroup[] = [
   ] },
 ];
 
-function Harness({ groups = GROUPS, onPick = () => undefined, start = false }: { groups?: PaletteGroup[]; onPick?(item: PaletteItem): void; start?: boolean }) {
+function Harness({ groups = GROUPS, onPick = () => undefined, start = false, empty }: {
+  groups?: PaletteGroup[];
+  onPick?(item: PaletteItem): void;
+  start?: boolean;
+  empty?: string;
+}) {
   const [open, setOpen] = useState(start);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>Open search</button>
-      <CommandPalette open={open} onClose={() => setOpen(false)} groups={groups} onPick={onPick} placeholder="Search pages" />
+      <CommandPalette open={open} onClose={() => setOpen(false)} groups={groups} onPick={onPick} placeholder="Search pages" empty={empty} />
     </>
   );
 }
@@ -145,6 +150,17 @@ describe('CommandPalette', () => {
     expect(screen.queryByRole('dialog', { name: 'Search' })).toBeNull();
   });
 
+  it('gives the focus back to what opened it after a press on the scrim, as after Escape', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Open search' });
+    await user.click(opener);
+    expect(document.activeElement).toBe(field());
+    await user.click(palette().parentElement!);
+    expect(screen.queryByRole('dialog', { name: 'Search' })).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('says a group is still loading, and not that nothing matches while one is', () => {
     render(<Harness start groups={[GROUPS[1], { key: 'operations', label: 'Operations', loading: true, items: [] }]} />);
     expect(groupLabels()).toEqual(['Pages', 'Operations']);
@@ -152,6 +168,111 @@ describe('CommandPalette', () => {
     fireEvent.change(field(), { target: { value: 'zzz' } });
     expect(groupLabels()).toEqual(['Operations']);
     expect(within(palette()).queryByText(/^Nothing matches/)).toBeNull();
+  });
+
+  it('keeps the lit row by its key, so a group that loads above it does not change what Enter picks', async () => {
+    const onPick = vi.fn();
+    const user = userEvent.setup();
+    const catalog: PaletteItem = { key: 'catalog', label: 'Model catalog', href: '#/catalog' };
+    const pages: PaletteGroup = { key: 'pages', label: 'Pages', items: [GROUPS[1].items[0], catalog] };
+    const loaded: PaletteGroup = { key: 'operations', label: 'Operations', items: [{ key: 'm1', label: 'moderate.reply', href: '#/operations/moderate.reply', mono: true }] };
+    const { rerender } = render(<Harness start onPick={onPick} groups={[{ ...loaded, loading: true, items: [] }, pages]} />);
+    await user.type(field(), 'mod');
+    await user.keyboard('{ArrowDown}');
+    expect(lit()).toEqual(['#/catalog']);
+    rerender(<Harness start onPick={onPick} groups={[loaded, pages]} />);
+    expect(rows().map((r) => r.getAttribute('href'))).toEqual(['#/operations/moderate.reply', '#/models', '#/catalog']);
+    expect(lit()).toEqual(['#/catalog']);
+    expect(field().getAttribute('aria-activedescendant')).toBe(rows()[2].id);
+    await user.keyboard('{Enter}');
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith(catalog);
+    // The keys go on from the lit row, wherever it is now.
+    await user.keyboard('{ArrowUp}');
+    expect(lit()).toEqual(['#/models']);
+  });
+
+  it('lights the first row while the person has moved to none, also when a group loads above it', () => {
+    const { rerender } = render(<Harness start groups={[{ key: 'operations', label: 'Operations', loading: true, items: [] }, GROUPS[1]]} />);
+    expect(lit()).toEqual(['#/models']);
+    rerender(<Harness start groups={[GROUPS[2], GROUPS[1]]} />);
+    expect(lit()).toEqual(['#/operations/support.classify']);
+  });
+
+  it('lights one row when two groups hold a row with the same key', async () => {
+    const user = userEvent.setup();
+    const reply: PaletteItem = { key: 'support.reply', label: 'support.reply', href: '#/operations/support.reply' };
+    render(<Harness start groups={[
+      { key: 'recent', label: 'Recently viewed', items: [{ ...reply, href: '#/recent' }] },
+      { key: 'operations', label: 'Operations', items: [reply] },
+    ]} />);
+    await user.keyboard('{ArrowDown}');
+    expect(lit()).toEqual(['#/operations/support.reply']);
+    expect(new Set(rows().map((r) => r.id)).size).toBe(2);
+  });
+
+  it('says that nothing matches in a status outside the list, so a screen reader hears it', async () => {
+    const user = userEvent.setup();
+    render(<Harness start />);
+    const status = within(palette()).getByRole('status');
+    const listbox = within(palette()).getByRole('listbox', { name: 'Results' });
+    expect(listbox.contains(status)).toBe(false);
+    expect(status.textContent).toBe('');
+    await user.type(field(), 'zzz');
+    // The same node, there before its words: a live region is read when it changes.
+    expect(within(palette()).getByRole('status')).toBe(status);
+    expect(status.textContent).toBe('Nothing matches. Try a page, an operation or a model name.');
+    expect(status.className).toBe('cmdk-none');
+    expect(listbox.children).toHaveLength(0);
+    expect(field().getAttribute('aria-expanded')).toBe('false');
+    await user.clear(field());
+    expect(status.textContent).toBe('');
+    expect(field().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it("says its caller's sentence when nothing matches", async () => {
+    const user = userEvent.setup();
+    render(<Harness start empty="No operation has that name." />);
+    await user.type(field(), 'zzz');
+    expect(within(palette()).getByRole('status').textContent).toBe('No operation has that name.');
+    expect(within(palette()).queryByText(/^Nothing matches/)).toBeNull();
+  });
+
+  it('says nothing about matches while nothing is typed, with no groups or with empty ones', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness start groups={[]} />);
+    expect(within(palette()).queryByText(/^Nothing matches/)).toBeNull();
+    expect(within(palette()).getByRole('status').textContent).toBe('');
+    rerender(<Harness start groups={[{ key: 'recent', label: 'Recently viewed', items: [] }]} />);
+    expect(within(palette()).queryByText(/^Nothing matches/)).toBeNull();
+    await user.type(field(), ' ');
+    expect(within(palette()).queryByText(/^Nothing matches/)).toBeNull();
+    await user.type(field(), 'a');
+    expect(within(palette()).getByText(/^Nothing matches/)).toBeTruthy();
+  });
+
+  it("keeps the loading line out of the listbox's groups: the eye has the line, a screen reader the status", () => {
+    render(<Harness start groups={[
+      { key: 'pages', label: 'Pages', loading: true, items: GROUPS[1].items },
+      { key: 'operations', label: 'Operations', loading: true, items: [] },
+    ]} />);
+    const listbox = within(palette()).getByRole('listbox', { name: 'Results' });
+    const lines = [...palette().querySelectorAll('.cmdk-wait')];
+    expect(lines.map((l) => l.textContent)).toEqual(['Loading pages', 'Loading operations']);
+    for (const line of lines) {
+      expect(line.closest('[role="group"]')).toBeNull();
+      expect(line.getAttribute('aria-hidden')).toBe('true');
+      expect(line.getAttribute('role')).toBeNull();
+    }
+    // Under its group's rows, as before.
+    expect(lines[0].previousElementSibling).toBe(within(listbox).getByRole('group', { name: 'Pages' }));
+    // A group is its rows: one with none yet is a label for the eye, not an empty group.
+    expect(within(listbox).getAllByRole('group')).toHaveLength(1);
+    expect(groupLabels()).toEqual(['Pages', 'Operations']);
+    const status = within(palette()).getByRole('status');
+    expect(listbox.contains(status)).toBe(false);
+    expect(status.textContent).toBe('Loading pages, operations');
+    expect(status.className).toBe('cmdk-say');
   });
 
   it('starts over each time it opens', async () => {

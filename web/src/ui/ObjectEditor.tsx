@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// ObjectEditor is the drawer every registry object is created and edited in. It hosts the object's
+// ObjectEditor is the sheet (ui/Sheet.tsx) every registry object is created and edited in. It hosts the object's
 // typed form, checks the change with the server's dry run and says it as sentences (describeChange),
 // then takes an optional note and saves. Save writes the whole spec with the version the drawer opened
 // at, so a change someone made meanwhile is refused (409), not overwritten: the editor then offers the
@@ -23,9 +23,11 @@ import '../styles/object-editor.css';
 import { ChangeLine } from './ChangeLine';
 import { ConfirmDialog, Term } from './form';
 import { type FormContext, Holds, type Problem, type Problems } from './formContext';
-import { Button, Field, Icon, IconButton, Panel } from './kit';
+import { Button, Field, Icon, IconButton } from './kit';
 import { type MoreItem, MoreMenu } from './MoreMenu';
 import { NoteField } from './NoteField';
+import { Sheet } from './Sheet';
+import { toast } from './Toast';
 
 export { type FormContext, Holds, type Problem, type Problems, ProblemScope, useFormProblem } from './formContext';
 
@@ -56,6 +58,11 @@ export interface ObjectEditorProps<S> {
   // thing has no version line: the version is the larger object's. The review still names it.
   newPart?: boolean;
   tag?: ReactNode; // drawn after a stored object's name in the title, outside the drawer's name: its group, say
+  // suggestedName fills a new object's Name field, which stays editable: a template's name. It is ignored
+  // for a stored object and where name fixes the name.
+  suggestedName?: string;
+  // preview draws the draft beside the form, in the sheet's preview slot: the chart an alert would watch.
+  preview?(draft: S): ReactNode;
   onClose(): void;
   onSaved(saved: ApiObject): void;
   onDeleted?(): void; // when set, a stored object shows Delete in the More menu
@@ -216,6 +223,17 @@ function Draw({ form }: { form(): ReactNode }) {
   return <>{form()}</>;
 }
 
+// scrollBox is the box that scrolls around el: the nearest one, el included, whose overflow-y scrolls. The
+// sheet scrolls its own body, so the editor asks instead of assuming. Where no box says it scrolls (a test,
+// which loads no stylesheet) it is el.
+export function scrollBox(el: HTMLElement | null): HTMLElement | null {
+  for (let at = el; at; at = at.parentElement) {
+    const o = getComputedStyle(at).overflowY;
+    if (o === 'auto' || o === 'scroll') return at;
+  }
+  return el;
+}
+
 export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactElement {
   const { kind, noun } = p;
   const session = useSession();
@@ -230,11 +248,12 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   const stored = base ? (base.spec as unknown as S) : undefined;
   const isNew = !base;
   const askName = isNew && p.name === undefined;
+  const suggested = askName ? p.suggestedName ?? '' : '';
   const version = base?.version ?? 0;
 
   const [start, setStart] = useState<S>(() => stored ?? p.initial);
   const [draft, setDraft] = useState<S>(start);
-  const [name, setName] = useState(base?.name ?? p.name ?? '');
+  const [name, setName] = useState(base?.name ?? p.name ?? p.suggestedName ?? '');
   const [formKey, setFormKey] = useState(0);
   const [step, setStep] = useState<'form' | 'review'>('form');
   const [review, setReview] = useState<Review<S> | null>(null);
@@ -262,8 +281,10 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   const titleId = `${uid}-title`;
   const scroll = useRef<HTMLDivElement>(null);
   const fields = useRef<HTMLFieldSetElement>(null);
-  const foot = useRef<HTMLDivElement>(null);
   const reasonRef = useRef<HTMLInputElement>(null);
+  // The filled button of a step is drawn by the sheet, in its bar: found from the dialog, not from the footer.
+  const inSheet = (selector: string) => scroll.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(selector) ?? null;
+  const body = () => scrollBox(scroll.current);
   const formTop = useRef(0);
   const cameBack = useRef(false);
   // closing: Discard, Save or Delete closes the editor, so no address it goes to asks again. pass: the one
@@ -295,7 +316,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
 
   const key = useMemo(() => `${specKey(draft)}\n${name}`, [draft, name]);
   const startKey = useMemo(() => specKey(start), [start]);
-  const dirty = specKey(draft) !== startKey || (askName && name !== '');
+  const dirty = specKey(draft) !== startKey || (askName && name !== suggested);
   // unsaved is what closing or leaving would lose: a changed draft, or input the editor will not review yet.
   const unsaved = dirty || typed || heldInput(holding);
   const fresh = review !== null && review.key === key;
@@ -311,11 +332,11 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   // puts the form where it was and the focus on Review changes.
   useEffect(() => {
     if (step === 'review') {
-      scroll.current?.scrollTo?.({ top: 0 });
+      body()?.scrollTo?.({ top: 0 });
       reasonRef.current?.focus({ preventScroll: true });
     } else if (cameBack.current) {
-      scroll.current?.scrollTo?.({ top: formTop.current });
-      foot.current?.querySelector<HTMLElement>('.oe-go')?.focus();
+      body()?.scrollTo?.({ top: formTop.current });
+      inSheet('.oe-go')?.focus();
     }
     cameBack.current = false;
   }, [step]);
@@ -336,7 +357,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
 
   useEffect(() => {
     if (!focusNext) return;
-    foot.current?.querySelector<HTMLElement>(focusNext)?.focus();
+    inSheet(focusNext)?.focus();
     setFocusNext(null);
   }, [focusNext]);
 
@@ -352,7 +373,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     // Only the body scrolls, to put the field's middle at its middle as far as it can go. scrollIntoView would
     // scroll every box around the field too: the drawer's own box, which is meant not to scroll (a field near the
     // end slid the header out of view and left a blank band under the footer), and the page behind.
-    const box = scroll.current;
+    const box = body();
     if (box) {
       const [a, b] = [at.getBoundingClientRect(), box.getBoundingClientRect()];
       box.scrollTop += a.top - b.top - Math.max(0, (b.height - a.height) / 2);
@@ -478,7 +499,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       return;
     }
     const at = { key, draft };
-    formTop.current = scroll.current?.scrollTop ?? 0;
+    formTop.current = body()?.scrollTop ?? 0;
     setBusy('review');
     try {
       const res = await writeObject(kind, name, draft, {
@@ -535,6 +556,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     writing.current = false;
     setBusy(null);
     closing.current = true;
+    toast({ message: <ChangeLine text={doneText(isNew && kind !== 'settings' ? 'Created' : 'Saved', name)} /> });
     p.onSaved(saved);
   }
 
@@ -608,6 +630,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     setDeleting({ busy: false });
     setConfirm(null);
     closing.current = true;
+    toast({ message: <ChangeLine text={doneText('Deleted', base.name)} /> });
     p.onDeleted?.();
   }
 
@@ -652,6 +675,9 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   // named for what they set, that and the word settings ("Project settings").
   const named = kind === 'settings' ? <>{isNew ? `New ${name} settings` : `${cap(name)} settings`}</>
     : <>{isNew ? `New ${noun}` : cap(noun)} <span className="mono">{name}</span></>;
+  // doneText is what the toast says after a write: "Created budget `team-a`.", "Saved the project settings."
+  const doneText = (verb: 'Created' | 'Saved' | 'Deleted', of: string) =>
+    (kind === 'settings' ? `${verb} the ${of} settings.` : `${verb} ${noun} \`${of}\`.`);
   // A version 0 object was never written (the server reads settings that way before their first write).
   const stamped = base && base.version > 0 ? base : undefined;
   const title = inReview ? (
@@ -700,9 +726,56 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     errorFor: ctxError,
   };
 
+  // The step's one filled button, which the sheet draws in its bar beside Cancel.
+  let primary: ReactNode;
+  if (inReview) {
+    primary = (
+      <Button variant="primary" disabled={!fresh || conflict !== null || gone} aria-disabled={busy !== null || undefined}
+        onClick={() => void save()}>
+        {busy === 'save' ? 'Saving' : `${isNew ? 'Create' : 'Save'} ${noun}`}
+      </Button>
+    );
+  } else if (!editable) {
+    primary = undefined;
+  } else if (gone) {
+    primary = <Button variant="primary" className="oe-again" onClick={recreate}>Create it again</Button>;
+  } else if (conflict !== null) {
+    primary = (
+      <Button variant="primary" className="oe-load" aria-disabled={busy !== null || undefined} onClick={() => void loadLatest()}>
+        {busy === 'load' ? 'Loading' : 'Load the latest version'}
+      </Button>
+    );
+  } else {
+    primary = (
+      <Button variant="primary" className="oe-go" aria-disabled={busy !== null || undefined} onClick={() => void runReview()}>
+        {busy === 'review' ? 'Checking' : 'Review changes'}
+      </Button>
+    );
+  }
+
+  // The footer: the More menu (Back in the review), then where the draft stands or what went wrong, always in
+  // view, then the review's other ways on.
+  const footer = (
+    <div className="oe-foot">
+      {inReview ? <Button onClick={back}>Back</Button> : <MoreMenu items={moreItems} placement="up" />}
+      {statusView}
+      {inReview && conflict !== null && (
+        <Button className="oe-load" aria-disabled={busy !== null || undefined} onClick={() => void loadLatest()}>
+          {busy === 'load' ? 'Loading' : 'Load the latest version'}
+        </Button>
+      )}
+      {inReview && gone && <Button className="oe-again" onClick={recreate}>Create it again</Button>}
+    </div>
+  );
+
   return (
-    <Panel modal initialFocus={base ? 'title' : 'field'} title={titled} onClose={requestClose} size={p.wide ? 'wide' : 'md'}
-      className="oe" aria-labelledby={titleId}>
+    <Sheet initialFocus={base ? 'title' : 'field'} title={titled} onClose={requestClose} cancelLabel={editable ? 'Cancel' : 'Close'}
+      primary={primary} footer={footer} size={p.wide ? 'wide' : 'md'} className="oe oe-sheet" aria-labelledby={titleId}
+      preview={p.preview && (
+        <FormBoundary reset={key} noun={noun}>
+          <Draw form={() => p.preview!(draft)} />
+        </FormBoundary>
+      )}>
       <div ref={scroll} className="oe-scroll">
         {/* The form stays drawn under the review, so going back finds it as it was. */}
         <div className="oe-form" hidden={inReview}>
@@ -777,44 +850,6 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
           </div>
         )}
       </div>
-      <div ref={foot} className="oe-foot">
-        {inReview ? (
-          <>
-            <Button onClick={back}>Back</Button>
-            {statusView}
-            {conflict !== null && (
-              <Button className="oe-load" aria-disabled={busy !== null || undefined} onClick={() => void loadLatest()}>
-                {busy === 'load' ? 'Loading' : 'Load the latest version'}
-              </Button>
-            )}
-            {gone && <Button className="oe-again" onClick={recreate}>Create it again</Button>}
-            <Button variant="primary" disabled={!fresh || conflict !== null || gone} aria-disabled={busy !== null || undefined}
-              onClick={() => void save()}>
-              {busy === 'save' ? 'Saving' : `${isNew ? 'Create' : 'Save'} ${noun}`}
-            </Button>
-          </>
-        ) : (
-          <>
-            <MoreMenu items={moreItems} placement="up" />
-            {statusView}
-            <Button onClick={requestClose}>{editable ? 'Cancel' : 'Close'}</Button>
-            {editable && gone && (
-              <Button variant="primary" className="oe-again" onClick={recreate}>Create it again</Button>
-            )}
-            {editable && conflict !== null && (
-              <Button variant="primary" className="oe-load" aria-disabled={busy !== null || undefined} onClick={() => void loadLatest()}>
-                {busy === 'load' ? 'Loading' : 'Load the latest version'}
-              </Button>
-            )}
-            {editable && conflict === null && !gone && (
-              <Button variant="primary" className="oe-go" aria-disabled={busy !== null || undefined}
-                onClick={() => void runReview()}>
-                {busy === 'review' ? 'Checking' : 'Review changes'}
-              </Button>
-            )}
-          </>
-        )}
-      </div>
       {confirm === 'close' && (
         <ConfirmDialog title="Discard your changes?" confirmLabel="Discard changes" danger onClose={() => setConfirm(null)}
           onConfirm={() => {
@@ -850,6 +885,6 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
           </p>
         </ConfirmDialog>
       )}
-    </Panel>
+    </Sheet>
   );
 }

@@ -1,9 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Checklist is a get-started row: a title with its progress, the done steps as one line each with their
-// check and their fact ("3 vendors"), then a card per step still to do. The first step that is not done is
-// the one filled card; the later ones are plain. The caller decides what is done and where a step leads.
+// Checklist is a get-started row: a title with its progress, the done steps as a row of pills with their
+// check and their fact ("3 vendors") under the name, then a card per step still to do. The first step that
+// is not done is the one filled card; the later ones are plain. The caller decides what is done and where
+// a step leads.
 import { type ReactElement, useId } from 'react';
 import { count } from '../lib/format';
 import { ICONS } from './icons';
@@ -66,7 +67,6 @@ export function Checklist({ title, steps, onStep, onDismiss }: {
           <span className="cl-segs" aria-hidden="true">{steps.map((s) => <i key={s.key} className={s.done ? 'on' : undefined} />)}</span>
           {`${count(done.length)} of ${count(steps.length)} done`}
         </span>
-        <span className="cl-sp" />
         {onDismiss && <Button variant="ghost" size="sm" onClick={onDismiss}>Dismiss</Button>}
       </div>
       {done.length > 0 && <ol className="cl-done" role="list" aria-label="Done">{done}</ol>}

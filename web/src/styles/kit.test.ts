@@ -94,6 +94,14 @@ describe('the refreshed rows, by their stylesheets', () => {
     expect(rules).toContain('.qlink::after{content:"";position:absolute;inset:-7px -4px}');
   });
 
+  it('takes a tap on an icon button 7px above and below it and 4px beside on a phone, drawn as large as before', async () => {
+    const rules = await phoneRules();
+    // A 30px button under a finger: the hit area grows to 38 by 44px, and the button's own box does not.
+    expect(rules).toContain('.ibtn{position:relative}');
+    expect(rules).toContain('.ibtn::after{content:"";position:absolute;inset:-7px -4px}');
+    expect(rules).not.toMatch(/\.ibtn\{[^}]*(width|height)/);
+  });
+
   it('shows the box of a failing, a warning and a passing chip in dark, with text that reads on it', async () => {
     const [css, tokens] = [await sheet('chip.css'), await dark()];
     const surface = color('var(--surface)', tokens);

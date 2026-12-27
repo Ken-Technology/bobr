@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { redirectFor } from './redirects';
 import { parseHash } from './route';
 import { allScreens, findScreen } from './screens';
-import { ALL_SECTIONS, SECTIONS, SETTINGS, sectionOf } from './sections';
+import { ALL_SECTIONS, phoneBar, SECTIONS, SETTINGS, sectionOf } from './sections';
 
 // OLD is every address the app had before the sections, one of each shape.
 const OLD = [
@@ -21,21 +21,69 @@ const OLD = [
 
 const tabPaths = ALL_SECTIONS.flatMap((s) => s.tabs.map((t) => t.path));
 
+// PINS is each section and its tabs, one section per line: a task that adds a section or a tab changes its own line.
+const PINS: [string, string[]][] = [
+  ['Inbox', ['Inbox']],
+  ['Agents', ['API keys']],
+  ['Operations', ['Operations', 'Prompts', 'Experiments']],
+  ['Models', ['Models', 'Vendors', 'Catalog']],
+  ['Calls', ['Calls', 'Traces', 'Batch', 'Cache']],
+  ['Monitoring', ['Dashboards', 'Alerts']],
+  ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],
+  ['Spend', ['Overview', 'Budgets', 'Tenants']],
+  ['Settings', ['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']],
+];
+
+// GROUPS is the sidebar group of each section, one per line; a divider is drawn where it changes.
+const GROUPS: [string, number][] = [
+  ['Inbox', 1],
+  ['Agents', 2],
+  ['Operations', 2],
+  ['Models', 2],
+  ['Calls', 3],
+  ['Monitoring', 3],
+  ['Evals', 3],
+  ['Spend', 3],
+];
+
+// RANKS is each section's rank on the phone bar, one per line; the four lowest are on the bar.
+const RANKS: [string, number][] = [
+  ['Inbox', 2],
+  ['Calls', 3],
+  ['Agents', 4],
+  ['Operations', 5],
+];
+
 describe('sections', () => {
-  it('are Inbox, Spend, Operations, Models, Evals and Calls, with Settings at the foot', () => {
-    expect(SECTIONS.map((s) => s.label)).toEqual(['Inbox', 'Spend', 'Operations', 'Models', 'Evals', 'Calls']);
+  it('are the sidebar entries in order, with Settings at the foot', () => {
+    expect(SECTIONS.map((s) => s.label)).toEqual(PINS.slice(0, -1).map(([label]) => label));
     expect(SETTINGS.label).toBe('Settings');
   });
 
   it('hold their tabs in order', () => {
-    expect(ALL_SECTIONS.map((s) => [s.label, s.tabs.map((t) => t.label)])).toEqual([
-      ['Inbox', ['Inbox']],
-      ['Spend', ['Overview', 'Budgets', 'Keys and agents', 'Tenants']],
-      ['Operations', ['Operations', 'Prompts', 'Experiments']],
-      ['Models', ['Models', 'Vendors', 'Catalog']],
-      ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],
-      ['Calls', ['Calls', 'Traces', 'Analytics', 'Batch', 'Cache']],
-      ['Settings', ['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']],
+    expect(ALL_SECTIONS.map((s) => [s.label, s.tabs.map((t) => t.label)])).toEqual(PINS);
+  });
+
+  it('sit in three groups', () => {
+    expect(SECTIONS.map((s) => [s.label, s.group])).toEqual(GROUPS);
+  });
+
+  it('keep the paths of the tabs that moved', () => {
+    expect(sectionOf('keys')?.key).toBe('agents');
+    expect(sectionOf('analytics')?.key).toBe('monitoring');
+    expect(sectionOf('alerts')?.key).toBe('monitoring');
+    expect(sectionOf('channels')?.key).toBe('settings');
+  });
+
+  it("name the group of each of Settings' tabs", () => {
+    expect(SETTINGS.tabs.map((t) => [t.path, t.group])).toEqual([
+      ['settings', 'Project'],
+      ['upstream', 'Project'],
+      ['access', 'Access'],
+      ['channels', 'Notifications'],
+      ['observability', 'Integrations'],
+      ['export', 'Project'],
+      ['history', 'Project'],
     ]);
   });
 
@@ -48,8 +96,12 @@ describe('sections', () => {
     expect(allScreens.filter((s) => !sectionOf(s.nav ?? s.path)).map((s) => `#/${s.path} is in no section`)).toEqual([]);
   });
 
-  it('put Inbox, Spend, Operations and Models on the phone bar', () => {
-    expect(SECTIONS.filter((s) => s.bar).map((s) => s.label)).toEqual(['Inbox', 'Spend', 'Operations', 'Models']);
+  it('rank the phone bar, which holds the four lowest ranks in rank order', () => {
+    expect(SECTIONS.filter((s) => s.bar !== undefined).map((s) => [s.label, s.bar]).sort((a, b) => (a[1] as number) - (b[1] as number))).toEqual(RANKS);
+    expect(phoneBar(SECTIONS).map((s) => s.label)).toEqual(['Inbox', 'Calls', 'Agents', 'Operations']);
+    // A fifth, lower rank pushes the highest one off the bar: no section changes when one is added.
+    const home = { key: 'home', label: 'Home', icon: 'bell' as const, bar: 1, tabs: [{ path: 'home', label: 'Home' }] };
+    expect(phoneBar([...SECTIONS, home]).map((s) => s.label)).toEqual(['Home', 'Inbox', 'Calls', 'Agents']);
   });
 
   it('open every address the app had', () => {

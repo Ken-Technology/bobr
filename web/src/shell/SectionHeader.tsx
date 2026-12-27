@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // SectionHeader opens every tab of a section: the section's icon and name, its tabs with this one
-// on (none when the section has one), and the page's actions. SubTabs is the row under it for a tab
+// on (none when the section has one), and the page's actions. A page that passes tabs draws those in
+// place of the section's own, also in a one-tab section. SubTabs is the row under it for a tab
 // that has parts of its own.
 import type { ReactNode } from 'react';
 import { useSession } from '../session/session';
@@ -11,21 +12,15 @@ import { href } from './route';
 import { sectionOf, visibleTabs } from './sections';
 import './sections.css';
 
-export function SectionHeader({ tab, actions }: { tab: string; actions?: ReactNode }) {
+export function SectionHeader({ tab, actions, tabs }: { tab: string; actions?: ReactNode; tabs?: ReactNode }) {
   const s = useSession();
   const section = sectionOf(tab);
-  if (!section) return <PageHeader title={tab} actions={actions} />;
-  const tabs = visibleTabs(section, s).map((t) => ({ value: t.path, label: t.label, href: href(t.path) }));
+  if (!section) return <PageHeader title={tab} tabs={tabs} actions={actions} />;
+  const own = visibleTabs(section, s).map((t) => ({ value: t.path, label: t.label, href: href(t.path) }));
   // A section the person sees one tab of is that page: its name is the title, and a lone tab under it would say it
   // twice.
-  return (
-    <PageHeader
-      icon={section.icon}
-      title={section.label}
-      tabs={tabs.length > 1 ? <Tabs className="sec-tabs" role="navigation" aria-label={section.label} value={tab} tabs={tabs} /> : undefined}
-      actions={actions}
-    />
-  );
+  const drawn = tabs ?? (own.length > 1 ? <Tabs className="sec-tabs" role="navigation" aria-label={section.label} value={tab} tabs={own} /> : undefined);
+  return <PageHeader icon={section.icon} title={section.label} tabs={drawn} actions={actions} />;
 }
 
 export function SubTabs({ label, value, tabs }: { label: string; value: string; tabs: { value: string; label: string; href: string }[] }) {

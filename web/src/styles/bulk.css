@@ -48,8 +48,3 @@
 .bulk-warn{padding:10px 12px;border-radius:6px;background:var(--amber-bg);font-size:13px;color:var(--text-2)}
 .bulk-warn h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--amber)}
 .bulk-warn ul{display:flex;flex-direction:column;gap:2px;margin:0;padding-left:18px;overflow-wrap:anywhere}
-
-/* The line a list shows after an apply. */
-.set-done{display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:8px 8px 8px 12px;border-radius:6px;background:var(--green-bg);font-size:13.5px}
-.set-done > svg{color:var(--green)}
-.set-done-t{flex:1;min-width:0}

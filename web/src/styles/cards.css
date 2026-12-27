@@ -25,7 +25,8 @@
 .rcard-h input{-webkit-appearance:none;appearance:none;width:16px;height:16px;margin:2px 0 0;border-radius:99px;box-shadow:inset 0 0 0 1.5px var(--line-strong);flex:none;cursor:pointer}
 .rcard-h input:checked{box-shadow:inset 0 0 0 5px var(--violet)}
 .rcard-h > svg{margin-top:2px;color:var(--muted)}
-.rcard-t{display:flex;flex-direction:column;gap:1px;min-width:0;line-height:1.4}
+/* a word longer than the card (an address in a hint) breaks inside it */
+.rcard-t{display:flex;flex-direction:column;gap:1px;min-width:0;line-height:1.4;overflow-wrap:anywhere}
 .rcard-t b{font-size:13.5px;font-weight:500}
 .rcard-t small{font-size:12.5px;color:var(--muted)}
 .rcard-b{display:flex;flex-direction:column;gap:12px;padding:2px 14px 14px 40px}
@@ -45,7 +46,7 @@
 .tcard{display:flex;align-items:flex-start;gap:12px;min-width:0;min-height:76px;padding:14px;border:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);color:inherit;font:inherit;text-align:left;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
 .tcard:hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}
 .tcard-kind{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);flex:none}
-.tcard-t{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.4}
+.tcard-t{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.4;overflow-wrap:anywhere}
 .tcard-t b{font-size:13.5px;font-weight:500}
 .tcard-t small{font-size:12.5px;color:var(--muted)}
 .tcard.scratch{align-items:center;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong)}
@@ -64,6 +65,9 @@
 .cc-sp{flex:1}
 .cc-h > .ibtn{width:26px;height:26px;border-radius:6px;margin:-5px -8px 0 0}
 .cc-h > .ibtn svg{width:14px;height:14px}
+/* the caller's actions: a box as tall as the expand control and lifted as far, so both share a center line */
+.cc-a{display:inline-flex;align-items:center;gap:4px;flex:none;height:26px;margin-top:-5px;font-size:12.5px;white-space:nowrap}
+.cc-h > .cc-a + .ibtn{margin-left:2px}
 .cc-b{display:flex;flex-direction:column;flex:1;min-width:0}
 .cc-load{flex:1;min-height:150px;border-radius:8px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
 @keyframes cc-wait{to{opacity:.45}}
@@ -72,27 +76,55 @@
 .cc > .cc-b > .cc-state > .empty{padding:6px 0}
 .cc-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:12px;font-size:12px;color:var(--text-2)}
 
-/* StatTile: one number, with what it changed by under it */
+/* StatTile: one number, with what it changed by under it. A number is never cut silently. The tile is a container,
+   and the value knows how many digits wide it is (--ch, from StatTile): --fit is the largest size at which that many
+   digits, .65em each, fit the tile. The value is drawn at 22px, at 18px when --fit is under 22px and at 15px when
+   it is under 18px; after that it wraps at a space, and a word that still does not fit ends in an ellipsis, with
+   the whole number in the value's tooltip. Its line keeps the height of the full size, so a row of tiles stays
+   level. The line under the value wraps: the change, then what it is against. A container takes its width from
+   where it sits, never from its text: a tile belongs in .tiles or another grid or flex track that sizes it. */
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-.tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:13px 16px 14px;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);color:inherit;overflow:hidden;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
+.tile{display:flex;flex-direction:column;gap:2px;min-width:0;padding:13px 16px 14px;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);color:inherit;overflow:hidden;container-type:inline-size;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
 a.tile:hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}
 .tile-l{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
-.tile-l svg{margin-left:auto;color:var(--faint)}
-.tile-v{font-size:22px;font-weight:600;letter-spacing:-.015em;line-height:1.3;white-space:nowrap}
-.tile-d{display:flex;align-items:center;gap:5px;min-height:19px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+/* a tile that is a link: a chevron on hover and on keyboard focus, never the arrow of a link that leaves the app */
+.tile-l .go{margin-left:auto;color:var(--faint);opacity:0;transition:opacity 150ms var(--ease)}
+a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
+.tile-v{--top:22px;--fit:calc(100cqi / var(--ch,1) / .65);font-size:var(--top);font-weight:600;letter-spacing:-.015em;line-height:calc(var(--top) * 1.3);overflow:hidden;text-overflow:ellipsis}
+@supports (width:1cqi){
+  .tile-v{font-size:calc(15px + clamp(0px,(var(--fit) - 18px)*999,3px) + clamp(0px,(var(--fit) - var(--top))*999,var(--top) - 18px))}
+}
+.tile-d{display:flex;flex-wrap:wrap;align-items:center;gap:0 5px;min-height:19px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
 .tile-d b{font-weight:500;color:var(--text-2)}
 .tile-d b.good{color:var(--green)}
 .tile-d b.bad{color:var(--red)}
 .tile.blank .tile-v{color:var(--faint)}
 .tile-load{display:block;width:72px;height:14px;margin:8px 0 26px;border-radius:5px;background:var(--track);animation:cc-wait 1.2s ease-in-out infinite alternate}
 
+/* under 1024px four tiles across cut their numbers: two across, down to a phone */
+@media (max-width:1023px){
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
 /* a phone */
 @media (max-width:767px){
+  /* a snippet's header wraps: a file name that does not fit beside the tabs takes a line of its own under them, and
+     the copy button stays at its corner */
+  .snip-h{position:relative;flex-wrap:wrap;gap:0 14px;height:auto;min-height:38px;padding-right:40px}
+  .snip-h .tabs.btabs,.snip-file{max-width:100%}
+  /* the tabs still end on the header's line, as they do in a header of a fixed height */
+  .snip-h .tabs.btabs{margin-bottom:-1px}
+  .snip-file{line-height:30px}
+  .snip-sp{display:none}
+  .snip-h .ibtn{position:absolute;top:6px;right:6px}
+  /* a 26px button takes a tap 5px around it (kit.css grows the hit area of every icon button) */
+  .snip-h .ibtn::after,.cc-h .ibtn::after{inset:-5px}
   .rcard-b{padding-left:14px}
   .tpl{grid-template-columns:minmax(0,1fr);gap:24px}
   .tgrid{grid-template-columns:minmax(0,1fr)}
   .cgrid{grid-template-columns:minmax(0,1fr)}
-  .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .tile{padding:12px 12px 12px 14px}
-  .tile-v{font-size:20px}
+  .tile-v{--top:20px}
+  /* no pointer to hover with: the chevron always shows */
+  .tile-l .go{opacity:1}
 }

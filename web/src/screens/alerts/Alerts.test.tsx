@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expectFormFirst } from '../../test/formFirst';
+import { timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -155,13 +156,14 @@ describe('alerts table', () => {
     expect(empty.querySelector('.empty-b')!.textContent).toBe("An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line.");
     expect(empty.textContent).not.toMatch(/[{}]/);
     expect(screen.getAllByRole('button', { name: 'New alert' })).toHaveLength(2);
-    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
-    const side = within(screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!);
-    expect(side.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
-    const parts = within(screen.getByRole('navigation', { name: 'Notifications' }));
-    expect(parts.getByRole('link', { name: 'Alert rules' }).getAttribute('aria-current')).toBe('page');
-    expect(parts.getByRole('link', { name: 'Channels' }).getAttribute('href')).toBe('#/channels');
+    expect(screen.getByRole('heading', { level: 1, name: 'Monitoring' })).toBeTruthy();
+    const side = within(screen.getByRole('navigation', { name: 'Sections' }));
+    expect(side.getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
+    const tabs = within(screen.getByRole('navigation', { name: 'Monitoring' }));
+    expect(tabs.getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
+    expect(tabs.getByRole('link', { name: 'Dashboards' }).getAttribute('href')).toBe('#/analytics');
+    // The channels are Settings > Notifications now: no row of parts under the header.
+    expect(screen.queryByRole('navigation', { name: 'Notifications' })).toBeNull();
   });
 
   it('an alert whose states is null shows no data', async () => {
@@ -235,7 +237,7 @@ describe('alert panel', () => {
       measures: ['error_rate'], where: 'operation:support.reply', by: ['vendor'], since: '2026-11-24T12:00:00Z', until: '2026-11-25T12:00:00Z',
       interval: 'hour', grain: 'calls',
     });
-    expect(screen.getByRole('complementary', { name: 'support-errors' }).querySelectorAll('path.al-line')).toHaveLength(2);
+    expect(screen.getByRole('complementary', { name: 'support-errors' }).querySelectorAll('path.ch-line')).toHaveLength(2);
     expect(p.getByRole('list', { name: 'Legend' }).textContent).toContain('fake-b');
 
     const events = within(await p.findByRole('list', { name: 'Events' }));
@@ -283,14 +285,64 @@ describe('alert panel', () => {
 
     const svg = screen.getByRole('complementary', { name: 'support-errors' }).querySelector('.al-chart svg')!;
     // fake-a has a value in the current hour: its line stops at 11:00 and a dashed step goes on to 12:00, the right edge.
-    const a = svg.querySelector('path.al-line[data-series="fake-a"]')!;
-    expect(a.getAttribute('d')).not.toContain('392.0,');
-    const open = svg.querySelectorAll('path.al-open');
+    const a = svg.querySelector('path.ch-line[data-series="fake-a"]')!;
+    expect(a.getAttribute('d')).not.toContain('714.0,');
+    const open = svg.querySelectorAll('path.ch-open');
     expect(open).toHaveLength(1);
-    expect(open[0].getAttribute('d')).toMatch(/^M[\d.]+,[\d.]+L392\.0,/);
-    expect(open[0].getAttribute('class')).toContain('al-s1');
+    expect(open[0].getAttribute('d')).toMatch(/^M[\d.]+,[\d.]+L714\.0,/);
+    expect(open[0].getAttribute('class')).toContain('ch-s1');
     // fake-b has no row this hour, so it has no step to dash.
-    expect(svg.querySelectorAll('path.al-line:not(.al-open)')).toHaveLength(2);
+    expect(svg.querySelectorAll('path.ch-line:not(.ch-open)')).toHaveLength(2);
+  });
+
+  it('hovering the chart shows the hour and every series there, in the measure\'s unit', async () => {
+    vi.setSystemTime(new Date('2026-11-25T12:20:00Z'));
+    const res = { ...QUERY, rows: [...QUERY.rows, { keys: ['fake-a', '2026-11-25T12:00:00Z'], values: [0.4] }] };
+    const query: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ body: res }) };
+    renderWithApp({ routes: [query, ...routes()], hash: '#/alerts/support-errors' });
+    const p = await panel();
+    await p.findByLabelText('Threshold 50%');
+    const chart = screen.getByRole('complementary', { name: 'support-errors' }).querySelector('.al-chart')!;
+    expect(chart.querySelector('.ch-tip.on')).toBeNull();
+
+    const hit = chart.querySelector('rect.ch-hit')!;
+    hit.getBoundingClientRect = () => ({ left: 0, width: 240, top: 0, height: 168, right: 240, bottom: 168, x: 0, y: 0, toJSON: () => ({}) });
+    // 25 hours across 240px: 230 is 11:00, where both vendors have a value, the larger first.
+    fireEvent.pointerMove(hit, { clientX: 230 });
+    const tip = chart.querySelector('.ch-tip.on')!;
+    expect(tip.querySelector('.d')!.textContent).toBe(timeOfDay('2026-11-25T11:00:00Z').slice(0, 5));
+    expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['fake-a62%', 'fake-b2.0%']);
+    expect(chart.querySelector('line.ch-hair')).toBeTruthy();
+    // The running hour says so, and lists only the vendor that has calls in it.
+    fireEvent.pointerMove(hit, { clientX: 240 });
+    expect(chart.querySelector('.ch-tip.on .d')!.textContent).toBe(`${timeOfDay('2026-11-25T12:00:00Z').slice(0, 5)}, so far`);
+    expect([...chart.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['fake-a40%']);
+    fireEvent.pointerLeave(hit, { pointerType: 'mouse' });
+    expect(chart.querySelector('.ch-tip.on')).toBeNull();
+  });
+
+  it('an alert with no split has one line named by its measure and no legend, and compare leaves out the threshold', async () => {
+    const res = {
+      columns: [{ name: 'hour', kind: 'time' }, { name: 'cost_usd', kind: 'measure', unit: 'usd', additive: true }],
+      rows: [{ keys: ['2026-11-25T10:00:00Z'], values: [12.5] }, { keys: ['2026-11-25T11:00:00Z'], values: [1480] }],
+      totals: { keys: [], values: [1492.5] }, filters: [], source: 'rollup', approximate: false,
+    };
+    const query: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ body: res }) };
+    renderWithApp({ routes: [query, ...routes()], hash: '#/alerts/cost-spike' });
+    const p = await panel('cost-spike');
+    const svg = await p.findByRole('img', { name: 'cost over the last 24 hours' });
+    const chart = svg.closest('.al-chart')!;
+    expect(svg.getAttribute('height')).toBe('168');
+    expect(chart.querySelectorAll('path.ch-line')).toHaveLength(1);
+    expect(p.queryByRole('list', { name: 'Legend' })).toBeNull();
+    expect(chart.querySelector('.ch-thr')).toBeNull();
+    expect(p.getByText(/The threshold is a percent change against the previous window/)).toBeTruthy();
+    // The y labels are the measure's, short; a point is the measure's value, not a percent change.
+    expect([...svg.querySelectorAll('g > text')].map((t) => t.textContent)).toEqual(['$0', '$500', '$1k', '$1.5k']);
+    const hit = chart.querySelector('rect.ch-hit')!;
+    hit.getBoundingClientRect = () => ({ left: 0, width: 240, top: 0, height: 168, right: 240, bottom: 168, x: 0, y: 0, toJSON: () => ({}) });
+    fireEvent.pointerMove(hit, { clientX: 240 });
+    expect([...chart.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['cost$1,480.00']);
   });
 
   it('a query error shows its message in place of the chart', async () => {

@@ -5,6 +5,7 @@
 // Everything here is pure, so the screen only renders what these functions return.
 import type { SpendRow } from '../../api/types';
 import { count, delta } from '../../lib/format';
+import { axisTicks, niceMax as niceTop } from '../../ui/charts/scale';
 import { type Filters, filterHref } from '../../ui/filter';
 
 const DAY = 86_400_000;
@@ -133,17 +134,11 @@ export function sameDays(m: Month, day: number): string {
 // deltaText is a change as delta writes it, with a real minus sign for a fall: "−2.6%", "+8.4%", "0.0%".
 export const deltaText = (fraction: number): string => delta(fraction).replace(/^-/, '\u2212');
 
-const STEPS = [1, 2, 2.5, 4, 5, 10];
-
 // niceMax is the chart's y scale: four gridlines 0, step, 2*step and 3*step = top, with top >= max
-// and step a round number.
+// and step a round number. The kit's scale computes it (web/src/ui/charts/scale.ts).
 export function niceMax(max: number): { top: number; step: number } {
-  if (!(max > 0)) return { top: 3, step: 1 };
-  const raw = max / 3;
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const unit = STEPS.find((s) => s * power >= raw * (1 - 1e-9)) ?? 10;
-  const step = Number((unit * power).toPrecision(12));
-  return { top: Number((3 * step).toPrecision(12)), step };
+  const top = niceTop(max);
+  return { top, step: axisTicks(top)[1] };
 }
 
 // axisFormat writes the chart's y labels in one precision, the one its step needs: whole dollars,

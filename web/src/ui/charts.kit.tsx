@@ -16,8 +16,9 @@ const COST: LineSeries[] = [
   { key: 'support.classify', label: 'support.classify', points: [36.6, 37.9, 34.2, 38.8, 35.5, 34.21, 21.0] },
   { key: '_other', label: '10 others', points: [17.4, 16.2, 18.9, 15.8, 17.7, 18.4, 9.1], tone: 'other' },
 ];
+// The eighth has a long name: the tooltip cuts it with an ellipsis, the legend wraps it.
 const EIGHT: LineSeries[] = Array.from({ length: 8 }, (_, i) => ({
-  key: `op-${i + 1}`, label: `series ${i + 1}`, points: DAYS.map((_, d) => 90 - i * 10 + ((d * (i + 3)) % 7)),
+  key: `op-${i + 1}`, label: i === 7 ? 'series 8, with a name too long for the tooltip to hold' : `series ${i + 1}`, points: DAYS.map((_, d) => 90 - i * 10 + ((d * (i + 3)) % 7)),
 }));
 const RATE: LineSeries[] = [{ key: 'error', label: 'Error rate', points: [0.012, 0.014, 0.011, 0.03, 0.071, 0.064, 0.022, 0.016, 0.012], tone: 'fail' }];
 const P95: LineSeries[] = [{ key: 'p95', label: 'p95 latency', points: [4200, 4400, null, null, 5100, null, 4600, 4300, 4450] }];

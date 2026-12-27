@@ -93,6 +93,13 @@ describe('Checklist', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
+  it('holds its title, its progress and Dismiss in the head, with nothing between them that takes a gap', () => {
+    render(<Checklist title="Get started" steps={STEPS} onDismiss={() => undefined} />);
+    const head = document.querySelector('.cl-h')!;
+    expect([...head.children].map((c) => c.tagName)).toEqual(['H2', 'SPAN', 'BUTTON']);
+    expect(head.children[1].className).toBe('cl-prog');
+  });
+
   it('fills no card when every step is done, and a done step with no fact keeps its hint', () => {
     render(<Checklist title="Get started" steps={STEPS.map((s) => ({ ...s, done: true }))} />);
     expect(screen.getByText('3 of 3 done')).toBeTruthy();

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { byFor, listQuery, PAGE, timeOf, type TraceSummary, traceDrillHref, traceTokens } from './list';
+import { byFor, listHref, listParams, listQuery, orderOf, PAGE, sortOf, timeOf, type TraceSummary, traceDrillHref, traceTokens, viewParams, viewPath,
+  viewQuery } from './list';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
 const HOUR = 3_600_000;
@@ -99,5 +100,65 @@ describe('trace list', () => {
       measure: 'traces', by: ['user'], keys: ['user-7'], filters: [], ...WINDOW, bucket: { start: '2026-11-24T09:00:00Z', interval: 'hour' },
     });
     expect(drilled(link)).toEqual({ q: 'user:user-7', since: '2026-11-24T09:00:00Z', until: '2026-11-24T10:00:00Z' });
+  });
+});
+
+describe('the trace list address', () => {
+  it('reads and writes the peek keys with the list keys', () => {
+    const p = listParams(new URLSearchParams('q=status%3Aerror&range=7d&peek=abc&span=s1&tab=output&junk=1'));
+    expect(p).toEqual({ q: 'status:error', since: undefined, until: undefined, order: undefined, range: '7d', view: undefined, peek: 'abc', span: 's1', tab: 'output' });
+    expect(listHref(p)).toBe('#/traces?q=status%3Aerror&range=7d&peek=abc&span=s1&tab=output');
+    expect(listHref({})).toBe('#/traces');
+  });
+
+  it('leaves out a since or until it cannot read', () => {
+    expect(listParams(new URLSearchParams('since=nonsense&until=2026-11-24T11:00:00Z'))).toMatchObject({ since: undefined, until: '2026-11-24T11:00:00Z' });
+  });
+});
+
+describe('the trace list order', () => {
+  it('shows an order as the sort of its column', () => {
+    expect(sortOf(undefined)).toEqual({ key: 'started', dir: 'desc' });
+    expect(sortOf('started_at')).toEqual({ key: 'started', dir: 'asc' });
+    expect(sortOf('-cost_usd')).toEqual({ key: 'cost', dir: 'desc' });
+    expect(sortOf('-duration_ms')).toEqual({ key: 'duration', dir: 'desc' });
+    expect(sortOf('-errors')).toEqual({ key: 'errors', dir: 'desc' });
+    expect(sortOf('nonsense')).toEqual({ key: 'started', dir: 'desc' });
+  });
+
+  it('asks the one order the server has for a column', () => {
+    expect(orderOf({ key: 'started', dir: 'desc' })).toBeUndefined();
+    expect(orderOf({ key: 'started', dir: 'asc' })).toBe('started_at');
+    expect(orderOf({ key: 'cost', dir: 'asc' })).toBe('-cost_usd');
+    expect(orderOf({ key: 'duration', dir: 'desc' })).toBe('-duration_ms');
+    expect(orderOf({ key: 'errors', dir: 'asc' })).toBe('-errors');
+    expect(orderOf({ key: 'name', dir: 'asc' })).toBeUndefined();
+  });
+});
+
+describe('a saved traces view', () => {
+  it('keeps the filter, the order and the range', () => {
+    expect(viewQuery({ q: 'status:error', order: '-errors', range: '7d' })).toEqual({ measures: ['traces'], where: 'status:error', order: '-errors', window: '7d' });
+    expect(viewQuery({})).toEqual({ measures: ['traces'], order: '-started_at', window: '24h' });
+  });
+
+  it('keeps fixed dates in place of the range', () => {
+    expect(viewQuery({ since: '2026-11-24T10:00:00Z', until: '2026-11-24T11:00:00Z', range: '7d' }))
+      .toEqual({ measures: ['traces'], order: '-started_at', since: '2026-11-24T10:00:00Z', until: '2026-11-24T11:00:00Z' });
+  });
+
+  it('opens as the address it was saved from', () => {
+    expect(viewParams({ name: 'my-errors', query: { measures: ['traces'], where: 'status:error', order: '-errors', window: '7d' } }))
+      .toEqual({ q: 'status:error', order: '-errors', range: '7d', since: undefined, until: undefined, view: 'my-errors' });
+    // The defaults are written as nothing; a view saved before windows were kept opens the last 24 hours.
+    expect(viewParams({ name: 'all', query: { measures: ['traces'], order: '-started_at', window: '24h' } }))
+      .toEqual({ q: undefined, order: undefined, range: undefined, since: undefined, until: undefined, view: 'all' });
+    expect(viewParams({ name: 'old', query: { measures: ['traces'], where: 'env:staging' } }).range).toBeUndefined();
+    expect(viewParams({ name: 'odd', query: { measures: ['traces'], window: '90m' } }).range).toBeUndefined();
+  });
+
+  it('is stored under its name, shared or not', () => {
+    expect(viewPath('my errors', false)).toBe('/admin/v1/views/my%20errors');
+    expect(viewPath('slow-runs', true)).toBe('/admin/v1/views/slow-runs?shared=true');
   });
 });

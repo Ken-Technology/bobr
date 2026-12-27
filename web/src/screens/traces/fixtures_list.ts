@@ -102,20 +102,38 @@ const KEYS = 'name, user, session, tenant, env, release, tag, meta.<key>, status
   'cost, duration, steps, calls, tokens, trace_id, sensitive';
 const FIELDS: Record<string, (t: TraceSummary) => string[]> = {
   name: (t) => [t.name], user: (t) => [t.user_id ?? ''], session: (t) => [t.session_id ?? ''], status: (t) => [t.status],
-  env: (t) => [t.environment || 'default'], tag: (t) => t.tags,
+  env: (t) => [t.environment || 'default'], environment: (t) => [t.environment || 'default'], tag: (t) => t.tags,
+  tenant: (t) => [t.tenant ?? ''], release: (t) => [t.release ?? ''], trace_id: (t) => [t.trace_id], sensitive: (t) => [String(t.sensitive)],
+  operation: (t) => t.operations, model: (t) => t.models, tool: (t) => t.tools, agent: (t) => t.agents,
+  step: (t) => t.names, failed: (t) => t.failed_steps,
+};
+const NUMBERS: Record<string, (t: TraceSummary) => number> = {
+  cost: (t) => t.cost_usd, duration: (t) => t.duration_ms, steps: (t) => t.spans, calls: (t) => t.calls,
+  tokens: (t) => t.input_tokens + t.cache_read_tokens + t.cache_write_tokens + t.reasoning_tokens + t.output_tokens,
+};
+const SEARCH = ['text', 'input', 'output'];
+const COMPARE: Record<string, (a: number, b: number) => boolean> = {
+  '>': (a, b) => a > b, '>=': (a, b) => a >= b, '<': (a, b) => a < b, '<=': (a, b) => a <= b, '': (a, b) => a === b,
 };
 
-// matcher reads a small part of the trace filter: key:value terms on name, user, session, status, env
-// and tag, a comma list, a leading - and a trailing *. Any other key is the server's 400.
+// matcher reads the part of the trace filter the toolbar offers: key:value terms on the text keys, with a
+// comma list and a trailing *, the number keys with > >= < <=, and a leading - on either. The demo keeps no
+// text to search, so text, input and output answer as a project with text search off does. Any other key
+// (type, meta.<key>) is the server's 400.
 export function matcher(q: string): ((t: TraceSummary) => boolean) | string {
   const tests: ((t: TraceSummary) => boolean)[] = [];
   for (const term of q.match(/(?:[^\s"]+|"[^"]*")+/g) ?? []) {
     const m = /^(-?)([^:]+):(.*)$/.exec(term);
     if (!m) return `cannot read "${term}": a term is key:value`;
-    const field = FIELDS[m[2]];
-    if (!field) return `unknown key "${m[2]}": the keys are ${KEYS}`;
+    const field = Object.hasOwn(FIELDS, m[2]) ? FIELDS[m[2]] : undefined;
+    const num = Object.hasOwn(NUMBERS, m[2]) ? NUMBERS[m[2]] : undefined;
+    if (SEARCH.includes(m[2])) return 'full-text search is off for project demo: turn on observability.traces.search_text';
+    if (!field && !num) return `unknown key "${m[2]}": the keys are ${KEYS}`;
     const values = m[3].replace(/"/g, '').split(',');
-    const hit = (t: TraceSummary) => values.some((v) => field(t).some((f) => (v.endsWith('*') ? f.startsWith(v.slice(0, -1)) : f === v)));
+    const cmp = /^(>=|<=|>|<)?(.*)$/.exec(m[3])!;
+    const hit = num
+      ? (t: TraceSummary) => COMPARE[cmp[1] ?? ''](num(t), Number(cmp[2]))
+      : (t: TraceSummary) => values.some((v) => field!(t).some((f) => (v.endsWith('*') ? f.startsWith(v.slice(0, -1)) : f === v)));
     tests.push(m[1] ? (t) => !hit(t) : hit);
   }
   return (t) => tests.every((f) => f(t));

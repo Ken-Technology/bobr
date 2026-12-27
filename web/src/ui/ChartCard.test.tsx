@@ -43,6 +43,18 @@ describe('ChartCard', () => {
     expect(remove.compareDocumentPosition(expand) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('holds its caller\'s actions in a box of their own, which the sheet centers on the expand control', () => {
+    const { rerender } = render(<ChartCard title="Cost" onExpand={() => undefined} actions={<button type="button">Remove</button>}>plot</ChartCard>);
+    const box = screen.getByRole('button', { name: 'Remove' }).parentElement!;
+    expect(box.className).toBe('cc-a');
+    expect(box.nextElementSibling).toBe(screen.getByRole('button', { name: 'Expand Cost' }));
+    // No actions, no box.
+    rerender(<ChartCard title="Cost" onExpand={() => undefined}>plot</ChartCard>);
+    expect(document.querySelector('.cc-a')).toBeNull();
+    rerender(<ChartCard title="Cost" onExpand={() => undefined} actions={false}>plot</ChartCard>);
+    expect(document.querySelector('.cc-a')).toBeNull();
+  });
+
   it('says it is loading, in place of the plot and the legend', () => {
     render(<ChartCard title="Cost" loading legend={<span>support.reply</span>}><span>the plot</span></ChartCard>);
     expect(screen.getByRole('status', { name: 'Loading Cost' })).toBeTruthy();
@@ -76,6 +88,16 @@ describe('ChartCard', () => {
     rerender(<ChartCard title="Cost" empty={undefined} legend={<span>support.reply</span>}><span>the plot</span></ChartCard>);
     expect(screen.getByText('the plot')).toBeTruthy();
     expect(screen.getByText('support.reply')).toBeTruthy();
+  });
+
+  it('draws the plot and its legend when empty holds nothing to draw: an empty text, 0, false or null', () => {
+    for (const empty of ['', 0, false, null]) {
+      const { unmount } = render(<ChartCard title="Cost" empty={empty} legend={<span>support.reply</span>}><span>the plot</span></ChartCard>);
+      expect(screen.getByText('the plot'), String(empty)).toBeTruthy();
+      expect(screen.getByText('support.reply'), String(empty)).toBeTruthy();
+      expect(document.querySelector('.cc-state'), String(empty)).toBeNull();
+      unmount();
+    }
   });
 
   it('puts loading before a failed request, and a failed request before empty', () => {

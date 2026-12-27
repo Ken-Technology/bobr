@@ -61,6 +61,15 @@ export const ICONS = {
   'x-circle': '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
   'dash-circle': '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
   spinner: '<path d="M12 3a9 9 0 1 0 9 9"/>',
+  // The icons the rebuilt screens asked for: a link that leaves the app, a row that opens, a warning, a tool call,
+  // tokens, a list's rows and the inbox.
+  ext: '<path d="M7 17 17 7M8 7h9v9"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  warn: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>',
+  tool: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/>',
+  tokens: '<circle cx="9" cy="9" r="6"/><path d="M14.6 9.4A6 6 0 1 1 9.4 14.6"/>',
+  rows: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18"/>',
+  inbox: '<path d="M3 13h5l1.5 3h5l1.5-3h5"/><path d="M5.5 5h13L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5z"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

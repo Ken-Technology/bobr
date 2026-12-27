@@ -60,9 +60,27 @@ describe('LineChart', () => {
     expect(texts('text.ch-x')).toEqual(['Nov 18', 'Nov 20', 'Nov 22', 'Nov 24']);
   });
 
-  it('breaks a line where a value is missing, and draws a value alone as a dot', () => {
-    draw({ series: [{ key: 'p95', label: 'p95', points: [5, 6, null, 7, null, 8, 9] }] });
-    expect(line('p95').getAttribute('d')).toMatch(/^M[\d.,]+L[\d.,]+M[\d.,]+h0M[\d.,]+L[\d.,]+$/);
+  it('breaks a line where a value is missing, and draws a value alone as a dot 3px in radius', () => {
+    draw({ series: [{ key: 'p95', label: 'p95', points: [5, 6, null, 7, null, 8, 9] }, { key: 'p50', label: 'p50', points: [1, null, null, null, null, null, 2] }] });
+    expect(line('p95').getAttribute('d')).toMatch(/^M[\d.,]+L[\d.,]+M[\d.,]+M[\d.,]+L[\d.,]+$/);
+    const dots = [...plot().querySelectorAll('circle')];
+    expect(dots.map((c) => [c.getAttribute('data-dot'), c.getAttribute('class'), c.getAttribute('r')])).toEqual([['p95', 'ch-dot ch-s1', '3'], ['p50', 'ch-dot ch-s2', '3'], ['p50', 'ch-dot ch-s2', '3']]);
+    // The dot is where the line's own point is: the lone 7, the fourth of seven buckets, is the path's third move.
+    const moves = line('p95').getAttribute('d')!.split(/[ML]/).filter(Boolean);
+    expect(`${Number(dots[0].getAttribute('cx')).toFixed(1)},${Number(dots[0].getAttribute('cy')).toFixed(1)}`).toBe(moves[2]);
+    expect(dots.slice(1).map((c) => Number(c.getAttribute('cx')))).toEqual([44, 714]);
+  });
+
+  it('draws no dot for a value the dashed step into an open bucket joins, and one for an open bucket alone', () => {
+    const { rerender } = draw({ open: true, series: [{ key: 'p95', label: 'p95', points: [5, 6, 7, 8, null, 8, 9] }] });
+    expect(plot().querySelectorAll('circle')).toHaveLength(0);
+    rerender(<LineChart series={[{ key: 'p95', label: 'p95', points: [5, 6, 7, 8, 8, null, 9] }]} buckets={DAYS} format={count} label="Calls per day" open selected="p50" />);
+    expect([...plot().querySelectorAll('circle')].map((c) => c.getAttribute('cx'))).toEqual(['714']);
+  });
+
+  it('fades a dot with its line', () => {
+    draw({ selected: 'support.reply', series: [...SERIES, { key: 'gap', label: 'gap', points: [null, 3, null, null, null, null, null] }] });
+    expect(plot().querySelector('circle')!.getAttribute('class')).toBe('ch-dot ch-s4 ch-faded');
   });
 
   it('draws the threshold as a labeled line, and the axis reaches it', () => {
@@ -173,21 +191,29 @@ describe('LineChart', () => {
     expect(plot().getAttribute('height')).toBe('168');
   });
 
-  it('keeps the tooltip inside the plot: right of the hairline, left of it, or at the right edge when neither fits', () => {
+  it('keeps the tooltip inside the plot and off the hairline: right of it, left of it, or at the right edge when neither fits', () => {
     place();
-    const left = (c: HTMLElement) => (c.querySelector('.ch-tip.on') as HTMLElement).style.left;
+    // Where the tooltip starts, or ends when it is drawn back from that point, and the most it may be wide.
+    const at = (c: HTMLElement) => {
+      const { left, maxWidth, transform } = (c.querySelector('.ch-tip.on') as HTMLElement).style;
+      return [transform === 'translateX(-100%)' ? 'ends' : 'starts', left, maxWidth];
+    };
     // 720 wide, the plot from 44 to 714: Nov 18 is at 44, Nov 24 at 714.
     const wide = draw();
     fireEvent.pointerMove(hit(), { clientX: 0 });
-    expect(left(wide.container)).toBe('60px');
+    expect(at(wide.container)).toEqual(['starts', '60px', '280px']);
+    // Nov 22 is at 490.7: the room to its right is under 280px, so a long name is cut there.
+    fireEvent.pointerMove(hit(), { clientX: 400 });
+    expect(at(wide.container)[0]).toBe('starts');
+    expect(parseFloat(at(wide.container)[2])).toBeCloseTo(720 - 490.67 - 16, 1);
     fireEvent.pointerMove(hit(), { clientX: 600 });
-    expect(left(wide.container)).toBe('518px');
+    expect(at(wide.container)).toEqual(['ends', '698px', '280px']);
     wide.unmount();
     // 310 wide, as in a card on a phone: Nov 21 is at 174, with no room for 196px on either side.
     sized(310);
     const phone = draw();
     fireEvent.pointerMove(hit(), { clientX: 300 });
-    expect(left(phone.container)).toBe('114px');
+    expect(at(phone.container)).toEqual(['ends', '310px', '280px']);
   });
 
   it('is as high as told, 236 otherwise, and leaves the legend out when told', () => {

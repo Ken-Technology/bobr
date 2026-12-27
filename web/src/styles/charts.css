@@ -26,18 +26,23 @@
 .ch-line.ch-open{stroke-dasharray:4 5}
 .ch-line.ch-faded{opacity:.18}
 .ch-line.ch-selected{stroke-width:2.5}
+/* a value with a gap on both sides: a dot, as a line has nothing to join it to */
+.ch-dot{fill:var(--c);transition:opacity 150ms var(--ease)}
+.ch-dot.ch-faded{opacity:.18}
 .ch-thr line{stroke:var(--red);stroke-width:1.5;stroke-dasharray:5 4}
 .ch-plot .ch-thr text{fill:var(--red);font-weight:500}
 .ch-hit{cursor:crosshair}
 .ch-hit.ch-click{cursor:pointer}
 
-/* the tooltip: one for every series at that time */
-.ch-tip{position:absolute;z-index:3;min-width:180px;padding:8px 10px;border-radius:10px;background:var(--raised);box-shadow:var(--sh-menu);font-size:12px;pointer-events:none;opacity:0;transition:opacity 150ms var(--ease)}
+/* the tooltip: one for every series at that time, 180px to 280px wide (LineChart narrows it to its room) */
+.ch-tip{position:absolute;z-index:3;min-width:180px;max-width:280px;padding:8px 10px;border-radius:10px;background:var(--raised);box-shadow:var(--sh-menu);font-size:12px;pointer-events:none;opacity:0;transition:opacity 150ms var(--ease)}
 .ch-tip.on{opacity:1}
 .ch-tip .d{margin-bottom:4px;font-weight:500}
 .ch-tip .r{display:flex;align-items:center;gap:12px;justify-content:space-between}
-.ch-tip .r span{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ch-tip .r b{font-weight:500}
+/* a long name is cut, never its value: the name is a block, as a flex box draws no ellipsis */
+.ch-tip .r span{display:block;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-tip .r span i{margin-right:6px;vertical-align:middle}
+.ch-tip .r b{flex:none;font-weight:500;white-space:nowrap}
 .ch-tip i,.ch-legend i{display:inline-block;flex:none;width:10px;height:2px;border-radius:2px;background:var(--c,transparent)}
 .ch-tip i.ch-other,.ch-legend i.ch-other{height:0;background:none;border-top:2px dashed var(--series-other)}
 
