@@ -1,13 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import type { QuerySpec, SavedView } from '../analytics/analytics';
-import { analyticsFixtures, viewFixtures } from '../analytics/fixtures';
+import { analyticsFixtures, answer, viewFixtures } from '../analytics/fixtures';
 import type { DashboardChart } from './presets';
 
 type User = Awaited<ReturnType<typeof renderSettled>>['user'];
@@ -43,6 +43,26 @@ const calls1: DashboardChart = { title: 'Calls', type: 'line', span: 1, query: {
 const shared = (name: string, charts: DashboardChart[]): SavedView =>
   ({ project: 'demo', name, owner: '', page: 'dashboard', query: {}, ...(charts.length ? { charts } : {}), updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com' });
 const withViews = (...views: SavedView[]): FixtureRoute[] => [...viewFixtures(views), ...analyticsFixtures()];
+// The demo answers no trace measure. traced answers the traces grain as the server does: it refuses a dimension
+// and a filter key the grain does not have, in the server's words, and answers a line of traces per name.
+const refusal = (message: string) => ({ status: 400, body: { error: { code: 'invalid', message } } });
+const traced: FixtureRoute = {
+  method: 'POST', path: '/admin/v1/query',
+  reply: (req) => {
+    const spec = JSON.parse(req.body ?? '{}') as QuerySpec;
+    if (spec.grain !== 'traces') return answer(spec, Date.now());
+    const by = spec.by?.find((b) => !['trace_name', 'user', 'session', 'tenant', 'environment', 'release'].includes(b));
+    if (by) return refusal(`dimension ${by} is not in the traces grain; its dimensions are: environment, release, session, tenant, trace_name, user`);
+    if (/\bvendor:/.test(spec.where ?? '')) return refusal('unknown key vendor; the keys are cost, duration, name, operation, status, user');
+    const keyed = spec.by?.length ? [{ name: spec.by[0], kind: 'key' as const }] : [];
+    return { body: {
+      columns: [...keyed, { name: 'day', kind: 'time' }, { name: 'traces', kind: 'measure', unit: 'count', additive: true }],
+      rows: [{ keys: [...(keyed.length ? ['support.triage'] : []), spec.since!], values: [12] }],
+      totals: { keys: [], values: [12] }, filters: [], source: 'raw', approximate: false,
+    } };
+  },
+};
+const traces1: DashboardChart = { title: 'Traces', type: 'line', span: 1, query: { measures: ['traces'], by: ['trace_name'] } };
 
 describe("the project's own dashboards", () => {
   beforeEach(() => {
@@ -197,6 +217,73 @@ describe("the project's own dashboards", () => {
     await user.click(within(toasts.getByText('Removed the chart Cost by model.').closest<HTMLElement>('.toast')!).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Calls by vendor']));
     expect(writes(calls).at(-1)![3]!.map((c) => c.title)).toEqual(['Cost by model', 'Calls by vendor']);
+  });
+
+  it("keep a chart of traces as saved under a Group by its grain does not have", async () => {
+    const { calls } = await renderSettled({ routes: [traced, ...withViews(shared('team', [calls1, traces1]))], hash: '#/dashboards/team?group=operation' });
+    // The calls chart takes the dashboard's grouping; the traces grain has no operation, so that chart keeps its own.
+    expect(queries(calls).map((q) => [q.grain, q.by])).toEqual([[undefined, ['operation']], ['traces', ['trace_name']]]);
+    expect(cards()).toEqual(['Calls', 'Traces']);
+    expect(within(box('Calls')).getByText('By operation, per day')).toBeTruthy();
+    expect(within(box('Traces')).getByText('By trace name, per day')).toBeTruthy();
+    expect(within(box('Traces')).getByRole('list', { name: 'Legend' })).toBeTruthy();
+    expect(screen.queryByText('This filter cannot run')).toBeNull();
+  });
+
+  it("say a refusal on the card that asked, and for the page only when the address's filter fails every chart", async () => {
+    // A filter on a key the traces grain lacks: the calls chart draws, the traces chart says why it cannot.
+    const routes = () => [traced, ...withViews(shared('team', [calls1, traces1]), shared('journeys', [traces1]),
+      shared('typed', [calls1, { ...calls1, title: 'Typed', query: { measures: ['calls'], where: 'nope:x' } }]))];
+    await renderSettled({ routes: routes(), hash: '#/dashboards/team?where=vendor%3Afake-a' });
+    expect(cards()).toEqual(['Calls', 'Traces']);
+    expect(box('Calls').querySelector('a.cc-v')).toBeTruthy();
+    expect(within(box('Traces')).getByText(/^unknown key vendor; the keys are /)).toBeTruthy();
+    expect(screen.queryByText('This filter cannot run')).toBeNull();
+    // The card that failed keeps its menu.
+    expect(within(box('Traces')).getByRole('button', { name: 'More for Traces' })).toBeTruthy();
+    cleanup();
+
+    // Every chart of the dashboard refuses the address's filter: it is said once, and Clear filter is the way out.
+    const second = await renderSettled({ routes: routes(), hash: '#/dashboards/journeys?where=vendor%3Afake-a' });
+    expect(screen.getByText('This filter cannot run')).toBeTruthy();
+    expect(screen.getByText(/^unknown key vendor; the keys are /)).toBeTruthy();
+    expect(screen.queryAllByRole('heading', { level: 3 })).toEqual([]);
+    await second.user.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(location.hash).toBe('#/dashboards/journeys');
+    expect(await screen.findByRole('heading', { level: 3, name: 'Traces' })).toBeTruthy();
+    cleanup();
+
+    // A refusal with no filter in the address is the chart's own (a filter typed through the API): no page-wide
+    // message with a Clear filter that clears nothing.
+    await renderSettled({ routes: routes(), hash: '#/dashboards/typed' });
+    expect(cards()).toEqual(['Calls', 'Typed']);
+    expect(within(box('Typed')).getByText(/^unknown key nope; the keys are /)).toBeTruthy();
+    expect(within(box('Typed')).getByRole('button', { name: 'More for Typed' })).toBeTruthy();
+    expect(screen.queryByText('This filter cannot run')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear filter' })).toBeNull();
+  });
+
+  it('keep the card and its menu of a chart with no rows, so it can be changed or removed', async () => {
+    const quiet: DashboardChart = { title: 'Quiet', type: 'line', span: 1, query: { measures: ['calls'], where: 'operation:no.such.operation' } };
+    const { calls, user } = await renderSettled({ routes: withViews(shared('team', [quiet])), hash: '#/dashboards/team' });
+    // Not the page-level empty state: the card says it has nothing, and keeps its menu.
+    expect(cards()).toEqual(['Quiet']);
+    expect(within(box('Quiet')).getByText('No calls in this range')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+    expect(filled()).toEqual(['Add chart']);
+    await menu(user, 'More for Quiet', 'Edit chart');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+    await user.click(sheet.getByRole('button', { name: 'Close' }));
+    await menu(user, 'More for Quiet', 'Remove chart');
+    expect(await screen.findByText('No charts yet')).toBeTruthy();
+    expect(writes(calls).at(-1)![3]).toEqual([]);
+  });
+
+  it('keep the cards under a filter of the address that matches nothing', async () => {
+    await renderSettled({ routes: withViews(shared('team', [calls1])), hash: '#/dashboards/team?where=operation%3Anothing.here' });
+    expect(cards()).toEqual(['Calls']);
+    expect(within(box('Calls')).getByRole('button', { name: 'More for Calls' })).toBeTruthy();
+    expect(screen.queryByText('No calls match this filter')).toBeNull();
   });
 
   it('make a new dashboard under a name of its own, and start it empty', async () => {

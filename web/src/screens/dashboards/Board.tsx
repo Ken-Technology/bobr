@@ -75,9 +75,14 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
   const waiting = narrow && keys.loading;
   const { answerOf, reload } = useDashboard(waiting ? [] : plan.requests);
   const answers = plan.requests.map((r) => answerOf(r.id));
-  // A filter the server refuses fails every request the same way: it is said once.
-  const refused = answers.map((x) => x.error).find((e): e is ApiError => e instanceof ApiError && e.status === 400);
-  const blank = !waiting && answers.length > 0 && answers.every((x) => x.data !== undefined && x.data.rows.length === 0);
+  // A filter of the address that the server refuses fails every request the same way: it is said once, for the
+  // page, with the way to clear it. A request refused with no filter in the address, or beside one that was
+  // answered, is its chart's own (a key or a filter of its own that its grain does not have): its card says so.
+  const refusal = answers.map((x) => x.error).find((e): e is ApiError => e instanceof ApiError && e.status === 400);
+  const refused = a.where.trim() && !answers.some((x) => x.data !== undefined) ? refusal : undefined;
+  // A preset with no row in any answer is one empty page. A stored dashboard draws its cards whatever they
+  // hold: each says its own empty state, and keeps the menu that changes or removes its chart.
+  const blank = d.preset && !waiting && answers.length > 0 && answers.every((x) => x.data !== undefined && x.data.rows.length === 0);
   const byLabel = agents.length ? 'agent' : undefined;
   const words = a.since && a.until ? undefined : WORDS[a.range];
   // A change of range, grouping or filter keeps an open chart open.

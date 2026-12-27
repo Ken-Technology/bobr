@@ -106,8 +106,45 @@ describe('the plan of a dashboard', () => {
     expect(groupOf(c, { ...WEEK, by: 'vendor' })).toBe('vendor');
     expect(groupOf(c, { ...WEEK, by: null })).toBeUndefined();
     expect(groupOf({ ...c, pinned: true }, { ...WEEK, by: 'vendor' })).toBe('model');
+    // A chart of several measures is one line per measure: it is never grouped, by its own dimension or the dashboard's.
+    const two: ChartDef = { ...c, query: { measures: ['error_rate', 'fallback_rate'], by: ['model'] } };
+    expect([groupOf(two, WEEK), groupOf(two, { ...WEEK, by: 'vendor' }), groupOf({ ...two, pinned: true }, WEEK)]).toEqual([undefined, undefined, undefined]);
     expect(whereOf(c, WEEK)).toBe('');
     expect(whereOf({ ...c, query: { ...c.query, where: ' op:a ' } }, { ...WEEK, where: 'status:ok ' })).toBe('status:ok op:a');
+  });
+
+  it("keeps a chart's own grouping when the dashboard's is no dimension of its grain", () => {
+    const own = keyed([
+      { title: 'Calls', type: 'line', span: 1, query: { measures: ['calls'] } },
+      { title: 'Traces', type: 'line', span: 1, query: { measures: ['traces'], by: ['trace_name'] } },
+      { title: 'Trace cost', type: 'line', span: 1, query: { measures: ['trace_cost_usd'] } },
+      { title: 'Steps', type: 'line', span: 1, query: { measures: ['spans'], by: ['span_type'] } },
+    ]);
+    const by = (group: string | null) => planFor({ lead: 'calls', charts: own }, { ...WEEK, by: group }).requests.map((r) => [r.spec.grain, r.spec.by]);
+    // The traces grain has no operation and no vendor: those charts stay as saved. The spans grain has operation.
+    expect(by('operation')).toEqual([[undefined, ['operation']], ['traces', ['trace_name']], ['traces', undefined], ['spans', ['operation']]]);
+    expect(by('vendor')).toEqual([[undefined, ['vendor']], ['traces', ['trace_name']], ['traces', undefined], ['spans', ['span_type']]]);
+    // Group by: Nothing still ungroups every chart.
+    expect(by(null)).toEqual([[undefined, undefined], ['traces', undefined], ['spans', undefined]]);
+    expect(groupOf(own[1], { ...WEEK, by: 'operation' })).toBe('trace_name');
+    expect(groupOf(own[2], { ...WEEK, by: 'operation' })).toBeUndefined();
+    // A ledger chart under a dimension only the trace grains have keeps its own too.
+    expect(groupOf({ ...own[0], query: { measures: ['calls'], by: ['model'] } }, { ...WEEK, by: 'span_type' })).toBe('model');
+    // A chart that names its grain is read by it, whatever its measure.
+    expect(groupOf({ ...own[0], query: { grain: 'spans', measures: ['spans'], by: ['tool'] } }, { ...WEEK, by: 'vendor' })).toBe('tool');
+  });
+
+  it('plans a chart of several measures with no grouping, in a request of its own under a Group by', () => {
+    const own = keyed([
+      { title: 'Calls', type: 'line', span: 1, query: { measures: ['calls'] } },
+      { title: 'Rates', type: 'line', span: 1, query: { measures: ['error_rate', 'fallback_rate'], by: ['model'] } },
+    ]);
+    const specs = (scope: Scope) => planFor({ lead: 'calls', charts: own }, scope).requests.map((r) => [r.spec.measures, r.spec.by]);
+    // A ratio is never asked per key and added up: the chart's request has no by, whatever the dashboard's is.
+    expect(specs({ ...WEEK, by: 'operation' })).toEqual([[['calls'], ['operation']], [['calls', 'error_rate', 'fallback_rate'], undefined]]);
+    expect(specs(WEEK)).toEqual([[['calls', 'error_rate', 'fallback_rate'], undefined]]);
+    // Overview's Tokens chart leaves the grouped request: still two requests, the second not split.
+    expect(sides('overview', 'vendor')).toEqual(['C [calls, cost_usd, error_rate, call_latency_p95_ms, fallback_rate] by vendor', 'A [calls, input_tokens, output_tokens]']);
   });
 
   it('is answered by the demo for every preset', () => {
@@ -123,7 +160,8 @@ describe('the plan of a dashboard', () => {
       const res = answer(spec, NOW.getTime()).body as QueryResult;
       return [...new Set(res.rows.map((r) => r.keys[0]))];
     };
-    for (const d of PRESETS.filter((x) => x.name !== 'cache')) {
+    // Overview's second request is its Tokens chart's alone, which is never split: it has no keys to agree on.
+    for (const d of PRESETS.filter((x) => x.name !== 'cache' && x.name !== 'overview')) {
       const [one, two] = planFor(d, under(d.name, d.by ?? 'operation')).requests;
       expect(keysOf(two.spec), d.name).toEqual(keysOf(one.spec));
     }
@@ -176,12 +214,26 @@ describe('what a chart draws', () => {
     expect(shape.total).toBeLessThan(shape.lines.reduce((s, l) => s + l.points.reduce<number>((t, v) => t + (v ?? 0), 0), 0));
   });
 
-  it('is one line per measure for a chart of several, summed over the keys', () => {
+  it('is one line per measure for a chart of several, the same under any grouping', () => {
     const grouped = run('overview', 'tokens', { ...under('overview'), by: 'vendor' });
     const plain = run('overview', 'tokens', under('overview'));
     expect(grouped.shape.lines.map((l) => [l.key, l.label])).toEqual([['input_tokens', 'Input tokens'], ['output_tokens', 'Output tokens']]);
     expect(grouped.shape.by).toBeUndefined();
-    grouped.shape.lines.forEach((l, i) => l.points.forEach((v, j) => expect(v).toBeCloseTo(plain.shape.lines[i].points[j]!, 4)));
+    // Its answer has no key column: every line is the answer's own, not a sum over keys.
+    expect(grouped.res.columns.filter((x) => x.kind === 'key')).toEqual([]);
+    expect(grouped.shape.lines).toEqual(plain.shape.lines);
+  });
+
+  it('never adds up a ratio or a percentile across keys', () => {
+    // Eight operations at 5% are 5%, not 40%.
+    const c: ChartDef = { key: 'c1', title: 'Rates', type: 'line', span: 1, query: { measures: ['error_rate', 'fallback_rate'] } };
+    const scope: Scope = { ...WEEK, by: 'operation' };
+    const p = planFor({ lead: 'calls', charts: [c] }, scope);
+    const res = answer(p.requests[0].spec, NOW.getTime()).body as QueryResult;
+    const shape = shapeOf(c, scope, res, p.buckets);
+    expect(shape.lines.map((l) => l.key)).toEqual(['error_rate', 'fallback_rate']);
+    for (const l of shape.lines) for (const v of l.points) if (v !== null) expect(v).toBeLessThanOrEqual(1);
+    expect(shape.lines[0].points).toEqual(res.rows.map((r) => r.values[1]));
   });
 
   it('keeps the gaps of a chart of several measures that do not add up', () => {

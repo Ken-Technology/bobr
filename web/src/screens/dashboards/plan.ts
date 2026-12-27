@@ -6,10 +6,10 @@
 // is a series or a table, so the charts that agree on those four share a request, each a column of its
 // answer. A preset comes to two requests. Everything here is pure.
 import {
-  buckets as bucketsOf, columnOf, type Interval, intervalOf, labelFor, linesFrom, measureLabel, measureOf, OTHER, type QueryResult, type QuerySpec,
+  buckets as bucketsOf, BYS, columnOf, type Interval, intervalOf, labelFor, linesFrom, measureLabel, measureOf, OTHER, type QueryResult, type QuerySpec,
   tableFrom, totalOf, type Unit, windowFor,
 } from '../analytics/analytics';
-import { traceMeasure } from '../traces/list';
+import { TRACE_BYS, traceMeasure } from '../traces/list';
 import type { ChartDef, Dashboard } from './presets';
 
 // Scope is what the whole dashboard shares: the window and its bucket, the Group by (a dimension, null for
@@ -45,11 +45,23 @@ function sideOf(c: ChartDef): Side | undefined {
   return undefined;
 }
 
+// hasDim says a chart's grain has the dimension: a trace or span chart its grain's own, any other the ledger's.
+function hasDim(c: ChartDef, by: string): boolean {
+  const side = sideOf(c);
+  return side === 'traces' || side === 'spans' ? TRACE_BYS.some((b) => b.grain === side && b.name === by) : BYS.some((b) => b.name === by);
+}
+
 // groupOf is the dimension a chart's request is grouped by: its own when it is pinned or the dashboard leaves
-// each chart its own, else the dashboard's, which may be none.
+// each chart its own, else the dashboard's, which may be none. A dashboard's dimension the chart's grain does
+// not have (operation, for a chart of traces) leaves the chart its own: the server refuses the other. A chart
+// of several measures is a line per measure and is never grouped: a ratio or a percentile asked per key cannot
+// be added up into the measure's line.
 export function groupOf(c: ChartDef, scope: Scope): string | undefined {
-  if (c.pinned || scope.by === undefined) return c.query.by?.[0];
-  return scope.by ?? undefined;
+  if ((c.query.measures?.length ?? 0) > 1) return undefined;
+  const own = c.query.by?.[0];
+  if (c.pinned || scope.by === undefined) return own;
+  if (scope.by === null) return undefined;
+  return hasDim(c, scope.by) ? scope.by : own;
 }
 
 // whereOf is the filter a chart's request runs with: the dashboard's, then the chart's own.
@@ -137,13 +149,9 @@ export function shapeOf(c: ChartDef, scope: Scope, res: QueryResult, buckets: st
   let rows: Shape['rows'] = [];
   let before: Shape['before'];
   if (timed(c) && many) {
-    // One line per measure, each the sum over the keys: the rows of every key, _other too, add up to the whole.
-    // A bucket no key has a value in stays a gap, which only a measure that does not add up has.
-    lines = measures.map((m) => {
-      const parts = linesFrom(res, buckets, m);
-      const sum = (i: number) => (parts.some((p) => p.values[i] !== null) ? parts.reduce((s, p) => s + (p.values[i] ?? 0), 0) : null);
-      return { key: m, label: measureLabel(m), points: buckets.map((_, i) => sum(i)) };
-    });
+    // One line per measure. Its request has no grouping (groupOf), so the answer's one line is the measure over
+    // every call, a ratio or a percentile too. A bucket with no value stays a gap.
+    lines = measures.map((m) => ({ key: m, label: measureLabel(m), points: linesFrom(res, buckets, m)[0]?.values ?? buckets.map(() => null) }));
   } else if (timed(c)) {
     lines = linesFrom(res, buckets, first).map((l) => ({
       key: l.key, label: by ? labelFor(l.key) : c.title, points: l.values, ...(l.key === OTHER ? { tone: 'other' as const } : {}),
