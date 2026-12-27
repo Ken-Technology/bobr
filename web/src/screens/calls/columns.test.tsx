@@ -95,3 +95,15 @@ describe('the call columns, for any page that lists calls', () => {
     expect([...cell.children].map((c) => c.textContent)).toEqual(['fake-a', 'Timeout', 'fallback']);
   });
 });
+
+// jsdom lays nothing out, so this reads the stylesheet.
+describe("calls.css: a step's header", () => {
+  it('gives the kind chips the room the tags leave, and no line of their own', async () => {
+    const css = await sheet();
+    // One chip high, and what wraps is under that: a chip is whole or not shown. The box takes back the line's
+    // gap, so it never starts a line just to be empty, and each chip brings the gap with it.
+    expect(css).toContain('.sd-tags > .sd-kinds{display:flex;flex:1 1 0;flex-wrap:wrap;align-content:flex-start;height:22px;margin-left:-6px}');
+    expect(css).toContain('.sd-kinds > *{margin-left:6px}');
+    expect(css).toContain('.sd-tags > *{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}');   // which also clips the box
+  });
+});

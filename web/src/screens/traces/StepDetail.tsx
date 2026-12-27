@@ -29,7 +29,7 @@ import { parseRequest, parseResponse } from '../calls/capture';
 import { Feedback } from './Feedback';
 import { listHref } from './list';
 import { type CallNode, fetchMedia, type SpanDetail, splitPrompt, type TraceDetail, type TraceSpan } from './traces';
-import { kindIcon, rowOf, StepChips, type StepItem, StepKind, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
+import { kindIcon, kindWords, rowOf, StepChips, type StepItem, StepKind, StepName, type StepRow, stepStatus, TYPE_WORD } from './TreeRow';
 import './traces.css';
 
 type Obj = Record<string, unknown>;
@@ -180,9 +180,9 @@ function agentTag(agent: string): ReactElement {
 }
 
 // tagsOf is the line under a step's measures: the records it ran for, as linked tags in one order (agent,
-// operation, model, vendor), then what kind of step it is, as plain chips (StepKind: "through bobr", "Model
-// call"). An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not
-// have says so there.
+// operation, model, vendor), then what kind of step it is, as plain chips in the room the tags leave (StepKind:
+// "through bobr", "Model call"). An operation, a model and a vendor open their own cards (EntityLink); a name
+// the registry does not have says so there.
 function tagsOf(row: StepRow, o: { agent?: string; operation?: string; model?: string; vendor?: string }): ReactNode {
   return (
     <>
@@ -243,7 +243,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
   // A read that failed is said once, by its error: the sections do not then claim there is no text.
   const empty = d.error !== undefined ? 'Not loaded.' : undefined;
   return (
-    <StepFrame icon={kindIcon(span.type)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab} open={open}
+    <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab} open={open}
       actions={span.call_id && <a className="btn out sm" href={href('calls', span.call_id)}>Open call</a>}
       meta={metaOf(row, below)}
       tags={tagsOf(row, { agent, operation: span.operation, model: span.model })}
@@ -318,7 +318,7 @@ function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
   const row = rowOf(item);
   const node = row.node;
   return {
-    icon: kindIcon(row.type), title: <StepName row={row} />, idChip: id, idLabel: 'call id',
+    icon: kindIcon(row.type), kind: kindWords(row), title: <StepName row={row} />, idChip: id, idLabel: 'call id',
     actions: <a className="btn out sm" href={href('calls', id)}>Open call</a>,
     meta: metaOf(row),
     tags: tagsOf(row, { agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }),

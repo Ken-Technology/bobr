@@ -35,7 +35,10 @@ describe('step detail: a span', () => {
     expect(within(meta).getByText('800 ms')).toBeTruthy(); // the row's own time
     // What kind of step it is sits with the tags, so the measures keep the first line to themselves.
     expect(within(meta).queryByText('Model call')).toBeNull();
-    expect(within(s2.querySelector<HTMLElement>('.sd-tags')!).getByText('Model call').classList.contains('chip')).toBe(true);
+    const kind = within(s2.querySelector<HTMLElement>('.sd-tags')!).getByText('Model call');
+    expect([kind.classList.contains('chip'), kind.parentElement!.className]).toEqual([true, 'sd-kinds']);
+    // The header's icon says the same in its tooltip, for a column too narrow for the chip.
+    expect(s2.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call');
     await within(s2).findByText('Where is order 1234?');
     expect(s2.textContent).not.toContain('No status');
     expect(s2.textContent).not.toContain('unset');
@@ -112,6 +115,7 @@ describe('step detail: a span', () => {
     // The attributes keep their keys as sent, sorted, in the code font.
     expect(attrs.classList.contains('plain')).toBe(false);
     expect([...attrs.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['acme.attempt', 'gen_ai.tool.name']);
+    await waitFor(() => expect(within(s3).getByRole('tab', { name: /^Attributes/ }).textContent).toBe('Attributes 8'));
   });
 
   it("says one status for a step: its Attributes say what its header says", async () => {
@@ -131,7 +135,6 @@ describe('step detail: a span', () => {
     expect(within(s5.querySelector<HTMLElement>('.sd-meta')!).getByText('Error')).toBeTruthy();
     const failed = within(s5).getByRole('region', { name: 'Attributes' }).querySelector<HTMLElement>('dl.kv')!;
     await waitFor(() => expect(within(failed).getByText('Status').nextElementSibling?.textContent).toBe('Error'));
-    await waitFor(() => expect(within(s3).getByRole('tab', { name: /^Attributes/ }).textContent).toBe('Attributes 8'));
   });
 
   it('puts a failed step\'s error before the tabs', async () => {
@@ -190,9 +193,10 @@ describe('step detail: a step that went through bobr', () => {
     expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b']);
     // The first line is the status and the measures alone. That it went through bobr, and what kind of step it
     // is, follow the linked tags on the line under it, as plain chips.
-    expect([...meta.children].map((c) => c.textContent)).toEqual(['Success', '2.2 s', 'fell back', '3,273', '$0.02']);
-    expect([...tags.children].map((c) => c.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b', 'through bobr', 'Model call']);
-    expect(within(tags).getByText('through bobr').closest('a')).toBeNull();
+    expect([...meta.children].map((c) => c.textContent)).toEqual(['Success', '2.2 s', 'fell back', '4.8k tokens', '$0.03']);
+    const kinds = tags.lastElementChild!;
+    expect([kinds.className, [...kinds.children].map((c) => [c.textContent, c.className])]).toEqual(['sd-kinds', [['through bobr', 'chip'], ['Model call', 'chip']]]);
+    expect(panel.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call, through bobr');
     expect(within(tags).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
   });
 });

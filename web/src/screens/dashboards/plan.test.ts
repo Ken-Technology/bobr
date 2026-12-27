@@ -188,9 +188,10 @@ describe('what a chart draws', () => {
     const { shape, res } = run('overview', 'tokens', { ...under('overview'), compare: true });
     const at = (m: string) => res.columns.filter((c) => c.kind === 'measure').findIndex((c) => c.name === m);
     const [input, output] = [at('input_tokens'), at('output_tokens')];
-    expect(res.totals!.values[output]).toBeGreaterThan(0);
-    expect(shape.total).toBe(res.totals!.values[input] + res.totals!.values[output]);
-    expect(shape.previous).toBe(res.totals!.previous![input]! + res.totals!.previous![output]!);
+    const [now, earlier] = [res.totals!.values as number[], res.totals!.previous as number[]];
+    expect(now[output]).toBeGreaterThan(0);
+    expect(shape.total).toBe(now[input] + now[output]);
+    expect(shape.previous).toBe(earlier[input] + earlier[output]);
     // The card's number is the sum of the bars under it.
     expect(shape.lines.reduce((s, l) => s + l.points.reduce<number>((t, v) => t + (v ?? 0), 0), 0)).toBeCloseTo(shape.total, 4);
   });

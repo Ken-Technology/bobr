@@ -89,7 +89,7 @@ export function stepStatus(row: StepRow, below = 0): { value: string; ended: boo
 // StepChips is a step's measures, in the order a narrow row keeps them: the time (red on a failed step),
 // why it failed or that a later attempt answered, the tokens and the cost. What bobr did on the way follows:
 // the budget, through bobr, the cache; a narrow row drops those. With all, a step's own header, the budget and
-// the cache always show and "through bobr" is left out: the header says it on its tags line (StepKind), so the
+// the cache always show and "through bobr" is left out: the header says it with its tags (StepKind), so the
 // measures keep their line. size sm is the tree row's 20px chip.
 export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'; all?: boolean }): ReactElement {
   const node = row.node;
@@ -109,14 +109,22 @@ export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'
   );
 }
 
-// StepKind is what kind of step a row is, as plain chips for the end of its header's tags line: that it went
-// through bobr, when a call of bobr's is behind the app's span, then its type in words ("Model call").
+// kindWords is what kind of step a row is, in words: its type, and that it went through bobr when a call of
+// bobr's is behind the app's span ("Model call, through bobr"). The tree row's tile and the detail's are named by it.
+export function kindWords(row: StepRow): string {
+  const word = TYPE_WORD[row.type] ?? row.type;
+  return row.span && row.node ? `${word}, through bobr` : word;
+}
+
+// StepKind is the same as plain chips, for the end of a step's header's tags line: that it went through bobr,
+// then its type in words. They take the room the tags leave on their line and no line of their own (.sd-kinds,
+// calls.css): one that does not fit is not shown, and the header's tile says the kind then.
 export function StepKind({ row }: { row: StepRow }): ReactElement {
   return (
-    <>
+    <span className="sd-kinds">
       {row.span && row.node && <Chip>through bobr</Chip>}
       <Chip>{TYPE_WORD[row.type] ?? row.type}</Chip>
-    </>
+    </span>
   );
 }
 
@@ -149,8 +157,7 @@ export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, s
     );
   }
   const row = rowOf(item);
-  const word = TYPE_WORD[row.type] ?? row.type;
-  const kind = row.span && row.node ? `${word}, through bobr` : word;
+  const kind = kindWords(row);
   return (
     <li className={`tv-row${row.failed ? ' failed' : ''}${selected ? ' sel' : ''}`} style={depthOf(item.depth)}
       aria-level={place?.level} aria-posinset={place?.pos} aria-setsize={place?.size}>
