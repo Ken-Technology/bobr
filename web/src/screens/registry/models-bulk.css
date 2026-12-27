@@ -24,7 +24,7 @@
 
 /* A muted line in a drawer. A warning is the kit's note. */
 .mb-hint{margin:0;font-size:12.5px;color:var(--muted)}
-/* A thinking level's operations by name: the names wrap under each other at the row's right end, and a name is in
-   the text's own color, as a linked name is everywhere. */
-.rg .rg-levels li > .rg-level-ops{flex:0 1 auto;min-width:0;text-align:right}
-.rg .rg-levels .rg-level-more{color:var(--muted)}
+/* A thinking level's operations, each its tag: the tags wrap under each other at the row's right end, and the
+   count of the rest follows them. */
+.rg .rg-levels li > .rg-level-ops{display:flex;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 6px;min-width:0}
+.rg .rg-levels .rg-level-more{font-size:12.5px;color:var(--muted)}

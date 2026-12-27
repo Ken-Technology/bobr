@@ -105,14 +105,17 @@
 /* the line under the thinking scale that names whose levels it draws */
 .rg .cb .foot.rg-takes{margin-top:8px}
 
-/* a model's thinking levels, each with how many operations ask for it */
+/* a model's thinking levels, each with the operations that run the model at it, under a line that names the two
+   sides: "Level" and "Operations" */
 .rg .rg-levels{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
-.rg .rg-levels li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
-.rg .rg-levels li:first-child{border-top:0;padding-top:2px}
-/* the count keeps one line; a level's line of what each vendor gets wraps under its word instead */
-.rg .rg-levels li > span:last-child{flex:none}
-.rg .rg-levels a{color:inherit}
-.rg .rg-levels a:hover{text-decoration:underline;text-underline-offset:3px}
+.rg .rg-levels li{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.rg .rg-levels li.rg-levels-h{border-top:0;padding:0 0 6px;font-size:12px;color:var(--muted)}
+.rg .rg-levels li.rg-levels-h + li{border-top:0;padding-top:2px}
+/* a level's line of what each vendor gets is under the level and its operations, the row's whole width */
+.rg .rg-levels li{flex-wrap:wrap;row-gap:2px}
+.rg .rg-levels li > .rg-level-sent{order:1;flex:0 0 100%}
+.rg .rg-levels a:not(.chip){color:inherit}
+.rg .rg-levels a:not(.chip):hover{text-decoration:underline;text-underline-offset:3px}
 .rg .rg-retry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 /* the catalog's facts on a model's page: as many columns as its half-page card fits, so it stays near its neighbour's height */
 .rg .ct-facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px 20px;margin:0;padding:4px 16px 0;font-size:13.5px}
