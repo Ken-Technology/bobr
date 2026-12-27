@@ -11,6 +11,8 @@
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import { renameCaller, resetCallers } from '../../fixtures/callers';
+import { DEMO_KEYS } from '../../fixtures/demo';
+import { lastCallOf } from '../../fixtures/ledger';
 import { sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { fixtures as observability } from '../observability/fixtures';
@@ -38,31 +40,9 @@ function error(status: number, code: string, message: string) {
 
 const daysAgo = (d: number) => new Date(Date.now() - d * DAY).toISOString();
 
-interface Seed {
-  name: string;
-  role: Role4Key;
-  prefix: string;
-  made: number; // days ago
-  used?: number; // hours ago; none for a key not used since the server started recording
-  by: string;
-  revoked?: { days: number; by: string };
-  tenant?: string;
-  grants?: string[];
-  client?: string; // the client the key was made for
-}
-
-// SEEDS are oldest first, as the server lists keys. Their names stay clear of the ones the Agents tests create.
-// The first two were made over a year ago, so the list shows dates with their year. Most live keys were
-// used lately, ci-deploy never. Three agents were made for a client.
-const SEEDS: Seed[] = [
-  { name: 'admin', role: 'admin', prefix: 'bobr_4hT9wQe', made: 420, by: 'bootstrap', used: 0.05 },
-  { name: 'old-ingest', role: 'call', prefix: 'bobr_q2Lx7Vb', made: 400, by: 'admin', revoked: { days: 9, by: 'ana@example.com' } },
-  { name: 'ci-deploy', role: 'change', prefix: 'bobr_Zp81mKr', made: 41, by: 'ana@example.com', client: 'codex' },
-  { name: 'dashboard-reader', role: 'read', prefix: 'bobr_Rk3sYeu', made: 30, by: 'ana@example.com', used: 24 * 12 },
-  { name: 'checkout-web', role: 'call', prefix: 'bobr_8bVn0cH', made: 22, by: 'ana@example.com', tenant: 'tenant-a', used: 5 },
-  { name: 'triage-agent', role: 'change', prefix: 'bobr_mW5uJdN', made: 17, by: 'ana@example.com', revoked: { days: 3, by: 'bo@example.com' }, used: 24 * 3 + 2, client: 'cursor' },
-  { name: 'support-bot', role: 'change', prefix: 'bobr_Tf6pAa2', made: 6, by: 'bo@example.com', grants: ['tenant_keys', 'budget-limits:support'], used: 1, client: 'claude-code' },
-];
+// SEEDS are the keys of the demo's project (src/fixtures/demo.ts), oldest first, as the server lists keys. Their
+// names stay clear of the ones the Agents tests create.
+const SEEDS = DEMO_KEYS;
 
 // The observability fixture's change list: it answers settings and passes the rest to the registry's.
 const nextChanges = observability.find((r) => r.method === 'GET' && r.path === '/admin/v1/changes')!;
@@ -89,10 +69,17 @@ const ownCallerRule = (name: string) =>
 
 // keyFixtures answers the key list, its create, its revoke, the bulk revoke and role change, the rename,
 // the key changes and the quotas, from a store of its own. A new store forgets the spend fixture's renames
-// too.
-export function keyFixtures(): FixtureRoute[] {
+// too. With ledger, a key that makes calls was last used at its newest call in the demo's ledger, as the demo
+// lists it: a call names the key as it was called when the call was made, so a renamed key is looked up by its
+// first name. Without, each seeded key keeps the last use the table gives it.
+export function keyFixtures(ledger = false): FixtureRoute[] {
   resetCallers();
   const keys: APIKey[] = [];
+  const firstName = new Map<string, string>(); // a key's id, to the name it was made with
+  const listed = (k: APIKey): APIKey => {
+    const used = ledger ? lastCallOf(firstName.get(k.id) ?? k.name) : undefined;
+    return used ? { ...k, last_used_at: used } : { ...k };
+  };
   const changes: Change[] = []; // oldest first
   const former = new Map<string, string>(); // a former key name, to the key's name now
   const quotas = newQuotaStore();
@@ -154,6 +141,7 @@ export function keyFixtures(): FixtureRoute[] {
       ...(s.client ? { client: s.client } : {}), ...(s.tenant ? { tenant: s.tenant } : {}), ...(s.grants ? { grants: s.grants } : {}),
     };
     keys.push(key);
+    firstName.set(key.id, key.name);
     log(key, true, s.by, 'demo', key.created_at);
   }
   // The revokes, in the order they happened.
@@ -164,8 +152,8 @@ export function keyFixtures(): FixtureRoute[] {
   }
 
   return [
-    ...quotaRoutes(quotas),
-    { method: 'GET', path: '/admin/v1/keys', reply: () => ({ body: keys.map((k) => ({ ...k })) }) },
+    ...quotaRoutes(quotas, ledger),
+    { method: 'GET', path: '/admin/v1/keys', reply: () => ({ body: keys.map(listed) }) },
     {
       method: 'POST',
       path: '/admin/v1/keys',
@@ -185,6 +173,7 @@ export function keyFixtures(): FixtureRoute[] {
           ...(body.client ? { client: body.client } : {}), ...(body.tenant ? { tenant: body.tenant } : {}),
         };
         keys.push(key);
+        firstName.set(key.id, key.name);
         log(key, true, ACTOR, reason, key.created_at);
         const made: CreateKeyResponse = { key: DEMO_KEY, api_key: { ...key } };
         return { status: 201, body: made };
@@ -281,4 +270,5 @@ export function keyFixtures(): FixtureRoute[] {
   ];
 }
 
-export const fixtures: FixtureRoute[] = keyFixtures();
+// The demo's keys: last used at their newest call.
+export const fixtures: FixtureRoute[] = keyFixtures(true);

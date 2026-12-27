@@ -3,7 +3,26 @@
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
-import { changeText, dayText, fromWord, identityHref, notBuilt, priceCell, subjectText } from './catalog';
+import { changeText, dayText, fromWord, identityHref, localNoon, notBuilt, priceCell, subjectText } from './catalog';
+
+// The tests run in Node; the app's types leave Node's out, so name the one global they set.
+declare const process: { env: Record<string, string | undefined> };
+
+// ZONES are where a browser may be: twelve and fourteen hours east of UTC, where noon UTC is the next day, eleven
+// west, and UTC itself.
+const ZONES = ['Pacific/Auckland', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'UTC'];
+
+// inZone runs check with the browser in zone, then puts the zone back.
+function inZone(zone: string, check: () => void): void {
+  const tz = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    check();
+  } finally {
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  }
+}
 
 describe('subjectText', () => {
   it('reads a model, an offer and anything else', () => {
@@ -73,6 +92,31 @@ describe('dayText', () => {
     expect(dayText('2025-12', now)).toBe('Dec 2025');
     expect(dayText('2026', now)).toBe('2026');
     expect(dayText('soon', now)).toBe('soon');
+  });
+
+  it.each(ZONES)('writes the stored day, and its year, wherever the browser is: %s', (zone) => {
+    inZone(zone, () => {
+      // The zone is the real one: noon UTC of Nov 20 is Nov 21 twelve hours east.
+      expect(new Date('2026-11-20T12:00:00Z').getDate()).toBe(zone.startsWith('Pacific/') && zone !== 'Pacific/Pago_Pago' ? 21 : 20);
+      expect(dayText('2026-11-20', now)).toBe('Nov 20');
+      // The last and the first day of a year stay in their year.
+      expect(dayText('2025-12-31', now)).toBe('Dec 31, 2025');
+      expect(dayText('2026-12-31', now)).toBe('Dec 31');
+      expect(dayText('2027-01-01', now)).toBe('Jan 1, 2027');
+      expect(dayText('2026-01-01', now)).toBe('Jan 1');
+      expect(dayText('2025-12', now)).toBe('Dec 2025');
+    });
+  });
+});
+
+describe('localNoon', () => {
+  it.each(ZONES)('is a time on the stored day wherever the browser is: %s', (zone) => {
+    inZone(zone, () => {
+      for (const day of ['2026-11-20', '2025-12-31', '2027-01-01', '2028-02-29']) {
+        const at = new Date(localNoon(day));
+        expect([at.getFullYear(), at.getMonth() + 1, at.getDate()]).toEqual(day.split('-').map(Number));
+      }
+    });
   });
 });
 

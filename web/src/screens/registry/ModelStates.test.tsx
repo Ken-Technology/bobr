@@ -10,6 +10,9 @@ import { inboxItems, upstreamModelRoutes, upstreamModels } from '../inbox/fixtur
 import { fixtures as registry } from './fixtures';
 import { type ModelState, stateText, stateTitle, UpstreamStatus } from './upstream';
 
+// The tests run in Node; the app's types leave Node's out, so name the one global they set.
+declare const process: { env: Record<string, string | undefined> };
+
 const s = (over: Partial<ModelState>): ModelState => ({
   model: 'small-1', state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'follows', price_vendor: 'fake-b', vendor: '', new_model: '',
   ...over,
@@ -33,6 +36,20 @@ const notice = async () => {
 };
 
 describe('model upstream states', () => {
+  // Twelve and fourteen hours east of UTC, where noon UTC is the next day, and eleven west.
+  it.each(['Pacific/Auckland', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'])('says the day a model retires as the catalog stores it, wherever the browser is: %s', (zone) => {
+    const tz = process.env.TZ;
+    process.env.TZ = zone;
+    try {
+      expect(stateText(s({ state: 'retiring', retires_at: '2027-01-04' }), NOW)).toBe('Retiring Jan 4');
+      expect(stateText(s({ state: 'retiring', retires_at: '2026-12-31' }), NOW)).toBe('Retiring Dec 31');
+      expect(stateText(s({ state: 'retiring', retires_at: '2026-12-01' }), NOW)).toBe('Retired Dec 1');
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
+  });
+
   it('says each state in words', () => {
     expect(stateText(s({}))).toBe('Up to date');
     expect(stateText(s({ state: 'newer_version', newer: 'small-1-1214' }))).toBe('Newer version');

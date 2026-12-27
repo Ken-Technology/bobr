@@ -7,6 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { api, ApiError, setTransport } from '../../api/client';
 import type { ModelSpec, WriteResult } from '../../api/types';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as catalog } from '../catalog/fixtures';
@@ -74,6 +75,8 @@ describe('Duplicate on the model page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'large-2' })).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText(/^No model named large-2/)).toBeNull();
+    // A page that said its object is not there is dropped from Recently viewed; this one never said it.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')[0]).toMatchObject({ href: '#/models/large-2', label: 'large-2' }));
     // The write ends with a toast, as every write does: one sentence, verb first, with the article.
     expect(document.querySelector('.toasts')?.textContent).toContain('Duplicated the model large-1 as large-2.');
     const sent = calls.find((c) => c.method === 'POST' && c.path === DUP)!;

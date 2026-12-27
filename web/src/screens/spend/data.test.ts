@@ -110,17 +110,20 @@ describe('demo fixtures', () => {
     }
   });
 
-  it('answer the same numbers all through an hour', async () => {
+  // The demo's ledger ends where it was when the page loaded, so a page left open does not count new calls
+  // between two of its requests. A clock a test moved elsewhere is read as it is.
+  it('answer the same numbers for as long as the page lives', async () => {
     const { fixtures } = await import('./fixtures');
-    const query = new URLSearchParams({ by: 'tenant', since: '2026-10-24T12:00:00Z' });
-    const ask = async (at: string) => {
+    const { BORN } = await import('../../fixtures/ledger');
+    const query = new URLSearchParams({ by: 'tenant', since: new Date(BORN - 30 * 86_400_000).toISOString() });
+    const ask = async (at: number) => {
       vi.setSystemTime(new Date(at));
       return (await fixtures[0].reply({ method: 'GET', path: '/admin/v1/spend', query, headers: {} }, null)).body;
     };
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      expect(await ask('2026-11-23T12:59:00Z')).toEqual(await ask('2026-11-23T12:01:00Z'));
-      expect(await ask('2026-11-23T13:00:00Z')).not.toEqual(await ask('2026-11-23T12:01:00Z'));
+      expect(await ask(BORN + 3 * 3_600_000)).toEqual(await ask(BORN + 60_000));
+      expect(await ask(BORN - 3 * 86_400_000)).not.toEqual(await ask(BORN + 60_000));
     } finally {
       vi.useRealTimers();
     }
