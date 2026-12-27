@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One rule says a page's object is not there: the mark gone on the state that says so (EmptyState's gone, which
-// ErrorState sets for the server's 404). The shell reads that mark and no sentence, so a page that says "No
-// operation named support.reply" and forgets the mark would stay in Recently viewed without a word. This reads
-// every screen for such a state and names the ones with no mark.
+// ErrorState sets for the server's 404 to the read a page calls its own). The shell reads that mark and no
+// sentence, so a page that says "No operation named support.reply" and forgets the mark would stay in Recently
+// viewed without a word. This reads every screen for such a state and names the ones with no mark.
 import { describe, expect, it } from 'vitest';
 
 const files = {

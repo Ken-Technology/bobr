@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MessageCard, messageJson, roleLabel } from './MessageCard';
 
@@ -128,15 +128,27 @@ describe('MessageCard', () => {
     expect(css).toContain('pre.msg-code{margin:2px 12px 12px;');
   });
 
-  it('has no copy button where the browser gives the page no clipboard', () => {
+  it('copies by a field nobody sees where the browser gives the page no clipboard, as on plain http', async () => {
     const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const exec = (document as { execCommand?: unknown }).execCommand;
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    const copied: string[] = [];
+    (document as { execCommand?: unknown }).execCommand = vi.fn(() => {
+      copied.push((document.activeElement as HTMLTextAreaElement).value);
+      return true;
+    });
     try {
-      render(<MessageCard role="user" text="hi" />);
-      expect(screen.queryByRole('button')).toBeNull();
+      render(<MessageCard role="user" text="Where is my order?" />);
+      const button = screen.getByRole('button', { name: 'Copy message' });
+      button.focus();
+      fireEvent.click(button);
+      expect(copied).toEqual(['Where is my order?']);
+      expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
+      expect(document.querySelector('textarea')).toBeNull();
     } finally {
       if (own) Object.defineProperty(navigator, 'clipboard', own);
       else delete (navigator as { clipboard?: unknown }).clipboard;
+      (document as { execCommand?: unknown }).execCommand = exec;
     }
   });
 
