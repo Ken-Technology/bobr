@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setTransport } from '../api/client';
 import { baseFixtures } from '../fixtures/base';
@@ -34,8 +34,18 @@ const bar = () => [...document.querySelectorAll('.sht > .ph-acts button')].map((
 describe('the editor kit entries', () => {
   it('show the editor in each state, then the bulk toast', () => {
     expect(kit.map((k) => k.title.split(/[:.]/)[0] + (k.title.includes(':') ? `:${k.title.split(':')[1].split('.')[0]}` : ''))).toEqual([
-      'Editor: a new record', 'Editor: an edit with a change', 'Editor: the review step', 'Editor with a preview: the split sheet', 'Bulk apply toast',
+      'Editor: a new record', 'Editor: an edit with a change', 'Editor: the review step', 'Editor with a preview: the split sheet',
+      "Editor: a stored object's place while it is read, and when the read failed", 'Bulk apply toast',
     ]);
+  });
+
+  it("open a stored object's place while it is read, and say what went wrong when the read failed", async () => {
+    draw(/place while it is read/, '#/kit/editor?open=editor-place');
+    const dialog = await screen.findByRole('dialog', { name: 'budget support-cap' });
+    expect(within(dialog).getByRole('status').textContent).toBe('Loading the budget');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await userEvent.click(screen.getByRole('button', { name: 'The read failed' }));
+    expect(within(await screen.findByRole('dialog', { name: 'budget support-cap' })).getByText('budget support-cap was not found')).toBeTruthy();
   });
 
   it('wait for their button', async () => {

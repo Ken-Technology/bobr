@@ -97,11 +97,12 @@ function OverSheet() {
 
 export const kit: { title: string; render(): ReactNode }[] = [
   {
-    title: 'Toast: done, with an action, something failed',
+    title: 'Toast: done, with an action, with a link before the action, something failed',
     render: () => (
       <div className="toasts static">
         <Toast message="Created the alert cost-spike." onDismiss={nothing} />
         <Toast message="Moved 5 operations to small-1." action={{ label: 'Undo', run: nothing }} onDismiss={nothing} />
+        <Toast message="Dismissed the item." link={{ label: 'Review switch', href: '#/kit/feedback' }} action={{ label: 'Undo', run: nothing }} onDismiss={nothing} />
         <Toast tone="fail" message="The key was not revoked: the server answered 409." onDismiss={nothing} />
       </div>
     ),

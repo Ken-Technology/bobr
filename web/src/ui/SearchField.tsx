@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { type InputHTMLAttributes, isValidElement, type ReactNode, useEffect, useId, useRef } from 'react';
+import { Fragment, type InputHTMLAttributes, isValidElement, type ReactNode, useEffect, useId, useRef } from 'react';
 import { Icon } from './kit';
 import { Popover } from './Popover';
 import '../styles/toolbar.css';
@@ -40,10 +40,12 @@ function formsOf(help: unknown): SearchForm[] | undefined {
 // a prefix) and then shows help itself: the keys the screen takes only typed. help as true is the grammar alone.
 // help as a list of forms (SEARCH_FORMS.exact, or a form of the list's own) shows those and no other: a list whose
 // server takes one exact value per key does not offer "-key:value". help false, like no help, draws no button.
+// keys are the keys the list's filter takes ("group", "model"): the help names them after the forms, so "key" is
+// no riddle. A list on ui/listTools.tsx gets them with the rest of its search props.
 // Beside a peek the picker and the help are hidden. Extra props go to the input: an id replaces the field's own,
 // an aria-describedby is read before the error, and onKeyDown, onFocus and onBlur are called before the field's
 // own.
-export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, error, help, id: given,
+export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, error, help, keys, id: given,
   'aria-describedby': described, onKeyDown, onFocus, onBlur, ...rest }: {
   value: string;
   onChange(text: string): void;
@@ -54,6 +56,7 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
   onField?(v: string): void;
   error?: string;
   help?: ReactNode | SearchForm[];
+  keys?: readonly string[];
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'placeholder'>) {
   const own = useId();
   const id = given ?? own;
@@ -129,6 +132,9 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
               <dl className="srch-gram">
                 {(forms ?? GRAMMAR).map(({ term, says }) => <div key={term}><dt><code>{term}</code></dt><dd>{says}</dd></div>)}
               </dl>
+              {keys && keys.length > 0 && (
+                <div className="srch-keys">Keys:{keys.map((k) => <Fragment key={k}>{' '}<code>{k}</code></Fragment>)}</div>
+              )}
               {help !== true && !forms && <div className="srch-more">{help as ReactNode}</div>}
             </div>
           </Popover>
