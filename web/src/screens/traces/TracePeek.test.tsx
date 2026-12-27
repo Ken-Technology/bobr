@@ -54,10 +54,10 @@ describe('trace peek', () => {
     await steps();
     const bar = p.querySelector<HTMLElement>('.ph')!;
     const t = AGENT_DETAIL.trace;
-    // The list's own mark and word for the row.
+    // The trace's one status: the mark and the words of its root step, which went on after a step under it failed.
     const mark = bar.querySelector('.pk-st .si')!;
-    expect(mark.getAttribute('aria-label')).toBe('Error');
-    expect(mark.getAttribute('data-tone')).toBe('fail');
+    expect(mark.getAttribute('aria-label')).toBe('Recovered: 1 step under it failed');
+    expect(mark.getAttribute('data-tone')).toBe('warn');
     // The whole id is copied, however short the chip is drawn.
     await user.click(within(bar).getByRole('button', { name: `Copy the trace id ${AGENT_TRACE}` }));
     expect(await navigator.clipboard.readText()).toBe(AGENT_TRACE);
@@ -68,6 +68,53 @@ describe('trace peek', () => {
     await user.click(within(bar).getByRole('button', { name: 'Copy link' }));
     expect(await navigator.clipboard.readText()).toBe(location.href);
     expect(await screen.findByText('Copied the link to this trace.')).toBeTruthy();
+  });
+
+  it('a trace has one status: the bar says what its root step says', async () => {
+    renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+    const bar = (await peek()).querySelector<HTMLElement>('.ph')!;
+    const root = stepRow(await steps(), 0).querySelector('.si')!;
+    const mark = () => bar.ownerDocument.querySelector('.peek .ph .pk-st .si')!;
+    expect(root.getAttribute('aria-label')).toBe('Recovered: 1 step under it failed');
+    expect(mark().getAttribute('aria-label')).toBe(root.getAttribute('aria-label'));
+    expect(mark().getAttribute('data-tone')).toBe(root.getAttribute('data-tone'));
+    cleanup();
+    // A root that failed itself is an error, on its row and in the bar.
+    const failed = { ...AGENT_DETAIL, spans: [{ ...S1, status: 'error' as const }, ...AGENT_SPANS.slice(1)] };
+    renderWithApp({ routes: [detailRoute(failed), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    expect(stepRow(await steps(), 0).querySelector('.si')!.getAttribute('aria-label')).toBe('Error');
+    expect(mark().getAttribute('aria-label')).toBe('Error');
+    expect(mark().getAttribute('data-tone')).toBe('fail');
+    cleanup();
+    // With no step that failed the trace's own status stands.
+    const passed = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, status: 'ok' as const }, spans: AGENT_SPANS.filter((s) => s !== S5), failing: [] };
+    renderWithApp({ routes: [detailRoute(passed), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    expect(stepRow(await steps(), 0).querySelector('.si')!.getAttribute('aria-label')).toBe('Success');
+    expect(mark().getAttribute('aria-label')).toBe('Success');
+  });
+
+  it("the bar's facts are three, the time first, and More holds the user and the session the bar may have no room for", async () => {
+    const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
+    const p = await peek();
+    await steps();
+    const bar = p.querySelector<HTMLElement>('.ph')!;
+    const t = AGENT_DETAIL.trace;
+    // Each fact is its own part of the bar, in the order they stay: a full bar drops the last first (traces.css).
+    const facts = [...bar.querySelector('.pk-meta > span')!.children];
+    expect(facts.map((f) => f.className)).toEqual(['trp-fact', 'ent trp-fact', 'ent trp-fact']);
+    expect(facts[0].getAttribute('title')).toBe('Started, UTC');
+    expect(facts.slice(1).map((f) => f.textContent)).toEqual([t.user_id, t.session_id]);
+    await user.click(within(bar).getByRole('button', { name: 'More' }));
+    const menu = within(bar).getByRole('menu', { name: 'More' });
+    expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent)).toEqual([`Open user${t.user_id}`, `Open session${t.session_id}`]);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Open session' }));
+    await waitFor(() => expect(location.hash).toBe(`#/traces/sessions/${t.session_id}`));
+    cleanup();
+    // A trace of no user and no session has nothing for More to hold.
+    const anon = { ...AGENT_DETAIL, trace: { ...t, user_id: undefined, session_id: undefined } };
+    renderWithApp({ routes: [detailRoute(anon), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    await steps();
+    expect(within((await peek()).querySelector<HTMLElement>('.ph')!).queryByRole('button', { name: 'More' })).toBeNull();
   });
 
   it('a press anywhere on the row opens it too', async () => {
@@ -236,6 +283,25 @@ describe('trace peek', () => {
     expect((within(picker).getByRole('button', { name: 'Next step' }) as HTMLButtonElement).disabled).toBe(true);
     // Why the trace failed is said over the steps, in a sentence.
     expect(within(p).getAllByText('execute_tool refund failed: refund not allowed for order 1234.').length).toBeGreaterThan(0);
+  });
+
+  it('Escape with the step list open closes the list, and only the next one closes the trace', async () => {
+    const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}&span=${S3.span_id}` });
+    await peek();
+    const body = (await steps()).closest<HTMLElement>('.trb')!;
+    const menu = within(body.querySelector<HTMLElement>('.trb-pick')!).getByRole('button', { name: /Step 3 of 6/ });
+    await user.click(menu);
+    expect(body.classList.contains('picking')).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(body.classList.contains('picking')).toBe(false);
+    expect(menu.getAttribute('aria-expanded')).toBe('false');
+    // The trace is still open, at its step, and the focus is back on the picker.
+    expect(hashQuery().get('peek')).toBe(AGENT_TRACE);
+    expect(hashQuery().get('span')).toBe(S3.span_id);
+    expect(document.querySelector('.peek')).not.toBeNull();
+    expect(document.activeElement).toBe(menu);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(location.hash).toBe('#/traces'));
   });
 
   it('a step that went through bobr shows the call in the same place', async () => {
