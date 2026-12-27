@@ -521,7 +521,7 @@ var coreSchemas = map[string]any{
 	"IngestSettings": core.IngestSettings{}, "AlertSpec": core.AlertSpec{}, "Condition": core.Condition{},
 	"AlertData": core.AlertData{}, "QuerySpec": core.QuerySpec{}, "QueryResult": core.QueryResult{},
 	"QueryRow": core.QueryRow{}, "Column": core.Column{}, "Filter": core.Filter{}, "View": core.View{},
-	"AlertState": core.AlertState{}, "AlertEvent": core.AlertEvent{}, "ExportHealth": core.ExportHealth{},
+	"DashboardChart": core.DashboardChart{}, "AlertState": core.AlertState{}, "AlertEvent": core.AlertEvent{}, "ExportHealth": core.ExportHealth{},
 	"ExportTest": core.ExportTest{}, "OtelStatus": core.OtelStatus{}, "IngestDay": core.IngestDay{},
 	"ReplayInput": core.ReplayInput{}, "ReplayResult": core.ReplayResult{},
 	"TraceSettings": core.TraceSettings{}, "SpanRecord": core.SpanRecord{}, "SpanEvent": core.SpanEvent{},
@@ -767,6 +767,36 @@ func TestOpenAPIEnumsMatchCore(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("enum %s:\n got  %v\n want %v", name, got, want)
 		}
+	}
+}
+
+// The contract's pages, chart types and most charts are the ones core checks.
+func TestOpenAPIDashboardMatchesCore(t *testing.T) {
+	doc := loadDoc(t)
+	enum := func(schema, prop string) []string {
+		var out []string
+		for _, e := range doc.Components.Schemas[schema].Value.Properties[prop].Value.Enum {
+			out = append(out, fmt.Sprint(e))
+		}
+		return out
+	}
+	for _, schema := range []string{"View", "ViewInput"} {
+		if got := enum(schema, "page"); !slices.Equal(got, core.ViewPages) {
+			t.Errorf("%s.page %v, want %v", schema, got, core.ViewPages)
+		}
+		charts := doc.Components.Schemas[schema].Value.Properties["charts"]
+		if charts == nil || charts.Value.MaxItems == nil || *charts.Value.MaxItems != uint64(core.MaxDashboardCharts) {
+			t.Errorf("%s.charts must have maxItems %d", schema, core.MaxDashboardCharts)
+		}
+	}
+	if got := enum("DashboardChart", "type"); !slices.Equal(got, core.ChartTypes) {
+		t.Errorf("DashboardChart.type %v, want %v", got, core.ChartTypes)
+	}
+	if got := enum("DashboardChart", "span"); !slices.Equal(got, []string{"1", "2"}) {
+		t.Errorf("DashboardChart.span %v, want 1 and 2", got)
+	}
+	if req := doc.Components.Schemas["ViewInput"].Value.Required; !slices.Equal(req, []string{"page"}) {
+		t.Errorf("ViewInput requires %v, want only page: a dashboard sends no query", req)
 	}
 }
 
