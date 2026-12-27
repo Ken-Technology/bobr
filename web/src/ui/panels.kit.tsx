@@ -10,7 +10,7 @@ import { type Column, DataTable } from './DataTable';
 import { FIELDS } from './filter.kit';
 import { FilterBuilder } from './FilterBuilder';
 import { NumberField, Section, Select, TextArea } from './form';
-import { Button, Card, Field, Pill, Segmented } from './kit';
+import { Button, Card, Field, HeaderRoot, PageHeader, Panel, Pill, Segmented } from './kit';
 import { MessageCard } from './MessageCard';
 import { MoreMenu } from './MoreMenu';
 import { Peek, PeekLayout } from './Peek';
@@ -128,6 +128,7 @@ function PeekAlone({ tight }: { tight?: boolean }) {
   return (
     <div className="kit-frame pad" style={{ position: 'relative', height: tight ? 180 : 300 }}>
       <Button onClick={() => setOpen(true)}>Open the peek</Button>
+      {!tight && <p className="muted" style={{ maxWidth: 300, fontSize: 13 }}>The page under a floating peek is dimmed by its scrim. A press on the scrim closes the peek, as Escape and Close do.</p>}
       {open && (
         <Peek {...more} title={tight ? 'support.reply for a returned order' : 'A cached answer'} onClose={() => setOpen(false)}
           actions={<Button size="sm">{tight ? 'Add to dataset' : 'Purge'}</Button>}>
@@ -139,6 +140,26 @@ function PeekAlone({ tight }: { tight?: boolean }) {
         </Peek>
       )}
     </div>
+  );
+}
+
+// SidePanel is a page with a header and a side panel over it: the panel starts under the header's line, and
+// when it closes the focus goes back to the button that opened it, or to the first row when nothing did.
+function SidePanel() {
+  const [open, setOpen] = useState(true);
+  return (
+    <HeaderRoot.Provider value={null}>
+      <div className="kit-frame kit-page view" style={{ height: 340 }}>
+        <PageHeader icon="trace" title="invoke_agent support-bot" crumbs={[{ label: 'Traces', href: '#/kit/panels' }]}
+          actions={<Button size="sm" onClick={() => setOpen(true)}>Open the span</Button>} />
+        <DataTable label="Steps" rows={TRACES} columns={COLUMNS} rowKey={(t) => t.id} rowHref={() => '#/kit/panels'} />
+        {open && (
+          <Panel title="chat large-1" onClose={() => setOpen(false)}>
+            <p className="muted" style={{ fontSize: 13 }}>A side panel never covers the page's title or its actions. Escape closes it and the focus goes back to what opened it; opened from the address, to the first row.</p>
+          </Panel>
+        )}
+      </div>
+    </HeaderRoot.Provider>
   );
 }
 
@@ -314,7 +335,8 @@ function FormParts() {
 // Several peeks are on this page at once, and J and K move only the one opened last, the one Escape would close.
 // A screen has one.
 export const kit: { title: string; render(): ReactNode }[] = [
-  { title: 'Peek that stands alone', render: () => <PeekAlone /> },
+  { title: 'Peek that floats: it stands alone, over a scrim that dims the page', render: () => <PeekAlone /> },
+  { title: 'Side panel: it starts under the page header, and gives the focus back when it closes', render: () => <SidePanel /> },
   { title: 'Peek with a bar too full: the meta gives way, then the keys and the position; the id chip and the action are cut, the title last', render: () => <PeekAlone tight /> },
   { title: 'Peek beside its list (md): the list keeps the room the peek leaves', render: () => <PeekBesideList size="md" /> },
   {
