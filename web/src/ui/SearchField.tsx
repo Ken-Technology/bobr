@@ -1,17 +1,31 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { type InputHTMLAttributes, type ReactNode, useEffect, useId, useRef } from 'react';
+import { type InputHTMLAttributes, isValidElement, type ReactNode, useEffect, useId, useRef } from 'react';
 import { Icon } from './kit';
 import { Popover } from './Popover';
 import '../styles/toolbar.css';
 
-// What a list's filter text takes, as the help panel writes it: the server's term form (ui/filter.ts).
-const GRAMMAR: [string, string][] = [
-  ['key:value', 'Only rows with that value'],
-  ['-key:value', 'Leaves those rows out'],
-  ['key:val*', 'Values that start with val'],
-];
+// SearchForm is one form of typed filter as the help panel writes it: the term as a person types it, and what it does.
+export interface SearchForm { term: string; says: string }
+
+// SEARCH_FORMS are the three forms the server's term grammar has (ui/filter.ts). A list that takes fewer names
+// the ones it takes: help={[SEARCH_FORMS.exact]}.
+export const SEARCH_FORMS = {
+  exact: { term: 'key:value', says: 'Only rows with that value' },
+  not: { term: '-key:value', says: 'Leaves those rows out' },
+  prefix: { term: 'key:val*', says: 'Values that start with val' },
+} as const satisfies Record<string, SearchForm>;
+
+// What a list's filter text takes unless the list says otherwise: all three.
+const GRAMMAR: SearchForm[] = [SEARCH_FORMS.exact, SEARCH_FORMS.not, SEARCH_FORMS.prefix];
+
+// formsOf reads help as a list of forms: an array of nothing but forms. Anything else is help to show as it is.
+function formsOf(help: unknown): SearchForm[] | undefined {
+  const form = (f: unknown) => typeof f === 'object' && f !== null && !isValidElement(f)
+    && typeof (f as SearchForm).term === 'string' && typeof (f as SearchForm).says === 'string';
+  return Array.isArray(help) && help.every(form) ? help as SearchForm[] : undefined;
+}
 
 // SearchField is a list's search box: a magnifier, an optional picker of what the text searches (fields, field,
 // onField) and the field, named by its placeholder. It is controlled, so it shows what value says, also when the
@@ -24,6 +38,8 @@ const GRAMMAR: [string, string][] = [
 // the box red and reads under it; in a Toolbar the message takes a line of its own. help adds an info button at
 // the field's end whose panel explains the typed grammar (key:value, a leading - to leave out, a trailing * for
 // a prefix) and then shows help itself: the keys the screen takes only typed. help as true is the grammar alone.
+// help as a list of forms (SEARCH_FORMS.exact, or a form of the list's own) shows those and no other: a list whose
+// server takes one exact value per key does not offer "-key:value". help false, like no help, draws no button.
 // Beside a peek the picker and the help are hidden. Extra props go to the input: an id replaces the field's own,
 // an aria-describedby is read before the error, and onKeyDown, onFocus and onBlur are called before the field's
 // own.
@@ -37,7 +53,7 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
   field?: string;
   onField?(v: string): void;
   error?: string;
-  help?: ReactNode;
+  help?: ReactNode | SearchForm[];
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'placeholder'>) {
   const own = useId();
   const id = given ?? own;
@@ -59,7 +75,8 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
     typing.current = false;
   });
   const picked = fields?.find((f) => f.value === field) ?? fields?.[0];
-  const helped = help !== undefined && help !== null && help !== false && help !== '';
+  const forms = formsOf(help);
+  const helped = forms ? forms.length > 0 : help !== undefined && help !== null && help !== false && help !== '';
   return (
     <>
       {/* A press on the box's own padding lands in the field, as one on the magnifier does. */}
@@ -110,9 +127,9 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
             <div className="srch-tip">
               <div className="pop-lbl" role="presentation">Typed filters</div>
               <dl className="srch-gram">
-                {GRAMMAR.map(([term, says]) => <div key={term}><dt><code>{term}</code></dt><dd>{says}</dd></div>)}
+                {(forms ?? GRAMMAR).map(({ term, says }) => <div key={term}><dt><code>{term}</code></dt><dd>{says}</dd></div>)}
               </dl>
-              {help !== true && <div className="srch-more">{help}</div>}
+              {help !== true && !forms && <div className="srch-more">{help as ReactNode}</div>}
             </div>
           </Popover>
         )}
