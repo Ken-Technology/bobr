@@ -5,19 +5,24 @@
 // range at the right of its header as a link to the calls behind it, and has a control that opens it large.
 import type { ReactElement, ReactNode } from 'react';
 import { ChartCard } from '../../ui/ChartCard';
-import { formatValue } from '../analytics/analytics';
 import { traceMeasure } from '../traces/list';
 import { DashChart, drillFor } from './DashChart';
 import { groupOf, type Plan, type Scope, shapeOf } from './plan';
 import type { ChartDef } from './presets';
+import { headTotal } from './total';
 import type { Answer } from './useDashboard';
 
 // subtitleOf says how a chart is split and bucketed: "By operation, per day", "Per hour", "In this range".
-// byLabel is the page's word for the grouping when it has a better one than the dimension's name.
+// byLabel is the page's word for a caller when it has a better one ("agent", where the callers are the agents).
 export function subtitleOf(c: ChartDef, scope: Scope, byLabel?: string): string {
   const by = (c.query.measures?.length ?? 0) > 1 || c.type === 'number' ? undefined : groupOf(c, scope);
   const per = c.type === 'line' ? `per ${scope.interval}` : 'in this range';
-  return by ? `By ${byLabel ?? by.replace(/_/g, ' ')}, ${per}` : per[0].toUpperCase() + per.slice(1);
+  return by ? `By ${byWord(by, byLabel)}, ${per}` : per[0].toUpperCase() + per.slice(1);
+}
+
+// byWord is a dimension as a line reads it: "cache status", and the page's word for a caller in place of "caller".
+export function byWord(by: string, byLabel?: string): string {
+  return by === 'caller' && byLabel ? byLabel : by.replace(/_/g, ' ');
 }
 
 export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor, byLabel, cardActions, words }: {
@@ -44,7 +49,7 @@ export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor
             empty={none ? (traceMeasure(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
             // The value of the range, in the card's own header slot, a link to the calls behind the chart. A number
             // card says its value once, large, in its body.
-            total={shape && c.type !== 'number' ? formatValue(shape.total, shape.unit) : undefined}
+            total={shape && c.type !== 'number' ? headTotal(shape.total, shape.unit) : undefined}
             totalHref={shape ? drillFor(c, shape, scope) : undefined}
             actions={cardActions?.(c)}>
             {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={now} words={words} />}

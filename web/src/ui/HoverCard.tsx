@@ -12,8 +12,10 @@
 // focus does, and closes on Escape, on leaving and on a scroll. Escape closes the card only: a peek, a sheet
 // or a panel around the name stays open. One card is open at a time: a card that opens closes the one
 // before it. The down arrow moves the focus into it, and
-// Escape or tabbing out of it brings the focus back to the trigger. It never opens on a touch screen, where
-// there is no hover and a tap follows the link. Styled by styles/hovercard.css.
+// Escape or tabbing out of it brings the focus back to the trigger. So does every other way it closes while
+// the focus is inside it (the pointer leaving, a scroll, another card opening): the focus never falls to the
+// page. It never opens on a touch screen, where there is no hover and a tap follows the link. A name inside
+// an open card opens no card of its own. Styled by styles/hovercard.css.
 import {
   createContext, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type RefObject, type TouchEvent,
   useContext, useEffect, useId, useLayoutEffect, useRef, useState,
@@ -41,7 +43,9 @@ function place(anchor: DOMRect, card: { w: number; h: number }): { left: number;
   return { left, top };
 }
 
-// InCard says a card is being drawn inside an open one: it draws its inside only, and opens none of its own.
+// InCard says what is drawn is inside an open card: a HoverCard there draws its inside only, and no trigger
+// there (a HoverCard's, an EntityLink's, a caller's own through useHoverCard) opens a card of its own. A
+// second card would close the first, and with it the name the second hangs from.
 const InCard = createContext(false);
 
 // shown closes the one card that is open, or is null. A card that opens closes it first, so two never
@@ -58,11 +62,12 @@ interface Handlers<T> {
 }
 
 // useHoverCard is the card's behavior for a trigger of the caller's own, as EntityLink's link is. on turns
-// it off without changing the hooks; label names the card for a screen reader; card is what it holds; own
-// are the trigger's own handlers, which are still called. The caller spreads events on the element ref is
+// it off without changing the hooks, and inside an open card it is off whatever on says; label names the
+// card for a screen reader; card is what it holds; own are the trigger's own handlers, which are still
+// called. The caller spreads events on the element ref is
 // on, sets aria-describedby to id while open, and draws portal beside it. anchor, when the element with
 // the handlers is not the one the card hangs from, answers that one.
-export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {}, anchor }: {
+export function useHoverCard<T extends HTMLElement>({ on: wanted, label, card, own = {}, anchor }: {
   on: boolean;
   label: string;
   card: ReactNode;
@@ -76,6 +81,7 @@ export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {},
   const timer = useRef<number | undefined>(undefined);
   const touched = useRef(0);
   const id = useId();
+  const on = useContext(InCard) ? false : wanted;
   const at = anchor ?? ((el: T) => el);
 
   const later = (fn: () => void, ms: number) => {
@@ -96,6 +102,8 @@ export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {},
     window.clearTimeout(timer.current);
     setOpen(false);
   };
+  // shut is every close that is not a key pressed in the card: with the focus in the card it goes back to
+  // the trigger first, so it never falls to the page when the card and the focused link in it are gone.
   const shut = () => (box.current?.contains(document.activeElement) ? back() : setOpen(false));
   // may says a card may open now: not on a touch screen, and not from the mouse events a touch leaves behind.
   const may = () => !noHover() && Date.now() - touched.current > TOUCH_MS;
@@ -148,7 +156,7 @@ export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {},
     },
     onMouseLeave: (e) => {
       own.onMouseLeave?.(e);
-      later(() => setOpen(false), CLOSE_MS);
+      later(shut, CLOSE_MS);
     },
     onFocus: (e) => {
       own.onFocus?.(e);
@@ -156,7 +164,7 @@ export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {},
     },
     onBlur: (e) => {
       own.onBlur?.(e);
-      if (!inside(e.relatedTarget)) later(() => setOpen(false), CLOSE_MS);
+      if (!inside(e.relatedTarget)) later(shut, CLOSE_MS);
     },
     onKeyDown: (e) => {
       own.onKeyDown?.(e);
@@ -171,7 +179,7 @@ export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {},
       own.onTouchStart?.(e);
       touched.current = Date.now();
       window.clearTimeout(timer.current);
-      setOpen(false);
+      shut();
     },
   } : {};
 
@@ -189,9 +197,9 @@ export function useHoverCard<T extends HTMLElement>({ on, label, card, own = {},
   const portal = open && createPortal(
     <div ref={box} id={id} role="dialog" aria-label={label} className="hc"
       style={pos ? { left: pos.left, top: pos.top } : { visibility: 'hidden' }}
-      onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={() => later(() => setOpen(false), CLOSE_MS)}
+      onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={() => later(shut, CLOSE_MS)}
       onBlur={(e) => {
-        if (!inside(e.relatedTarget)) later(() => setOpen(false), CLOSE_MS);
+        if (!inside(e.relatedTarget)) later(shut, CLOSE_MS);
       }}
       onKeyDown={cardKeyDown}>
       <InCard.Provider value={true}>{card}</InCard.Provider>

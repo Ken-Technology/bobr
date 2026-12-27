@@ -27,7 +27,6 @@
 .hs .hs-peek .kv{margin-bottom:8px}
 .hs .hs-lines{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;list-style:none;font-size:13.5px;overflow-wrap:anywhere}
 .hs .hs-peek .bulk-rv{margin-top:8px}
-
 @media (max-width:767px){
   /* A phone row is two lines: the object and who made the change share the second, each cut to its part of it. */
   .hs .dtbl-row > td:has(.hs-obj){flex:0 1 auto;max-width:60%}

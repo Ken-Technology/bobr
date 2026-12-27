@@ -6,6 +6,8 @@
 // and tool calls). Anything else is shown as it is, cut at LIMIT characters, so the viewer never
 // breaks on a shape it does not know.
 
+import { lookup } from '../../lib/lookup';
+
 export interface Turn {
   role: string; // "System", "User", "Assistant", "Tool"
   kind: 'text' | 'thinking' | 'tool_call' | 'tool_result';
@@ -37,7 +39,7 @@ function plain(text: string): Parsed {
 }
 
 function roleName(role: string): string {
-  return ROLES[role] ?? (role ? role[0].toUpperCase() + role.slice(1) : 'Unknown');
+  return lookup(ROLES, role) ?? (role ? role[0].toUpperCase() + role.slice(1) : 'Unknown');
 }
 
 const asText = (v: unknown): string => (v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v));

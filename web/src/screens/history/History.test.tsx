@@ -544,14 +544,24 @@ describe('Settings > History: the rest of what it says', () => {
     expect(document.body.textContent).not.toMatch(/the spec/); // the old words named a spec
   });
 
-  it('says when there is nothing to list, as the kit says it: an icon, a title, a sentence and one action', async () => {
+  // emptyState is the list's empty state by its title: its sentence, and its one button.
+  const emptyState = (title: string) => {
+    const box = screen.getByText(title).closest<HTMLElement>('.empty')!;
+    const buttons = box.querySelectorAll<HTMLElement>('.btn');
+    expect(buttons).toHaveLength(1);
+    return { box, says: box.querySelector('.empty-b')?.textContent, button: buttons[0] };
+  };
+
+  it('says when there is nothing to list, and leads to where a change is made', async () => {
     await renderSettled({ routes: [pageOf({ changes: [], next_cursor: '', change_sets: [] })], hash: '#/history' });
-    const empty = document.querySelector('.hs .lbody .empty') as HTMLElement;
-    expect(within(empty).getByText('No changes yet')).toBeTruthy();
-    expect(empty.querySelector('svg')).toBeTruthy();
-    expect(within(empty).getByText('Every change to an operation, a model, a vendor or a key is listed here, with who made it and a way to revert it.')).toBeTruthy();
-    const actions = [...empty.querySelectorAll('a.btn, button')];
-    expect(actions.map((a) => [a.textContent, a.getAttribute('href'), a.classList.contains('pri')])).toEqual([['Open Operations', '#/operations', false]]);
+    const { box, says, button } = emptyState('No changes yet');
+    expect(box.closest('.hs .lbody')).toBeTruthy();
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(says).toBe('A change to an operation, a model or any other object of this project lists here, with its revert.');
+    expect(button.textContent).toBe('Open Operations');
+    expect(button.getAttribute('href')).toBe('#/operations');
+    expect(button.classList.contains('pri')).toBe(false);
+    expect(screen.queryByText('No changes yet.')).toBeNull(); // the plain line it was
     expect(screen.getByRole('toolbar', { name: 'History' })).toBeTruthy();
   });
 
@@ -567,20 +577,59 @@ describe('Settings > History: the rest of what it says', () => {
     expect(await screen.findByText(REVERT_LINE)).toBeTruthy();
   });
 
-  it('says when bobr changed nothing by itself, on the whole list or on the pages read', async () => {
+  it('says when bobr changed nothing by itself, and leads to the page that says what it changes', async () => {
     const people = { changes: [PAGE.changes[2]], next_cursor: '', change_sets: [] };
     const { user } = await renderSettled({ routes: [pageOf(people)], hash: '#/history?actor=upstream' });
-    expect(screen.getByText('bobr has changed nothing on its own yet.')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    const { box, says, button } = emptyState('bobr has changed nothing on its own yet');
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(says).toBe('What your rules let bobr apply by itself lists here, with its revert.');
+    expect(button.textContent).toBe('Open Upstream changes');
+    expect(button.getAttribute('href')).toBe('#/upstream');
+    // The switch over the list is the way back to every change.
+    await user.click(screen.getByRole('button', { name: 'All changes' }));
     expect(location.hash).toBe('#/history');
-    cleanup();
-    // A full page of people's changes, with more after it.
+  });
+
+  it('says when bobr made none of the changes read so far, and loads more from there', async () => {
+    // A full page of people's changes, with more after it: one change by bobr.
     const full = Array.from({ length: 50 }, (_, i) => change(400 - i, 'model', 'small-1', { price: { input: i } }, { price: { input: i + 1 } }, { actor: 'bo@example.com' }));
-    const last = change(90, 'model', 'embed-1', { price: { input: 1 } }, { price: { input: 2 } }, { actor: 'catalog', actor_kind: 'system' });
-    const again = await renderSettled({ routes: [pageOf({ changes: full, next_cursor: '351', change_sets: [] }, { changes: [last], next_cursor: '', change_sets: [] })], hash: '#/history?actor=upstream' });
-    expect(screen.getByText('bobr made none of the newest 50 changes.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear filters' }).getAttribute('href')).toBe('#/history');
-    await again.user.click(screen.getByRole('button', { name: 'Load more' }));
-    expect(await screen.findByRole('link', { name: 'embed-1' })).toBeTruthy();
+    const own = change(350, 'model', 'embed-1', { price: { input: 0.5 } }, { price: { input: 0.75 } }, { actor: 'upstream', actor_kind: 'system' });
+    const { user } = await renderSettled({
+      routes: [pageOf({ changes: full, next_cursor: '351', change_sets: [] }, { changes: [own], next_cursor: '', change_sets: [] })], hash: '#/history?actor=upstream',
+    });
+    const { box, says, button } = emptyState('bobr made none of the newest 50 changes');
+    expect(says).toBe('Older changes are not loaded yet.');
+    expect(button.textContent).toBe('Load more');
+    // Nothing here is a filter to clear: the switch over the list says whose changes these are.
+    expect(box.querySelector('a.qlink')).toBeNull();
+    // The one Load more is the empty state's: the list's foot draws no second one.
+    expect(screen.getAllByRole('button', { name: 'Load more' })).toHaveLength(1);
+    await user.click(button);
+    await waitFor(() => expect(document.querySelector('.hs .lbody .empty')).toBeNull());
+    expect(screen.getByRole('table', { name: 'Changes' }).querySelectorAll('tr.dtbl-row')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'embed-1' })).toBeTruthy();
+  });
+
+  it('says in the empty state that more changes did not load', async () => {
+    const full = Array.from({ length: 50 }, (_, i) => change(400 - i, 'model', 'small-1', { price: { input: i } }, { price: { input: i + 1 } }, { actor: 'bo@example.com' }));
+    let asked = 0;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/changes',
+      reply: () => (asked++ === 0 ? { body: { changes: full, next_cursor: '351', change_sets: [] } } : { status: 500, body: { error: { code: 'internal', message: 'down' } } }),
+    };
+    const { user } = await renderSettled({ routes: [flaky], hash: '#/history?actor=upstream' });
+    await user.click(emptyState('bobr made none of the newest 50 changes').button);
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not load more changes.');
+    expect(emptyState('bobr made none of the newest 50 changes').button.textContent).toBe('Load more');
+  });
+
+  it('says how far a search looked when older changes are unread, with a way to clear it', async () => {
+    const full = Array.from({ length: 50 }, (_, i) => change(400 - i, 'model', 'small-1', { price: { input: i } }, { price: { input: i + 1 } }, { actor: 'bo@example.com' }));
+    await renderSettled({ routes: [pageOf({ changes: full, next_cursor: '351', change_sets: [] })], hash: '#/history?q=nothing-like-it' });
+    const { box, says, button } = emptyState('None of the newest 50 changes match');
+    expect(says).toBe('Older changes are not loaded yet.');
+    expect(button.textContent).toBe('Load more');
+    expect(box.querySelector('a.qlink')?.textContent).toBe('Clear filters');
+    expect(box.querySelector('a.qlink')?.getAttribute('href')).toBe('#/history');
   });
 });

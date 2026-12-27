@@ -5,7 +5,7 @@
 // (KeysTable.tsx, and its bulk actions, KeysBulk.tsx). The header holds the two ways to add a caller: Connect an
 // agent, a flow of its own at #/agents?connect= (screens/agents/Connect.tsx), and New key, a sheet for an admin
 // (NewKey.tsx).
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -27,12 +27,28 @@ export function connectHref(client = ''): string {
   return `${href('agents')}?connect=${encodeURIComponent(client)}`;
 }
 
+// heard are the open lists that read their keys again when a key is made away from them.
+const heard = new Set<() => void>();
+
+// keyMade says a key exists that no open list was told of: one whose create was still running when Connect an
+// agent closed, so the list behind it read its keys before the server made this one. Every open list reads again.
+export function keyMade(): void {
+  heard.forEach((read) => read());
+}
+
 export function Keys({ tab, query }: { tab: KeysTab; query: URLSearchParams }): ReactElement {
   const admin = can(useSession(), 'admin');
   const [newKey, setNewKey] = useState(false);
   // round counts the keys made here; each one reads the table again.
   const [round, setRound] = useState(0);
   const made = () => setRound((n) => n + 1);
+  useEffect(() => {
+    heard.add(made);
+    return () => {
+      heard.delete(made);
+    };
+    // made only sets state: the one of the first draw serves every later one.
+  }, []);
   // How many rows each tab lists, told by the list once it has read them.
   const [counts, setCounts] = useState<TabCounts>();
   // One filled button a page, last: Connect an agent on Agents (with the mock's plus), New key on API keys.

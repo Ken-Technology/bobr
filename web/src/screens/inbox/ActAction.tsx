@@ -26,7 +26,7 @@ export function actOn(id: string, action: ActName, note?: string, onBehalfOf?: s
 }
 
 const UNDO = 'bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.';
-const UNDONE = 'Undone. bobr put back what the change replaced.';
+const UNDONE = 'Undid the change. bobr put back what it replaced.';
 
 const price = (p?: Price) => (p ? priceText([p]) : 'no price');
 const modelOf = (it: InboxItem) => it.model ?? it.subject.name;
@@ -110,11 +110,12 @@ function title(it: InboxItem, action: ActName): string {
   }
 }
 
-// doneText is the status line once the action applied; after is the item as the server answered it.
+// doneText is the toast once the action applied, a sentence that starts with its verb as every toast does; after is
+// the item as the server answered it.
 function doneText(it: InboxItem, after: InboxItem, action: ActName): string {
   switch (action) {
     case 'apply_price': return `Applied the new price to ${modelOf(it)}.`;
-    case 'follow_price': return `${modelOf(it)} now follows the price at ${it.vendor ?? 'its vendor'}.`;
+    case 'follow_price': return `Set ${modelOf(it)} to follow the price at ${it.vendor ?? 'its vendor'}.`;
     case 'add_model': return `Added ${after.new_model ?? addedOf(it)}. Nothing uses it yet.`;
     case 'apply_limits': return `Applied the new limits to ${modelOf(it)}.`;
     case 'undo': return UNDONE;

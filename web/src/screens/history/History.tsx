@@ -139,7 +139,6 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
   }, [pages, upstream]);
   const tools = useListTools<Entry>({ path: 'history', rows: loaded, fields: FIELDS, text: entryText, noun: NOUN, keep: KEEP });
   const shown = tools.rows;
-  const filtered = tools.filtered || upstream;
 
   // Revert and Undo, from a row's end or from the peek. After either the list is read again and a toast says so; an
   // undo then opens its own set beside the list.
@@ -229,29 +228,42 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
     peek = <MissingPeek what={`change ${openChange}`} listHref={hrefWith()} more={pages?.next ? () => void more() : undefined} busy={busy} onClose={close} />;
   }
 
-  // Nothing shown while older changes are still unread: the page says how far it looked, and offers the next page.
+  // Nothing to show. While older changes are still unread the page says how far it looked and loads the next page
+  // from there, and says so there when that page did not come. With every change read: bobr changed nothing by
+  // itself (the page of its rules is the way on), or the project has no change yet.
   const older = shown.length === 0 && !!pages?.next;
   const newest = count(pages?.changes.length ?? 0);
-  const none: ListEmpty = older
-    ? {
-      icon: 'filter', title: 'No match so far',
-      body: tools.filtered ? `None of the newest ${newest} changes match these filters.` : `bobr made none of the newest ${newest} changes.`,
+  let none: ListEmpty;
+  if (older) {
+    none = {
+      icon: tools.filtered ? 'filter' : 'hist',
+      title: tools.filtered ? `None of the newest ${newest} changes match` : `bobr made none of the newest ${newest} changes`,
+      body: pages?.more !== undefined ? <div className="dlg-err" role="alert">Could not load more changes.</div> : 'Older changes are not loaded yet.',
       action: <Button held={busy} onClick={() => void more()}>Load more</Button>,
-      link: { label: 'Clear filters', href: href('history') },
-    }
-    : {
+      link: tools.filtered ? { label: 'Clear filters', href: href('history') } : undefined,
+    };
+  } else if (upstream) {
+    none = {
+      icon: 'sync', title: 'bobr has changed nothing on its own yet',
+      body: 'What your rules let bobr apply by itself lists here, with its revert.',
+      action: <Button href={href('upstream')}>Open Upstream changes</Button>,
+    };
+  } else {
+    none = {
       icon: 'hist', title: 'No changes yet',
-      body: 'Every change to an operation, a model, a vendor or a key is listed here, with who made it and a way to revert it.',
+      body: 'A change to an operation, a model or any other object of this project lists here, with its revert.',
       action: <Button href={href('operations')}>Open Operations</Button>,
     };
+  }
+  // A later page that failed is said in the footer under the rows, or in the empty state when there is none.
+  const failed = pages?.error ?? (older ? undefined : pages?.more);
 
   return (
     <div className="hs">
       <SectionHeader tab="history" />
       <PeekLayout toolbar={toolbar} peek={peek}>
-        <ListBody label="Changes" density={density} loading={!pages} error={pages?.error ?? pages?.more} onRetry={pages?.error !== undefined ? reload : () => void more()}
-          count={shown.length} noun={['change', 'changes']} filtered={filtered && !older} onClear={() => navigate(href('history'))}
-          filteredHint={tools.filtered ? undefined : 'bobr has changed nothing on its own yet.'}
+        <ListBody label="Changes" density={density} loading={!pages} error={failed} onRetry={pages?.error !== undefined ? reload : () => void more()}
+          count={shown.length} noun={['change', 'changes']} filtered={tools.filtered && !older} onClear={() => navigate(href('history'))}
           empty={none} onMore={pages?.next && pages.more === undefined ? () => void more() : undefined} busy={busy}>
           <DataTable label="Changes" rows={shown} columns={cols.columns} rowKey={(e) => e.key} stickyHeader density={density}
             groupBy={(e) => dayOf(who(e).created_at, now)} activeKey={at >= 0 ? openKey : undefined}

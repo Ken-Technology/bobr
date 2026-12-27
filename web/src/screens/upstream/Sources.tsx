@@ -7,12 +7,14 @@
 import { type ReactElement, useState } from 'react';
 import { api } from '../../api/client';
 import { count } from '../../lib/format';
-import { headerProblem } from '../../lib/objects';
+import { editRole, headerProblem } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
+import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { ConfirmDialog, Switch } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
 import { useReloadInbox } from '../inbox/count';
 import {
@@ -26,7 +28,14 @@ const lastCheck = (st: Shown) => <StatusMark className="up-check" tone={st.tone}
 // ALL is busy's value while every source that is on syncs; no source name holds a *.
 const ALL = '*';
 
-export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
+// Where the table of catalogs sends a person to read what a source is and how to add a file of their own. The
+// chapter is outside the app, so it opens in a new tab.
+const SOURCE_DOCS = 'https://github.com/Ken-Technology/bobr/blob/main/docs/upstream.md#sources-and-their-status';
+
+// noVendors says the project has no vendor at all: the table of vendor lists then leads to adding one, not to the
+// vendors it has.
+export function SourcesCard({ canCheck, noVendors }: { canCheck: boolean; noVendors?: boolean }): ReactElement {
+  const mayAdd = can(useSession(), editRole('vendor'));
   const list = useApi<{ sources: Source[] }>(SOURCES);
   const reloadInbox = useReloadInbox();
   // busy is the source a sync runs now, ALL for everything: its button reads Checking..., and the others are held.
@@ -170,9 +179,23 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
             </div>
           </div>
           <DataTable label="Vendor lists" rows={vendors?.vendors ?? []} rowKey={(v) => v.vendor} columns={vendorCols}
-            empty="No vendor of this project has a list bobr can read." />
+            empty={noVendors ? (
+              <EmptyState className="sm" icon="vendor" title="No vendor lists yet"
+                action={<Button size="sm" href={href('vendors')}>{mayAdd ? 'Add a vendor' : 'Open Vendors'}</Button>}>
+                bobr reads the model list of each vendor that publishes one.
+              </EmptyState>
+            ) : (
+              <EmptyState className="sm" icon="vendor" title="No vendor list to read" action={<Button size="sm" href={href('vendors')}>Open Vendors</Button>}>
+                No vendor of this project has a list bobr can read.
+              </EmptyState>
+            )} />
           <div className="up-h"><h3>Public catalogs and files</h3></div>
-          <DataTable label="Catalog sources" rows={catalogs} rowKey={(s) => s.name} columns={sourceCols} />
+          <DataTable label="Catalog sources" rows={catalogs} rowKey={(s) => s.name} columns={sourceCols}
+            empty={(
+              <EmptyState className="sm" icon="book" title="No catalog sources" action={<Button size="sm" href={SOURCE_DOCS} newTab icon="ext">How sources work</Button>}>
+                A public catalog or a catalog file fills in what a vendor does not publish.
+              </EmptyState>
+            )} />
         </>
       )}
       {turning && (

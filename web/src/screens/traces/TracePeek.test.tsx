@@ -70,6 +70,35 @@ describe('trace peek', () => {
     expect(await screen.findByText('Copied the link to this trace.')).toBeTruthy();
   });
 
+  it('says under its bar when the trace is cut or its summary is not built yet, as its page does', async () => {
+    const cut = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, stale: true, truncated: true } };
+    renderWithApp({ routes: [detailRoute(cut), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    const p = await peek();
+    await steps();
+    const notes = p.querySelector<HTMLElement>('.tv-notes')!;
+    expect(notes.querySelectorAll('svg')).toHaveLength(1); // one warning icon before the two notes
+    expect(within(notes).getByText('Summary not built yet; numbers may still change')).toBeTruthy();
+    expect(within(notes).getByText('Only the first 6 steps are kept')).toBeTruthy();
+    // Over the steps and the step, under the bar: the first thing in the peek's body.
+    expect(notes.parentElement!.firstElementChild).toBe(notes);
+    expect(notes.nextElementSibling!.classList.contains('trb')).toBe(true);
+    expect(notes.closest('.ph')).toBeNull();
+    cleanup();
+
+    // A trace that is whole and summarised says nothing.
+    const whole = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, stale: false, truncated: false } };
+    renderWithApp({ routes: [detailRoute(whole), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    await steps();
+    expect(document.querySelector('.tv-notes')).toBeNull();
+    cleanup();
+
+    // Cut only: the one note.
+    const only = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, stale: false, truncated: true } };
+    renderWithApp({ routes: [detailRoute(only), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
+    await steps();
+    expect(document.querySelector('.tv-notes')!.textContent).toBe('Only the first 6 steps are kept');
+  });
+
   it('a trace has one status: the bar says what its root step says', async () => {
     renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
     const bar = (await peek()).querySelector<HTMLElement>('.ph')!;

@@ -17,7 +17,7 @@ import { Snippet } from '../../ui/Snippet';
 import { StatusMark } from '../../ui/StatusIcon';
 import { TemplateGrid } from '../../ui/TemplateGrid';
 import { toast } from '../../ui/Toast';
-import { connectHref } from '../keys/Keys';
+import { connectHref, keyMade } from '../keys/Keys';
 import { ROLES } from '../keys/NewKey';
 import { FirstCall } from '../quickstart/FirstCall';
 import { KeyStep, type MadeKey } from '../quickstart/KeyStep';
@@ -54,6 +54,10 @@ function useKeyUsed(name: string | undefined): string | undefined {
   return usedAt;
 }
 
+// OWN_KEY is the line for someone who has a key already: the sheet's Config section reads it, where the quickstart
+// says its snippet does.
+const OWN_KEY = 'A key you already have works too: the Config reads it from $BOBR_KEY.';
+
 // Made is the key this sheet made, with the role it was made with: the role cards are gone once it exists.
 interface Made extends MadeKey { role: Role4Key }
 
@@ -67,6 +71,8 @@ function ConnectSheet({ client: c, onClose }: { client: ConnectClient; onClose()
   const wait = useFirstCall({ caller: made?.name, off: !made });
   const usedAt = useKeyUsed(made?.name);
   const client = c === JUST_A_KEY ? undefined : c.slug;
+  // "Just a key" is a key for whatever its owner likes: its sentences speak of a key, not of an agent.
+  const agent = c !== JUST_A_KEY;
   const done = () => {
     if (!made) return;
     // The list that holds the key: a key made for a client, or one that may do more than call, is an agent's.
@@ -80,14 +86,16 @@ function ConnectSheet({ client: c, onClose }: { client: ConnectClient; onClose()
       primary={made && <Button variant="primary" onClick={done}>Done</Button>}>
       {/* Each section is a numbered step. The kit counts them, so one a client has not leaves no gap. */}
       {admin && (
-        <Section number title="Role" hint="What the agent's key may do.">
+        <Section number title="Role" hint={agent ? "What the agent's key may do." : 'What the key may do.'}>
           {made ? <p className="cn-plain">This key's role is <span className="mono">{made.role}</span>.</p>
             : <RadioCards<Role4Key> label="Role" layout="row" value={role} onChange={setRole} options={ROLE_CARDS} />}
         </Section>
       )}
-      <Section number title="Name and key" hint="Made here, for this agent. bobr keeps only its hash.">
+      <Section number title="Name and key" hint={agent ? 'Made here, for this agent. bobr keeps only its hash.' : 'Made here. bobr keeps only its hash.'}>
+        {/* The line for a key the person has names the section that reads it, and a sheet with no Config has none.
+            A key whose create outlives the sheet is in the list at once: the list reads again (keyMade). */}
         <KeyStep made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client}
-          onMade={(key) => setMade({ ...key, role })} />
+          ownKeyLine={c.where ? OWN_KEY : null} onCreated={keyMade} onMade={(key) => setMade({ ...key, role })} />
       </Section>
       {c.where && (
         <Section number title="Config" hint={c.where}>

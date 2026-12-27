@@ -114,6 +114,11 @@ export function dateShort(iso: string): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
 
+// dateTime is the date and the minute, "Nov 23, 14:03", in local time.
+export function dateTime(iso: string): string {
+  return `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}`;
+}
+
 // The call and trace pages write their times in UTC, the zone their filters read a date in, so a time
 // reads the same in every browser. They say so: a column's head ends in "(UTC)", and a time on its own
 // in " UTC".

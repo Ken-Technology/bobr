@@ -98,7 +98,7 @@ export function Column({ n, col, spec, detail, summaries, models, opModel, resul
         {col.source === 'label' && col.prompt && (
           <Field label="Label">
             <Select value={col.label ?? ''} onChange={(label) => set({ ...col, label })}
-              options={labelOptions.map((l) => ({ value: l, label: summary && l in summary.labels ? `${l} (v${summary.labels[l]})` : l }))} />
+              options={labelOptions.map((l) => ({ value: l, label: summary && Object.hasOwn(summary.labels, l) ? `${l} (v${summary.labels[l]})` : l }))} />
           </Field>
         )}
         {col.source === 'draft' && col.prompt && (
