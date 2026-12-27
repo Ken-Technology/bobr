@@ -31,11 +31,17 @@
 /* a name in the code font inside the 600 title: Geist Mono ships 400 and 500, and a made-up bold reads as a slab */
 .sht-t .mono{font-weight:500}
 .sht-sub{flex:1 1 0;min-width:0;font-size:13px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* the body never scrolls as a box: the form does, and the preview beside it */
+/* the panel's body never scrolls as a box: the sheet's own body inside it does */
 .sht > .pbody{grid-column:1 / -1;grid-row:2;display:flex;flex-direction:column;min-height:0;padding:0;border-top:1px solid var(--line);overflow:clip}
-.sht-body{display:flex;flex:1;min-height:0}
-.sht-scroll{flex:1;min-width:0;min-height:0;overflow:auto;padding:4px 28px 40px}
-.sht-aside{flex:0 0 360px;min-height:0;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line)}
+/* The body is the one scroll box, the form and the preview's side together, and the form in it is none. A layer a
+   field opens (a filter's panel, a date range, a menu) is then cut only where the sheet itself ends: beside a
+   preview it draws over the preview, where a scroll box as wide as the form would cut it or scroll sideways. The
+   form is at least as tall as the body. The preview stays in view while the form scrolls: it sticks to the top, as
+   tall as the body, and scrolls by itself when it is taller. It is 400px in the 1040px sheet, and two fifths of a
+   sheet that a narrow window makes narrower, so the form keeps the rest. */
+.sht-body{display:flex;flex:1;align-items:flex-start;min-height:0;overflow:auto}
+.sht-scroll{flex:1;min-width:0;min-height:100%;padding:4px 28px 40px}
+.sht-aside{position:sticky;top:0;flex:0 0 min(400px,40%);height:100%;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line)}
 .sht-aside h3{margin:0;font-size:14px;font-weight:600}
 .sht-aside > p{margin:2px 0 16px;font-size:13px;color:var(--muted)}
 .sht-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 28px;border-top:1px solid var(--line)}
@@ -55,6 +61,10 @@
 .panel.sht.split .fsec .fsec-body{max-width:560px}
 /* one that folds keeps its title on the line of the others; a long title wraps and pushes the hint down */
 .panel.sht .fsec-tg{margin-top:-4px;font-size:14px}
+/* A closed fold is its title line only: 8px above and below it, the design's 44px row, not the 22px a section
+   with fields has. It is one row of the grid, so no gap is kept for the hint's, and its button is not pulled up. */
+.panel.sht .fsec.fold.closed{grid-template-rows:auto;padding:8px 0}
+.panel.sht .fsec.fold.closed .fsec-tg{margin-top:0}
 /* a section inside a section's fields has the right column only: it stacks as it does in a drawer */
 .panel.sht .fsec .fsec{display:flex;padding:16px 0}
 .panel.sht .fsec .fsec .fsec-body{max-width:none;margin-top:14px}
@@ -67,14 +77,15 @@
      The title has what they leave, on two lines, and breaks only where its text allows (a space; a dot, a dash
      or a slash of an object's name). */
   .panel.sht{grid-template-columns:auto minmax(0,1fr) auto}
+  /* The bar's measures are the design's at 390px: the chevron 6px in, the title at its 16px, the buttons 36px
+     tall with 12px inside, 8px apart and 10px from the edge. */
   .sht > .ph-x{margin-left:6px}
-  .sht > .ph{margin-left:4px}
-  .sht > .ph-acts{gap:6px;margin:0 10px 0 6px}
+  .sht > .ph-acts{margin:0 10px 0 8px}
   .sht .ph-t{display:block}
-  .sht-t{max-height:2.5em;font-size:15px;line-height:1.25;white-space:normal}
+  .sht-t{max-height:2.5em;line-height:1.25;white-space:normal}
   .sht-sub{display:none}
   .sht > .ph-acts > *{flex:none}
-  .sht > .ph-acts > .btn{padding:0 10px}
+  .sht > .ph-acts > .btn{height:36px;padding:0 12px}
   /* A title that does not fit there (Sheet measures it: a word wider than the room, or a third line) has its own
      line under the buttons, as wide as the form and whole, on as many lines as it needs. The line under the bar
      is still the body's top border, so the bar is the two rows. A word wider than the screen breaks last. */
@@ -84,9 +95,9 @@
   .sht[data-title="under"] > .pbody{grid-row:3}
   .sht[data-title="under"] .ph-t{margin-left:0}
   .sht[data-title="under"] .sht-t{max-height:none;overflow:visible;overflow-wrap:break-word}
-  .sht-body{flex-direction:column;overflow:auto}
-  .sht-scroll,.panel.sht.split .sht-scroll{flex:none;overflow:visible;padding:0 16px 24px}
-  .sht-aside{flex:none;overflow:visible;padding:18px 16px 32px;border-left:0;border-top:1px solid var(--line)}
+  .sht-body{flex-direction:column;align-items:stretch}
+  .sht-scroll,.panel.sht.split .sht-scroll{flex:none;min-height:0;padding:0 16px 24px}
+  .sht-aside{position:static;flex:none;height:auto;overflow:visible;padding:18px 16px 32px;border-left:0;border-top:1px solid var(--line)}
   .sht-foot{padding:12px 16px}
   .panel.sht .fsec,.panel.sht.split .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}
   .panel.sht .fsec-h,.panel.sht .fsec-d,.panel.sht .fsec .fsec-body{grid-column:1;grid-row:auto}

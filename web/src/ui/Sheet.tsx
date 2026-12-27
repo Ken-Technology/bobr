@@ -29,16 +29,25 @@ function cx(...names: (string | false | undefined)[]): string {
 // title bar (Close at its left). A title that is more than text names the dialog too, through
 // aria-labelledby.
 //
+// done is for a last step that only closes: the bar then holds one filled button with that label, which
+// calls onClose, and neither the outline button nor primary. (A sheet has one filled button; with two ways
+// that both close, the chevron is the other.)
+//
+// The body is the sheet's one scroll box: the form and, beside it, the preview, which sticks to the top and
+// scrolls by itself when it is taller. A layer a field opens (a filter's panel, a date range, a menu) is
+// therefore cut only where the sheet ends, and draws over the preview.
+//
 // On a phone the bar has room for the buttons and little else. The buttons are never cut: the title has what
 // they leave, on two lines, and one that does not fit there (a word wider than that room, or a third line) is
 // drawn on its own line under the buttons, whole. The sheet measures it: the panel then carries
 // data-title="under", and sheet.css draws the second row.
-export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCancel, more, sub, preview, footer, initialFocus = 'field', size = 'md', children, className, ...rest }: {
+export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCancel, done, more, sub, preview, footer, initialFocus = 'field', size = 'md', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   primary?: ReactNode;
   cancelLabel?: string;
   onCancel?(): void;
+  done?: string;
   more?: ReactNode;
   sub?: ReactNode;
   preview?: ReactNode;
@@ -108,8 +117,12 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
       actions={
         <>
           {more}
-          <Button onClick={() => (onCancel ?? onClose)()}>{cancelLabel}</Button>
-          {primary}
+          {done ? <Button variant="primary" onClick={onClose}>{done}</Button> : (
+            <>
+              <Button onClick={() => (onCancel ?? onClose)()}>{cancelLabel}</Button>
+              {primary}
+            </>
+          )}
         </>
       }
     >
