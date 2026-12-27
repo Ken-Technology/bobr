@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The alerts screen's data side: an alert's state as one word and the status word of its mark, the fields the
-// list filters by, its rule in words, its values in the measure's unit, the chart's query and lines, and the
+// list filters by, its rule as a sentence, its values in the measure's unit, the chart's query and lines, and the
 // one way the screen writes an alert. Everything but writeAlert is pure.
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
-import { count, duration, money, percent } from '../../lib/format';
+import { count, decimal, duration, money, percent } from '../../lib/format';
 import { parseTerm, splitTerms } from '../../ui/filter';
 import type { ListField } from '../../ui/listTools';
 
@@ -72,8 +72,8 @@ export function measureWords(measure: string): string {
   return measure.replace(/_(usd|ms)$/, '').replace(/_/g, ' ');
 }
 
-// OPS words each comparison an alert's condition takes.
-export const OPS: Record<string, string> = { '>': 'above', '>=': 'at or above', '<': 'below', '<=': 'at or below' };
+// OVER words each comparison an alert's condition takes, as the sentence says it.
+export const OVER: Record<string, string> = { '>': 'over', '>=': 'at or over', '<': 'under', '<=': 'at or under' };
 const UNITS: Record<string, string> = { s: 'second', m: 'minute', h: 'hour' };
 
 // windowWords is a window in words: "30 seconds", "5 minutes", "1 hour". Anything else stays as written.
@@ -84,15 +84,50 @@ export function windowWords(w: string): string {
   return `${n} ${UNITS[m[2]]}${n === 1 ? '' : 's'}`;
 }
 
-// ruleText is the rule in words: "error rate above 20% over 5 minutes", or with compare "cost
-// change above 50% against the previous 1 hour".
-export function ruleText(spec: AlertSpec): string {
-  const measure = measureWords(spec.measure);
-  const op = OPS[spec.condition.op] ?? spec.condition.op;
-  const window = windowWords(spec.window);
-  if (spec.compare === 'previous') return `${measure} change ${op} ${compareValue(spec.condition.value)} against the previous ${window}`;
-  if (spec.compare === 'week') return `${measure} change ${op} ${compareValue(spec.condition.value)} against the same ${window} last week`;
-  return `${measure} ${op} ${formatValue(spec.condition.value, spec.measure)} over ${window}`;
+// GO_UNITS are a Go duration's units in seconds.
+const GO_UNITS: Record<string, number> = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, 'μs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 };
+const GO_PART = '(\\d+\\.?\\d*|\\.\\d+)(ns|us|µs|μs|ms|s|m|h)';
+const GO_DURATION = new RegExp(`^(${GO_PART})+$`);
+
+// seconds reads a Go duration ("90s", "10m", "1h30m", "1.5h") in seconds; undefined when it is not one.
+export function seconds(d: string | undefined): number | undefined {
+  if (d === '0') return 0;
+  if (!d || !GO_DURATION.test(d)) return undefined;
+  let total = 0;
+  for (const [, n, u] of d.matchAll(new RegExp(GO_PART, 'g'))) total += Number(n) * GO_UNITS[u];
+  // Without the float noise of the sum.
+  return Number(total.toPrecision(12));
+}
+
+// measureTitle is a measure's name as the sentence starts with it: "Error rate", "Latency p95", "TTFT p95".
+export function measureTitle(measure: string): string {
+  const w = measureWords(measure).replace(/\bttft\b/, 'TTFT');
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+// minutesOf is a window in minutes: "60m" and "1h" are 60, "90s" is 1.5; undefined when it does not read.
+export function minutesOf(w: string | undefined): number | undefined {
+  const s = seconds(w);
+  return s === undefined ? undefined : s / 60;
+}
+
+// minutesWords is a window as the sentence says it: "60 minutes", "1 minute". One that does not read stays as written.
+export function minutesWords(w: string): string {
+  const m = minutesOf(w);
+  if (m === undefined) return w;
+  return `${Number.isInteger(m) ? count(m) : decimal(m)} ${m === 1 ? 'minute' : 'minutes'}`;
+}
+
+// sentence is the rule as a sentence: "Cost is over $5.00 in the last 60 minutes", "Calls are under 1 in the last
+// 60 minutes", and with compare "Cost change is over 50% against the 60 minutes before". The list, the peek and
+// the search read it; the form writes it with its fields in place of the values, and reads it back under them.
+export function sentence(spec: AlertSpec): string {
+  const title = measureTitle(spec.measure);
+  const op = OVER[spec.condition.op] ?? spec.condition.op;
+  const window = minutesWords(spec.window);
+  if (spec.compare === 'previous') return `${title} change is ${op} ${compareValue(spec.condition.value)} against the ${window} before`;
+  if (spec.compare === 'week') return `${title} change is ${op} ${compareValue(spec.condition.value)} against the same ${window} a week ago`;
+  return `${title} ${title.endsWith('s') ? 'are' : 'is'} ${op} ${formatValue(spec.condition.value, spec.measure)} in the last ${window}`;
 }
 
 const RANK: Record<AlertState['state'], number> = { ok: 0, pending: 1, firing: 2 };
@@ -193,9 +228,9 @@ export function alertFields(alerts: AlertStatus[]): ListField<AlertStatus>[] {
   ];
 }
 
-// alertText is what the search's plain words look in: the name, the rule in words, the filter and the channels.
+// alertText is what the search's plain words look in: the name, the rule as a sentence, the filter and the channels.
 export function alertText(a: AlertStatus): (string | undefined)[] {
-  return [a.name, ruleText(a.spec), a.spec.where, ...(a.spec.notify ?? [])];
+  return [a.name, sentence(a.spec), a.spec.where, ...(a.spec.notify ?? [])];
 }
 
 // stateTally counts what the list's state switch used to count, for the footer: "2 firing, 1 muted, 1 off".

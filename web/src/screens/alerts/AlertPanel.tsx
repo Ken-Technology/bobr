@@ -21,7 +21,7 @@ import { Chart } from './AlertChart';
 import { AlertEditor } from './AlertForm';
 import {
   type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, EVENTS_PAGE, iso, isMuted, MAX_ALERTS, MIN_CALLS, MUTE_HOURS,
-  objectPath, ruleText, valueText, windowWords, stateOf, writeAlert, writeError,
+  objectPath, sentence, valueText, windowWords, stateOf, writeAlert, writeError,
 } from './alerts';
 
 const HOUR = 3_600_000;
@@ -114,7 +114,7 @@ function Summary({ a }: { a: AlertStatus }) {
         <State a={a} now={now} />
         <Chip>{s.severity === 'critical' ? 'Critical' : 'Warning'}</Chip>
       </div>
-      <p className="al-words">{ruleText(s)}</p>
+      <p className="al-words">{sentence(s)}</p>
       {a.where_error && <p className="al-bad" role="alert">The filter does not parse: {a.where_error}</p>}
       {a.over_limit && <p className="al-note">Not evaluated: only the first {MAX_ALERTS} alerts by name are checked</p>}
       {isMuted(s, now) && <p className="al-note">Muted until {when(s.muted_until!)}: {s.mute_reason || 'no reason given'}</p>}

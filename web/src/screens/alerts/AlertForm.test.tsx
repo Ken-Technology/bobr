@@ -9,8 +9,8 @@ import type { FixtureRoute } from '../../fixtures/transport';
 import { describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
-import { alertProblem, durationWords, seconds } from './AlertForm';
-import type { AlertSpec, AlertStatus } from './alerts';
+import { alertProblem, durationWords } from './AlertForm';
+import { type AlertSpec, type AlertStatus, seconds } from './alerts';
 
 const NOW = new Date('2026-11-25T12:00:00Z');
 
@@ -98,9 +98,12 @@ const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines 
 // sentences, with the backticks the drawer draws as code gone.
 const wordsFor = (before: unknown, after: unknown) => describeChange('alert', before, after).map((l) => l.replaceAll('`', ''));
 const live = (drawer: HTMLElement) => drawer.querySelector('.al-live')!.textContent;
+// moreMetrics is the last choice of the Metric switch. The sheet's bar has a menu button named More too.
+const moreMetrics = (drawer: HTMLElement) => within(within(drawer).getByRole('group', { name: 'Metric' })).getByRole('button', { name: 'More' });
 
 async function openNew(user: UserEvent): Promise<HTMLElement> {
   await user.click((await screen.findAllByRole('button', { name: 'New alert' }))[0]);
+  await user.click(await screen.findByRole('button', { name: 'Custom rule' }));
   return screen.findByRole('dialog', { name: 'New alert' });
 }
 
@@ -128,19 +131,22 @@ describe('alert form', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it('New alert opens on the form and reads error rate above 5.0% over 10 minutes', async () => {
+  it('New alert, Custom rule opens on the form and reads the sentence', async () => {
     const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const drawer = await openNew(user);
     expectFormFirst(drawer);
     const d = within(drawer);
-    expect(d.getByText('error rate above 5.0% over 10 minutes · tells no one, shows here only')).toBeTruthy();
+    expect(live(drawer)).toBe('Error rate is over 5.0% in the last 10 minutes. Checked every minute.');
     expect(d.getByText('Lowercase letters, digits, dot, dash and underscore. Like checkout-errors.')).toBeTruthy();
-    for (const h of ['What to watch', 'When it fires', 'Who to tell', 'Last 24 hours']) expect(d.getByRole('heading', { name: h })).toBeTruthy();
-    expect((d.getByRole('combobox', { name: 'Measure' }) as HTMLInputElement).value).toBe('Error rate');
+    for (const h of ['Metric', 'Rule', 'Scope', 'Notify', 'Preview']) expect(d.getByRole('heading', { name: h })).toBeTruthy();
+    expect(d.getByRole('button', { name: 'Error rate' }).getAttribute('aria-pressed')).toBe('true');
+    expect(d.queryByRole('combobox', { name: 'Measure' })).toBeNull();
+    expect((d.getByRole('radio', { name: 'The whole project' }) as HTMLInputElement).checked).toBe(true);
+    expect((d.getByRole('radio', { name: 'Inbox only' }) as HTMLInputElement).checked).toBe(true);
     expect(spin(drawer, 'Value').value).toBe('5');
     expect(drawer.querySelector('[data-field="condition"] .numf-u')!.textContent).toBe('%');
     expect(spin(drawer, 'Over the last').value).toBe('10');
-    expect(select(drawer, 'Over the last, unit').value).toBe('m');
+    expect(drawer.querySelector('[data-field="window"] .numf-u')!.textContent).toBe('minutes');
     expect(spin(drawer, 'For at least').placeholder).toBe('at once');
     expect(spin(drawer, 'Only with at least').placeholder).toBe('20 (default)');
     expect(spin(drawer, 'Remind every').placeholder).toBe('never');
@@ -155,9 +161,10 @@ describe('alert form', () => {
     const drawer = await openNew(user);
     const d = within(drawer);
     await user.type(d.getByLabelText('Name'), 'demo-errors');
-    await user.type(d.getByRole('combobox', { name: 'Notify' }), 'ops');
+    await user.click(d.getByRole('radio', { name: 'Channels' }));
+    await user.type(d.getByRole('combobox', { name: 'Channels' }), 'ops');
     await user.keyboard('{Enter}');
-    expect(d.getByText('error rate above 5.0% over 10 minutes · tells ops')).toBeTruthy();
+    expect((d.getByRole('radio', { name: 'Channels' }) as HTMLInputElement).checked).toBe(true);
 
     await review(user, drawer);
     expect(linesOf(drawer)).toEqual(wordsFor(null, specOf(dryRuns(calls).at(-1)!)));
@@ -167,7 +174,7 @@ describe('alert form', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/alerts/demo-errors'));
     // The panel opens with the alert and its chart.
     const panel = within(await screen.findByRole('complementary', { name: 'demo-errors' }));
-    expect(await panel.findByText('error rate above 5.0% over 10 minutes')).toBeTruthy();
+    expect(await panel.findByText('Error rate is over 5.0% in the last 10 minutes')).toBeTruthy();
     expect(await panel.findByLabelText('Threshold 5.0%')).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: /New alert|Review changes/ })).toBeNull();
     const put = puts(calls).filter((c) => c.query.get('dry_run') !== 'true');
@@ -185,7 +192,7 @@ describe('alert form', () => {
     const d = within(drawer);
     await user.type(d.getByLabelText('Name'), 'demo-errors');
     await setNumber(user, spin(drawer, 'Value'), '20');
-    expect(d.getByText('error rate above 20% over 10 minutes · tells no one, shows here only')).toBeTruthy();
+    expect(live(drawer)).toBe('Error rate is over 20% in the last 10 minutes. Checked every minute.');
     await review(user, drawer);
     expect(specOf(dryRuns(calls).at(-1)!).condition).toEqual({ op: '>', value: 0.2 });
 
@@ -193,8 +200,8 @@ describe('alert form', () => {
     await user.click(d.getByRole('button', { name: 'Change from the window before' }));
     expect(drawer.querySelector('[data-field="condition"] .numf-u')!.textContent).toBe('% change');
     await setNumber(user, spin(drawer, 'Value'), '50');
-    await user.selectOptions(select(drawer, 'Comparison'), 'at or above');
-    expect(live(drawer)).toBe('error rate change at or above 50% against the previous 10 minutes · tells no one, shows here only');
+    await user.selectOptions(select(drawer, 'Comparison'), 'at or over');
+    expect(live(drawer)).toBe('Error rate change is at or over 50% against the 10 minutes before. Checked every minute.');
     await review(user, drawer);
     const spec = specOf(dryRuns(calls).at(-1)!);
     expect(spec.compare).toBe('previous');
@@ -213,24 +220,22 @@ describe('alert form', () => {
     expectFormFirst(edit);
     // 1h30m is not a whole number of hours, so it reads as 90 minutes.
     expect(spin(edit, 'Over the last').value).toBe('90');
-    expect(select(edit, 'Over the last, unit').value).toBe('m');
     await user.click(within(edit).getByRole('button', { name: 'Cancel' }));
 
     window.location.hash = '#/alerts';
     const drawer = await openNew(user);
     await user.type(within(drawer).getByLabelText('Name'), 'demo-errors');
-    await setNumber(user, spin(drawer, 'Over the last'), '2');
-    await user.selectOptions(select(drawer, 'Over the last, unit'), 'hours');
+    await setNumber(user, spin(drawer, 'Over the last'), '120');
     await setNumber(user, spin(drawer, 'For at least'), '90');
     await user.selectOptions(select(drawer, 'For at least, unit'), 'seconds');
     await review(user, drawer);
     const spec = specOf(dryRuns(calls).at(-1)!);
-    expect(spec.window).toBe('2h');
+    expect(spec.window).toBe('120m');
     expect(spec.for).toBe('90s');
     expect(linesOf(drawer)).toEqual(wordsFor(null, spec));
 
     await user.click(within(drawer).getByRole('button', { name: 'Back' }));
-    await setNumber(user, spin(drawer, 'Over the last'), '25');
+    await setNumber(user, spin(drawer, 'Over the last'), '1500');
     const before = puts(calls).length;
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByText('Enter a window from 1 minute to 24 hours.')).toBeTruthy();
@@ -249,6 +254,7 @@ describe('alert form', () => {
     await setNumber(user, spin(drawer, 'Value'), '10');
     expect(await d.findByLabelText('Threshold 10%')).toBeTruthy();
 
+    await user.click(d.getByRole('radio', { name: 'A filter' }));
     const where = d.getByRole('textbox', { name: 'Which calls' });
     await user.type(where, 'operation:support.*');
     expect(queries(calls)).toHaveLength(1);
@@ -271,6 +277,7 @@ describe('alert form', () => {
     const drawer = await openNew(user);
     const d = within(drawer);
     await d.findByLabelText('Threshold 5.0%');
+    await user.click(d.getByRole('radio', { name: 'A filter' }));
     await user.type(d.getByRole('textbox', { name: 'Which calls' }), 'operation:support.* status:error ');
     // The draft has the filter as typed, trimmed, while the field keeps the space being typed.
     expect((d.getByRole('textbox', { name: 'Which calls' }) as HTMLInputElement).value).toBe('operation:support.* status:error ');
@@ -287,13 +294,11 @@ describe('alert form', () => {
   });
 
   it('says every problem at once and focuses the first', async () => {
-    const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
-    const drawer = await openNew(user);
-    await user.type(within(drawer).getByLabelText('Name'), 'demo-errors');
+    const { user, calls } = renderWithApp({ routes: routes({ list: [SHOP] }), hash: '#/alerts/shop-latency' });
+    const drawer = await openEdit(user, 'shop-latency');
     await setNumber(user, spin(drawer, 'Value'), '');
-    await setNumber(user, spin(drawer, 'Over the last'), '25');
-    await user.selectOptions(select(drawer, 'Over the last, unit'), 'hours');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await setNumber(user, spin(drawer, 'Over the last'), '1500');
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(within(footerOf(drawer)).getByText('Enter the number it fires at. 1 more problem to fix.')).toBeTruthy();
     // Each problem marks its own field; the value, not the comparison beside it, takes the focus.
     expect(drawer.querySelector('[data-field="condition"] .field-err')!.textContent).toBe('Enter the number it fires at.');
@@ -304,12 +309,137 @@ describe('alert form', () => {
     expect(puts(calls)).toHaveLength(0);
   });
 
+  it('Review and create waits for a name and for the rule to be whole', async () => {
+    const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts?new=custom' });
+    const drawer = await screen.findByRole('dialog', { name: 'New alert' });
+    const go = () => within(drawer).getByRole('button', { name: 'Review and create' }) as HTMLButtonElement;
+    expect(go().disabled).toBe(true);
+    await user.type(within(drawer).getByLabelText('Name'), 'demo-errors');
+    expect(go().disabled).toBe(false);
+    await setNumber(user, spin(drawer, 'Value'), '');
+    expect(go().disabled).toBe(true);
+    expect(live(drawer)).toBe('Pick a metric, a comparison, a number and a window to read the rule here.');
+    await setNumber(user, spin(drawer, 'Value'), '5');
+    expect(go().disabled).toBe(false);
+    // A filled window that is out of range still reviews, and says so.
+    await setNumber(user, spin(drawer, 'Over the last'), '1500');
+    await user.click(go());
+    expect(within(footerOf(drawer)).getByText('Enter a window from 1 minute to 24 hours.')).toBeTruthy();
+    expect(puts(calls)).toHaveLength(0);
+  });
+
+  it('the metric switch picks one of five, and More opens every measure', async () => {
+    const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts?new=custom' });
+    const drawer = await screen.findByRole('dialog', { name: 'New alert' });
+    const d = within(drawer);
+    await user.type(d.getByLabelText('Name'), 'demo-cost');
+    expect(within(d.getByRole('group', { name: 'Metric' })).getAllByRole('button').map((b) => b.textContent))
+      .toEqual(['Error rate', 'Cost', 'Latency p95', 'Calls', 'Fallback rate', 'More']);
+    await user.click(d.getByRole('button', { name: 'Cost' }));
+    // An amount has its dollar sign before the number and no unit after it.
+    expect([...drawer.querySelectorAll('[data-field="condition"] .numf-u')].map((u) => [u.className, u.textContent])).toEqual([['numf-u pre', '$']]);
+    await user.click(d.getByRole('button', { name: 'Calls' }));
+    expect(drawer.querySelector('[data-field="condition"] .numf-u')).toBeNull();
+    await setNumber(user, spin(drawer, 'Value'), '20');
+    expect(live(drawer)).toBe('Calls are over 20 in the last 10 minutes. Checked every minute.');
+    await user.click(moreMetrics(drawer));
+    // More keeps the measure until another is picked from the list.
+    expect((d.getByRole('combobox', { name: 'Measure' }) as HTMLInputElement).value).toBe('Calls');
+    await review(user, drawer);
+    expect(specOf(dryRuns(calls).at(-1)!).measure).toBe('calls');
+  });
+
+  it('a stored alert on a measure outside the five opens on More, and one operation is its scope', async () => {
+    const one: AlertStatus = { ...SHOP, name: 'reply-waste', spec: { measure: 'wasted_cost_usd', where: 'operation:support.reply', window: '1h', condition: { op: '>', value: 2 } } };
+    const { user, calls } = renderWithApp({ routes: routes({ list: [one] }), hash: '#/alerts/reply-waste' });
+    const drawer = await openEdit(user, 'reply-waste');
+    const d = within(drawer);
+    expect(moreMetrics(drawer).getAttribute('aria-pressed')).toBe('true');
+    expect((d.getByRole('combobox', { name: 'Measure' }) as HTMLInputElement).value).toBe('Wasted cost');
+    expect((d.getByRole('radio', { name: 'One operation' }) as HTMLInputElement).checked).toBe(true);
+    expect((d.getByRole('combobox', { name: 'Operation' }) as HTMLInputElement).value).toBe('support.reply');
+    expect(live(drawer)).toBe('Wasted cost is over $2.00 in the last 60 minutes, for the operation support.reply. Checked every minute.');
+    // A stored alert came from no template: the bar holds its version line alone.
+    expect(drawer.querySelector('.sht-sub')!.textContent).toMatch(/^Version 4/);
+    expect(drawer.querySelector('.oe-sub')).toBeNull();
+    // Nothing changed yet, so there is nothing to review.
+    expect((d.getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
+    // The whole project drops the filter; the window was not touched, so it stays as stored.
+    await user.click(d.getByRole('radio', { name: 'The whole project' }));
+    await review(user, drawer);
+    const spec = specOf(dryRuns(calls).at(-1)!);
+    expect(Object.hasOwn(spec, 'where')).toBe(false);
+    expect(spec.window).toBe('1h');
+  });
+
+  it('a filter that is more than one operation opens on A filter and reads back as written', async () => {
+    const { user, calls } = renderWithApp({ routes: routes({ list: [SHOP] }), hash: '#/alerts/shop-latency' });
+    const drawer = await openEdit(user, 'shop-latency');
+    const d = within(drawer);
+    expect((d.getByRole('radio', { name: 'A filter' }) as HTMLInputElement).checked).toBe(true);
+    expect((d.getByRole('textbox', { name: 'Which calls' }) as HTMLInputElement).value).toBe('operation:shop.*');
+    expect((d.getByRole('radio', { name: 'Channels' }) as HTMLInputElement).checked).toBe(true);
+    expect(live(drawer)).toBe('Latency p95 is over 4.0 s in the last 90 minutes, for the calls that match operation:shop.*. Checked every minute.');
+    // One operation does not carry a filter that is not one operation's; picking one writes its filter.
+    await user.click(d.getByRole('radio', { name: 'One operation' }));
+    expect(live(drawer)).toBe('Latency p95 is over 4.0 s in the last 90 minutes. Checked every minute.');
+    await user.type(d.getByRole('combobox', { name: 'Operation' }), 'support.reply');
+    await user.keyboard('{Enter}');
+    await review(user, drawer);
+    expect(specOf(dryRuns(calls).at(-1)!).where).toBe('operation:support.reply');
+  });
+
+  it('Send a test sends one test to each picked channel, for an admin only', async () => {
+    const hook = { type: 'webhook', url: 'https://hooks.example.com/a' };
+    const tests: FixtureRoute = {
+      method: 'POST', path: /^\/admin\/v1\/channels\/([^/]+)\/test$/,
+      reply: (_req, m) => (m![1] === 'ops' ? { body: { channel: 'ops', ok: true, status: 200 } }
+        : { status: 502, body: { error: { code: 'channel_failed', message: 'channel pager: answered HTTP 503' } } }),
+    };
+    const { user, calls } = renderWithApp({ routes: [tests, ...routes({ channels: { ops: hook, pager: hook } })], hash: '#/alerts?new=custom' });
+    const d = within(await screen.findByRole('dialog', { name: 'New alert' }));
+    expect((d.getByRole('radio', { name: 'Inbox only' }) as HTMLInputElement).checked).toBe(true);
+    await user.click(d.getByRole('radio', { name: 'Channels' }));
+    // Nothing to test until a channel is picked.
+    expect(d.queryByRole('button', { name: 'Send a test' })).toBeNull();
+    for (const name of ['ops', 'pager']) {
+      await user.type(d.getByRole('combobox', { name: 'Channels' }), name);
+      await user.keyboard('{Enter}');
+    }
+    expect(d.getByText('Sends a sample notice to ops, pager now.')).toBeTruthy();
+    await user.click(d.getByRole('button', { name: 'Send a test' }));
+    expect(await d.findByText('ops: Sent: HTTP 200')).toBeTruthy();
+    expect((await d.findByText('pager: channel pager: answered HTTP 503')).className).toBe('al-test-bad');
+    expect(calls.filter((c) => c.path.endsWith('/test')).map((c) => c.path)).toEqual(['/admin/v1/channels/ops/test', '/admin/v1/channels/pager/test']);
+    // The answers stay under the button: no toast says them again.
+    expect(document.querySelector('.toasts')?.textContent ?? '').toBe('');
+
+    // Inbox only empties the channels.
+    await user.click(d.getByRole('radio', { name: 'Inbox only' }));
+    expect(d.queryByRole('button', { name: 'Send a test' })).toBeNull();
+  });
+
+  it('a person with the change role picks channels and gets no Send a test', async () => {
+    const changer: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'cho@example.com', kind: 'user', role: 'change' } }),
+    };
+    const { user } = renderWithApp({ routes: [changer, ...routes()], hash: '#/alerts?new=custom' });
+    const d = within(await screen.findByRole('dialog', { name: 'New alert' }));
+    await user.click(d.getByRole('radio', { name: 'Channels' }));
+    await user.type(d.getByRole('combobox', { name: 'Channels' }), 'ops');
+    await user.keyboard('{Enter}');
+    // The channel is picked: the read of who is told is the card, and no test is offered.
+    expect(d.getAllByText('ops').length).toBeGreaterThan(0);
+    expect(d.queryByRole('button', { name: 'Send a test' })).toBeNull();
+  });
+
   it('a notify name that is not a channel is a problem', async () => {
     const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const drawer = await openNew(user);
     const d = within(drawer);
     await user.type(d.getByLabelText('Name'), 'demo-errors');
-    await user.type(d.getByRole('combobox', { name: 'Notify' }), 'pager');
+    await user.click(d.getByRole('radio', { name: 'Channels' }));
+    await user.type(d.getByRole('combobox', { name: 'Channels' }), 'pager');
     await user.keyboard('{Enter}');
     await user.click(d.getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByText('No channel named pager. Add it on Notifications, under Channels, first.')).toBeTruthy();
@@ -362,6 +492,7 @@ describe('alert form', () => {
     const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const drawer = await openNew(user);
     const d = within(drawer);
+    await user.click(moreMetrics(drawer));
     const measure = d.getByRole('combobox', { name: 'Measure' });
     await user.click(measure);
     const measures = screen.getAllByRole('option').map((o) => o.textContent);
@@ -392,6 +523,7 @@ describe('alert form', () => {
     const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const drawer = await openNew(user);
     const d = within(drawer);
+    await user.click(moreMetrics(drawer));
     const by = () => d.getByRole('combobox', { name: 'One line per' }) as HTMLInputElement;
     await user.type(by(), 'vendor');
     await user.keyboard('{Enter}');
@@ -418,7 +550,7 @@ describe('alert form', () => {
   it('deletes an alert from the More menu, at the version it read', async () => {
     const { user, calls } = renderWithApp({ routes: routes({ list: [SHOP] }), hash: '#/alerts/shop-latency' });
     const drawer = await openEdit(user, 'shop-latency');
-    await user.click(within(drawer).getByRole('button', { name: 'More' }));
+    await user.click(within(drawer).getByRole('button', { name: 'More', expanded: false }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete alert' }));
     const dialog = await screen.findByRole('dialog', { name: 'Delete alert shop-latency?' });
     await user.click(within(dialog).getByRole('button', { name: 'Delete alert' }));

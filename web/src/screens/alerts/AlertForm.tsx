@@ -1,33 +1,41 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The alert form, drawn inside ObjectEditor by AlertEditor: what the alert watches and which calls count,
-// when it fires, and who it tells, with the alert's chart of the last 24 hours under it as a live preview
-// drawn from the draft. Every change goes through patch, so the fields the panel sets (muted_until,
-// mute_reason, disabled) and any the form does not show are kept. The measures and the values a measure
-// splits by are the app's own lists, the ones Analytics offers; the channels come from the settings.
+// The alert form, drawn inside ObjectEditor by AlertEditor, on the sheet: the metric (five in a switch, every other
+// measure under More), the rule as a sentence with its fields in it and read back under it, the scope (the whole
+// project, one operation or a filter) and who is told, with a test of the picked channels for an admin. The sheet's
+// preview holds the draft's chart of the last 24 hours. Every change goes through patch, so the fields the peek
+// sets (muted_until, mute_reason, disabled) and any the form does not show are kept. The measures and the values a
+// measure splits by are the app's own lists, the ones Analytics offers; the channels come from the settings.
 import { type HTMLAttributes, type ReactElement, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count } from '../../lib/format';
 import { patch, useObjects } from '../../lib/objects';
+import { can, useSession } from '../../session/session';
 import { Combobox, type Option } from '../../ui/Combobox';
 import { NumberField, Section, Select } from '../../ui/form';
 import { type FormContext, type Problem } from '../../ui/formContext';
-import { Field, Segmented } from '../../ui/kit';
+import { Button, Field, Icon, Segmented } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
-import { ChannelsPicker } from '../../ui/pickers';
+import { ChannelsPicker, OperationPicker } from '../../ui/pickers';
+import { RadioCards } from '../../ui/RadioCards';
 import { BYS, MEASURES } from '../analytics/analytics';
+import { type ChannelTest, messageOf, testAnswer } from '../observability/observability';
 import { bysOf, TRACE_MEASURES } from '../traces/list';
-import { Chart } from './AlertChart';
-import { type AlertSpec, MIN_CALLS, OPS, ruleText, type Unit, unitOf } from './alerts';
+import { Preview } from './AlertChart';
+import { type AlertSpec, measureTitle, MIN_CALLS, minutesOf, OVER, scopeOne, seconds, sentence, type Unit, unitOf } from './alerts';
+import type { AlertTemplate } from './templates';
 import './alert-form.css';
 
 type Condition = AlertSpec['condition'];
 type Compare = 'value' | 'previous' | 'week';
 type DurUnit = 's' | 'm' | 'h';
 type Rest = Omit<HTMLAttributes<HTMLDivElement>, 'onChange' | 'placeholder'>;
+type Scope = 'all' | 'operation' | 'filter';
+type Tell = 'inbox' | 'channels';
 
-// A new alert reads "error rate above 5.0% over 10 minutes".
+// A new alert from no template reads "Error rate is over 5.0% in the last 10 minutes".
 const INITIAL: AlertSpec = { measure: 'error_rate', window: '10m', condition: { op: '>', value: 0.05 } };
 // MEASURE_OPTIONS are the measures an alert may watch: Analytics' calls measures, then the trace and span ones.
 const MEASURE_OPTIONS: Option[] = [
@@ -38,35 +46,37 @@ const MEASURE_NAMES = MEASURE_OPTIONS.map((o) => o.value);
 // byOptions is what a measure splits by: a trace or span measure the dimensions of its grain, a calls measure the ledger's.
 const byOptions = (measure: string): Option[] => (bysOf(measure) ?? BYS).map((b) => ({ value: b.name, label: b.label }));
 const NAME_HINT = 'Lowercase letters, digits, dot, dash and underscore. Like checkout-errors.';
-const PREVIEW_HINT = 'The rule as the form has it now, over the last 24 hours. A filter applies once you stop typing.';
 // FILTER_WAIT is how long the chart waits after the last key in the filter before it asks again.
 const FILTER_WAIT = 500;
 
-const OP_OPTIONS = Object.entries(OPS).map(([value, label]) => ({ value: value as Condition['op'], label }));
+const OP_OPTIONS = Object.entries(OVER).map(([value, label]) => ({ value: value as Condition['op'], label }));
+// FIVE are the metrics of the switch; every other measure is under More.
+const FIVE: { value: string; label: string }[] = [
+  { value: 'error_rate', label: 'Error rate' }, { value: 'cost_usd', label: 'Cost' }, { value: 'latency_p95_ms', label: 'Latency p95' },
+  { value: 'calls', label: 'Calls' }, { value: 'fallback_rate', label: 'Fallback rate' },
+];
+const MORE = 'more';
+// More ends in a chevron: it opens the list of every measure under the switch.
+const METRIC_OPTIONS = [...FIVE, { value: MORE, label: <>More<Icon name="chev" size={12} /></> }];
+const isFive = (measure: string | undefined) => FIVE.some((f) => f.value === measure);
+// oneOperation is the operation a filter names when it names one and nothing else: what the scope "One operation"
+// writes, and what the list's Scope column shows as that operation's tag (scopeOne).
+const oneOperation = (where: string | undefined): string | undefined => {
+  const one = scopeOne(where);
+  return one?.kind === 'operation' ? one.name : undefined;
+};
+const scopeOf = (where: string | undefined): Scope => (!where ? 'all' : oneOperation(where) !== undefined ? 'operation' : 'filter');
 const COMPARE_OPTIONS: { value: Compare; label: string }[] = [
   { value: 'value', label: 'The value' }, { value: 'previous', label: 'Change from the window before' }, { value: 'week', label: 'Change from a week ago' },
 ];
 const DUR_OPTIONS: { value: DurUnit; label: string }[] = [{ value: 's', label: 'seconds' }, { value: 'm', label: 'minutes' }, { value: 'h', label: 'hours' }];
 const DUR_WORDS: Record<DurUnit, string> = { s: 'second', m: 'minute', h: 'hour' };
-const UNIT_TEXT: Partial<Record<Unit, string>> = { ratio: '%', usd: 'USD', ms: 'ms' };
+// The unit after the number. An amount has none: its "$" is before the number (NumberField's prefix).
+const UNIT_TEXT: Partial<Record<Unit, string>> = { ratio: '%', ms: 'ms' };
 
 // fix drops the float noise of a unit change: 0.07 * 100 is 7, not 7.000000000000001.
 const fix = (n: number) => Number(n.toPrecision(12));
 const compareOf = (spec: AlertSpec): Compare => (spec.compare === 'previous' || spec.compare === 'week' ? spec.compare : 'value');
-
-// GO_UNITS are a Go duration's units in seconds.
-const GO_UNITS: Record<string, number> = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, 'μs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 };
-const GO_PART = '(\\d+\\.?\\d*|\\.\\d+)(ns|us|µs|μs|ms|s|m|h)';
-const GO_DURATION = new RegExp(`^(${GO_PART})+$`);
-
-// seconds reads a Go duration ("90s", "10m", "1h30m", "1.5h") in seconds; undefined when it is not one.
-export function seconds(d: string | undefined): number | undefined {
-  if (d === '0') return 0;
-  if (!d || !GO_DURATION.test(d)) return undefined;
-  let total = 0;
-  for (const [, n, u] of d.matchAll(new RegExp(GO_PART, 'g'))) total += Number(n) * GO_UNITS[u];
-  return fix(total);
-}
 
 interface Amount { n: number | null; u: DurUnit }
 
@@ -123,7 +133,7 @@ export function alertProblem(d: AlertSpec, channels?: string[], measures?: strin
   const add = (field: string, message: string) => out.push({ field, message });
   if (!d.measure) add('measure', 'Pick the number this alert watches.');
   else if (measures && !measures.includes(d.measure)) add('measure', `bobr has no measure named ${d.measure}. Pick one from the list.`);
-  if (!d.condition || !(d.condition.op in OPS)) add('condition.op', 'Pick when it fires: above, at or above, below or at or below.');
+  if (!d.condition || !(d.condition.op in OVER)) add('condition.op', 'Pick how it compares: over, at or over, under or at or under.');
   if (!hasValue(d.condition)) add('condition.value', 'Enter the number it fires at.');
   const w = seconds(d.window);
   if (w === undefined || w < 60 || w > 86_400) add('window', 'Enter a window from 1 minute to 24 hours.');
@@ -135,28 +145,29 @@ export function alertProblem(d: AlertSpec, channels?: string[], measures?: strin
   return out;
 }
 
-// summary is the rule in one line: "error rate above 5.0% over 10 minutes for 2 minutes · tells ops".
-export function summary(s: AlertSpec): string {
-  const hold = s.for && seconds(s.for) ? ` for ${durationWords(s.for)}` : '';
-  const tells = s.notify?.length ? ` · tells ${s.notify.join(', ')}` : ' · tells no one, shows here only';
-  return `${ruleText(s)}${hold}${tells}`;
+// whole says the draft holds all a rule needs to be read back, and a new alert all it needs to be reviewed: a
+// metric, a comparison, a number and a window that reads.
+const whole = (s: AlertSpec) => Boolean(s.measure) && s.condition !== undefined && s.condition.op in OVER && hasValue(s.condition) && seconds(s.window) !== undefined;
+
+// ReadBack is the rule as the form has it, in one line: the sentence in bold, how long it must hold, which calls
+// count, what it splits by, and how often it is checked. While the rule is not whole it says what is missing.
+function ReadBack({ s }: { s: AlertSpec }) {
+  if (!whole(s)) return <p className="al-live">Pick a metric, a comparison, a number and a window to read the rule here.</p>;
+  const hold = s.for && seconds(s.for) ? `, for at least ${durationWords(s.for)}` : '';
+  const operation = oneOperation(s.where);
+  const scope = operation ? `, for the operation ${operation}` : s.where ? `, for the calls that match ${s.where}` : '';
+  const each = s.by ? `, for each ${s.by.replace(/_/g, ' ')}` : '';
+  return <p className="al-live"><b>{sentence(s)}</b>{hold}{scope}{each}. Checked every minute.</p>;
 }
 
-// liveSummary is summary for the form's top line, or what is missing while the rule is not whole.
-function liveSummary(s: AlertSpec): string {
-  if (!s.measure || !s.condition || !(s.condition.op in OPS) || !hasValue(s.condition) || seconds(s.window) === undefined) {
-    return 'Pick a measure, a condition and a window to read the rule here.';
-  }
-  return summary(s);
-}
-
-// AlertEditor is the alert drawer: an ObjectEditor of kind alert, wide, with the form below and the chart
-// of the last 24 hours under it, drawn from the draft. object is the stored alert; without it, name fixes a
-// new alert's name, and with neither the drawer asks for one. With onDeleted, a stored alert can be deleted
-// from the More menu.
-export function AlertEditor({ object, name, onClose, onSaved, onDeleted }: {
+// AlertEditor is the alert's sheet: an ObjectEditor of kind alert with the form at the left and the draft's chart
+// of the last 24 hours in the preview. object is the stored alert; without it a new alert starts from template's
+// rule and name, or from an error rate rule with no name, and name fixes its name. A new alert is reviewed once
+// its name is typed and its rule is whole (ready). With onDeleted, a stored alert can be deleted from the More menu.
+export function AlertEditor({ object, name, template, onClose, onSaved, onDeleted }: {
   object?: ApiObject;
   name?: string;
+  template?: AlertTemplate;
   onClose(): void;
   onSaved(saved: ApiObject): void;
   onDeleted?(): void;
@@ -164,8 +175,15 @@ export function AlertEditor({ object, name, onClose, onSaved, onDeleted }: {
   const settings = useObjects('settings');
   const channels = useMemo(() => channelsOf(settings.data), [settings.data]);
   const problem = useCallback((d: AlertSpec) => alertProblem(d, channels, MEASURE_NAMES), [channels]);
+  const initial = template?.spec ?? INITIAL;
+  // The filter the preview's chart asks with. The form sets it once the typing stops, or at once on Enter and on
+  // leaving the field, so the chart asks once per filter.
+  const [chartWhere, setChartWhere] = useState<string | undefined>(() => (object ? (object.spec as unknown as AlertSpec).where : initial.where));
+  // The preview is a component, as the editor calls preview while it draws and a hook may not run there.
   return (
-    <ObjectEditor<AlertSpec> kind="alert" noun="alert" object={object} name={name} wide initial={INITIAL} nameHint={NAME_HINT} problem={problem}
+    <ObjectEditor<AlertSpec> kind="alert" noun="alert" object={object} name={name} wide initial={initial} suggestedName={template?.name}
+      sub={template && `From the template ${template.title}`} nameHint={NAME_HINT} problem={problem} ready={whole}
+      preview={(draft) => <Preview spec={draft} where={chartWhere} />}
       onClose={onClose}
       onSaved={(saved) => {
         onSaved(saved);
@@ -175,68 +193,62 @@ export function AlertEditor({ object, name, onClose, onSaved, onDeleted }: {
         onDeleted();
         onClose();
       })}>
-      {(draft, set, ctx) => <AlertForm draft={draft} set={set} ctx={ctx} channels={channels} />}
+      {(draft, set, ctx) => <AlertForm draft={draft} set={set} ctx={ctx} channels={channels} chartWhere={chartWhere} onChartWhere={setChartWhere} />}
     </ObjectEditor>
   );
 }
 
-function AlertForm({ draft, set, ctx, channels }: {
+function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere }: {
   draft: AlertSpec;
   set(next: AlertSpec): void;
   ctx: FormContext<AlertSpec>;
   channels?: string[];
+  chartWhere?: string;
+  onChartWhere(where: string | undefined): void;
 }): ReactElement {
   const { stored, errorFor } = ctx;
   const picked = MEASURE_NAMES.includes(draft.measure ?? '');
-  const unit = unitOf(draft.measure ?? '');
   const compare = compareOf(draft);
-  const ratio = unit === 'ratio' && compare === 'value';
-  const condition = draft.condition;
   const bys = useMemo(() => (picked ? byOptions(draft.measure) : []), [picked, draft.measure]);
-  // The filter reaches the draft at each key, so closing asks before it is lost; the chart takes it once
-  // the typing stops, or at once on Enter or on leaving the field, so it asks once per filter.
-  const [chartWhere, setChartWhere] = useState(draft.where);
+  // More is on from the start for a measure the switch does not hold, and stays on until one of the five is picked.
+  const [more, setMore] = useState(() => !isFive(draft.measure));
+  // The scope follows the filter when there is one; without one it is the card the person picked last.
+  const [scope, setScope] = useState<Scope>(() => scopeOf(draft.where));
+  const kind: Scope = draft.where ? (scope === 'filter' ? 'filter' : scopeOf(draft.where)) : scope;
+  const noWhere = () => back(stored, 'where', (v) => !v);
+  // The filter reaches the draft at each key, so closing asks before it is lost; the chart takes it once the
+  // typing stops, or at once on Enter or on leaving the field.
   useEffect(() => {
     if (draft.where === chartWhere) return;
-    const t = setTimeout(() => setChartWhere(draft.where), FILTER_WAIT);
+    const t = setTimeout(() => onChartWhere(draft.where), FILTER_WAIT);
     return () => clearTimeout(t);
-  }, [draft.where, chartWhere]);
+  }, [draft.where, chartWhere, onChartWhere]);
 
   return (
     <div className="al-form-body">
-      <p className="al-words al-live">{liveSummary(draft)}</p>
-      <Section title="What to watch" hint="The number this alert checks, and which calls count.">
-        <Field label="Measure" data-field="measure" error={errorFor('measure')}>
-          <Combobox value={draft.measure || null} options={MEASURE_OPTIONS} placeholder="Pick a measure"
-            onChange={(m) => set(patch(draft, measurePatch(draft, stored, m ?? '')))} />
-        </Field>
-        <Field label="Which calls" data-field="where" error={errorFor('where')}
-          hint="In the filter language of Analytics, like operation:support.* status:error. Empty means every call.">
-          <WhereInput value={draft.where} onChange={(where) => set(patch(draft, { where }))} onApply={() => setChartWhere(draft.where)} />
-        </Field>
-        <Field label="One line per" data-field="by" error={errorFor('by')}
-          hint="Each value gets its own line and fires on its own, the top 50. Empty means one line for all calls.">
-          <Combobox value={draft.by || null} options={bys} clearable allowCustom={!picked} placeholder="One line for all calls"
-            emptyText={picked ? 'This measure has no values to split it by.' : 'Pick a measure first, or type a name.'}
-            onChange={(by) => set(patch(draft, { by: by ?? back(stored, 'by', (v) => !v) }))} />
-        </Field>
+      <Section title="Metric" hint="What the alert measures.">
+        <Segmented<string> label="Metric" className="al-seg" value={more ? MORE : draft.measure} options={METRIC_OPTIONS}
+          onChange={(v) => {
+            setMore(v === MORE);
+            if (v !== MORE) set(patch(draft, measurePatch(draft, stored, v)));
+          }} />
+        {more && (
+          <Field label="Measure" data-field="measure" error={errorFor('measure')}>
+            <Combobox value={draft.measure || null} options={MEASURE_OPTIONS} placeholder="Pick a measure"
+              onChange={(m) => set(patch(draft, measurePatch(draft, stored, m ?? '')))} />
+          </Field>
+        )}
       </Section>
 
-      <Section title="When it fires">
+      <Section title="Rule" hint="The alert fires when this sentence is true, and clears when it stops being true.">
+        <RuleSentence draft={draft} set={set} compare={compare} errorFor={errorFor} />
+        <ReadBack s={draft} />
         <div className="field" data-field="compare">
           <span className="al-fl">Compare</span>
           <Segmented<Compare> label="Compare" className="al-seg al-cmp" value={compare} options={COMPARE_OPTIONS}
             onChange={(v) => set(patch(draft, { compare: v === 'value' ? back(stored, 'compare', (c) => !c) : v }))} />
           <div className="field-hint">The value itself, or how much it changed.</div>
         </div>
-        <ConditionField condition={condition} opError={errorFor('condition.op')} valueError={errorFor('condition.value')}
-          unit={compare === 'value' ? UNIT_TEXT[unit] : '% change'}
-          shown={hasValue(condition) ? (ratio ? fix(condition.value * 100) : condition.value) : null}
-          onOp={(op) => set(patch(draft, { condition: { ...(condition ?? {}), op } as Condition }))}
-          onValue={(n) => set(patch(draft, { condition: withValue(condition, n === null ? null : ratio ? fix(n / 100) : n) }))} />
-        <Field label="Over the last" data-field="window" error={errorFor('window')} hint="The calls of this window are counted, checked every minute.">
-          <DurationField unitLabel="Over the last, unit" value={draft.window} onChange={(window) => set(patch(draft, { window: window ?? '' }))} />
-        </Field>
         <Field label="For at least" data-field="for" error={errorFor('for')} hint="How long it must hold before it fires. Empty fires at once.">
           <DurationField unitLabel="For at least, unit" value={draft.for} placeholder="at once" onChange={(v) => set(patch(draft, { for: v }))} />
         </Field>
@@ -247,7 +259,43 @@ function AlertForm({ draft, set, ctx, channels }: {
         </Field>
       </Section>
 
-      <Section title="Who to tell">
+      <Section title="Scope" hint="Which calls count toward the rule.">
+        <RadioCards<Scope> label="Scope" value={kind}
+          onChange={(v) => {
+            setScope(v);
+            // The whole project has no filter, and a filter that is not one operation's is not carried into that card.
+            if (v === 'all' || (v === 'operation' && scopeOf(draft.where) !== 'operation')) set(patch(draft, { where: noWhere() }));
+          }}
+          options={[
+            { value: 'all', title: 'The whole project', hint: 'Every call counts.' },
+            {
+              value: 'operation', title: 'One operation', hint: 'Only its calls count.',
+              body: (
+                <Field label="Operation" data-field="where" error={errorFor('where')}>
+                  <OperationPicker value={oneOperation(draft.where) ?? null} placeholder="Pick an operation"
+                    onChange={(name) => set(patch(draft, { where: name ? `operation:${name}` : noWhere() }))} />
+                </Field>
+              ),
+            },
+            {
+              value: 'filter', title: 'A filter', hint: 'The calls a filter of Analytics matches.',
+              body: (
+                <Field label="Which calls" data-field="where" error={errorFor('where')}
+                  hint="In the filter language of Analytics, like operation:support.* status:error.">
+                  <WhereInput value={draft.where} onChange={(where) => set(patch(draft, { where }))} onApply={() => onChartWhere(draft.where)} />
+                </Field>
+              ),
+            },
+          ]} />
+        <Field label="One line per" data-field="by" error={errorFor('by')}
+          hint="Each value gets its own line and fires on its own, the top 50. Empty means one line for all calls.">
+          <Combobox value={draft.by || null} options={bys} clearable allowCustom={!picked} placeholder="One line for all calls"
+            emptyText={picked ? 'This measure has no values to split it by.' : 'Pick a measure first, or type a name.'}
+            onChange={(by) => set(patch(draft, { by: by ?? back(stored, 'by', (v) => !v) }))} />
+        </Field>
+      </Section>
+
+      <Section title="Notify" hint="Where the notice goes when the alert fires and when it clears.">
         <Notify value={draft.notify ?? []} channels={channels} error={errorFor('notify')}
           onChange={(v) => set(patch(draft, { notify: v.length ? v : back(stored, 'notify', (n) => !n?.length) }))} />
         <Field label="Remind every" data-field="repeat" error={errorFor('repeat')} hint="While it keeps firing. Empty sends one message.">
@@ -259,15 +307,6 @@ function AlertForm({ draft, set, ctx, channels }: {
             options={[{ value: 'warning', label: 'Warning' }, { value: 'critical', label: 'Critical' }]}
             onChange={(v) => set(patch(draft, { severity: v === 'critical' ? v : back(stored, 'severity', (s) => !s || s === 'warning') }))} />
         </div>
-      </Section>
-
-      <Section title="Last 24 hours" hint={PREVIEW_HINT} className="al-preview">
-        {draft.measure ? (
-          <Chart name="" spec={{ ...draft, where: chartWhere, condition: condition ?? ({ op: '>' } as Condition) }}
-            errorText={(m) => `The filter could not run: ${m}`} />
-        ) : (
-          <p className="al-chart al-msg">Pick a measure to see its chart.</p>
-        )}
       </Section>
     </div>
   );
@@ -298,35 +337,59 @@ function WhereInput({ value, onChange, onApply, ...rest }: {
   );
 }
 
-// ConditionField is when the alert fires: the comparison and the number, in the measure's unit. A
-// ratio shows as a percent and a change as a percent change. Each control's wrapper carries its full
-// path, condition.op and condition.value, so a problem focuses the control it is about.
-function ConditionField({ condition, shown, unit, opError, valueError, onOp, onValue }: {
-  condition?: Condition;
-  shown: number | null;
-  unit?: string;
-  opError?: string;
-  valueError?: string;
-  onOp(op: Condition['op']): void;
-  onValue(n: number | null): void;
+// RuleSentence is the rule as a sentence with its fields in it: "Cost is [over] [$ 5] in the last [60 minutes]".
+// A ratio shows as a percent and a change as a percent change; the window is in minutes and is written as <n>m.
+// Each control's wrapper carries its path (condition.op, condition.value, window), so a problem focuses the control
+// it is about; the condition's message and the window's each sit in their own wrapper, on a line under the sentence.
+// The words before a field stay on its line when the sentence wraps.
+function RuleSentence({ draft, set, compare, errorFor }: {
+  draft: AlertSpec;
+  set(next: AlertSpec): void;
+  compare: Compare;
+  errorFor(field: string): string | undefined;
 }) {
   const id = useId();
-  const errors = [opError, valueError].filter(Boolean);
-  const described = errors.length ? `${id}-e` : undefined;
+  const unit = unitOf(draft.measure ?? '');
+  const ratio = unit === 'ratio' && compare === 'value';
+  const condition = draft.condition;
+  const title = draft.measure ? measureTitle(draft.measure) : 'The metric';
+  const lead = compare === 'value' ? `${title} ${title.endsWith('s') ? 'are' : 'is'}` : `${title} change is`;
+  const tail = compare === 'value' ? 'in the last' : compare === 'week' ? 'against a week ago, over' : 'against the window before, over';
+  const opError = errorFor('condition.op');
+  const valueError = errorFor('condition.value');
+  const windowError = errorFor('window');
+  const condErrors = [opError, valueError].filter(Boolean);
   return (
-    <div className="field" data-field="condition" role="group" aria-labelledby={`${id}-l`}>
-      <span className="al-fl" id={`${id}-l`}>Fires when it is</span>
-      <div className="al-cond">
-        <div className="al-op" data-field="condition.op">
-          <Select<Condition['op']> aria-label="Comparison" value={condition?.op ?? ''} options={OP_OPTIONS} placeholder="Pick one" onChange={onOp}
-            aria-describedby={opError ? described : undefined} aria-invalid={opError ? true : undefined} />
+    <div className="field" role="group" aria-label="Rule">
+      <div className="al-sent">
+        <div className="al-cond" data-field="condition">
+          <span className="al-grp">
+            <span className="al-sent-w">{lead}</span>
+            <span className="al-op" data-field="condition.op">
+              <Select<Condition['op']> aria-label="Comparison" value={condition?.op ?? ''} options={OP_OPTIONS} placeholder="Pick one"
+                aria-describedby={opError ? `${id}-c` : undefined} aria-invalid={opError ? true : undefined}
+                onChange={(op) => set(patch(draft, { condition: { ...(condition ?? {}), op } as Condition }))} />
+            </span>
+          </span>
+          <div className="al-val" data-field="condition.value">
+            <NumberField aria-label="Value" prefix={compare === 'value' && unit === 'usd' ? '$' : undefined}
+              unit={compare === 'value' ? UNIT_TEXT[unit] : '% change'}
+              value={hasValue(condition) ? (ratio ? fix(condition.value * 100) : condition.value) : null}
+              aria-describedby={valueError ? `${id}-c` : undefined} aria-invalid={valueError ? true : undefined}
+              onChange={(n) => set(patch(draft, { condition: withValue(condition, n === null ? null : ratio ? fix(n / 100) : n) }))} />
+          </div>
+          {condErrors.length > 0 && <div id={`${id}-c`} className="field-err al-sent-e">{condErrors.join(' ')}</div>}
         </div>
-        <div className="al-val" data-field="condition.value">
-          <NumberField aria-label="Value" value={shown} unit={unit} aria-describedby={valueError ? described : undefined}
-            aria-invalid={valueError ? true : undefined} onChange={onValue} />
+        <div className="al-win" data-field="window">
+          <span className="al-grp">
+            <span className="al-sent-w">{tail}</span>
+            <NumberField aria-label="Over the last" unit="minutes" min={0} value={minutesOf(draft.window) ?? null}
+              aria-describedby={windowError ? `${id}-w` : undefined} aria-invalid={windowError ? true : undefined}
+              onChange={(n) => set(patch(draft, { window: n === null ? '' : `${n}m` }))} />
+          </span>
+          {windowError && <div id={`${id}-w`} className="field-err al-sent-e">{windowError}</div>}
         </div>
       </div>
-      {described && <div id={described} className="field-err">{errors.join(' ')}</div>}
     </div>
   );
 }
@@ -355,25 +418,82 @@ function DurationField({ value, onChange, placeholder, unitLabel, ...rest }: {
   );
 }
 
-// Notify picks the channels. With none in the settings, it says the alert still fires and shows here, and where an admin adds channels.
+// Notify is who is told: the Inbox alone, or the Inbox and the channels picked. An alert that names channels opens
+// on that card. With no channel in the settings it says the alert still fires and shows, and where an admin adds one.
 function Notify({ value, channels, error, onChange }: { value: string[]; channels?: string[]; error?: string; onChange(v: string[]): void }) {
   const id = useId();
+  const [picked, setPicked] = useState<Tell>(value.length ? 'channels' : 'inbox');
+  const kind: Tell = value.length ? 'channels' : picked;
   const none = channels !== undefined && channels.length === 0;
   return (
     <div className="field" data-field="notify">
-      <label htmlFor={id}>Notify</label>
-      <ChannelsPicker id={id} aria-describedby={`${id}-n${none ? ` ${id}-x` : ''}`} aria-invalid={error ? true : undefined} value={value}
-        onChange={onChange} />
-      {error ? (
-        <div className="field-err" id={`${id}-n`}>{error}</div>
-      ) : (
-        <div className="field-hint" id={`${id}-n`}>Channels get a message when it fires and when it is back to normal.</div>
-      )}
+      <RadioCards<Tell> label="Notify" value={kind}
+        onChange={(v) => {
+          setPicked(v);
+          if (v === 'inbox' && value.length) onChange([]);
+        }}
+        options={[
+          { value: 'inbox', title: 'Inbox only', hint: 'The alert shows in the Inbox. Nothing is sent.' },
+          {
+            value: 'channels', title: 'Channels', hint: 'The Inbox, and the channels you pick.',
+            body: (
+              <div className="field">
+                <label htmlFor={id}>Channels</label>
+                <ChannelsPicker id={id} aria-describedby={`${id}-n`} aria-invalid={error ? true : undefined} value={value} onChange={onChange} />
+                {error ? (
+                  <div className="field-err" id={`${id}-n`}>{error}</div>
+                ) : (
+                  <div className="field-hint" id={`${id}-n`}>
+                    Each gets a message when it fires and when it is back to normal. Channels are set in Settings, Notifications.
+                  </div>
+                )}
+              </div>
+            ),
+          },
+        ]} />
+      <SendTest names={value} />
       {none && (
-        <div className="field-hint" id={`${id}-x`}>
+        <div className="field-hint">
           This project has no channels yet. Without one, the alert still fires and shows on this page. An admin adds channels on
           Notifications, under Channels.
         </div>
+      )}
+    </div>
+  );
+}
+
+// SendTest sends one test notice to each picked channel, one after the other, and says what each answered, under
+// the button. Only an admin may: the route is the settings' own. A name the settings do not hold answers that it
+// does not exist.
+function SendTest({ names }: { names: string[] }) {
+  const admin = can(useSession(), 'admin');
+  const [busy, setBusy] = useState(false);
+  const [lines, setLines] = useState<{ name: string; ok: boolean; text: string }[]>([]);
+  async function run() {
+    setBusy(true);
+    setLines([]);
+    for (const name of names) {
+      let answer: { ok: boolean; text: string };
+      try {
+        answer = testAnswer(await api.send<ChannelTest>('POST', `/admin/v1/channels/${encodeURIComponent(name)}/test`));
+      } catch (e) {
+        answer = { ok: false, text: messageOf(e) };
+      }
+      setLines((l) => [...l, { name, ...answer }]);
+    }
+    setBusy(false);
+  }
+  if (!admin || !names.length) return null;
+  return (
+    <div className="al-test">
+      <Button icon="send" disabled={busy} onClick={() => void run()}>Send a test</Button>
+      <span className="field-hint">Sends a sample notice to {names.join(', ')} now.</span>
+      {lines.length > 0 && (
+        <ul className="al-test-l" aria-label="Test results">
+          {lines.map((l) => (
+            <li key={l.name}><span role="status" className={l.ok ? undefined : 'al-test-bad'}>{l.name}: {l.text}</span></li>
+          ))}
+        </ul>
       )}
     </div>
   );

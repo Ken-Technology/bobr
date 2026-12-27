@@ -4,8 +4,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { filterRows, readListText } from '../../ui/listTools';
 import {
-  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, formatValue, lastChange, lastHourOpen, ruleText,
-  scopeOne, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, valueText, windowWords, worstState,
+  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, formatValue, lastChange, lastHourOpen, measureTitle,
+  minutesOf, minutesWords, scopeOne, seconds, sentence, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, valueText, windowWords, worstState,
 } from './alerts';
 
 const spec = (over: Partial<AlertSpec>): AlertSpec => ({ measure: 'error_rate', window: '5m', condition: { op: '>', value: 0.2 }, ...over });
@@ -15,30 +15,43 @@ const st = (state: AlertState['state'], over: Partial<AlertState> = {}): AlertSt
 const status = (over: Partial<AlertStatus>): AlertStatus => ({ name: 'a', version: 1, spec: spec({}), states: [], ...over });
 const NOW = new Date('2026-11-25T12:00:00Z');
 
-describe('ruleText', () => {
-  it('says the rule in words', () => {
-    expect(ruleText(spec({}))).toBe('error rate above 20% over 5 minutes');
-    expect(ruleText(spec({ measure: 'calls', window: '1h', condition: { op: '<', value: 1 } }))).toBe('calls below 1 over 1 hour');
-    expect(ruleText(spec({ measure: 'cost_usd', window: '1h', compare: 'previous', condition: { op: '>', value: 50 } })))
-      .toBe('cost change above 50% against the previous 1 hour');
+describe('sentence', () => {
+  it('says the rule as a sentence', () => {
+    expect(sentence(spec({ measure: 'cost_usd', window: '60m', condition: { op: '>', value: 5 } }))).toBe('Cost is over $5.00 in the last 60 minutes');
+    expect(sentence(spec({}))).toBe('Error rate is over 20% in the last 5 minutes');
+    expect(sentence(spec({ measure: 'calls', window: '1h', condition: { op: '<', value: 1 } }))).toBe('Calls are under 1 in the last 60 minutes');
   });
 
   it('reads every op, unit and window', () => {
-    expect(ruleText(spec({ measure: 'latency_p95_ms', window: '30s', condition: { op: '>=', value: 2500 } })))
-      .toBe('latency p95 at or above 2.5 s over 30 seconds');
-    expect(ruleText(spec({ measure: 'fallback_share', window: '24h', condition: { op: '<=', value: 0.05 } })))
-      .toBe('fallback share at or below 5.0% over 24 hours');
-    expect(ruleText(spec({ measure: 'price_drift', window: '1m', condition: { op: '>', value: 0.1 } })))
-      .toBe('price drift above 10% over 1 minute');
-    expect(ruleText(spec({ measure: 'cost_usd', window: '2h', condition: { op: '>', value: 40 } }))).toBe('cost above $40.00 over 2 hours');
-    expect(ruleText(spec({ measure: 'calls', window: '10m', condition: { op: '!=' as never, value: 0 } }))).toBe('calls != 0 over 10 minutes');
+    expect(sentence(spec({ measure: 'latency_p95_ms', window: '30s', condition: { op: '>=', value: 2500 } })))
+      .toBe('Latency p95 is at or over 2.5 s in the last 0.5 minutes');
+    expect(sentence(spec({ measure: 'fallback_share', window: '24h', condition: { op: '<=', value: 0.05 } })))
+      .toBe('Fallback share is at or under 5.0% in the last 1,440 minutes');
+    expect(sentence(spec({ measure: 'price_drift', window: '1m', condition: { op: '>', value: 0.1 } })))
+      .toBe('Price drift is over 10% in the last 1 minute');
+    expect(sentence(spec({ measure: 'cost_usd', window: '2h', condition: { op: '>', value: 40 } }))).toBe('Cost is over $40.00 in the last 120 minutes');
+    // A comparison and a window it cannot read stay as written.
+    expect(sentence(spec({ measure: 'calls', window: '10m', condition: { op: '!=' as never, value: 0 } }))).toBe('Calls are != 0 in the last 10 minutes');
+    expect(sentence(spec({ window: 'soon' }))).toBe('Error rate is over 20% in the last soon');
   });
 
-  it('reads a compare against last week', () => {
-    expect(ruleText(spec({ measure: 'calls', window: '1h', compare: 'week', condition: { op: '<', value: -30 } })))
-      .toBe('calls change below -30% against the same 1 hour last week');
+  it('says a change against the window before and against a week ago', () => {
+    const cost = spec({ measure: 'cost_usd', window: '1h', condition: { op: '>', value: 50 } });
+    expect(sentence({ ...cost, compare: 'previous' })).toBe('Cost change is over 50% against the 60 minutes before');
+    expect(sentence({ ...cost, compare: 'week' })).toBe('Cost change is over 50% against the same 60 minutes a week ago');
+    expect(sentence(spec({ measure: 'calls', window: '1h', compare: 'week', condition: { op: '<', value: -30 } })))
+      .toBe('Calls change is under -30% against the same 60 minutes a week ago');
   });
 
+  it('reads a window in minutes, and a Go duration in seconds', () => {
+    expect([minutesOf('60m'), minutesOf('1h30m'), minutesOf('90s'), minutesOf('soon'), minutesOf(undefined)]).toEqual([60, 90, 1.5, undefined, undefined]);
+    expect([minutesWords('1h'), minutesWords('1m'), minutesWords('soon')]).toEqual(['60 minutes', '1 minute', 'soon']);
+    expect([seconds('90s'), seconds('1.5h'), seconds('0'), seconds('10 minutes')]).toEqual([90, 5400, 0, undefined]);
+    expect([measureTitle('latency_p95_ms'), measureTitle('ttft_p95_ms')]).toEqual(['Latency p95', 'TTFT p95']);
+  });
+});
+
+describe('windowWords', () => {
   it('keeps a window it cannot read as written', () => {
     expect(windowWords('1h30m')).toBe('1h30m');
     expect(windowWords('90m')).toBe('90 minutes');
@@ -94,8 +107,8 @@ describe('valueText', () => {
     expect(valueText(89.19934640522876, compare)).toBe('89.2%');
     expect(valueText(-12.04, compare)).toBe('-12%');
     expect(valueText(50, compare)).toBe('50%');
-    expect(ruleText(spec({ measure: 'cost_usd', window: '1h', compare: 'previous', condition: { op: '>', value: 33.333333 } })))
-      .toBe('cost change above 33.3% against the previous 1 hour');
+    expect(sentence(spec({ measure: 'cost_usd', window: '1h', compare: 'previous', condition: { op: '>', value: 33.333333 } })))
+      .toBe('Cost change is over 33.3% against the 60 minutes before');
   });
 });
 
@@ -212,7 +225,7 @@ describe('the list filter', () => {
     expect(names('shop')).toEqual(['Shop-Errors']);
     expect(names('checkout')).toEqual(['Shop-Errors']);
     expect(names('PAGER')).toEqual(['Shop-Errors']);
-    expect(names('"cost above"')).toEqual(['cost-spike']);
+    expect(names('"cost is over"')).toEqual(['cost-spike']);
     expect(readListText('state:loud', fields).errors).toEqual(['State takes Firing, Pending, OK, Muted, Off, No data, Bad filter or Not evaluated.']);
     // Metric and Channel offer what the project's alerts hold, and anything while there is none.
     expect(fields.find((f) => f.key === 'metric')!.values).toEqual(['cost_usd', 'error_rate']);

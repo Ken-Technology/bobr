@@ -114,7 +114,7 @@ describe('alerts bulk', () => {
     expect(window.location.hash).toBe('#/alerts');
     expect(within(bar()).getByText('1 selected')).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: 'shop-latency' })).toBeNull();
-    await user.click(screen.getByText('latency p95 above 4.0 s over 10 minutes'));
+    await user.click(screen.getByText('Latency p95 is over 4.0 s in the last 10 minutes'));
     expect(window.location.hash).toBe('#/alerts/shop-latency');
     expect(await screen.findByRole('complementary', { name: 'shop-latency' })).toBeTruthy();
   });

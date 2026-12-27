@@ -128,7 +128,7 @@ describe('alerts table', () => {
     const name = within(row).getByRole('link', { name: 'support-errors' });
     expect(name.getAttribute('href')).toBe('#/alerts/support-errors');
     expect(name.className).not.toContain('mono');
-    expect(row.textContent).toContain('error rate above 50% over 5 minutes');
+    expect(row.textContent).toContain('Error rate is over 50% in the last 5 minutes');
     // A filter that is one operation is that operation's tag.
     expect(within(row).getByText('support.reply').closest('a')!.getAttribute('href')).toBe('#/operations/support.reply');
     // The value is red while the alert fires.
@@ -144,7 +144,7 @@ describe('alerts table', () => {
 
     const latency = rowOf(t, 'shop-latency');
     expect(within(latency).getByRole('img', { name: 'Pending' }).getAttribute('data-tone')).toBe('warn');
-    expect(latency.textContent).toContain('latency p95 above 3.0 s over 10 minutes');
+    expect(latency.textContent).toContain('Latency p95 is over 3.0 s in the last 10 minutes');
     expect(latency.textContent).toContain('Whole project');
     expect(latency.textContent).toContain('3.4 s');
     expect(latency.querySelector('.dtbl-bad')).toBeNull();
@@ -171,7 +171,7 @@ describe('alerts table', () => {
     const muted = rowOf(t, 'cost-spike');
     expect(mark('cost-spike', 'Firing, muted').getAttribute('data-tone')).toBe('fail');
     expect(within(muted).getByText('Muted').className).toBe('chip warn');
-    expect(muted.textContent).toContain('cost change above 50% against the previous 1 hour');
+    expect(muted.textContent).toContain('Cost change is over 50% against the 60 minutes before');
     expect(muted.textContent).toContain('80%');
 
     expect(mark('old-check', 'Off').getAttribute('data-tone')).toBe('off');
@@ -389,7 +389,7 @@ describe('alert panel', () => {
     expect(p.getByRole('img', { name: 'Firing' }).getAttribute('data-tone')).toBe('fail');
     expect(p.getByText('1 of 7')).toBeTruthy();
     expect(p.getByText('Critical').className).toBe('chip');
-    expect(p.getByText('error rate above 50% over 5 minutes')).toBeTruthy();
+    expect(p.getByText('Error rate is over 50% in the last 5 minutes')).toBeTruthy();
     const details = p.getByRole('list', { name: 'Details' }).textContent!;
     for (const s of ['operation:support.reply', 'vendor', '20', '2 minutes', '4 hours', 'ops-hook, pager']) expect(details).toContain(s);
     // Each channel in Details is a link to Settings > Notifications.

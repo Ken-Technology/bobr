@@ -2,23 +2,31 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // An alert's chart of the last 24 hours: one line per series, by hour, and the threshold dashed across. The
-// alert's panel draws it from the stored alert, and the alert form from the draft, as a live preview: the
-// query is asked again only when the measure, the filter or by change, and the threshold line follows the
-// condition without one.
+// alert's peek draws it from the stored alert, and the alert's sheet from the draft, in its preview and in a
+// chart card (Preview): the query is asked again only when the measure, the filter or by change, and the
+// threshold line follows the condition without one.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { dateShort, timeOfDay } from '../../lib/format';
 import { axisText } from '../../ui/charts/axis';
 import { LineChart } from '../../ui/charts/LineChart';
+import { ChartCard } from '../../ui/ChartCard';
 import {
-  type AlertSpec, buckets, chartQuery, formatValue, lastHourOpen, type Line, measureWords, type QueryResult, seriesFrom, unitOf, valueText,
+  type AlertSpec, buckets, chartQuery, formatValue, lastHourOpen, type Line, measureTitle, measureWords, minutesOf, minutesWords, type QueryResult,
+  seriesFrom, unitOf, valueText,
 } from './alerts';
 
-interface ChartAnswer { hours: string[]; open: boolean; lines?: Line[]; error?: unknown }
+interface ChartAnswer { hours: string[]; open: boolean; lines?: Line[]; additive?: boolean; error?: unknown }
 
 // Chart sends one query when it is drawn, and again only when the measure, filter or by change. errorText
-// words the server's message when the query fails; the panel shows the message as it is.
-export function Chart({ name, spec, errorText = (m) => m }: { name: string; spec: AlertSpec; errorText?(message: string): string }): ReactElement {
+// words the server's message when the query fails; the peek shows the message as it is. links false is for the
+// chart of a draft, inside a form: it draws no link.
+export function Chart({ name, spec, errorText = (m) => m, links }: {
+  name: string;
+  spec: AlertSpec;
+  errorText?(message: string): string;
+  links?: boolean;
+}): ReactElement {
   const [answer, setAnswer] = useState<ChartAnswer | null>(null);
   const key = JSON.stringify([name, spec.measure, spec.where ?? '', spec.by ?? '']);
 
@@ -29,7 +37,7 @@ export function Chart({ name, spec, errorText = (m) => m }: { name: string; spec
     const open = lastHourOpen(hours, q.until!);
     setAnswer(null);
     api.send<QueryResult>('POST', '/admin/v1/query', q).then(
-      (res) => live && setAnswer({ hours, open, lines: seriesFrom(res, hours) }),
+      (res) => live && setAnswer({ hours, open, lines: seriesFrom(res, hours), additive: Boolean(res.columns.find((c) => c.kind === 'measure')?.additive) }),
       (error: unknown) => live && setAnswer({ hours, open, error }),
     );
     return () => {
@@ -42,19 +50,32 @@ export function Chart({ name, spec, errorText = (m) => m }: { name: string; spec
   if (answer.error) return <p className="al-chart al-msg">{answer.error instanceof ApiError ? errorText(answer.error.message) : 'The chart could not load.'}</p>;
   const lines = answer.lines ?? [];
   if (!lines.length) return <p className="al-chart al-msg">No calls in the last 24 hours.</p>;
-  return <Plot spec={spec} hours={answer.hours} open={answer.open} lines={lines} />;
+  return <Plot spec={spec} hours={answer.hours} open={answer.open} lines={lines} additive={answer.additive ?? false} links={links} />;
 }
 
 // Plot is the kit's line chart with the alert's words: a line per series by hour and the threshold dashed
-// across. With compare the threshold is a percent change, so there is no line to draw. While the last hour
+// across. With compare the threshold is a percent change, so there is no line to draw. A point is one hour, so
+// a measure that adds up (cost, calls, errors) has its line only when the rule counts an hour too: against a
+// window of 30 minutes an hour's sum says nothing, and a note says so. While the last hour
 // still runs (open), each line's step into it is drawn dashed: that hour holds only part of its calls. The
 // legend shows only when the alert splits by a key; without one the single line is named by the measure. A
 // point's value in the tooltip is the measure's own, also with compare: a point on the line is not a
 // percent change. The tooltip's heading carries the date: the chart spans 24 hours, so its first and its last
 // hour are the same time of day. The chart stands outside a chart card, so it asks for the table of its values
 // itself (table): a row per hour, for a screen reader.
-function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; open: boolean; lines: Line[] }) {
-  const threshold = spec.compare ? undefined : spec.condition.value;
+function Plot({ spec, hours, open, lines, additive, links }: {
+  spec: AlertSpec;
+  hours: string[];
+  open: boolean;
+  lines: Line[];
+  additive: boolean;
+  links?: boolean;
+}) {
+  // A point is one hour. A measure that adds up (cost, calls) reads against the threshold only when the rule
+  // counts an hour too; a rate or a percentile reads against it at any window.
+  const minutes = minutesOf(spec.window);
+  const hourly = !additive || minutes === 60;
+  const threshold = spec.compare || !hourly ? undefined : spec.condition.value;
   const unit = unitOf(spec.measure);
   return (
     <div className="al-chart">
@@ -71,6 +92,7 @@ function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; 
         height={168}
         open={open}
         legend={Boolean(spec.by)}
+        links={links}
       />
       {spec.compare && (
         <p className="al-note">
@@ -78,6 +100,31 @@ function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; 
           chart has no threshold line.
         </p>
       )}
+      {!spec.compare && !hourly && minutes !== undefined && (
+        <p className="al-note">
+          Each point is an hour of {measureWords(spec.measure)} and the rule counts {minutesWords(spec.window)}, so the chart has no threshold line.
+        </p>
+      )}
     </div>
+  );
+}
+
+// Preview is the sheet's preview while an alert is written: the draft's chart of the last 24 hours in a chart
+// card. where is the filter the chart asks with: it follows the draft once the typing stops. The heading and
+// the line under it are styled by the sheet, as the first things in its preview.
+export function Preview({ spec, where }: { spec: AlertSpec; where?: string }): ReactElement {
+  return (
+    <>
+      <h3>Preview</h3>
+      <p>The last 24 hours against this rule. A filter applies once you stop typing.</p>
+      <ChartCard className="al-prev" title={spec.measure ? `${measureTitle(spec.measure)} by hour` : 'No metric yet'} subtitle={where || 'Every call'}>
+        {spec.measure ? (
+          <Chart name="" links={false} spec={{ ...spec, where, condition: spec.condition ?? ({ op: '>' } as AlertSpec['condition']) }}
+            errorText={(m) => `The filter could not run: ${m}`} />
+        ) : (
+          <p className="al-chart al-msg">Pick a metric to see its chart.</p>
+        )}
+      </ChartCard>
+    </>
   );
 }

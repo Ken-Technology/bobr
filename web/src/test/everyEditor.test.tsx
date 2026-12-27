@@ -182,7 +182,8 @@ const PATHS: Path[] = [
   { screen: 'dashboards', name: 'new dashboard', route: '#/dashboards', open: (u) => pressThen(u, 'New dashboard', 'New dashboard') },
 
   // Alerts: web/src/screens/alerts.
-  { screen: 'alerts', name: 'new alert', route: '#/alerts', open: (u) => editor(u, 'New alert', /^New alert/) },
+  { screen: 'alerts', name: 'new alert, a custom rule', route: '#/alerts?new=custom', open: () => drawn(/^New alert/) },
+  { screen: 'alerts', name: 'new alert, from a template', route: '#/alerts?new', open: (u) => editor(u, 'Cost per hour over an amount', /^New alert/) },
   { screen: 'alerts', name: 'edit an alert', route: '#/alerts/support-errors',
     open: async (u) => editor(u, 'Edit', /^alert support-errors/, await aside('support-errors')) },
 
