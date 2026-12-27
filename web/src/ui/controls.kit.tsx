@@ -35,7 +35,7 @@ function Switches() {
   const [state, setState] = useState('all');
   return (
     <div className="kit-row">
-      <It note="the default: 28px high"><span className="chips"><Segmented label="Format" value={format} onChange={setFormat} options={FORMATS} /></span></It>
+      <It note="the default: 28px high. One tab stop: the arrows, Home and End move between its options"><span className="chips"><Segmented label="Format" value={format} onChange={setFormat} options={FORMATS} /></span></It>
       <It note="size sm: 26px high, for a card's or a section's head">
         <span className="chips"><Segmented label="Format, small" size="sm" value={format} onChange={setFormat} options={FORMATS} /></span>
       </It>
