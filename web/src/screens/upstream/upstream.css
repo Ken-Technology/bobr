@@ -51,12 +51,13 @@
 .up .up-src .up-swt .swt{margin-top:0}
 .up .up-src .up-swt .swt-t{flex:none}
 .up .up-src .up-swt .swt-t label{font-size:12.5px;white-space:nowrap}
-/* A last check can be long (a failure and its reason): it wraps, and a failure reads red. */
-.up .up-src .st{white-space:normal;align-items:flex-start;line-height:1.45}
-.up .up-src .st::before{margin-top:6px}
-.up .up-src .st.fail{color:var(--red)}
+/* A last check starts with its status mark. It can be long (a failure and its reason): it wraps, and a failure
+   reads red. */
+.up .up-src .up-check{white-space:normal;align-items:flex-start;line-height:1.45}
+.up .up-src .up-check > :first-child{flex:none;margin-top:1px}
+.up .up-src .up-check[data-tone="fail"]{color:var(--red)}
 /* a vendor whose list failed links its page, under the failure, in line with its words */
-.up .up-src .up-fix{display:block;margin:2px 0 0 14px;font-size:12.5px}
+.up .up-src .up-fix{display:block;margin:2px 0 0 22px;font-size:12.5px}
 /* Both tables share one grid (Sources.tsx, GRID), whose fixed columns take 732px: from 1200px wide the details
    column keeps at least 176px of the card. A narrower window sizes each table by its words, so the details never
    shrink to nothing under their neighbours and the table never scrolls sideways. */

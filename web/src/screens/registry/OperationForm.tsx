@@ -11,7 +11,7 @@ import './operation-form.css';
 import { Fragment, type ReactElement, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { components } from '../../api/schema';
-import type { ApiObject, GroupSpec, OperationSpec, Settings, Variant } from '../../api/types';
+import type { ApiObject, GroupSpec, ModelSpec, OperationSpec, Settings, Variant } from '../../api/types';
 import { percent } from '../../lib/format';
 import { NAME, patch, specKey, unlessDefault } from '../../lib/objects';
 import { operationRefusals, type Refused } from '../../lib/thinking';
@@ -22,9 +22,11 @@ import { Button, Field, IconButton } from '../../ui/kit';
 import { type FormContext, type Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
+import { offeredTemplates, OPERATION_TEMPLATES, type OperationTemplate } from './operationTemplates';
 import { byName, levelSource, ownSettings, refusalProblem, refusalProblems, type Registry, SETTING_KEYS, specOf } from './registry';
 import { SETTING_LABEL, settingText } from './Settings';
 import { FoldSection, inheritedFor, settingsFields, SettingsForm } from './SettingsForm';
+import { TemplateStart } from './TemplateStart';
 
 type OperationType = OperationSpec['type'];
 
@@ -261,6 +263,10 @@ function VariantTable({ r, draft, set, ctx, admin, refused }: {
 // or an override still names it) shows as the server says it. focus puts the focus on the thinking select, the
 // variants or the model when the drawer opens, for the page's Change and Edit buttons on the Thinking, Model, A/B and
 // Settings cards.
+// A new operation with no fixed name starts on the template step: a card picks the template the form opens filled
+// from (in group, else in unsorted, where an operation needs no group object), and Empty operation opens it empty.
+// A template's form says beside its title which one it came from. Review and create waits for a group and a type,
+// which every template brings.
 export function OperationEditor(p: {
   r: Registry;
   object?: ApiObject;
@@ -274,6 +280,9 @@ export function OperationEditor(p: {
   const admin = can(useSession(), 'admin');
   const { r, object } = p;
   const root = useRef<HTMLDivElement>(null);
+  // start is what a new operation starts from: undefined while the template step is open, then the template picked,
+  // or 'scratch'. A stored operation, and one whose name is fixed (Register, from Ingest), has no step.
+  const [start, setStart] = useState<OperationTemplate | 'scratch' | undefined>(object || p.name !== undefined ? 'scratch' : undefined);
   const running = useApi<components['schemas']['ExperimentList']>(
     object ? '/admin/v1/experiments' : null,
     object ? { operation: object.name, state: 'running' } : undefined,
@@ -300,8 +309,25 @@ export function OperationEditor(p: {
     return lines.length ? <div className="of-notes">{lines.map((l) => <p key={l}>{l}</p>)}</div> : undefined;
   };
 
+  if (start === undefined) {
+    // A template that needs a type of model is off, with the reason, until a model of the project lists it. While
+    // the models are still being read none is off: the reason would not be known to be true.
+    const offered = r.loading ? OPERATION_TEMPLATES
+      : offeredTemplates(new Set<string>(r.models.flatMap((m) => specOf<ModelSpec>(m).types ?? [])));
+    return (
+      <TemplateStart title="New operation" question="What should it do?"
+        lede="A template fills the form: the type, the thinking level, the token limit and the cache. Everything stays editable before you create it."
+        templates={offered} onPick={(key) => setStart(offered.find((t) => t.key === key))}
+        scratch="Empty operation" onScratch={() => setStart('scratch')} onClose={p.onClose} />
+    );
+  }
+  const template = start === 'scratch' ? undefined : start;
+  const initial: OperationSpec = template ? { ...template.initial, group: p.group || UNSORTED }
+    : p.group ? { ...INITIAL, group: p.group } : INITIAL;
+
   return (
-    <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} wide initial={p.group ? { ...INITIAL, group: p.group } : INITIAL}
+    <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} wide initial={initial} suggestedName={template?.name}
+      sub={template && `From the template ${template.title}`} ready={(d) => !!d.group && !!d.type}
       nameHint={NAME_HINT}
       name={p.name} notice={notice} onClose={p.onClose}
       problem={(d, name, base) => [...operationProblems(d, base), ...refusalProblems(operationRefusals(levelSource(r), name, d, base))]}

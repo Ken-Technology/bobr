@@ -81,8 +81,8 @@ describe('upstream rules', () => {
     expect(writes).toHaveLength(0);
   });
 
-  it('is a Settings tab after Project', () => {
-    expect(SETTINGS.tabs.map((t) => t.label).slice(0, 3)).toEqual(['Project', 'Upstream changes', 'Access']);
+  it('is a Settings page after General', () => {
+    expect(SETTINGS.tabs.map((t) => t.label).slice(0, 2)).toEqual(['General', 'Upstream changes']);
   });
 
   it('shows the project rule per kind and the retirement row', async () => {

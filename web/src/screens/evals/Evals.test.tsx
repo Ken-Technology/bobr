@@ -21,7 +21,8 @@ const RUNS = '/admin/v1/eval/runs';
 // READER signs in with the read role: the demo's own session has the admin role.
 const READER: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
 const runsTable = () => screen.getByRole('table', { name: 'Runs' });
-const runIds = () => [...document.querySelectorAll('table[aria-label="Runs"] tbody .rl-id')].map((a) => a.textContent);
+// runIds is the runs shown, by their titles; none while no table is drawn.
+const runIds = () => (screen.queryByRole('table', { name: 'Runs' }) ? within(runsTable()).getAllByRole('rowheader').map((h) => h.textContent) : []);
 const runHeaders = () => within(runsTable()).getAllByRole('columnheader').map((h) => h.textContent ?? '');
 // runRow is a run's row, found by the link its id is.
 const runRow = async (id: string) => (await screen.findByRole('link', { name: id })).closest('tr') as HTMLElement;
@@ -31,6 +32,22 @@ function cell(row: HTMLElement, header: string): HTMLElement {
   return (c.querySelector('.dtbl-v') ?? c) as HTMLElement;
 }
 const listCalls = (calls: ApiRequest[]) => calls.filter((c) => c.path === RUNS);
+type User = ReturnType<typeof at>['user'];
+const pick = (dialog: HTMLElement, name: string) => within(dialog).getByRole('combobox', { name }) as HTMLSelectElement;
+// addFilter adds one filter through Add filter: a pick from the field's list, or a name typed in.
+async function addFilter(user: User, field: string, value: string): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'Add filter' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add filter' });
+  await user.selectOptions(pick(dialog, 'Field'), field);
+  const box = within(dialog).queryByRole('textbox', { name: 'Value' });
+  if (box) await user.type(box, `${value}{Enter}`);
+  else {
+    await user.selectOptions(pick(dialog, 'Value'), value);
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+  }
+}
+// chip is the remove button of the filter chip that reads words, or null.
+const chip = (words: string) => screen.queryByRole('button', { name: `Remove filter: ${words}` });
 // verdict is an invented headline verdict.
 const verdict = (result: RunVerdict['result'], over: Partial<RunVerdict> = {}): RunVerdict => ({
   candidate: 'variant:concise', role: 'candidate', result, against: 'baseline', baseline: 'variant:default', measure: 'score',
@@ -57,13 +74,17 @@ describe('evals list', () => {
   it('shows the empty state: Start a run for a person who may, who may for one who may only read', async () => {
     at('#/evals', [answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     const empty = (await screen.findByText('No runs yet')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
     expect(await within(empty).findByRole('button', { name: 'Start a run' })).toBeTruthy();
-    expect(empty.textContent).toContain('Pick a suite, the side to test and the cases.');
+    expect(empty.textContent).toContain("A run tests one side of an operation on a suite's cases. Pick a suite, the side to test and the cases.");
+    // The one filled button is the state's own: the header draws none, and no toolbar stands over nothing.
+    expect(screen.getAllByRole('button', { name: 'Start a run' })).toHaveLength(1);
+    expect(screen.queryByRole('toolbar', { name: 'Runs' })).toBeNull();
     expect(screen.queryByText(/bobr eval run/)).toBeNull();
     cleanup();
     at('#/evals', [READER, answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     expect(await screen.findByText('No runs yet')).toBeTruthy();
-    expect(screen.getByText('A person with the change role starts a run here with Start a run.')).toBeTruthy();
+    expect(screen.getByText("A run tests one side of an operation on a suite's cases. A person with the change role starts one here.")).toBeTruthy();
     expect(screen.queryByText(/bobr eval run/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Start a run' })).toBeNull();
   });
@@ -71,7 +92,7 @@ describe('evals list', () => {
   it('heads the runs with their columns, newest first, 50 asked', async () => {
     const { calls } = at('#/evals');
     await runRow('run-q2');
-    expect(runHeaders()).toEqual(['Run', 'Suite', 'Operation', 'Kind', 'Result', 'Cost', 'Started', 'Status']);
+    expect(runHeaders()).toEqual(['Status', 'Run', 'Suite', 'Operation', 'Kind', 'Result', 'Cost', 'Started']);
     expect(runIds()).toEqual(['run-q3', 'run-q2', 'run-imp-1', 'run-pair-1', 'run-q1', 'run-smoke-1', 'run-q0', 'run-cal-t4', 'run-cal-h3']);
     expect(listCalls(calls)[0].query.get('limit')).toBe('50');
     expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
@@ -87,7 +108,12 @@ describe('evals list', () => {
     expect(cell(q2, 'Cost').textContent).toBe(money(0.1364));
     expect(cell(q2, 'Started').textContent).toBe(ago(runs['run-q2'].created_at));
     expect(cell(q2, 'Started').querySelector('[title]')!.getAttribute('title')).toBe(`${utcStamp(runs['run-q2'].created_at)} UTC`);
-    expect(cell(q2, 'Status').textContent).toBe('done');
+    expect(within(q2).getByRole('img', { name: 'Done' }).getAttribute('data-tone')).toBe('ok');
+    expect(within(q2).queryByText('done')).toBeNull();
+    expect(within(await runRow('run-q3')).getByRole('img', { name: 'Running' }).getAttribute('data-tone')).toBe('run');
+    expect(cell(q2, 'Cost').querySelector('.chip')).toBeTruthy();
+    expect(within(cell(q2, 'Suite')).getByRole('link', { name: 'support-quality' }).className).toContain('chip');
+    expect(within(cell(q2, 'Operation')).getByRole('link', { name: 'support.reply' }).className).toContain('chip');
     expect(cell(await runRow('run-q0'), 'Kind').textContent).toBe('Rescore');
     expect(cell(await runRow('run-pair-1'), 'Kind').textContent).toBe('Pairwise');
     const imp = await runRow('run-imp-1');
@@ -110,6 +136,9 @@ describe('evals list', () => {
     const words = await Promise.all(['run-a', 'run-b', 'run-c', 'run-d'].map(async (id) => cell(await runRow(id), 'Result').textContent));
     expect(words).toEqual(['Passed', 'Failed', 'Undecided', NONE]);
     expect(cell(await runRow('run-a'), 'Result').querySelector('.rl-res')!.getAttribute('title')).toBe(verdict('passed').sentence);
+    // A chip in the verdict's tone, not a second status mark.
+    expect(cell(await runRow('run-b'), 'Result').querySelector('.chip.fail')).toBeTruthy();
+    expect(cell(await runRow('run-b'), 'Result').querySelector('[role="img"]')).toBeNull();
   });
 
   it('answers the fixture runs with their operation and headline verdict', () => {
@@ -122,10 +151,10 @@ describe('evals list', () => {
     expect(only.runs).toEqual([]);
   });
 
-  it('narrows the runs to a filter typed in, and keeps it in the address', async () => {
+  it('narrows the runs to a filter added in the toolbar, and keeps it in the address', async () => {
     const { calls, user } = at('#/evals');
     await runRow('run-q2');
-    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'suite:support-smoke{Enter}');
+    await addFilter(user, 'suite', 'support-smoke');
     await waitFor(() => expect(window.location.hash).toBe('#/evals?suite=support-smoke'));
     await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
     expect(listCalls(calls).at(-1)!.query.get('suite')).toBe('support-smoke');
@@ -133,7 +162,7 @@ describe('evals list', () => {
     cleanup();
     at(window.location.hash);
     await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
-    expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('suite:support-smoke');
+    expect(chip('Suite is support-smoke')).toBeTruthy();
   });
 
   it('reads the filter from the address and sends it to the list', async () => {
@@ -143,23 +172,31 @@ describe('evals list', () => {
     expect([q.get('operation'), q.get('kind'), q.get('limit')]).toEqual(['support.reply', 'rescore', '50']);
   });
 
-  it('refuses a kind it does not know', async () => {
+  it('offers the fields the server filters by, and refuses a suite name that is none', async () => {
     const { user } = at('#/evals');
     await runRow('run-q2');
-    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'kind:weekly{Enter}');
-    expect((await screen.findByRole('alert')).textContent).toContain('"weekly" is not a kind.');
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add filter' });
+    expect([...pick(dialog, 'Field').options].map((o) => o.textContent)).toEqual(['Suite', 'Operation', 'Kind', 'Status']);
+    await user.selectOptions(pick(dialog, 'Field'), 'status');
+    expect([...pick(dialog, 'Value').options].map((o) => o.textContent)).toEqual(['Running', 'Paused', 'Done', 'Stopped', 'Failed']);
+    expect(pick(dialog, 'Value').value).toBe('failed');
+    await user.selectOptions(pick(dialog, 'Field'), 'suite');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Value' }), 'no such suite');
+    expect(within(dialog).getByRole('alert').textContent).toBe('"no such suite" is not a suite name.');
+    expect((within(dialog).getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true);
     expect(window.location.hash).toBe('#/evals');
   });
 
-  it('goes back to every run with Back, the field emptied', async () => {
+  it('goes back to every run with Back, the chip gone', async () => {
     const { user } = at('#/evals');
     await runRow('run-q2');
-    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'suite:support-smoke{Enter}');
+    await addFilter(user, 'suite', 'support-smoke');
     await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
     act(() => history.back());
     await waitFor(() => expect(window.location.hash).toBe('#/evals'));
     await waitFor(() => expect(runIds()).toHaveLength(9));
-    expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('');
+    expect(chip('Suite is support-smoke')).toBeNull();
   });
 
   it("opens a suite's runs from its name in the list", async () => {
@@ -167,7 +204,7 @@ describe('evals list', () => {
     await user.click(within(cell(await runRow('run-smoke-1'), 'Suite')).getByRole('link', { name: 'support-smoke' }));
     await waitFor(() => expect(window.location.hash).toBe('#/evals?suite=support-smoke'));
     await waitFor(() => expect(runIds()).toEqual(['run-smoke-1']));
-    expect((screen.getByRole('textbox', { name: 'Filter runs' }) as HTMLInputElement).value).toBe('suite:support-smoke');
+    expect(chip('Suite is support-smoke')).toBeTruthy();
   });
 
   it('asks older runs under the same filter', async () => {
@@ -184,25 +221,35 @@ describe('evals list', () => {
     await runRow('run-q2');
     const header = screen.getByRole('heading', { name: 'Evals' }).closest('header') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Verdict drift' }).getAttribute('href')).toBe('#/drift');
+    // The one filled button is the last of the header's actions.
+    expect([...header.querySelector('.acts')!.children].map((c) => c.textContent)).toEqual(['Verdict drift', 'Start a run']);
   });
 
-  it('says when no run matches the filter', async () => {
-    at('#/evals?operation=support.classify');
-    expect(await screen.findByText('No runs match this filter.')).toBeTruthy();
+  it('says when no run matches the filters, and clears them', async () => {
+    const { user } = at('#/evals?operation=support.classify');
+    const none = (await screen.findByText('No runs match')).closest('.empty') as HTMLElement;
+    expect(within(none).getByText('Nothing matches these filters.')).toBeTruthy();
     expect(screen.queryByText('No runs yet')).toBeNull();
+    expect(chip('Operation is support.classify')).toBeTruthy();
+    await user.click(within(none).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/evals'));
   });
 
   it('shows older runs 50 at a time, appended', async () => {
     const { calls, user } = at('#/evals', [paged(many)]);
     await runRow('run-050');
     expect(runIds()).toHaveLength(50);
+    // While older runs remain the footer says how many are loaded: these may not be all of them.
+    expect(screen.getByText('50 loaded')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Show older runs' }));
     await runRow('run-100');
     expect(runIds()).toEqual(many.slice(0, 100).map((r) => r.id));
+    expect(screen.getByText('100 loaded')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Show older runs' }));
     await runRow('run-120');
     expect(runIds()).toHaveLength(120);
     expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
+    expect(screen.getByText('120 runs')).toBeTruthy();
     expect(listCalls(calls).map((c) => c.query.get('cursor'))).toEqual([null, 'run-050', 'run-100']);
     expect(listCalls(calls).every((c) => c.query.get('limit') === '50')).toBe(true);
   });
@@ -212,7 +259,7 @@ describe('evals list', () => {
     await runRow('run-050');
     await user.click(screen.getByRole('button', { name: 'Show older runs' }));
     await runRow('run-100');
-    await user.type(screen.getByRole('textbox', { name: 'Filter runs' }), 'status:done{Enter}');
+    await addFilter(user, 'status', 'done');
     await waitFor(() => expect(window.location.hash).toBe('#/evals?status=done'));
     await waitFor(() => expect(runIds()).toHaveLength(50));
     const last = listCalls(calls).at(-1)!.query;
@@ -230,27 +277,59 @@ describe('evals list', () => {
     const { user } = at('#/evals', [flaky]);
     await runRow('run-050');
     await user.click(screen.getByRole('button', { name: 'Show older runs' }));
-    expect(await screen.findByText('Older runs could not be read.')).toBeTruthy();
+    // The footer says the server's message and offers Try again in place of the button; the rows stay.
+    expect(await screen.findByText('boom')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
     expect(runIds()).toHaveLength(50);
     fail = false;
-    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
     await runRow('run-100');
-    expect(screen.queryByText('Older runs could not be read.')).toBeNull();
+    expect(screen.queryByText('boom')).toBeNull();
   });
 
   it("keeps a failed run's long status whole in the title", async () => {
     const reason = 'scorer exact: type exact is not built in this version';
     const failed = { ...runs['run-q1'], id: 'run-f1', status: 'failed', stop_reason: reason, summary: null };
     at('#/evals', [answer('GET', RUNS, { runs: [failed] })]);
-    const status = cell(await runRow('run-f1'), 'Status');
-    expect(status.querySelector('.rl-st')!.getAttribute('title')).toBe(`failed: ${reason}`);
-    expect(within(status).getByText(`failed: ${reason}`).parentElement!.className).toContain('fail');
+    const icon = within(await runRow('run-f1')).getByRole('img', { name: `Failed: ${reason}` });
+    expect(icon.getAttribute('data-tone')).toBe('fail');
+    expect(icon.getAttribute('title')).toBe(`Failed: ${reason}`);
   });
 
   it('says when the runs cannot be read', async () => {
     at('#/evals', [answer('GET', RUNS, { error: { code: 'internal', message: 'boom' } }, 500)]);
     expect(await screen.findByText('boom')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('has one toolbar: the filters as chips, the columns menu and the row height, and no text box', async () => {
+    const { calls, user } = at('#/evals?status=done&kind=run');
+    await runRow('run-q2');
+    const bar = screen.getByRole('toolbar', { name: 'Runs' });
+    expect(within(bar).getByRole('button', { name: 'Remove filter: Status is Done' })).toBeTruthy();
+    expect(within(bar).queryByRole('textbox')).toBeNull();
+    const asked = listCalls(calls).length;
+    await user.click(within(bar).getByRole('button', { name: 'Remove filter: Kind is Eval or Pairwise' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?status=done'));
+    await runRow('run-q2');
+    // The server is asked again, without the filter that went.
+    expect(listCalls(calls).length).toBeGreaterThan(asked);
+    expect([listCalls(calls).at(-1)!.query.get('status'), listCalls(calls).at(-1)!.query.get('kind')]).toEqual(['done', null]);
+    expect(within(bar).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+    await user.click(within(bar).getByRole('button', { name: 'Columns' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Kind' }));
+    expect(runHeaders()).not.toContain('Kind');
+    expect(localStorage.getItem('bobr-cols:eval-runs')).toContain('kind');
+  });
+
+  it('draws a run as a row that opens it, the id plain, and counts the runs', async () => {
+    at('#/evals');
+    const row = await runRow('run-q2');
+    const title = within(row).getByRole('rowheader');
+    expect(title.querySelector('.mono')).toBeNull();
+    expect(title.querySelector('a')!.getAttribute('href')).toBe('#/evals/runs/run-q2');
+    // Every run is here, so the footer counts them; the server gives no total.
+    expect(screen.getByText('9 runs')).toBeTruthy();
   });
 
   it('lists no suites: they have a tab of their own', async () => {
@@ -374,7 +453,9 @@ describe('a run', () => {
 
   it('says when the run does not exist', async () => {
     at('#/evals/runs/missing');
-    expect(await screen.findByText('No run missing')).toBeTruthy();
+    const none = (await screen.findByText('No run missing')).closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i')).toBeTruthy();
+    expect(screen.getByText('No run of this project has this id.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All evals' }).getAttribute('href')).toBe('#/evals');
   });
 

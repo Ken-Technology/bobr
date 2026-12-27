@@ -80,9 +80,9 @@ const reverts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST'
 const entry = (title: string) => screen.getByText(title).closest('.chg') as HTMLElement;
 
 describe('Settings > History', () => {
-  it('is the last Settings tab, and lists each change set once from collapse=sets', async () => {
+  it('is the last page under Project in the Settings menu, and lists each change set once from collapse=sets', async () => {
     const { calls } = await renderSettled({ routes: routes(), hash: '#/history' });
-    const tabs = screen.getByRole('navigation', { name: 'Settings' });
+    const tabs = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('group', { name: 'Project' });
     expect(within(tabs).getAllByRole('link').at(-1)!.textContent).toBe('History');
     expect(within(tabs).getByRole('link', { name: 'History' }).getAttribute('aria-current')).toBe('page');
     const asked = calls.find((c) => c.path === '/admin/v1/changes')!;

@@ -1,0 +1,191 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// One operation beside the list: its calls by cache status for each UTC day of the range, its bypass
+// reasons, a warning when every tenant shares its answers, and Purge for the change role.
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
+import { api, ApiError } from '../../api/client';
+import { count, money, NONE, percent } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
+import { ChartCard } from '../../ui/ChartCard';
+import { BarChart } from '../../ui/charts/BarChart';
+import { EntityLink } from '../../ui/EntityLink';
+import { Section } from '../../ui/form';
+import { Button, Icon } from '../../ui/kit';
+import { NoteField } from '../../ui/NoteField';
+import { Peek } from '../../ui/Peek';
+import { toast } from '../../ui/Toast';
+import { type CrDay, crDays, type CrRow, entries, knownReason, type Mix, mixOf, reasonWords } from './data';
+import type { CachePurgeRequest, CachePurgeResult, CacheStats, Resolved } from './types';
+
+const SHARED = 'Every tenant of this project shares these answers: a hit tells one tenant that another sent the same text.';
+
+// copyLink puts the address of the page on the clipboard and says so, or says it could not. Both cache peeks use it.
+export function copyLink() {
+  const done = () => toast('Copied the link to this operation.');
+  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
+  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+  if (!clipboard?.writeText) failed();
+  else clipboard.writeText(location.href).then(done, failed);
+}
+
+export function OperationPeek({ operation, range, row, loaded, position, onPrev, onNext, onClose, onPurged, actions }: {
+  operation: string;
+  range: { since: string; until: string };
+  row?: CrRow; // the operation's row of the range, when it has one
+  loaded: boolean; // the range's stats answered, so a missing row means no calls and no entries
+  position?: string; // "2 of 5" among the table's rows; none for an operation the table does not list
+  onPrev?(): void;
+  onNext?(): void;
+  onClose(): void;
+  onPurged(): void; // reads the list's stats again
+  // The page's range chip: the toolbar's is hidden beside a peek. It heads the chart, which is drawn per day of
+  // the range. In the peek's bar it would push the link to the operation's page out of a 452px bar, and cut the
+  // name on a phone.
+  actions?: ReactNode;
+}) {
+  const changer = can(useSession(), 'change');
+  // A failed resolve says nothing: the warning shows only when the answer says project.
+  const resolved = useApi<Resolved>('/admin/v1/resolve', { operation, fallback: true });
+  const shared = resolved.data?.settings?.cache?.scope === 'project';
+
+  return (
+    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
+      meta={<EntityLink kind="operation" name={operation} preview={false}>Open operation</EntityLink>}>
+      {shared && (
+        <p className="cr-warn">
+          <Icon name="info" size={14} />
+          {SHARED}
+        </p>
+      )}
+      <p className="cr-sum">
+        {row
+          ? `${count(row.calls)} calls · ${row.hitRate === null ? NONE : percent(row.hitRate)} hit rate · ${money(row.savedUSD)} saved`
+          : loaded && 'No call of this operation in this range.'}
+      </p>
+      <Days operation={operation} days={crDays(range.since, range.until)} row={row} actions={actions} />
+      <Section className="cr-after" title="Bypass reasons">
+        {/* Nothing is counted until the range's stats answer, and nothing when they fail: say nothing then. */}
+        {loaded && (row?.reasons.length ? (
+          <ul className="cr-reasons" aria-label="Bypass reasons">
+            {row.reasons.map(([reason, n]) => (
+              <li key={reason}>
+                <span className={knownReason(reason) ? undefined : 'mono'} title={reason}>{reasonWords(reason)}</span>
+                <span>{count(n)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="cr-muted">No call bypassed the cache in this range.</p>
+        ))}
+      </Section>
+      {changer && (
+        <Section title="Purge">
+          {/* keyed: the note and the dry run's count are one operation's */}
+          <Purge key={operation} operation={operation} onPurged={onPurged} />
+        </Section>
+      )}
+    </Peek>
+  );
+}
+
+// The six parts of a day's calls, in the order the chart stacks them and its legend lists them. They take the
+// kit's series colors by their place; what the screen does not name is the faint one.
+const PARTS: { key: keyof Omit<Mix, 'calls'>; label: string; tone?: 'other' }[] = [
+  { key: 'hits', label: 'Hits' },
+  { key: 'misses', label: 'Misses' },
+  { key: 'bypasses', label: 'Bypasses' },
+  { key: 'refreshes', label: 'Refreshes' },
+  { key: 'partials', label: 'Partial' },
+  { key: 'others', label: 'Other', tone: 'other' },
+];
+
+const ZERO: Mix = { calls: 0, hits: 0, misses: 0, bypasses: 0, refreshes: 0, partials: 0, others: 0 };
+
+// Days asks for each day's stats at once and draws one stacked bar per day in a chart card, the range chip in
+// its head. Each legend entry holds the part's total over the range, from the list's row.
+function Days({ operation, days, row, actions }: { operation: string; days: CrDay[]; row?: CrRow; actions?: ReactNode }) {
+  const key = JSON.stringify([operation, days]);
+  const [tick, setTick] = useState(0);
+  const [answer, setAnswer] = useState<{ key: string; mixes?: Mix[]; error?: unknown }>();
+
+  useEffect(() => {
+    let live = true;
+    Promise.all(days.map((d) => api.get<CacheStats>('/admin/v1/cache/stats', { operation, since: d.since, until: d.until }))).then(
+      (all) => live && setAnswer({ key, mixes: all.map((s) => {
+        const o = s.operations.find((x) => x.operation === operation);
+        return o ? mixOf(o) : ZERO;
+      }) }),
+      (error: unknown) => live && setAnswer({ key, error }),
+    );
+    return () => {
+      live = false;
+    };
+    // key holds the operation and the days; tick is a retry.
+  }, [key, tick]);
+
+  const current = answer?.key === key ? answer : undefined;
+  const mixes = current?.mixes ?? [];
+  const again = () => {
+    setAnswer(undefined);
+    setTick((t) => t + 1);
+  };
+  return (
+    <ChartCard title="Daily status mix" actions={actions} loading={!current} error={current?.error} onRetry={again}>
+      <BarChart label="Daily status mix" buckets={days.map((d) => d.label)} format={count}
+        series={PARTS.map((p) => ({ key: p.key, label: p.label, tone: p.tone, points: mixes.map((m) => m[p.key]), value: row && count(row[p.key]) }))} />
+    </ChartCard>
+  );
+}
+
+// Purge deletes the operation's entries: a dry run first counts them, then Purge N entries deletes and the
+// page says so in a toast. A failure stays in the form.
+function Purge({ operation, onPurged }: { operation: string; onPurged(): void }) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [would, setWould] = useState<number>();
+  const [error, setError] = useState('');
+  const ok = !busy;
+
+  const run = async (dryRun: boolean) => {
+    setBusy(true);
+    setError('');
+    try {
+      const body: CachePurgeRequest = { operation };
+      const r = await api.send<CachePurgeResult>('POST', '/admin/v1/cache/purge', body, { reason: reason.trim() || undefined, dryRun });
+      if (dryRun) {
+        setWould(r.deleted);
+      } else {
+        setWould(undefined);
+        setReason('');
+        onPurged();
+        toast(`Purged ${entries(r.deleted)} of ${operation} (change ${r.change_id}).`);
+      }
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const check = (e: FormEvent) => {
+    e.preventDefault();
+    if (ok) void run(true);
+  };
+
+  return (
+    <form className="cr-purge" onSubmit={check}>
+      <p className="cr-muted">Deletes every stored answer of this operation, for every tenant. The next calls are misses.</p>
+      <NoteField value={reason} onChange={setReason} />
+      <div className="cr-acts">
+        <Button size="sm" type="submit" disabled={!ok}>Check</Button>
+        {would !== undefined && would > 0 && (
+          <Button size="sm" className="cr-danger" disabled={!ok} onClick={() => void run(false)}>Purge {entries(would)}</Button>
+        )}
+      </div>
+      {would !== undefined && <p className="cr-msg">{entries(would)} would be deleted</p>}
+      {error && <p className="cr-err" role="alert">{error}</p>}
+    </form>
+  );
+}

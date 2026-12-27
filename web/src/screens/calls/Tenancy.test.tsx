@@ -38,8 +38,6 @@ const KEY_LIST = {
   next_cursor: '',
 };
 
-const STALE_NOTE = 'means the model picked for the call is not the one that ran.';
-
 // meta is the panel's line of facts under its title.
 const meta = () => document.querySelector('.pmeta') as HTMLElement;
 
@@ -57,10 +55,11 @@ describe('calls: tenancy', () => {
     await screen.findByRole('link', { name: /support\.reply/ });
     expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('q')).toBe('payer:tenant');
 
-    const filter = screen.getByLabelText('Filter or call id');
-    expect((filter as HTMLInputElement).value).toBe('payer:tenant');
-    await user.clear(filter);
-    await user.type(filter, 'payer:operator{Enter}');
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Payer is tenant' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Payer is tenant' }));
+    await user.click(screen.getByRole('textbox', { name: 'Search calls' }));
+    await user.paste('payer:operator');
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('q')).toBe('payer:operator'));
     expect(calls.filter((c) => c.path === '/admin/v1/calls').at(-1)!.query.get('payer')).toBeNull();
     expect(window.location.hash).toBe('#/calls?q=payer%3Aoperator');
@@ -72,33 +71,23 @@ describe('calls: tenancy', () => {
     const fresh = row({ id: C, call_id: C, operation: 'support.fresh', picked: 'alt-1', model: 'alt-1', payer: 'operator', started_at: '2026-11-23T11:56:00Z' });
     renderWithApp({ routes: [list([paid, stale, fresh])], hash: '#/calls' });
 
-    const p = await screen.findByRole('link', { name: /support\.paid/ });
-    expect(within(p.querySelector<HTMLElement>('.c-vendor')!).getByText('tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
-    expect(within(p.querySelector<HTMLElement>('.c-meta')!).getByText('tenant key')).toBeTruthy(); // the phone's line keeps it too
+    const p = (await screen.findByRole('link', { name: /support\.paid/ })).closest('tr')!;
+    expect(within(p).getByText('tenant key').getAttribute('title')).toBe("Paid by the tenant's own key");
     expect(within(p).queryByText('stale')).toBeNull();
-    const s = screen.getByRole('link', { name: /support\.stale/ });
-    expect(within(s.querySelector<HTMLElement>('.c-model')!).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
-    // the phone's line keeps it too, with its title
-    expect(within(s.querySelector<HTMLElement>('.c-meta')!).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
+    const s = screen.getByRole('link', { name: /support\.stale/ }).closest('tr')!;
+    expect(within(s).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
     expect(within(s).queryByText('tenant key')).toBeNull();
-    const f = screen.getByRole('link', { name: /support\.fresh/ });
+    const f = screen.getByRole('link', { name: /support\.fresh/ }).closest('tr')!;
     expect(within(f).queryByText('stale')).toBeNull();
     expect(within(f).queryByText('tenant key')).toBeNull();
   });
 
-  it('says what stale means above the list when a row is stale', async () => {
+  it('says what a stale pick is on the chip itself, with no line above the list', async () => {
     const stale = row({ id: B, call_id: B, operation: 'support.stale', picked: 'alt-1', model: 'small-1' });
     renderWithApp({ routes: [list([stale])], hash: '#/calls' });
-    await screen.findByRole('link', { name: /support\.stale/ });
-    const note = screen.getByText(STALE_NOTE).closest('.calls-note') as HTMLElement;
-    expect(within(note).getByText('stale')).toBeTruthy();
-  });
-
-  it('says nothing about stale when no row is', async () => {
-    const fresh = row({ id: C, call_id: C, operation: 'support.fresh', picked: 'alt-1', model: 'alt-1' });
-    renderWithApp({ routes: [list([fresh])], hash: '#/calls' });
-    await screen.findByRole('link', { name: /support\.fresh/ });
-    expect(screen.queryByText(STALE_NOTE)).toBeNull();
+    const s = (await screen.findByRole('link', { name: /support\.stale/ })).closest('tr')!;
+    expect(within(s).getByText('stale').getAttribute('title')).toBe('Picked alt-1; small-1 ran');
+    expect(document.querySelector('.calls-note')).toBeNull();
   });
 
   it('shows payer, key hint, privacy and pick in the detail', async () => {
@@ -153,8 +142,10 @@ describe('calls: tenancy', () => {
     expect(await screen.findByText(`key ${KEY}`)).toBeTruthy();
     expect(screen.queryByText(/hint/)).toBeNull();
     expect(meta().textContent).toContain('Paid by tenant');
-    expect(screen.getByText('Attempts')).toBeTruthy();
-    expect(screen.getByText('Tokens')).toBeTruthy();
+    // In the panel: the list behind it has a Tokens column too.
+    const panel = within(document.querySelector<HTMLElement>('.cpanel')!);
+    expect(panel.getByText('Attempts')).toBeTruthy();
+    expect(panel.getByText('Tokens')).toBeTruthy();
   });
 
   it('shows the key id alone when the list no longer has it', async () => {
@@ -185,7 +176,7 @@ describe('calls: tenancy', () => {
     });
     renderWithApp({ routes: [list([r]), detail(r)], hash: '#/calls' });
     const link = await screen.findByRole('link', { name: /support\.reply/ });
-    expect(link.querySelector('.c-st .st')?.textContent).toBe('Refused');
+    expect(within(link.closest('tr')!).getByRole('img', { name: 'Refused' })).toBeTruthy();
 
     window.location.hash = `#/calls/${A}`;
     expect(await screen.findByText('Refused: No vendor meets the privacy need')).toBeTruthy();

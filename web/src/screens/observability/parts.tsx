@@ -1,12 +1,15 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The pieces the exporter and channel tabs share: a write that shows its refusal, Send test, and the
-// delete form.
-import { type FormEvent, type ReactNode, useState } from 'react';
+// The pieces the exporter and channel tabs share: a write that shows its refusal, Send test, the sheet
+// a form opens in, the small dialog of a confirm, and the delete confirm.
+import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { api } from '../../api/client';
-import { Button, Panel } from '../../ui/kit';
+import { Dialog, Section } from '../../ui/form';
+import { Button } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { Sheet } from '../../ui/Sheet';
+import { toast } from '../../ui/Toast';
 import { type ChannelTest, type ExportTest, messageOf, type Obs, type ObservabilitySettings, reasonProblem, testAnswer } from './observability';
 
 type Change = (o: ObservabilitySettings) => ObservabilitySettings;
@@ -48,20 +51,16 @@ export function TestLine({ ok, text }: { ok?: boolean; text?: string }) {
   return text ? <div className={ok ? 'obs-test ok' : 'obs-test fail'} role="status">{text}</div> : null;
 }
 
-// FormPanel is a form in a panel with Save and Cancel, the note field last and the server's
-// refusal under the buttons. onSubmit returns the change to write, or undefined when the form
-// refused it.
-export function FormPanel({ title, o, onClose, onSubmit, children, save = 'Save' }: {
-  title: string;
-  o: Obs;
-  onClose(): void;
-  onSubmit(): Change | undefined;
-  children?: ReactNode;
-  save?: string;
-}) {
+// useNoted is what the two containers share: the note, the write that shows its refusal, and the toast that says
+// it is done. onSubmit returns the change to write, or undefined when the form refused it. done is the toast: one
+// sentence, verb first, with a period ("Created the channel ops-hook.").
+function useNoted(o: Obs, onClose: () => void, onSubmit: () => Change | undefined, done: string) {
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string>();
-  const w = useWrite(o, onClose);
+  const w = useWrite(o, () => {
+    toast(done);
+    onClose();
+  });
   function submit(e: FormEvent) {
     e.preventDefault();
     const problem = reasonProblem(reason);
@@ -69,18 +68,65 @@ export function FormPanel({ title, o, onClose, onSubmit, children, save = 'Save'
     const change = onSubmit();
     if (change && !problem) void w.run(change, reason);
   }
+  return { reason, setReason, reasonError, w, submit };
+}
+
+interface NotedProps {
+  title: string;
+  o: Obs;
+  onClose(): void;
+  onSubmit(): Change | undefined;
+  done: string; // the toast when the write is done
+  children?: ReactNode;
+}
+
+// FormSheet is a create or an edit form in a sheet: the fields under one heading (section, with hint under it),
+// the note field last, and the one filled button in the sheet's bar. The button is outside the form, so it names
+// the form it submits. ready is false while a new record lacks a required field: the button waits.
+export function FormSheet({ title, o, onClose, onSubmit, done, save, section, hint, ready = true, children }: NotedProps & {
+  save: string;
+  section: string;
+  hint?: string;
+  ready?: boolean;
+}) {
+  const id = useId();
+  const f = useNoted(o, onClose, onSubmit, done);
   return (
-    <Panel title={title} onClose={onClose}>
-      <form className="obs-fields" onSubmit={submit} noValidate>
-        {children}
-        <NoteField value={reason} error={reasonError} onChange={setReason} />
-        <div className="obs-acts">
-          <Button type="submit" variant="primary" disabled={w.busy}>{save}</Button>
-          <Button onClick={onClose}>Cancel</Button>
-        </div>
-        {w.error && <p className="obs-err" role="alert">{w.error}</p>}
+    <Sheet
+      title={title}
+      onClose={onClose}
+      primary={<Button type="submit" form={id} variant="primary" disabled={f.w.busy || !ready}>{save}</Button>}
+    >
+      <form id={id} onSubmit={f.submit} noValidate>
+        <Section title={section} hint={hint}>
+          {children}
+          <NoteField value={f.reason} error={f.reasonError} onChange={f.setReason} />
+        </Section>
+        {f.w.error && <p className="obs-err" role="alert">{f.w.error}</p>}
       </form>
-    </Panel>
+    </Sheet>
+  );
+}
+
+// FormDialog is a confirm, or a pick of one thing, in a small dialog, with the note field last. It is drawn in the
+// document's body, outside .obs, so it uses the dialog's own classes.
+export function FormDialog({ title, o, onClose, onSubmit, done, save = 'Save', children }: NotedProps & { save?: string }) {
+  const id = useId();
+  const f = useNoted(o, onClose, onSubmit, done);
+  return (
+    <Dialog
+      title={title}
+      onClose={onClose}
+      size="sm"
+      aria-busy={f.w.busy || undefined}
+      actions={<><Button onClick={onClose}>Cancel</Button><Button type="submit" form={id} variant="primary" disabled={f.w.busy}>{save}</Button></>}
+    >
+      <form id={id} className="obs-dlg" onSubmit={f.submit} noValidate>
+        {children}
+        <NoteField value={f.reason} error={f.reasonError} onChange={f.setReason} />
+        {f.w.error && <div className="dlg-err" role="alert">{f.w.error}</div>}
+      </form>
+    </Dialog>
   );
 }
 
@@ -93,20 +139,21 @@ export function DeletePanel({ o, what, name, field, onClose }: {
   onClose(): void;
 }) {
   return (
-    <FormPanel
+    <FormDialog
       title={`Delete ${what} ${name}`}
       o={o}
       onClose={onClose}
       save="Delete"
+      done={`Deleted the ${what} ${name}.`}
       onSubmit={() => (x) => {
         const rest: Record<string, unknown> = { ...x[field] };
         delete rest[name];
         return { ...x, [field]: rest };
       }}
     >
-      <p className="obs-plain">
-        This removes the {what} <span className="mono">{name}</span> from the settings. A revert of the change brings it back.
-      </p>
-    </FormPanel>
+      <div className="dlg-text">
+        <p>This removes the {what} <span className="mono">{name}</span> from the settings. A revert of the change brings it back.</p>
+      </div>
+    </FormDialog>
   );
 }

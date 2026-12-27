@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import type { CallRow, ModelThinking } from '../../api/types';
 import { parseFilter } from '../../ui/filter';
 import { fixtureTransport } from '../../fixtures/transport';
-import { CALL_FACETS, errorWords, finishNote, groupCalls, outcomeOf, queryFromText, readText, span, terms, textFromUrl, thinkingLine, traceLink } from './calls';
+import { CALL_FACETS, errorWords, finishNote, groupCalls, outcomeOf, placeFromUrl, placeKey, placeOfView, placeQuery, queryFromText, readText, span, terms, textFromUrl,
+  thinkingLine, traceLink, viewPath, viewSpec } from './calls';
 import { fixtures } from './fixtures';
 
 const A = '0193a1b2-0000-7000-8000-00000000000a';
@@ -287,5 +288,56 @@ describe('thinkingLine', () => {
   it('names a level it does not know as it is', () => {
     expect(thinkingLine(at({ thinking_asked: 'constructor' as CallRow['thinking_asked'] }), undefined))
       .toEqual({ text: 'Thinking: asked constructor, nothing sent', wire: '' });
+  });
+});
+
+describe('the list address', () => {
+  const NOW = new Date('2026-11-23T12:00:00Z');
+  const url = (s: string) => new URLSearchParams(s);
+
+  it('reads the range and the open view beside the view', () => {
+    expect(placeFromUrl(url('q=vendor%3Afake-a&range=7d&view=slow'))).toEqual({ q: 'vendor:fake-a', range: '7d', view: 'slow' });
+    // All time is the default, and a range it does not know is all time.
+    expect(placeFromUrl(url('range=all')).range).toBeUndefined();
+    expect(placeFromUrl(url('range=90m')).range).toBeUndefined();
+    expect(placeFromUrl(url('operation=support.reply&tier=2'))).toEqual({ q: 'operation:support.reply tier:1', range: undefined, view: undefined });
+  });
+
+  it('asks for the range from now, and for no start in all time', () => {
+    expect(placeQuery({ q: '' }, NOW)).toEqual({});
+    expect(placeQuery({ q: 'vendor:fake-a', range: '24h' }, NOW)).toEqual({ q: 'vendor:fake-a', since: '2026-11-22T12:00:00Z' });
+    expect(placeQuery({ q: '', range: '1h', job_id: 'j1' }, NOW)).toEqual({ since: '2026-11-23T11:00:00Z', job_id: 'j1' });
+    // Dates win over a range.
+    expect(placeQuery({ q: '', range: '7d', since: '2026-11-20' }, NOW)).toEqual({ since: '2026-11-20T00:00:00Z' });
+    expect(placeQuery({ q: '', range: '7d', until: '2026-11-21' }, NOW)).toEqual({ until: '2026-11-21T00:00:00Z' });
+  });
+
+  it('keeps the filter and the range or dates in a saved view, and nothing else', () => {
+    expect(viewSpec({ q: '' })).toEqual({ measures: ['calls'] });
+    expect(viewSpec({ q: 'status:error', range: '7d', outcome: 'failed', job_id: 'j1' })).toEqual({ measures: ['calls'], where: 'status:error', window: '7d' });
+    expect(viewSpec({ q: '', range: '7d', since: '2026-11-20', until: '2026-11-21T10:00:00Z' }))
+      .toEqual({ measures: ['calls'], since: '2026-11-20T00:00:00Z', until: '2026-11-21T10:00:00Z' });
+  });
+
+  it('opens a saved view at its filter and its range or dates', () => {
+    expect(placeOfView({ name: 'slow', query: { measures: ['calls'], where: 'latency:>5000', window: '7d' } }))
+      .toEqual({ q: 'latency:>5000', since: undefined, until: undefined, range: '7d', view: 'slow' });
+    expect(placeOfView({ name: 'day', query: { measures: ['calls'], since: '2026-11-20T00:00:00Z' } }))
+      .toEqual({ q: '', since: '2026-11-20T00:00:00Z', until: undefined, range: undefined, view: 'day' });
+    // A window that is not one of the ranges opens all time.
+    expect(placeOfView({ name: 'odd', query: { measures: ['calls'], window: '90m' } }).range).toBeUndefined();
+  });
+
+  it('says whether two places are the same view', () => {
+    expect(placeKey({ q: '' })).toBe(placeKey({ q: '', outcome: 'failed', job_id: 'j1' }));   // neither is part of a view
+    expect(placeKey({ q: 'status:error' })).not.toBe(placeKey({ q: '' }));
+    expect(placeKey({ q: '', range: '7d' })).not.toBe(placeKey({ q: '' }));
+    // A date in the address and its midnight in a stored view are the same day.
+    expect(placeKey({ q: '', since: '2026-11-20' })).toBe(placeKey(placeOfView({ name: 'day', query: { measures: ['calls'], since: '2026-11-20T00:00:00Z' } })));
+  });
+
+  it('names a view in the API, a shared one with ?shared=true', () => {
+    expect(viewPath('slow calls', false)).toBe('/admin/v1/views/slow%20calls');
+    expect(viewPath('slow', true)).toBe('/admin/v1/views/slow?shared=true');
   });
 });

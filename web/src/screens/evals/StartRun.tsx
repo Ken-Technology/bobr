@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Start a run. StartRunButton opens StartRun, a dialog that builds StartRun's body from pickers: the suite, the
+// Start a run. StartRunButton opens StartRun, a sheet that builds StartRun's body from pickers: the suite, the
 // dataset the cases come from, each candidate (a model with its thinking level, longest reply and temperature) and
 // the baseline, the split, a sample with its seed, the repeats and the cap. The split opens on the one the suite's
 // gate reads, on the dataset the run reads, which the server picks for a body that names none, so the run's
@@ -11,7 +11,7 @@
 // previewed. A run is not a config change: the route takes no note. Starting needs the role change. A trace
 // or session suite's runs take only the candidate recorded.
 import { type ReactElement, useEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject, ThinkingLevel } from '../../api/types';
@@ -20,10 +20,12 @@ import { useObjects, useSharedGet } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { navigate } from '../../shell/route';
 import { can, useSession } from '../../session/session';
-import { Dialog, NumberField, RowList, Select, Term } from '../../ui/form';
+import { NumberField, RowList, Section, Select, Term } from '../../ui/form';
 import { Button, Field, Segmented } from '../../ui/kit';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
+import { Sheet } from '../../ui/Sheet';
 import { ThinkingSelect } from '../../ui/ThinkingSelect';
+import { toast } from '../../ui/Toast';
 import { blankCandidate, CANDIDATE_KINDS, type CandidateDraft, type CandidateKind, candidateString, variantsOf } from './candidates';
 import type { EvalRun, SuiteSpec } from './evals';
 import { runHref } from './RunState';
@@ -192,27 +194,30 @@ export function previewLines(pv: EvalRunPreview): string[] {
 }
 
 // StartRunButton is Start a run, on suite when given, for the role change or above; for a lower role it
-// draws nothing, as the route would refuse it. A started run's page opens. The dialog is drawn in the
-// page's body, but React passes its clicks up to where the button sits: in a table whose rows open on a
-// click, a click in the dialog would open the row under it, so they stop at the dialog's wrapper.
+// draws nothing, as the route would refuse it. A started run's page opens and a toast says it started. The
+// sheet is drawn in the page's body, but React passes its clicks up to where the button sits: in a table whose
+// rows open on a click, a click in the sheet would open the row under it, so they stop at the sheet's wrapper.
 export interface StartRunButtonProps {
   suite?: string; // the suite the form opens on; absent lets the person pick one
-  variant?: 'primary' | 'outline'; // primary in a page's header, outline in a table row
+  variant?: 'primary' | 'outline'; // primary in a page's header or an empty state, outline in a table row
+  size?: 'md' | 'sm'; // sm in a header or a row (the default), md in an empty state
 }
 
-export function StartRunButton({ suite, variant = 'outline' }: StartRunButtonProps): ReactElement | null {
+export function StartRunButton({ suite, variant = 'outline', size = 'sm' }: StartRunButtonProps): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
   if (!can(session, 'change')) return null;
   return (
     <>
-      <Button size="sm" variant={variant} onClick={() => setOpen(true)}>Start a run</Button>
+      <Button size={size} variant={variant} onClick={() => setOpen(true)}>Start a run</Button>
       {open && (
         <span className="sr-host" onClick={(e) => e.stopPropagation()}>
           <StartRun suite={suite} onClose={() => setOpen(false)}
             onStarted={(run) => {
               setOpen(false);
+              // The address first: a toast belongs to the screen the address names when it is said.
               navigate(runHref(run.id));
+              toast(`Started the run ${run.id}.`);
             }} />
         </span>
       )}
@@ -220,10 +225,14 @@ export function StartRunButton({ suite, variant = 'outline' }: StartRunButtonPro
   );
 }
 
-// StartRun is the dialog. suite fixes the suite it runs (a suite's row, Run again); without it the first
-// field picks one. Preview sends the form with dry_run and draws what the run will do; Start run sends the
-// same body without it and is off until a preview of what is set now has something to run. onStarted gets
-// the run the server started.
+// StartRun is the sheet: the form in titled sections, and under them what a preview answered. suite fixes the
+// suite it runs (a suite's row, Run again); without it the first field picks one. Preview sends the form with
+// dry_run and draws what the run will do; Start run sends the same body without it and is off until a preview of
+// what is set now has something to run. onStarted gets the run the server started. The sheet is drawn in the
+// page's body, as the dialog it replaced was: a kit Sheet is drawn where it is rendered, and in a suite's row
+// that is a table cell, whose styles would reach it and whose column a phone leaves off.
+// The preview stays under the form and not in the sheet's aside: its card is a table with a column a side, and
+// needs the form's width.
 export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClose(): void; onStarted(run: EvalRun): void }): ReactElement {
   const [draft, setDraft] = useState<Draft>(() => blankDraft(suite ?? null));
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -329,11 +338,10 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
   const gate = gateSplit(spec);
   const splitLabel = (label: string, n: number | undefined) => (n === undefined ? label : <>{label} <span className="sr-n">{count(n)}</span></>);
 
-  return (
-    <Dialog title="Start a run" className="sr" onClose={close} aria-busy={busy ? true : undefined}
-      actions={
+  return createPortal(
+    <Sheet title="Start a run" className="sr" onClose={close} aria-busy={busy ? true : undefined}
+      primary={
         <>
-          <Button held={!!busy} onClick={close}>Cancel</Button>
           <Button variant={preview ? 'outline' : 'primary'} held={!!busy} onClick={() => void send(true)}>
             {busy === 'preview' ? 'Previewing' : 'Preview'}
           </Button>
@@ -342,75 +350,76 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
           </Button>
         </>
       }>
-      <div ref={form} className="sr-form">
+      <div ref={form} className="sr-sheet">
         <p className="sr-lede">Runs every case through the setups you pick, scores each answer and compares them. Preview it first: nothing is spent until you start it.</p>
-        {suite ? (
-          <div className="sr-fixed">
-            <span className="sr-lbl">Suite</span>
-            <span className="mono">{suite}</span>
-            {spec && <span className="muted">{suiteLine(spec)}</span>}
-          </div>
-        ) : (
-          <Field label="Suite" data-field="suite" error={errorFor('suite')}>
-            <ObjectPicker kind="suite" value={draft.suite} onChange={pickSuite} hint={suiteHint} placeholder="Pick a suite" />
-          </Field>
-        )}
-        {spec && !traces && <CasesFrom spec={spec} value={draft.dataset} onChange={(v) => set({ dataset: v })} />}
+        <Section title="The suite" hint="Its checks score every answer. The cases come from its dataset unless you pick another.">
+          {suite ? (
+            <div className="sr-fixed">
+              <span className="sr-lbl">Suite</span>
+              <span className="mono">{suite}</span>
+              {spec && <span className="muted">{suiteLine(spec)}</span>}
+            </div>
+          ) : (
+            <Field label="Suite" data-field="suite" error={errorFor('suite')}>
+              <ObjectPicker kind="suite" value={draft.suite} onChange={pickSuite} hint={suiteHint} placeholder="Pick a suite" />
+            </Field>
+          )}
+          {spec && !traces && <CasesFrom spec={spec} value={draft.dataset} onChange={(v) => set({ dataset: v })} />}
+        </Section>
         {traces ? (
-          <div className="field">
-            <span className="sr-lbl">What to test</span>
+          <Section title="What to test">
             <p className="sr-rec">The recorded traces of its dataset (<span className="mono">recorded</span>)</p>
-          </div>
+          </Section>
         ) : (
           <>
-            <div className="field" data-field="candidates">
-              <span className="sr-lbl">What to test</span>
-              <div className="field-hint">
-                Each setup, a <Term help="One setup to score: a variant of the operation, a model with a thinking level, or what runs today.">candidate</Term>,
-                answers every case.
+            <Section title="What to test"
+              hint={<>Each setup, a <Term help="One setup to score: a variant of the operation, a model with a thinking level, or what runs today.">candidate</Term>, answers every case.</>}>
+              {/* data-field sits on the body, not on the section: a refused field is focused through its first
+                  control, and on the section that would be the term in its hint. */}
+              <div data-field="candidates">
+                <RowList<CandidateDraft> label="What to test" rows={draft.candidates} min={1} max={MAX_CANDIDATES} addLabel="Add a candidate"
+                  blank={() => blankCandidate('variant')} onChange={(rows) => set({ candidates: rows })}
+                  render={(c, setRow, i) => (
+                    <CandidateRow at={`candidates.${i}`} label={`Candidate ${i + 1}`} value={c} operation={spec?.operation} errorFor={errorFor}
+                      onChange={(v) => v && setRow(v)} />
+                  )} />
               </div>
-              <RowList<CandidateDraft> label="What to test" rows={draft.candidates} min={1} max={MAX_CANDIDATES} addLabel="Add a candidate"
-                blank={() => blankCandidate('variant')} onChange={(rows) => set({ candidates: rows })}
-                render={(c, setRow, i) => (
-                  <CandidateRow at={`candidates.${i}`} label={`Candidate ${i + 1}`} value={c} operation={spec?.operation} errorFor={errorFor}
-                    onChange={(v) => v && setRow(v)} />
-                )} />
-            </div>
-            <div className="field" data-field="baseline">
-              <span className="sr-lbl">Compare with</span>
-              <CandidateRow at="baseline" label="Compare with" value={baselineOf(draft)} nothing operation={spec?.operation} errorFor={errorFor}
-                onChange={(v) => set({ baseline: v })} />
-              <div className="field-hint">
-                The <Term help="The setup every candidate is compared with, case by case.">baseline</Term>. The result says whether each candidate is
-                better or worse than it.
+            </Section>
+            <Section title="Compare with"
+              hint={<>The <Term help="The setup every candidate is compared with, case by case.">baseline</Term>. The result says whether each candidate is better or worse than it.</>}>
+              <div data-field="baseline">
+                <CandidateRow at="baseline" label="Compare with" value={baselineOf(draft)} nothing operation={spec?.operation} errorFor={errorFor}
+                  onChange={(v) => set({ baseline: v })} />
               </div>
-            </div>
+            </Section>
           </>
         )}
-        <div className="field" data-field="split">
-          <span className="sr-lbl">Which cases</span>
-          <Segmented<Split> label="Which cases" value={split} onChange={(s) => set({ split: s })} options={[
-            { value: 'dev', label: splitLabel('Dev', info.data?.dev) },
-            { value: 'holdout', label: splitLabel('Held out', info.data?.holdout) },
-            { value: 'all', label: splitLabel('All', info.data?.cases) },
-          ]} />
-          <div className="field-hint">{split === gate ? 'Tune on dev. Held out gives the honest score.' : sentence(wrongSplit(split, gate))}</div>
-        </div>
-        <div className="sr-grid">
-          <Field label="Only some cases" data-field="sample" error={errorFor('sample')}>
-            <NumberField integer min={1} unit="cases, at random" placeholder="All" value={draft.sample} onChange={(v) => set({ sample: v })} />
-          </Field>
-          <Field label="Seed" hint="The same seed picks the same cases again." data-field="seed" error={errorFor('seed')}>
-            <NumberField integer placeholder="0" disabled={draft.sample === null} value={draft.seed} onChange={(v) => set({ seed: v })} />
-          </Field>
-          <Field label="Runs each case" data-field="repeats" error={errorFor('repeats')}>
-            <NumberField integer min={1} max={10} unit="times" placeholder={decimal(repeatsDefault)} value={draft.repeats}
-              onChange={(v) => set({ repeats: v })} />
-          </Field>
-          <Field label="Spend cap" hint="The run stops when it has spent this." data-field="cap_usd" error={errorFor('cap_usd')}>
-            <NumberField above={0} unit="USD" placeholder={decimal(capDefault)} value={draft.cap} onChange={(v) => set({ cap: v })} />
-          </Field>
-        </div>
+        <Section title="Cases and limits">
+          <div className="field" data-field="split">
+            <span className="sr-lbl">Which cases</span>
+            <Segmented<Split> label="Which cases" value={split} onChange={(s) => set({ split: s })} options={[
+              { value: 'dev', label: splitLabel('Dev', info.data?.dev) },
+              { value: 'holdout', label: splitLabel('Held out', info.data?.holdout) },
+              { value: 'all', label: splitLabel('All', info.data?.cases) },
+            ]} />
+            <div className="field-hint">{split === gate ? 'Tune on dev. Held out gives the honest score.' : sentence(wrongSplit(split, gate))}</div>
+          </div>
+          <div className="sr-grid">
+            <Field label="Only some cases" data-field="sample" error={errorFor('sample')}>
+              <NumberField integer min={1} unit="cases, at random" placeholder="All" value={draft.sample} onChange={(v) => set({ sample: v })} />
+            </Field>
+            <Field label="Seed" hint="The same seed picks the same cases again." data-field="seed" error={errorFor('seed')}>
+              <NumberField integer placeholder="0" disabled={draft.sample === null} value={draft.seed} onChange={(v) => set({ seed: v })} />
+            </Field>
+            <Field label="Runs each case" data-field="repeats" error={errorFor('repeats')}>
+              <NumberField integer min={1} max={10} unit="times" placeholder={decimal(repeatsDefault)} value={draft.repeats}
+                onChange={(v) => set({ repeats: v })} />
+            </Field>
+            <Field label="Spend cap" hint="The run stops when it has spent this." data-field="cap_usd" error={errorFor('cap_usd')}>
+              <NumberField above={0} unit="USD" placeholder={decimal(capDefault)} value={draft.cap} onChange={(v) => set({ cap: v })} />
+            </Field>
+          </div>
+        </Section>
         {answer && <div className="dlg-err" role="alert">{answer}</div>}
         {preview && (
           <section ref={shown} className="sr-pv" aria-label="Preview">
@@ -420,7 +429,8 @@ export function StartRun({ suite, onClose, onStarted }: { suite?: string; onClos
           </section>
         )}
       </div>
-    </Dialog>
+    </Sheet>,
+    document.body,
   );
 }
 

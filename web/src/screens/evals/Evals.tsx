@@ -2,26 +2,37 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Runs tab at #/evals: every run, newest first, 50 at a time, with the operation it tested, its result, what
-// it cost and its status. The filter (suite:, operation:, kind:, status:) lives in the hash query, so a filtered
-// list is a link: #/evals?operation=support.reply. "Show older runs" adds the next 50; a new filter starts over.
-// The suites have a tab of their own (Suites.tsx).
-import { type ReactElement, type ReactNode, useState } from 'react';
+// it cost and its status. It is built as the Traces list is: one toolbar, the kit's table with the status mark
+// first, and ListBody for loading, error, empty and the count ("50 loaded" while older runs remain, since the
+// server gives no total, then "120 runs"). The filters (suite, operation, kind, status) are
+// added in the toolbar and live in the hash query under their keys, so a filtered list is a link:
+// #/evals?operation=support.reply. The server filters and pages the list: "Show older runs" adds the next 50, and
+// a new filter starts over. The suites have a tab of their own (Suites.tsx).
+import { type ReactElement, useState } from 'react';
 import { api } from '../../api/client';
-import { ago, money, utcStamp } from '../../lib/format';
+import { ago, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { href, navigate, useRoute } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { Chip, CostChip } from '../../ui/Chip';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
+import { useColumns, useDensity } from '../../ui/columns';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { FilterBar } from '../../ui/FilterBar';
-import { type Filters, filterHref, filtersFrom } from '../../ui/filter';
-import { Button, Card, EmptyState, ErrorState } from '../../ui/kit';
-import { importOf, recorded, type RunList, runStatus } from './evals';
-import { ResultPill } from './RunResult';
+import type { Filters } from '../../ui/filter';
+import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
+import { Button } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { useListFilter } from '../../ui/listFilter';
+import { fromAddress, toAddress } from '../../ui/listTools';
+import { statusOf } from '../../ui/status';
+import { Toolbar } from '../../ui/Toolbar';
+import { importOf, recorded, type RunList } from './evals';
 import { kindWords, RUN_FACETS, type RunListItem } from './runs';
 import { RunState, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
+import { RESULT_TONE, RESULT_WORDS } from './verdicts';
 import './runs.css';
 
 const RUNS = '/admin/v1/eval/runs';
@@ -54,92 +65,109 @@ function useRunPages(filters: Filters) {
   return { first, runs, next, more, busy: older.busy, error: older.error };
 }
 
+// FIELDS are the filters GET /admin/v1/eval/runs takes, as Add filter offers them: runs.ts's facets with the labels
+// a person reads. A status reads as its mark does ("Done"), and the panel starts on the failed runs. The server
+// takes no text, so the list has no search field.
+const LABELS: Record<string, string> = { suite: 'Suite', operation: 'Operation', kind: 'Kind', status: 'Status' };
+const FIELDS: FilterField[] = RUN_FACETS.map((f) => ({
+  ...f,
+  label: LABELS[f.key] ?? f.label,
+  ...(f.key === 'status' ? { first: 'failed', format: (v: string) => statusOf(v).word } : {}),
+}));
+
+// On a phone a row holds six cells: the status and the run, Started at the end of the first line, then the suite,
+// the result and the cost. A chip says what it is, so none shows its column's label.
 const COLUMNS: Column<RunListItem>[] = [
-  { key: 'run', header: 'Run', cell: (r) => <a className="ent mono rl-id" href={runHref(r.id)}>{r.id}</a> },
+  {
+    key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+    cell: (r) => <RunState run={r} />,
+  },
+  { key: 'run', header: 'Run', cell: (r) => r.id },
   {
     key: 'suite',
     header: 'Suite',
+    phone: 'line',
+    phoneLabel: false,
     cell: (r) => {
       const imp = importOf(r);
       if (imp) return imp.source ? <span className="mono muted">{imp.source}</span> : null;
-      return r.suite ? <a className="ent mono rl-suite" href={filterHref('evals', { suite: r.suite })}>{r.suite}</a> : null;
+      // The suite's tag opens the list filtered to the suite: a suite has no page of its own.
+      return r.suite ? <EntityLink kind="suite" name={r.suite} variant="tag" /> : null;
     },
   },
-  { key: 'operation', header: 'Operation', cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} /> : null) },
-  { key: 'kind', header: 'Kind', cell: (r) => kindWords(r) },
+  {
+    key: 'operation', header: 'Operation', phone: 'hide',
+    cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
+  },
+  { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => kindWords(r) },
   {
     key: 'result',
     header: 'Result',
-    cell: (r) => (r.verdict ? <span className="rl-res" title={r.verdict.sentence}><ResultPill verdict={r.verdict} /></span> : null),
+    phone: 'line',
+    phoneLabel: false,
+    cell: (r) => (r.verdict
+      ? <Chip className="rl-res" tone={RESULT_TONE[r.verdict.result]} title={r.verdict.sentence}>{RESULT_WORDS[r.verdict.result]}</Chip>
+      : null),
   },
-  { key: 'cost', header: 'Cost', align: 'right', cell: (r) => (recorded(r.spent_usd, r.kind === 'import') ? money(r.spent_usd) : null) },
   {
-    key: 'started',
-    header: 'Started',
-    align: 'right',
-    hidePhone: true,
+    // phone is said here, not left to the default: this is the seventh column, and a table that places any column
+    // with phone leaves one past the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
+    key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false,
+    cell: (r) => (recorded(r.spent_usd, r.kind === 'import') ? <CostChip usd={r.spent_usd} /> : null),
+  },
+  {
+    key: 'started', header: 'Started', align: 'right', phone: 'end',
     cell: (r) => <span title={`${utcStamp(r.created_at)} UTC`}>{ago(r.created_at)}</span>,
   },
-  { key: 'status', header: 'Status', cell: (r) => <span className="rl-st" title={runStatus(r).text}><RunState run={r} /></span> },
 ];
 
 export function Evals(): ReactElement {
-  const { query } = useRoute();
-  const filters = filtersFrom(query, RUN_FACETS);
-  const [free, setFree] = useState('');
-  const pages = useRunPages(filters);
-  const filtered = Object.keys(filters).length > 0;
+  // The address is the state: the four filters under their keys, sent to the server as they are.
+  const address = useListFilter('evals', FIELDS);
+  const pages = useRunPages(address.filters);
+  const filtered = Object.keys(address.filters).length > 0;
   const mayRun = can(useSession(), 'change');
-
-  const onFilter = (next: Filters, text: string) => {
-    setFree(text);
-    navigate(filterHref('evals', next));
-  };
-
-  const footer = pages.next || pages.error ? (
-    <div className="rl-more">
-      {pages.next && <Button size="sm" held={pages.busy} onClick={pages.more}>Show older runs</Button>}
-      {pages.error ? <span className="rl-err">Older runs could not be read.</span> : null}
-    </div>
-  ) : undefined;
-
-  let body: ReactNode = null;
-  if (pages.first.error) {
-    body = <ErrorState error={pages.first.error} onRetry={pages.first.reload} />;
-  } else if (pages.runs && !pages.runs.length && !filtered) {
-    // A person who may start a run is shown the button that does; one who may only read, who may.
-    body = mayRun ? (
-      <EmptyState title="No runs yet" action={<StartRunButton variant="primary" />}>
-        <p>Pick a suite, the side to test and the cases.</p>
-      </EmptyState>
-    ) : (
-      <EmptyState title="No runs yet">
-        <p>A person with the change role starts a run here with Start a run.</p>
-      </EmptyState>
-    );
-  } else if (pages.runs) {
-    body = (
-      <Card className="ev-card rl-card">
-        <DataTable rows={pages.runs} columns={COLUMNS} rowKey={(r) => r.id} label="Runs" empty="No runs match this filter." footer={footer} />
-      </Card>
-    );
-  }
+  const [density, setDensity] = useDensity('eval-runs');
+  const cols = useColumns('eval-runs', COLUMNS);
+  const rows = pages.runs ?? [];
+  // A project with no run yet: the state holds the one filled button, so the header and the toolbar stand back.
+  const firstUse = pages.runs !== undefined && !rows.length && !filtered;
 
   return (
     <div className="ev-page">
       <SectionHeader
         tab="evals"
-        actions={<><StartRunButton variant="primary" /><a className="btn out sm" href={href('drift')}>Verdict drift</a></>}
+        actions={<><Button size="sm" href={href('drift')}>Verdict drift</Button>{!firstUse && <StartRunButton variant="primary" />}</>}
       />
-      <div className="scroll">
-        <div className="content ev-content">
-          <div className="rl-filter">
-            <FilterBar facets={RUN_FACETS} value={filters} free={free} onChange={onFilter} placeholder="Filter runs" />
-            {free.trim() !== '' && <p className="rl-hint">Filter with suite:, operation:, kind: or status:.</p>}
-          </div>
-          {body}
-        </div>
-      </div>
+      {!firstUse && (
+        <Toolbar label="Runs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+          <FilterBuilder fields={FIELDS} value={fromAddress(address.filters, '', FIELDS)}
+            onChange={(terms) => address.onChange(toAddress(terms, '', FIELDS).filters, '')} />
+        </Toolbar>
+      )}
+      <ListBody
+        label="Runs"
+        density={density}
+        loading={pages.runs === undefined && !pages.first.error}
+        error={pages.first.error ?? pages.error}
+        onRetry={pages.first.error ? pages.first.reload : pages.more}
+        count={rows.length}
+        noun={['run', 'runs']}
+        filtered={filtered}
+        onClear={() => navigate(address.clear)}
+        empty={{
+          icon: 'eval',
+          title: 'No runs yet',
+          body: `A run tests one side of an operation on a suite's cases. ${mayRun ? 'Pick a suite, the side to test and the cases.' : 'A person with the change role starts one here.'}`,
+          action: mayRun ? <StartRunButton variant="primary" size="md" /> : undefined,
+        }}
+        onMore={pages.next ? pages.more : undefined}
+        moreLabel="Show older runs"
+        busy={pages.busy}
+      >
+        <DataTable rows={rows} columns={cols.columns} rowKey={(r) => r.id} label="Runs" rowHref={(r) => runHref(r.id)}
+          stickyHeader density={density} />
+      </ListBody>
     </div>
   );
 }

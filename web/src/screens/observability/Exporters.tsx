@@ -1,26 +1,28 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The Exporters tab: each exporter with its health merged across processes, Send test, the form
-// that adds and edits one, and the trace link.
+// The Exporters tab: each exporter with its health merged across processes, Send test, the sheet
+// that adds and edits one, and the trace link. The page above it holds which form is open: its header has
+// "New exporter".
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, Card, CardHeader, EmptyState, Field, Status } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { SecretField } from '../../ui/pickers';
+import { StatusIcon } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
 import {
   BAD_NAME, exporterForm, type ExporterForm, type ExporterSpec, exporterSpec, healthTone, type MergedHealth, mergeHealth, messageOf, NAME, type Obs,
   reasonProblem, TONE_LABEL, traceUrlProblem,
 } from './observability';
-import { DeletePanel, FormPanel, TestLine, useSendTest, useWrite } from './parts';
+import { DeletePanel, FormSheet, TestLine, useSendTest, useWrite } from './parts';
 
 const CONTENT: [string, string][] = [['ref', 'a link to the stored text'], ['none', 'no text'], ['full', 'the text itself']];
 const CONTENT_LINE: Record<string, string> = Object.fromEntries(CONTENT);
 
-export function Exporters({ o }: { o: Obs }) {
+export function Exporters({ o, edit, onEdit }: { o: Obs; edit: { name?: string } | null; onEdit(edit: { name?: string } | null): void }) {
   const admin = can(useSession(), 'admin');
-  const [edit, setEdit] = useState<{ name?: string } | null>(null);
   const [remove, setRemove] = useState<string | null>(null);
   const health = useMemo(() => mergeHealth(o.status?.exporters ?? []), [o.status]);
   const exporters = o.obs.exporters ?? {};
@@ -30,7 +32,7 @@ export function Exporters({ o }: { o: Obs }) {
       <div className="scroll">
         <div className="content obs-stack">
           <Card>
-            <CardHeader title="Exporters">{admin && <Button size="sm" onClick={() => setEdit({})}>Add exporter</Button>}</CardHeader>
+            <CardHeader title="Exporters" />
             <p className="obs-note">Each call goes out as OpenTelemetry spans to every exporter. Counts are for today, in UTC.</p>
             {o.statusError !== undefined && <p className="obs-note obs-err">Health did not load: {messageOf(o.statusError)}</p>}
             {names.length ? (
@@ -38,18 +40,20 @@ export function Exporters({ o }: { o: Obs }) {
                 {names.map((n) => (
                   <ExporterRow
                     key={n} name={n} spec={exporters[n]} health={health[n]} admin={admin}
-                    onEdit={() => setEdit({ name: n })} onDelete={() => setRemove(n)}
+                    onEdit={() => onEdit({ name: n })} onDelete={() => setRemove(n)}
                   />
                 ))}
               </div>
             ) : (
-              <EmptyState title="No exporters yet">Add one to send each call as spans to your trace tool.</EmptyState>
+              <EmptyState icon="ext" title="No exporters yet" action={admin && <Button onClick={() => onEdit({})}>New exporter</Button>}>
+                Add one to send each call as spans to your trace tool.
+              </EmptyState>
             )}
           </Card>
           <TraceLink o={o} admin={admin} />
         </div>
       </div>
-      {edit && <ExporterPanel o={o} name={edit.name} onClose={() => setEdit(null)} />}
+      {edit && <ExporterPanel o={o} name={edit.name} onClose={() => onEdit(null)} />}
       {remove && <DeletePanel o={o} what="exporter" name={remove} field="exporters" onClose={() => setRemove(null)} />}
     </>
   );
@@ -64,12 +68,12 @@ function ExporterRow({ name, spec, health, admin, onEdit, onDelete }: {
   onDelete(): void;
 }) {
   const test = useSendTest(`/admin/v1/otel/exporters/${encodeURIComponent(name)}/test`);
-  const tone = spec.disabled ? 'none' : healthTone(health);
+  const tone = healthTone(health);
   return (
     <article className="obs-row" aria-label={name}>
       <div className="obs-line">
-        <span className="obs-name mono">{name}</span>
-        <Status tone={tone} className="obs-st">{spec.disabled ? 'Off' : TONE_LABEL[tone]}</Status>
+        <StatusIcon tone={spec.disabled ? 'off' : tone} label={spec.disabled ? 'Off' : TONE_LABEL[tone]} />
+        <span className="obs-name">{name}</span>
         <span className="obs-url mono" title={spec.endpoint}>{spec.endpoint}</span>
         <span className="obs-meta">
           <span title="Protocol">{spec.protocol ?? 'http/protobuf'}</span>
@@ -126,7 +130,18 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
   }
 
   return (
-    <FormPanel title={editing === undefined ? 'New exporter' : `Edit exporter ${editing}`} o={o} onClose={onClose} onSubmit={submit}>
+    <FormSheet
+      title={editing === undefined ? 'New exporter' : `Edit exporter ${editing}`}
+      o={o}
+      onClose={onClose}
+      onSubmit={submit}
+      section="Exporter"
+      hint="Where each call goes as OpenTelemetry spans."
+      save={editing === undefined ? 'Create exporter' : 'Save exporter'}
+      done={editing === undefined ? `Created the exporter ${name}.` : `Saved the exporter ${editing}.`}
+      // A new exporter needs its name and its endpoint.
+      ready={editing !== undefined || (name.trim() !== '' && f.endpoint.trim() !== '')}
+    >
       {editing === undefined && (
         <Field label="Name" error={errors.name}>
           <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
@@ -139,7 +154,7 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
         />
       </Field>
       <Field label="Protocol">
-        <select className="input" value={f.protocol} onChange={(e) => up('protocol', e.target.value)}>
+        <select className="input sel-in" value={f.protocol} onChange={(e) => up('protocol', e.target.value)}>
           <option value="http/protobuf">http/protobuf</option>
           <option value="http/json">http/json</option>
         </select>
@@ -182,7 +197,7 @@ function ExporterPanel({ o, name: editing, onClose }: { o: Obs; name?: string; o
         <input type="checkbox" checked={f.disabled} onChange={(e) => up('disabled', e.target.checked)} />
         Disabled
       </label>
-    </FormPanel>
+    </FormSheet>
   );
 }
 
@@ -192,7 +207,10 @@ function TraceLink({ o, admin }: { o: Obs; admin: boolean }) {
   const [url, setUrl] = useState(current);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<{ url?: string; reason?: string }>({});
-  const w = useWrite(o, () => setReason(''));
+  const w = useWrite(o, () => {
+    setReason('');
+    toast('Saved the trace link.');
+  });
   useEffect(() => setUrl(current), [current]);
   const hint = "Used by the call detail's Open trace, e.g. http://localhost:16686/trace/{trace_id}";
 
@@ -214,7 +232,7 @@ function TraceLink({ o, admin }: { o: Obs; admin: boolean }) {
           </Field>
           <NoteField value={reason} error={errors.reason} onChange={setReason} />
           <div className="obs-acts">
-            <Button type="submit" variant="primary" disabled={w.busy}>Save link</Button>
+            <Button type="submit" disabled={w.busy}>Save link</Button>
           </div>
           {w.error && <p className="obs-err" role="alert">{w.error}</p>}
         </form>

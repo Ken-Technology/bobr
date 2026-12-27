@@ -1,32 +1,50 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The call list: every call through the gateway, newest first, one row per call with its attempts
-// under a chevron, a filter field that takes the filter grammar, and the open call's panel floating
-// over the rows.
-import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
+// The call list, #/calls: every call through the gateway, newest first, a table row per call (two lines on a
+// phone) under its day, with its attempts in a row under it. The filter is one text, q, in the server's grammar;
+// it, the dates or the range, the outcome, the batch job and the open saved view live in the address.
+//
+// It is built as the trace list is (screens/traces/TraceList.tsx), from the kit's parts and nothing of its own:
+//   PeekLayout     holds the toolbar and the list. The toolbar goes in its toolbar slot.
+//   Toolbar        the saved view, the range, the scope, the search, Add filter, then columns and row height.
+//   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
+//   DataTable      the rows: the status mark first, the operation, then chips for one call's measures.
+// A change of the list adds a step to the history (go); typing in the search replaces the address, so one Back
+// undoes one search. The open call's panel floats over the rows.
+import { type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type Query } from '../../api/client';
 import type { ApiObject, CallList, CallRow, SettingsSpec } from '../../api/types';
-import { count, duration, money, utcWhen } from '../../lib/format';
+import { count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { usePhone } from '../../lib/usePhone';
-import { navigate } from '../../shell/route';
+import { can, useSession } from '../../session/session';
+import { navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Button, EmptyState, ErrorState, Icon, IconButton, Pill, Segmented, Status } from '../../ui/kit';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
+import { DataTable } from '../../ui/DataTable';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { splitTerms } from '../../ui/filter';
+import { Button, Segmented } from '../../ui/kit';
+import { ListBody, type ListEmpty } from '../../ui/ListBody';
+import { PeekLayout } from '../../ui/Peek';
+import { RangeChip } from '../../ui/RangeChip';
+import { SearchField } from '../../ui/SearchField';
+import { toast } from '../../ui/Toast';
+import { Toolbar } from '../../ui/Toolbar';
+import { ViewPicker, viewWords } from '../../ui/ViewPicker';
+import { isPreset, type ViewList } from '../analytics/analytics';
 import { CallPanel } from './CallPanel';
-import { type CallGroup, callQuery, groupCalls, outcomeOf, pickOf, readText, span, statusOf, terms, textOf, type View, viewFromUrl, zeroRetention } from './calls';
+import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, RANGES, readText, terms, textOf, viewPath, viewSpec } from './calls';
+import { CallAttempts, callColumns, callDay, callId } from './columns';
+import { CALL_FIELDS, isSearchTerm, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, withSearch } from './filterKeys';
 import './calls.css';
 
 const PAGE = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// hint is the filter field's example, with a vendor from the calls loaded when there is one.
-const hint = (vendor?: string) => `Filter, e.g. ${vendor ? `vendor:${vendor} ` : ''}-status:ok tier:1 cost:>0.01`;
-// The list's column heads that are not plain words say what they mean on hover.
-const TIER_NOTE = 'The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.';
-const ATTEMPT_NOTE = 'How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.';
-const TTFT_NOTE = 'Time to first token: how long until the first part of the answer arrived. Only a streamed call has one.';
 const SETTINGS = '/admin/v1/objects/settings/project';
-const staleTitle = (r: CallRow) => `Picked ${r.picked}; ${r.model} ran`;
+// The view the list shows with no saved view open.
+const ALL = 'All calls';
 
 type Show = 'all' | 'failed' | 'other';
 type Params = [string, string | undefined][];
@@ -39,8 +57,9 @@ function callHref(id: string | undefined, params: Params): string {
   return `#/calls${id ? `/${e(id)}` : ''}${s ? `?${s}` : ''}`;
 }
 
-// viewParams is a view as the hash writes it: q, the window, then the screen's own keys.
-const viewParams = (v: View): Params => [['q', v.q], ['since', v.since], ['until', v.until], ['outcome', v.outcome], ['job_id', v.job_id]];
+// placeParams is a place as the hash writes it: q, the dates, the screen's own keys, the range, then the open view.
+const placeParams = (p: Place): Params =>
+  [['q', p.q], ['since', p.since], ['until', p.until], ['outcome', p.outcome], ['job_id', p.job_id], ['range', p.range], ['view', p.view]];
 
 // refused is the list's 400: the filter the server would not read, with its message.
 interface List { key: string; rows: CallRow[]; next: string; loading: boolean; error?: unknown; failed?: string; refused?: string }
@@ -82,287 +101,275 @@ function useCallList(request: Query) {
   return { ...current, more: () => load(current.next), retry: () => load(current.failed ?? '') };
 }
 
-// when is a call's time in UTC: the time of day for a call today, else the date and the minute,
-// "Nov 20, 14:03".
-const when = (iso: string | undefined, now: Date) => (iso ? utcWhen(iso, now) : '');
-
-// The columns this list adds for an attempt: the tier counted from 0, as the ledger, a filter, the
-// CLI and the API count it; the response cache's word, off as "-"; the time to the first chunk, "-"
-// without one.
-const tierOf = (r: CallRow) => r.tier ?? 0;
-const cacheOf = (r: CallRow) => (!r.cache_status || r.cache_status === 'off' ? '-' : r.cache_status);
-const ttftOf = (r: CallRow) => (r.ttft_ms ? duration(r.ttft_ms) : '-');
-
-function AttemptCells({ r }: { r: CallRow }) {
-  const tries = r.attempt ?? 1;
-  return (
-    <>
-      <span className="r c-tier">{tierOf(r)}</span>
-      <span className="r c-att">
-        {tries > 1 && <span className="fbk" title={`Fell back after ${tries} attempts`}><Icon name="fallback" size={14} /></span>}
-        {tries}
-      </span>
-      <span className="c-cache">{cacheOf(r)}</span>
-      <span className="r c-ttft">{ttftOf(r)}</span>
-    </>
-  );
+// useNow is the time a range ends: it moves only with key, the list's address, so opening a call asks nothing new.
+function useNow(key: string): Date {
+  const clock = useRef<{ key: string; now: Date } | null>(null);
+  if (clock.current?.key !== key) clock.current = { key, now: new Date() };
+  return clock.current.now;
 }
 
-// AttemptRow is one attempt under its call, in the call's columns; it opens the call as the call does.
-function AttemptRow({ a, href }: { a: CallRow; href: string }) {
-  const st = statusOf(a);
-  return (
-    <a className="ctr sub" href={href}>
-      <span className="c-time" />
-      <span className="cell c-op">Attempt {a.attempt ?? 1}</span>
-      <span className="cell c-model"><span className="mono">{a.model}</span></span>
-      <span className="cell c-vendor"><span className="mono">{a.vendor}</span></span>
-      <AttemptCells r={a} />
-      <span className="r c-cost">{money(a.cost_usd ?? 0)}</span>
-      <span className="r c-lat">{duration(a.latency_ms ?? 0)}</span>
-      <span className="c-st"><Status tone={st.tone}>{st.text}</Status></span>
-      <span className="c-meta">
-        <span className={`c-dot ${st.tone}`} />
-        <span>{st.text}</span>
-        <span className="dt">·</span>
-        <span className="mono">{a.vendor}</span>
-        <span className="dt">·</span>
-        <span>Tier {tierOf(a)}</span>
-      </span>
-    </a>
-  );
-}
+// A date or a time of the address as the range chip words it; text that is neither stays as it is, and the
+// server says what is wrong with it.
+const dateWords = (v: string) => (Number.isNaN(Date.parse(v)) ? v : utcStamp(v));
 
-// Call is one call's row and, under its chevron, its loaded attempts. Only a call with more than
-// one loaded row has the chevron; a later page can add an older attempt to it.
-function Call({ g, open, href, now }: { g: CallGroup; open: boolean; href: string; now: Date }) {
-  const [shown, setShown] = useState(false);
-  const many = g.rows.length > 1;
-  return (
-    <div className="cgrp">
-      {many && (
-        <IconButton
-          className="c-chev" icon={shown ? 'chev' : 'chevr'} label={shown ? 'Hide attempts' : 'Show attempts'}
-          aria-expanded={shown} onClick={() => setShown(!shown)}
-        />
-      )}
-      <Row g={g} open={open} href={href} now={now} />
-      {many && shown && g.rows.map((a, i) => <AttemptRow key={a.id || i} a={a} href={href} />)}
-    </div>
-  );
-}
+// What the search field's help says: the grammar by example, and the call id.
+const SEARCH_HELP = (
+  <>
+    Type a term to filter, then Enter: <code>vendor:fake-a</code>, <code>-status:ok</code>, <code>tier:1</code>, <code>cost:&gt;0.01</code>,{' '}
+    <code>since:2026-11-20</code>. A call id opens that call.
+  </>
+);
 
-function Row({ g, open, href, now }: { g: CallGroup; open: boolean; href: string; now: Date }) {
-  const r = g.latest;
-  const tries = r.attempt ?? 1;
-  const st = statusOf(r);
-  const at = when(r.started_at, now);
-  return (
-    <a className={open ? 'ctr sel' : 'ctr'} href={href} aria-current={open ? 'true' : undefined}>
-      <span className="c-time">{at}</span>
-      <span className="cell c-op">
-        <span className="mono">{r.operation}</span>
-        {r.sensitive && <span className="lk" title={zeroRetention(r) ? 'Text not stored: the call required zero retention' : 'Text not stored: its operation is sensitive'}><Icon name="lock" size={12} /></span>}
-        {st.tone !== 'ok' && <span className={`c-why ${st.tone}`}>{st.text}</span>}
-      </span>
-      <span className="cell c-model">
-        <span className="mono">{r.model}</span>
-        {pickOf(r)?.stale && <Pill tone="amber" title={staleTitle(r)}>stale</Pill>}
-      </span>
-      <span className="cell c-vendor">
-        <span className="mono">{r.vendor}</span>
-        {r.payer === 'tenant' && <Pill tone="outline" title="Paid by the tenant's own key">tenant key</Pill>}
-      </span>
-      <AttemptCells r={r} />
-      <span className="r c-cost">{money(g.cost)}</span>
-      <span className="r c-lat">{duration(span(g.first, r))}</span>
-      <span className="c-st"><Status tone={st.tone}>{st.text}</Status></span>
-      <span className="c-meta">
-        <span className={`c-dot ${st.tone}`} />
-        <span className="mono">{r.model}</span>
-        {pickOf(r)?.stale && <Pill tone="amber" title={staleTitle(r)}>stale</Pill>}
-        <span className="dt">·</span>
-        <span className="mono">{r.vendor}</span>
-        {r.payer === 'tenant' && <Pill tone="outline">tenant key</Pill>}
-        {tries > 1 && <span className="fbk"><Icon name="fallback" size={12} /></span>}
-        <span className="dt">·</span>
-        <span>{at}</span>
-      </span>
-    </a>
-  );
-}
-
-// QueryBar is the filter field: the grammar, held as typed. Enter applies it, and an error from
-// onApply or the server's message shows under it; Esc puts back the applied text.
-function QueryBar({ value, refused, placeholder, onApply }: { value: string; refused?: string; placeholder: string; onApply(text: string): string[] }) {
-  const [text, setText] = useState(value);
+// Search is the toolbar's search field over the filter text, as the trace list's is. What is typed applies 300 ms
+// after the last keystroke in place of the address (onApply with commit false), and Enter or leaving the field
+// settles it (commit true): the screen then adds the one step to the history. Two things are this list's own.
+// Text that holds a term (status:error, since:2026-11-20) or is a call id waits for the commit: a term half typed
+// is no filter yet. And onApply answers what is wrong with the text (a date that is none): it shows under the
+// field, and nothing is applied.
+function Search({ q, field, error, onField, onApply, onOpen }: {
+  q: string; field: string; error?: string;
+  onField(field: string): void; onApply(q: string, commit: boolean): string[]; onOpen(id: string): void;
+}) {
+  const shown = searchOf(q, field);
+  const [text, setText] = useState(shown);
+  const [seen, setSeen] = useState(shown);
   const [errors, setErrors] = useState<string[]>([]);
-  const errId = useId();
-
-  // Follow a change from outside, a link or the back button, unless the text already says the same;
-  // replacing the text drops its errors, which were about the text replaced.
-  useEffect(() => {
-    if (JSON.stringify(readText(text).view) === JSON.stringify(readText(value).view)) return;
-    setText(value);
-    setErrors([]);
-    // Only value: the text typed since the last change is the person's own.
-  }, [value]);
-
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      setErrors(onApply(text));
-    } else if (e.key === 'Escape' && text !== value) {
-      e.stopPropagation();
-      setText(value);
-      setErrors([]);
+  if (seen !== shown) {
+    setSeen(shown);
+    // The address changed under the field (a saved view, Back, another field's term). Text that reads the same
+    // stays as typed: a space at its end is the start of the next word.
+    if (text.trim() !== shown) setText(shown);
+  }
+  const apply = useRef<(commit: boolean) => void>(() => undefined);
+  apply.current = (commit) => {
+    const typed = text.trim();
+    // Nothing was typed since the address was read: the filter stays as it is written. A commit still ends the typing.
+    if (typed === shown) {
+      if (commit) setErrors(onApply(q, true));
+      return;
     }
+    const id = UUID.test(typed);
+    if (!commit && (id || splitTerms(typed).some(isTerm))) return;
+    if (id) {
+      setText(shown); // the id does not stay in the field
+      onOpen(typed.toLowerCase());
+      return;
+    }
+    const next = withSearch(q, field, text);
+    const problems = onApply(next, commit);
+    setErrors(problems);
+    if (problems.length) return;
+    const kept = searchOf(next, field);
+    if (kept !== typed) setText(kept); // typed terms are filters now, not the search
   };
-
-  const shown = errors.length ? errors : refused ? [refused] : [];
+  useEffect(() => {
+    const t = setTimeout(() => apply.current(false), 300);
+    return () => clearTimeout(t);
+  }, [text]);
+  const pick = (to: string) => {
+    onField(to);
+    const typed = text.trim();
+    // Nothing to move: the field shows what the filter holds for the new pick. Text with a term waits, as above.
+    if ((!typed && !shown) || UUID.test(typed) || splitTerms(typed).some(isTerm)) return;
+    const cleared = withSearch(q, field, '');
+    const next = typed ? withSearch(cleared, to, typed) : cleared;
+    const kept = searchOf(next, to);
+    setSeen(kept);
+    setText(kept);
+    onApply(next, true);
+  };
   return (
-    <div className="filter">
-      <div className="filter-in">
-        <Icon name="search" size={14} />
-        <input
-          className="input"
-          value={text}
-          placeholder={placeholder}
-          aria-label="Filter or call id"
-          aria-invalid={shown.length ? true : undefined}
-          aria-describedby={shown.length ? errId : undefined}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={onKeyDown}
-        />
-      </div>
-      {shown.length > 0 && (
-        <div id={errId} className="filter-err" role="alert">
-          {shown.map((e) => <div key={e}>{e}</div>)}
-        </div>
-      )}
-    </div>
+    <SearchField value={text} placeholder="Search calls" fields={SEARCH_FIELDS} field={field} onField={pick} help={SEARCH_HELP}
+      error={errors.join(' ') || error}
+      onChange={(v) => {
+        setText(v);
+        setErrors([]); // they were about the text replaced
+      }}
+      onCommit={() => apply.current(true)} />
   );
-}
-
-// Empty says why no call shows; a filter that matches nothing offers to clear it.
-function Empty({ view, onClear }: { view: View; onClear(): void }) {
-  const narrowed = !!(view.q || view.since || view.until || view.job_id);
-  if (!narrowed && !view.outcome) return <EmptyState title="No calls yet.">Calls through the gateway show up here.</EmptyState>;
-  if (!narrowed && view.outcome === 'failed') return <EmptyState title="No failed calls." />;
-  return <EmptyState title="No calls match these filters." action={<Button size="sm" onClick={onClear}>Clear filters</Button>} />;
 }
 
 const statusTerm = (t: string) => /^-?status:/.test(t);
 
-export function Calls({ openId, query }: { openId?: string; query: URLSearchParams }) {
-  const view = viewFromUrl(query);
-  const list = useCallList(callQuery(view));
-  const phone = usePhone(); // on a phone the Show control moves under the header
+export function Calls({ openId, query }: { openId?: string; query: URLSearchParams }): ReactElement {
+  const session = useSession();
+  const me = session.principal?.name ?? '';
+  const place = placeFromUrl(query);
+  // hrefOf is a place as the address writes it, with the open call kept; here is the address as it is, with
+  // another call open or none: opening and closing a call keeps the hash query as it is.
+  const hrefOf = (p: Place) => callHref(openId, placeParams(p));
+  const here = (id: string | undefined) => callHref(id, [...query]);
+  // The clock moves with the list's own address, not with the open call.
+  const now = useNow(callHref(undefined, placeParams(place)));
+  const list = useCallList(placeQuery(place, now));
+  const [density, setDensity] = useDensity('calls');
+  // go changes the list, as a new step of the history. The open call stays open, and so does the open view:
+  // the page then differs from it, and the picker says so.
+  const go = (patch: Partial<Place>) => navigate(hrefOf({ ...place, ...patch }));
   // The settings are read once, for the trace link; a failed read only leaves the link out.
   const settings = useApi<ApiObject>(SETTINGS);
   const traceUrl = (settings.data?.spec as SettingsSpec | undefined)?.observability?.trace_url;
+
+  // The saved views of this page, and the open one: a name in both groups is open as the person's own.
+  const views = useApi<ViewList>('/admin/v1/views');
+  const everyPage = views.data?.views ?? [];
+  const saved = everyPage.filter((v) => v.page === 'calls');
+  const open = place.view === undefined ? undefined
+    : saved.find((v) => v.name === place.view && v.owner === me) ?? saved.find((v) => v.name === place.view && v.owner === '');
+  // Changed since its view was opened: the filter or the range is not the view's. With no view open the view is
+  // the default one, every call. All / Failed and a batch job are not part of a view, so they change nothing here.
+  const dirty = place.view === undefined ? placeKey(place) !== placeKey({ q: '' }) : !!open && placeKey(place) !== placeKey(placeOfView(open));
+
   // outcome is read from the rows here, as the API filters rows; see callQuery.
-  const groups = groupCalls(list.rows).filter((g) => !view.outcome || outcomeOf(g.latest) === view.outcome);
-  // A stale pill says only "stale": one line above the list says what it means.
-  const stale = groups.some((g) => pickOf(g.latest)?.stale);
-  const now = new Date();
+  const groups = groupCalls(list.rows).filter((g) => !place.outcome || outcomeOf(g.latest) === place.outcome);
+  // The calls whose attempts show under them.
+  const [attempts, setAttempts] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => setAttempts((s) => {
+    const next = new Set(s);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  const cols = useColumns('calls', callColumns({ now, href: here, days: true, open: attempts, onToggle: toggle }));
 
-  const go = (id: string | undefined, v: View) => navigate(callHref(id, viewParams(v)));
-  // Opening and closing a call keeps the hash query as it is.
-  const here = (id: string | undefined) => callHref(id, [...query]);
-
-  // The whole text as one call id opens that call and keeps the filters; any other text is the filter.
-  const onApply = (text: string): string[] => {
-    const id = text.trim();
-    if (UUID.test(id)) {
-      navigate(here(id.toLowerCase()));
-      return [];
-    }
+  // The search. The field it searches follows the filter: the one whose term q holds, else the person's pick.
+  const [picked, setPicked] = useState('operation');
+  const field = searchFieldOf(place.q, picked);
+  // typing is the place a search being typed started from, and the address typing left. Each pause replaces the
+  // address; the commit puts the first one back in its entry and adds the settled search after it.
+  const typing = useRef<{ from: Place; at: string } | undefined>(undefined);
+  // started ends the typing and answers where it started; undefined when another move (Back, a link) ended it.
+  const started = (): Place | undefined => {
+    const from = typing.current?.at === hrefOf(place) ? typing.current.from : undefined;
+    typing.current = undefined;
+    return from;
+  };
+  // search takes the filter text with what was typed: the page's own keys go to their places in the address, the
+  // rest is q. Nothing is applied when an own key is wrong; what is wrong is the answer.
+  const search = (text: string, commit: boolean): string[] => {
     const read = readText(text);
-    if (!read.errors.length) go(openId, read.view);
-    return read.errors;
+    if (read.errors.length) return read.errors;
+    // Typed dates take the range's place, as picking a range takes theirs.
+    const dated = read.view.since || read.view.until ? { range: undefined } : {};
+    const at = hrefOf(place);
+    const to = hrefOf({ ...place, ...read.view, ...dated });
+    const from = started();
+    if (!commit) {
+      if (to === at) typing.current = from && { from, at };
+      else {
+        typing.current = { from: from ?? place, at: to };
+        replaceHash(to);
+      }
+    } else if (from !== undefined && hrefOf(from) !== to) {
+      replaceHash(hrefOf(from));
+      navigate(to);
+    } else if (to !== at) {
+      if (from === undefined) navigate(to);
+      else replaceHash(to);
+    }
+    return [];
+  };
+  // A call id typed in the search opens that call over the list as it was before the typing started.
+  const openTyped = (id: string) => {
+    const from = started();
+    if (from) replaceHash(hrefOf(from));
+    navigate(callHref(id, placeParams(from ?? place)));
   };
 
   // Failed is the failed calls, outcome:failed. It drops the status terms, which are an attempt's.
-  const show: Show = view.outcome === 'failed' ? 'failed' : view.outcome || terms(view.q).some(statusTerm) ? 'other' : 'all';
-  const setShow = (v: Show) => {
-    go(openId, { ...view, q: terms(view.q).filter((t) => !statusTerm(t)).join(' '), outcome: v === 'failed' ? 'failed' : undefined });
-  };
-  const showControl = (
-    <Segmented<Show>
-      label="Show"
-      value={show}
-      onChange={setShow}
-      options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]}
-    />
-  );
+  const show: Show = place.outcome === 'failed' ? 'failed' : place.outcome || terms(place.q).some(statusTerm) ? 'other' : 'all';
+  const setShow = (v: Show) => go({ q: terms(place.q).filter((t) => !statusTerm(t)).join(' '), outcome: v === 'failed' ? 'failed' : undefined });
 
-  let body;
-  if (list.error && !groups.length) {
-    body = <ErrorState error={list.error} onRetry={list.retry} />;
-  } else if (list.refused && !groups.length) {
-    body = null; // the server's message under the field says why
-  } else if (!list.loading && !groups.length && list.next) {
-    // The outcome filter kept none of the calls loaded so far, and older ones are left to load.
+  // The range: all time or one of the four, or the dates of a drill-through, which are one more option of the chip.
+  const dates = place.since && place.until ? `${dateWords(place.since)} - ${dateWords(place.until)} UTC`
+    : place.since ? `Since ${dateWords(place.since)} UTC` : place.until ? `Until ${dateWords(place.until)} UTC` : '';
+  const options = RANGES.map(({ value, label }) => ({ value, label }));
+  const ranges = dates ? [...options, { value: 'dates', label: dates, since: place.since, until: place.until }] : options;
+
+  // What the list says with no row. ListBody words a filter that matches nothing; the three below are the page's
+  // own: nothing was ever called, nothing failed, or the outcome kept none of the calls loaded so far.
+  const narrowed = !!(place.q || place.since || place.until || place.job_id || place.range);
+  const onlyFailed = !narrowed && place.outcome === 'failed';
+  let empty: ListEmpty;
+  if (list.next) {
     const loaded = groupCalls(list.rows).length;
-    const what = !(view.q || view.since || view.until || view.job_id) && view.outcome === 'failed' ? 'failed' : 'match these filters';
-    body = (
-      <EmptyState
-        title={`None of the latest ${count(loaded)} ${loaded === 1 ? 'call' : 'calls'} ${what}.`}
-        action={<Button size="sm" onClick={list.more}>Load more</Button>}
-      />
-    );
-  } else if (!list.loading && !groups.length) {
-    body = <Empty view={view} onClear={() => go(openId, { q: '' })} />;
+    empty = {
+      icon: 'filter', title: `None of the latest ${count(loaded)} ${loaded === 1 ? 'call' : 'calls'} ${onlyFailed ? 'failed' : 'match these filters'}`,
+      body: 'Older calls are not loaded yet.', action: <Button held={list.loading} onClick={list.more}>Load more</Button>,
+    };
+  } else if (onlyFailed) {
+    empty = {
+      icon: 'check-circle', title: 'No failed calls', body: "None of this project's calls failed.",
+      action: <Button onClick={() => go({ outcome: undefined })}>Show all calls</Button>,
+    };
   } else {
-    body = (
-      <div className="scroll calls">
-        <div className="ctr th">
-          <span>Time (UTC)</span><span>Operation</span><span>Model</span><span>Vendor</span>
-          <span className="r c-tier" title={TIER_NOTE}>Tier</span><span className="r c-att" title={ATTEMPT_NOTE}>Attempt</span>
-          <span className="c-cache">Cache</span><span className="r c-ttft" title={TTFT_NOTE}>TTFT</span>
-          <span className="r">Cost</span><span className="r">Latency</span><span>Status</span>
-        </div>
-        {/* A phone hides the column heads, so it says the zone once here rather than on every line. */}
-        <p className="c-utc">Times in UTC</p>
-        {groups.map((g) => {
-          const id = g.latest.call_id || g.latest.id;
-          return <Call key={id} g={g} open={!!openId && id === openId} href={here(id)} now={now} />;
-        })}
-        {list.error ? (
-          <ErrorState className="calls-more" error={list.error} onRetry={list.retry} />
-        ) : list.next ? (
-          <div className="calls-more">
-            <Button size="sm" disabled={list.loading} onClick={list.more}>{list.loading ? 'Loading' : 'Load more'}</Button>
-          </div>
-        ) : null}
-        {groups.length > 0 && (
-          <div className="legend2">
-            <span><Icon name="fallback" size={14} className="fbk" />Fell back to another vendor</span>
-            <span><Icon name="lock" size={12} />Text not stored</span>
-          </div>
-        )}
-      </div>
-    );
+    empty = {
+      icon: 'calls', title: 'No calls yet', body: 'Calls made through the gateway are listed here, newest first.',
+      action: <Button variant="primary" href="#/keys/connect">Connect an agent</Button>,
+    };
   }
+  const filtered = !list.next && !onlyFailed && (narrowed || !!place.outcome);
+
+  const toolbar = (
+    <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={can(session, 'change')}
+        current={place.view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(callHref(openId, []))} error={views.error}
+        // A name is one view on every page, and the person's own opens before a shared one: a name another
+        // page's view has would replace that view, or open in its place there.
+        taken={(name) => {
+          const other = everyPage.find((v) => v.name === name && v.page !== 'calls');
+          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : `a view of the ${other.page} page`}. Pick another name.`;
+        }}
+        onPick={(name, shared) => {
+          const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
+          if (v) navigate(hrefOf(placeOfView(v)));
+        }}
+        // The picker asks before it replaces a view of this page; "Save changes" writes over the open one.
+        onSave={async (name, shared) => {
+          await api.send('PUT', viewPath(name, shared), { page: 'calls', query: viewSpec(place) });
+          views.reload();
+          toast(`Saved the view ${name}.`);
+          go({ view: name });
+        }}
+        onDelete={async (name, shared) => {
+          await api.send('DELETE', viewPath(name, shared));
+          views.reload();
+          toast(`Deleted the view ${name}.`);
+          // A name in both groups is open as the person's own.
+          if (name === place.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
+        }} />
+      <RangeChip label="Time range" value={dates ? 'dates' : (place.range ?? 'all')} options={ranges}
+        onChange={(r) => r !== 'dates' && go({ range: r === 'all' ? undefined : r, since: undefined, until: undefined })} />
+      <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
+        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />
+      <Search q={place.q} field={field} error={list.refused} onField={setPicked} onApply={search} onOpen={openTyped} />
+      <FilterBuilder label="Add filter" fields={CALL_FIELDS} value={textOf({ q: place.q, job_id: place.job_id })}
+        inSearch={(term) => isSearchTerm(term, field)}
+        onChange={(text) => {
+          const read = readText(text);
+          go({ q: read.view.q, job_id: read.view.job_id });
+        }} />
+    </Toolbar>
+  );
 
   return (
     <div className="calls-page">
-      <SectionHeader tab="calls" actions={phone ? undefined : showControl} />
-      <div className="calls-bar">
-        {/* Keyed by the open call: opening or closing one resets the field to the filters, so a typed call id does not stay. */}
-        <QueryBar key={openId ?? ''} value={textOf(view)} refused={list.refused} placeholder={hint(list.rows.find((r) => r.vendor)?.vendor)} onApply={onApply} />
-        {phone && showControl}
-      </div>
-      {stale && (
-        <p className="calls-note">
-          <Pill tone="amber">stale</Pill>
-          <span>means the model picked for the call is not the one that ran.</span>
-        </p>
-      )}
-      {body}
+      <SectionHeader tab="calls" />
+      <PeekLayout toolbar={toolbar}>
+        <ListBody label="Calls" density={density}
+          // The skeleton stands in while a page loads and no call shows: the first page, or a new filter over
+          // rows the outcome kept none of. "Load more" from the empty list keeps its place and holds its button.
+          loading={list.loading && !groups.length && !list.next}
+          // A refused filter is said under the search field, not in the list's place.
+          error={list.error} onRetry={list.retry}
+          count={groups.length} filtered={filtered} onClear={() => navigate(callHref(openId, []))} empty={empty}
+          // After "Load more" ListBody puts the focus on the first call the page brought.
+          onMore={list.next ? list.more : undefined} busy={list.loading}>
+          <DataTable label="Calls" rows={groups} columns={cols.columns} rowKey={(g) => callId(g) || String(groups.indexOf(g))} stickyHeader density={density}
+            groupBy={(g) => callDay(g, now)}
+            onRowClick={(g) => { if (callId(g)) navigate(here(callId(g))); }} activeKey={openId}
+            subRows={(g) => (g.rows.length > 1 && attempts.has(callId(g)) ? <CallAttempts g={g} href={here(callId(g))} /> : undefined)} />
+        </ListBody>
+      </PeekLayout>
       {openId && <CallPanel key={openId} id={openId} traceUrl={traceUrl} onClose={() => navigate(here(undefined))} />}
     </div>
   );

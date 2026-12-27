@@ -38,6 +38,8 @@ function routes(attempts: unknown[], reply: FixtureRoute['reply'] = () => ({ bod
 }
 
 const asked = (calls: { path: string }[]) => calls.filter((c) => c.path.endsWith('/verdicts')).length;
+// The verdicts' own table: the call list behind the panel is a table too.
+const VERDICTS = { name: 'Verdicts by item and question' };
 const cells = (table: HTMLElement) => [...table.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent));
 
 describe('call panel verdicts', () => {
@@ -76,7 +78,7 @@ describe('call panel verdicts', () => {
       verdict('a', 'tier', { kind: 'score', value_text: 'high' }),
     ];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: rows } })), hash: `#/calls/${E}` });
-    const table = await screen.findByRole('table');
+    const table = await screen.findByRole('table', VERDICTS);
     expect(cells(table)).toEqual([['no', 'no, 7.5%', '1.4', '2.35', 'high']]);
   });
 
@@ -86,7 +88,7 @@ describe('call panel verdicts', () => {
       verdict('c1', 'size', { kind: 'choice', value_text: 'small', confidence: 0.6, probability_source: 'stated' }),
     ];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: stated } })), hash: `#/calls/${E}` });
-    let table = await screen.findByRole('table');
+    let table = await screen.findByRole('table', VERDICTS);
     expect(cells(table)).toEqual([['yes, 90% *', 'small, 60% *']]);
     expect(screen.getByText(STATED)).toBeTruthy();
     cleanup();
@@ -94,14 +96,14 @@ describe('call panel verdicts', () => {
     // A call that asks only choice questions marks the confidence the model stated, and says what * means.
     const choices = [verdict('c1', 'size', { kind: 'choice', value_text: 'small', confidence: 0.7, probability_source: 'stated' })];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: choices } })), hash: `#/calls/${E}` });
-    table = await screen.findByRole('table');
+    table = await screen.findByRole('table', VERDICTS);
     expect(cells(table)).toEqual([['small, 70% *']]);
     expect(screen.getByText(STATED)).toBeTruthy();
     cleanup();
 
     const vendor = [verdict('c1', 'b2b', { value_num: 1, probability: 0.9 })];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: vendor } })), hash: `#/calls/${E}` });
-    table = await screen.findByRole('table');
+    table = await screen.findByRole('table', VERDICTS);
     expect(cells(table)).toEqual([['yes, 90%']]);
     expect(table.textContent).not.toContain('*');
     expect(screen.queryByText(STATED)).toBeNull();
@@ -113,7 +115,7 @@ describe('call panel verdicts', () => {
     const note = heading.nextElementSibling as HTMLElement;
     expect(within(note).getByText('Not stored')).toBeTruthy();
     expect(within(note).getByText('lead.fit is marked sensitive. bobr keeps no verdicts for it.')).toBeTruthy();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('table', VERDICTS)).toBeNull();
     expect(asked(calls)).toBe(0);
   });
 
@@ -126,7 +128,7 @@ describe('call panel verdicts', () => {
       { method: 'GET', path: `/admin/v1/calls/${A2}`, reply: () => ({ body: { call_id: E, attempts: [first, second] } }) },
     ];
     const { calls } = renderWithApp({ routes: own, hash: `#/calls/${A2}` });
-    expect(await screen.findByRole('table')).toBeTruthy();
+    expect(await screen.findByRole('table', VERDICTS)).toBeTruthy();
     expect(calls.filter((c) => c.path.endsWith('/verdicts')).map((c) => c.path)).toEqual([`/admin/v1/calls/${E}/verdicts`]);
   });
 
@@ -149,7 +151,7 @@ describe('call panel verdicts', () => {
     expect(screen.queryByText(NONE)).toBeNull();
     expect(asked(calls)).toBe(1);
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('table')).toBeTruthy();
+    expect(await screen.findByRole('table', VERDICTS)).toBeTruthy();
     expect(asked(calls)).toBe(2);
   });
 
@@ -181,7 +183,7 @@ describe('call panel verdicts', () => {
     const HTML = '<img src=x onerror=alert(1)>';
     const rows = [verdict(HTML, 'size', { kind: 'choice', value_text: '<b>big</b>' })];
     renderWithApp({ routes: routes([row({})], () => ({ body: { call_id: E, verdicts: rows } })), hash: `#/calls/${E}` });
-    const table = await screen.findByRole('table');
+    const table = await screen.findByRole('table', VERDICTS);
     expect(within(table).getByRole('rowheader').textContent).toBe(HTML);
     expect(within(table).getByText('<b>big</b>')).toBeTruthy();
     expect(document.querySelector('.vd img, .vd b')).toBeNull();
