@@ -14,6 +14,7 @@ import { useApi } from '../../lib/useApi';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
+import { NOT_SET } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Icon, PageHeader, Tabs } from '../../ui/kit';
 import { RenameDrawer } from '../../ui/RenameDrawer';
 import { RouteView } from '../../ui/RouteView';
@@ -166,7 +167,7 @@ function ThinkingCard({ v, model, run, onChange }: { v: OpView; model?: ModelSpe
     <Card>
       <CardHeader title="Thinking">
         {t && <FromNote source={t.source} group={v.spec.group} />}
-        <span className="rg-level">{sent ? labels[sent] : level ? (LEVEL_WORDS[level] ?? level) : 'Not set'}</span>
+        <span className="rg-level">{sent ? labels[sent] : level ? (LEVEL_WORDS[level] ?? level) : NOT_SET}</span>
         {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
       </CardHeader>
       <div className="cb">
@@ -211,7 +212,7 @@ function LadderCard({ v, model, onChange }: { v: OpView; model?: ModelSpec; onCh
     <Card>
       <CardHeader title="Thinking">
         {t && <FromNote source={t.source} group={v.spec.group} />}
-        <span className="rg-level">{level ? cap(level) : 'Not set'}</span>
+        <span className="rg-level">{level ? cap(level) : NOT_SET}</span>
         {onChange && <Button size="xs" aria-label="Change thinking" onClick={onChange}>Change</Button>}
       </CardHeader>
       <div className="cb">
@@ -332,7 +333,7 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
           <div className="rg-kvr">
             <dt>Tenant keys</dt>
             <dd>
-              <span>{use.source ? keys : `${keys} (the default)`}</span>
+              <span>{use.source ? keys : `${NOT_SET}: ${keys.toLowerCase()}`}</span>
               {use.source && from(use.source)}
               {TENANT_KEYS_TEXT[use.use] && line(TENANT_KEYS_TEXT[use.use])}
               {line("Each key's mode is set on the Tenants screen.")}
@@ -349,8 +350,9 @@ function TenancyCard({ v, onEdit, onEditOverride }: { v: OpView; onEdit?: () => 
   );
 }
 
-// UNSET says what an unset setting means where "Not set" alone would not.
-const UNSET: Partial<Record<SettingKey, string>> = { vendors: "Not set: the model's route", eval_gate: 'Not set (off)' };
+// UNSET says what a call runs with when no level sets the setting, after NOT_SET and a colon, as the forms say it.
+// A setting not listed here says NOT_SET alone.
+const UNSET: Partial<Record<SettingKey, string>> = { vendors: `${NOT_SET}: the model's route`, eval_gate: `${NOT_SET}: off` };
 
 // settingValue is a setting in words as settingWords says it, with each vendor's and the prompt's name a link.
 function settingValue(k: SettingKey, v: unknown): ReactNode {
@@ -380,7 +382,7 @@ function OperationSettings({ effective, group }: { effective: Partial<Record<Set
           <div key={k} className="rg-kvr">
             <dt>{SETTING_LABEL[k]}</dt>
             <dd className={e ? undefined : 'faint'}>
-              {e ? settingValue(k, e.value) : UNSET[k] ?? 'Not set'}
+              {e ? settingValue(k, e.value) : UNSET[k] ?? NOT_SET}
               {e && <FromNote source={e.source} group={group} />}
             </dd>
           </div>

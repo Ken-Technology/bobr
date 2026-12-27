@@ -240,7 +240,7 @@ describe('tenancy: the operation card', () => {
     expect(picks.querySelectorAll('dd')).toHaveLength(1);
     const keys = rowIn(c, 'Tenant keys');
     expect(keys.querySelector('.mono')).toBeNull();
-    expect(within(keys).getByText('Use (the default)')).toBeTruthy();
+    expect(within(keys).getByText('Not set: use')).toBeTruthy();
     expect(within(keys).getByText(/A tenant's own key first/)).toBeTruthy();
     expect(within(keys).getByText("Each key's mode is set on the Tenants screen.")).toBeTruthy();
     expect(within(c).getByText('Tenant overrides can require more for their tenant.')).toBeTruthy();

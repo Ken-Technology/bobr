@@ -805,7 +805,7 @@ describe('operation page in words', () => {
     // The model and the thinking level are the cards above; every other row is said in words.
     expect([...settings.querySelectorAll('.rg-kvr')].map((row) => row.textContent)).toEqual([
       'Vendorsfake-a, fake-b', 'Max tokens2,048', 'Temperature0.7', 'PromptNot set',
-      'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set (off)',
+      'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set: off',
     ]);
     // Each vendor is its name, plain, a link to its page.
     expect([...settings.querySelector('.rg-kvr dd')!.querySelectorAll('a')].map((a) => [a.className, a.textContent])).toEqual([['ent', 'fake-a'], ['ent', 'fake-b']]);
