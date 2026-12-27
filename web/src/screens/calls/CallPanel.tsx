@@ -69,7 +69,8 @@ function whyNot(a: CallRow): string {
 // (traces/StepDetail.tsx draws the same section from the trace's rows, and its styles are that section's):
 // one row per vendor attempt, with its status, its vendor and that vendor's model, its tier (counted from 0,
 // as the list counts them), how long it took (red when it was slow, as in the list, and not because it failed:
-// its mark says that), why it did not answer and what it cost, then the lines only the call knows. It folds, and starts open: a call is opened for its attempts as often as for its text.
+// its mark says that), why it did not answer and what it cost, then the lines only the call knows. It folds,
+// and starts open: a call is opened for its attempts as often as for its text.
 function Attempts({ attempts, modelOf }: { attempts: CallRow[]; modelOf: ModelOf }): ReactElement {
   const n = attempts.length;
   const rows: [string, ReactNode][] = attempts.map((a, i) => {
@@ -343,8 +344,6 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true }: { id: s
   // How many scores the call has, for the Feedback tab: the section that reads and draws them says (CallEval), so
   // an open call reads its scores once. Nothing while they load, and when they cannot be read.
   const [scores, setScores] = useState<number>();
-  // Why there is no text is said where a person looks for it: in the text's place under its tab.
-  const none = text.note;
   return (
     // The call's own rules sit under .sd-call, on any screen that draws a call; it is display: contents.
     <div className="sd-call">
@@ -363,8 +362,9 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true }: { id: s
           {last.vendor && <EntityLink kind="vendor" name={last.vendor} variant="tag" />}
           {last.caller && <CallerLink name={last.caller} variant="tag" />}
         </>}>
-        <TextSection tab="input" parsed={text.request} sent={text.sent?.request} wait={text.wait} empty={none} />
-        <TextSection tab="output" parsed={text.response} sent={text.sent?.response} wait={text.wait} empty={none}
+        {/* Why there is no text is said where a person looks for it: in the text's place under its tab. */}
+        <TextSection tab="input" parsed={text.request} sent={text.sent?.request} wait={text.wait} empty={text.note} />
+        <TextSection tab="output" parsed={text.response} sent={text.sent?.response} wait={text.wait} empty={text.note}
           note={text.truncated && 'Cut to the capture size limit: the start was kept.'} />
         {/* Each tab says how much its panel holds, as on a span's step: the facts here, the scores there. */}
         <StepSection tab="attributes" title="Attributes" count={factCount(id, attempts)}>
