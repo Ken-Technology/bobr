@@ -93,7 +93,7 @@ function Connection({ v }: { v: VendorSpec }) {
       <CardHeader title="Connection" />
       <div className="cb">
         <dl className="kv rg-conn">
-          {row('Adapter', <><span className="mono">{v.adapter}</span>{where && <span className="vf-sub muted">{where}</span>}</>)}
+          {row('Adapter', <><span>{v.adapter}</span>{where && <span className="vf-sub muted">{where}</span>}</>)}
           {row('Base URL', v.base_url, 'mono rg-url')}
           {row('Key', v.key_ref ? <>From secret <span className="mono">{v.key_ref}</span></> : <span className="muted">No key</span>)}
           {row('Headers', `${headersText(headers)}${headers === 0 ? '' : headers === 1 ? ', value hidden' : ', values hidden'}`)}
