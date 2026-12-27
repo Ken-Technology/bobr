@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, NONE } from '../../lib/format';
+import { PHONE } from '../../lib/usePhone';
 import { renderSettled } from '../../test/render';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { keyFixtures } from './fixtures';
@@ -33,8 +34,8 @@ const withCreated = () => {
   fireEvent.click(screen.getByRole('button', { name: /^Columns/ }));
   fireEvent.click(screen.getByRole('checkbox', { name: 'Created' }));
 };
-// line is the line of figures under the table: who spent how much, and the revoked keys.
-const line = () => screen.getByText(/ this month\.|under Revoked\./).textContent;
+// line is the footer's sentences after its count: the revoked keys, what the rows spent, the notes, every caller.
+const line = () => document.querySelector('.lbody-foot .lbody-more')?.textContent ?? '';
 const scope = (user: { click(e: Element): Promise<void> }, name: 'Live' | 'Revoked') =>
   user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }));
 const QUOTA_WORDS = "A quota counts only the calls this project pays for with its own vendor keys, in its own day or month. Spend counts every call this month, a tenant's own key included.";
@@ -74,34 +75,34 @@ describe('agents, API keys and people', () => {
     // Highest spend first; the keys nobody called this month spent $0.00 with no calls.
     expect(names()[0]).toBe('support-bot');
     expect(names().slice(1).sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader']);
-    expect(value('support-bot', 'Spend')).toMatch(/^\$[\d,.]+$/);
-    expect(value('admin', 'Spend')).toBe('$0.00');
+    expect(value('support-bot', 'Spend this month')).toMatch(/^\$[\d,.]+$/);
+    expect(value('admin', 'Spend this month')).toBe('$0.00');
     expect(value('admin', 'Calls, 7 days')).toBe('0');
     // The role and who created a key.
-    expect(value('ci-deploy', 'Role')).toBe('change');
+    expect(value('ci-deploy', 'Role')).toBe('Change');
     withCreated();
     expect(cell('ci-deploy', 'Created').querySelector('[title]')!.getAttribute('title')).toMatch(/by ana@example\.com$/);
-    // The lines under the table: how many of the rows listed spent how much and the tab's revoked keys, on one
-    // line, then what a quota counts. No how-to line.
-    expect(line()).toMatch(/^1 of 4 agents spent \$[\d,.]+ this month\. 1 revoked key is under Revoked\.$/);
-    expect(line()).toContain(`spent ${value('support-bot', 'Spend')} this month`);
+    // The footer's sentences: the tab's revoked keys and what the rows listed spent, then what a quota counts. No
+    // how-to line.
+    expect(line()).toMatch(/^1 revoked\. \$[\d,.]+ spent this month\. /);
+    expect(line()).toContain(`${value('support-bot', 'Spend this month')} spent this month.`);
     expect(screen.queryByText(/key of any role with New key/)).toBeNull();
     expect(screen.getByText(QUOTA_WORDS)).toBeTruthy();
     expect(screen.queryByText(/top 1,000/)).toBeNull();
-    // The lines sit in the list's scroll box, under the table.
-    expect(screen.getByText(QUOTA_WORDS).closest('.lbody')).not.toBeNull();
+    // They are the list's footer, not paragraphs under the table.
+    expect(screen.getByText(QUOTA_WORDS).closest('.lbody-foot')).not.toBeNull();
     // Never a whole key: "bobr_" and 40 base62 characters.
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{40}/);
     cleanup();
 
     await renderSettled({ routes: routes(), hash: '#/keys' });
     expect(names('API keys')).toEqual(['checkout-web']);
-    expect(value('checkout-web', 'Spend', 'API keys')).toMatch(/^\$[\d,.]+$/);
+    expect(value('checkout-web', 'Spend this month', 'API keys')).toMatch(/^\$[\d,.]+$/);
     expect(value('checkout-web', 'Calls, 7 days', 'API keys')).toMatch(/^[\d,]+$/);
     // The role, then how much more binds the key: its tenant.
-    expect(value('checkout-web', 'Role', 'API keys')).toBe('call+1');
+    expect(value('checkout-web', 'Role', 'API keys')).toBe('Call+1');
     expect(cell('checkout-web', 'Quota', 'API keys').querySelector('.qt.over')).toBeNull();
-    expect(line()).toMatch(/^1 of 1 API key spent \$[\d,.]+ this month\. 1 revoked key is under Revoked\.$/);
+    expect(line()).toMatch(/^1 revoked\. \$[\d,.]+ spent this month\. /);
     expect(document.body.textContent).not.toMatch(/bobr_[A-Za-z0-9]{40}/);
     cleanup();
 
@@ -109,12 +110,12 @@ describe('agents, API keys and people', () => {
     await renderSettled({ routes: routes(), hash: '#/people' });
     expect(names('People')).toEqual(['ana@example.com', 'evals']);
     // A person has no role, no last use and no date: People has none of a key's columns.
-    expect(headers('People')).toEqual(['Select', 'Name', 'Kind', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(headers('People')).toEqual(['Select', 'Name', 'Kind', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
     expect(within(row('ana@example.com', 'People')).queryByRole('button')).toBeNull();
     expect(value('ana@example.com', 'Kind', 'People')).toBe('Person');
     // bobr's own caller is no person, and has its quota with no calls.
     expect(value('evals', 'Kind', 'People')).toBe('bobr itself');
-    expect(value('evals', 'Spend', 'People')).toBe('$0.00');
+    expect(value('evals', 'Spend this month', 'People')).toBe('$0.00');
     expect(value('evals', 'Quota', 'People')).toBe('0% of $50.00 a day');
     // A person past a small quota: red, with what that does to the calls, and the cell is the link to its budget.
     const quota = cell('ana@example.com', 'Quota', 'People');
@@ -122,7 +123,7 @@ describe('agents, API keys and people', () => {
     expect(quota.querySelector('.qt-t')!.textContent).toMatch(/^[\d,]+% of \$5\.00, blocked$/);
     const budget = quotaBudgetName('caller', 'ana@example.com');
     expect(within(quota).getByRole('link').getAttribute('href')).toBe(`#/budget/${budget}`);
-    expect(line()).toMatch(/^1 of 2 people spent \$[\d,.]+ this month\.$/);
+    expect(line()).toMatch(/^\$[\d,.]+ spent this month\. /);
   });
 
   it('says when each key was last used, and sorts by it', async () => {
@@ -200,15 +201,15 @@ describe('agents, API keys and people', () => {
       expect(cell(name, 'Role').querySelectorAll('.pill')).toHaveLength(0);
     }
     // The grants are in the chip's card, in words.
-    fireEvent.mouseEnter(within(cell('support-bot', 'Role')).getByRole('link', { name: 'change' }));
-    const grants = await screen.findByRole('dialog', { name: 'Role change' });
+    fireEvent.mouseEnter(within(cell('support-bot', 'Role')).getByRole('link', { name: 'Change' }));
+    const grants = await screen.findByRole('dialog', { name: 'Role Change' });
     expect(grants.textContent).toContain('sets tenant keys');
     expect(grants.textContent).toContain('sets bucket limits of budget support');
     cleanup();
     // The tenant too, as a link to it.
     await renderSettled({ routes: routes(), hash: '#/keys' });
-    fireEvent.mouseEnter(within(cell('checkout-web', 'Role', 'API keys')).getByRole('link', { name: 'call' }));
-    const card = await screen.findByRole('dialog', { name: 'Role call' });
+    fireEvent.mouseEnter(within(cell('checkout-web', 'Role', 'API keys')).getByRole('link', { name: 'Call' }));
+    const card = await screen.findByRole('dialog', { name: 'Role Call' });
     expect(within(card).getByRole('link', { name: 'tenant-a' }).getAttribute('href')).toBe('#/tenants/tenant-a');
     expect(card.textContent).toContain('Make AI calls only.');
   });
@@ -223,6 +224,8 @@ describe('agents, API keys and people', () => {
     const card = await screen.findByRole('dialog', { name: 'checkout-web' });
     expect(within(card).getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toBe('#/calls?q=caller%3Acheckout-web&since=2026-12-01&until=2027-01-01');
     expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/checkout-web');
+    // The role in the card is the word the row's chip has.
+    expect(card.textContent).toContain('RoleCall');
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/people' });
     expect(within(row('ana@example.com', 'People')).getByRole('link', { name: 'ana@example.com' }).getAttribute('href'))
@@ -234,7 +237,7 @@ describe('agents, API keys and people', () => {
     withCreated();
     expect(within(table()).getByRole('columnheader', { name: /Last used/ }).classList.contains('hide-phone')).toBe(false);
     expect(cell('support-bot', 'Last used').classList.contains('hide-phone')).toBe(false);
-    expect(cell('support-bot', 'Spend').classList.contains('dtbl-aside')).toBe(true);
+    expect(cell('support-bot', 'Spend this month').classList.contains('dtbl-aside')).toBe(true);
     // A second-line cell shows its label before its value.
     for (const h of ['Last used', 'Client', 'Role', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']) {
       expect([h, cell('support-bot', h).classList.contains('dtbl-named')]).toEqual([h, true]);
@@ -251,8 +254,9 @@ describe('agents, API keys and people', () => {
 
   it('keeps every header on one line, its sort mark beside its words', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
-    for (const h of ['Spend', 'Calls, 7 days', 'Error rate, 7 days', 'Last used']) expect(headers()).toContain(h);
-    expect(headers()).not.toContain('Spend this month');
+    // Spend names its window, as the columns beside it do.
+    for (const h of ['Spend this month', 'Calls, 7 days', 'Error rate, 7 days', 'Last used']) expect(headers()).toContain(h);
+    expect(headers()).not.toContain('Spend');
     const css = await cssOf('keys.css');
     expect(css).not.toMatch(/thead th\{[^}]*white-space:normal/);
     expect(css).not.toMatch(/\.dtbl-sort\{[^}]*white-space:normal/);
@@ -262,14 +266,14 @@ describe('agents, API keys and people', () => {
     expect(cell('evals', 'Kind', 'People').querySelector('.ky-nw')).not.toBeNull();
   });
 
-  it('keeps every cell to one line: a date alone, with who made the key on its hover', async () => {
+  it('keeps every cell to one line: a date and who made the key, the whole address on its hover', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents' });
     withCreated();
     for (const name of ['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']) {
       const made = cell(name, 'Created').querySelector('.dtbl-v')!;
       expect(made.children).toHaveLength(1);
       expect(made.firstElementChild!.className).toBe('ky-nw');
-      expect(made.textContent).not.toMatch(/ by /);
+      expect(made.textContent).toMatch(/ by [^@ ]+$/);
       // One chip in the role, one link in the quota, nothing stacked.
       expect(cell(name, 'Role').querySelectorAll('.chip')).toHaveLength(1);
     }
@@ -302,13 +306,15 @@ describe('agents, API keys and people', () => {
     expect(quota).toMatch(/\.qt \.qt-over\{[^}]*color:var\(--red\)/);
   });
 
-  it('draws a key name at the text weight, as a link to its calls', async () => {
-    expect(await cssOf('keys.css')).toMatch(/\.ky \.ky-name\{display:flex;align-items:center;gap:6px;min-width:0\}/);
+  it('draws a key name at the text weight, as a link to its calls, and no paragraphs under the table', async () => {
+    const css = await cssOf('keys.css');
+    expect(css).toMatch(/\.ky \.ky-name\{display:flex;align-items:center;gap:6px;min-width:0\}/);
+    expect(css).not.toMatch(/ky-notes|ky-foot/);
   });
 
   it("shows someone who is not an admin the name and the usage, and none of a key's columns", async () => {
     await renderSettled({ routes: [me('read'), ...routes()], hash: '#/agents' });
-    expect(headers()).toEqual(['Name', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(headers()).toEqual(['Name', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
   });
 
   it('takes every status term out of the filter when Revoked is picked: two states, a negated one, and the one in the address', async () => {
@@ -436,7 +442,7 @@ describe('agents, API keys and people', () => {
     const down: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no query' } } }) };
     await renderSettled({ routes: [down, ...routes()], hash: '#/agents' });
     expect(names().map((n) => value(n!, 'Error rate, 7 days'))).toEqual([NONE, NONE, NONE, NONE]);
-    expect(value('support-bot', 'Spend')).toMatch(/^\$[\d,.]+$/);
+    expect(value('support-bot', 'Spend this month')).toMatch(/^\$[\d,.]+$/);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -448,7 +454,7 @@ describe('agents, API keys and people', () => {
     expect(revoked[0].getAttribute('title')).toMatch(/^Revoked Dec 6, 2026, \d{2}:\d{2} by ana@example\.com$/);
     // Under Revoked the last use stays, and the date it was made once Created is ticked, each one line. A revoked
     // row is dimmed.
-    expect(headers('API keys')).toEqual(['Status', 'Name', 'Revoked', 'Last used', 'Role', 'Spend', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(headers('API keys')).toEqual(['Status', 'Name', 'Revoked', 'Last used', 'Role', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
     withCreated();
     expect(headers('API keys').at(-1)).toBe('Created');
     expect(row('old-ingest', 'API keys').classList.contains('dtbl-dim')).toBe(true);
@@ -461,11 +467,14 @@ describe('agents, API keys and people', () => {
     // The callers spend names, and evals for its quota.
     expect(names().sort()).toEqual(['ana@example.com', 'checkout-web', 'evals', 'support-bot']);
     expect(headers()).not.toContain('Kind');
-    expect(value('checkout-web', 'Spend')).toMatch(/^\$[\d,.]+$/);
+    expect(value('checkout-web', 'Spend this month')).toMatch(/^\$[\d,.]+$/);
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
     expect(screen.getByText('Only an admin sees which callers are keys.')).toBeTruthy();
     // They are callers, of no known kind: the line and the count say so.
-    expect(line()).toMatch(/^3 of 4 callers spent \$[\d,.]+ this month\.$/);
+    expect(document.querySelector('.lbody-foot [role="status"]')!.textContent).toBe('4 callers');
+    expect(line()).toMatch(/^\$[\d,.]+ spent this month\. .*Only an admin sees which callers are keys\.$/);
+    // Every caller is listed already: no second sum of them.
+    expect(line()).not.toMatch(/callers spent/);
     expect(within(table()).queryByRole('button', { name: /Revoke/ })).toBeNull();
     expect(calls.filter((c) => c.path === '/admin/v1/keys' || c.path === '/admin/v1/changes')).toHaveLength(0);
   });
@@ -479,12 +488,12 @@ describe('agents, API keys and people', () => {
     const { user } = await renderSettled({ routes: [flaky, ...keyFixtures()], hash: '#/keys' });
     // The keys are known without spend.
     expect(names('API keys')).toEqual(['checkout-web']);
-    expect(value('checkout-web', 'Spend', 'API keys')).toBe('–');
+    expect(value('checkout-web', 'Spend this month', 'API keys')).toBe('–');
     expect(value('checkout-web', 'Calls, 7 days', 'API keys')).toBe('–');
     expect(screen.getByText(/Could not read spend\./)).toBeTruthy();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText(/^1 of 1 API key spent \$4\.50 this month\./)).toBeTruthy();
+    expect(await screen.findByText('$4.50 spent this month.')).toBeTruthy();
     expect(screen.queryByText(/Could not read spend\./)).toBeNull();
   });
 
@@ -500,7 +509,7 @@ describe('agents, API keys and people', () => {
     // An admin's People too. The callers with a quota keep their rows, with no spend, and the list's foot says why.
     await renderSettled({ routes: [broken, ...keyFixtures()], hash: '#/people' });
     expect(names('People').sort()).toEqual(['ana@example.com', 'evals']);
-    expect(value('ana@example.com', 'Spend', 'People')).toBe('–');
+    expect(value('ana@example.com', 'Spend this month', 'People')).toBe('–');
     expect(within(document.querySelector('.lbody-foot') as HTMLElement).getByRole('alert').textContent).toContain('no spend');
     expect(within(document.querySelector('.lbody-foot') as HTMLElement).getByRole('button', { name: 'Try again' })).toBeTruthy();
     // Said once: the line under the table is for the tabs whose rows are keys.
@@ -532,7 +541,7 @@ describe('agents, API keys and people', () => {
     // The keys are known: the API keys tab still says there are none.
     const tabs = within(screen.getByRole('navigation', { name: 'Agents' }));
     await user.click(tabs.getByRole('link', { name: /^API keys/ }));
-    expect(await screen.findByText('No API keys yet')).toBeTruthy();
+    expect(await screen.findByText('No keys yet')).toBeTruthy();
 
     await user.click(tabs.getByRole('link', { name: /^People/ }));
     expect((await screen.findByRole('alert')).textContent).toContain('no spend');
@@ -544,35 +553,37 @@ describe('agents, API keys and people', () => {
   it('does not know the spend of a key folded past the top 1,000, and says so', async () => {
     const folded = () => [answer([['checkout-web', 40, 300], ['_other', 2, 10]]), ...keyFixtures()];
     await renderSettled({ routes: folded(), hash: '#/keys' });
-    expect(value('checkout-web', 'Spend', 'API keys')).toBe('$40.00');
+    expect(value('checkout-web', 'Spend this month', 'API keys')).toBe('$40.00');
     expect(names('API keys')).not.toContain('');
     expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
-    expect(line()).toMatch(/^1 of 1 API key spent \$40\.00 this month\./);
+    expect(line()).toMatch(/^1 revoked\. \$40\.00 spent this month\. /);
+    // The project's line counts the folded callers' spend, and says the callers it names are not all of them.
+    expect(line()).toMatch(/More than 1 caller spent \$42\.00 this month\.$/);
     cleanup();
-    // A key with no row of its own may be among the folded ones: its spend is not known, and no line counts it.
+    // A key with no row of its own may be among the folded ones: its spend is not known, and no sentence sums it.
     await renderSettled({ routes: folded(), hash: '#/agents' });
-    expect(value('ci-deploy', 'Spend')).toBe('–');
+    expect(value('ci-deploy', 'Spend this month')).toBe('–');
     expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
-    expect(line()).toBe('1 revoked key is under Revoked.');
+    expect(line()).toMatch(/^1 revoked\. Spend of callers past the top 1,000 is summed into one row\. /);
     cleanup();
-    // With some rows known the line says the least.
+    // With some rows known the sentence says the least.
     await renderSettled({ routes: [answer([['support-bot', 40, 300], ['_other', 2, 10]]), ...keyFixtures()], hash: '#/agents' });
-    expect(line()).toBe('At least 1 of 4 agents spent $40.00 or more this month. 1 revoked key is under Revoked.');
+    expect(line()).toMatch(/^1 revoked\. At least \$40\.00 spent this month\. /);
   });
 
   it('counts only the rows it lists: a revoked key that spent this month is under Revoked, not one of them', async () => {
-    // triage-agent is revoked but spent $5 this month: it is not one of the agents listed, so the line under the
-    // table counts neither it nor its spend. The amount is what the rows listed spent.
+    // triage-agent is revoked but spent $5 this month: it is not one of the agents listed, so the tab's sentence
+    // counts neither it nor its spend. The amount is what the rows listed spent; the project's is every caller's.
     const spent = () => [answer([['checkout-web', 40, 300], ['triage-agent', 5, 20]]), NO_QUOTAS, ...keyFixtures()];
     await renderSettled({ routes: spent(), hash: '#/agents' });
     expect(names()).not.toContain('triage-agent');
-    expect(line()).toBe(`0 of ${names().length} agents spent $0.00 this month. 1 revoked key is under Revoked.`);
+    expect(line()).toBe('1 revoked. $0.00 spent this month. All 2 callers spent $45.00 this month.');
     cleanup();
     await renderSettled({ routes: spent(), hash: '#/keys' });
-    expect(line()).toBe('1 of 1 API key spent $40.00 this month. 1 revoked key is under Revoked.');
+    expect(line()).toBe('1 revoked. $40.00 spent this month. All 2 callers spent $45.00 this month.');
     cleanup();
     await renderSettled({ routes: spent(), hash: '#/agents?show=revoked' });
-    expect(value('triage-agent', 'Spend')).toBe('$5.00');
+    expect(value('triage-agent', 'Spend this month')).toBe('$5.00');
   });
 
   it('knows the month but not the calls of a key when only the week folded callers', async () => {
@@ -585,16 +596,16 @@ describe('agents, API keys and people', () => {
     };
     await renderSettled({ routes: [byWindow, ...keyFixtures()], hash: '#/keys' });
     expect(value('checkout-web', 'Calls, 7 days', 'API keys')).toBe('90');
-    expect(line()).toMatch(/^1 of 1 API key spent \$40\.00 this month\./);
+    expect(line()).toMatch(/^1 revoked\. \$40\.00 spent this month\. /);
     expect(screen.getByText('Spend of callers past the top 1,000 is summed into one row.')).toBeTruthy();
     cleanup();
     await renderSettled({ routes: [byWindow, ...keyFixtures()], hash: '#/people' });
-    expect(value('ana@example.com', 'Spend', 'People')).toBe('$3.00');
+    expect(value('ana@example.com', 'Spend this month', 'People')).toBe('$3.00');
     expect(value('ana@example.com', 'Calls, 7 days', 'People')).toBe('–');
-    expect(line()).toMatch(/^1 of 2 people spent \$3\.00 this month\./);
+    expect(line()).toMatch(/^\$3\.00 spent this month\. /);
     cleanup();
     await renderSettled({ routes: [byWindow, ...keyFixtures()], hash: '#/agents' });
-    expect(value('ci-deploy', 'Spend')).toBe('$0.00');
+    expect(value('ci-deploy', 'Spend this month')).toBe('$0.00');
     expect(value('ci-deploy', 'Calls, 7 days')).toBe('–');
   });
 
@@ -602,7 +613,9 @@ describe('agents, API keys and people', () => {
     const some = () => [answer([['', 5, 10], ['checkout-web', 40, 300]]), ...keyFixtures()];
     await renderSettled({ routes: some(), hash: '#/keys' });
     expect(names('API keys')).toEqual(['checkout-web']);
-    expect(line()).toMatch(/^1 of 1 API key spent \$40\.00 this month\./);
+    expect(line()).toMatch(/^1 revoked\. \$40\.00 spent this month\. /);
+    // Nobody made those calls: the project's line counts one caller, and not their $5.00.
+    expect(line()).toMatch(/1 caller spent \$40\.00 this month\.$/);
     expect(screen.queryByText(/top 1,000/)).toBeNull();
     cleanup();
     await renderSettled({ routes: some(), hash: '#/people' });
@@ -612,7 +625,7 @@ describe('agents, API keys and people', () => {
 
   it('shows the spend Spend shows for the same caller this month', async () => {
     await renderSettled({ routes: routes(), hash: '#/keys' });
-    const shown = value('checkout-web', 'Spend', 'API keys');
+    const shown = value('checkout-web', 'Spend this month', 'API keys');
     const report = (await spendFixtures[0].reply({ method: 'GET', path: '/admin/v1/spend', headers: {},
       query: new URLSearchParams({ by: 'caller', caller: 'checkout-web', since: '2026-12-01T00:00:00Z' }) }, null)) as { body: { total: { cost_usd: number } } };
     expect(shown).toBe(money(report.body.total.cost_usd));
@@ -664,5 +677,181 @@ describe('agents, API keys and people', () => {
     await renderSettled({ routes: [quotaOf({ spent_usd: 4.5, share: 0.9 }), ...routes()], hash: '#/agents' });
     expect(value('support-bot', 'Quota')).toBe('90% of $5.00');
     expect(cell('support-bot', 'Quota').querySelector('.qt')!.className).toBe('qt warn');
+  });
+});
+
+describe('a row, the sort and the footer of a tab', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T12:00:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const rows = (tab = 'Agents') => [...table(tab).querySelectorAll<HTMLElement>('tbody > tr.dtbl-row')];
+  const head = (name: string, tab = 'Agents') => within(within(table(tab)).getByRole('columnheader', { name: new RegExp(name) })).getByRole('button');
+  const foot = () => document.querySelector('.lbody-foot') as HTMLElement;
+  // said is the footer's count, and more the sentences after it.
+  const said = () => foot().querySelector('[role="status"]')!.textContent;
+  const more = () => foot().querySelector('.lbody-more')?.textContent ?? '';
+
+  it("opens a key's page from anywhere in its row, and a person's calls on People", async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
+    // The row takes the focus and opens what its name links to; the name stays a link of its own, for a new tab.
+    const name = within(row('support-bot')).getByRole('link', { name: 'support-bot' });
+    expect(name.getAttribute('href')).toBe('#/agents/support-bot');
+    expect(name.closest('a a')).toBeNull();
+    expect(row('support-bot').tabIndex).toBe(0);
+    expect(row('support-bot').classList.contains('click')).toBe(true);
+    await user.click(cell('support-bot', 'Calls, 7 days'));
+    expect(location.hash).toBe('#/agents/support-bot');
+    cleanup();
+    // A tick, or the role's own link, is not the row's click.
+    const again = await renderSettled({ routes: routes(), hash: '#/agents' });
+    await again.user.click(within(row('ci-deploy')).getByRole('checkbox'));
+    expect(location.hash).toBe('#/agents');
+    cleanup();
+    const keys = await renderSettled({ routes: routes(), hash: '#/keys' });
+    await keys.user.click(cell('checkout-web', 'Last used', 'API keys'));
+    expect(location.hash).toBe('#/agents/checkout-web');
+    cleanup();
+    const people = await renderSettled({ routes: routes(), hash: '#/people' });
+    const calls = '#/calls?q=caller%3Aana%40example.com&since=2026-12-01&until=2027-01-01';
+    expect(within(row('ana@example.com', 'People')).getByRole('link', { name: 'ana@example.com' }).getAttribute('href')).toBe(calls);
+    await people.user.click(cell('ana@example.com', 'Kind', 'People'));
+    expect(location.hash).toBe(calls);
+  });
+
+  it('walks the rows with J and K, and opens the one in focus with Enter', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
+    const first = names()[0]!;
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(rows()[0]);
+    await user.keyboard('j');
+    expect(document.activeElement).toBe(rows()[1]);
+    // Past the last row J stays on it, and K walks back up; before the first it stays.
+    await user.keyboard('jjjjj');
+    expect(document.activeElement).toBe(rows()[rows().length - 1]);
+    await user.keyboard('kkkkkkk');
+    expect(document.activeElement).toBe(rows()[0]);
+    // The arrows move as the kit's rows do.
+    await user.keyboard('{ArrowDown}{ArrowUp}');
+    expect(document.activeElement).toBe(rows()[0]);
+    await user.keyboard('{Enter}');
+    expect(location.hash).toBe(`#/agents/${first}`);
+  });
+
+  it('leaves J and K to a field that is typed in, and to an open drawer', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
+    const search = screen.getByPlaceholderText('Search agents') as HTMLInputElement;
+    await user.type(search, 'j');
+    expect(document.activeElement).toBe(search);
+    expect(search.value).toBe('j');
+    await user.clear(search);
+    await user.click(within(row('ci-deploy')).getByRole('checkbox'));
+    await user.click(within(screen.getByRole('group', { name: 'Selected agents' })).getByRole('button', { name: 'Revoke' }));
+    const dialog = screen.getByRole('dialog', { name: 'Revoke ci-deploy' });
+    await user.keyboard('j');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it('keeps the sort in the address, and the default out of it', async () => {
+    const usage = answer([['ci-deploy', 40, 10], ['support-bot', 5, 300], ['admin', 20, 70]]);
+    const { user } = await renderSettled({ routes: [usage, ...keyFixtures()], hash: '#/agents?sort=name' });
+    expect(names()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']);
+    expect(within(table()).getByRole('columnheader', { name: /Name/ }).getAttribute('aria-sort')).toBe('ascending');
+    // The first press of a number is its highest first, a minus in the address; the next turns it.
+    await user.click(head('Calls, 7 days'));
+    expect(location.hash).toBe('#/agents?sort=-calls');
+    expect(names().slice(0, 3)).toEqual(['support-bot', 'admin', 'ci-deploy']);
+    await user.click(head('Calls, 7 days'));
+    expect(location.hash).toBe('#/agents?sort=calls');
+    expect(names().slice(-3)).toEqual(['ci-deploy', 'admin', 'support-bot']);
+    // Highest spend first is where the list starts: the address says nothing for it.
+    await user.click(head('Spend this month'));
+    expect(location.hash).toBe('#/agents');
+    expect(names().slice(0, 3)).toEqual(['ci-deploy', 'admin', 'support-bot']);
+    cleanup();
+    // A sort the list does not have is the default; a reload and a link keep one it has.
+    await renderSettled({ routes: [usage, ...keyFixtures()], hash: '#/agents?sort=-nope' });
+    expect(names().slice(0, 3)).toEqual(['ci-deploy', 'admin', 'support-bot']);
+    expect(within(table()).getByRole('columnheader', { name: /Spend this month/ }).getAttribute('aria-sort')).toBe('descending');
+  });
+
+  it('keeps the sort through the scope and the filter, and the filter through a sort', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?sort=name' });
+    await user.type(screen.getByPlaceholderText('Search agents'), 'bot');
+    expect(new URLSearchParams(location.hash.split('?')[1]).get('sort')).toBe('name');
+    expect(new URLSearchParams(location.hash.split('?')[1]).get('q')).toBe('bot');
+    await user.click(head('Calls, 7 days'));
+    const at = new URLSearchParams(location.hash.split('?')[1]);
+    expect([at.get('q'), at.get('sort')]).toEqual(['bot', '-calls']);
+    await scope(user, 'Revoked');
+    const gone = new URLSearchParams(location.hash.split('?')[1]);
+    expect([gone.get('show'), gone.get('sort')]).toEqual(['revoked', '-calls']);
+  });
+
+  it("says the tab in its footer as the mock does, the notes after it, and every caller's spend last", async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents' });
+    expect(said()).toBe('4 agents');
+    expect(more()).toMatch(/^1 revoked\. \$[\d,.]+ spent this month\. /);
+    expect(more()).toContain(`${value('support-bot', 'Spend this month')} spent this month.`);
+    // The revoked ones are one press away, and so is Spend, by caller.
+    expect(within(foot()).getByRole('link', { name: '1 revoked' }).getAttribute('href')).toBe('#/agents?show=revoked');
+    // What a quota counts is a sentence of the footer, not a paragraph under the table.
+    expect(more()).toContain(QUOTA_WORDS);
+    expect(document.querySelector('.ky-notes')).toBeNull();
+    // The last sentence counts every caller of the project, whatever the tab.
+    const all = /All ([\d,]+) callers spent (\$[\d,.]+) this month\.$/.exec(more())!;
+    expect(all).not.toBeNull();
+    expect(within(foot()).getByRole('link', { name: `All ${all[1]} callers` }).getAttribute('href')).toBe('#/spend?by=caller');
+    cleanup();
+    await renderSettled({ routes: routes(), hash: '#/keys' });
+    expect(said()).toBe('1 key');
+    expect(more()).toMatch(new RegExp(`^1 revoked\\. \\$[\\d,.]+ spent this month\\. .*All ${all[1]} callers spent \\${all[2]} this month\\.$`));
+    cleanup();
+    await renderSettled({ routes: routes(), hash: '#/people' });
+    expect(said()).toBe('2 people');
+    expect(more()).toMatch(new RegExp(`^\\$[\\d,.]+ spent this month\\. .*All ${all[1]} callers spent \\${all[2]} this month\\.$`));
+    cleanup();
+    // Revoked says how many are listed, and the project's line still.
+    await renderSettled({ routes: routes(), hash: '#/agents?show=revoked' });
+    expect(said()).toBe('1 agent');
+    expect(more()).toBe(`All ${all[1]} callers spent ${all[2]} this month.`);
+  });
+
+  it('sums the rows a filter leaves, and counts every caller with the calls of none left out', async () => {
+    const usage = answer([['ci-deploy', 40, 10], ['support-bot', 5, 300], ['ana@example.com', 2, 3], ['', 100, 9]]);
+    const { user } = await renderSettled({ routes: [usage, NO_QUOTAS, ...keyFixtures()], hash: '#/agents' });
+    expect(said()).toBe('4 agents');
+    expect(more()).toBe('1 revoked. $45.00 spent this month. All 3 callers spent $47.00 this month.');
+    await user.type(screen.getByPlaceholderText('Search agents'), 'support');
+    expect(said()).toBe('1 of 4 agents');
+    expect(more()).toBe('1 revoked. $5.00 spent this month. All 3 callers spent $47.00 this month.');
+  });
+
+  it('shows who made a key on a phone, in the second line of its row', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === PHONE, addEventListener: () => {}, removeEventListener: () => {} }));
+    await renderSettled({ routes: routes(), hash: '#/agents' });
+    // No hover on a phone, so the whole address is written. The column is on without the columns menu.
+    const made = cell('ci-deploy', 'Created');
+    expect(made.classList.contains('hide-phone')).toBe(false);
+    expect(made.classList.contains('dtbl-named')).toBe(true);
+    expect(made.querySelector('.dtbl-v')!.textContent).toMatch(/^.+ by ana@example\.com$/);
+  });
+
+  it('writes a role as its word, in the cell, the filter and the drawer', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?role=change' });
+    expect(value('support-bot', 'Role')).toMatch(/^Change/);
+    expect(within(cell('support-bot', 'Role')).getByRole('link', { name: 'Change' }).getAttribute('href')).toBe('#/access');
+    // The filter's chip says the word; the address keeps the API's value.
+    expect(screen.getByRole('toolbar', { name: 'Agents' }).textContent).toContain('Change');
+    expect(screen.getByRole('toolbar', { name: 'Agents' }).textContent).not.toMatch(/\bchange\b/);
+    await user.click(within(row('support-bot')).getByRole('checkbox'));
+    await user.click(within(screen.getByRole('group', { name: 'Selected agents' })).getByRole('button', { name: 'Change role' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change role · support-bot' });
+    expect([...dialog.querySelectorAll('option:not([hidden])')].map((o) => o.textContent)).toEqual(['Call', 'Read', 'Change', 'Admin']);
   });
 });
