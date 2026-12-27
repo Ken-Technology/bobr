@@ -13,13 +13,14 @@ import { Chip, CostChip, DurationChip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { entityHref } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Icon, type IconName } from '../../ui/kit';
+import { Meter } from '../../ui/Meter';
 import { StatusMark } from '../../ui/StatusIcon';
 import { clientIcon, clientLabel } from '../agents/clients';
 import { type QueryResult, useQuery } from '../analytics/analytics';
 import { blocks, type BudgetList, type BudgetStatus, fillTone, shownState, STATE_WORDS, ticks, usedText } from '../budgets/budgets';
 import { weekStart } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
-import { Block, SEE_ALL } from './Block';
+import { Block } from './Block';
 import { CONNECT, QUICKSTART, QUICKSTART_DOCS, tracePeek } from './links';
 import type { Read } from './Start';
 import { type AgentRow, agentRows, budgetRows, type OperationRow, operationRows, opsSpec, ROWS, tileSpec, type Why } from './summary';
@@ -66,6 +67,9 @@ const AGENTS: Column<AgentRow>[] = [
   { key: 'spend', header: 'Spend', align: 'right', phone: 'end', cell: (a) => money(a.cost) },
 ];
 
+// No Model column: the model an operation runs is worked out from the operation, its group and the project's
+// settings (registry opView), three lists Home reads none of, and the week's query names no model. The column
+// would cost new requests on every load of the page, and so would the count of the operations for "See all".
 const OPERATIONS: Column<OperationRow>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (o) => <StatusMark tone={o.tone} label={o.label} /> },
   { key: 'name', header: 'Operation', cell: (o) => o.name, after: (o) => pill(o.why) },
@@ -90,15 +94,13 @@ const stateOf = (b: BudgetStatus) => shownState(b.spec, b.state);
 const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (b) => <StatusMark value={stateOf(b)} of="budget" /> },
   { key: 'name', header: 'Budget', cell: (b) => b.name },
-  // One line: the bar, the percent, then the amounts and the state, cut where the cell ends. The cut words are
-  // whole in their title, and on the budget's page.
+  // One line: the bar (the kit's meter, in the color the Budgets page gives the row), the percent, then the
+  // amounts and the state, cut where the cell ends. The cut words are whole in their title, and on the budget's page.
   { key: 'used', header: 'Used', phone: 'end', cell: (b) => {
     const words = stateOf(b) === 'ok' ? usedText(b) : `${usedText(b)}, ${STATE_WORDS[stateOf(b)]}`;
     return (
       <span className="hm-used">
-        <span className={`hm-bar ${fillTone(b.used, ticks(b.spec), blocks(b.spec))}`.trim()} aria-hidden="true">
-          <i style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
-        </span>
+        <Meter size="sm" className="hm-mtr" value={b.used} label={`${b.name} used`} tone={fillTone(b.used, ticks(b.spec), blocks(b.spec)) || undefined} />
         <b>{percent(b.used)}</b>
         <small title={words}>{words}</small>
       </span>
@@ -153,26 +155,26 @@ export function Summary({ admin, now, keys, budgets, callers, operations, traces
   return (
     <div className="hm-grid">
       {admin && (
-        <Block id="hm-agents" icon="bot" title="Agents" sub="by spend this week" all={{ label: SEE_ALL, href: href('agents') }}>
+        <Block id="hm-agents" icon="bot" title="Agents" sub="by spend this week" all={{ href: href('agents') }}>
           {part([keys, callers], agents.length,
             { icon: 'bot', title: 'No agents yet', text: 'An agent is a key a coding tool or a script calls with.', action: 'Connect an agent', to: CONNECT },
             <DataTable brief label="Agents by spend this week" rows={agents.slice(0, ROWS)} columns={AGENTS} rowKey={(a) => a.name}
               rowHref={agentHref} onRowClick={(a) => navigate(agentHref(a))} />)}
         </Block>
       )}
-      <Block id="hm-ops" icon="ops" title="Operations" sub="by spend this week" all={{ label: SEE_ALL, href: href('operations') }}>
+      <Block id="hm-ops" icon="ops" title="Operations" sub="by spend this week" all={{ href: href('operations') }}>
         {part([operations], ops.length,
           { icon: 'ops', title: 'No spend this week', text: 'An operation shows here once it is called.', action: 'Open Operations', to: href('operations') },
           <DataTable brief label="Operations by spend this week" rows={ops} columns={OPERATIONS} rowKey={(o) => o.name}
             rowHref={opHref} onRowClick={(o) => navigate(opHref(o))} />)}
       </Block>
-      <Block id="hm-traces" icon="trace" title="Recent traces" all={{ label: SEE_ALL, href: href('traces') }}>
+      <Block id="hm-traces" icon="trace" title="Recent traces" all={{ href: href('traces') }}>
         {part([traces], recent.length,
           { icon: 'trace', title: 'No traces yet', text: 'A trace lists once your app sends spans. A call on its own shows under Calls.', action: 'Open Traces', to: href('traces') },
           <DataTable brief label="Recent traces" rows={recent} columns={TRACES} rowKey={(t) => t.trace_id}
             rowHref={traceHref} onRowClick={(t) => navigate(traceHref(t))} />)}
       </Block>
-      <Block id="hm-budgets" icon="budget" title="Budgets" sub="nearest their limit" all={{ label: SEE_ALL, href: href('budgets') }}>
+      <Block id="hm-budgets" icon="budget" title="Budgets" sub="nearest their limit" all={{ href: href('budgets') }}>
         {part([budgets], caps.length,
           { icon: 'budget', title: 'No budgets yet', text: 'A budget caps what an agent or an operation spends.', action: 'Set a budget', to: href('budgets') },
           <DataTable brief label="Budgets nearest their limit" rows={caps} columns={BUDGETS} rowKey={(b) => b.name}

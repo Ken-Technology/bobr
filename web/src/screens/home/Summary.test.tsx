@@ -70,7 +70,7 @@ describe("Home's summary on the demo", () => {
       tiles.map((t) => [[t.label, t.value, t.delta?.text, t.hint].filter(Boolean).join(', '), t.href]));
     // The one other link of the block is the quiet way to the sheet that sends a call, at the right of its heading.
     const send = within(block).getByRole('link', { name: 'Send another call' });
-    expect([send.getAttribute('href'), send.className, send.parentElement!.className]).toEqual(['#/quickstart', 'qlink', 'hm-blk-h']);
+    expect([send.getAttribute('href'), send.className, send.parentElement!.className]).toEqual(['#/quickstart', 'qlink', 'blk-h']);
     // The page is the kit's column, with the blocks in order.
     const column = document.querySelector('main .content')!;
     expect([...column.querySelectorAll(':scope > section, :scope > .hm-grid > section')].map((s) => s.querySelector('h2')!.textContent)).toEqual(
@@ -94,16 +94,32 @@ describe("Home's summary on the demo", () => {
     for (const r of rowsOf(name)) expect(markOf(r)).toMatch(/^(Blocked|Not used yet|Active|Stale|Idle)/);
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/agents/${rows[0].name}`);
     const block = screen.getByRole('region', { name: 'Agents' });
-    expect(within(block).getByRole('link', { name: 'See all' }).getAttribute('href')).toBe('#/agents');
+    expect(within(block).getByRole('link', { name: 'See all Agents' }).getAttribute('href')).toBe('#/agents');
   });
 
   it('links every block to its whole list in the same words, none with a count', async () => {
     await renderSettled({ hash: '#/home', routes: demo });
-    const all = [...document.querySelectorAll<HTMLAnchorElement>('.hm-blk-h > a.qlink')].filter((a) => a.textContent !== 'Send another call');
-    expect(all.map((a) => [a.closest('section')!.querySelector('h2')!.textContent, a.textContent, a.getAttribute('href')])).toEqual([
-      ['Needs you', 'See all', '#/inbox'], ['Agents', 'See all', '#/agents'], ['Operations', 'See all', '#/operations'],
-      ['Recent traces', 'See all', '#/traces'], ['Budgets', 'See all', '#/budgets'],
+    // The heading is the kit's (ui/BlockHead): the link reads "See all" and names its list for a screen reader.
+    // Needs you leads to the Inbox, which its heading does not name, so its link is the words alone.
+    const all = [...document.querySelectorAll<HTMLAnchorElement>('.blk-h > a.qlink')].filter((a) => a.textContent !== 'Send another call');
+    expect(all.map((a) => [a.closest('section')!.querySelector('h2')!.textContent, a.textContent, a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
+      ['Needs you', 'See all', null, '#/inbox'], ['Agents', 'See all', 'See all Agents', '#/agents'], ['Operations', 'See all', 'See all Operations', '#/operations'],
+      ['Recent traces', 'See all', 'See all Recent traces', '#/traces'], ['Budgets', 'See all', 'See all Budgets', '#/budgets'],
     ]);
+    // No heading says how many its list holds: the operations and the traces are read five at a time.
+    expect(document.querySelector('.blk-h .blk-n')).toBeNull();
+  });
+
+  it("draws its block headings and its budget bars with the kit's parts, and keeps no rule of its own for them", async () => {
+    await renderSettled({ hash: '#/home', routes: demo });
+    const blocks = [...document.querySelectorAll('main .content section[aria-labelledby]')].filter((b) => !b.classList.contains('cl'));
+    expect(blocks.length).toBeGreaterThanOrEqual(5);
+    for (const b of blocks) {
+      const head = b.firstElementChild!;
+      expect([head.className, head.querySelector('h2')!.id]).toEqual(['blk-h', b.getAttribute('aria-labelledby')]);
+    }
+    expect(document.querySelectorAll('.hm-used > .mtr.sm.hm-mtr[role="meter"]').length).toBeGreaterThan(0);
+    for (const gone of ['.hm-blk-h', '.hm-sub', '.hm-bar']) expect(css, gone).not.toContain(gone);
   });
 
   it("lists the week's operations by spend as the query answers them", async () => {
@@ -117,7 +133,7 @@ describe("Home's summary on the demo", () => {
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), valueOf(r, 2), valueOf(r, 3)])).toEqual(
       rows.map((o) => [o.label, o.name, o.why?.text, count(o.calls), money(o.cost)]));
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/operations/${rows[0].name}`);
-    expect(within(screen.getByRole('region', { name: 'Operations' })).getByRole('link', { name: 'See all' }).getAttribute('href')).toBe('#/operations');
+    expect(within(screen.getByRole('region', { name: 'Operations' })).getByRole('link', { name: 'See all Operations' }).getAttribute('href')).toBe('#/operations');
   });
 
   it('lists the five newest traces with their status, each opening beside the trace list', async () => {
@@ -131,7 +147,7 @@ describe("Home's summary on the demo", () => {
       t.failed_steps.length === 0 ? undefined : t.failed_steps.length === 1 ? t.failed_steps[0] : `${t.failed_steps[0]} +${count(t.failed_steps.length - 1)}`,
       `#/traces?peek=${t.trace_id}`,
     ]));
-    expect(within(screen.getByRole('region', { name: 'Recent traces' })).getByRole('link', { name: 'See all' }).getAttribute('href')).toBe('#/traces');
+    expect(within(screen.getByRole('region', { name: 'Recent traces' })).getByRole('link', { name: 'See all Recent traces' }).getAttribute('href')).toBe('#/traces');
   });
 
   it('lists the budgets nearest their limit as the budgets list has them, from one read', async () => {
@@ -150,13 +166,16 @@ describe("Home's summary on the demo", () => {
       }));
     expect(rowsOf(name).some((r) => whyOf(r) !== undefined)).toBe(false);
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/budget/${rows[0].name}`);
-    expect(within(screen.getByRole('region', { name: 'Budgets' })).getByRole('link', { name: 'See all' }).getAttribute('href')).toBe('#/budgets');
+    expect(within(screen.getByRole('region', { name: 'Budgets' })).getByRole('link', { name: 'See all Budgets' }).getAttribute('href')).toBe('#/budgets');
     // A row is one line: the bar, the percent and the words side by side, the words cut where the cell ends and
     // whole in their title.
     for (const r of rowsOf(name)) {
       const used = r.querySelector('.hm-used')!;
       expect([...used.children].map((c) => c.tagName)).toEqual(['SPAN', 'B', 'SMALL']);
       expect(used.querySelector('small')!.title).toBe(used.querySelector('small')!.textContent);
+      // The bar is the kit's meter, named by its budget, and says the share the percent beside it says.
+      const bar = within(r).getByRole('meter');
+      expect([bar, bar.getAttribute('aria-label'), bar.getAttribute('aria-valuetext')]).toEqual([used.children[0], `${nameOf(r)} used`, used.querySelector('b')!.textContent]);
     }
     expect(rule('.hm-used small')).toContain('white-space:nowrap');
     expect(rule('.hm-used small')).toContain('text-overflow:ellipsis');
@@ -308,8 +327,9 @@ describe("Home's summary on a project with less", () => {
     expect(within(block).getByRole('link', { name: 'Open Traces' }).getAttribute('href')).toBe('#/traces');
     // The budget that blocks is red, and says so in words.
     const row = rowsOf(TABLES[3])[0];
-    expect([markOf(row), toneOf(row), row.querySelector('.hm-bar')!.className, row.querySelector('.hm-used small')!.textContent]).toEqual(
-      ['Blocking', 'fail', 'hm-bar fail', '$50.00 of $50.00, blocking']);
+    const bar = within(row).getByRole('meter', { name: 'quota.caller.ci-deploy used' });
+    expect([markOf(row), toneOf(row), bar.querySelector('i')!.className, bar.getAttribute('aria-valuenow'), row.querySelector('.hm-used small')!.textContent]).toEqual(
+      ['Blocking', 'fail', 'mtr-fill fail', '100', '$50.00 of $50.00, blocking']);
     expect(valueOf(row, 3)).toBe('Jan 1');
   });
 

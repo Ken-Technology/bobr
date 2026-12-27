@@ -47,10 +47,22 @@ describe('prompts list', () => {
     renderWithApp({ routes: [signedInAs('change'), ...promptFixtures()], hash: '#/prompts' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Operations' }).getAttribute('aria-current')).toBe('page');
-    const tabs = within(screen.getByRole('navigation', { name: 'Operations' })).getAllByRole('link');
-    const labels = tabs.map((l) => l.textContent);
-    expect(labels.indexOf('Prompts')).toBe(labels.indexOf('Operations') + 1);
-    expect(tabs[labels.indexOf('Prompts')].getAttribute('aria-current')).toBe('page');
+    // The strip is the page's, drawn after the sidebar, and a tab's number comes after its label once its list is
+    // read ("Prompts 5"): the strip is waited for, and a tab's label is its first text, with or without the number.
+    const strip = await screen.findByRole('navigation', { name: 'Operations' });
+    const labelOf = (tab: HTMLElement) => (tab.firstChild?.textContent ?? '').trim();
+    await waitFor(() => {
+      const tabs = within(strip).getAllByRole('link');
+      const labels = tabs.map(labelOf);
+      expect(labels).toContain('Operations');
+      expect(labels.indexOf('Prompts')).toBe(labels.indexOf('Operations') + 1);
+      expect(tabs[labels.indexOf('Prompts')].getAttribute('aria-current')).toBe('page');
+    });
+    // The same once the list's number is on its tab.
+    const counted = await within(strip).findByRole('link', { name: 'Prompts 5' });
+    const tabs = within(strip).getAllByRole('link');
+    expect(tabs.indexOf(counted)).toBe(tabs.map(labelOf).indexOf('Operations') + 1);
+    expect(counted.getAttribute('aria-current')).toBe('page');
   });
 
   it('lists the prompts by name with their folder, labels, newest version, last change and bindings', async () => {

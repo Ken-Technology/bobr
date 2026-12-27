@@ -59,11 +59,11 @@ function Quickstart({ query }: { query: URLSearchParams }): ReactElement {
 export const screens: ScreenDef[] = [
   {
     path: 'quickstart',
-    // The tab the sidebar lights is the page behind the sheet, read at each draw of the shell.
-    get nav() {
-      return behind();
-    },
-    // The shell draws each address as a page of its own, so the Home behind the sheet is drawn anew and reads again.
+    // The tab the sidebar lights is the page behind the sheet, asked at each draw of the shell.
+    nav: behind,
+    // And the shell keeps that page as it is under the sheet: a Home the sheet was opened from is not drawn anew
+    // and reads nothing again. The page comes first here, as its own screen draws it.
+    over: behind,
     render: (_rest, query) => (
       <>
         {behind() === 'home' ? <Home /> : <Calls query={NO_QUERY} />}

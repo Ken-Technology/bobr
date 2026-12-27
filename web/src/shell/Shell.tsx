@@ -15,11 +15,12 @@ import { type Session, useSession } from '../session/session';
 import { Button, EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
 import { SectionCounts } from './counts';
+import { goneOf } from './gone';
 import { ShellPalette } from './palette';
 import { forget, moved as movedRecent, pageOf, remember } from './recent';
 import { redirectFor } from './redirects';
 import { href, onReplaced, parseHash, replaceHash, useRoute } from './route';
-import { findScreen } from './screens';
+import { findScreen, navOf, pageKey } from './screens';
 import { SectionHeader } from './SectionHeader';
 import { phoneBar, SECTIONS, SETTINGS, type Section, sectionOf, visibleTabs } from './sections';
 import { type Theme, useTheme } from './theme';
@@ -218,11 +219,6 @@ function Project() {
 
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-// GONE is the mark on what the page of an object that is not there draws: the empty state that says so ("No
-// operation named support.reply", "This trace is not stored.") is marked gone by its page, and an error state marks
-// itself for the server's 404. It is the one thing the shell reads of a page; what the page says is not.
-const GONE = '.empty[data-gone]';
-
 // SearchEntry opens the palette. The keys beside it are a hint for the eye; aria-keyshortcuts says them.
 function SearchEntry({ onOpen, button }: { onOpen(): void; button: RefObject<HTMLButtonElement | null> }) {
   return (
@@ -387,7 +383,10 @@ export function Shell() {
     if (moved) replaceHash(moved);
   }, [moved]);
   const screen = moved ? undefined : findScreen(route.path);
-  const section = sectionOf(screen?.nav ?? route.path);
+  // The tab the page lights: the screen's nav, which may depend on the address (a sheet over the page it was
+  // opened from), else the address's own first word.
+  const tab = navOf(screen, route);
+  const section = sectionOf(tab);
   const active = section?.key;
   const sections = shown(s);
   const bar = phoneBar(sections);
@@ -397,7 +396,7 @@ export function Shell() {
   // (#/observability/ingest).
   const inSettings = active === SETTINGS.key;
   const settingsTabs = visibleTabs(SETTINGS, s);
-  const settingsTab = screen?.nav ?? route.path;
+  const settingsTab = tab;
 
   // A new page closes the More sheet.
   useEffect(() => setMore(false), [route.path]);
@@ -448,7 +447,8 @@ export function Shell() {
   // And an object's page that answers that nothing is there (the object was deleted, or renamed somewhere else,
   // or the server answered 404) is dropped the first time it is opened, and not kept again. Every such page marks
   // the state that says so (EmptyState's gone, which ErrorState sets for a 404), which is all the shell can read
-  // of a page: it looks as the page draws and as it changes.
+  // of a page: it looks as the page draws and as it changes. Only the page's own object counts (./gone.ts): a
+  // page that is there keeps its place when a part inside it is not, such as a trace's step that is gone.
   const main = useRef<HTMLElement>(null);
   const object = route.rest.length > 0;
   useEffect(() => {
@@ -456,7 +456,7 @@ export function Shell() {
     gone.current = undefined;
     if (!el || !object) return;
     const look = () => {
-      if (!el.querySelector(GONE)) return;
+      if (!goneOf(el)) return;
       gone.current = pageOf(window.location.hash);
       forget(project, window.location.hash, who);
     };
@@ -511,7 +511,8 @@ export function Shell() {
       <main className="main" ref={main}>
         <HeaderRoot.Provider value={header}>
           <SectionCounts section={section} open={route.path}>
-            <section className="view" key={route.path}>{page}</section>
+            {/* A page is drawn anew at each new path, but under a sheet that draws itself over it (ScreenDef over). */}
+            <section className="view" key={pageKey(screen, route)}>{page}</section>
           </SectionCounts>
         </HeaderRoot.Provider>
       </main>
