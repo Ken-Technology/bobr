@@ -706,6 +706,34 @@ describe('cache: responses', () => {
     expect(pageStats(calls).map((c) => c.query.get('since'))).toEqual([EVER]);
   });
 
+  it('says the look over all time failed, with a retry, and neither that the cache was used nor that it never was', async () => {
+    // The range holds nothing, and the look over all time, which would tell a narrowed list from a first run, fails.
+    let down = true;
+    const flaky: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/cache/stats',
+      reply: (req) => {
+        const ever = req.query.get('since') === EVER;
+        if (ever && down) return { status: 500, body: { error: { code: 'internal', message: 'the ledger did not answer' } } };
+        return { body: { since: req.query.get('since')!, until: req.query.get('until')!, operations: [] } satisfies CacheStats };
+      },
+    };
+    const { calls, user } = renderWithApp({ routes: [flaky], hash: '#/cache?range=24h' });
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('.empty-t')?.textContent).toBe('Operations did not load');
+    expect(alert.textContent).toContain('the ledger did not answer');
+    expect(screen.queryByText('No cached calls in this range')).toBeNull();
+    expect(screen.queryByText('No cached calls yet')).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Show/ })).toBeNull();
+    expect(document.querySelector('.cr-tiles')).toBeNull();
+
+    // Try again asks the look again, not the range, which answered. This cache was never used: the first run.
+    down = false;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No cached calls yet')).toBeTruthy();
+    expect(pageStats(calls).map((c) => c.query.get('since') === EVER)).toEqual([false, true, true]);
+  });
+
   it('shows any other error with a retry', async () => {
     const broken: FixtureRoute = {
       method: 'GET',

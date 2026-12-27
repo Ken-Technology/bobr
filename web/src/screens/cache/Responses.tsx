@@ -161,9 +161,12 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
   // before the range is a narrowed list, not a project's first run. All time itself has nowhere wider to look.
   const none = all !== undefined && all.length === 0;
   const allTime = useMemo(() => crRange(ALL_TIME, new Date()), [range]);
-  const ever = useApi<CacheStats>(none && value !== 'all' ? STATS : null, allTime);
-  // A look that failed says nothing of the past: the range is offered wider, which asks again.
-  const used = value !== 'all' && (ever.error !== undefined || (ever.data !== undefined && crRows(ever.data).length > 0));
+  const looking = none && value !== 'all';
+  const ever = useApi<CacheStats>(looking ? STATS : null, allTime);
+  const used = looking && ever.data !== undefined && crRows(ever.data).length > 0;
+  // A look that failed says nothing of the past, so the page says neither "in this range" nor "yet": the error
+  // stands in the list's place, and its "Try again" asks the look again.
+  const lookFailed = looking ? ever.error : undefined;
 
   // The custom range is one more row of the chip, with its dates.
   const options = value === 'dates' ? [...CR_RANGES, { value: 'dates', label: rangeLabel(picked), since, until }] : CR_RANGES;
@@ -210,7 +213,8 @@ export function Responses({ open, query }: { open?: string; query: URLSearchPara
         ) : (
           <>
             {!listed && tiles}
-            <ListBody label="Operations" density={density} loading={(!stats.data && !stats.error) || (none && ever.loading)} error={stats.error} onRetry={stats.reload}
+            <ListBody label="Operations" density={density} loading={(!stats.data && !stats.error) || (looking && ever.loading)}
+              error={stats.error ?? lookFailed} onRetry={stats.error === undefined && lookFailed !== undefined ? ever.reload : stats.reload}
               {...tools.body} empty={emptyOf(picked, used, (wider) => to(undefined, { range: { value: wider } }))}>
               {tiles}
               <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={keyOf} stickyHeader density={density}
