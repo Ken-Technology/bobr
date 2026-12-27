@@ -99,8 +99,8 @@
 /* a fold inside a read-only form: its title is a button by role (a disabled fieldset turns real buttons off) */
 span.fsec-tg{cursor:pointer;user-select:none}
 /* a numbered step (Section number): its place among the numbered sections around it, counted by the stylesheet,
-   in a small disc before the title. The count starts over in each box that holds steps: a sheet's form
-   (sheet.css), a dialog's body, a drawer's, and on a page the element marked fsec-steps. */
+   in a small disc before the title. The count starts over in each box that holds steps: a panel's body
+   (a sheet's form, a drawer's), a dialog's body, and on a page the element marked fsec-steps. */
 .dlg-b,.pbody,.fsec-steps{counter-reset:fsec-n}
 .fsec.numbered{counter-increment:fsec-n}
 .fsec.numbered > .fsec-h h3::before{content:counter(fsec-n);display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-right:8px;border-radius:99px;background:var(--hover);font-size:11.5px;font-weight:600;line-height:1;color:var(--text-2);vertical-align:1px;font-variant-numeric:tabular-nums}
