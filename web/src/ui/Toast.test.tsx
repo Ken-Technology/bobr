@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { useRoute } from '../shell/route';
 import { Panel } from './kit';
-import { dismissToast, Toast, ToastHost, toast, useToast } from './Toast';
+import { dismissToast, Toast, ToastHost, toast, toastShown, useToast } from './Toast';
 
 // Where says the address the app draws, so a test can wait for a change of it to arrive.
 function Where() {
@@ -186,11 +186,175 @@ describe('toasts that wait for the person', () => {
     expect(shown()).toEqual(['w1', 'w2', 'w3', 'w4', 'w5']);
     wait('w6');
     expect(shown()).toEqual(['w2', 'w3', 'w4', 'w5', 'w6']);
-    // A plain one finds no room among five that wait.
+    // A plain one still shows among five that wait, as a sixth, and pushes none of them out.
     act(() => {
       toast('late');
     });
-    expect(shown()).toEqual(['w2', 'w3', 'w4', 'w5', 'w6']);
+    expect(shown()).toEqual(['w2', 'w3', 'w4', 'w5', 'w6', 'late']);
+  });
+});
+
+describe('the newest toast', () => {
+  it('shows though five toasts wait: a plain one is a sixth for its four seconds, and pushes none of them out', () => {
+    vi.useFakeTimers();
+    try {
+      host();
+      act(() => {
+        for (const m of ['w1', 'w2', 'w3', 'w4', 'w5']) toast({ message: m, action: undo() });
+      });
+      act(() => toast('Saved the view failed-traces.'));
+      expect(shown()).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'Saved the view failed-traces.']);
+      // The next plain one takes the place of the first plain one, not of a toast that waits.
+      act(() => toast('Copied the project name.'));
+      expect(shown()).toEqual(['w1', 'w2', 'w3', 'w4', 'w5', 'Copied the project name.']);
+      act(() => {
+        vi.advanceTimersByTime(4000);
+      });
+      expect(shown()).toEqual(['w1', 'w2', 'w3', 'w4', 'w5']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([Number.NaN, 0, -5])('shows for the usual four seconds when its time is %s', (ms) => {
+    vi.useFakeTimers();
+    try {
+      host();
+      act(() => toast({ message: 'Copied the project name.', ms }));
+      expect(shown()).toEqual(['Copied the project name.']);
+      act(() => {
+        vi.advanceTimersByTime(3999);
+      });
+      expect(shown()).toEqual(['Copied the project name.']);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(shown()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits when it has an action and a time that is no time', () => {
+    vi.useFakeTimers();
+    try {
+      host();
+      act(() => toast({ message: 'Moved 5 operations to small-1.', action: undo(), ms: Number.NaN }));
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(shown()).toEqual(['Moved 5 operations to small-1.']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a toast over an open sheet', () => {
+  // jsdom lays nothing out: the sheet's scrolling body is given the box a browser would give it.
+  function sheet(bodyBottom: number) {
+    const el = document.createElement('div');
+    el.innerHTML = '<div class="panel modal sht" role="dialog"><div class="pbody"><div class="sht-body"></div><div class="sht-foot">Name is required.</div></div></div>';
+    el.querySelector<HTMLElement>('.sht-body')!.getBoundingClientRect = () => ({ bottom: bodyBottom } as DOMRect);
+    return el;
+  }
+  const stack = () => document.querySelector<HTMLElement>('.toasts')!;
+
+  it('sits over what the sheet holds under its scrolling body, so it never covers the error line or the footer', async () => {
+    host();
+    act(() => toast({ message: 'Edited 2 alerts.', action: undo() }));
+    expect(stack().style.bottom).toBe('');
+    // The window is 768px tall: a body that ends at 680 leaves 88px of footer and gap under it.
+    const el = sheet(680);
+    act(() => {
+      document.body.append(el);
+    });
+    await waitFor(() => expect(stack().style.bottom).toBe('100px'));
+    // The footer grows by a line of error.
+    el.querySelector<HTMLElement>('.sht-body')!.getBoundingClientRect = () => ({ bottom: 640 } as DOMRect);
+    act(() => {
+      el.querySelector('.sht-foot')!.append(' Limit is required.');
+    });
+    await waitFor(() => expect(stack().style.bottom).toBe('140px'));
+    act(() => el.remove());
+    await waitFor(() => expect(stack().style.bottom).toBe(''));
+  });
+
+  it('is placed as the toast is shown when the sheet was open already, and takes the topmost sheet', () => {
+    host();
+    const under = sheet(700);
+    const over = sheet(760);
+    document.body.append(under, over);
+    try {
+      act(() => toast('Saved the view failed-traces.'));
+      // 768 - 760 is the 8px a sheet keeps from the window, and 12px more is the usual 20px.
+      expect(stack().style.bottom).toBe('20px');
+    } finally {
+      under.remove();
+      over.remove();
+    }
+  });
+});
+
+describe('what a toast\'s action opens', () => {
+  function page(row = true) {
+    history.replaceState(null, '', '/#/alerts');
+    return render(
+      <>
+        <main>
+          <h1>Alerts</h1>
+          <table><tbody>{row && <tr tabIndex={0}><td>old-check</td></tr>}</tbody></table>
+        </main>
+        <ToastHost />
+        <Where />
+      </>,
+    );
+  }
+  const opens = (close: () => void) => <Panel modal title="Undo the edit" onClose={close}><button type="button" onClick={close}>Put it back</button></Panel>;
+
+  it('is drawn by the host, so it opens in place whoever showed the toast, and the toast goes', async () => {
+    const run = vi.fn();
+    const user = userEvent.setup();
+    page();
+    act(() => toast({ message: 'Edited 2 alerts.', action: { label: 'Undo all 2', run, opens } }));
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'Undo the edit' })).toBeTruthy();
+    expect(shown()).toEqual([]);
+    expect(location.hash).toBe('#/alerts');
+  });
+
+  it('gives the focus to the first row of the page when it closes and nothing else had it', async () => {
+    const user = userEvent.setup();
+    page();
+    act(() => toast({ message: 'Edited 2 alerts.', action: { label: 'Undo all 2', run: () => undefined, opens } }));
+    await user.keyboard('{F6}{Enter}');
+    const dialog = screen.getByRole('dialog', { name: 'Undo the edit' });
+    await user.click(within(dialog).getByRole('button', { name: 'Put it back' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('row'));
+  });
+
+  it('gives it to the main heading of a page with no row to take it', async () => {
+    const user = userEvent.setup();
+    page(false);
+    act(() => toast({ message: 'Edited 2 alerts.', action: { label: 'Undo all 2', run: () => undefined, opens } }));
+    await user.keyboard('{F6}{Enter}');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Alerts' }));
+  });
+
+  it('closes with the screen it was opened on', async () => {
+    const user = userEvent.setup();
+    page();
+    act(() => toast({ message: 'Edited 2 alerts.', action: { label: 'Undo all 2', run: () => undefined, opens } }));
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    act(() => {
+      location.hash = '#/models';
+    });
+    await waitFor(() => expect(where()).toBe('models?'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 
@@ -289,6 +453,29 @@ describe('a toast and the keyboard', () => {
     expect(shown()).toEqual(['The export did not start.']);
   });
 
+  it('keeps a letter typed with the focus in it from the page: J on Undo moves no peek', async () => {
+    const user = userEvent.setup();
+    page();
+    const heard: string[] = [];
+    const onKey = (e: KeyboardEvent) => heard.push(e.key);
+    document.addEventListener('keydown', onKey);
+    try {
+      act(() => {
+        toast({ message: 'Moved 5 operations to small-1.', action: undo() });
+      });
+      await user.keyboard('{F6}');
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo' }));
+      await user.keyboard('jK');
+      expect(heard).toEqual(['F6']);
+      // A key with Ctrl or Cmd is the app's: the palette still opens from a toast.
+      await user.keyboard('{Control>}k{/Control}');
+      expect(heard).toContain('k');
+      expect(shown()).toEqual(['Moved 5 operations to small-1.']);
+    } finally {
+      document.removeEventListener('keydown', onKey);
+    }
+  });
+
   it('leaves the focus where it is on F6 while a dialog covers the toasts', async () => {
     const user = userEvent.setup();
     page();
@@ -324,6 +511,70 @@ describe('a toast and the page', () => {
     await waitFor(() => expect(where()).toBe('models?'));
     await waitFor(() => expect(screen.queryByText('5 operations now use small-1')).toBeNull());
     expect(screen.queryByText('The export did not start.')).toBeNull();
+  });
+
+  it('stays while a row of the same screen opens and closes, and leaves with the screen', async () => {
+    host('#/alerts');
+    act(() => toast({ message: 'Edited 2 alerts.', action: undo() }));
+    act(() => {
+      location.hash = '#/alerts/old-check';
+    });
+    await waitFor(() => expect(where()).toBe('alerts/old-check?'));
+    expect(screen.getByText('Edited 2 alerts.')).toBeTruthy();
+    act(() => {
+      location.hash = '#/alerts';
+    });
+    await waitFor(() => expect(where()).toBe('alerts?'));
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    act(() => {
+      location.hash = '#/history';
+    });
+    await waitFor(() => expect(where()).toBe('history?'));
+    await waitFor(() => expect(screen.queryByText('Edited 2 alerts.')).toBeNull());
+  });
+
+  it('waits for the person without an action when its caller says so, and leaves with the screen', async () => {
+    vi.useFakeTimers();
+    try {
+      host('#/operations/support.answer');
+      act(() => toast({ message: 'Operation support.reply is now called support.answer.', wait: true }));
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(screen.getByRole('status').textContent).toContain('is now called');
+      // A time of its own still wins.
+      act(() => toast({ message: 'Saved the view failed-traces.', wait: true, ms: 1000 }));
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(shown()).toEqual(['Operation support.reply is now called support.answer.']);
+    } finally {
+      vi.useRealTimers();
+    }
+    act(() => {
+      location.hash = '#/models';
+    });
+    await waitFor(() => expect(where()).toBe('models?'));
+    await waitFor(() => expect(shown()).toEqual([]));
+  });
+
+  it('leaves at the address its caller names, though the screen is the same: a line about one object, at the list', async () => {
+    host('#/operations/support.answer');
+    const leaves = vi.fn((r: { rest: string[] }) => r.rest[0] !== 'support.answer');
+    act(() => toast({ message: 'Renamed operation support.reply to support.answer.', action: undo(), leaves }));
+    act(() => toast({ message: 'Edited 2 operations.', action: undo() }));
+    // A tab of the object's page is still its page.
+    act(() => {
+      location.hash = '#/operations/support.answer/changes';
+    });
+    await waitFor(() => expect(where()).toBe('operations/support.answer/changes?'));
+    expect(shown()).toEqual(['Renamed operation support.reply to support.answer.', 'Edited 2 operations.']);
+    act(() => {
+      location.hash = '#/operations';
+    });
+    await waitFor(() => expect(where()).toBe('operations?'));
+    await waitFor(() => expect(shown()).toEqual(['Edited 2 operations.']));
+    expect(leaves).toHaveBeenLastCalledWith(expect.objectContaining({ path: 'operations', rest: [] }));
   });
 
   it('belongs to the page the address names when it is shown, and a plain one outlives a change of page', async () => {
@@ -400,6 +651,17 @@ describe('the parts', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(screen.getByRole('button', { name: 'Dismiss' }), { key: 'a' });
     expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('says whether a toast is still on screen', () => {
+    host();
+    let id = '';
+    act(() => {
+      id = toast('Copied the project name.');
+    });
+    expect(toastShown(id)).toBe(true);
+    act(() => dismissToast(id));
+    expect(toastShown(id)).toBe(false);
   });
 
   it('gives a component the same function', () => {
