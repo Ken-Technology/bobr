@@ -140,6 +140,35 @@ describe('budgets screen', () => {
     expect(screen.getByText('A tick on a bar marks where the budget alerts.').className).toBe('bud-foot');
   });
 
+  it('draws every row one height: a long scope, window or line under the bar is one line, cut, with all of it in its tooltip', async () => {
+    const now = new Date();
+    renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures(now)] });
+    await screen.findByRole('link', { name: 'fc' });
+    // The window is text: the table cuts it (the column's cut) and its tooltip holds all of it.
+    const win = within(rowOf('fc')).getByText(/^Total since .*, Europe\/Berlin$/);
+    expect(win.classList.contains('dtbl-cut')).toBe(true);
+    expect(win.getAttribute('title')).toBe(win.textContent);
+    expect(win.closest('td')!.style.getPropertyValue('--cut')).toBe('110px');
+    // The scope has links, so the sheet cuts its one line and the line's tooltip says it whole.
+    const scope = rowOf('new-one').querySelector('.bud-scope-l')!;
+    expect(scope.getAttribute('title')).toBe('model large-1 or small-2, not vendor fake-c');
+    // Under the bar there is one line: what was spent, then when it runs out or whose calls it blocks.
+    const line = (name: string) => rowOf(name).querySelector('.bud-used > .bud-line')!;
+    const out = `Runs out ${dateShort(new Date(now.getTime() + 3 * DAY).toISOString())}`;
+    expect([...line('fc').children].map((c) => [c.className, c.textContent])).toEqual([['bud-amt', '$300.00 of $500.00'], ['bud-out', out]]);
+    expect(line('fc').getAttribute('title')).toBe(`$300.00 of $500.00. ${out}.`);
+    expect([...line('fake-a-monthly').children].map((c) => c.className)).toEqual(['bud-amt', 'bud-blocks']);
+    expect(line('fake-a-monthly').getAttribute('title')).toBe('$6.00 of $5.00. Blocks calls from ana@example.com.');
+    expect(line('tenant-cap').getAttribute('title')).toBe('$9.60 across 5 tenants, $3.00 each');
+    for (const b of listed()) expect(rowOf(b).querySelector('.bud-used')!.children.length).toBe(2);
+    const css = await cssOf('budgets.css');
+    for (const part of ['bud-scope-l', 'bud-line']) {
+      expect(css).toMatch(new RegExp(`\\.bud \\.${part}\\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap[^}]*\\}`));
+    }
+    // The scope stacks no lines of its own any more.
+    expect(css).not.toMatch(/\.bud \.bud-scope\{[^}]*flex-direction:column/);
+  });
+
   it('says whose calls a spent hard budget on callers blocks', async () => {
     renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures()] });
     await screen.findByRole('link', { name: 'fake-a-monthly' });
@@ -187,6 +216,11 @@ describe('budgets screen', () => {
     // Under the bar, when it runs out and whose calls it blocks are a wide screen's lines.
     const phone = (await cssOf('budgets.css')).split('@media (max-width:767px)')[1];
     expect(phone).toMatch(/\.bud \.bud-out,\.bud \.bud-blocks\{display:none\}/);
+    // The second line is one line for every budget: the bar's cell takes what the window leaves and cuts what
+    // was spent there, and a long window is cut to leave it room.
+    expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row > td:has\(\.bud-used\)\{flex:1 1 0;min-width:170px\}/);
+    expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row > td:has\(> \.dtbl-cut\)\{max-width:calc\(100% - 178px\)\}/);
+    expect(phone).toMatch(/\.bud \.bud-used > \.bud-line\{flex:1 1 0\}/);
   });
 
   it('colors a bar by the state of its row, so a budget exactly at its alert mark is amber beside its amber mark', async () => {

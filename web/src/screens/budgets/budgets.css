@@ -3,7 +3,7 @@
 
 /* The budgets screen. Every rule sits under .bud, the screen's root, so nothing reaches another screen. The list is
    the kit's: its toolbar, list body, table and docked bulk bar bring their own looks, and this sheet lays out only
-   what the list puts in a cell (the name, the scope, the amount under the meter) and the notes under the table. The
+   what the list puts in a cell (the scope, the one line under the meter) and the notes under the table. The
    meter is the kit's (ui/Meter.tsx): a track, its fill, dark, amber from the first alert mark and red only when
    the budget is spent and blocks, and a tick at each alert mark. */
 .bud{display:flex;flex-direction:column;flex:1;min-height:0}
@@ -13,16 +13,18 @@
 /* the state switch in the toolbar; the count after each state is the kit's (Segmented's count) */
 .bud .bud-filter{max-width:100%}
 
-/* the scope: each kind in grey words, each name in the color of the text (a link when it has a page) */
-.bud .bud-scope{display:flex;flex-direction:column;gap:2px;min-width:180px}
+/* the scope: each kind in grey words, each name in the color of the text (a link when it has a page), on one line
+   that is cut where the column ends, so every row is one height */
+.bud .bud-scope{display:block;min-width:180px;max-width:220px}
+.bud .bud-scope-l{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bud .bud-k{font-size:12.5px;color:var(--muted)}
 
-/* used: the meter, then the amount on one small line; under it, when a budget runs out and whose calls a spent hard
-   budget on callers blocks */
-.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px;max-width:220px}
-.bud .bud-amt{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.bud .bud-out{font-size:12px;color:var(--muted)}
-.bud .bud-blocks{font-size:12px;color:var(--muted)}
+/* used: the meter, then one small line, cut where the column ends: the amount and, after a dot, when the budget
+   runs out or whose calls a spent hard budget on callers blocks */
+.bud .bud-used{display:flex;flex-direction:column;gap:5px;min-width:150px;max-width:170px}
+.bud .bud-line{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.bud .bud-amt{font-variant-numeric:tabular-nums}
+.bud :is(.bud-out,.bud-blocks)::before{content:"\00b7";margin:0 6px}
 
 /* under the table: What the states mean is the kit's fold, with one sentence per state shown; then one line says
    what a tick is. A note under a list is quieter than a section of a form: the fold's title is the note's size */
@@ -50,10 +52,15 @@
 .bud .bud-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
 /* a phone: the table draws each budget in two lines itself. On the second, the bar sits beside what was spent; when
-   it runs out and whose calls it blocks are on the budget's page */
+   it runs out and whose calls it blocks are on the budget's page. The second line stays one line: the bar's cell
+   takes what the window leaves and cuts what was spent there, and a long window is cut to leave it room */
 @media (max-width:767px){
+  .bud .dtbl .dtbl-row > td:has(> .dtbl-cut){max-width:calc(100% - 178px)}
+  .bud .dtbl .dtbl-row > td:has(.bud-used){flex:1 1 0;min-width:170px}
+  .bud .dtbl .dtbl-row > td:has(.bud-used) > .dtbl-v{flex:1 1 0}
   .bud .bud-used{flex-direction:row;align-items:center;gap:10px;min-width:0;max-width:none}
   .bud .bud-used > .bud-bar{flex:none;width:64px}
+  .bud .bud-used > .bud-line{flex:1 1 0}
   .bud .bud-out,.bud .bud-blocks{display:none}
   .bud .bud-notes{padding:8px 16px 16px}
 }
