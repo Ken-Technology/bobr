@@ -5,7 +5,7 @@
 // edit, move or remove it, and the dashboard's own menu to delete it. NewDashboard is the last item of the
 // strip, which names a new one.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
-import { navigate, parseHash, replaceHash } from '../../shell/route';
+import { closeSheet, navigate, parseHash, replaceHash } from '../../shell/route';
 import { ConfirmDialog, Dialog, Switch } from '../../ui/form';
 import { Button, EmptyState, Field } from '../../ui/kit';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
@@ -142,14 +142,15 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
     if (asked && adding === undefined) replaceHash(closed);
   }, [asked, adding, closed]);
   // setAdding opens the sheet on a place, or closes it. Opening is a new entry of the history, so Back closes the
-  // sheet; closing puts the dashboard's own address in the place of the sheet's, so Back never opens the form again.
+  // sheet; closing is the router's closeSheet: back to the dashboard when it opened the sheet, in place of the sheet's
+  // entry when the address alone did, so Back never opens the form again.
   // A close after the address has already left the sheet (a save puts the dashboard's own in its place) changes nothing.
   const setAdding = (at: number | undefined) => {
     if (at !== undefined) navigate(dashHref({ ...address, chart: undefined, add: at < 0 ? true : undefined, edit: at < 0 ? undefined : keyed(stored.charts)[at]?.key }));
-    else if (['add', 'edit'].some((k) => parseHash(location.hash).query.has(k))) replaceHash(closed);
+    else if (['add', 'edit'].some((k) => parseHash(location.hash).query.has(k))) closeSheet(closed);
   };
-  // Saved, the dashboard's own address takes the sheet's place in the history: Back does not open the form again.
-  const leave = () => replaceHash(closed);
+  // Saved, the sheet leaves as a close does: Back does not open the form again.
+  const leave = () => closeSheet(closed);
   // After a move the focus goes to the moved chart's menu at its new place, so the next move by keyboard starts
   // there. follow is that chart, the place it was moved to and the change that moves it. The focus goes when that
   // change's own save is drawn (landed counts those), not when the charts are next drawn: that may be the answer

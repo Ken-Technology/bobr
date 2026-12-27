@@ -101,7 +101,10 @@ export function ThinkingSelect({
   // One element in every case, so the select a person is on stays the same one when the levels come.
   return (
     <div ref={root} className="th-pick">
-      <Select id={id} value={value ?? ''} options={options} disabled={disabled} onChange={pick} aria-describedby={describedBy} />
+      {/* Not set is the field with nothing picked, so it is written in the placeholder tone (.sel-ph), as the
+          combobox beside it writes its own: one of two fields that say "Not set" must not read as the disabled one. */}
+      <Select id={id} value={value ?? ''} options={options} disabled={disabled} onChange={pick} aria-describedby={describedBy}
+        className={value ? undefined : 'sel-ph'} />
       {sent && <div id={`${uid}-sent`} className="field-hint">{sent}</div>}
       {noted && (
         <div id={`${uid}-note`} className={said ? undefined : 'th-note'}>

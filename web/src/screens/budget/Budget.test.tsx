@@ -680,9 +680,9 @@ describe('budget detail screen', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  // Opening the editor is a step of the history, so Back closes it. Closing it is none: the page's address takes the
-  // place of the editor's entry, so Back after it never opens the editor again and the next Back leaves the page.
-  it.each(['Cancel', 'Close', 'Escape', 'a save'])('closes the editor in place of its entry on %s, so Back never reopens it', async (leave) => {
+  // Opening the editor is a step of the history, so Back closes it. Closing it undoes that step: the app goes back to
+  // the page Edit was pressed on, so the history is as it was before, and one Back leaves the page.
+  it.each(['Cancel', 'Close', 'Escape', 'a save'])('closes the editor Edit opened by going back on %s: one Back then leaves the page', async (leave) => {
     // From the list to the page: the history holds the list, then the page.
     const { user } = renderWithApp({ hash: '#/budgets', routes: routesAt() });
     await user.click(await screen.findByRole('link', { name: 'tenant-cap' }));
@@ -700,13 +700,30 @@ describe('budget detail screen', () => {
     else await user.click(within(drawer).getByRole('button', { name: leave }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'budget tenant-cap' })).toBeNull());
     expect(window.location.hash).toBe('#/budget/tenant-cap');
-    // No entry was added: the editor's is the page's now.
+    // No entry was added, and the page is in the history once: Back does not land on a second copy of it.
     expect(history.length).toBe(entries);
     await back();
-    expect(window.location.hash).toBe('#/budget/tenant-cap');
+    expect(window.location.hash).toBe('#/budgets');
     expect(screen.queryByRole('dialog')).toBeNull();
+    expect(history.length).toBe(entries);
+  });
+
+  it('closes an editor the address alone opened in place of its entry: Back skips the editor', async () => {
+    // From the list straight to the editor's address, as a link to it goes: the page was never under it.
+    const { user } = renderWithApp({ hash: '#/budgets', routes: routesAt() });
+    await screen.findByRole('link', { name: 'tenant-cap' });
+    act(() => {
+      window.location.hash = '#/budget/tenant-cap?edit';
+    });
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    const drawer = screen.getByRole('dialog', { name: 'budget tenant-cap' });
+    const entries = history.length;
+    await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'budget tenant-cap' })).toBeNull());
+    expect([window.location.hash, history.length]).toEqual(['#/budget/tenant-cap', entries]);
     await back();
     expect(window.location.hash).toBe('#/budgets');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('Back closes the open editor', async () => {

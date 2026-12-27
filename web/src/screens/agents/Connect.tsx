@@ -8,7 +8,7 @@ import { type ReactElement, useEffect, useId, useState } from 'react';
 import { api } from '../../api/client';
 import type { APIKey, Role4Key } from '../../api/types';
 import { can, useSession } from '../../session/session';
-import { href, navigate, replaceHash } from '../../shell/route';
+import { closeSheet, href, navigate } from '../../shell/route';
 import { Section } from '../../ui/form';
 import { Button, Icon, PageHeader } from '../../ui/kit';
 import { Sheet } from '../../ui/Sheet';
@@ -59,8 +59,9 @@ const OWN_KEY = 'A key you already have works too: the config reads it from $BOB
 // was sent with. The role cards are gone once it exists.
 interface Made extends MadeKey { role: Role4Key }
 
-// The sheet leaves for the list by putting the list's address in its own place, so Back from the list goes to the
-// grid the sheet was opened from, never into the sheet again.
+// The sheet leaves for the list as the router's closeSheet does: opened from the grid, the list's address takes its
+// own place, so Back from the list goes to the grid, never into the sheet again; opened from that list itself (a
+// link to one client), it goes back to it.
 function ConnectSheet({ client: c }: { client: ConnectClient }) {
   const session = useSession();
   const admin = can(session, 'admin');
@@ -78,7 +79,7 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
   // Done, Close, Cancel and Escape all leave the same way. With a key made, the list is the one that holds it (a
   // key made for a client, or one that may do more than call, is an agent's), and a toast says the key exists.
   const close = () => {
-    replaceHash(href(!made || client || made.role !== 'call' ? 'agents' : 'keys'));
+    closeSheet(href(!made || client || made.role !== 'call' ? 'agents' : 'keys'));
     if (made) toastKeyCreated(made.name);
   };
   const values = { mcp: `${location.origin}/mcp`, base: location.origin, key: made?.secret ?? '<your key>' };

@@ -27,6 +27,7 @@ import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { useApi } from '../../lib/useApi';
+import { useTabCount } from '../../shell/counts';
 import { href } from '../../shell/route';
 import { dayWords, sentenceParts } from '../inbox/Sentence';
 import { headerProblem } from '../registry/registry';
@@ -388,6 +389,8 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
     setSeen((was) => ({ ...(was.source === source ? was : { source }), open, ...(status === 'all' ? { all: items.length } : {}) }));
   }, [items, status, source]);
   const counts: QueueCounts = seen.source === source ? { open: seen.open, all: seen.all } : {};
+  // The Review tab says how many items are open, on every tab of Models: one source's items are not the queue's.
+  useTabCount('review', source ? undefined : counts.open);
 
   // One form is open at a time: opening another row's, or the row's other action, closes it.
   const [form, setForm] = useState<{ id: number; action: Action } | null>(null);

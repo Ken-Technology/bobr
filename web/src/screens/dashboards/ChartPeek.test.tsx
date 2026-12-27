@@ -186,7 +186,7 @@ describe('a chart opened large', () => {
     expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor&chart=cost_per_call_usd');
     expect(await screen.findByRole('complementary', { name: 'Cost per call' })).toBeTruthy();
     await user.click(peek().getByRole('button', { name: 'Copy link' }));
-    expect(await within(document.querySelector<HTMLElement>('.toasts')!).findByText('Copied the link to this chart.')).toBeTruthy();
+    expect(await within(document.querySelector<HTMLElement>('.toasts')!).findByText('Copied the link.')).toBeTruthy();
     expect(await navigator.clipboard.readText()).toBe(location.href);
     await user.click(peek().getByRole('button', { name: 'Close' }));
     expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor');

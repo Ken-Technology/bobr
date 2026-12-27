@@ -154,6 +154,8 @@ function step(d: 1 | -1): void {
 // too. A browser fires popstate as the address changes (Back, Forward, a link, location.hash or
 // location.replace) and hashchange later, as a task of its own; jsdom fires both in one task.
 window.addEventListener('popstate', () => {
+  // The Back closeSheet asked for has landed, or was held back: the next close is asked anew.
+  leaving = 0;
   if (walk) {
     clearTimeout(stuck);
     // A step of a walk landed: on the entry it looks for, or, after as many steps as it had, where it
@@ -181,6 +183,11 @@ window.addEventListener('popstate', () => {
     }
   }
   if (guards.length && location.hash !== seen) held = true;
+  // Back or Forward between two entries with one address (a sheet closed in place, then Back to the list it was
+  // opened from) fires no hashchange. The app takes the entry the tab is on here, so the next move is counted
+  // from it; the screens drew this address already.
+  const s = stampOf(history.state);
+  if (!walk && s && s.id !== here.id && location.href === hereURL) settle(s);
 }, true);
 
 window.addEventListener('hashchange', (e) => {
@@ -285,6 +292,38 @@ export function goBack(fallback: string): void {
 // a page with an address of its own (the quickstart's sheet) was opened from. Back, Forward and a reload leave none,
 // and so does an entry the app has not taken as its own.
 export const cameFrom = (): string | undefined => (stampOf(history.state)?.id === here.id ? before : undefined);
+
+// sameAddress says two "#/..." addresses are one page with one query: the order of the query's parts and the way a
+// character is escaped do not make them two.
+function sameAddress(a: string, b: string): boolean {
+  const parts = (hash: string) => {
+    const r = parseHash(hash);
+    return JSON.stringify([r.path, r.rest, [...r.query.entries()].map(([k, v]) => `${k}=${v}`).sort()]);
+  };
+  return parts(a) === parts(b);
+}
+
+// leaving is when closeSheet asked the browser to go back, while that move has not landed yet: 0 once it has. A
+// Back lands within a task; one that has not after STUCK_MS never will, and must not hold every later close.
+let leaving = 0;
+
+// closeSheet closes a sheet that lives in the address ("#/budgets?new" over "#/budgets"): to is the address without
+// the sheet, the page under it. When the app itself opened the sheet from to (cameFrom says so: a link or navigate
+// made this entry from that address), it goes back, so the history is as it was before the sheet opened and one Back
+// leaves the page. When the sheet was opened another way (a link from another page, the address alone, a reload,
+// Back or Forward), nothing says the entry before is the page under it, so to takes the place of the sheet's address
+// and Back skips the sheet. The move back is the person's own, so a guard is asked about it as about any move; the
+// address put in place is the app's and asks none (replaceHash). The Back lands a moment later: a second call before
+// it has landed does nothing, so two closes of one sheet never go back twice.
+export function closeSheet(to: string): void {
+  if (leaving && Date.now() - leaving < STUCK_MS) return;
+  leaving = 0;
+  const from = cameFrom();
+  if (from !== undefined && sameAddress(new URL(from, location.href).hash, to)) {
+    leaving = Date.now();
+    history.back();
+  } else replaceHash(to);
+}
 
 // href is the link to a path: href('operations', 'support.reply') is "#/operations/support.reply".
 export function href(...segments: string[]): string {
