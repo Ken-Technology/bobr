@@ -181,7 +181,7 @@ describe('how a toast is worded', () => {
     expect(of('shell/Shell.tsx')).toContain('Copied the project name.');
     expect(of('screens/traces/TraceList.tsx')).toEqual(expect.arrayContaining(['Saved the view ${name}.', 'Deleted the view ${name}.']));
     // The editor's toast goes through JSX and a function of its own.
-    expect(of('ui/ObjectEditor.tsx')).toEqual(expect.arrayContaining(['${verb} the ${of} settings.', '${verb} the ${noun} `${of}`.']));
+    expect(of('ui/ObjectEditor.tsx')).toEqual(expect.arrayContaining(['${verb} the ${of} settings.', '${verb} the ${what} `${of}`.']));
     // Every one names its object with the article: none says "Saved operation x."
     expect(of('ui/ObjectEditor.tsx').filter((s) => /^\$\{verb\} (?!the )/.test(s))).toEqual([]);
     expect(of('ui/SetApplied.tsx')).toEqual(expect.arrayContaining([' One entry in history.', '${undid} One entry in history.']));

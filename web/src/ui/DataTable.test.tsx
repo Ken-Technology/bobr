@@ -921,11 +921,12 @@ describe('DataTable, the refreshed row', () => {
     expect(hidden(old.container.querySelector('tbody tr')!.children)).toEqual([false, false, false, false, false, false, false, false, false, true, false]);
   });
 
-  it('puts select all on the line of the sort control on a phone, one line that scrolls sideways', async () => {
+  it('puts select all on the line of the sort control on a phone, and wraps the sort buttons so none is cut at the right', async () => {
     const css = await sheet();
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).toContain('.dtbl .dtbl-hd{display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}');
-    expect(phone).not.toMatch(/\.dtbl-hd\{[^}]*flex-wrap:wrap/);
+    expect(phone).toContain('.dtbl .dtbl-hd{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line)}');
+    // No sideways scroll in the bar: a button past the right edge was cut there with nothing to say so.
+    expect(phone).not.toMatch(/\.dtbl-hd[^{]*\{[^}]*overflow-x/);
     // With no sort the box is not alone on its line: the line says what it ticks.
     expect(phone).toContain('.dtbl.can-sel:not(.has-sort) .dtbl-hd::after{content:"Select all";font-size:12.5px;color:var(--muted)}');
     const a = render(<DataTable rows={OPS} columns={COLUMNS.map((c) => ({ ...c, sort: undefined }))} rowKey={key} label="Operations" selected={new Set()} onSelect={() => undefined} />);

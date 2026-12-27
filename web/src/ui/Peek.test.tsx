@@ -3,12 +3,13 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Dialog } from './form';
 import { IdChip, Panel } from './kit';
 import { Peek, PeekLayout } from './Peek';
 import { StatusIcon } from './StatusIcon';
+import { ToastHost } from './Toast';
 
 // jsdom lays nothing out, so the layout rules are read from the stylesheet, without its comments.
 async function sheet(name: string): Promise<string> {
@@ -373,6 +374,46 @@ describe('Peek on a phone', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Copy link' }));
     expect(onCopyLink).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('says "Copied the link." itself once the screen\'s copy settles, and that it could not when the copy is refused', async () => {
+    const user = userEvent.setup();
+    const copy = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    render(<><ToastHost /><Peek title="tr_8f3a61c2" onClose={nothing} onCopyLink={copy}>x</Peek></>);
+    const said = () => [...document.querySelectorAll('.toast')].map((t) => [t.getAttribute('role'), t.querySelector('.toast-m')?.textContent ?? t.textContent]);
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(said().filter(([role]) => role === 'status')).toHaveLength(1);
+    // The browser refused the clipboard: one failed line, and no "Copied".
+    copy.mockImplementationOnce(() => Promise.reject(new Error('denied')));
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not copy the link. Copy it from the address bar.');
+    expect(said().filter(([role]) => role === 'status')).toHaveLength(1);
+    // A browser with no clipboard throws at once: the same line.
+    copy.mockImplementationOnce(() => { throw new TypeError('no clipboard'); });
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    for (const t of screen.getAllByRole('button', { name: 'Dismiss' })) await user.click(t);
+  });
+
+  it('leaves the saying to a screen whose onCopyLink answers nothing: it has said so itself', async () => {
+    const user = userEvent.setup();
+    const copy = vi.fn(() => undefined);
+    render(<><ToastHost /><Peek title="tr_8f3a61c2" onClose={nothing} onCopyLink={copy}>x</Peek></>);
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    await act(async () => { await Promise.resolve(); });
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.toast')).toBeNull();
+  });
+
+  it('says it from the More menu on a phone too', async () => {
+    onPhone();
+    const user = userEvent.setup();
+    render(<><ToastHost /><Peek title="tr_8f3a61c2" onClose={nothing} onCopyLink={() => Promise.resolve()}>x</Peek></>);
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Copy link' }));
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
   });
 
   it('has no More menu with no link to copy, and none on a wide screen, where Copy link is its own button', () => {

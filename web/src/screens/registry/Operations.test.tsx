@@ -182,7 +182,7 @@ describe('the operations list', () => {
       const press = screen.getByRole('columnheader', { name }).querySelector('.dtbl-sort') as HTMLElement;
       expect([...press.childNodes].filter((n) => n.nodeName !== 'svg').map((n) => n.textContent)).toEqual([name]);
     }
-    expect(bands()).toEqual(['search 1 operation', 'support 3 operations']);
+    expect(bands()).toEqual(['search 1 operation', 'spare 0 operations', 'support 3 operations']);
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
     expect(footer()).toBe('4 operations');
     expect(table().classList.contains('sticky')).toBe(true);
@@ -324,7 +324,7 @@ describe('the operations list', () => {
     expect(names()).toEqual(['search.embed', 'support.reply', 'support.classify', 'support.draft']);
     await user.click(screen.getByRole('button', { name: 'Calls, 24 hours' }));
     expect(names()).toEqual(['search.embed', 'support.draft', 'support.classify', 'support.reply']);
-    expect(bands()).toEqual(['search 1 operation', 'support 3 operations']);
+    expect(bands()).toEqual(['search 1 operation', 'spare 0 operations', 'support 3 operations']);
     await user.click(screen.getByRole('button', { name: 'Name' }));
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
   });

@@ -391,7 +391,7 @@ describe('judges list on the toolbar', () => {
 
     it("says the status in words on the row's second line, with the server's reason, since a phone has no tooltip", async () => {
       vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
-      const { user } = renderWithApp({ routes: fixtures, hash: '#/judges' });
+      renderWithApp({ routes: fixtures, hash: '#/judges' });
       const word = (r: HTMLElement) => [...r.querySelectorAll('td')].find((td) => td.querySelector('.dtbl-lbl')?.textContent === 'Status in words')!;
       const helpful = await row('helpful');
       await waitFor(() => expect(word(helpful).querySelector('.dtbl-v')!.textContent).toBe('Not trusted yet: too few held-out labels'));
@@ -401,9 +401,8 @@ describe('judges list on the toolbar', () => {
       expect(word(await row('helpful-pair')).querySelector('.dtbl-v')!.textContent).toBe('Not calibrated');
       // The reason is said once there: its chip beside the name is a wide screen's.
       expect(within(helpful).getByText('too few held-out labels').className).toContain('hide-phone');
-      // It is no column of the columns menu: a person cannot hide the status.
-      await user.click(screen.getByRole('button', { name: 'Columns' }));
-      expect(within(screen.getByRole('dialog', { name: 'Columns' })).queryByRole('checkbox', { name: 'Status in words' })).toBeNull();
+      // A phone draws no columns menu (the kit leaves it out under 768px): a person cannot hide the status.
+      expect(screen.queryByRole('button', { name: 'Columns' })).toBeNull();
     });
   });
 

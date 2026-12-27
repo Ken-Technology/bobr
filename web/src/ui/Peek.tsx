@@ -13,6 +13,7 @@ import { Children, createContext, Fragment, type HTMLAttributes, isValidElement,
 import { usePhone } from '../lib/usePhone';
 import { Icon, IconButton, IdChip, Kbd, Panel } from './kit';
 import { MoreMenu } from './MoreMenu';
+import { toast } from './Toast';
 import '../styles/peek.css';
 
 function cx(...names: (string | false | undefined)[]): string {
@@ -69,6 +70,10 @@ const InLayout = createContext(false);
 // size, text actions and a picker among the actions (a RangeChip) on the line after, and Copy link is a row
 // of a More menu at the end of the bar, where its icon has no room. A peek in a layout starts at the top of
 // a phone's screen: the page's header is not drawn while it covers the list (styles/peek.css).
+// onCopyLink copies the link, and the peek says so: a screen answers the clipboard's own promise
+// (() => navigator.clipboard.writeText(location.href)) and the peek says "Copied the link." once it settles, or
+// that it could not when the browser refuses or has no clipboard. No screen writes that toast. One whose
+// onCopyLink answers nothing has said so itself, as screens did before the peek owned the line.
 // J calls onNext and K onPrev on the peek opened last only, the one Escape would close: one under
 // another peek or panel stays as it is. A key typed in a field, held with Ctrl, Cmd or Alt, or already
 // used does nothing; neither does one pressed while a dialog or drawer (aria-modal) is open over the
@@ -92,7 +97,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
   status?: ReactNode;
   idChip?: ReactNode;
   meta?: ReactNode;
-  onCopyLink?(): void;
+  onCopyLink?(): void | Promise<unknown>;
   size?: 'md' | 'wide';
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
@@ -144,6 +149,15 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
     e.preventDefault();
     move();
   };
+  const copyLink = () => {
+    const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
+    try {
+      const copied = onCopyLink?.();
+      if (copied instanceof Promise) copied.then(() => toast('Copied the link.'), failed);
+    } catch {
+      failed();
+    }
+  };
   const moves = Boolean(onPrev || onNext || position);
   const has = (v: ReactNode) => v !== undefined && v !== null && v !== false && v !== '';
   const facts = factsOf(meta);
@@ -178,13 +192,13 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
         <>
           <span className="pk-ab" />
           {actions}
-          {onCopyLink && !phone && <IconButton icon="link" label="Copy link" className="pk-link" onClick={() => onCopyLink()} />}
+          {onCopyLink && !phone && <IconButton icon="link" label="Copy link" className="pk-link" onClick={copyLink} />}
           {expandHref && (
             <a className="ibtn pk-full" href={expandHref} aria-label="Open full page" title="Open full page">
               <Icon name="expand" />
             </a>
           )}
-          {onCopyLink && phone && <MoreMenu items={[{ key: 'copy-link', label: 'Copy link', icon: 'link', run: () => onCopyLink() }]} />}
+          {onCopyLink && phone && <MoreMenu items={[{ key: 'copy-link', label: 'Copy link', icon: 'link', run: copyLink }]} />}
         </>
       }
     >

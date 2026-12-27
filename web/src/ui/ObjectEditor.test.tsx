@@ -1922,6 +1922,16 @@ describe('the editor on a sheet', () => {
     expect((await screen.findByText(/^Saved the budget/)).textContent).toBe('Saved the budget support-cap.');
   });
 
+  it('names what was saved as the page says, for a form that edits one part of the object', async () => {
+    const { user, onSaved } = await setup({ props: { savedNoun: 'limit of the budget' } });
+    await setLimit(user, '120');
+    await review(user);
+    // The title and the button keep the object's noun: only the toast names the part.
+    await user.click(await screen.findByRole('button', { name: 'Save budget' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect((await screen.findByText(/^Saved the limit/)).textContent).toBe('Saved the limit of the budget support-cap.');
+  });
+
   it('says in a toast that it created', async () => {
     const { user, onSaved } = await setup({ props: { object: undefined, initial: { limit: 50 } } });
     await user.type(screen.getByLabelText('Name'), 'team-a');
@@ -2174,6 +2184,32 @@ describe('the editor\'s bar and its filled button', () => {
     // One line between Name and the form's first section, not two: the kit keeps the line of a section that is
     // first in a wrapper after a section, and the Name row is one.
     expect(css).toContain('.oe-sheet .oe-name-sec ~ .oe-fields > .fsec:first-child{border-top:0}');
+  });
+
+  it('says Name once in a new object\'s form: the row\'s title, with the field\'s label for a screen reader only', async () => {
+    await setup({ props: { object: undefined } });
+    const row = screen.getByLabelText('Name').closest('.fsec')!;
+    // Two things in the row say "Name": the title a person reads, and the label that names the field.
+    expect([...row.querySelectorAll('h3, label')].map((el) => el.textContent)).toEqual(['Name', 'Name']);
+    expect(row.querySelector('h3')!.getAttribute('aria-hidden')).toBe('true');
+    const css = (await import('node:fs' as string) as { readFileSync(p: string, e: 'utf8'): string })
+      .readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/object-editor.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // The label is drawn for no eye, on a wide screen and on a phone, where the row keeps its title as every section does.
+    expect(css).toContain('.oe-name-sec .oe-name > label{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
+    expect(css.slice(0, css.indexOf('@media'))).toContain('.oe-name-sec .oe-name > label{');
+    expect(css).not.toContain('.oe-name-sec > .fsec-h{display:none}');
+  });
+
+  it('takes a line for the Name row\'s left column, under its title, as a section\'s hint; without one the column holds the title alone', async () => {
+    const plain = await setup({ props: { object: undefined } });
+    expect(sheet().querySelector('.oe-name-sec > .fsec-d')).toBeNull();
+    plain.unmount();
+    await setup({ props: { object: undefined, nameRowHint: 'What the CLI, the API and alerts call it.', nameHint: 'Like support-cap.' } });
+    const row = screen.getByLabelText('Name').closest('.fsec')!;
+    expect([...row.children].map((c) => c.className)).toEqual(['fsec-h', 'fsec-d', 'fsec-body']);
+    expect(row.querySelector(':scope > .fsec-d')!.textContent).toBe('What the CLI, the API and alerts call it.');
+    // The field's own help stays under the field.
+    expect(row.querySelector('.fsec-body .field-hint')!.textContent).toBe('Like support-cap.');
   });
 
   it('draws its caller\'s line beside a new object\'s title: where a template came from', async () => {

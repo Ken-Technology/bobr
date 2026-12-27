@@ -44,7 +44,14 @@ export interface ObjectEditorProps<S> {
   noun: string; // "budget", "operation": used in the title and the buttons
   object?: ApiObject; // the stored object; absent for a new one
   name?: string; // fixes a new object's name; without it a new object shows a Name field
-  nameHint?: string;
+  nameHint?: string; // the help under the Name field, in place of the editor's own
+  // nameRowHint is a line for the Name row's left column, under its title, as a section's hint is: what the name
+  // is used for. Without it the column holds the title alone.
+  nameRowHint?: ReactNode;
+  // savedNoun is what the save toast calls what was saved, in place of the noun, for a form that edits one part
+  // of its object: "privacy and picks of" says "Saved the privacy and picks of support.private.", where the
+  // noun alone would say the whole operation was. The title, the buttons and the review keep the noun.
+  savedNoun?: string;
   initial: S; // the spec a new object starts from
   // The form. It draws draft and calls set with the next spec (use patch). Mark each field's wrapper with
   // data-field="<key>" and pass ctx.errorFor("<key>") as its error.
@@ -753,8 +760,11 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     : <>{isNew ? `New ${noun}` : cap(noun)} <span className="mono">{name}</span></>;
   // doneText is what the toast says after a write, with the article as every toast names its object: "Created
   // the budget `team-a`.", "Saved the project settings."
-  const doneText = (verb: 'Created' | 'Saved' | 'Deleted', of: string) =>
-    (kind === 'settings' ? `${verb} the ${of} settings.` : `${verb} the ${noun} \`${of}\`.`);
+  // A save of one part of the object names the part (savedNoun).
+  const doneText = (verb: 'Created' | 'Saved' | 'Deleted', of: string) => {
+    const what = verb === 'Saved' && p.savedNoun ? p.savedNoun : noun;
+    return kind === 'settings' ? `${verb} the ${of} settings.` : `${verb} the ${what} \`${of}\`.`;
+  };
   // A version 0 object was never written (the server reads settings that way before their first write).
   const stamped = base && base.version > 0 ? base : undefined;
   // The review of a new object reviews the object ("Review the alert"): nothing of it changes yet. A stored one's
@@ -897,11 +907,14 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
               </FormBoundary>
             </div>
           )}
-          {/* Name is a row of the sheet's grid like the form's own sections: its title at the left, the field
-              and its help at the right. The title is for the eye only: the field's label names it. */}
+          {/* Name is a row of the sheet's grid like the form's own sections: its title at the left, with the
+              caller's line under it, and the field and its help at the right. The form says "Name" once: the
+              title is for the eye, and the field's label, which names it, is drawn for a screen reader only
+              (object-editor.css). */}
           {askName && (
             <div className="fsec oe-name-sec">
               <div className="fsec-h"><h3 aria-hidden="true">Name</h3></div>
+              {!nothing(p.nameRowHint) && <div className="fsec-d">{p.nameRowHint}</div>}
               <div className="fsec-body">
                 <Field label="Name" hint={p.nameHint ?? NAME_HINT} error={ctxError('name')} className="oe-name">
                   {/* While a check runs the field takes no key, and keeps its look: readonly is how a field that
