@@ -76,7 +76,7 @@ describe('operations: selecting rows', () => {
     expect(await vendors('support.draft')).toBe('fake-b → fake-a'); // small-1, from group support
     const link = within(await row('agents.plan')).getByRole('link', { name: 'fake-c' });
     expect(link.getAttribute('href')).toBe('#/vendors/fake-c');
-    expect(link.className).toBe('ent mono');
+    expect(link.className).toBe('ent'); // a vendor's name, in the text's font
   });
 
   it("follows a family to its current model's route, warns in amber when a vendor order names a vendor off the route, and leaves a model it cannot find empty", async () => {
