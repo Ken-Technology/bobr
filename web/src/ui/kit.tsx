@@ -572,16 +572,19 @@ export function Panel({ title, onClose, actions, size = 'md', modal, initialFocu
 
 // EmptyState says a list or a page has nothing yet: an icon in a soft square, a title, one sentence (children), then
 // the one button (action) and at most one quiet link beside it. className "sm" is the small form for a card. A link
-// that leaves the app (the docs) says newTab: it opens in a new tab and ends in the arrow that says so.
-export function EmptyState({ icon, title, children, action, link, className, ...rest }: {
+// that leaves the app (the docs) says newTab: it opens in a new tab and ends in the arrow that says so. gone is for
+// the page of an object that is not there (an id the server does not have, an address that names nothing): it looks
+// the same, and the shell reads the mark and keeps the page out of Recently viewed.
+export function EmptyState({ icon, title, children, action, link, gone, className, ...rest }: {
   icon?: IconName;
   title: string;
   children?: ReactNode;
   action?: ReactNode;
   link?: { label: string; href: string; newTab?: boolean };
+  gone?: boolean;
 } & Omit<HTMLAttributes<HTMLDivElement>, 'title'>) {
   return (
-    <div {...rest} className={cx('empty', className)}>
+    <div {...rest} className={cx('empty', className)} data-gone={gone ? '' : undefined}>
       {icon && <span className="empty-i"><Icon name={icon} size={20} /></span>}
       <p className="empty-t">{title}</p>
       {children && <div className="empty-b">{children}</div>}

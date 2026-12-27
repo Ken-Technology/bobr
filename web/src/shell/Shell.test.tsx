@@ -241,6 +241,47 @@ describe('shell', () => {
     ]);
   });
 
+  it('drops a page whose empty state is marked gone, whatever words it says it in, and not one whose empty state is not', async () => {
+    const page = { state: 'there' as 'there' | 'empty' | 'gone' };
+    function Maybe() {
+      const h = useContext(HeaderRoot);
+      const [, draw] = useState(0);
+      const at = location.hash;
+      // The header of a page that is not there still reports itself, under the name it has then.
+      useEffect(() => h?.viewed?.({ href: at, label: page.state === 'gone' ? 'Trace not found' : 'invoke_agent support-bot' }));
+      const to = (state: typeof page.state) => () => {
+        page.state = state;
+        draw((n) => n + 1);
+      };
+      return (
+        <>
+          <button type="button" onClick={to('empty')}>Empty</button>
+          <button type="button" onClick={to('gone')}>Gone</button>
+          {page.state === 'empty' && <EmptyState title="No steps yet" />}
+          {page.state === 'gone' && <EmptyState gone title="This trace is not stored." />}
+        </>
+      );
+    }
+    found.screen = { path: 'traces', render: () => <Maybe /> };
+    const { user } = renderWithApp({ hash: '#/traces/t/4bf92f3577b34da6a3ce000000000017' });
+    const kept = () => recent('demo', ANA).map((r) => [r.href, r.label]);
+    await waitFor(() => expect(kept()).toEqual([['#/traces/t/4bf92f3577b34da6a3ce000000000017', 'invoke_agent support-bot']]));
+    // An object that is there and has nothing yet stays a viewed page.
+    await user.click(screen.getByRole('button', { name: 'Empty' }));
+    await screen.findByText('No steps yet');
+    await act(async () => {});
+    expect(kept()).toHaveLength(1);
+    // The page says its object is not there: the row goes, under whatever name it was kept, and stays out.
+    await user.click(screen.getByRole('button', { name: 'Gone' }));
+    await screen.findByText('This trace is not stored.');
+    await waitFor(() => expect(kept()).toEqual([]));
+    act(() => {
+      location.hash = '#/traces/t/4bf92f3577b34da6a3ce000000000017?view=tree';
+    });
+    await act(async () => {});
+    expect(kept()).toEqual([]);
+  });
+
   it('drops a recently viewed page the first time it answers that no such object is there, and does not keep it again', async () => {
     const page = { gone: false };
     function Maybe() {
@@ -329,6 +370,51 @@ describe('shell', () => {
     await user.click(more);
     await user.keyboard('{ArrowDown}');
     expect(screen.queryByRole('dialog', { name: 'More' })).toBeTruthy();
+  });
+
+  it('closes the More sheet when Ctrl+K opens the palette over it, so Escape closes the palette and More has the focus', async () => {
+    onPhone();
+    const { user } = renderWithApp();
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    const more = within(bar).getByRole('button', { name: 'More' });
+    await user.click(more);
+    expect(screen.getByRole('dialog', { name: 'More' })).toBeTruthy();
+    await user.keyboard('{Control>}k{/Control}');
+    const field = await screen.findByRole('combobox', { name: 'Search' });
+    // One thing is open: the palette. The sheet under it would hear Escape first and take the focus out of the field.
+    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(field);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search' })).toBeNull());
+    expect(document.activeElement).toBe(more);
+  });
+
+  it('follows the device once signed in, with no theme switch on the page', async () => {
+    // The device's setting, and a window wider than a phone.
+    const device = { light: false, listeners: new Set<() => void>() };
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => {
+      const theme = query === '(prefers-color-scheme: light)';
+      return {
+        get matches() {
+          return theme && device.light;
+        },
+        addEventListener: (_: string, fn: () => void) => theme && device.listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => theme && device.listeners.delete(fn),
+      };
+    }));
+    renderWithApp();
+    await screen.findByRole('complementary');
+    // Neither the account menu nor the More sheet is open: nothing on the page shows the theme.
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Theme' })).toBeNull();
+    expect(document.documentElement.classList.contains('light')).toBe(false);
+    device.light = true;
+    act(() => device.listeners.forEach((fn) => fn()));
+    expect(document.documentElement.classList.contains('light')).toBe(true);
+    device.light = false;
+    act(() => device.listeners.forEach((fn) => fn()));
+    expect([...document.documentElement.classList]).toEqual(['dark']);
   });
 
   it('scrolls only the More list, fading its foot while more is below, under a pinned theme and Sign out', async () => {

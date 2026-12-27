@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { useTheme } from './theme';
+import { setTheme, useTheme } from './theme';
 
 // device is a matchMedia whose light query matches while light is set; change() tells its listeners.
 function device(light: boolean) {
@@ -68,6 +68,20 @@ describe('the theme', () => {
     expect(localStorage.getItem('bobr-theme')).toBeNull();
     unmount();
     expect(d.state.listeners.size).toBe(0);
+  });
+
+  it('switches only the theme: a class another part of the page put on the document stays', async () => {
+    const d = device(false);
+    await boot();
+    // The kit page of the demo marks the document so it grows for a full-page screenshot.
+    document.documentElement.classList.add('kit-tall');
+    renderHook(() => useTheme());
+    act(() => d.change(true));
+    expect([...document.documentElement.classList].sort()).toEqual(['kit-tall', 'light']);
+    act(() => setTheme('dark'));
+    expect([...document.documentElement.classList].sort()).toEqual(['dark', 'kit-tall']);
+    act(() => setTheme('light'));
+    expect([...document.documentElement.classList].sort()).toEqual(['kit-tall', 'light']);
   });
 
   it('keeps a picked theme when the device changes', async () => {

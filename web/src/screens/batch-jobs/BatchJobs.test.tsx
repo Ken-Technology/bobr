@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, timeOfDay } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
+import { recent } from '../../shell/recent';
 import { statusOf } from '../../ui/status';
 import { shortId } from './batch';
 import { batchData, batchRoutes, T0 } from './fixtures';
@@ -313,6 +314,8 @@ describe('batch jobs', () => {
     expect(screen.getByText('The id in the address matches no job on this server.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Copy the id/ })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Batch job' })).toBeTruthy();
+    // A job that is not there is no page to come back to: Search does not list it under Recently viewed.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
     expect(screen.queryByText(/not found/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });

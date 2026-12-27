@@ -189,7 +189,7 @@ export function IdentityPage({ id }: { id: string }) {
     let body: ReactNode = null;
     if (!valid) {
       body = (
-        <EmptyState icon="book" title="Not a catalog identity" action={back}>
+        <EmptyState gone icon="book" title="Not a catalog identity" action={back}>
           A catalog model is &lt;lab&gt;/&lt;model&gt;, such as acme/swift-3.
         </EmptyState>
       );

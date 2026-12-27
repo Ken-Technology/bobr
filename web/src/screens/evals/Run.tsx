@@ -90,7 +90,7 @@ export function RunPage({ id, openCase }: { id: string; openCase?: string }) {
   let body;
   if (gone) {
     body = (
-      <EmptyState icon="eval" title={`No run ${id}`} action={<Button href="#/evals">All evals</Button>}>
+      <EmptyState gone icon="eval" title={`No run ${id}`} action={<Button href="#/evals">All evals</Button>}>
         No run of this project has this id.
       </EmptyState>
     );
