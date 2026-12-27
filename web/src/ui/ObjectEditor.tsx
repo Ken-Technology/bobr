@@ -5,9 +5,16 @@
 // typed form, checks the change with the server's dry run and says it as sentences (describeChange),
 // then takes an optional note and saves. Save writes the whole spec with the version the drawer opened
 // at, so a change someone made meanwhile is refused (409), not overwritten: the editor then offers the
-// latest version with the person's edits on top. Every error and server answer shows in the footer,
-// which is always in view. Its More menu copies the stored object as JSON, read only, for the API, and
-// holds Delete. It never shows a spec as JSON. Styled by styles/object-editor.css.
+// latest version with the person's edits on top.
+//
+// The sheet's bar holds the collapse chevron, the title, the More menu (Copy as JSON, read only, for the
+// API, and Delete), an outline Cancel and the step's one filled button. On the form that button is Review
+// changes for a stored object, off until something changed, and Review and create for a new one, off
+// until its required fields are filled (its name, and what the form's ready names). The review step has
+// three controls: the chevron, which closes and asks first when there are unsaved changes, Back, and the
+// filled Save or Create. Every error and server answer shows in a footer, which is drawn only while there
+// is something to say and is then always in view. A new object's Name is the first row of the sheet's
+// label-left grid. It never shows a spec as JSON. Styled by styles/object-editor.css.
 import {
   Component, type KeyboardEvent, type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useId,
   useLayoutEffect, useMemo, useRef, useState,
@@ -23,7 +30,7 @@ import '../styles/object-editor.css';
 import { ChangeLine } from './ChangeLine';
 import { ConfirmDialog, Term } from './form';
 import { type FormContext, Holds, type Problem, type Problems } from './formContext';
-import { Button, Field, Icon, IconButton } from './kit';
+import { Button, Field, Icon } from './kit';
 import { type MoreItem, MoreMenu } from './MoreMenu';
 import { NoteField } from './NoteField';
 import { Sheet } from './Sheet';
@@ -61,8 +68,14 @@ export interface ObjectEditorProps<S> {
   // suggestedName fills a new object's Name field, which stays editable: a template's name. It is ignored
   // for a stored object and where name fixes the name.
   suggestedName?: string;
-  // preview draws the draft beside the form, in the sheet's preview slot: the chart an alert would watch.
+  // preview draws the draft beside the form, in the sheet's preview slot: the chart an alert would watch. It
+  // is called while the editor draws, so it returns what to draw and calls no hook itself. When it returns
+  // nothing (undefined, null, false, '') the sheet is not split; when it throws, or what it returned does,
+  // its place says the preview could not be drawn.
   preview?(draft: S): ReactNode;
+  // ready says a new object's required fields are filled, so Review and create can run: without it only the
+  // Name the editor asks for is required. It is not asked for a stored object, which waits for a change.
+  ready?(draft: S, name: string): boolean;
   onClose(): void;
   onSaved(saved: ApiObject): void;
   onDeleted?(): void; // when set, a stored object shows Delete in the More menu
@@ -194,11 +207,16 @@ export function useBehalf(): Behalf {
 // draw the stored spec, with the error that stopped it.
 const cannotDraw = (noun: string, error: string) =>
   `This form cannot show the stored ${noun} as it is (${error}). Press Review changes to let bobr say what is wrong, or copy it as JSON from the More menu.`;
+// PREVIEW_FAILED stands in the preview's place when it cannot be drawn: the form beside it is whole.
+const PREVIEW_FAILED = 'The preview could not be drawn.';
+// nothing says a part drew nothing: what React draws as no element at all.
+const nothing = (node: ReactNode) => node === undefined || node === null || node === false || node === true || node === '';
 
 // FormBoundary catches a part of the form that cannot draw the draft (a spec of a shape the form does not
 // expect, written by the CLI), so the drawer and the page stay and the draft is kept: it says so in that
-// part's place. A new draft (reset) draws the part again.
-interface BoundaryProps { reset: string; noun: string; children: ReactNode }
+// part's place, or fallback when the part has words of its own for it. A new draft (reset) draws the part
+// again. onFail hears of each failure.
+interface BoundaryProps { reset: string; noun: string; children: ReactNode; fallback?: ReactNode; onFail?(): void }
 class FormBoundary extends Component<BoundaryProps, { failed: string | null; reset: string }> {
   constructor(props: BoundaryProps) {
     super(props);
@@ -213,8 +231,13 @@ class FormBoundary extends Component<BoundaryProps, { failed: string | null; res
     return { failed: err instanceof Error ? err.message : String(err) };
   }
 
+  componentDidCatch() {
+    this.props.onFail?.();
+  }
+
   render() {
-    return this.state.failed !== null ? <p className="oe-note err">{cannotDraw(this.props.noun, this.state.failed)}</p> : this.props.children;
+    if (this.state.failed === null) return this.props.children;
+    return this.props.fallback ?? <p className="oe-note err">{cannotDraw(this.props.noun, this.state.failed)}</p>;
   }
 }
 
@@ -276,6 +299,9 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   // focusNext is the footer button that takes the focus once the next render draws it, after an answer
   // that removed or turned off the one that had it.
   const [focusNext, setFocusNext] = useState<string | null>(null);
+  // broken: the form could not draw the stored spec, so nothing in it can change: the review still runs, for
+  // bobr to say what is wrong.
+  const [broken, setBroken] = useState(false);
 
   const uid = useId();
   const titleId = `${uid}-title`;
@@ -327,6 +353,17 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   // A stored object someone deleted meanwhile (gone) has nothing left to delete.
   const canDelete = !!p.onDeleted && !!base && editable && !gone;
   const locked = !editable || busy !== null;
+  // canReview is what the form's filled button waits for: a new object's required fields (its name, and what
+  // the form's ready names), a stored object's first change. A stored object that came with a problem can be
+  // reviewed at once: the press says the problem and goes to its field.
+  const named = !askName || name.trim() !== '';
+  const brokenAsStored = () => {
+    const q = attempt(() => p.problem?.(draft, name, stored), undefined);
+    return holding.length > 0 || (q !== undefined && (!Array.isArray(q) || q.length > 0));
+  };
+  const canReview = isNew
+    ? named && attempt(() => p.ready?.(draft, name) ?? true, true)
+    : unsaved || broken || brokenAsStored();
 
   // Entering the review puts the focus on the note, with the review read from the top; going back
   // puts the form where it was and the focus on Review changes.
@@ -485,7 +522,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   });
 
   async function runReview() {
-    if (busy !== null || !editable || conflict !== null || gone) return;
+    if (busy !== null || !editable || conflict !== null || gone || !canReview) return;
     setNote(null);
     setFieldErrors([]);
     const mine = attempt(() => p.problem?.(draft, name, stored), undefined);
@@ -593,6 +630,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     setReview(null);
     setStep('form');
     setFormKey((k) => k + 1);
+    setBroken(false);
     setFocusNext('.oe-go');
     const by = [latest.updated_at && `changed ${dateShort(latest.updated_at)}`, latest.updated_by && `by ${latest.updated_by}`].filter(Boolean).join(' ');
     setNote({ tone: 'muted', text: `Loaded version ${latest.version}${by ? `, ${by}` : ''}. Your changes are on top of it: review them again.` });
@@ -671,21 +709,16 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   ];
 
   const inReview = step === 'review' && review !== null;
-  // named is the object in words: its noun, then its name ("Budget team-a"), or for settings, which are
+  // which is the object in words: its noun, then its name ("Budget team-a"), or for settings, which are
   // named for what they set, that and the word settings ("Project settings").
-  const named = kind === 'settings' ? <>{isNew ? `New ${name} settings` : `${cap(name)} settings`}</>
+  const which = kind === 'settings' ? <>{isNew ? `New ${name} settings` : `${cap(name)} settings`}</>
     : <>{isNew ? `New ${noun}` : cap(noun)} <span className="mono">{name}</span></>;
   // doneText is what the toast says after a write: "Created budget `team-a`.", "Saved the project settings."
   const doneText = (verb: 'Created' | 'Saved' | 'Deleted', of: string) =>
     (kind === 'settings' ? `${verb} the ${of} settings.` : `${verb} ${noun} \`${of}\`.`);
   // A version 0 object was never written (the server reads settings that way before their first write).
   const stamped = base && base.version > 0 ? base : undefined;
-  const title = inReview ? (
-    <span className="oe-title">
-      <IconButton icon="chevr" label="Back to the form" className="oe-back" onClick={back} />
-      <span id={titleId}>Review changes</span>
-    </span>
-  ) : (
+  const title = inReview ? <span id={titleId} className="oe-title">Review changes</span> : (
     <span id={titleId} className="oe-title">
       {p.title !== undefined ? p.title : base ? (
         <>
@@ -702,15 +735,12 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   // A tag sits beside the name, outside the element that names the drawer.
   const titled = !inReview && base && p.tag ? <span className="oe-title">{title}{p.tag}</span> : title;
 
-  // The footer's line: what went wrong or what the server said, else where the draft stands.
-  let status: string;
+  // The footer's line: what went wrong or what the server said, else what the bar's buttons cannot say. Where
+  // the draft stands (nothing changed yet, a check on its way) is the filled button's own state and words.
+  let status = '';
   if (!editable) status = `You can read this ${noun}. Changing it needs the ${role} role.`;
   else if (inReview && !fresh) status = 'Changed since your review. Go back and review it again to save.';
-  else if (inReview) status = '';
-  else if (busy === 'review') status = 'Checking with a dry run';
-  else if (review && !fresh) status = 'Changed since your review. Review it again to save.';
-  else if (isNew) status = `New ${noun}, not saved yet`;
-  else status = unsaved ? 'Not saved yet' : 'No changes yet';
+  else if (!inReview && busy !== 'review' && review && !fresh) status = 'Changed since your review. Review it again to save.';
   const statusView = note ? (
     <div className={`oe-status ${note.tone}`} role={note.tone === 'err' ? 'alert' : 'status'}>
       <span>{note.text}</span>
@@ -746,18 +776,21 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       </Button>
     );
   } else {
+    // Off until there is something to review; its title says what it waits for.
+    const waits = canReview ? undefined : !isNew ? 'Nothing changed yet.' : named ? 'Fill in the required fields first.' : 'Give it a name first.';
     primary = (
-      <Button variant="primary" className="oe-go" aria-disabled={busy !== null || undefined} onClick={() => void runReview()}>
-        {busy === 'review' ? 'Checking' : 'Review changes'}
+      <Button variant="primary" className="oe-go" disabled={!canReview} title={waits} aria-disabled={busy !== null || undefined}
+        onClick={() => void runReview()}>
+        {busy === 'review' ? 'Checking' : isNew ? 'Review and create' : 'Review changes'}
       </Button>
     );
   }
 
-  // The footer: the More menu (Back in the review), then where the draft stands or what went wrong, always in
-  // view, then the review's other ways on.
+  // The footer: what went wrong or what the server said, always in view, then the review's other ways on after
+  // an answer that turned Save off. It is in the page from the start and hidden while it has nothing to say.
+  const quiet = !note && status === '' && !(inReview && (conflict !== null || gone));
   const footer = (
-    <div className="oe-foot">
-      {inReview ? <Button onClick={back}>Back</Button> : <MoreMenu items={moreItems} placement="up" />}
+    <div className="oe-foot" hidden={quiet}>
       {statusView}
       {inReview && conflict !== null && (
         <Button className="oe-load" aria-disabled={busy !== null || undefined} onClick={() => void loadLatest()}>
@@ -768,45 +801,67 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     </div>
   );
 
+  // The stored version, said beside the title while the form shows. A part of a larger object (title set: a
+  // channel of the project settings) says whose version it is; a new part, a new thing, shows none.
+  const versionLine = !inReview && stamped && !p.newPart ? (
+    <span className="oe-meta">
+      {p.title !== undefined ? <>{which}, version {stamped.version}</> : <>Version {stamped.version}</>}
+      {stamped.updated_at && <>, changed {dateShort(stamped.updated_at)}</>}
+      {stamped.updated_by && <> by {stamped.updated_by}</>}
+    </span>
+  ) : undefined;
+
+  // The preview of the draft. Its function is called here, so one that returns nothing leaves the sheet whole,
+  // and one that throws gets its own short line; what it returns is drawn inside a boundary with the same line.
+  let preview: ReactNode;
+  if (p.preview) {
+    const failed = <p className="oe-note muted">{PREVIEW_FAILED}</p>;
+    let drawn: ReactNode = failed;
+    try {
+      drawn = p.preview(draft);
+    } catch {
+      preview = failed;
+    }
+    if (preview === undefined && !nothing(drawn)) preview = <FormBoundary reset={key} noun={noun} fallback={failed}>{drawn}</FormBoundary>;
+  }
+
   return (
-    <Sheet initialFocus={base ? 'title' : 'field'} title={titled} onClose={requestClose} cancelLabel={editable ? 'Cancel' : 'Close'}
-      primary={primary} footer={footer} size={p.wide ? 'wide' : 'md'} className="oe oe-sheet" aria-labelledby={titleId}
-      preview={p.preview && (
-        <FormBoundary reset={key} noun={noun}>
-          <Draw form={() => p.preview!(draft)} />
-        </FormBoundary>
-      )}>
+    <Sheet initialFocus={base ? 'title' : 'field'} title={titled} sub={versionLine} onClose={requestClose}
+      cancelLabel={inReview ? 'Back' : editable ? 'Cancel' : 'Close'} onCancel={inReview ? back : undefined}
+      more={inReview ? undefined : <MoreMenu items={moreItems} />} primary={primary} footer={footer} size={p.wide ? 'wide' : 'md'}
+      className="oe oe-sheet" aria-labelledby={titleId} preview={preview}>
       <div ref={scroll} className="oe-scroll">
         {/* The form stays drawn under the review, so going back finds it as it was. */}
         <div className="oe-form" hidden={inReview}>
+          {/* The draft in words, in the fields' column. */}
           {p.summary && (
-            <FormBoundary reset={key} noun={noun}>
-              <Draw form={() => p.summary!(draft)} />
-            </FormBoundary>
-          )}
-          {/* A part of a larger object (title set: a channel of the project settings) says whose version it is;
-              a new part, a new thing, shows none. */}
-          {stamped && !p.newPart && (
-            <div className="oe-meta">
-              {p.title !== undefined ? <>{named}, version {stamped.version}</> : <>Version {stamped.version}</>}
-              {stamped.updated_at && <>, changed {dateShort(stamped.updated_at)}</>}
-              {stamped.updated_by && <> by {stamped.updated_by}</>}
+            <div className="oe-sum">
+              <FormBoundary reset={key} noun={noun}>
+                <Draw form={() => p.summary!(draft)} />
+              </FormBoundary>
             </div>
           )}
+          {/* Name is a row of the sheet's grid like the form's own sections: its title at the left, the field
+              and its help at the right. The title is for the eye only: the field's label names it. */}
           {askName && (
-            <Field label="Name" hint={p.nameHint ?? NAME_HINT} error={ctxError('name')} className="oe-name">
-              <input className="input mono" value={name} autoComplete="off" spellCheck={false} readOnly={locked}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setNote(null);
-                  setFieldErrors([]);
-                }}
-                onKeyDown={onEnter(() => void runReview())} />
-            </Field>
+            <div className="fsec oe-name-sec">
+              <div className="fsec-h"><h3 aria-hidden="true">Name</h3></div>
+              <div className="fsec-body">
+                <Field label="Name" hint={p.nameHint ?? NAME_HINT} error={ctxError('name')} className="oe-name">
+                  <input className="input mono" value={name} autoComplete="off" spellCheck={false} readOnly={locked}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setNote(null);
+                      setFieldErrors([]);
+                    }}
+                    onKeyDown={onEnter(() => void runReview())} />
+                </Field>
+              </div>
+            </div>
           )}
           <fieldset ref={fields} className="oe-fields" disabled={locked} onInput={() => { brought.current ??= heldNow(); }}>
             <Holds.Provider value={hold}>
-              <FormBoundary key={formKey} reset={key} noun={noun}>
+              <FormBoundary key={formKey} reset={key} noun={noun} onFail={() => setBroken(true)}>
                 <Draw form={() => p.children(draft, set, ctx)} />
               </FormBoundary>
             </Holds.Provider>
@@ -815,38 +870,48 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
         {inReview && (
           <div className="oe-review">
             <p className="oe-meta oe-which">
-              {named}{stamped && `, version ${stamped.version}`}
+              {which}{stamped && `, version ${stamped.version}`}
             </p>
             {review.notice && <div className="oe-notice">{review.notice}</div>}
-            <p className="oe-dry">
-              <Icon name="check" size={14} />
-              bobr checked this with a dry run. Nothing is saved yet.
-            </p>
-            <h3 className="oe-h">{isNew ? 'What it creates' : 'What changes'}</h3>
-            <ul className="oe-lines">
-              {(review.lines.length ? review.lines : ['Nothing in its settings changes.']).map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}
-            </ul>
-            {p.extra && (
-              <div className="oe-extra">
-                <FormBoundary reset={review.key} noun={noun}>
-                  <Draw form={() => p.extra!(stored, review.draft)} />
-                </FormBoundary>
+            {/* Two rows of the sheet's grid: what the save does, then the note it is saved with. */}
+            <div className="fsec oe-rsec">
+              <div className="fsec-h"><h3 className="oe-h">{isNew ? 'What it creates' : 'What changes'}</h3></div>
+              <p className="fsec-d oe-dry">
+                <Icon name="check" size={14} />
+                bobr checked this with a dry run. Nothing is saved yet.
+              </p>
+              <div className="fsec-body">
+                <ul className="oe-lines">
+                  {(review.lines.length ? review.lines : ['Nothing in its settings changes.']).map((l, i) => <li key={i}><ChangeLine text={l} /></li>)}
+                </ul>
+                {p.extra && (
+                  <div className="oe-extra">
+                    <FormBoundary reset={review.key} noun={noun}>
+                      <Draw form={() => p.extra!(stored, review.draft)} />
+                    </FormBoundary>
+                  </div>
+                )}
+                {review.warnings.length > 0 && (
+                  <div className="oe-warn" role="status">
+                    <b>bobr warns, but would save:</b>
+                    <ul>{review.warnings.map((w, i) => <li key={i}>{checkText(w)}</li>)}</ul>
+                  </div>
+                )}
               </div>
-            )}
-            {review.warnings.length > 0 && (
-              <div className="oe-warn" role="status">
-                <b>bobr warns, but would save:</b>
-                <ul>{review.warnings.map((w, i) => <li key={i}>{checkText(w)}</li>)}</ul>
+            </div>
+            <div className="fsec oe-rsec">
+              <div className="fsec-h"><h3 aria-hidden="true">Note</h3></div>
+              <div className="fsec-body">
+                <NoteField value={reason} error={errors.reason} inputRef={reasonRef} onEnter={() => void save()}
+                  onChange={(v) => {
+                    setReason(v);
+                    setErrors((e) => ({ ...e, reason: undefined }));
+                  }} />
+                {needsBehalf || behalfOpen ? behalfField : (
+                  <Button size="sm" variant="ghost" icon="plus" className="oe-add" onClick={() => setBehalfOpen(true)}>Add who this change is for</Button>
+                )}
               </div>
-            )}
-            <NoteField value={reason} error={errors.reason} inputRef={reasonRef} onEnter={() => void save()}
-              onChange={(v) => {
-                setReason(v);
-                setErrors((e) => ({ ...e, reason: undefined }));
-              }} />
-            {needsBehalf || behalfOpen ? behalfField : (
-              <Button size="sm" variant="ghost" icon="plus" className="oe-add" onClick={() => setBehalfOpen(true)}>Add who this change is for</Button>
-            )}
+            </div>
           </div>
         )}
       </div>

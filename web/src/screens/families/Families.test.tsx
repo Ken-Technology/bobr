@@ -96,7 +96,7 @@ describe('families', () => {
     await user.click(within(drawer).getByRole('combobox', { name: 'Model it runs' }));
     await user.click(await within(drawer).findByRole('option', { name: /^small-1/ }));
     expect((within(drawer).getByLabelText('Follow') as HTMLSelectElement).value).toBe('latest');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await within(drawer).findByText(/dry run/);
     expect(reviewLines(drawer)).toEqual([
       'Created the family.',
@@ -124,7 +124,7 @@ describe('families', () => {
     const drawer = await screen.findByRole('dialog', { name: 'New family' });
     await user.type(within(drawer).getByLabelText('Name'), 'bad');
     await user.type(within(drawer).getByLabelText('Catalog family'), 'swift');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect((await within(drawer).findAllByText('Write the catalog family as lab/line, like acme/swift.')).length).toBeGreaterThan(0);
     expect(within(drawer).getAllByText('Pick the model the family runs now.').length).toBeGreaterThan(0);
     expect(writes).toHaveLength(0);
@@ -151,7 +151,7 @@ describe('families', () => {
     await user.type(within(drawer).getByLabelText('Catalog family'), 'acme/swift');
     await user.click(within(drawer).getByRole('combobox', { name: 'Model it runs' }));
     await user.click(await within(drawer).findByRole('option', { name: /^small-1/ }));
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect((await within(drawer).findAllByText('family swift is at version 4, not 0')).length).toBeGreaterThan(0);
     expect(within(drawer).queryByRole('button', { name: 'Create family' })).toBeNull();

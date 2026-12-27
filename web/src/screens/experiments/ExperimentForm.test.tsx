@@ -59,7 +59,7 @@ async function newOn(user: UserEvent, op: string, name = `reply-${++seq}`): Prom
 }
 
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 
@@ -100,7 +100,7 @@ async function standalone(object: ApiObject) {
   render(<SessionProvider><ExperimentForm object={object} onClose={() => undefined} onSaved={onSaved} /></SessionProvider>);
   const drawer = await screen.findByRole('dialog', { name: `experiment ${object.name}` });
   // The session has said who is signed in, and the operations are read.
-  await within(drawer).findByRole('button', { name: 'Review changes' });
+  await within(drawer).findByRole('button', { name: /^Review (changes|and create)$/ });
   await within(drawer).findByRole('radiogroup', { name: 'Control' });
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0));
@@ -229,7 +229,7 @@ describe('experiment form', () => {
     await waitFor(() => expect((within(drawer).getByRole('combobox', { name: 'Primary measure' }) as HTMLInputElement).value).toBe('Cost per call'));
     await pick(user, drawer, 'Primary measure', 'nope');
     await user.click(within(drawer).getByRole('button', { name: 'Once, at a set size' }));
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toMatch(/^Pick an operation\. 2 more problems to fix\./);
     // The primary measure's problem sits under its own field, which carries its full path.
     const primary = drawer.querySelector('[data-field="primary.metric"]') as HTMLElement;
@@ -248,7 +248,7 @@ describe('experiment form', () => {
     await user.click(button(drawer, 'Add a guardrail'));
     // A new row's limit starts empty.
     expect((within(drawer).getByRole('spinbutton', { name: 'Guardrail 1: worse by at most' }) as HTMLInputElement).value).toBe('');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Guardrail 1: pick a measure and how much worse it may get.');
     expect(puts(calls)).toHaveLength(0);
   });
@@ -363,7 +363,7 @@ describe('experiment form', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Once, at a set size' }));
     const units = within(drawer).getByRole('spinbutton', { name: 'Units per variant' });
     expect(within(drawer).getByText('units', { selector: '.numf-u' })).toBeTruthy();
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(within(footerOf(drawer)).getByRole('alert').textContent).toBe('Once at a set size needs the units per variant.');
     expect(document.activeElement).toBe(units);
     expect(puts(calls)).toHaveLength(0);

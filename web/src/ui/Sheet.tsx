@@ -3,9 +3,10 @@
 
 // Sheet is the full-height panel a create or an edit of more than three fields opens in. It is kit's
 // modal Panel (a dialog over a scrim, the page behind it inert, the focus moved in and given back, Escape
-// and a press on the scrim closing it) drawn wide, with Cancel and the caller's filled button in its
-// title bar. A form Section inside it is two columns: its title and hint at the left, its fields at the
-// right. Its CSS class is sht: kit's .sheet is the phone's More sheet.
+// and a press on the scrim closing it) with the bar of a sheet: a collapse chevron at the left, which
+// closes it, the title, then an outline Cancel and the caller's one filled button. A form Section inside
+// it is two columns: its title and hint at the left, its fields at the right. Its CSS class is sht: kit's
+// .sheet is the phone's More sheet.
 import { type HTMLAttributes, type ReactElement, type ReactNode, useId } from 'react';
 import { Button, Panel } from './kit';
 import '../styles/sheet.css';
@@ -15,17 +16,25 @@ function cx(...names: (string | false | undefined)[]): string {
 }
 
 // primary is the one filled button (Create, Save), drawn last in the title bar; cancelLabel names the
-// button before it, which calls onClose. preview splits the sheet: what the form builds, drawn at the
-// right (under the form on a phone). footer is a bar under the body, for a status line. size md is 880px,
-// wide 1120px; a sheet with a preview is 1120px. initialFocus is Panel's: the first field, or the title.
-// Tab goes the way a form is filled: the fields, then Cancel, the filled button and Close, which come
-// after the form in the page and are drawn in the title bar (Close at its left). A title that is more
-// than text names the dialog too, through aria-labelledby.
-export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', preview, footer, initialFocus = 'field', size = 'md', children, className, ...rest }: {
+// outline button before it, which calls onClose, or onCancel when the caller gives one (Back, in a second
+// step: the chevron still closes). more is drawn before Cancel, for a More menu. sub is a muted line
+// beside the title, outside the dialog's name: a version, where a template came from; a phone has no room
+// for it. preview splits the sheet: what the form builds, drawn at the right (under the form on a phone);
+// a preview that is nothing (undefined, null, false, '') does not split it. footer is a bar under the
+// body, for a line that must stay in view; one whose only child is hidden is not drawn. A sheet is 880px
+// wide, or 1040px with a preview; size "wide" is kept for its callers and draws as md. initialFocus is
+// Panel's: the first field, or the title. Tab goes the way a form is filled: the fields, then the more
+// menu, Cancel, the filled button and Close, which come after the form in the page and are drawn in the
+// title bar (Close at its left). A title that is more than text names the dialog too, through
+// aria-labelledby.
+export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCancel, more, sub, preview, footer, initialFocus = 'field', size = 'md', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   primary?: ReactNode;
   cancelLabel?: string;
+  onCancel?(): void;
+  more?: ReactNode;
+  sub?: ReactNode;
   preview?: ReactNode;
   footer?: ReactNode;
   initialFocus?: 'field' | 'title';
@@ -33,21 +42,27 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', preview
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const titleId = useId();
-  const split = preview !== undefined && preview !== null && preview !== false;
+  const split = preview !== undefined && preview !== null && preview !== false && preview !== '';
   return (
     <Panel
       {...rest}
       aria-labelledby={rest['aria-labelledby'] ?? titleId}
       modal
       actionsLast
-      title={<span id={titleId} className="sht-t">{title}</span>}
+      title={
+        <>
+          <h2 id={titleId} className="sht-t">{title}</h2>
+          {sub !== undefined && sub !== null && sub !== false && sub !== '' && <span className="sht-sub">{sub}</span>}
+        </>
+      }
       onClose={onClose}
       initialFocus={initialFocus}
       size={size}
       className={cx('sht', split && 'split', className)}
       actions={
         <>
-          <Button variant="ghost" onClick={() => onClose()}>{cancelLabel}</Button>
+          {more}
+          <Button onClick={() => (onCancel ?? onClose)()}>{cancelLabel}</Button>
           {primary}
         </>
       }

@@ -121,7 +121,7 @@ async function setNumber(user: UserEvent, input: HTMLElement, text: string) {
 }
 
 async function review(user: UserEvent, drawer: HTMLElement) {
-  await user.click(button(drawer, 'Review changes'));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await within(drawer).findByText(/dry run/);
 }
 
@@ -173,7 +173,7 @@ describe('model form', () => {
     const value = within(rule1).getByRole('textbox', { name: 'Value 1' });
     await user.clear(value);
     await user.type(value, 'fake-ear,fake-ear-2');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(alertOf(drawer).textContent).toBe('Rule 1: agent_listen names one value, with no comma.');
   });
 
@@ -223,7 +223,7 @@ describe('model form', () => {
     // The name takes typing once the session says the person may change models.
     await waitFor(() => expect((within(drawer).getByLabelText('Name') as HTMLInputElement).readOnly).toBe(false));
     await user.type(within(drawer).getByLabelText('Name'), 'small-9');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(alertOf(drawer).textContent).toMatch(/^Pick the vendor that serves this model\./);
     expect(puts(writes)).toHaveLength(0);
     await user.type(within(drawer).getByRole('combobox', { name: 'Vendor' }), 'fake-a');
@@ -267,7 +267,7 @@ describe('model form', () => {
     const drawer = await openEdit(user, 'large-1');
     const budgets = within(drawer).getByRole('group', { name: 'Thinking budgets' });
     await setNumber(user, spin(budgets, 'High'), '2000000');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(alertOf(drawer).textContent).toBe('The thinking budget at High is 0 to 1,000,000 tokens.');
     expect(document.activeElement).toBe(spin(budgets, 'High'));
     expect(spin(budgets, 'Low').getAttribute('aria-invalid')).toBeNull();
@@ -335,7 +335,7 @@ describe('model form', () => {
     await user.type(within(rules).getByRole('textbox', { name: 'Fact 1' }), 'colour');
     await user.type(within(rules).getByRole('textbox', { name: 'Value 1' }), 'red');
     await user.type(spin(rules, 'Price per unit, rule 1'), '0.01');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(alertOf(drawer).textContent).toBe(
       'Rule 1: "colour" is not a fact a rule can match. Use agent_listen, agent_speak, agent_think, bridge, diarize, language, quality, '
         + 'realtime, resolution, size or voice.',
@@ -360,7 +360,7 @@ describe('model form', () => {
     named.model.push(obj('model', 'odd-1', { ...VOICE, price: { per_unit: 1, unit_kind: 'second', unit_name: 'credits' } }));
     const { user } = renderWithApp({ routes: routes(writes, named), hash: '#/models/odd-1' });
     const drawer = await openEdit(user, 'odd-1');
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(alertOf(drawer).textContent).toBe("A unit name is only for the vendor's own unit. Pick that unit, or clear the name.");
     expect(document.activeElement).toBe(within(drawer).getByRole('textbox', { name: 'Unit name' }));
     expect(puts(writes)).toHaveLength(0);
@@ -374,7 +374,7 @@ describe('model form', () => {
     await user.selectOptions(within(drawer).getByRole('combobox', { name: 'Unit' }), 'vendor_unit');
     await user.type(within(drawer).getByRole('textbox', { name: 'Unit name' }), 'Credits');
     await user.click(within(drawer).getByRole('tab', { name: 'Per token' }));
-    await user.click(button(drawer, 'Review changes'));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     expect(alertOf(drawer).textContent).toBe('A unit name is 1 to 64 characters of a-z, 0-9 and _.');
     expect(within(drawer).getByRole('tab', { name: 'Per unit' }).getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(within(drawer).getByRole('textbox', { name: 'Unit name' }));
@@ -398,7 +398,7 @@ describe('model form', () => {
   // The form must not rewrite what it only shows: levels out of ladder order, an empty budget map, an
   // included price the catalog set, a family no family object names and a key it does not know all go back
   // as stored when the person reviews without a change.
-  it('sends a stored spec back untouched when the person reviews it without a change', async () => {
+  it('sends a stored spec back untouched but for the one field the person changed', async () => {
     const writes: ApiRequest[] = [];
     const ODD = {
       family: 'other', types: ['chat', 'realtime'],
@@ -411,8 +411,13 @@ describe('model form', () => {
     const drawer = await openEdit(user, 'odd-2');
     expect(within(drawer).getByRole('switch', { name: 'Included in a plan' }).getAttribute('aria-checked')).toBe('true');
     expect(spin(drawer, 'Input').disabled).toBe(true);
+    // An unchanged form has nothing to review, so one field changes: the rest goes back as stored.
+    expect(button(drawer, 'Review changes').disabled).toBe(true);
+    await user.click(button(drawer, 'Remove Low'));
     await review(user, drawer);
-    expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec: ODD, expected_version: 7 });
+    expect(bodyOf(puts(writes).at(-1)!)).toEqual({
+      spec: { ...ODD, capabilities: { ...ODD.capabilities, thinking_levels: ['high'] } }, expected_version: 7,
+    });
   });
 });
 

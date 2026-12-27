@@ -585,7 +585,7 @@ describe('observability', () => {
     expectFormFirst(drawer);
     await user.type(within(drawer).getByRole('combobox', { name: 'Group' }), 'notes');
     await user.keyboard('{Enter}');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await within(drawer).findByText(/dry run/);
     await user.click(within(drawer).getByRole('button', { name: 'Create operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

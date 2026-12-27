@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The kit page's group "panels": Peek and PeekLayout, Sheet, the folding Section and MessageCard, each state
-// once. A sheet covers the page, so it opens from a button, or by itself when the address ends in ?open=sheet
-// or ?open=split.
+// once. A sheet covers the page, so it opens from a button, or by itself when the address ends in ?open=sheet,
+// ?open=split or ?open=sheet-full.
 import { type ReactNode, useState } from 'react';
 import { duration } from '../lib/format';
 import { type Column, DataTable } from './DataTable';
-import { Section } from './form';
-import { Button, Card, Field, Segmented } from './kit';
+import { NumberField, Section, Select } from './form';
+import { Button, Card, Field, Pill, Segmented } from './kit';
 import { MessageCard } from './MessageCard';
+import { MoreMenu } from './MoreMenu';
 import { Peek, PeekLayout } from './Peek';
 import { Sheet } from './Sheet';
 
@@ -103,44 +104,64 @@ function PeekAlone({ tight }: { tight?: boolean }) {
   );
 }
 
-// long gives the folding section a title that wraps in the sheet's 200px column.
-function Fields({ long }: { long?: boolean }) {
+// Fields are an alert's, as the sheet lays any form out: each section's title and help in the left column, its
+// fields in the right one, each with its own help under it. edges adds what a label column must survive: a
+// plain title with a tag beside it, which goes under the title where the two do not fit on one line, and a
+// folding title long enough to wrap.
+function Fields({ edges }: { edges?: boolean }) {
   return (
     <>
-      <Section title="Name" hint="Letters, digits, dots and dashes. It shows in every list.">
-        <Field label="Name"><input className="input mono" defaultValue="errors-high" /></Field>
+      <Section title="Name" hint="Shown in the list and in the notice.">
+        <Field label="Name"><input className="input" defaultValue="Cost over $5.00 an hour" /></Field>
+        <Field label="Slug" error={edges ? undefined : 'Use lowercase letters, digits and dashes.'}>
+          <input className="input mono" defaultValue={edges ? 'cost-over-5' : 'cost over 5'} />
+        </Field>
       </Section>
-      <Section title="Rule" hint="When the alert fires.">
-        <Field label="Measure"><input className="input" defaultValue="Error rate" /></Field>
-        <Field label="Is over" hint="A share of the calls in the window."><input className="input" defaultValue="5%" /></Field>
+      <Section title="Rule" hint="The alert fires when this sentence is true.">
+        <Field label="Measure"><Select value="cost" options={[{ value: 'cost', label: 'Cost' }, { value: 'errors', label: 'Error rate' }]} onChange={() => undefined} /></Field>
+        <Field label="Is over" hint="In the 60 minutes before."><NumberField value={5} unit="USD" min={0} onChange={() => undefined} /></Field>
       </Section>
-      <Section fold title={long ? 'Advanced options with a long folding title' : 'Advanced'} defaultOpen={false} hint="Most alerts leave these alone.">
-        <Field label="For at least"><input className="input" defaultValue="5 minutes" /></Field>
-      </Section>
+      {edges && (
+        <>
+          <Section title="Exemptions" aside={<Pill tone="amber">Recounts when changed</Pill>} hint="Calls the rule leaves out.">
+            <Field label="Skip the tenant" hint="Its calls do not count."><Select value="" options={[{ value: 'acme', label: 'acme' }]} onChange={() => undefined} /></Field>
+          </Section>
+          <Section fold title="Advanced options with a long folding title" defaultOpen={false} hint="Most alerts leave these alone.">
+            <Field label="For at least"><input className="input" defaultValue="5 minutes" /></Field>
+          </Section>
+        </>
+      )}
     </>
   );
 }
 
-function SheetDemo({ split }: { split?: boolean }) {
-  const [open, setOpen] = useState(opened(split ? 'split' : 'sheet'));
+// kind picks the sheet: plain is 880px, one column of sections; split is the 1040px one with a preview; full is
+// the plain one with everything its bar and its foot can hold: a line beside the title, a more menu, and a
+// footer for a line that must stay in view.
+function SheetDemo({ kind }: { kind: 'plain' | 'split' | 'full' }) {
+  const key = { plain: 'sheet', split: 'split', full: 'sheet-full' }[kind];
+  const [open, setOpen] = useState(opened(key));
+  const close = () => setOpen(false);
   return (
     <>
-      <Button onClick={() => setOpen(true)}>{split ? 'Open the sheet with a preview' : 'Open the sheet'}</Button>
+      <Button onClick={() => setOpen(true)}>{{ plain: 'Open the sheet', split: 'Open the sheet with a preview', full: 'Open the sheet with a full bar' }[kind]}</Button>
       {open && (
         <Sheet
-          title="New alert"
-          onClose={() => setOpen(false)}
-          primary={<Button variant="primary" onClick={() => setOpen(false)}>Create alert</Button>}
-          footer={split ? <span className="muted">Nothing is saved until you create it.</span> : undefined}
-          preview={split ? (
+          title={kind === 'full' ? 'Alert cost-over-5' : 'New alert'}
+          sub={kind === 'full' ? 'Version 3, changed Nov 20 by ana@example.com' : undefined}
+          more={kind === 'full' ? <MoreMenu items={[{ key: 'copy', label: 'Copy as JSON', icon: 'copy', run: () => undefined }]} /> : undefined}
+          onClose={close}
+          primary={<Button variant="primary" onClick={close}>{kind === 'full' ? 'Review changes' : 'Create alert'}</Button>}
+          footer={kind === 'full' ? <span className="muted">Someone changed this alert since you opened it.</span> : undefined}
+          preview={kind === 'split' ? (
             <>
-              <h3 style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>Preview</h3>
-              <p className="muted" style={{ margin: '2px 0 16px', fontSize: 13 }}>The last 24 hours against this rule.</p>
+              <h3>Preview</h3>
+              <p>The last 6 hours against this rule.</p>
               <Card style={{ height: 180 }} />
             </>
           ) : undefined}
         >
-          <Fields long={split} />
+          <Fields edges={kind !== 'split'} />
         </Sheet>
       )}
     </>
@@ -187,6 +208,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
       </div>
     ),
   },
-  { title: 'Sheet', render: () => <SheetDemo /> },
-  { title: 'Sheet with a preview and a footer', render: () => <SheetDemo split /> },
+  { title: 'Sheet: 880px, a collapse chevron, an outline Cancel and one filled button', render: () => <SheetDemo kind="plain" /> },
+  { title: 'Sheet with a preview: 1040px, split', render: () => <SheetDemo kind="split" /> },
+  { title: 'Sheet with a line beside its title, a more menu and a footer', render: () => <SheetDemo kind="full" /> },
 ];

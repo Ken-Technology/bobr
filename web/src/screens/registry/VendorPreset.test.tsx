@@ -71,7 +71,7 @@ async function next(user: UserEvent, name: string): Promise<HTMLElement> {
 // reviewed presses Continue, then Review changes, and waits for the dry run.
 async function reviewed(user: UserEvent, name: string, writes: ApiRequest[]): Promise<HTMLElement> {
   const drawer = await next(user, name);
-  await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
   await waitFor(() => expect(writes).toHaveLength(1));
   return drawer;
 }
@@ -108,7 +108,7 @@ describe('vendors: add from a preset', () => {
     expect(screen.queryByLabelText('Preset')).toBeNull();
     expect(writes).toHaveLength(0);
     expect((within(drawer).getByLabelText('Base URL') as HTMLInputElement).value).toBe('https://api.groq.com/openai/v1');
-    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].path).toBe('/admin/v1/objects/vendor/my-groq');
     expect(writes[0].query.get('dry_run')).toBe('true');

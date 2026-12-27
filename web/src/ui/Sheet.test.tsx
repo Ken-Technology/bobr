@@ -139,7 +139,7 @@ describe('Sheet', () => {
     expect(css).not.toContain('1120px');
     expect(1280 - 8 - 1040).toBeGreaterThanOrEqual(228);
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).toContain('.panel.sht .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}');
+    expect(phone).toContain('.panel.sht .fsec,.panel.sht.split .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}');
     expect(phone).toContain('.sht-body{flex-direction:column;overflow:auto}');
   });
 
