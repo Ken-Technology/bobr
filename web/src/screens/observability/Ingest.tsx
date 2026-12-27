@@ -112,8 +112,9 @@ export function Ingest({ o, query }: { o: Obs; query?: URLSearchParams }) {
   const registering = asked !== null && mayRegister && NAME.test(asked) && listed && !known.has(asked) ? asked : null;
   const editing = admin && !!query?.has('edit');
   // close goes back to the page when the page opened the sheet, and puts the page's address in the place of the
-  // sheet's entry when the address alone did (the router's closeSheet), so Back never opens the sheet again. It leaves the address alone when it holds no sheet of this tab any more: none at all, or another page's
-  // (a save that was answered after the person went to #/channels?edit=ops-hook).
+  // sheet's entry when the address alone did (the router's closeSheet), so Back never opens the sheet again. It
+  // leaves the address alone when it holds no sheet of this tab any more: none at all, or another page's (a save
+  // that was answered after the person went to #/channels?edit=ops-hook).
   const close = () => {
     const now = parseHash(window.location.hash).query;
     if (onPage(PAGE) && SHEETS.some((k) => now.has(k))) closeSheet(HERE);

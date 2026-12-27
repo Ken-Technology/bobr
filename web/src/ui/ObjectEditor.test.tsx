@@ -875,6 +875,20 @@ describe('ObjectEditor', () => {
     expect(second.calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/objects/budget/support-cap')).toHaveLength(1);
   });
 
+  it('a reload that fails leaves the server\'s own answer and a Delete that can be pressed again', async () => {
+    const said = 'budget support-cap is at version 4, not 3';
+    for (const reload of [() => { throw new Error('the page is gone'); }, () => Promise.reject(new Error('the read failed'))]) {
+      const { user, calls, unmount } = await setup({ del: () => conflict(said), get: () => ({ body: { ...STORED, version: 4 } }), props: { onDeleted: vi.fn(), reload } });
+      const dialog = await openDelete(user);
+      const button = within(dialog).getByRole('button', { name: 'Delete budget' });
+      await user.click(button);
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(said);
+      await user.click(button);
+      await waitFor(() => expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(2));
+      unmount();
+    }
+  });
+
   it('keeps the server\'s own words for a delete refused at the same version, or when the object cannot be read again', async () => {
     const used = 'budget support-cap is still used by the alert Support spend';
     // Still used: the read answers the version the editor holds, so nothing changed and the refusal stands.

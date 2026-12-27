@@ -106,12 +106,12 @@ const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores. It c
 export const NO_BEHALF = 'Name the person or issue this change is for: a change key has to.';
 export const BEHALF_HINT = 'The person or issue you make this change for, such as OPS-142.';
 const BEHALF_HEADER = 'X-Bobr-On-Behalf-Of';
-// revertHelp explains "reverted" in the Delete confirm. A deleted object has no page, so no Changes tab:
-// the CLI brings it back.
 // changedText is what the Delete confirm says of an object that was changed since the editor read it, and is at
 // version now: what the next press of its button does. The words of the Delete on an object's own page.
 const changedText = (noun: string, version: number) =>
   `This ${noun} changed since the page read it, and is at version ${version} now. Delete ${noun} deletes that version.`;
+// revertHelp explains "reverted" in the Delete confirm. A deleted object has no page, so no Changes tab:
+// the CLI brings it back.
 const revertHelp = (kind: string, name: string) =>
   `A revert undoes an object's newest change from the change history. After a delete, bobr revert ${kind} ${name} on the CLI brings it back.`;
 
@@ -722,7 +722,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       // next press deletes it; the same one is a refusal. A read that fails leaves the server's own answer.
       if (err instanceof ApiError && err.status === 409 && err.code === 'conflict') {
         const name = base.name;
-        const now = await Promise.resolve(p.reload?.()).then((o) => o ?? getObject(kind, name)).catch(() => undefined);
+        const now = await Promise.resolve().then(() => p.reload?.()).then((o) => o ?? getObject(kind, name)).catch(() => undefined);
         if (now && now.version > version) {
           writing.current = false;
           setChangedTo(now.version);

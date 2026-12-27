@@ -290,10 +290,9 @@ function CountDot({ useCount }: { useCount: () => number | undefined }) {
 }
 
 // MoreSheet is the phone's list: Search, then the sections off the bar, the one the open page is in (active, a
-// section's key) marked. Only the list scrolls, fading at the
-// bottom while more of it is below; the theme switch and Sign out stay pinned under it. Escape closes
-// it through onEscape, which puts the focus back on the button that opened it. Search closes the sheet
-// and opens the palette, which gives the focus to More when it closes.
+// section's key) marked. Only the list scrolls, fading at the bottom while more of it is below; the theme switch
+// and Sign out stay pinned under it. Escape closes it through onEscape, which puts the focus back on the button
+// that opened it. Search closes the sheet and opens the palette, which gives the focus to More when it closes.
 function MoreSheet({ sections, active, onClose, onEscape, onSearch }: { sections: Section[]; active?: string; onClose(): void; onEscape(): void; onSearch(): void }) {
   const s = useSession();
   const list = useRef<HTMLDivElement>(null);

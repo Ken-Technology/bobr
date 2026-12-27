@@ -240,8 +240,9 @@ function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 
 // EntityLink names kind's name and links to its page. children replace the name as the text (the name
-// stays the card's title); with none, a dashboard is written as its words and anything else as its name. mono sets the name in the code font; by default only an id is (a model, a
-// run, a trace, a batch), and the name of anything else is plain.
+// stays the card's title); with none, a dashboard is written as its words and anything else as its name.
+// mono sets the name in the code font; by default only an id is (a model, a run, a trace, a batch), and the
+// name of anything else is plain.
 // variant "text" (default) is a link in the color of its text; "tag" is the record's tag beside a row or a
 // step: one outlined chip, the kind's icon and the name, the whole chip the link.
 // preview (default: the kinds that have one) opens the card on hover and on keyboard focus; Escape or

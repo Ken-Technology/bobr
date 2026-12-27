@@ -47,9 +47,8 @@ export function onPage(path: string): boolean {
 
 // goTo opens a form, in the address, as a step of the history. Closing one is the router's closeSheet: back to the
 // list when the list opened the form, in place of the form's entry when the address alone did, so Back never opens
-// the form again. It leaves the address alone when it holds no form of this list
-// any more (a save that was answered after the person went elsewhere): no form at all, or another page's, whose
-// address says ?new or ?edit too.
+// the form again. It leaves the address alone when it holds no form of this list any more (a save that was answered
+// after the person went elsewhere): no form at all, or another page's, whose address says ?new or ?edit too.
 export function goTo(path: string, query: URLSearchParams | undefined, open: Open): void {
   if (!open) {
     const now = parseHash(window.location.hash).query;
