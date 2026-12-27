@@ -219,8 +219,9 @@ function Project() {
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 // MISSING is what the page of an object that is not there says: "No operation named support.reply.", "No agent
-// named ci-bot".
+// named ci-bot". A page that says it in other words ("This trace is not stored.") marks its empty state gone.
 const MISSING = /^No \S.* named \S/;
+const GONE = '.empty[data-gone]';
 
 // SearchEntry opens the palette. The keys beside it are a hint for the eye; aria-keyshortcuts says them.
 function SearchEntry({ onOpen, button }: { onOpen(): void; button: RefObject<HTMLButtonElement | null> }) {
@@ -377,6 +378,9 @@ export function Shell() {
   const searchButton = useRef<HTMLButtonElement>(null);
   const openPalette = useCallback(() => setPalette(true), []);
   const phone = usePhone();
+  // The theme follows the device while the person has picked none, and something on the page must read it for
+  // that: the switches are in the account menu and the More sheet, which are closed most of the time.
+  useTheme();
   const moved = redirectFor(route);
   // An old address goes to its new place before anything draws.
   useLayoutEffect(() => {
@@ -398,11 +402,14 @@ export function Shell() {
   // A new page closes the More sheet.
   useEffect(() => setMore(false), [route.path]);
 
-  // Cmd+K, or Ctrl+K, opens the palette from anywhere, and closes it again.
+  // Cmd+K, or Ctrl+K, opens the palette from anywhere, and closes it again. It closes the More sheet as the
+  // sheet's Search row does: left open under the palette, the sheet would take the palette's Escape and move
+  // the focus out of its field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
       e.preventDefault();
+      setMore(false);
       setPalette((open) => !open);
     };
     window.addEventListener('keydown', onKey);
@@ -440,7 +447,8 @@ export function Shell() {
   useEffect(() => onReplaced((from, to) => movedRecent(project, from, to, who)), [project, who]);
   // And an object's page that answers "No operation named ..." (the object was deleted, or renamed somewhere
   // else) is dropped the first time it is opened, and not kept again. Every such page says it in its empty
-  // state's title, which is all the shell can read of a page: it looks as the page draws and as it changes.
+  // state, by its title or by the mark a page with other words puts on it (EmptyState's gone), which is all the
+  // shell can read of a page: it looks as the page draws and as it changes.
   const main = useRef<HTMLElement>(null);
   const object = route.rest.length > 0;
   useEffect(() => {
@@ -448,7 +456,7 @@ export function Shell() {
     gone.current = undefined;
     if (!el || !object) return;
     const look = () => {
-      if (![...el.querySelectorAll('.empty-t')].some((t) => MISSING.test(t.textContent ?? ''))) return;
+      if (!el.querySelector(GONE) && ![...el.querySelectorAll('.empty-t')].some((t) => MISSING.test(t.textContent ?? ''))) return;
       gone.current = pageOf(window.location.hash);
       forget(project, window.location.hash, who);
     };

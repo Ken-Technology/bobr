@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { money, tokens } from '../../lib/format';
+import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
 import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, fixtures } from './fixtures';
@@ -61,6 +62,8 @@ describe('trace view', () => {
     const main = document.querySelector('main')!;
     expect(within(main).getByText('This trace is not stored.')).toBeTruthy();
     expect(within(main).getByText('It is older than the kept period, or the id is wrong.')).toBeTruthy();
+    // A page that is not there is no page to come back to: Search does not list it under Recently viewed.
+    await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
     // Asking again would answer the same, and the server's own sentence is not for a person.
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(main.textContent).not.toContain(`trace ${id}`);
