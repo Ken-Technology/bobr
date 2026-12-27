@@ -20,6 +20,8 @@ const found = vi.hoisted(() => ({ screen: undefined as undefined | { path: strin
 vi.mock('./screens', async (importOriginal) => ({ ...(await importOriginal<typeof import('./screens')>()), findScreen: () => found.screen }));
 
 const names = (el: HTMLElement, role: 'link' | 'button') => within(el).getAllByRole(role).map((x) => x.textContent);
+// tabLabel is a tab's label without the number its list puts after it once it is read.
+const tabLabel = (tab: HTMLElement) => (tab.firstChild?.textContent ?? '').trim();
 const onBar = phoneBar(SECTIONS);
 const barLabels = onBar.map((x) => x.label);
 const moreLabels = SECTIONS.filter((x) => !onBar.includes(x)).map((x) => x.label);
@@ -255,8 +257,11 @@ describe('shell', () => {
       };
       return (
         <>
-          <button type="button" onClick={to('empty')}>Empty</button>
-          <button type="button" onClick={to('gone')}>Gone</button>
+          {/* The buttons are the page's header: its own state stands under it, in place of its body (./gone.ts). */}
+          <header>
+            <button type="button" onClick={to('empty')}>Empty</button>
+            <button type="button" onClick={to('gone')}>Gone</button>
+          </header>
           {page.state === 'empty' && <EmptyState title="No steps yet" />}
           {page.state === 'gone' && <EmptyState gone title="This trace is not stored." />}
         </>
@@ -330,9 +335,11 @@ describe('shell', () => {
       };
       return (
         <>
-          <button type="button" onClick={to(new ApiError(500, 'internal', 'the store is down'))}>Fail</button>
-          <button type="button" onClick={to(new ApiError(404, 'not_found', 'no session s-1'))}>Miss</button>
-          <button type="button" onClick={to(undefined, true)}>Words</button>
+          <header>
+            <button type="button" onClick={to(new ApiError(500, 'internal', 'the store is down'))}>Fail</button>
+            <button type="button" onClick={to(new ApiError(404, 'not_found', 'no session s-1'))}>Miss</button>
+            <button type="button" onClick={to(undefined, true)}>Words</button>
+          </header>
           {page.error !== undefined && <ErrorState error={page.error} onRetry={() => undefined} />}
           {/* The words alone are no mark: the shell reads the mark, never a page's sentence. */}
           {page.words && <EmptyState title="No session named s-1" />}
@@ -499,17 +506,22 @@ describe('shell', () => {
     renderWithApp({ hash: '#/vendors' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
-    const header = document.querySelector('header.hdr') as HTMLElement;
+    // The strip is the page's, drawn after the sidebar: it is waited for. A tab's label is its first text, whether
+    // or not its number has come after it ("Vendors 3").
+    const strip = await screen.findByRole('navigation', { name: 'Models' });
+    const header = strip.closest('header.hdr') as HTMLElement;
     expect(within(header).getByRole('heading', { name: 'Models' })).toBeTruthy();
-    expect(within(header).getByRole('link', { name: 'Vendors' }).getAttribute('aria-current')).toBe('page');
-    expect(within(within(header).getByRole('navigation', { name: 'Models' })).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog', 'Families', 'Review']);
+    const tabs = within(strip).getAllByRole('link');
+    expect(tabs.map(tabLabel)).toEqual(['Models', 'Vendors', 'Catalog', 'Families', 'Review']);
+    expect(tabs.filter((a) => a.getAttribute('aria-current') === 'page').map(tabLabel)).toEqual(['Vendors']);
   });
 
   it('lights Monitoring for Alerts', async () => {
     renderWithApp({ hash: '#/alerts' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
+    const strip = await screen.findByRole('navigation', { name: 'Monitoring' });
+    expect(within(strip).getAllByRole('link').filter((a) => a.getAttribute('aria-current') === 'page').map(tabLabel)).toEqual(['Alerts']);
   });
 
   it('opens Settings as a page of its own: its menu takes the place of the sidebar and of the phone bar', async () => {
