@@ -52,29 +52,38 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
   const phone = usePhone();
   const head = useRef<HTMLHeadingElement>(null);
   const [under, setUnder] = useState(false);
+  // measured is the title's text and the sheet's width at the last reading: a draw that changes neither (a
+  // key typed in a field) measures nothing.
+  const measured = useRef('');
   // fits measures the title as it is drawn beside the buttons, so it takes the mark off for the reading and
   // puts it back: nothing is painted in between.
-  const fits = useRef(() => {
+  const fits = useRef((again?: boolean) => {
     const t = head.current;
     const panel = t?.closest<HTMLElement>('.panel');
     if (!t || !panel) return;
+    const now = `${panel.clientWidth} ${t.textContent}`;
+    if (!again && now === measured.current) return;
+    measured.current = now;
     const was = panel.getAttribute('data-title');
     panel.removeAttribute('data-title');
     const cut = t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1;
     if (was !== null) panel.setAttribute('data-title', was);
     setUnder(cut);
   });
-  // After every draw: the title changes with the step (the review's is short) and with the object.
+  // After a draw: the title changes with the step (the review's is short) and with the object.
   useLayoutEffect(() => {
     if (phone) fits.current();
-    else setUnder(false);
+    else {
+      measured.current = '';
+      setUnder(false);
+    }
   });
   // And when the screen turns, or the title's own box changes (its font arrives).
   useLayoutEffect(() => {
     const t = head.current;
     const panel = t?.closest<HTMLElement>('.panel');
     if (!phone || !t || !panel || typeof ResizeObserver !== 'function') return;
-    const watch = new ResizeObserver(() => fits.current());
+    const watch = new ResizeObserver(() => fits.current(true));
     watch.observe(panel);
     watch.observe(t);
     return () => watch.disconnect();

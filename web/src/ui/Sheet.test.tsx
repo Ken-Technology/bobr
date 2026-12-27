@@ -313,6 +313,23 @@ describe('Sheet', () => {
       expect(screen.getByRole('dialog').hasAttribute('data-title')).toBe(false);
     });
 
+    it('does not measure again on a draw that changes neither the title nor the width, as a key typed in a field', () => {
+      onPhone();
+      sizes({ w: 326, h: 38 }, { w: 96, h: 38 });
+      const read = vi.mocked(Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!.get!);
+      const page = (value: string) => (
+        <Sheet title="budget quota.caller.ana-example-com.f13e92a8" onClose={nothing} primary={<Button variant="primary">Review changes</Button>}>
+          <input aria-label="Limit" value={value} onChange={nothing} />
+        </Sheet>
+      );
+      const { rerender } = render(page('1'));
+      expect(screen.getByRole('dialog').getAttribute('data-title')).toBe('under');
+      const before = read.mock.calls.length;
+      rerender(page('12'));
+      expect(read.mock.calls.length).toBe(before);
+      expect(screen.getByRole('dialog').getAttribute('data-title')).toBe('under');
+    });
+
     it('measures nothing on a wide screen: the title is cut with an ellipsis there', () => {
       sizes({ w: 326, h: 38 }, { w: 96, h: 38 });
       expect(draw().hasAttribute('data-title')).toBe(false);

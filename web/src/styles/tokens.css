@@ -92,8 +92,8 @@ body{font-family:var(--sans);font-size:14px;line-height:1.5;background:var(--can
 .num,[class*="-num"],table td,table th,.dtbl .r,.dtbl-v,.dtbl-aside,.nv .count,.bulk-n,.numf,time{font-variant-numeric:tabular-nums}
 /* A few older screens draw a table as a grid of boxes, and their figures as boxes of their own, so no rule above
    reaches them: the number cells of the Calls list, the Spend breakdown, the Cache list and a tenant's tables,
-   their figures, and the axis of a plot that is not a kit chart. A row's first cell, its name, keeps its own hyphen. Each selector goes when
-   its screen moves to the DataTable and the stat tile. */
+   their figures, and the axis of a plot that is not a kit chart. A row's first cell, its name, keeps its own
+   hyphen. Each selector goes when its screen moves to the DataTable and the stat tile. */
 .ctr > .r,.ctr > .c-time,.pstats,.spend-bd .tr > :nth-child(n+2),.stat,.cr-tr > :nth-child(n+2),.cr-fig .val,.tn-tr > .tn-r,svg text{font-variant-numeric:tabular-nums}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}

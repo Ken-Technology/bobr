@@ -49,8 +49,7 @@
    date field (.input), the combobox's and the multi-select's box, and the number field, whose ring is drawn over
    its unit's fill. At rest it is the strong line, as the design's .input: the edge of a field is what says it is
    one, so it is 3:1 or more against the surface in both themes (the hairline, which draws cards and dividers,
-   was 1.3:1). With the focus it is the violet ring and
-   its halo, as the toolbar's search field has. A field with a problem keeps its red outline, inside the halo
+   was 1.3:1). With the focus it is the violet ring and its halo, as the toolbar's search field has. A field with a problem keeps its red outline, inside the halo
    while it has the focus. Each rule starts at :root, so it outranks the one rule of the field's own sheet
    (.input:focus in kit.css, .combo-box.bad in combobox.css) whichever sheet the page loads last; among these the
    later wins, so their order is rest, focus, problem, problem with the focus. */
