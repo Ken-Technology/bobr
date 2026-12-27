@@ -13,9 +13,14 @@ import { fixtures as registry } from './fixtures';
 
 const all = [...registry, ...capacity, ...catalog, ...spend];
 const card = (title: string) => screen.getByRole('heading', { name: title }).closest('.card') as HTMLElement;
-// props is the page's props line; the Catalog facts card has a Released of its own.
-const props = () => within(document.querySelector('.props') as HTMLElement);
-const prop = (label: string) => props().getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+// facts is the header's line of facts, the kit's PageHeader facts; the Catalog facts card has a Released of its own.
+const facts = () => document.querySelector('header.hdr > .hdr-facts') as HTMLElement;
+// fact is the chip that starts with label, without the label: "Context" gives "200,000". Undefined when none does.
+const factChip = (label: string) => [...facts().querySelectorAll('.chip')].find((c) => c.firstElementChild?.textContent === label);
+const fact = (label: string) => {
+  const chip = factChip(label);
+  return chip ? chip.textContent!.slice(label.length) : undefined;
+};
 const levels = () => within(card('Thinking')).getAllByRole('listitem').map((li) => li.textContent);
 // operations serves these operations in place of the fixtures' own.
 const operations = (list: [string, Record<string, unknown>][]) => ({
@@ -47,19 +52,35 @@ const LARGE: ModelThinking = {
 };
 
 describe('model page', () => {
-  it('shows the catalog facts and a week of use in its props', async () => {
+  it('shows the catalog facts and a week of use as chips in its header, with no strip of its own under it', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
-    expect(prop('Context')).toBe('200,000');
-    expect(prop('Released')).toBe('2026-11-20');
-    expect(prop('Last 7 days')).toMatch(/^\d[\d,]* calls?, \$[\d,]+\.\d\d$/);
-    expect(props().queryByText('Calls, 7 days', { selector: 'dt' })).toBeNull();
+    expect(fact('Context')).toBe('200,000');
+    // A date is the app's short date, as "Retiring Jan 27" is; the day as the catalog wrote it is its tooltip.
+    expect(fact('Released')).toBe('Nov 20');
+    expect(factChip('Released')?.getAttribute('title')).toBe('2026-11-20');
+    expect(fact('Last 7 days')).toMatch(/^\d[\d,]* calls?, \$[\d,]+\.\d\d$/);
+    expect(fact('Types')).toBe('Chat');
+    expect(fact('Updated')).toMatch(/^\S+, /);
+    // The family is a link to its page, the kit's tag.
+    const family = within(facts()).getByRole('link', { name: 'large' });
+    expect([family.getAttribute('href'), family.className]).toEqual(['#/families/large', 'chip ol']);
+    expect(document.querySelector('.props')).toBeNull();
+    // The catalog identity is the header's id: a chip beside the name that copies it.
+    expect(within(document.querySelector('header.hdr .hdr-bar') as HTMLElement).getByRole('button', { name: 'Copy the id acme/swift-3' })).toBeTruthy();
+  });
+
+  it('says a week it cannot tell apart from the others with the dash every empty value has', async () => {
+    // Past the report's limit a model is summed into the others row, so its own week is not known.
+    const others = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ body: { rows: [{ key: '', others: true, calls: 9, cost_usd: 1 }] } }) };
+    await renderSettled({ routes: [others, ...all], hash: '#/models/large-1' });
+    expect(fact('Last 7 days')).toBe('–');
   });
 
   it('says once that the week of use cannot be read when the spend report fails', async () => {
     const broken = { method: 'GET', path: '/admin/v1/spend', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
     await renderSettled({ routes: [broken, ...all], hash: '#/models/large-1' });
-    expect(prop('Calls and spend, 7 days')).toBe('Could not be read');
-    expect(props().queryByText('Last 7 days', { selector: 'dt' })).toBeNull();
+    expect(fact('Calls and spend, 7 days')).toBe('Could not be read');
+    expect(factChip('Last 7 days')).toBeUndefined();
   });
 
   it('lists each thinking level with the operations that use it', async () => {
@@ -176,41 +197,52 @@ describe('model page', () => {
     expect(rows).toEqual(['NoneNone', 'LowNone', '2 operations leave it unset']);
   });
 
-  it('says in Capabilities that the model has no thinking control, and in its props that it has no catalog link, with no card for either', async () => {
+  it('says in Capabilities that the model has no thinking control, and in its facts that it has no catalog link, with no card for either', async () => {
     await renderSettled({ routes: all, hash: '#/models/small-1' });
-    // No thinking control is a capability: it is said in the Capabilities card, which keeps the strip on one line.
-    expect(props().queryByText('Thinking', { selector: 'dt' })).toBeNull();
+    // No thinking control is a capability: it is said in the Capabilities card, which keeps the facts on one line.
+    expect(factChip('Thinking')).toBeUndefined();
     expect(within(card('Capabilities')).getByText('Thinking', { selector: 'dt' }).nextElementSibling?.textContent).toBe('No control');
-    expect(props().queryByText('Version', { selector: 'dt' })).toBeNull();
-    expect(prop('Catalog')).toBe('Not linked');
+    expect(factChip('Version')).toBeUndefined();
+    expect(fact('Catalog')).toBe('Not linked');
+    // No identity, so the header has no id chip.
+    expect(document.querySelector('header.hdr .idchip')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Thinking' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Catalog facts' })).toBeNull();
     // Capabilities takes the Thinking card's place beside Price.
     expect(card('Capabilities').parentElement?.classList.contains('rg-top')).toBe(true);
-    expect(props().queryByText('Context', { selector: 'dt' })).toBeNull();
-    expect(props().queryByText('Released', { selector: 'dt' })).toBeNull();
+    expect(factChip('Context')).toBeUndefined();
+    expect(factChip('Released')).toBeUndefined();
   });
 
-  it('keeps Edit and Replace everywhere as buttons at every width, with Rename and Duplicate in one More menu', async () => {
+  it('has Edit as a button at every width, and Rename, Duplicate and Replace everywhere in one More menu', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
     const header = document.querySelector('header.hdr') as HTMLElement;
     const more = within(header).getByRole('button', { name: 'More for model large-1' });
     const actions = [...more.closest('.more')!.parentElement!.children];
-    expect(actions.map((el) => (el.classList.contains('more') ? 'More' : el.textContent))).toEqual(['More', 'Edit', 'Replace everywhere']);
+    expect(actions.map((el) => (el.classList.contains('more') ? 'More' : el.textContent))).toEqual(['More', 'Edit']);
     // The kit's header hides its own icon and crumbs on a phone; the actions hide nothing.
     expect(header.querySelector('.acts')!.querySelector('.hide-phone, .only-phone')).toBeNull();
     await user.click(more);
-    expect(within(header).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate']);
+    expect(within(header).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Replace everywhere']);
     await user.click(within(header).getByRole('menuitem', { name: 'Duplicate' }));
     expect(await screen.findByRole('dialog', { name: /^Duplicate/ })).toBeTruthy();
   });
 
-  it('keeps the Thinking and Catalog facts cards for a model that has them, and no prop for either', async () => {
+  it('opens Replace from the More menu, and from the Used by card, where the places it moves are listed', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/models/large-1' });
+    const link = within(card('Used by')).getByRole('link', { name: 'Replace everywhere' });
+    expect([link.getAttribute('href'), link.className]).toEqual(['#/replace?from=large-1', 'btn out xs']);
+    await user.click(screen.getByRole('button', { name: 'More for model large-1' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Replace everywhere' }));
+    expect(window.location.hash).toBe('#/replace?from=large-1');
+  });
+
+  it('keeps the Thinking and Catalog facts cards for a model that has them, and no fact for either', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
     expect(card('Thinking')).toBeTruthy();
     expect(card('Catalog facts')).toBeTruthy();
-    expect(props().queryByText('Thinking', { selector: 'dt' })).toBeNull();
-    expect(props().queryByText('Catalog', { selector: 'dt' })).toBeNull();
+    expect(factChip('Thinking')).toBeUndefined();
+    expect(factChip('Catalog')).toBeUndefined();
   });
 
   it('counts the operations that inherit their level under the level they run at', async () => {
@@ -237,7 +269,7 @@ describe('model page', () => {
     await renderSettled({ routes: [gone, ...all], hash: '#/models/large-1' });
     // The identity is in mono, so the sentence spans two elements: read the paragraph's whole text.
     expect(within(card('Catalog facts')).getByText((_, el) => el?.tagName === 'P' && el.textContent === 'The catalog has no acme/swift-3.')).toBeTruthy();
-    expect(props().queryByText('Context', { selector: 'dt' })).toBeNull();
+    expect(factChip('Context')).toBeUndefined();
   });
 
   it('offers to try again when the catalog cannot be read', async () => {
@@ -287,22 +319,23 @@ describe("a model's header", () => {
     expect(h1.querySelector('.mono')).toBeNull();
   });
 
-  it('has Replace everywhere as the one filled button, last', async () => {
+  it('has Edit as the one filled button, last, as the operation page has', async () => {
     await renderSettled({ routes: all, hash: '#/models/large-1' });
     const acts = [...header().querySelector('.acts')!.children];
-    expect(acts.at(-1)?.textContent).toBe('Replace everywhere');
-    expect(acts.filter((el) => el.classList.contains('pri')).map((el) => el.textContent)).toEqual(['Replace everywhere']);
+    expect(acts.at(-1)?.textContent).toBe('Edit');
+    expect([...document.querySelectorAll('.rg .btn.pri')].map((el) => el.textContent)).toEqual(['Edit']);
   });
 
-  it('says a name no model has with an icon, one sentence and the way back', async () => {
+  it('says a name no model has as every missing object is said: an icon, a title, one sentence and the way back', async () => {
     await renderSettled({ routes: all, hash: '#/models/never-was' });
-    const empty = (await screen.findByText('No model named never-was.')).closest('.empty') as HTMLElement;
+    const empty = (await screen.findByText('No model named never-was')).closest('.empty') as HTMLElement;
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
-    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted.');
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted, or the address is mistyped.');
     const back = within(empty).getByRole('link', { name: 'All models' });
     expect([back.getAttribute('href'), back.className]).toEqual(['#/models', 'btn out']);
-    // No model, so no state and no actions in the header.
+    // No model, so no state, no facts and no actions in the header.
     expect(header().querySelector('.acts')).toBeNull();
+    expect(header().querySelector('.hdr-facts')).toBeNull();
     expect(header().querySelector('[data-tone]')).toBeNull();
   });
 

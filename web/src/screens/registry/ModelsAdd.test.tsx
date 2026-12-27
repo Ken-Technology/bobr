@@ -21,28 +21,34 @@ describe('adding a model from the Models list', () => {
     await renderSettled({ routes: [signedInAs('change'), ...registry, ...spend], hash: '#/models' });
     const add = within(header()).getByRole('link', { name: 'Add a model' });
     expect([add.getAttribute('href'), add.className]).toEqual(['#/catalog', 'btn pri sm']);
+    // A plus before its words, as every create button of the app has.
+    expect(add.firstElementChild?.tagName.toLowerCase()).toBe('svg');
     expect(header().querySelector('.acts')!.lastElementChild).toBe(add);
     // The screen (the header included) is drawn inside div.rg: it holds one filled button.
     expect([...document.querySelectorAll('.rg .btn.pri')]).toEqual([add]);
   });
 
-  it('says where models come from when there are none, with the one filled button in the empty state', async () => {
+  it('says where models come from when there are none, under the header button and the toolbar every list keeps', async () => {
     await renderSettled({ routes: [signedInAs('change'), noModels, ...registry, ...spend], hash: '#/models' });
     const empty = screen.getByText('No models yet').closest('.empty') as HTMLElement;
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe('Open a model in the Catalog and pick Add to project.');
+    // The header keeps the page's one filled button, so the empty state's own is an outline, as on Operations and Vendors.
     const add = within(empty).getByRole('link', { name: 'Add a model' });
-    expect([add.getAttribute('href'), add.className]).toEqual(['#/catalog', 'btn pri']);
-    // The header leaves its own button out, so the page has one filled button. No toolbar over an empty project.
-    expect(within(header()).queryByRole('link', { name: 'Add a model' })).toBeNull();
-    expect(screen.queryByRole('toolbar', { name: 'Models' })).toBeNull();
+    expect([add.getAttribute('href'), add.className]).toEqual(['#/catalog', 'btn out']);
+    expect(within(header()).getByRole('link', { name: 'Add a model' }).className).toBe('btn pri sm');
+    expect([...document.querySelectorAll('.rg .btn.pri')]).toHaveLength(1);
+    // The toolbar stays over an empty project: the list is the same list.
+    const tb = screen.getByRole('toolbar', { name: 'Models' });
+    expect(within(tb).getByRole('textbox', { name: 'Search models' })).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Types' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['All 0']);
   });
 
   it('says the same under a filtered address: with no model there is nothing to match', async () => {
     await renderSettled({ routes: [signedInAs('change'), noModels, ...registry, ...spend], hash: '#/models?type=chat' });
     expect(screen.getByText('No models yet')).toBeTruthy();
     expect(screen.queryByText('No models match')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Add a model' }).className).toBe('btn pri');
+    expect(within(screen.getByText('No models yet').closest('.empty') as HTMLElement).getByRole('link', { name: 'Add a model' }).className).toBe('btn out');
   });
 
   it('tells the read role who may add, and offers it no button', async () => {
