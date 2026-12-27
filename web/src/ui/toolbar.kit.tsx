@@ -19,7 +19,7 @@ import { Segmented } from './kit';
 import { ListBody } from './ListBody';
 import { type ListField, useListTools } from './listTools';
 import { RangeChip } from './RangeChip';
-import { SearchField } from './SearchField';
+import { SEARCH_FORMS, SearchField } from './SearchField';
 import { StatusIcon } from './StatusIcon';
 import { Toolbar } from './Toolbar';
 import { ViewPicker, viewWords } from './ViewPicker';
@@ -69,14 +69,14 @@ function Bar({ start = '', error, filters = '', view, dirty, peek }: {
   );
 }
 
-function Search({ start, error, picker, help }: { start: string; error?: string; picker?: boolean; help?: boolean }) {
+function Search({ start, error, picker, help, exact }: { start: string; error?: string; picker?: boolean; help?: boolean; exact?: boolean }) {
   const [q, setQ] = useState(start);
   const [searchIn, setSearchIn] = useState('input');
   const [sent, setSent] = useState<string>();
   return (
     <>
       <SearchField value={q} onChange={setQ} onCommit={help ? setSent : undefined} placeholder="Search traces" error={error}
-        fields={picker ? SEARCH_IN : undefined} field={searchIn} onField={setSearchIn} help={help ? TYPED : undefined} />
+        fields={picker ? SEARCH_IN : undefined} field={searchIn} onField={setSearchIn} help={exact ? [SEARCH_FORMS.exact] : help ? TYPED : undefined} />
       {sent !== undefined && <small>Committed: {sent || '(empty)'}</small>}
     </>
   );
@@ -198,6 +198,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </div>
         <Auto id="search-help" note="Help for the typed grammar behind the info button; Enter or leaving the field commits the text">
           <div style={{ width: 300, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 7 }}><Search start="" picker help /></div>
+        </Auto>
+        <Auto id="search-forms" note="help as a list of forms: a list whose server takes one exact value per key offers that form and no other">
+          <div style={{ width: 300, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 7 }}><Search start="" exact /></div>
         </Auto>
       </div>
     ),

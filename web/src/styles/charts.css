@@ -47,6 +47,12 @@
 .ch-bar.ch-dim{opacity:.35}
 .ch-thr line{stroke:var(--series-fail);stroke-width:1.5;stroke-dasharray:5 4}
 .ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500}
+/* a baseline band: the room between two values, in the neutral gray behind the lines, with its label over its
+   top edge at the right */
+.ch-band{fill:var(--series-other);opacity:.14}
+.ch-plot .ch-band-t{fill:var(--muted);font-weight:500}
+/* a flagged point: an amber ring around it, over the color under the chart, so the line shows through no ring */
+.ch-flag{fill:var(--ch-ground,var(--surface));stroke:var(--amber-dot);stroke-width:2;pointer-events:none}
 .ch-hit{cursor:crosshair}
 .ch-hit.ch-click{cursor:pointer}
 
@@ -68,6 +74,9 @@
 .ch-tip .r span i,.ch-pin .r span i{margin-right:7px;vertical-align:middle}
 .ch-tip .r b,.ch-pin .r b{flex:none;font-weight:500;color:var(--text);white-space:nowrap}
 .ch-more{grid-column:1 / -1;height:21px;font-size:12px;line-height:21px;color:var(--muted)}
+/* what is flagged at the bucket read: a line under the series, with the ring of its mark */
+.ch-flagged{grid-column:1 / -1;display:flex;align-items:center;gap:7px;height:21px;min-width:0;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-tip .ch-flagged i,.ch-pin .ch-flagged i{background:none;box-shadow:inset 0 0 0 2px var(--amber-dot)}
 
 /* a touch screen has no pointer to hold over the line: the reading is pinned under the plot, each line a finger
    high, with the way to the calls last */
@@ -84,6 +93,12 @@
 .ch i.ch-ln{width:12px;height:2px;border-radius:2px}
 .ch i.ch-compare.ch-ln{width:14px;border-radius:0;background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
 .ch i.ch-rep{background:none;box-shadow:inset 0 0 0 2px var(--c)}
+/* a series' swatch outside the chart (a row of a series table beside it): ch-sw with the series' class, which
+   seriesClass gives by its place or its tone; the same dot, line and ring as in the legend */
+.ch-sw{display:inline-block;flex:none;width:8px;height:8px;border-radius:99px;background:var(--c,transparent)}
+.ch-sw.ch-ln{width:12px;height:2px;border-radius:2px}
+.ch-sw.ch-compare.ch-ln{width:14px;border-radius:0;background:repeating-linear-gradient(90deg,var(--c) 0 4px,transparent 4px 7px)}
+.ch-sw.ch-rep{background:none;box-shadow:inset 0 0 0 2px var(--c)}
 
 /* the legend, flush left under the plot: a swatch, the name and, when the series has one, its value */
 .ch-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:12px 0 0;padding:0;list-style:none;font-size:12px;color:var(--text-2)}
