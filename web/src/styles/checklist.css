@@ -1,49 +1,80 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Checklist: a get-started row. A title with its progress, the done steps as a row of equal pills (a check, the
-   name, the fact under it), then a card per step still to do: the next one filled, the later ones plain. A card is
-   one line for its number and its name with the sentence under it, so a step never outweighs the page under the
-   row. The head wraps, so Dismiss stays on the screen however many steps there are. */
-.cl{display:flex;flex-direction:column;gap:14px;min-width:0}
-.cl-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
-.cl-h h2{margin:0;min-width:0;overflow-wrap:anywhere;font-size:17px;font-weight:600;letter-spacing:-.01em}
+/* Checklist: Home's get-started block. A head (a check, the title, the progress, Dismiss), then one grid of the
+   steps in their order, three to a row. A step is done (quiet: its check and its fact), next (the one filled
+   card) or to do (a plain card). Every card is two lines: the name, cut with an ellipsis when it is too long,
+   then the fact or one short sentence. The head wraps, so Dismiss stays on the screen however many steps there
+   are. */
+.cl{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cl-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:28px;min-width:0}
+.cl-h > svg{flex:none;color:var(--muted)}
+.cl-h h2{margin:0;min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:600}
 .cl-h .btn{margin-left:auto}
-.cl-prog{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;font-size:12.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.cl-prog{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;margin-left:4px;font-size:12.5px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .cl-segs{display:inline-flex;flex-wrap:wrap;gap:3px;min-width:0}
 .cl-segs i{width:16px;height:6px;border-radius:99px;background:var(--track)}
 .cl-segs i.on{background:var(--green-dot)}
-.cl-done{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:0;padding:0;list-style:none}
-.cl-done > li{display:flex;min-width:0}
-.cl-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:0;padding:0;list-style:none}
-.cl-steps > li{display:flex;min-width:0}
-.cl-steps:has(> li:only-child){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.stepc{position:relative;display:grid;flex:1;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:3px;align-items:center;align-content:start;min-width:0;padding:13px 40px 13px 14px;border:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);color:inherit;font:inherit;text-align:left;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
+.cl-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.cl-steps > li{display:flex;min-width:0;max-width:100%}
+.stepc{position:relative;display:grid;flex:1;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:1px;align-items:center;align-content:start;min-width:0;padding:10px 38px 10px 12px;border:0;border-radius:10px;background:var(--surface);box-shadow:var(--sh-card);color:inherit;font:inherit;text-align:left;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
 a.stepc:hover,button.stepc:hover{background:var(--focus-tint);box-shadow:0 0 0 1px var(--line-strong),var(--sh-card)}
-.stepc-n{grid-column:1;grid-row:1;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.stepc-n{grid-column:1;grid-row:1;display:flex;align-items:center}
 .stepc-n > span:not(.num):not(.si){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.stepc-n .num{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:99px;box-shadow:inset 0 0 0 1.5px var(--line-strong);font-size:11px;font-weight:600;color:var(--muted)}
-.stepc b{grid-column:2;min-width:0;overflow-wrap:anywhere;font-size:14px;font-weight:600;letter-spacing:-.005em}
-.stepc-p{grid-column:2;min-width:0;overflow-wrap:anywhere;font-size:12.5px;line-height:1.45;color:var(--muted)}
-.stepc-a{grid-column:2;min-width:0;overflow-wrap:anywhere;padding-top:5px;font-size:12.5px;font-weight:500}
-.stepc .go{position:absolute;right:12px;top:12px;color:var(--faint)}
-.stepc.done{display:flex;flex-wrap:wrap;align-items:center;gap:1px 8px;padding:8px 12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
-.stepc.done b{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;font-weight:500;color:var(--text-2)}
-.stepc.done .stepc-p{flex-basis:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:24px;font-size:12px;color:var(--muted)}
-a.stepc.done:hover,button.stepc.done:hover{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line-strong)}
+.stepc-n .num{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 3px;border-radius:99px;box-shadow:inset 0 0 0 1.5px var(--line-strong);font-size:10.5px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums}
+.stepc b{grid-column:2;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;font-weight:600;line-height:20px}
+.stepc-p{grid-column:2;min-width:0;overflow-wrap:anywhere;font-size:12.5px;line-height:18px;color:var(--muted)}
+.stepc-a{grid-column:2;min-width:0;overflow-wrap:anywhere;padding-top:3px;font-size:12.5px;line-height:18px;font-weight:500}
+.stepc .go{position:absolute;right:12px;top:50%;margin-top:-8px;color:var(--faint)}
+/* a done step: its check and its fact */
+.stepc.done{padding-right:12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
+.stepc.done b{font-weight:500;color:var(--text-2)}
+a.stepc.done:hover,button.stepc.done:hover{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line)}
+/* the next step: the one filled card */
 .stepc.next{background:var(--fill);box-shadow:none;color:var(--on-fill)}
 a.stepc.next:hover,button.stepc.next:hover{background:var(--fill-hover);box-shadow:none}
-.stepc.next .stepc-p,.stepc.next .stepc-n{color:color-mix(in srgb,var(--on-fill) 72%,transparent)}
+.stepc.next .stepc-p{color:color-mix(in srgb,var(--on-fill) 72%,transparent)}
 .stepc.next .num{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--on-fill) 60%,transparent);color:var(--on-fill)}
 .stepc.next .go{color:var(--on-fill)}
 
-/* a phone: the done steps two to a row, each with its fact, the others in one column */
+/* Folded, for a project that has calls: one row. A done step is a chip of its fact, a later step an outline chip
+   with its number and its name, and the next step one filled 32px button at the right with its sentence to its
+   left. A done chip keeps its name for a screen reader; one with no fact shows the name, not its sentence. */
+.cl.fold .cl-steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.cl.fold .cl-steps > li{flex:0 0 auto}
+.cl.fold .stepc{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 6px;border-radius:8px}
+.cl.fold .stepc b{font-size:12.5px;font-weight:500}
+.cl.fold .stepc.done:has(> .stepc-p:not([data-hint])) b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.cl.fold .stepc.done .stepc-p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+.cl.fold .stepc.done .stepc-p[data-hint]{display:none}
+.cl.fold .stepc:not(.done):not(.next) .stepc-p,.cl.fold .stepc:not(.done):not(.next) .go,.cl.fold .stepc-a{display:none}
+.cl.fold .cl-steps > li:has(> .stepc.next){order:1;flex:0 1 auto;margin-left:auto}
+.cl.fold .stepc.next{gap:10px;height:32px;padding:0;background:none;box-shadow:none;color:inherit}
+.cl.fold a.stepc.next:hover,.cl.fold button.stepc.next:hover{background:none;box-shadow:none}
+.cl.fold .stepc.next .stepc-n{display:none}
+.cl.fold .stepc.next .stepc-p{order:-1;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.cl.fold .stepc.next b{flex:none;max-width:100%;height:32px;padding:0 12px;border-radius:8px;background:var(--fill);color:var(--on-fill);font-size:13px;line-height:32px;transition:background-color 150ms var(--ease)}
+.cl.fold .stepc.next:has(> .go) b{padding-right:32px}
+.cl.fold a.stepc.next:hover b,.cl.fold button.stepc.next:hover b{background:var(--fill-hover)}
+.cl.fold .stepc.next .go{right:10px;color:var(--on-fill)}
+
+/* a phone: a done step folds to a chip of its fact, the others take the width. Folded, the next step is a row of
+   its own: its sentence, then the button, 36px tall. */
 @media (max-width:767px){
-  .cl-h{gap:6px 8px}
   .cl-h .btn{padding:0 6px}
   .cl-segs i{width:10px}
-  .cl-done{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .stepc.done b{font-size:13px}
-  .cl-steps{grid-template-columns:minmax(0,1fr);gap:8px}
-  .cl-steps:has(> li:only-child){grid-template-columns:minmax(0,1fr)}
+  .cl-steps{display:flex;flex-wrap:wrap;gap:6px}
+  .cl-steps > li{flex:1 1 100%}
+  .cl-steps > li:has(> .stepc.done){flex:0 0 auto}
+  .cl-steps > li:has(> .stepc.done) ~ li:not(:has(> .stepc.done)){margin-top:2px}
+  .stepc.done{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 6px;border-radius:8px}
+  .stepc.done b{font-size:12.5px}
+  .stepc.done:has(> .stepc-p:not([data-hint])) b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .stepc.done .stepc-p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-2)}
+  .stepc.done .stepc-p[data-hint]{display:none}
+  .cl.fold .cl-steps > li{flex:0 0 auto}
+  .cl.fold .cl-steps > li:has(> .stepc.next){flex:1 1 100%;margin-top:2px}
+  .cl.fold .stepc.next{flex-wrap:wrap;gap:6px 10px;height:auto;min-height:36px}
+  .cl.fold .stepc.next .stepc-p{flex:1 1 160px;white-space:normal}
+  .cl.fold .stepc.next b{height:36px;line-height:36px}
 }

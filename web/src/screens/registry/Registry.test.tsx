@@ -398,7 +398,9 @@ describe('registry: screens', () => {
     expect(screen.getByRole('link', { name: 'Agents > API keys' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
-    expect(within(header).getAllByRole('link').map((a) => a.textContent)).toEqual(['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']);
+    // The section's tabs; the breadcrumb line above them has its own links.
+    expect(within(within(header).getByRole('navigation', { name: 'Settings' })).getAllByRole('link').map((a) => a.textContent))
+      .toEqual(['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']);
     await user.click(within(header).getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expectFormFirst(drawer);

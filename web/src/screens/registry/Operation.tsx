@@ -487,7 +487,8 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
   // editor is the operation's drawer, opened at the top, the model, the thinking level or the variants.
   const [editor, setEditor] = useState<{ focus?: 'model' | 'thinking' | 'variants' } | null>(null);
   const [tenancy, setTenancy] = useState(false);
-  // said is what the last save from a drawer did, in the status line. Opening a drawer clears it.
+  // said is what the last save of the privacy drawer did, in the status line. Opening a drawer clears it.
+  // A save of the operation itself is said once, by the editor's toast.
   const [said, setSaid] = useState('');
   const canEdit = can(session, editRole('operation'));
   const openEditor = (focus?: 'model' | 'thinking' | 'variants') => {
@@ -601,10 +602,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       )}
       {editor && (
         <OperationEditor r={r} object={o} focus={editor.focus} onClose={() => setEditor(null)}
-          onSaved={() => {
-            setSaid(`Saved operation ${name}.`);
-            r.reload();
-          }}
+          onSaved={() => r.reload()}
           onDeleted={() => {
             r.reload();
             navigate(href('operations'));

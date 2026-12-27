@@ -4,8 +4,11 @@
 // ColumnsMenu is the columns button of a list's toolbar: a popover that lists each column with a box, ticked when
 // the column is shown. A fixed column is listed, ticked, and cannot change. A long list gets a search field, and a
 // table with no columns says so. The caller keeps which columns are hidden (ui/columns.ts does, per list).
+// LayoutMenu is the button after it, the last of the toolbar: the list's row height, comfortable or compact, which
+// ui/columns.ts's useDensity keeps per list and DataTable's density prop draws.
 import { type ReactElement, useRef, useState } from 'react';
 import { count } from '../lib/format';
+import type { Density } from './columns';
 import { ICONS } from './icons';
 import { Button, Icon, IconButton, type IconName } from './kit';
 import { Popover } from './Popover';
@@ -66,6 +69,33 @@ export function ColumnsMenu(p: ColumnsMenuProps): ReactElement {
       <IconButton icon={ICON} label={off ? `Columns, ${count(off)} hidden` : 'Columns'} {...b} />
     )}>
       <List {...p} off={off} />
+    </Popover>
+  );
+}
+
+const DENSITIES: { value: Density; label: string }[] = [{ value: 'comfortable', label: 'Comfortable' }, { value: 'compact', label: 'Compact' }];
+
+// LayoutMenu is the row-height button of a list's toolbar, after the columns menu: its name and title say the
+// height the list has, and its menu offers the two, the one in use ticked.
+export function LayoutMenu({ density, onDensity }: { density: Density; onDensity(d: Density): void }): ReactElement {
+  const now = DENSITIES.find((d) => d.value === density) ?? DENSITIES[0];
+  return (
+    <Popover label="Row height" role="menu" align="end" button={(b) => <IconButton icon="rows" label={`Row height: ${now.label}`} {...b} />}>
+      {(close) => (
+        <>
+          <div className="pop-lbl" role="presentation">Row height</div>
+          {DENSITIES.map((d) => {
+            const on = d.value === now.value;
+            return (
+              <button key={d.value} type="button" role="menuitemradio" aria-checked={on} className={on ? 'menu-row on' : 'menu-row'}
+                data-autofocus={on ? '' : undefined} onClick={() => { close(); onDensity(d.value); }}>
+                <span className="pop-t">{d.label}</span>
+                {on && <Icon name="check" size={14} className="tick" />}
+              </button>
+            );
+          })}
+        </>
+      )}
     </Popover>
   );
 }

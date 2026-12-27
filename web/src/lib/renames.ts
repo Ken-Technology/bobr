@@ -68,11 +68,21 @@ export interface PageNotice { message: string; result: BulkResult }
 export const NO_RESULT: BulkResult = { changes: [] };
 
 const notices = new Map<string, PageNotice>();
+// The results of the lines pages left. Each line has a result of its own: an answer that holds nothing
+// (NO_RESULT, which many lines share) is copied, so the same sentence left twice is two lines, each said.
+const left = new WeakSet<BulkResult>();
 
 // leaveNotice leaves notice for the page of the object of kind called name, which opens next.
 export function leaveNotice(kind: string, name: string, notice: PageNotice): void {
-  notices.set(`${kind}/${name}`, notice);
+  const result = notice.result.changes.length ? notice.result : { ...notice.result };
+  left.add(result);
+  notices.set(`${kind}/${name}`, { ...notice, result });
 }
+
+// isPageNotice says result is behind a line a page left with leaveNotice: what a rename did, a former name's
+// new name. Such a line has to be read, so with no Undo it stays until it is dismissed or its page is left
+// (ui/SetApplied.tsx); a plain confirmation leaves after 4 seconds.
+export const isPageNotice = (result: BulkResult): boolean => left.has(result);
 
 // usePageNotice is the line left for this page, taken once as the page opens, and a way to change or drop it. It is
 // read in the state's first value and dropped in an effect, so a page drawn twice before its effects (strict mode)

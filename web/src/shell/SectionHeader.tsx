@@ -3,8 +3,9 @@
 
 // SectionHeader opens every tab of a section: the section's icon and name, its tabs with this one
 // on (none when the section has one), and the page's actions. A page that passes tabs draws those in
-// place of the section's own, also in a one-tab section. SubTabs is the row under it for a tab
-// that has parts of its own.
+// place of the section's own, also in a one-tab section. Its breadcrumb line, under the shell, is the
+// project and the section on the section's first tab ("demo / Calls") and the tab after them on another
+// ("demo / Calls / Traces"). SubTabs is the row under it for a tab that has parts of its own.
 import type { ReactNode } from 'react';
 import { useSession } from '../session/session';
 import { PageHeader, Tabs } from '../ui/kit';
@@ -20,7 +21,11 @@ export function SectionHeader({ tab, actions, tabs }: { tab: string; actions?: R
   // A section the person sees one tab of is that page: its name is the title, and a lone tab under it would say it
   // twice.
   const drawn = tabs ?? (own.length > 1 ? <Tabs className="sec-tabs" role="navigation" aria-label={section.label} value={tab} tabs={own} /> : undefined);
-  return <PageHeader icon={section.icon} title={section.label} tabs={drawn} actions={actions} />;
+  // On the first tab the person sees, the page's name is the section's. On another it is the tab's, which
+  // puts the section before it in the breadcrumb line as a link; the title stays the section's.
+  const here = own.find((t) => t.value === tab);
+  const label = here && here !== own[0] ? here.label : undefined;
+  return <PageHeader icon={section.icon} title={section.label} label={label} tabs={drawn} actions={actions} />;
 }
 
 export function SubTabs({ label, value, tabs }: { label: string; value: string; tabs: { value: string; label: string; href: string }[] }) {

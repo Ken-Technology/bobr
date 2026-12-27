@@ -14,6 +14,7 @@ export interface Tab {
   label: string; // the text on the tab
   role?: Role4Key; // the lowest role that sees the tab, as the API's role check for its reads; absent is every role
   group?: string; // the heading the tab sits under where a section draws its tabs as a grouped menu (Settings)
+  icon?: IconName; // the tab's own icon where it is listed apart from its section (the palette); absent is the section's
 }
 
 export interface Section {
@@ -31,12 +32,12 @@ export interface Section {
 // One section per block, in the sidebar's order. A task that adds a section or a tab adds its own lines.
 export const SECTIONS: Section[] = [
   // group 1
-  { key: 'inbox', label: 'Inbox', icon: 'bell', group: 1, bar: 2, tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
+  { key: 'inbox', label: 'Inbox', icon: 'inbox', group: 1, bar: 2, tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
   // group 2: what the project is made of
   {
     key: 'agents', label: 'Agents', icon: 'bot', group: 2, bar: 4,
     tabs: [
-      { path: 'keys', label: 'API keys' },
+      { path: 'keys', label: 'API keys', icon: 'key' },
     ],
   },
   {
@@ -70,7 +71,7 @@ export const SECTIONS: Section[] = [
     key: 'monitoring', label: 'Monitoring', icon: 'chart', group: 3,
     tabs: [
       { path: 'analytics', label: 'Dashboards' },
-      { path: 'alerts', label: 'Alerts' },
+      { path: 'alerts', label: 'Alerts', icon: 'bell' },
     ],
   },
   {

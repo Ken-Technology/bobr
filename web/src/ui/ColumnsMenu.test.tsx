@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ColumnsMenu } from './ColumnsMenu';
+import { ColumnsMenu, LayoutMenu } from './ColumnsMenu';
 
 const COLS = [
   { key: 'name', label: 'Name', fixed: true },
@@ -72,5 +72,37 @@ describe('ColumnsMenu', () => {
     const panel = screen.getByRole('dialog', { name: 'Columns' });
     expect(within(panel).getByText('No columns.')).toBeTruthy();
     expect(within(panel).queryByText('No column matches.')).toBeNull();
+  });
+});
+
+describe('LayoutMenu', () => {
+  it('is the row-height button beside the columns: it names the height it has and offers the two', async () => {
+    const user = userEvent.setup();
+    const onDensity = vi.fn();
+    const { rerender } = render(<LayoutMenu density="comfortable" onDensity={onDensity} />);
+    const button = screen.getByRole('button', { name: 'Row height: Comfortable' });
+    expect([button.className, button.title, button.getAttribute('aria-haspopup')]).toEqual(['ibtn', 'Row height: Comfortable', 'menu']);
+    await user.click(button);
+    const rows = within(screen.getByRole('menu', { name: 'Row height' })).getAllByRole('menuitemradio');
+    expect(rows.map((r) => [r.textContent, r.getAttribute('aria-checked'), r.className])).toEqual([
+      ['Comfortable', 'true', 'menu-row on'], ['Compact', 'false', 'menu-row'],
+    ]);
+    expect(rows[0].querySelector('svg.tick')).not.toBeNull();
+    // The open height has the focus, and the arrows move between the two.
+    expect(document.activeElement).toBe(rows[0]);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(onDensity).toHaveBeenCalledWith('compact');
+    // A pick closes the menu and gives the focus back to the button.
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    rerender(<LayoutMenu density="compact" onDensity={onDensity} />);
+    expect(screen.getByRole('button', { name: 'Row height: Compact' })).toBeTruthy();
+  });
+
+  it('hangs from its right edge, as the columns menu beside it', async () => {
+    const user = userEvent.setup();
+    render(<LayoutMenu density="compact" onDensity={() => undefined} />);
+    await user.click(screen.getByRole('button', { name: 'Row height: Compact' }));
+    expect(screen.getByRole('menu', { name: 'Row height' }).className).toBe('pop end');
   });
 });

@@ -3,12 +3,12 @@
 
 // The bulk bar: with rows ticked, a list shows how many and its actions above the table. An action opens
 // its drawer on the rows ticked at the click. useBulk wires a list's actions to the bar, the drawer and
-// the banner that says what was applied.
+// the toast that says what was applied (banner, which draws nothing in the list).
 import { type ReactElement, type ReactNode, useState } from 'react';
 import type { BulkResult } from '../lib/changeSets';
 import { count } from '../lib/format';
 import { Button, type IconName } from './kit';
-import { SetApplied } from './SetApplied';
+import { dismissApplied, SetApplied } from './SetApplied';
 import '../styles/bulk.css';
 
 // A button of the bar. disabled is the reason it cannot run now: it greys the button and is its tooltip.
@@ -52,14 +52,19 @@ export interface ListAction<T> {
 // what the person typed) when the list renders again. Closing a drawer, applied or not, reads the list
 // again (reload, for a list read with useApi; shared lists read themselves after a write), so the next
 // drawer starts from the versions the server has. An apply also clears the ticks and says so in a toast (SetApplied),
-// and an undo from that toast reads the list again too. A new action leaves the last toast: its Undo is still good.
+// and an undo from that toast reads the list again too. A new action takes the last toast away as its drawer
+// opens (dismissApplied): the last answer does not lie over the new drawer, and its undo is in History.
 export function useBulk<T>(o: { noun: string; actions: ListAction<T>[]; picked: T[]; onClear(): void; reload?(): void }): { bar: ReactNode; drawer: ReactNode; banner: ReactNode } {
   const [open, setOpen] = useState<{ action: ListAction<T>; picked: T[] }>();
   const [done, setDone] = useState<{ message: string; result: BulkResult }>();
   const bar = (
     <BulkBar count={o.picked.length} noun={o.noun} onClear={o.onClear} actions={o.actions.map((a) => ({
       key: a.key, label: a.label, icon: a.icon, danger: a.danger, disabled: a.why?.(o.picked),
-      run: () => setOpen({ action: a, picked: o.picked }),
+      run: () => {
+        if (done) dismissApplied(done.result);
+        setDone(undefined);
+        setOpen({ action: a, picked: o.picked });
+      },
     }))} />
   );
   const Drawer = open?.action.Drawer;

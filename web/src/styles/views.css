@@ -23,5 +23,6 @@
 .views-check{display:flex;align-items:center;gap:8px;font-size:13px}
 .views-check input{width:15px;height:15px;margin:0;accent-color:var(--fill)}
 .views-foot{display:flex;align-items:center;justify-content:flex-end;gap:6px;font-size:13px}
-/* the page was changed since its view was opened */
-.pick-dirty{width:6px;height:6px;border-radius:9px;background:var(--muted);flex:none}
+/* the page was changed since its view was opened: the word on the button, and on the view's row before its tick */
+.pick-dirty{flex:none;font-size:12px;font-weight:400;color:var(--muted)}
+.views-chg{flex:none;font-size:12px;font-weight:400;color:var(--faint)}
