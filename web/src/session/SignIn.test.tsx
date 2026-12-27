@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { renderWithApp } from '../test/render';
 import type { FixtureRoute } from '../fixtures/transport';
 
@@ -12,6 +12,57 @@ describe('sign-in', () => {
     expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
     expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/me', '/healthz']);
+  });
+
+  it('says what bobr is beside the sign-in', async () => {
+    renderWithApp({ search: '?fixture=signed-out' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'One place for every AI call' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Sign in' })).toBeTruthy();
+    expect([...document.querySelectorAll('.auth-pt > b')].map((b) => b.textContent)).toEqual([
+      'Route and fall back', 'See every call and trace', 'Budgets that hold',
+    ]);
+    // The rows under each point are pictures of the app with invented names: a screen reader skips them.
+    const examples = [...document.querySelectorAll('.auth-ex')];
+    expect(examples).toHaveLength(6);
+    expect(examples.every((e) => e.getAttribute('aria-hidden') === 'true')).toBe(true);
+    expect(examples.at(-1)!.textContent).toBe('support-bot$4,050.00 of $5,000.0081%');
+    expect(screen.getByText('Use your work account.')).toBeTruthy();
+    expect(screen.getByText(window.location.origin).className).toBe('mono');
+    expect(screen.getByText(/^Signing in to/).className).toBe('auth-foot');
+    // One filled button on the screen, and nothing of the old screen's classes.
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
+    expect(document.querySelector('[class*="signin"]')).toBeNull();
+  });
+
+  it('switches the theme before signing in', async () => {
+    const { user } = renderWithApp({ search: '?fixture=signed-out&theme=dark' });
+    const theme = await screen.findByRole('group', { name: 'Theme' });
+    await user.click(within(theme).getByRole('button', { name: 'Light theme' }));
+    expect(document.documentElement.className).toBe('light');
+    expect(localStorage.getItem('bobr-theme')).toBe('light');
+    expect(window.location.search).toBe('?fixture=signed-out&theme=light');
+    expect(within(theme).getByRole('button', { name: 'Light theme' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('asks for a key in key mode, and says so when none is pasted', async () => {
+    const { calls, user } = renderWithApp({ search: '?fixture=key' });
+    expect(await screen.findByText('Paste an API key with the read role or higher.')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'One place for every AI call' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Continue with single sign-on' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Paste an API key.');
+    expect(calls.map((c) => c.path)).toEqual(['/healthz']);
+  });
+
+  it('says when a key cannot read this bobr', async () => {
+    const low: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/me', reply: () => ({ status: 403, body: { error: { code: 'forbidden', message: 'the key has the call role' } } }),
+    };
+    const { user } = renderWithApp({ routes: [low], search: '?fixture=key' });
+    await user.type(await screen.findByLabelText('API key'), 'bobr_call_only');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('That key cannot read this bobr. Use a key with the read role or higher.');
+    expect(sessionStorage.getItem('bobr-key')).toBeNull();
   });
 
   it("follows the device's theme while it shows, as the app does once signed in", async () => {
