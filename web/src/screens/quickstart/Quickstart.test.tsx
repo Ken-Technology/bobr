@@ -197,11 +197,19 @@ describe('the quickstart sheet', () => {
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
     expect(await within(s).findByText('The first call arrived')).toBeTruthy();
     const card = s.querySelector('.qs-call') as HTMLElement;
-    for (const text of ['support.reply', 'large-1', '812 ms', '$0.0042']) expect(within(card).getByText(text)).toBeTruthy();
-    // The one filled button is now the way to the call.
+    // The card is the call: "Call" and its id, that it arrived just now, then what it ran on as tags and its measures.
+    expect(card.querySelector('.qs-call-h')!.textContent).toBe('Callc-1Arrived just now');
+    expect([...card.querySelector('.qs-call-m')!.children].map((c) => c.textContent)).toEqual(['support.reply', 'large-1', 'fake-a', '812 ms', '$0.0042']);
+    // The last step now says what the call is and where it went, and the block that it stopped asking.
+    const last = within(s).getByRole('region', { name: 'First call' });
+    expect(within(last).getByText('The call that ran your snippet. It went to the operation support.reply.')).toBeTruthy();
+    expect(within(last).queryByText('Stay on this sheet. The call shows here when it lands.')).toBeNull();
+    expect(within(last).getByRole('status').textContent).toBe('The first call arrivedStopped checking.');
+    // The one filled button is now the way to the call, and the only "Open the call" on the sheet.
     expect(within(s).queryByRole('button', { name: 'Copy snippet' })).toBeNull();
     const open = within(s).getByRole('button', { name: 'Open the call' });
     expect(open.className).toContain('pri');
+    expect([...s.querySelectorAll('a,button')].filter((el) => el.textContent === 'Open the call')).toEqual([open]);
     await user.click(open);
     await waitFor(() => expect(location.hash).toBe('#/calls/c-1'));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send your first call' })).toBeNull());
@@ -267,6 +275,9 @@ describe('the quickstart sheet', () => {
     let s = await sheet();
     w.ledger.unshift({ ...ARRIVED, caller: 'someone' });
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
+    // Over Home the block says what closing the sheet does: Home reads again then.
+    expect((await within(s).findByText('The first call arrived')).closest('[role="status"]')!.textContent).toBe(
+      'The first call arrivedStopped checking. Home updates when you close this sheet.');
     await user.click(await within(s).findByRole('button', { name: 'Open the call' }));
     await waitFor(() => expect(location.hash).toBe('#/calls/c-1'));
     // Back is a move through the history: the router no longer says where the sheet was opened from, the entry does.
@@ -380,17 +391,36 @@ describe('the quickstart sheet', () => {
     expect(code(s)).toContain('Bearer $BOBR_KEY');
   });
 
-  it('says to add a model when the project has none, and names no operation', async () => {
+  it('warns over the snippet when the project has no chat model: Add a model is the filled button and Copy an outline one', async () => {
     await renderSettled({ routes: world({ operations: [], models: [] }).routes, hash: QUICKSTART });
     const s = await sheet();
-    expect(await within(s).findByText(/This project has no chat model yet\./)).toBeTruthy();
-    // The link in the sentence is the kit's link: the color of the text, underlined.
-    const add = within(s).getByRole('link', { name: 'Add a model' });
-    expect([add.getAttribute('href'), add.className]).toEqual(['#/models', 'link']);
-    expect(css).toContain('.qs-hint{');
-    expect(css).not.toMatch(/\.qs-hint a\b|\.qs-note/);
+    const note = (await within(s).findByText(/This project has no chat model yet/)).closest('.qs-nomodel') as HTMLElement;
+    // The kit's warning note, over the code it is about. The sheet keeps one status region, the wait for the call.
+    expect([note.className, note.getAttribute('role')]).toEqual(['note warn qs-nomodel', null]);
+    expect(within(s).getAllByRole('status')).toHaveLength(1);
+    expect(note.textContent).toBe('This project has no chat model yet, so the snippet names your-model and a call with it fails. Add a model, then the snippet names it.Add a model');
+    const snippet = within(s).getByRole('region', { name: 'Snippet' });
+    expect(snippet.contains(note)).toBe(true);
+    expect(note.compareDocumentPosition(snippet.querySelector('pre')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The sheet's one filled button is the way to a model; the snippet can still be copied, by an outline button.
+    const add = within(note).getByRole('link', { name: 'Add a model' });
+    expect([add.getAttribute('href'), add.className]).toEqual(['#/models', 'btn pri sm']);
+    expect([...s.querySelectorAll('.btn.pri')]).toEqual([add]);
+    const copy = within(s).getByRole('button', { name: 'Copy snippet' });
+    expect([copy.classList.contains('out'), copy.classList.contains('pri')]).toEqual([true, false]);
+    // No gray line under the code says it a second time, and no violet link.
+    expect(css).not.toMatch(/\.qs-hint|\.qs-note/);
+    expect(s.querySelector('a.link')).toBeNull();
     expect(code(s)).toContain('"model": "your-model"');
     expect(code(s)).not.toContain('X-Bobr-Operation');
+  });
+
+  it('keeps Copy as the filled button in a project that has a chat model, with no warning', async () => {
+    await renderSettled({ routes: world().routes, hash: QUICKSTART });
+    const s = await sheet();
+    await waitFor(() => expect(code(s)).toContain('"model": "large-1"'));
+    expect(s.querySelector('.qs-nomodel')).toBeNull();
+    expect([...s.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Copy snippet']);
   });
 
   it('does not say the project has no model when its models could not be read', async () => {
@@ -398,8 +428,10 @@ describe('the quickstart sheet', () => {
     await renderSettled({ routes: [down, ...world({ operations: [] }).routes], hash: QUICKSTART });
     const s = await sheet();
     expect(code(s)).toContain('"model": "your-model"');
-    expect(within(s).queryByText(/This project has no chat model yet\./)).toBeNull();
+    expect(within(s).queryByText(/no chat model yet/)).toBeNull();
     expect(within(s).queryByRole('link', { name: 'Add a model' })).toBeNull();
+    // What is not known to be missing is not warned about: Copy stays the filled button.
+    expect([...s.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Copy snippet']);
   });
 
   it('finishes in the emptied demo too: every list is empty, and the call of the key made here still arrives', async () => {
@@ -407,7 +439,8 @@ describe('the quickstart sheet', () => {
     const { user } = renderWithApp({ routes: [...callFixtures, ...keyFixtures(), ...registryFixtures], search: 'fixture=empty', hash: QUICKSTART });
     const s = await sheet();
     // The emptied project has no model and no operation.
-    expect(await within(s).findByText(/This project has no chat model yet\./)).toBeTruthy();
+    expect(await within(s).findByText(/This project has no chat model yet/)).toBeTruthy();
+    expect([...s.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Add a model']);
     expect(code(s)).not.toContain('X-Bobr-Operation');
     await user.click(await within(s).findByRole('button', { name: 'Create a key' }));
     await within(s).findByText(ONCE);
@@ -416,11 +449,19 @@ describe('the quickstart sheet', () => {
     // and the emptied demo keeps the calls of a key made in it (src/fixtures/empty.ts).
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
     expect(await within(s).findByText('The first call arrived')).toBeTruthy();
-    expect(within(s).getByRole('button', { name: 'Open the call' })).toBeTruthy();
+    // A call arrived, so nothing warns about the model any more, and the one filled button opens the call.
+    expect(within(s).queryByText(/no chat model yet/)).toBeNull();
+    expect(s.querySelector('.qs-nomodel')).toBeNull();
+    const open = within(s).getByRole('button', { name: 'Open the call' });
+    expect([...s.querySelectorAll('.btn.pri')]).toEqual([open]);
+    expect([...s.querySelectorAll('a,button')].filter((el) => el.textContent === 'Open the call')).toEqual([open]);
     // The emptied project has no operation, no model and no vendor, and the call that arrived names none: it
-    // says who it is by its id, that it went through and how long it took.
+    // is headed "Call" and its id, never a dash, and says that it went through and how long it took.
     const card = s.querySelector('.qs-call') as HTMLElement;
-    expect(card.querySelector('a.ent, a.tag, .ent')).toBeNull();
+    expect(card.querySelector('.qs-call-h b')!.textContent).toBe('Call');
+    expect(card.querySelector('a.ent, a.chip, .ent')).toBeNull();
+    expect(card.textContent).not.toContain('–');
+    expect(within(s).getByText('The call that ran your snippet.')).toBeTruthy();
     for (const name of ['agents.plan', 'large-1', 'fake-c']) expect(card.textContent).not.toContain(name);
     expect(within(card).getByText('812 ms')).toBeTruthy();
     expect(within(card).getByRole('img', { name: 'Success' })).toBeTruthy();

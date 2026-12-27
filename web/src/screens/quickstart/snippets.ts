@@ -42,7 +42,7 @@ export function targetOf(operations: ApiObject[] = [], models: ApiObject[] = [])
 }
 
 // NO_MODEL stands in the model's slot while the project has no chat model.
-const NO_MODEL = 'your-model';
+export const NO_MODEL = 'your-model';
 
 // snippetValues are the values of the slots: the key only when one was made here.
 export function snippetValues(target: Target, origin: string, key?: string): Record<string, string> {
