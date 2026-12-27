@@ -15,15 +15,10 @@
 .agp .agp-card{display:flex;flex-direction:column;min-width:0}
 .agp .agp-body{flex:1;display:flex;flex-direction:column;gap:10px;padding:8px 16px 16px;font-size:13.5px}
 .agp .agp-body p{margin:0;color:var(--muted);font-size:13px}
-.agp .agp-fact{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:baseline}
-.agp .agp-k{color:var(--muted);font-size:13px}
-.agp .agp-v{min-width:0;overflow-wrap:anywhere}
 .agp .agp-grants{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
 /* the quota: what was spent, over the bar, over what the limit is */
 .agp .agp-quota{display:flex;flex-direction:column;gap:6px}
 .agp .agp-big{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.01em;color:var(--text);font-variant-numeric:tabular-nums}
-/* the quota's bar takes the card's width; in a list it is held to 160px */
-.agp .agp-quota .agp-bar{max-width:none;height:6px}
 .agp .agp-wait{display:block;height:64px;border-radius:6px;background:var(--hover)}
 .agp .agp-foot{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
 @media (max-width:1023px){
@@ -31,4 +26,10 @@
 }
 @media (max-width:767px){
   .agp{gap:20px}
+  /* On a phone the kit's bar wraps, and the More button would drop to a line of its own under the id and the
+     state. The title takes the first line less the button (30px), the bar's gap (10px) and 6px to spare, and
+     grows into what is left, so the button ends that line and the id and the state start the next. A long name
+     is cut there with an ellipsis. */
+  .agp-hd .hdr-bar > .title{order:-1;flex:1 0 calc(100% - 46px)}
+  .agp-hd .hdr-bar > .acts{order:-1}
 }
