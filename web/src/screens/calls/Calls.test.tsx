@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { renderWithApp } from '../../test/render';
 import { type ApiRequest, setTransport } from '../../api/client';
@@ -636,6 +636,22 @@ describe('calls: the toolbar', () => {
     expect(lastList(calls).query.get('until')).toBe('2026-11-21T00:00:00Z');
     expect(within(chips()).getByRole('button', { name: 'Remove filter: Operation is support.reply' })).toBeTruthy();
     // The dates are the range chip's picked option.
+    expect(within(bar()).getByRole('button', { name: /^Time range: .*Nov 20.*Nov 21/ })).toBeTruthy();
+  });
+
+  it('takes a custom range from the range chip: From and To, in UTC, become the dates of the address', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls?q=vendor%3Afake-a&range=7d' });
+    await rowOf(/support\.reply/);
+    await user.click(within(bar()).getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Custom range' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-20T08:00' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-21T08:00' } });
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    // The dates replace the range and keep the filter.
+    await waitFor(() => expect(lastList(calls).query.get('since')).toBe('2026-11-20T08:00:00Z'));
+    expect(lastList(calls).query.get('until')).toBe('2026-11-21T08:00:00Z');
+    const place = new URLSearchParams(window.location.hash.split('?')[1]);
+    expect([place.get('q'), place.get('since'), place.get('until'), place.get('range')]).toEqual(['vendor:fake-a', '2026-11-20T08:00:00Z', '2026-11-21T08:00:00Z', null]);
     expect(within(bar()).getByRole('button', { name: /^Time range: .*Nov 20.*Nov 21/ })).toBeTruthy();
   });
 

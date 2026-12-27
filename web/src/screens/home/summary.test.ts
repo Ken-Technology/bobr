@@ -124,6 +124,15 @@ describe('the agents table', () => {
     }
   });
 
+  it('says active for an agent whose first calls came before its last use is written, as the Agents list does', () => {
+    const fresh = spend([['ci-deploy', 1, 0.01]]);
+    const row = agentRows(keys, fresh, budgets, NOW).find((a) => a.name === 'ci-deploy')!;
+    expect([row.calls, row.status, row.label, row.why]).toEqual([1, 'active', 'Active: made its first call', undefined]);
+    const k = keys.find((x) => x.name === 'ci-deploy')!;
+    expect(agentStatus(k, false, NOW, 1)).toEqual({ status: 'active', label: stateOf(k, false, NOW, 1).label, why: undefined });
+    expect(agentStatus(k, false, NOW).status).toBe('unused');
+  });
+
   it('is empty before the keys are here, and blocks nobody without the budgets', () => {
     expect(agentRows(undefined, undefined, undefined, NOW)).toEqual([]);
     expect(agentRows(keys, week, undefined, NOW).find((a) => a.name === 'billing-bot')!.status).toBe('active');

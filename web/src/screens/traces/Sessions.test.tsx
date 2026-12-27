@@ -31,7 +31,9 @@ const CALL: CallRow = {
 const DETAIL: SessionDetail = {
   session: S42,
   traces: [
-    { ...summary(2, { name: 'invoke_agent shop-search', started_at: '2026-11-24T09:30:00Z' }), input: null, output: null },
+    // The session's one error: a step of this trace failed.
+    { ...summary(2, { name: 'invoke_agent shop-search', started_at: '2026-11-24T09:30:00Z', status: 'error', errors: 1, failed_steps: ['search'] }),
+      input: null, output: null },
     { ...summary(1, { started_at: '2026-11-24T08:00:00Z' }), input: 'Where is my order 1042?', output: 'It ships on Tuesday.' },
   ],
   calls: [CALL],
@@ -305,6 +307,8 @@ describe('sessions', () => {
     expect(cards.map((c) => c.querySelector('a')!.textContent)).toEqual(['invoke_agent support-bot', 'invoke_agent shop-search']);
     expect(cards[0].querySelector('a')!.getAttribute('href')).toBe(`#/traces/t/${summary(1).trace_id}`);
     expect(within(cards[0]).getByRole('img', { name: 'Success' })).toBeTruthy();
+    // A trace has here the status its row has in the trace list: one that went on after a failed step recovered.
+    expect(within(cards[1]).getByRole('img', { name: 'Recovered' }).getAttribute('data-tone')).toBe('warn');
     expect(within(cards[0]).getByText(duration(summary(1).duration_ms))).toBeTruthy(); // the duration chip
     expect(within(within(cards[0]).getByRole('article', { name: 'Input message' })).getByText('Where is my order 1042?')).toBeTruthy();
     expect(within(within(cards[0]).getByRole('article', { name: 'Output message' })).getByText('It ships on Tuesday.')).toBeTruthy();
@@ -319,6 +323,55 @@ describe('sessions', () => {
     expect(within(row).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe(`#/calls/${CALL.call_id}`);
     expect(within(row).getByText('small-1').closest('a')!.classList.contains('chip')).toBe(true); // the model, a tag
     expect(outside.closest('.card')).toBeTruthy(); // in a card inside the column
+  });
+
+  it('the Errors tile leads to what it counts: the failed traces, or the failed calls outside any trace', async () => {
+    const tile = async (d: SessionDetail) => {
+      cleanup();
+      renderWithApp({ routes: [{ method: 'GET', path: /^\/admin\/v1\/sessions\/(.+)$/, reply: () => ({ body: d }) }], hash: `#/traces/sessions/${encodeURIComponent(d.session.session_id)}` });
+      await screen.findByRole('heading', { name: d.session.session_id });
+      const link = await screen.findByRole('link', { name: /^Errors, / });
+      const address = link.getAttribute('href')!;
+      return { name: link.getAttribute('aria-label'), page: address.split('?')[0], q: new URLSearchParams(address.split('?')[1]) };
+    };
+    const failedCall: CallRow = { ...CALL, id: '019b7680-0064-7000-8000-0000000000b1', call_id: '019b7680-0064-7000-8000-0000000000b1', status: 'error' };
+    const ok = { ...DETAIL.traces[1] };
+
+    // Only a call outside any trace failed: no trace has status error, so the trace list would be empty. The
+    // tile opens the session's calls that did not end well.
+    const outside = await tile({ session: session('sess-99', { traces: 1, calls: 2, errors: 1 }), traces: [ok], calls: [CALL, failedCall] });
+    expect([outside.name, outside.page, outside.q.get('q')]).toEqual(['Errors, 1', '#/calls', 'session_id:sess-99 -status:ok']);
+
+    // A trace failed and a call outside did too: the tile opens the failed traces and says how many of its
+    // errors are calls, which are listed on this page.
+    const both = await tile({ session: session('sess-42', { errors: 2 }), traces: DETAIL.traces, calls: [CALL, failedCall] });
+    expect([both.name, both.page, both.q.get('q'), both.q.get('since')])
+      .toEqual(['Errors, 2, 1 in calls outside traces', '#/traces', 'session:sess-42 status:error', '2026-11-24T08:00:00Z']);
+
+    // A call that failed and was sent again is one call, and its last attempt says how it ended.
+    const again: CallRow = { ...failedCall, id: '019b7680-0064-7000-8000-0000000000b2', attempt: 2, status: 'ok' };
+    const retried = await tile({ session: session('sess-42', { errors: 1 }), traces: DETAIL.traces, calls: [failedCall, again] });
+    expect([retried.name, retried.page]).toEqual(['Errors, 1', '#/traces']);
+
+    // A session id is written as the filter writes a value: one with a space is quoted.
+    const spaced = await tile({ session: session('sess 4/2', { traces: 0, calls: 1, errors: 1 }), traces: [], calls: [failedCall] });
+    expect(spaced.q.get('q')).toBe('session_id:"sess 4/2" -status:ok');
+  });
+
+  it('a trace of a session that failed itself is marked an error, by the summary\'s root status', async () => {
+    const own = { ...DETAIL.traces[0], root_status: 'error' as const };
+    const d: SessionDetail = { ...DETAIL, traces: [own, DETAIL.traces[1]] };
+    renderWithApp({ routes: [{ method: 'GET', path: /^\/admin\/v1\/sessions\/(.+)$/, reply: () => ({ body: d }) }], hash: '#/traces/sessions/sess-42' });
+    const cards = [...(await screen.findByRole('list', { name: 'Traces of this session' })).children] as HTMLElement[];
+    expect(within(cards[1]).getByRole('img', { name: 'Error' }).getAttribute('data-tone')).toBe('fail');
+  });
+
+  it('a session with no error has no link on its Errors tile', async () => {
+    const quiet: SessionDetail = { session: session('sess-42', { errors: 0 }), traces: [DETAIL.traces[1]], calls: [CALL] };
+    renderWithApp({ routes: [{ method: 'GET', path: /^\/admin\/v1\/sessions\/(.+)$/, reply: () => ({ body: quiet }) }], hash: '#/traces/sessions/sess-42' });
+    await screen.findByRole('list', { name: 'Traces of this session' });
+    expect(screen.getByRole('group', { name: 'Errors, 0' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /^Errors/ })).toBeNull();
   });
 
   it('a session id with a slash opens its page, which says so when it has no trace', async () => {

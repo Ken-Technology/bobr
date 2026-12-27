@@ -7,6 +7,7 @@ import { count } from '../../lib/format';
 import { parseHash } from '../../shell/route';
 import { changeText, columnOf, measureLabel, type QueryResult, tableFrom, totalOf } from '../analytics/analytics';
 import { traceMeasure } from '../traces/list';
+import { callsHref } from './address';
 import { drillFor } from './DashChart';
 import { groupOf, planFor, type Request, type Scope, type Shape } from './plan';
 import type { ChartDef, Dashboard } from './presets';
@@ -83,6 +84,5 @@ export function behind(c: ChartDef, shape: Shape, scope: Scope, at: { key?: stri
   const q = [read.get('q') ?? '', slowTerm(measure, at.value ?? shape.total)].filter(Boolean).join(' ');
   const since = read.get('since') ?? scope.since;
   const until = read.get('until') ?? scope.until;
-  const e = encodeURIComponent;
-  return { traces: false, href: `#/calls?q=${e(q)}&since=${e(since)}&until=${e(until)}`, query: { q, since, until } };
+  return { traces: false, href: callsHref({ q, since, until }), query: { q, since, until } };
 }

@@ -10,6 +10,8 @@
 // bar drops the session first, then the user, and the time last (traces.css). The user and the session are
 // also rows of the bar's More menu, so the one the bar dropped is a press away. A phone draws the facts on
 // lines of their own, all of them, and its More menu is the kit's.
+// Under the bar the peek says, as the trace's page does, when the trace is cut at the most steps the project keeps
+// or its summary is not built yet (TraceNotes): the row that opened it said neither.
 // A step is a place in the trace, not a page: picking one replaces the address, so Back closes the trace
 // and never replays every step a person looked at.
 // A trace the server does not have (404) is a state of its own: the bar says "Trace not found" and keeps the id
@@ -27,7 +29,7 @@ import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { type StepTab, stepTabOf } from '../calls/CallParts';
 import { listHref, listParams } from './list';
-import { copyLink, TraceBody, type TraceLayout, traceStatus } from './TraceBody';
+import { copyLink, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
@@ -124,7 +126,11 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
       )}
       actions={!phone && more.length > 0 && <MoreMenu items={more} />}
       onCopyLink={missing ? undefined : copyLink}>
-      {body}
+      {/* The body is one column: what to know before trusting the trace's numbers, then its steps and the step. */}
+      <div className="trp-col">
+        {t && <TraceNotes t={t} />}
+        {body}
+      </div>
     </Peek>
   );
 }

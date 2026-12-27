@@ -21,6 +21,7 @@ import { Button, ErrorState, Field, Icon, Segmented } from '../../ui/kit';
 import { type FormContext, ObjectEditor, type Problem, useFormProblem } from '../../ui/ObjectEditor';
 import { ObjectPicker } from '../../ui/pickers';
 import { Sheet } from '../../ui/Sheet';
+import { PlaceTitle } from '../registry/placeTitle';
 import { countsOutcomes, findMeasure, fromShown, isCallMeasure, type Measure, measureLabel, toShown, unitLabel, useMeasures } from './measures';
 import { type Plan, planNote, usePlan } from './plan';
 import { lower, SPLIT_BY, stopWords } from './words';
@@ -233,14 +234,15 @@ export function ExperimentForm(p: { object?: ApiObject; operation?: string; onCl
   );
 }
 
-// EditExperiment reads the stored experiment and opens ExperimentForm on it; a sheet of the same name holds its
-// place while it loads.
+// EditExperiment reads the stored experiment and opens ExperimentForm on it. The sheet ObjectEditor opens on it holds
+// its place while it loads, under ObjectEditor's title for a stored object (PlaceTitle) and at the same width, so
+// nothing moves when the experiment arrives.
 export function EditExperiment({ name, onClose, onSaved }: { name: string; onClose(): void; onSaved(saved: ApiObject): void }): ReactElement {
   const object = useApi<ApiObject>(`/admin/v1/objects/experiment/${encodeURIComponent(name)}`);
   if (object.data) return <ExperimentForm object={object.data} onClose={onClose} onSaved={onSaved} />;
   return (
-    <Sheet className="oe oe-sheet" initialFocus="title" cancelLabel="Close" onClose={onClose}
-      title={<span className="oe-title"><span className="oe-kind">experiment</span> <span className="mono">{name}</span></span>}>
+    <Sheet size="wide" className="oe oe-sheet" initialFocus="title" cancelLabel="Close" onClose={onClose}
+      title={<PlaceTitle noun="experiment" name={name} />}>
       <div className="oe-fields">
         {object.error ? <ErrorState error={object.error} onRetry={object.reload} /> : <p className="exf-quiet">Loading the experiment</p>}
       </div>

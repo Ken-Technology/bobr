@@ -7,6 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
+import { PROJECT_SHEET } from '../../test/projectSheet';
 import { renderWithApp } from '../../test/render';
 import { PROJECT_ORDER, PROJECT_SECTIONS } from './ProjectForm';
 
@@ -88,7 +89,9 @@ const expectWords = (lines: string[]) => {
   expect(lines.join(' ')).not.toMatch(/[{}[\]"]/);
 };
 
-// open presses the page header's Edit and returns the drawer.
+// open presses the page header's Edit and returns the drawer. The sheet with every section opens on the tests'
+// own screen (test/projectSheet.tsx); Settings > General draws the same sections as a form on the page
+// (../settings/General.test.tsx), and Members and roles opens two of them.
 async function open(user: UserEvent): Promise<HTMLElement> {
   await user.click(await screen.findByRole('button', { name: 'Edit' }));
   return screen.findByRole('dialog', { name: 'Project settings' });
@@ -109,10 +112,9 @@ async function save(user: UserEvent, drawer: HTMLElement, note?: string, verb = 
 }
 
 describe('project settings form', () => {
-  it("opens every section from the page's Edit, in order, says every problem at once, and saves with no note", async () => {
+  it('opens every section, in order, says every problem at once, and saves with no note', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
-    expect(await screen.findByText('Captured text is kept for 7 days')).toBeTruthy();
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Name')).toBeNull();
@@ -148,12 +150,14 @@ describe('project settings form', () => {
     expect(real.query.has('dry_run')).toBe(false);
     expect(real.headers['X-Bobr-Reason']).toBeUndefined();
     expect(bodyOf(real)).toEqual({ spec: { ...STORED, capture_days: 14 }, expected_version: 3 });
-    expect(await screen.findByText('Captured text is kept for 14 days')).toBeTruthy();
+    // The next open starts from what was saved.
+    const again = await open(user);
+    expect((within(again).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement).value).toBe('14');
   });
 
   it('offers Copy as JSON in the More menu, and no Delete: the settings are never deleted', async () => {
     const { routes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     const drawer = await open(user);
@@ -201,7 +205,7 @@ describe('project settings form', () => {
     const real = puts(writes).at(-1)!;
     expect(real.headers['X-Bobr-Reason']).toBeUndefined();
     expect(bodyOf(real)).toEqual({ spec, expected_version: 3 });
-    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comread', 'ana@example.comadmin', 'bo@example.comchange']));
+    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comRead', 'ana@example.comAdmin', 'bo@example.comChange']));
 
     const again = await open(user);
     await user.click(button(section(again, 'Members'), 'Remove row 3'));
@@ -210,14 +214,16 @@ describe('project settings form', () => {
     const last = puts(writes).at(-1)!;
     expect(last.headers['X-Bobr-Reason']).toBe('Bo left');
     expect(bodyOf(last)).toEqual({ spec: STORED, expected_version: 4 });
-    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comread', 'ana@example.comadmin']));
+    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comRead', 'ana@example.comAdmin']));
   });
 
   it('writes settings/project at version 0 and asks no name when no settings are stored', async () => {
     const { routes, writes } = serve({ settings: null });
     const { user } = renderWithApp({ routes, hash: '#/access' });
-    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
-    const drawer = await open(user);
+    expect(await screen.findByText('No one can sign in to this project yet')).toBeTruthy();
+    // With no member the empty list's Add members opens the editor, and the header draws no Edit beside it.
+    await user.click(screen.getByRole('button', { name: 'Add members' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Name')).toBeNull();
     const members = section(drawer, 'Members');
@@ -230,12 +236,12 @@ describe('project settings form', () => {
     expect(real.path).toBe('/admin/v1/objects/settings/project');
     expect(real.headers['X-Bobr-Reason']).toBe('Open the app to the team');
     expect(bodyOf(real)).toEqual({ spec: { members: { '@example.com': 'read' } }, expected_version: 0 });
-    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comread']));
+    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comRead']));
   });
 
   it('lowercases a member as typed, and refuses a key the server would refuse or a key listed twice before any request', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: '#/access' });
     const drawer = await open(user);
     const members = section(drawer, 'Members');
     await user.click(button(members, 'Add a member'));
@@ -260,7 +266,7 @@ describe('project settings form', () => {
 
   it('warns when the signed-in admin removes their own admin role, and when no member is left', async () => {
     const { routes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: '#/access' });
     const drawer = await open(user);
     const role1 = () => within(section(drawer, 'Members')).getByRole('combobox', { name: 'Role 1' });
     await user.selectOptions(role1(), 'change');
@@ -283,7 +289,7 @@ describe('project settings form', () => {
 
   it('locks operations and groups from the project, and a name that does not exist yet', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: '#/access' });
     const drawer = await open(user);
     const access = section(drawer, 'Only admins may change');
     const names = within(access).getByRole('combobox', { name: 'Names' });
@@ -307,8 +313,7 @@ describe('project settings form', () => {
 
   it('keeps captured text for the days typed, empty goes back to the default, and verdicts stop at 3,650 days', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
-    expect(await screen.findByText('Captured text is kept for 7 days')).toBeTruthy();
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const capture = within(section(drawer, 'Capture and retention')).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement;
     expect(capture.value).toBe('7');
@@ -331,12 +336,12 @@ describe('project settings form', () => {
     const { capture_days: _gone, ...rest } = STORED;
     expect(bodyOf(puts(writes).at(-1)!).spec).toEqual({ ...rest, verdict_days: 90 });
     await save(user, drawer);
-    expect(await screen.findByText('Captured text is kept for 30 days')).toBeTruthy();
+    expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec: { ...rest, verdict_days: 90 }, expected_version: 3 });
   });
 
   it('sets the change webhook with a new signing secret, stored through the secret field', async () => {
     const { routes, writes } = serve();
-    const { user } = renderWithApp({ routes, hash: '#/settings' });
+    const { user } = renderWithApp({ routes, hash: PROJECT_SHEET });
     const drawer = await open(user);
     const webhook = section(drawer, 'Config change webhook');
     const url = within(webhook).getByRole('textbox', { name: 'URL' });
@@ -366,14 +371,15 @@ describe('project settings form', () => {
     expect(bodyOf(puts(writes).at(-1)!).spec).toEqual(spec);
     expect(document.body.textContent).not.toContain('whsec-demo-123');
     await save(user, drawer);
-    expect(await screen.findByText('https://hooks.example.com/bobr')).toBeTruthy();
-    expect(screen.getByText('change-webhook').parentElement?.textContent).toBe('Signed with secret change-webhook');
+    expect(bodyOf(puts(writes).at(-1)!)).toEqual({ spec, expected_version: 3 });
   });
 
-  it('shows no Edit to a read or a change user, on Settings > Project or Settings > Access', async () => {
+  it('shows no Save changes and no Edit to a read or a change user, on Settings > General or Members and roles', async () => {
     for (const role of ['read', 'change'] as const) {
       renderWithApp({ routes: serve({ role }).routes, hash: '#/settings' });
-      expect(await screen.findByText('Captured text is kept for 7 days')).toBeTruthy();
+      expect(await screen.findByText('You can read these settings. Changing them needs the admin role.')).toBeTruthy();
+      expect((screen.getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement).value).toBe('7');
+      expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
       cleanup();
       renderWithApp({ routes: serve({ role }).routes, hash: '#/access' });
@@ -382,7 +388,8 @@ describe('project settings form', () => {
       cleanup();
     }
     renderWithApp({ routes: serve({ role: 'change', settings: null }).routes, hash: '#/access' });
-    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
+    expect(await screen.findByText('No one can sign in to this project yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add members' })).toBeNull();
   });
 });

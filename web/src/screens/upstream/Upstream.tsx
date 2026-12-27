@@ -16,11 +16,12 @@ import { SectionHeader } from '../../shell/SectionHeader';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState, Segmented } from '../../ui/kit';
+import { Button, Card, CardHeader, EmptyState, ErrorState, Segmented } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { specOf } from '../registry/registry';
 import { inboxHref } from '../inbox/links';
 import { followsCatalogPrices, noPriceWhy } from '../registry/VendorsBulk';
-import { type Rule, type RuleKind, RULE_KINDS, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
+import { type Rule, type RuleKind, RULE_KINDS, RULE_SHORT, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
 import { SourcesCard } from './Sources';
 import { SEP, STATS, type Stats, statParts } from './sources';
 import { VendorRulesDialog } from './VendorRules';
@@ -87,6 +88,7 @@ export function UpstreamPage() {
       // No settings object yet: version 0 creates it.
       await writeObject('settings', 'project', withProjectRule(spec, pending.kind, pending.rule),
         { expectedVersion: project?.version ?? 0, reason: note || undefined });
+      toast(`Changed the rule for ${labelOf(pending.kind).toLowerCase()} to ${RULE_SHORT[pending.rule]}.`);
       close();
     } catch (e) {
       // conflict is a version conflict: the reload gives the next try the new version and spec. A 409
@@ -191,9 +193,15 @@ export function UpstreamPage() {
           </Card>
           <Card>
             <CardHeader title="Per vendor"><span className="muted up-hint">A vendor's own rule wins over the project's</span></CardHeader>
-            <DataTable label="Vendor rules" rows={vendors.data} rowKey={(v) => v.name} columns={columns} empty="No vendors yet." />
+            <DataTable label="Vendor rules" rows={vendors.data} rowKey={(v) => v.name} columns={columns}
+              empty={(
+                <EmptyState className="sm" icon="vendor" title="No vendors yet"
+                  action={<Button size="sm" href={href('vendors')}>{vendorAdmin ? 'Add a vendor' : 'Open Vendors'}</Button>}>
+                  A vendor can have its own rule for each kind of change.
+                </EmptyState>
+              )} />
           </Card>
-          <SourcesCard canCheck={can(session, 'change')} />
+          <SourcesCard canCheck={can(session, 'change')} noVendors={vendors.data.length === 0} />
         </div>
       </div>
     );

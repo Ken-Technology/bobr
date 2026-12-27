@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { navigate } from '../../shell/route';
 import { renderSettled } from '../../test/render';
 import { analyticsFixtures } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
@@ -26,6 +27,19 @@ const TRACE = (n: number, over = {}) => ({
 const traced = (ids: string[]): FixtureRoute[] => [
   { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: ids.map((trace_id, i) => ({ call_id: `c${i}`, trace_id })), next_cursor: '' } }) },
   { method: 'GET', path: '/admin/v1/traces', reply: (req) => ({ body: { traces: (req.query.get('q') ?? '').replace('trace_id:', '').split(',').map((id, i) => TRACE(i + 1, { trace_id: id, status: i ? 'ok' : 'error' })) } }) },
+];
+// plain answers the two reads for an agent whose n calls ran outside any trace: each call carries a trace id of its
+// own, its call id, and the trace list holds none of them.
+const plain = (n: number): FixtureRoute[] => [
+  { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: {
+    calls: Array.from({ length: n }, (_, i) => ({
+      id: `r${i}`, call_id: `c${i}`, trace_id: `c${i}`, operation: 'demo.hello', model: 'fake-small', vendor: 'fake', caller: 'support-bot', status: 'ok',
+      attempt: 1, started_at: `2026-12-15T11:5${9 - i}:00Z`, ended_at: `2026-12-15T11:5${9 - i}:00.007Z`, latency_ms: 7, cost_usd: 0.0000032,
+      usage: { input_tokens: 9, output_tokens: 3 },
+    })),
+    next_cursor: '',
+  } }) },
+  { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [] } }) },
 ];
 // failing answers a request with a 500 while on() says so and when is true of it, else as the fixtures answer it:
 // the first route that matches a request answers it, so this one hands the rest on itself.
@@ -69,6 +83,20 @@ describe("an agent's page", () => {
     expect(header().querySelector('.btn.pri')).toBeNull();
     // The page keeps to the kit's column.
     expect(document.querySelector('.scroll > .content.agp')).toBeTruthy();
+  });
+
+  it('reads as active once it has a call, before its last use is written', async () => {
+    // ci-deploy has no last use in the demo. With no call it is not used yet.
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/ci-deploy' });
+    expect(within(header()).getByText('Not used yet')).toBeTruthy();
+    expect(within(card('Key')).getByText('Never')).toBeTruthy();
+    cleanup();
+    // Its first call arrived: the server writes the last use to about a minute, the call is listed at once.
+    await renderSettled({ routes: [...plain(1), ...all()], hash: '#/agents/ci-deploy' });
+    expect(await within(header()).findByText('Active: made its first call')).toBeTruthy();
+    expect(within(header()).queryByText('Not used yet')).toBeNull();
+    expect(within(card('Key')).queryByText('Never')).toBeNull();
+    expect(within(card('Key')).getByText('Not recorded yet')).toBeTruthy();
   });
 
   it('draws four tiles from one query, the first two as links to the calls', async () => {
@@ -135,12 +163,50 @@ describe("an agent's page", () => {
     expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot/);
   });
 
-  it('says so when its calls carry no trace, and asks for none', async () => {
+  it('says what is true of an agent with no call yet, and asks for no trace', async () => {
     const { calls } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
-    expect(await screen.findByText('No traces yet')).toBeTruthy();
-    expect(screen.getByText("A trace shows here once this agent's calls carry a trace id.")).toBeTruthy();
+    expect(await screen.findByText('No calls to list')).toBeTruthy();
+    expect(screen.getByText('Its calls and traces show here once this agent makes a call.')).toBeTruthy();
+    expect(screen.queryByText(/carry a trace id/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Recent traces' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toMatch(/^#\/calls\?/);
     expect(calls.some((c) => c.path === '/admin/v1/traces')).toBe(false);
+  });
+
+  it('lists its latest calls as Recent calls when no trace is listed for them', async () => {
+    // A plain call has a trace id of its own, and the trace list holds a trace only once a span was sent for it:
+    // the card never says "No traces yet" about an agent that has calls.
+    const { calls } = await renderSettled({ routes: [...plain(7), ...all()], hash: '#/agents/support-bot' });
+    const table = within(await screen.findByRole('table', { name: 'Recent calls' }));
+    expect(screen.getByRole('heading', { name: 'Recent calls' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Recent traces' })).toBeNull();
+    expect(screen.queryByText('No traces yet')).toBeNull();
+    expect(screen.queryByText('No calls to list')).toBeNull();
+    // The five newest, as the calls come, each a link to its call; a call that failed and retried is one row.
+    expect(table.getAllByRole('link', { name: /^demo\.hello/ }).map((a) => a.getAttribute('href'))).toEqual(['#/calls/c0', '#/calls/c1', '#/calls/c2', '#/calls/c3', '#/calls/c4']);
+    const rows = table.getAllByRole('row').filter((r) => r.querySelector('td'));
+    expect(rows).toHaveLength(5);
+    expect(within(rows[0]).getByRole('img', { name: 'Success' })).toBeTruthy();
+    expect(rows[0].textContent).toContain('fake-small');
+    expect(rows[0].textContent).toContain('7 ms');
+    // The traces were asked for, and none is listed.
+    expect(calls.find((c) => c.path === '/admin/v1/traces')?.query.get('q')).toBe('trace_id:c0,c1,c2,c3,c4');
+    expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot/);
+  });
+
+  it('opens a call from its row in Recent calls', async () => {
+    const { user } = await renderSettled({ routes: [...plain(2), ...all()], hash: '#/agents/support-bot' });
+    const table = within(await screen.findByRole('table', { name: 'Recent calls' }));
+    await user.click(table.getAllByRole('row').filter((r) => r.querySelector('td'))[1]);
+    expect(window.location.hash).toBe('#/calls/c1');
+  });
+
+  it('keeps Recent traces when one of its calls has a listed trace', async () => {
+    const some: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [TRACE(1, { trace_id: 'c1' })] } }) };
+    await renderSettled({ routes: [some, ...plain(3), ...all()], hash: '#/agents/support-bot' });
+    const table = within(await screen.findByRole('table', { name: 'Recent traces' }));
+    expect(table.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/traces/t/c1']);
+    expect(screen.queryByRole('table', { name: 'Recent calls' })).toBeNull();
   });
 
   it('offers Try again when the traces cannot be read', async () => {
@@ -220,17 +286,33 @@ describe("an agent's page", () => {
     await waitFor(() => expect(location.hash).toBe('#/agents/support-bot'));
   });
 
-  it('shows someone who is not an admin the usage and the quota only', async () => {
-    const { user, calls } = await renderSettled({ routes: [me('read'), ...traced([]), ...all()], hash: '#/agents/support-bot' });
-    expect(screen.getByText('Spend, 7 days')).toBeTruthy();
-    expect(screen.getByText("Only an admin sees an agent's key and role.")).toBeTruthy();
-    expect(card('Quota')).toBeTruthy();
-    expect(within(card('Quota')).queryByRole('button')).toBeNull();
+  it("tells someone who is not an admin that the page is an admin's, in one state with the way back, and reads nothing for it", async () => {
+    const { calls } = await renderSettled({ routes: [me('read'), ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    const state = document.querySelector('.agp .empty') as HTMLElement;
+    expect(state.querySelector('.empty-t')!.textContent).toBe("Only an admin can open an agent's page");
+    expect(within(state).getByText('Agents lists every caller and what it spent.')).toBeTruthy();
+    // The way back, and the calls of the caller the address names, which this role can read.
+    expect(within(state).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')?.replace(/\?.*/, '')])).toEqual([
+      ['Open Agents', '#/agents'], ['Open its calls', '#/calls'],
+    ]);
+    expect(within(state).getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toContain('support-bot');
+    // One state, not a page of dashes: no tile, no chart, no card and no menu, and nothing asked for them.
+    expect(document.querySelectorAll('.agp > *')).toHaveLength(1);
+    expect(screen.queryByText('Spend, 7 days')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Quota' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Key' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'What it may do' })).toBeNull();
-    expect(calls.some((c) => c.path === '/admin/v1/keys')).toBe(false);
+    expect(within(header()).getByRole('heading', { level: 1, name: 'support-bot' })).toBeTruthy();
+    expect(within(header()).queryByRole('button', { name: 'More' })).toBeNull();
     expect(within(header()).queryByRole('button', { name: /^Copy the id/ })).toBeNull();
-    expect(await menu(user)).toEqual(['Open its calls']);
+    for (const path of ['/admin/v1/keys', '/admin/v1/query', '/admin/v1/spend', '/admin/v1/calls', '/admin/v1/traces']) {
+      expect(calls.filter((c) => c.path === path).map((c) => c.path)).toEqual([]);
+    }
+  });
+
+  it('says the same to a non-admin whatever the address names, since it cannot tell a key from a typo', async () => {
+    await renderSettled({ routes: [me('change'), ...traced([]), ...all()], hash: '#/agents/no-such-agent' });
+    expect(document.querySelector('.agp .empty-t')!.textContent).toBe("Only an admin can open an agent's page");
+    expect(screen.queryByText(/^No agent named/)).toBeNull();
   });
 
   it('opens from a name in the list, which shows its card on keyboard focus', async () => {
@@ -279,11 +361,41 @@ describe("an agent's page", () => {
     // The key is the same one: the page never says the new name is nobody's, and its cards stay.
     expect(screen.queryByText('No agent named helper-bot')).toBeNull();
     await waitFor(() => expect(within(card('Key')).getByText(/^bobr_Tf6pAa2/)).toBeTruthy());
-    // Its week is asked again under the new name.
-    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/admin/v1/query' && JSON.parse(c.body ?? '{}').where === 'caller:helper-bot')).toBe(true));
+    // Its week is asked again under the new name, with the name it had: the calls from before the rename are its own.
+    const wheres = () => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as { where: string; compare?: string });
+    await waitFor(() => expect(wheres().some((q) => q.compare === 'previous' && q.where === 'caller:helper-bot,support-bot')).toBe(true));
+    await waitFor(() => expect(wheres().some((q) => q.where === 'caller:helper-bot,support-bot -status:ok')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:helper-bot,support-bot')).toBe(true));
     // The next action starts from the new name.
     await user.click(within(card('Key')).getByRole('button', { name: 'Rename' }));
     expect(await screen.findByRole('dialog', { name: 'Rename · key helper-bot' })).toBeTruthy();
+  });
+
+  it("lands the old address of a renamed key on its page and says so, and still says when no key had the name", async () => {
+    const store = all();
+    const { user } = await renderSettled({ routes: [...traced([]), ...store], hash: '#/agents/support-bot' });
+    await user.click(within(card('Key')).getByRole('button', { name: 'Rename' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename · key support-bot' });
+    const field = within(dialog).getByLabelText('New name');
+    await user.clear(field);
+    await user.type(field, 'helper-bot');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
+    await waitFor(() => expect(location.hash).toBe('#/agents/helper-bot'));
+    await user.click(within(await toast()).getByRole('button', { name: 'Dismiss' }));
+
+    // The address a bookmark or Recently viewed still holds.
+    act(() => navigate('#/agents/support-bot'));
+    await waitFor(() => expect(location.hash).toBe('#/agents/helper-bot'));
+    expect((await toast()).textContent).toContain('Opened helper-bot, the new name of the key support-bot.');
+    expect(screen.getByRole('heading', { level: 1, name: 'helper-bot' })).toBeTruthy();
+    expect(screen.queryByText(/^No agent named/)).toBeNull();
+    await waitFor(() => expect(within(card('Key')).getByText(/^bobr_Tf6pAa2/)).toBeTruthy());
+
+    // A name no key ever had is still nobody's.
+    act(() => navigate('#/agents/never-was'));
+    expect(await screen.findByText('No agent named never-was')).toBeTruthy();
+    expect(location.hash).toBe('#/agents/never-was');
   });
 
   it('draws Revoke as the kit\'s danger button and each card\'s icon before its title, with no class of the page for either', async () => {
@@ -309,12 +421,12 @@ describe("an agent's page", () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     await user.click(within(card('Key')).getByRole('button', { name: 'Revoke' }));
     // The list's own drawer, for the one key.
-    const dialog = screen.getByRole('dialog', { name: 'Revoke · 1 key' });
+    const dialog = screen.getByRole('dialog', { name: 'Revoke · support-bot' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
-    await user.click(await within(dialog).findByRole('button', { name: 'Revoke 1 key' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Revoke support-bot' }));
 
     const done = await toast();
-    expect(done.textContent).toContain('Revoked');
+    expect(done.textContent).toContain('Revoked the key support-bot.');
     expect(location.hash).toBe('#/agents/support-bot');
     await waitFor(() => expect(within(header()).getByText(/^Revoked /)).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
@@ -325,11 +437,11 @@ describe("an agent's page", () => {
   it("opens the same drawer from a card's button", async () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     await user.click(within(card('What it may do')).getByRole('button', { name: 'Change role' }));
-    const fromCard = screen.getByRole('dialog', { name: 'Change role · 1 key' });
+    const fromCard = screen.getByRole('dialog', { name: 'Change role · support-bot' });
     await user.click(within(fromCard).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(within(header()).getByRole('button', { name: 'More' }));
     await user.click(screen.getByRole('menuitem', { name: 'Change role' }));
-    expect(screen.getByRole('dialog', { name: 'Change role · 1 key' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Change role · support-bot' })).toBeTruthy();
   });
 });

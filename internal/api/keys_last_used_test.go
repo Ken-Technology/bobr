@@ -83,6 +83,55 @@ func TestKeyLastUsed(t *testing.T) {
 	}
 }
 
+// A key's first use is written as the request is accepted, with no round of the job: the key list answers it
+// within seconds, so an agent that has just made its first call reads as used. The key's next use waits for the
+// job, as before.
+func TestKeyFirstUseIsWrittenAtOnce(t *testing.T) {
+	srv := servertest.Start(t)
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"support-bot","role":"call"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create key: %d %s", resp.StatusCode, body)
+	}
+	key := at(decode(t, body), "key").(string)
+	if used := supportBotLastUsed(t, srv); used != nil {
+		t.Fatalf("support-bot has a last use %v before its first request", used)
+	}
+	before := time.Now().Truncate(time.Millisecond)
+	if resp, body := srv.Do(t, "GET", "/v1/models", "", rolesAs(key)...); resp.StatusCode != http.StatusOK {
+		t.Fatalf("models with the key: %d %s", resp.StatusCode, body)
+	}
+	var first *time.Time
+	for deadline := time.Now().Add(5 * time.Second); first == nil && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		first = supportBotLastUsed(t, srv)
+	}
+	if first == nil || first.Before(before) {
+		t.Fatalf("support-bot's last use 5 seconds after its first request, with no round of the job: %v, want %v or later", first, before)
+	}
+	var keys []struct {
+		Name       string     `json:"name"`
+		LastUsedAt *time.Time `json:"last_used_at"`
+	}
+	resp, body = srv.Do(t, "GET", "/admin/v1/keys", "")
+	if err := json.Unmarshal(body, &keys); resp.StatusCode != http.StatusOK || err != nil {
+		t.Fatalf("key list: %d %v %s", resp.StatusCode, err, body)
+	}
+	for _, k := range keys {
+		if k.Name == "support-bot" && (k.LastUsedAt == nil || !k.LastUsedAt.Equal(*first)) {
+			t.Errorf("the key list answers support-bot's last_used_at %v, want %v", k.LastUsedAt, first)
+		}
+	}
+
+	if resp, body := srv.Do(t, "GET", "/v1/models", "", rolesAs(key)...); resp.StatusCode != http.StatusOK {
+		t.Fatalf("models with the key again: %d %s", resp.StatusCode, body)
+	}
+	if err := keyUseJob(t, srv).Run(context.Background(), srv.API); err != nil {
+		t.Fatal(err)
+	}
+	if again := supportBotLastUsed(t, srv); again == nil || !again.After(*first) {
+		t.Errorf("support-bot's last use after its second request and a round: %v, want later than %v", again, first)
+	}
+}
+
 // A person signed in to the app is not a key: a request on their session leaves every key's last use as it was.
 func TestKeyLastUsedNotBySession(t *testing.T) {
 	srv, idp := signInServer(t, "example.com")
@@ -172,7 +221,8 @@ func (s *hangingTouch) TouchKeys(ctx context.Context, used map[string]time.Time)
 }
 
 // The request path never waits on the database for a key's last use: while a round's write hangs, a request with a
-// key is answered, and the next round writes that use.
+// key is answered, and the next round writes that use. So is the first request of a key, whose use is written
+// at once: its write waits for the round, the request does not.
 func TestKeyLastUsedNeverHoldsARequest(t *testing.T) {
 	hang := &hangingTouch{entered: make(chan struct{}), release: make(chan struct{})}
 	srv := servertest.Start(t, func(p *api.Parts) { hang.Store, p.Store = p.Store, hang })
@@ -180,6 +230,14 @@ func TestKeyLastUsedNeverHoldsARequest(t *testing.T) {
 	t.Cleanup(release) // before the server stops, so a round still hanging ends
 	job := keyUseJob(t, srv)
 	ctx := context.Background()
+	resp, body := srv.Do(t, "POST", "/admin/v1/keys", `{"name":"support-bot","role":"call"}`, core.HeaderReason, "test")
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create key: %d %s", resp.StatusCode, body)
+	}
+	fresh := at(decode(t, body), "key").(string)
+	if err := job.Run(ctx, srv.API); err != nil { // the admin key's first use is written: its next one waits for a round
+		t.Fatal(err)
+	}
 	if resp, body := srv.Do(t, "GET", "/admin/v1/status", ""); resp.StatusCode != http.StatusOK { // a use for the round to write
 		t.Fatalf("status: %d %s", resp.StatusCode, body)
 	}
@@ -198,13 +256,26 @@ func TestKeyLastUsedNeverHoldsARequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+srv.AdminKey)
-	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	resp, err = (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatalf("a request with a key while a round's write hangs: %v", err)
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status while a round's write hangs: %d", resp.StatusCode)
+	}
+	req, err = http.NewRequest("GET", srv.URL+"/v1/models", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+fresh)
+	resp, err = (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("a key's first request while a round's write hangs: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("a key's first request while a round's write hangs: %d", resp.StatusCode)
 	}
 
 	release()
@@ -213,6 +284,9 @@ func TestKeyLastUsedNeverHoldsARequest(t *testing.T) {
 	}
 	if err := job.Run(ctx, srv.API); err != nil {
 		t.Fatal(err)
+	}
+	if used := supportBotLastUsed(t, srv); used == nil || used.Before(during) {
+		t.Errorf("support-bot's last use %v, want its first request at %v or later", used, during)
 	}
 	keys, err := srv.Store.ListKeys(ctx, srv.Project)
 	if err != nil {

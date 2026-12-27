@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
@@ -111,7 +111,7 @@ describe('trace list', () => {
       within(bar()).getByRole('group', { name: 'Scope' }),
       search(),
       within(bar()).getByRole('button', { name: 'Add filter' }),
-      within(bar()).getByRole('button', { name: 'Columns' }),
+      within(bar()).getByRole('button', { name: 'Columns, 1 hidden' }), // Errors starts hidden
       within(bar()).getByRole('button', { name: 'Row height: Comfortable' }),
     ];
     for (let i = 1; i < order.length; i++) {
@@ -148,8 +148,8 @@ describe('trace list', () => {
     expect(within(r1).getByText('2.4 s').classList.contains('fail')).toBe(false); // under five seconds
     // A tag is an outlined chip.
     expect(within(r1).getByText('beta').className).toBe('chip sm ol');
-    // A trace with a failed step names it in a red chip after its name; the status icon says the rest, so no
-    // column counts the errors.
+    // A trace with a failed step names it in a red chip after its name; the status icon says the rest, and the
+    // column that counts the errors starts hidden.
     const why = within(within(r1).getByRole('rowheader')).getByText('execute_tool refund');
     expect(why.className).toBe('chip fail sm tl-why');
     expect(within(r2).getByRole('rowheader').querySelector('.chip')).toBeNull();
@@ -179,6 +179,88 @@ describe('trace list', () => {
     // A failed trace that names no failed step has no reason to read as recovered.
     expect(mark(unnamed)).toEqual(['Error', 'fail', 'Error']);
     expect(mark(passed)).toEqual(['Success', 'ok', 'Success']);
+  });
+
+  it('a row takes its status from the summary\'s root status, not from names: a named trace whose root failed is an error', async () => {
+    // The trace is named apart from its root span, which failed: the names alone would call it recovered.
+    const named = summary(4, { name: 'checkout', started_at: '2026-11-24T09:30:00Z', status: 'error', errors: 1,
+      failed_steps: ['invoke_agent root'], root_status: 'error', first_failed_step: 'invoke_agent root' });
+    // The root passed and a step under it with the root's own name failed: the names alone would call it an error.
+    const same = summary(5, { name: 'agent', started_at: '2026-11-24T09:20:00Z', status: 'error', errors: 1,
+      failed_steps: ['agent'], root_status: 'ok', first_failed_step: 'agent' });
+    renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [named, same] } }) }, viewsRoute()], hash: '#/traces' });
+    await screen.findByText('checkout');
+    const mark = (r: HTMLElement) => within(r).getByRole('img').getAttribute('aria-label');
+    expect(rows().map(mark)).toEqual(['Error', 'Recovered']);
+    // The opened trace says the same of the same facts: a failed root is an error, a passed one over a failed step recovered.
+    const span = (id: string, parent: string, status: string) => ({ span_id: id, parent_span_id: parent, status, started_at: named.started_at, name: 'agent' });
+    const opened = (root: string) => traceStatus({
+      trace: { status: 'error' }, calls: [], spans: [span('a', '', root), span('b', 'a', root === 'error' ? 'ok' : 'error')],
+    } as unknown as TraceDetail).value;
+    expect([opened('error'), opened('ok')]).toEqual(['error', 'recovered']);
+  });
+
+  it('the red chip after a name is the step the trace failed in, with how many more failed', async () => {
+    // zeta failed first and alpha after it: the names come in the order of the alphabet, the step does not.
+    const two = summary(4, { name: 'invoke_agent billing-bot', started_at: '2026-11-24T09:30:00Z', status: 'error', errors: 2,
+      failed_steps: ['alpha', 'zeta'], root_status: 'ok', first_failed_step: 'zeta' });
+    const one = summary(5, { name: 'support.reply', started_at: '2026-11-24T09:20:00Z', status: 'error', errors: 1,
+      failed_steps: ['execute_tool refund', 'refund'], root_status: 'ok', first_failed_step: 'execute_tool refund' });
+    renderWithApp({ routes: [{ method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [two, one] } }) }, viewsRoute()], hash: '#/traces' });
+    await screen.findByText('support.reply');
+    const chip = (r: HTMLElement) => within(r).getByRole('rowheader').querySelector<HTMLElement>('.tl-why')!;
+    const [first, second] = rows();
+    expect(chip(first).textContent).toBe('zeta +1');
+    expect(chip(first).getAttribute('title')).toBe('Failed in zeta. 2 steps failed: alpha, zeta');
+    // One step failed: its span's name and its tool's are two names of the one step, so nothing more is counted.
+    expect(chip(second).textContent).toBe('execute_tool refund');
+    expect(chip(second).getAttribute('title')).toBe('Failed in execute_tool refund');
+  });
+
+  it('the errors count is a column that starts hidden, and its header orders the list by errors', async () => {
+    const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(within(table()).queryByRole('columnheader', { name: /Errors/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Columns, 1 hidden' }));
+    const box = await screen.findByRole('checkbox', { name: 'Errors' }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    await user.click(box);
+    const head = await within(table()).findByRole('columnheader', { name: /Errors/ });
+    // After the other counts of a trace, and a number as they are; a count above zero is red.
+    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(
+      ['Status', 'Name', 'Started (UTC)', 'Duration', 'Tokens', 'Cost', 'Steps', 'Calls', 'Errors', 'User', 'Session', 'Tags', 'Environment']);
+    expect(rows().map((r) => cells(r)[7])).toEqual(['2', '0']);
+    expect(within(rows()[0]).getByText('2').classList.contains('dtbl-bad')).toBe(true);
+    expect(rows()[1].querySelector('.dtbl-bad')).toBeNull();
+    expect(head.getAttribute('aria-sort')).toBeNull();
+    await user.click(within(head).getByRole('button', { name: /Errors/ }));
+    await waitFor(() => expect(location.hash).toBe('#/traces?order=-errors'));
+    await waitFor(() => expect(asked(calls).at(-1)!.get('order')).toBe('-errors'));
+    expect(within(table()).getByRole('columnheader', { name: /Errors/ }).getAttribute('aria-sort')).toBe('descending');
+    // The server has one direction for errors: a second press asks nothing new.
+    const before = asked(calls).length;
+    await user.click(within(table()).getByRole('button', { name: /Errors/ }));
+    expect(location.hash).toBe('#/traces?order=-errors');
+    expect(asked(calls)).toHaveLength(before);
+  });
+
+  it('a list ordered by errors shows the count it is ordered by, with its header marked', async () => {
+    // A saved view or a link orders by errors: the column that starts hidden is there, so the order is on screen.
+    const { calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?order=-errors' });
+    await screen.findByText('invoke_agent support-bot');
+    expect(asked(calls).at(-1)!.get('order')).toBe('-errors');
+    expect(within(table()).getByRole('columnheader', { name: /Errors/ }).getAttribute('aria-sort')).toBe('descending');
+    expect(rows().map((r) => cells(r)[7])).toEqual(['2', '0']);
+    // The rows are not under their days in this order, so each has its date.
+    expect(days()).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Columns' })).toBeTruthy();
+    // A phone row holds the count by its name, and the phone's sort row offers the order: the column is not one
+    // a phone leaves off.
+    const head = within(table()).getByRole('columnheader', { name: /Errors/ });
+    expect(head.classList.contains('hide-phone')).toBe(false);
+    expect(within(table()).getByRole('columnheader', { name: 'Calls' }).classList.contains('hide-phone')).toBe(true);
+    const cell = within(rows()[0]).getAllByRole('cell')[7];
+    expect(cell.classList.contains('dtbl-named')).toBe(true);
   });
 
   it('the Status is Error filter keeps the server\'s meaning: it asks status:error and shows what answers, recovered rows too', async () => {
@@ -442,7 +524,7 @@ describe('trace list', () => {
     expect(bar().closest('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
     const line = within(bar()).getByRole('button', { name: 'All traces · Last 7 days' });
     expect(line.classList.contains('tb-sum')).toBe(true);
-    for (const hidden of [within(bar()).getByRole('group', { name: 'Scope' }), within(bar()).getByRole('button', { name: 'Columns' }).closest('.tb-r')!]) {
+    for (const hidden of [within(bar()).getByRole('group', { name: 'Scope' }), within(bar()).getByRole('button', { name: 'Columns, 1 hidden' }).closest('.tb-r')!]) {
       expect(hidden.classList.contains('pk-hide')).toBe(true);
     }
     expect(search().closest('.pk-hide')).toBeNull(); // the search stays
@@ -654,6 +736,21 @@ describe('trace list', () => {
     expect(within(table()).getByRole('columnheader', { name: /Cost/ }).getAttribute('aria-sort')).toBe('descending');
   });
 
+  it('takes a custom range from the range chip: From and To, in UTC, become the dates of the address', async () => {
+    const { user, calls } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces?range=7d&q=status%3Aerror' });
+    await screen.findByText('invoke_agent support-bot');
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Custom range' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-24T10:00' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-24T11:00' } });
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    // The dates replace the range and keep the filter.
+    await waitFor(() => expect(location.hash).toBe('#/traces?q=status%3Aerror&since=2026-11-24T10%3A00%3A00Z&until=2026-11-24T11%3A00%3A00Z'));
+    await waitFor(() => expect(asked(calls).at(-1)!.get('since')).toBe('2026-11-24T10:00:00Z'));
+    expect(asked(calls).at(-1)!.get('until')).toBe('2026-11-24T11:00:00Z');
+    expect(await screen.findByRole('button', { name: 'Time range: Nov 24, 10:00 - Nov 24, 11:00 UTC' })).toBeTruthy();
+  });
+
   it('picking a range drops the dates, and a header press changes the order', async () => {
     const { user, calls } = renderWithApp({
       routes: [traces(), viewsRoute()], hash: '#/traces?since=2026-11-24T10%3A00%3A00Z&until=2026-11-24T11%3A00%3A00Z',
@@ -725,12 +822,12 @@ describe('trace list', () => {
   it('a hidden column stays hidden after a reload', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
-    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(screen.getByRole('button', { name: 'Columns, 1 hidden' })); // Errors starts hidden
     const tokens = await screen.findByRole('checkbox', { name: 'Tokens' });
     expect((screen.getByRole('checkbox', { name: 'Status' }) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('checkbox', { name: 'Name' }) as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByRole('checkbox', { name: 'Started' })).toBeTruthy(); // its menu name, without the unit
-    expect(screen.getAllByRole('checkbox')).toHaveLength(12);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(13);
     await user.click(tokens);
     await waitFor(() => expect(within(table()).queryByRole('columnheader', { name: 'Tokens' })).toBeNull());
     // The choice is in the browser's storage, where a reload finds it.
@@ -742,7 +839,7 @@ describe('trace list', () => {
     await screen.findByText('invoke_agent support-bot');
     expect(within(table()).queryByRole('columnheader', { name: 'Tokens' })).toBeNull();
     expect(within(table()).getByRole('columnheader', { name: /Cost/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Columns, 2 hidden' })).toBeTruthy();
   });
 
   it('a refused filter keeps the rows, shows the server\'s message and offers no Load more', async () => {
@@ -1354,7 +1451,11 @@ describe('trace list: one status per trace', () => {
       expect([mark.getAttribute('aria-label'), mark.getAttribute('data-tone')], id).toEqual([want.word, want.tone]);
       seen[want.word] = (seen[want.word] ?? 0) + 1;
     }
-    // Every fifth run kept its failed refund and went on: none of the demo's traces failed itself.
-    expect(seen).toEqual({ Recovered: 6, Success: 24 });
+    // Every fifth run kept its failed refund. Five went on after it; the one named apart from its root span
+    // failed itself, which only the summary's root status tells its row.
+    expect(seen).toEqual({ Recovered: 5, Success: 24, Error: 1 });
+    const own = rows().find((r) => r.querySelector('a.ent')!.textContent === 'shop.search')!;
+    expect(within(own).getByRole('img').getAttribute('aria-label')).toBe('Error');
+    expect(own.querySelector('.tl-why')!.textContent).toBe('execute_tool refund +1');
   });
 });

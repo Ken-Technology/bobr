@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { headerProblem } from '../../lib/objects';
@@ -163,6 +163,58 @@ describe('where bobr looks', () => {
     // A file source goes by its catalog_source object's name, in mono like every object's name; a built-in one by its label.
     expect(within(catalogs).getByText('demo').classList.contains('mono')).toBe(true);
     expect(md.querySelector('.mono')).toBeNull();
+  });
+
+  // emptyIn is the empty state a table draws in place of its rows: its title, its sentence and its one button.
+  const emptyIn = async (table: string) => {
+    const box = (await screen.findByRole('table', { name: table })).querySelector<HTMLElement>('tr.dtbl-empty .empty')!;
+    const buttons = box.querySelectorAll<HTMLElement>('.btn');
+    expect(buttons).toHaveLength(1);
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    return { title: box.querySelector('.empty-t')!.textContent, says: box.querySelector('.empty-b')!.textContent, button: buttons[0] };
+  };
+  // noLists answers the sources with no vendor list and no catalog, as a server whose vendors publish none.
+  const noLists: FixtureRoute = {
+    method: 'GET', path: '/admin/v1/catalog/sources', reply: () => ({ body: { sources: [{ ...named('vendors'), vendors: [] }] } }),
+  };
+
+  it('says that no vendor has a list bobr can read, and leads to the vendors', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [noLists, ...sourceRoutes(), ...registry] });
+    const lists = await emptyIn('Vendor lists');
+    expect(lists.title).toBe('No vendor list to read');
+    expect(lists.says).toBe('No vendor of this project has a list bobr can read.');
+    expect(lists.button.textContent).toBe('Open Vendors');
+    expect(lists.button.getAttribute('href')).toBe('#/vendors');
+  });
+
+  it('says what a catalog source is when there is none, and leads to how sources work', async () => {
+    renderWithApp({ hash: '#/upstream', routes: [noLists, ...sourceRoutes(), ...registry] });
+    const catalogs = await emptyIn('Catalog sources');
+    expect(catalogs.title).toBe('No catalog sources');
+    expect(catalogs.says).toBe('A public catalog or a catalog file fills in what a vendor does not publish.');
+    expect(catalogs.button.textContent).toBe('How sources work');
+    expect(catalogs.button.getAttribute('href')).toBe('https://github.com/Ken-Technology/bobr/blob/main/docs/upstream.md#sources-and-their-status');
+    expect(catalogs.button.getAttribute('target')).toBe('_blank');
+    expect(document.body.textContent).not.toContain('No catalog sources.');
+  });
+
+  it('offers to add a vendor in a project that has none, and only names the page to a person who cannot add one', async () => {
+    // The emptied demo: no vendor, no vendor list, no catalog.
+    renderWithApp({ hash: '#/upstream', search: '?fixture=empty', routes: [...sourceRoutes(), ...registry] });
+    const lists = await emptyIn('Vendor lists');
+    expect(lists.title).toBe('No vendor lists yet');
+    expect(lists.says).toBe('bobr reads the model list of each vendor that publishes one.');
+    expect(lists.button.textContent).toBe('Add a vendor');
+    expect(lists.button.getAttribute('href')).toBe('#/vendors');
+    const rules = await emptyIn('Vendor rules');
+    expect(rules.title).toBe('No vendors yet');
+    expect(rules.says).toBe('A vendor can have its own rule for each kind of change.');
+    expect(rules.button.textContent).toBe('Add a vendor');
+    expect(rules.button.getAttribute('href')).toBe('#/vendors');
+    cleanup();
+    renderWithApp({ hash: '#/upstream', search: '?fixture=empty', routes: [signedInAs('read'), ...sourceRoutes(), ...registry] });
+    expect((await emptyIn('Vendor lists')).button.textContent).toBe('Open Vendors');
+    expect((await emptyIn('Vendor rules')).button.textContent).toBe('Open Vendors');
   });
 
   it('checks one source, every vendor, or everything, with no note', async () => {

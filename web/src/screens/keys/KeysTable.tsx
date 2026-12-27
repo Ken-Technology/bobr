@@ -106,7 +106,7 @@ export const SPENDER_COLUMNS = (opts: {
     key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
     cell: (r) => {
       if (!r.key) return null;
-      const s = keyState(r.key, opts.quotas?.get(r.name), opts.now);
+      const s = keyState(r.key, opts.quotas?.get(r.name), opts.now, r.calls_7d);
       return <StatusIcon tone={s.tone} label={s.label} />;
     },
   };
@@ -115,7 +115,7 @@ export const SPENDER_COLUMNS = (opts: {
     cell: (r) => (
       <span className="ky-name">
         {r.key
-          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now)} rate={opts.rates?.get(r.name)} now={opts.now} />
+          ? <AgentLink row={r} state={keyState(r.key, opts.quotas?.get(r.name), opts.now, r.calls_7d)} rate={opts.rates?.get(r.name)} now={opts.now} />
           : <a className="ent ky-ell" href={callerLink(r.name, opts.now)} title={r.name}>{r.name}</a>}
         {r.key && opts.mine?.(r.key) && <Pill tone="outline" title="You are signed in with this key">you</Pill>}
       </span>
@@ -219,7 +219,7 @@ function fieldsOf(o: { tab: KeysTab; keyed: boolean; revoked: boolean; rows: Spe
     if (!o.revoked) {
       out.push({
         key: 'status', label: 'Status', values: LIVE_STATES, words: STATE_WORDS, negatable: true, many: true,
-        get: (r) => (r.key ? keyState(r.key, o.quotas?.get(r.name), o.now).state : undefined),
+        get: (r) => (r.key ? keyState(r.key, o.quotas?.get(r.name), o.now, r.calls_7d).state : undefined),
       });
     }
   }
@@ -333,7 +333,7 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
   const selectable = admin && !revokedShown;
   const sel = useSelection(`${tab} ${revokedShown} ${tools.scope}`, tools.rows.map((r) => r.id));
   const actions = useMemo(() => keyActions({ admin, quotas: quotas.data }), [admin, quotas.data]);
-  const bulk = useBulk({ noun: t.nouns[1], actions, picked: tools.rows.filter((r) => sel.selected.has(r.id)), onClear: sel.clear, reload });
+  const bulk = useBulk({ noun: t.nouns[1], actions, picked: tools.rows.filter((r) => sel.selected.has(r.id)), onClear: sel.clear, reload, dock: 'foot' });
   const spendFailed = month.error !== undefined || week.error !== undefined;
   const folded = (month.data?.rows ?? []).some((r) => r.others) || (week.data?.rows ?? []).some((r) => r.others);
   // People, and Agents without the key list, are the callers spend names: they wait for spend and fail with it.
@@ -374,7 +374,6 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
         <SearchField {...tools.search} placeholder={t.search} help />
         <FilterBuilder {...tools.builder} />
       </Toolbar>
-      {selectable && bulk.bar}
       <ListBody label={t.label} density={density} loading={waiting} error={failure} onRetry={error !== undefined ? onRetry : again}
         {...tools.body} empty={emptyOf(tab, { admin, revoked: revokedShown, onNewKey })}>
         <DataTable label={t.label} rows={tools.rows} columns={cols.columns} rowKey={(r) => r.id} sort={SORT} stickyHeader density={density}
@@ -393,6 +392,8 @@ function Table({ tab, query, admin, keys, who, month, week, quotas, rates, mine,
           {lines.map((l, i) => <p key={i} className="ky-foot">{l}</p>)}
         </div>
       </ListBody>
+      {/* The bar of the ticked rows is docked under the list (the kit's dock "foot"), as on the other lists. */}
+      {selectable && bulk.bar}
       {bulk.drawer}
       {bulk.banner}
     </>
