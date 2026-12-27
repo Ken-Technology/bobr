@@ -15,6 +15,8 @@
 .rg .vb-one > *{flex:none}
 .rg .vb-one > .vb-cut{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rg .vb-host,.rg .vb-where{font-size:12px}
+/* Why a row's mark is not green: plain text in the secondary tone after the vendor's name, on its line. */
+.rg .vb-why{color:var(--muted);font-weight:400;white-space:nowrap}
 .rg .vb-host{max-width:220px}
 .rg .vb-list .rg-badges{flex-wrap:nowrap;padding:0}
 .rg .vb-list .rg-badges > .pill:first-child{flex:0 1 auto;min-width:0;display:block;line-height:20px;overflow:hidden;text-overflow:ellipsis}

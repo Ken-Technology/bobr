@@ -34,6 +34,13 @@ export function modelCount(models: ApiObject[], vendor: string): number {
   return models.filter((o) => routeVendors(specOf<ModelSpec>(o)).includes(vendor)).length;
 }
 
+// waitingKind is the kind of a vendor's last change while it waits for a person ("Price change"), else undefined:
+// what the vendor's status mark turns amber for (vendorStatus.ts).
+export function waitingKind(s: VendorSeen | undefined): string | undefined {
+  if (!s?.last_change_kind || s.last_change_state !== 'open') return undefined;
+  return SEEN_KIND[s.last_change_kind] ?? s.last_change_kind;
+}
+
 // seenWords is a vendor's last change seen in words: "New version, 38 min ago" (text), also as its kind and its
 // time so a tight list can put the time under the kind, what became of it ("Needs you", "Closed by bobr"), and the
 // item's own sentence for a tooltip. Undefined when bobr saw none at the vendor.

@@ -25,7 +25,7 @@ const page = () => document.querySelector('.rg') as HTMLElement;
 const table = () => screen.getByRole('table', { name: 'Vendors' });
 const heads = () => [...table().querySelectorAll('tr.dtbl-hd > th')].map((h) => h.textContent ?? '');
 // names is the vendor of each drawn row, in order.
-const names = () => [...table().querySelectorAll('tbody th.dtbl-title')].map((t) => t.textContent);
+const names = () => [...table().querySelectorAll('tbody th.dtbl-title .dtbl-link')].map((t) => t.textContent);
 const rowOf = (name: string) => within(table()).getByRole('link', { name }).closest('tr') as HTMLElement;
 // mark is the status mark of a vendor's row.
 const mark = (name: string) => rowOf(name).querySelector('td.dtbl-ic [role="img"]') as HTMLElement;
@@ -60,28 +60,71 @@ describe('vendor list: the header, the toolbar and the table', () => {
   });
 
   it("opens each row on a status mark: how the last check of the vendor's model list went", async () => {
-    await renderSettled({ routes: all, hash: '#/vendors' });
+    // With no load to read, the mark is the list check's alone.
+    await renderSettled({ routes: [...upstream, ...registry, ...catalog, ...spend], hash: '#/vendors' });
     expect(heads()).toContain('Status');
-    expect(mark('fake-a').getAttribute('data-tone')).toBe('ok');
-    expect(mark('fake-a').getAttribute('aria-label')).toMatch(/^Checked /);
     expect(mark('fake-c').getAttribute('data-tone')).toBe('fail');
     expect(mark('fake-c').getAttribute('aria-label')).toMatch(/^Failed: the key was refused \(HTTP 401\)/);
     expect([mark('fake-j').getAttribute('data-tone'), mark('fake-j').getAttribute('aria-label')]).toEqual(['none', 'No model list to check']);
   });
 
+  // why is the reason a row says after its vendor's name.
+  const why = (name: string) => rowOf(name).querySelector('th.dtbl-title .vb-why');
+
+  it('says why a mark is red in the row: the reason in plain text after the name, a link to the vendor', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    // fake-c's operator key is held: its account has no money, which is worse than its failing list check.
+    expect([mark('fake-c').getAttribute('data-tone'), mark('fake-c').getAttribute('aria-label')])
+      .toEqual(['fail', expect.stringMatching(/^fake-c said its account has no money 2 min ago\. Calls skip it for /)]);
+    const reason = why('fake-c') as HTMLAnchorElement;
+    expect([reason.tagName, reason.textContent, reason.getAttribute('href')]).toEqual(['A', 'Account has no money', '#/vendors/fake-c']);
+    // Plain text: no pill and no chip repeats the mark's red.
+    expect(reason.className).toBe('ent vb-why');
+    expect(rowOf('fake-c').querySelector('th.dtbl-title :is(.pill, .chip)')).toBeNull();
+    // The mark comes first in the row, before the name.
+    expect(mark('fake-c').closest('td')?.nextElementSibling?.classList.contains('dtbl-title')).toBe(true);
+  });
+
+  it('never draws a green mark beside a state that is not: a refused tenant key and a change that waits are amber', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    // A tenant's own key at fake-a has no money: the row says so. Its new model also waits, which Last change says.
+    expect(mark('fake-a').getAttribute('data-tone')).toBe('warn');
+    expect(why('fake-a')?.textContent).toBe('1 tenant key has no money');
+    // fake-b's new version waits for a person: amber, and the reason is the Last change cell's "Needs you".
+    expect([mark('fake-b').getAttribute('data-tone'), mark('fake-b').getAttribute('aria-label')]).toEqual(['warn', 'New version needs you, in the inbox.']);
+    expect(why('fake-b')).toBeNull();
+    expect(why('fake-j')).toBeNull();
+    const tones = ['fake-a', 'fake-b', 'fake-c', 'fake-j'].map((n) => mark(n).getAttribute('data-tone'));
+    expect(tones).not.toContain('ok');
+  });
+
+  it('is green for a vendor whose check worked and that nothing waits on', async () => {
+    const quiet: FixtureRoute = { method: 'GET', path: '/admin/v1/upstream/vendors', reply: () => ({ body: { vendors: [] } }) };
+    const calm: FixtureRoute = { method: 'GET', path: '/admin/v1/capacity', reply: () => ({ body: { members: [], holds: [], circuits: [] } }) };
+    await renderSettled({ routes: [quiet, calm, ...all], hash: '#/vendors' });
+    expect(mark('fake-a').getAttribute('data-tone')).toBe('ok');
+    expect(mark('fake-a').getAttribute('aria-label')).toMatch(/^Checked /);
+    expect(why('fake-a')).toBeNull();
+  });
+
   it('draws the empty mark in every row when the checks cannot be read', async () => {
     await renderSettled({ routes: [...registry, ...capacity, ...catalog, ...spend], hash: '#/vendors' });
-    expect([mark('fake-a').getAttribute('data-tone'), mark('fake-a').getAttribute('aria-label')]).toEqual(['none', 'No status']);
+    expect([mark('fake-b').getAttribute('data-tone'), mark('fake-b').getAttribute('aria-label')]).toEqual(['none', 'No status']);
+    // A refused key is read from the gateway, not from the checks: it still shows.
+    expect(mark('fake-c').getAttribute('data-tone')).toBe('fail');
     expect(names()).toEqual(['fake-a', 'fake-b', 'fake-c', 'fake-j']);
   });
 
-  it('draws a vendor name as a plain link and the adapter as a tag, and keeps the seven columns', async () => {
+  it('draws a vendor name as a plain link and the adapter as plain text in the secondary tone, and keeps the seven columns', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
-    const link = screen.getByRole('link', { name: 'fake-a' });
-    expect([link.className, link.getAttribute('href')]).toEqual(['dtbl-link', '#/vendors/fake-a']);
+    const link = screen.getByRole('link', { name: 'fake-b' });
+    expect([link.className, link.getAttribute('href')]).toEqual(['dtbl-link', '#/vendors/fake-b']);
     expect(link.closest('th')?.querySelector('.mono')).toBeNull();
-    const tag = within(rowOf('fake-j')).getByText('mapped');
-    expect(['chip', 'ol'].every((c) => tag.classList.contains(c))).toBe(true);
+    // A kind is plain text, as on every list: no chip.
+    const kind = within(rowOf('fake-j')).getByText('mapped');
+    expect(kind.className).toBe('vb-kind');
+    expect(kind.closest('.muted')).toBeTruthy();
+    expect(rowOf('fake-j').querySelector('.vb-ad .chip')).toBeNull();
     for (const h of ['Adapter and host', 'Key and headers', 'Privacy', 'Price changes', 'Last change', 'Your models']) expect(heads()).toContain(h);
     expect(heads().some((h) => h.startsWith('Vendor'))).toBe(true);
     // The numbers sit at the right: Your models is the last column before the row menu.
@@ -107,7 +150,7 @@ describe('vendor list: the header, the toolbar and the table', () => {
     // Nothing is stacked under another value.
     expect(row.querySelector('.vb-sub')).toBeNull();
     const host = within(row).getByText('fake-b.example.com');
-    expect(host.closest('.vb-one')?.querySelector('.chip')?.textContent).toBe('openai');
+    expect(host.closest('.vb-one')?.querySelector('.vb-kind')?.textContent).toBe('openai');
     expect(host.getAttribute('title')).toBe('https://fake-b.example.com/v1');
     expect(host.closest('.vb-one')?.getAttribute('title')).toBe('openai · https://fake-b.example.com/v1');
     // The first claim is a pill, the rest a count whose tooltip and name say them.
@@ -122,10 +165,9 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect(key.textContent).toBe('fake-b-key+1');
     expect(within(key).getByText('+1').getAttribute('aria-label')).toBe('1 extra header');
     expect(key.getAttribute('title')).toBe('Key from secret fake-b-key. 1 extra header.');
-    // Needs you is the kit's amber chip, a link to the inbox, after the change on its line.
+    // Needs you is plain text, a link to the inbox, after the change on its line: the row's mark carries the amber.
     const needs = within(row).getByRole('link', { name: 'Needs you' });
-    expect(['chip', 'warn', 'sm'].every((c) => needs.classList.contains(c))).toBe(true);
-    expect(needs.classList.contains('pill')).toBe(false);
+    expect(needs.className).toBe('ent');
     expect(needs.getAttribute('href')).toMatch(/^#\/inbox\?/);
     expect(needs.closest('.vb-one')?.textContent).toBe('New version, 42 min agoNeeds you');
   });
