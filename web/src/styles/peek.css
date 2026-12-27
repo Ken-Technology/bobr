@@ -1,0 +1,37 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* PeekLayout: a list and the detail beside it. The list scrolls by itself; with a peek open it keeps the room the
+   peek leaves (a 452px peek) or narrows to 304px (a wide peek). Which cells of a table stay beside a peek is
+   datatable.css's: the ones marked data-keep. */
+.peek-layout{display:flex;flex:1;min-width:0;min-height:0}
+.peek-list{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto}
+.peek-layout > .panel.peek{position:static;flex:0 0 452px;width:auto;max-width:none;min-width:0;min-height:0;border-radius:0;border-left:1px solid var(--line);background:var(--surface);box-shadow:none;z-index:auto;animation:peek-in 240ms var(--ease) backwards}
+.peek-layout > .panel.peek.wide{flex:1 1 0}
+.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}
+@keyframes peek-in{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+.peek-layout[data-peek] .pk-hide{display:none !important}
+
+/* the peek's header: previous, next, the position and the keys, then the title; the caller's actions, the link to
+   the full page and close at the right */
+.peek .ph{height:44px;gap:2px;padding:0 8px 0 10px}
+.peek .ph-t{margin:0 8px;font-size:14px;font-weight:600}
+.peek .pk-nav{order:-1;display:inline-flex;align-items:center;gap:2px;flex:none}
+.peek .ph .ibtn:disabled{color:color-mix(in srgb,var(--text) 28%,transparent);cursor:default}
+.peek .ph .ibtn:disabled:hover{background:transparent}
+.pk-prev svg{transform:rotate(180deg)}
+.pk-pos{margin-left:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.pk-keys{display:inline-flex;gap:2px;margin-left:6px}
+.peek .pbody{padding:16px 20px 32px}
+.peek.flush .pbody{display:flex;padding:0}
+
+/* a phone: the peek covers the list, and its bar has room for a thumb and no position */
+@media (max-width:767px){
+  .peek-layout[data-peek] > .peek-list{display:none}
+  .peek-layout > .panel.peek,.peek-layout > .panel.peek.wide{flex:1 1 auto;border-left:0;animation:none}
+  .peek .ph{height:48px}
+  .peek .ph .ibtn{width:40px;height:40px}
+  .pk-pos,.pk-keys{display:none}
+  .peek .pbody{padding:14px 16px 32px}
+  .peek.flush .pbody{flex-direction:column;padding:0}
+}
