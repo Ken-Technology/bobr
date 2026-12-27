@@ -123,7 +123,7 @@ function doneText(it: InboxItem, after: InboxItem, action: ActName): string {
 }
 
 // Act is one action's button and, once clicked, its dialog. A refusal shows in the dialog, which stays open.
-function Act({ action, item, canChange, notify, done }: ActionProps & { action: ActName }) {
+function Act({ action, item, canChange, notify, done, outline }: ActionProps & { action: ActName }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -170,7 +170,7 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
     setError(undefined);
     setOpen(true);
   };
-  const variant = action === 'undo' ? 'ghost' : item.actions[0] === action ? 'primary' : 'outline';
+  const variant = action === 'undo' ? 'ghost' : item.actions[0] === action && !outline ? 'primary' : 'outline';
   return (
     <>
       <Button size="sm" variant={variant} onClick={show}>{words}</Button>

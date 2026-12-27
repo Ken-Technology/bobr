@@ -3,11 +3,12 @@
 
 // The Exporters tab: each exporter with its health merged across processes, Send test, the sheet
 // that adds and edits one, and the trace link. The page above it holds which form is open: its header has
-// "New exporter".
+// "New exporter", and its tab says Exporters, so the card repeats no title. With no exporter the card is the empty
+// state, whose New exporter is then the page's filled button.
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
 import { ago, count, percent } from '../../lib/format';
 import { can, useSession } from '../../session/session';
-import { Button, Card, CardHeader, EmptyState, Field } from '../../ui/kit';
+import { Button, Card, EmptyState, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { SecretField } from '../../ui/pickers';
 import { StatusIcon } from '../../ui/StatusIcon';
@@ -32,9 +33,8 @@ export function Exporters({ o, edit, onEdit }: { o: Obs; edit: { name?: string }
       <div className="scroll">
         <div className="content obs-stack">
           <Card>
-            <CardHeader title="Exporters" />
-            <p className="obs-note">Each call goes out as OpenTelemetry spans to every exporter. Counts are for today, in UTC.</p>
-            {o.statusError !== undefined && <p className="obs-note obs-err">Health did not load: {messageOf(o.statusError)}</p>}
+            {names.length > 0 && <p className="obs-note obs-lead">Each call goes out as OpenTelemetry spans to every exporter. Counts are for today, in UTC.</p>}
+            {names.length > 0 && o.statusError !== undefined && <p className="obs-note obs-err">Health did not load: {messageOf(o.statusError)}</p>}
             {names.length ? (
               <div className="obs-rows">
                 {names.map((n) => (
@@ -45,7 +45,7 @@ export function Exporters({ o, edit, onEdit }: { o: Obs; edit: { name?: string }
                 ))}
               </div>
             ) : (
-              <EmptyState icon="ext" title="No exporters yet" action={admin && <Button onClick={() => onEdit({})}>New exporter</Button>}>
+              <EmptyState icon="ext" title="No exporters yet" action={admin && <Button variant="primary" onClick={() => onEdit({})}>New exporter</Button>}>
                 Add one to send each call as spans to your trace tool.
               </EmptyState>
             )}
@@ -67,7 +67,7 @@ function ExporterRow({ name, spec, health, admin, onEdit, onDelete }: {
   onEdit(): void;
   onDelete(): void;
 }) {
-  const test = useSendTest(`/admin/v1/otel/exporters/${encodeURIComponent(name)}/test`);
+  const test = useSendTest(`/admin/v1/otel/exporters/${encodeURIComponent(name)}/test`, `Sent a test to the exporter ${name}.`);
   const tone = healthTone(health);
   return (
     <article className="obs-row" aria-label={name}>
