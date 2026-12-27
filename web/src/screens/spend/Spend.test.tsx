@@ -302,10 +302,18 @@ describe('spend', () => {
     expect(rows.map((r) => r.querySelector('a')!.textContent)).toEqual(['metered-op', 'tenant-cap', 'watch']);
     const name = within(rows[0]).getByRole('link', { name: 'metered-op' });
     expect([name.getAttribute('href'), name.className]).toEqual(['#/budget/metered-op', 'ent sp-near-name']);
-    // The state is the Budgets list's own mark, with its words beside it.
-    const said = `${rows[0].textContent} ${[...rows[0].querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join(' ')}`;
-    expect(said).toMatch(/over, not blocking/i);
-    expect(rows[0].querySelector('.si-w')!.getAttribute('data-tone')).toBe('warn');
+    // The row leads with the state's mark, as a row of every list does: the mark names the state and no word
+    // repeats it.
+    const mark = rows[0].firstElementChild as HTMLElement;
+    expect(mark.getAttribute('data-tone')).toBe('warn');
+    expect(within(rows[0]).getByRole('img', { name: 'Over, not blocking' })).toBe(mark);
+    expect(rows[0].textContent).not.toMatch(/over, not blocking/i);
+    expect(mark.nextElementSibling).toBe(name);
+    // Then what the budget counts, the operation a link to its page, and when its window starts again.
+    expect(within(rows[0]).getByRole('link', { name: 'support.classify' }).getAttribute('href')).toBe('#/operations/support.classify');
+    expect(rows[0].querySelector('.bud-scope')!.textContent).toBe('operation support.classify');
+    expect(rows[0].querySelector('.sp-near-resets')!.textContent).toBe('Resets Dec 1');
+    expect(rows[2].querySelector('.sp-near-resets')!.textContent).toBe('Resets Nov 30'); // watch counts by the week
     expect(within(rows[0]).getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
     expect(rows[0].querySelector('.bud-amt')!.textContent).toMatch(/ of 7/);
     const all = within(card).getByRole('link', { name: 'See all 6 budgets' });
