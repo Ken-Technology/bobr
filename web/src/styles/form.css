@@ -56,6 +56,15 @@
 .fsec-h h3{flex:1;min-width:0;margin:0;font-size:14px;font-weight:600;letter-spacing:-.003em}
 .fsec-d{max-width:64ch;margin-top:2px;font-size:13px;color:var(--muted);line-height:1.45}
 .fsec-body{display:flex;flex-direction:column;gap:16px;margin-top:14px}
+/* a section that folds (Section fold): its title is the button, and a closed one shows its title line only */
+.fsec.fold{padding:8px 0}
+.fsec.fold .fsec-h{min-height:28px}
+.fsec-tg{display:inline-flex;align-items:center;gap:6px;max-width:100%;height:28px;margin-left:-6px;padding:0 8px 0 4px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:13.5px;text-align:left;transition:background-color 150ms var(--ease)}
+.fsec-tg:hover{background:var(--hover)}
+.fsec-tg svg{color:var(--muted);transition:transform 180ms var(--ease)}
+.fsec.closed .fsec-tg svg{transform:rotate(-90deg)}
+.fsec.fold .fsec-body{gap:8px;margin-top:8px;padding-bottom:8px}
+.fsec-body[hidden],.fsec-d[hidden]{display:none}
 
 /* button tabs: kit's underline tabs, on a line of their own */
 .tabs.btabs{height:auto;margin:0;gap:18px;box-shadow:inset 0 -1px 0 var(--line);overflow-x:auto;scrollbar-width:none}

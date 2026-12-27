@@ -20,7 +20,7 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { decimal } from '../lib/format';
-import { Button, IconButton } from './kit';
+import { Button, Icon, IconButton } from './kit';
 import { NoteField } from './NoteField';
 import '../styles/form.css';
 
@@ -225,23 +225,43 @@ export function TextArea({ value, onChange, rows = 3, mono, placeholder, disable
   );
 }
 
-// Section is one titled block of a form: its title, a line that says what the fields are for, then
-// the fields. aside sits right of the title, for a count or a reset button.
-export function Section({ title, hint, aside, children, className, ...rest }: {
+// Section is one titled block of a form or of a detail: its title, a line that says what the fields are
+// for, then the fields. aside sits right of the title, for a count, a reset button, a format switch or a
+// copy button. With fold the title is a button that hides and shows the hint and the body; the body stays
+// drawn while closed, so a field keeps what was typed. defaultOpen (true) is the first state; open makes
+// the caller the keeper of the state, told of each press through onOpenChange.
+export function Section({ title, hint, aside, fold, defaultOpen = true, open, onOpenChange, children, className, ...rest }: {
   title: string;
   hint?: ReactNode;
   aside?: ReactNode;
+  fold?: boolean;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const id = useId();
+  const [own, setOwn] = useState(defaultOpen);
+  const shown = !fold || (open ?? own);
+  const toggle = () => {
+    if (open === undefined) setOwn(!shown);
+    onOpenChange?.(!shown);
+  };
   return (
-    <section {...rest} className={cx('fsec', className)} aria-labelledby={id}>
+    <section {...rest} className={cx('fsec', fold && 'fold', !shown && 'closed', className)} aria-labelledby={id}>
       <div className="fsec-h">
-        <h3 id={id}>{title}</h3>
+        <h3 id={id}>
+          {fold ? (
+            <button type="button" className="fsec-tg" aria-expanded={shown} aria-controls={`${id}-body`} onClick={toggle}>
+              <Icon name="chev" size={14} />
+              {title}
+            </button>
+          ) : title}
+        </h3>
         {aside}
       </div>
-      {hint && <div className="fsec-d">{hint}</div>}
-      <div className="fsec-body">{children}</div>
+      {hint && <div className="fsec-d" hidden={!shown}>{hint}</div>}
+      <div id={`${id}-body`} className="fsec-body" hidden={!shown}>{children}</div>
     </section>
   );
 }
