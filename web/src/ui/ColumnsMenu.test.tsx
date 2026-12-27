@@ -1,10 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ColumnsMenu, LayoutMenu } from './ColumnsMenu';
+import { Toolbar } from './Toolbar';
+
+afterEach(() => vi.unstubAllGlobals());
 
 const COLS = [
   { key: 'name', label: 'Name', fixed: true },
@@ -115,5 +118,17 @@ describe('LayoutMenu', () => {
     render(<LayoutMenu density="compact" onDensity={() => undefined} />);
     await user.click(screen.getByRole('button', { name: 'Row height: Compact' }));
     expect(screen.getByRole('menu', { name: 'Row height' }).className).toBe('pop end');
+  });
+
+  it('is not drawn on a phone, where every row is the phone row: neither menu, and the toolbar\'s end box is empty', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    render(
+      <Toolbar label="Calls" end={<><ColumnsMenu columns={COLS} hidden={new Set()} onToggle={() => undefined} onReset={() => undefined} /><LayoutMenu density="compact" onDensity={() => undefined} /></>}>
+        <button type="button">Add filter</button>
+      </Toolbar>,
+    );
+    const bar = screen.getByRole('toolbar', { name: 'Calls' });
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Add filter']);
+    expect(bar.querySelector('.tb-r')!.childElementCount).toBe(0);
   });
 });

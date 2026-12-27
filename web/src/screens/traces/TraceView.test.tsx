@@ -60,7 +60,9 @@ describe('trace view', () => {
     expect(await navigator.clipboard.readText()).toBe(id);
     expect(screen.queryByRole('heading', { name: id })).toBeNull();
     const main = document.querySelector('main')!;
-    expect(within(main).getByText('This trace is not stored.')).toBeTruthy();
+    // The kit's empty state: an icon, a title with no period, a sentence.
+    const state = within(main).getByText('This trace is not stored').closest('.empty')!;
+    expect(state.querySelector('svg')).toBeTruthy();
     expect(within(main).getByText('It is older than the kept period, or the id is wrong.')).toBeTruthy();
     // A page that is not there is no page to come back to: Search does not list it under Recently viewed.
     await waitFor(() => expect(recent('demo', 'ana@example.com')).toEqual([]));
@@ -71,8 +73,9 @@ describe('trace view', () => {
     expect(header.querySelector('.si, .si-w')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Trace totals' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
-    const back = within(main).getAllByRole('link', { name: 'Back to traces' });
+    const back = within(main).getAllByRole('link', { name: 'Back to Traces' });
     expect(back).toHaveLength(1);
+    expect(back[0].classList.contains('pri')).toBe(true); // the page's one filled button
     await user.click(back[0]);
     await waitFor(() => expect(location.hash).toBe('#/traces'));
     expect(await screen.findByRole('table', { name: 'Traces' })).toBeTruthy();
@@ -88,8 +91,8 @@ describe('trace view', () => {
     expect(await screen.findByText('The trace store is not reachable.')).toBeTruthy();
     // The id stays the page's name until the trace answers, and nothing says it is not stored.
     expect(screen.getByRole('heading', { name: AGENT_TRACE, level: 1 })).toBeTruthy();
-    expect(screen.queryByText('This trace is not stored.')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Back to traces' })).toBeNull();
+    expect(screen.queryByText('This trace is not stored')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Back to Traces' })).toBeNull();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('list', { name: 'Steps' })).toBeTruthy();
@@ -391,7 +394,7 @@ describe('trace view: the picked step', () => {
     const err = s5.querySelector('.tv-err')!;
     expect(err.textContent).toContain('PermissionDenied');
     expect(err.textContent).toContain('refund not allowed for order 1234');
-    expect(err.compareDocumentPosition(within(s5).getByRole('tablist', { name: 'Step' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(err.compareDocumentPosition(within(s5).getByRole('navigation', { name: 'Step sections' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(s5).getByText('exception')).toBeTruthy(); // the event
   });
 
@@ -562,11 +565,14 @@ describe('trace view: the picked step', () => {
     expect(calls.some((c) => c.path === settings.path)).toBe(false); // read only once a call opens
     await user.click(pick(row(list, 5)));
     const s6 = await panel('chat large-1');
+    // "Open trace" stays bobr's own trace; the project's tool is the link beside it, in a new tab.
     const link = await waitFor(() => {
-      const a = s6.querySelector<HTMLAnchorElement>('.ptrace a');
+      const a = s6.querySelector<HTMLAnchorElement>('.ptrace a[target]');
       expect(a?.getAttribute('target')).toBe('_blank');
       return a!;
     });
+    expect(link.textContent).toBe('Open in traces.example.com');
+    expect(within(s6).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toMatch(/^#\/traces\/t\/[0-9a-f]{32}$/);
     expect(link.getAttribute('href')).toMatch(/^https:\/\/traces\.example\.com\/t\/[0-9a-f]{32}$/);
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(within(s6).getByRole('region', { name: 'Attributes' }).contains(link)).toBe(true);
@@ -585,7 +591,7 @@ describe('trace view: the view, the step and its tab are the address', () => {
     await user.click(pick(row(list, 2)));
     await waitFor(() => expect(location.hash).toBe(`${HASH}?span=${S3.span_id}`));
     const s3 = await stepNamed('execute_tool lookup_order');
-    await user.click(within(s3).getByRole('tab', { name: /^Attributes/ }));
+    await user.click(within(within(s3).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Attributes/ }));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
 
     await user.click(within(view()).getByRole('button', { name: 'Timeline' }));
@@ -606,19 +612,18 @@ describe('trace view: the view, the step and its tab are the address', () => {
     await stepNamed('execute_tool lookup_order');
     expect(history.length).toBe(before); // every move replaced the address: Back leaves the trace
 
-    // A step reads its scores and comments each time it comes on screen, never for a switch beside it: the first
-    // step as the page opened, the picked one, and the picked one again after the totals took the whole body.
-    // Tree to Timeline, with the step beside both, read nothing.
+    // The open trace read its scores and comments once, across the two steps shown and the four switches: both
+    // lists are the trace's, and each step picks its own out of them.
     const reads = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
-    expect(reads(`/admin/v1/traces/${AGENT_TRACE}/scores`)).toBe(3);
-    expect(reads('/admin/v1/comments')).toBe(3);
+    expect(reads(`/admin/v1/traces/${AGENT_TRACE}/scores`)).toBe(1);
+    expect(reads('/admin/v1/comments')).toBe(1);
   });
 
   it('opens at the view, the step and the tab its address names', async () => {
     renderWithApp({ routes: fixtures, hash: `${HASH}?view=timeline&span=${S3.span_id}&tab=feedback` });
     await screen.findByRole('list', { name: 'Timeline' });
     const s3 = await stepNamed('execute_tool lookup_order');
-    expect(within(s3).getByRole('tab', { name: /^Feedback/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(within(s3).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ }).getAttribute('aria-current')).toBe('true');
   });
 
   it('an address from before the split still opens its view', async () => {
@@ -636,7 +641,8 @@ describe('trace view: the view, the step and its tab are the address', () => {
     renderWithApp({ routes: fixtures, hash: `${HASH}?span=${S3.span_id}` });
     const s3 = await stepNamed('execute_tool lookup_order');
     for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) {
-      expect(within(s3).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
+      // The section's own fold: the strip's jump link is a button too, with the same name where it counts nothing.
+      expect(within(within(s3).getByRole('region', { name })).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
     }
   });
 });
@@ -720,22 +726,27 @@ describe('trace view: the span parameter', () => {
 });
 
 describe('trace view: eval actions', () => {
-  it('the header holds the two actions, disabled on a sensitive trace', async () => {
+  it('the header holds the two actions, held on a sensitive trace, with the reason in a line under the header', async () => {
     renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: false } }), ...fixtures], hash: HASH });
     let header = (await screen.findByRole('heading', { name: 'invoke_agent support-bot', level: 1 })).closest('header')!;
     for (const name of ['Add trace to dataset', 'Send to labels']) {
-      expect((within(header).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
+      expect(within(header).getByRole('button', { name }).getAttribute('aria-disabled')).toBeNull();
     }
+    expect(screen.queryByRole('note')).toBeNull();
     cleanup();
 
     // The demo's agent run is sensitive: its gateway call, support.reply, requires zero retention.
     renderWithApp({ routes: fixtures, hash: HASH });
     header = (await screen.findByRole('heading', { name: 'invoke_agent support-bot', level: 1 })).closest('header')!;
+    // The whole sentence is a line of the page at every width: the header has no room for it beside the title.
+    const line = screen.getByRole('note');
+    expect(line.textContent).toBe('Sensitive trace: no dataset or label keeps its text');
+    expect(header.contains(line)).toBe(false);
+    expect(header.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (const name of ['Add trace to dataset', 'Send to labels']) {
-      expect((within(header).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+      const b = within(header).getByRole('button', { name });
+      expect(b.getAttribute('aria-disabled')).toBe('true');
+      expect(b.getAttribute('aria-describedby')).toBe(line.id);
     }
-    expect(within(header).getByText('Sensitive trace: no dataset or label keeps its text')).toBeTruthy();
-    // Where the header draws only the short form, the sentence is still the note's name.
-    expect(within(header).getByRole('note', { name: 'Sensitive trace: no dataset or label keeps its text' }).textContent).toContain('Sensitive');
   });
 });

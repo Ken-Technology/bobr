@@ -100,6 +100,9 @@ describe('the quickstart sheet', () => {
     // It is the kit's outline button as a link, never a violet link.
     expect([agent.getAttribute('href'), agent.classList.contains('link'), agent.classList.contains('out')]).toEqual(['#/agents?connect=', false, true]);
     expect(group.querySelectorAll('label svg')).toHaveLength(5);
+    // The picks are the kit's pills: an icon and a label, no radio dot, and no rule of the sheet's own restyles them.
+    expect(group.className).toBe('rcards rcards-row rcards-pill');
+    expect(css).not.toMatch(/radiogroup|rcard/);
     await waitFor(() => expect(code(s)).toContain('"model": "large-1"'));
     expect(code(s)).toContain(`curl ${location.origin}/v1/chat/completions`);
     expect(code(s)).toContain('-H "X-Bobr-Operation: support.reply"');
@@ -204,6 +207,35 @@ describe('the quickstart sheet', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send your first call' })).toBeNull());
   });
 
+  it('is "Send a call" in a project that has calls: the sheet and its last step wait for the call, not the first one', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const w = world();
+    // The ledger holds a call another key sent, before the sheet opens.
+    w.ledger.push({ ...ARRIVED, id: 'c-0', call_id: 'c-0', started_at: '2026-11-23T11:00:00Z', caller: 'checkout-web' });
+    const { user, calls } = renderWithApp({ routes: w.routes, hash: QUICKSTART });
+    // The title is the words of the button that opens the sheet.
+    const s = await screen.findByRole('dialog', { name: 'Send a call' });
+    expect(within(s).getByRole('heading', { level: 2 }).textContent).toBe('Send a call');
+    expect(within(s).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['How you call', 'Key', 'Snippet', 'The call']);
+    const last = within(s).getByRole('region', { name: 'The call' });
+    expect(within(last).getByRole('status').textContent).toContain('Waiting for the call...');
+    expect(within(last).getByText('Stay on this sheet. The call shows here when it lands.')).toBeTruthy();
+    // The call already in the ledger is not the one the sheet waits for.
+    expect(s.querySelector('.qs-call')).toBeNull();
+    await user.click(await within(s).findByRole('button', { name: 'Create a key' }));
+    expect(await within(s).findByText(ONCE)).toBeTruthy();
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:quickstart')).toBe(true));
+    expect(within(last).getByRole('status').textContent).toContain('Waiting for the call...');
+    w.ledger.unshift({ ...ARRIVED, caller: 'quickstart' });
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+    expect(await within(last).findByText('The call arrived')).toBeTruthy();
+    expect(within(s.querySelector('.qs-call') as HTMLElement).getByRole('button', { name: 'Copy the call id c-1' })).toBeTruthy();
+    // Nothing on the sheet said "first call", before the ledger answered or after.
+    expect(s.textContent).not.toMatch(/first call/i);
+    expect(screen.queryByRole('dialog', { name: 'Send your first call' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Send a call' })).toBe(s);
+  });
+
   it('stands over Home when it was opened from Home: Home stays behind it, lit in the sidebar', async () => {
     const { user } = await renderSettled({ routes: world().routes, hash: '#/home' });
     await screen.findByRole('heading', { level: 1, name: 'Home' });
@@ -239,7 +271,8 @@ describe('the quickstart sheet', () => {
     await waitFor(() => expect(location.hash).toBe('#/calls/c-1'));
     // Back is a move through the history: the router no longer says where the sheet was opened from, the entry does.
     act(() => history.back());
-    s = await sheet();
+    // The project has a call now, so the sheet that opens again is titled as the button that opens it.
+    s = await screen.findByRole('dialog', { name: 'Send a call' });
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Home');
     expect(lit()).toEqual(['Home']);
     await user.click(within(s).getAllByRole('button', { name: 'Close' })[0]);

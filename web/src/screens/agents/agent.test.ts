@@ -9,7 +9,7 @@ import { parseHash } from '../../shell/route';
 import { addressOf } from '../dashboards/address';
 import { namedOf } from '../dashboards/adhoc';
 import {
-  callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, formerNames, recentTraceIds, renamedTo, roleWord, tileSpec, tilesOf, twoWeeksStart,
+  callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, formerNames, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart,
 } from './agent';
 
 // The tests run on Node, which reads TZ again when it is set.
@@ -145,12 +145,6 @@ describe('chartHref', () => {
 
   it('keeps the names a renamed key had in the filter', () => {
     expect(read(chartHref('helper-bot', ['support-bot'], NOW, 'calls')).at.where).toBe('caller:helper-bot,support-bot');
-  });
-});
-
-describe('roleWord', () => {
-  it("writes a role as one word, the role's own name", () => {
-    expect((['call', 'read', 'change', 'admin'] as const).map(roleWord)).toEqual(['Call', 'Read', 'Change', 'Admin']);
   });
 });
 

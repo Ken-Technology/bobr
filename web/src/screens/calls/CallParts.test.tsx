@@ -24,10 +24,16 @@ function frame(props: Partial<Parameters<typeof StepFrame>[0]> = {}) {
     </StepFrame>
   );
 }
-const isOpen = (name: string) => screen.getByRole('button', { name }).getAttribute('aria-expanded') === 'true';
-// A tab's name starts with its section's and may end with a count: "Input 3".
-const tab = (name: string) => screen.getByRole('tab', { name: new RegExp(`^${name}( \\d+)?$`) });
-const tabs = () => within(screen.getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.textContent);
+// fold is a section's own title button, which folds it: the jump link of a section with no count has the same name.
+const fold = (name: string) => within(screen.getByRole('region', { name })).getByRole('button', { name });
+const isOpen = (name: string) => fold(name).getAttribute('aria-expanded') === 'true';
+// The jump links are a nav, not tabs: every section stays on the page. A link's name starts with its section's
+// and may end with a count: "Input 3".
+const strip = () => screen.getByRole('navigation', { name: 'Step sections' });
+const tab = (name: string) => within(strip()).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) });
+const tabs = () => within(strip()).getAllByRole('button').map((t) => t.textContent);
+// marked says a link is the one of the section being read.
+const marked = (name: string) => tab(name).getAttribute('aria-current');
 
 describe('StepFrame', () => {
   it('names the step, shows its chips, and opens Input and Output with Attributes and Feedback folded', () => {
@@ -38,7 +44,7 @@ describe('StepFrame', () => {
     // is folded away); Output is text the parser could not read, so it has no messages to count.
     expect(tabs()).toEqual(['Input 3', 'Output', 'Attributes 4', 'Feedback 0']);
     expect(['Input', 'Output', 'Attributes', 'Feedback'].map(isOpen)).toEqual([true, true, false, false]);
-    expect(tab('Input').getAttribute('aria-selected')).toBe('true');
+    expect(marked('Input')).toBe('true');
   });
 
   it('a tab opens its section, becomes the picked one and tells the caller', async () => {
@@ -47,10 +53,10 @@ describe('StepFrame', () => {
     render(frame({ onTab }));
     await user.click(tab('Attributes'));
     expect(isOpen('Attributes')).toBe(true);
-    expect(tab('Attributes').getAttribute('aria-selected')).toBe('true');
+    expect(marked('Attributes')).toBe('true');
     expect(onTab).toHaveBeenCalledWith('attributes');
     // A section folds by its own title too, whatever the tab says.
-    await user.click(screen.getByRole('button', { name: 'Attributes' }));
+    await user.click(fold('Attributes'));
     expect(isOpen('Attributes')).toBe(false);
     await user.click(tab('Attributes'));
     expect(isOpen('Attributes')).toBe(true);
@@ -85,7 +91,7 @@ describe('StepFrame', () => {
     unmount();
     render(frame({ tab: 'feedback' }));
     expect(isOpen('Feedback')).toBe(true);
-    expect(tab('Feedback').getAttribute('aria-selected')).toBe('true');
+    expect(marked('Feedback')).toBe('true');
   });
 
   it('shows the tab its caller holds, and opens a section when that tab changes', async () => {
@@ -95,9 +101,9 @@ describe('StepFrame', () => {
     await user.click(tab('Feedback'));
     expect(onTab).toHaveBeenCalledWith('feedback');
     // The caller did not change tab, so Input stays the picked one.
-    expect(tab('Input').getAttribute('aria-selected')).toBe('true');
+    expect(marked('Input')).toBe('true');
     rerender(frame({ tab: 'attributes', onTab }));
-    expect(tab('Attributes').getAttribute('aria-selected')).toBe('true');
+    expect(marked('Attributes')).toBe('true');
     expect(isOpen('Attributes')).toBe(true);
   });
 
@@ -125,19 +131,40 @@ describe('StepFrame', () => {
     expect(within(screen.getByRole('region', { name: 'Feedback' })).getByText('0').classList.contains('sd-n')).toBe(true);
   });
 
-  it('moves between its tabs with the arrow keys, one tab stop for all four', async () => {
-    const user = userEvent.setup();
-    render(frame());
-    expect(within(screen.getByRole('tablist', { name: 'Step' })).getAllByRole('tab').map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
-    tab('Input').focus();
-    await user.keyboard('{ArrowRight}');
-    expect(document.activeElement).toBe(tab('Output'));
-    expect(tab('Output').getAttribute('aria-selected')).toBe('true');
-    await user.keyboard('{End}');
-    expect(document.activeElement).toBe(tab('Feedback'));
-    expect(isOpen('Feedback')).toBe(true);
-    await user.keyboard('{ArrowRight}');
-    expect(document.activeElement).toBe(tab('Input'));
+  it('is a nav of four jump links, not tabs: each is a stop of its own, and a press still opens and scrolls its section', async () => {
+    // jsdom lays nothing out: Feedback is said to sit 500px down the box.
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function top(this: Element) {
+      return { top: this.getAttribute('data-step') === 'feedback' ? 500 : 0 } as DOMRect;
+    });
+    try {
+      const user = userEvent.setup();
+      render(<div data-testid="box" style={{ overflowY: 'auto', paddingTop: 16 }}>{frame()}</div>);
+      // Every section stays visible, so nothing here is a tab or selects one.
+      expect(screen.queryByRole('tablist')).toBeNull();
+      expect(screen.queryAllByRole('tab')).toHaveLength(0);
+      expect(strip().tagName).toBe('NAV');
+      const links = within(strip()).getAllByRole('button');
+      expect(links).toHaveLength(4);
+      expect(links.map((l) => [l.tagName, l.tabIndex, l.hasAttribute('aria-selected')])).toEqual(Array(4).fill(['BUTTON', 0, false]));
+      // Only the link of the section being read says so.
+      expect(links.map((l) => l.getAttribute('aria-current'))).toEqual(['true', null, null, null]);
+      // Tab reaches each in turn; the arrow keys move nothing.
+      links[0].focus();
+      for (const next of links.slice(1)) {
+        await user.tab();
+        expect(document.activeElement).toBe(next);
+      }
+      await user.keyboard('{ArrowRight}');
+      expect(document.activeElement).toBe(links[3]);
+      expect(marked('Input')).toBe('true');
+      // Enter on the focused link opens its section and brings it under the links.
+      await user.keyboard('{Enter}');
+      expect(isOpen('Feedback')).toBe(true);
+      expect(marked('Feedback')).toBe('true');
+      expect(screen.getByTestId('box').scrollTop).toBe(484);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   it('marks the tab of the section under the tabs as its box scrolls, as anchors of one scroller do', () => {
@@ -148,11 +175,11 @@ describe('StepFrame', () => {
     });
     try {
       render(<div data-testid="box" style={{ overflowY: 'auto' }}>{frame({ open: ['input', 'output', 'attributes', 'feedback'] })}</div>);
-      expect(tab('Input').getAttribute('aria-selected')).toBe('true');
+      expect(marked('Input')).toBe('true');
       // Output has passed the tabs and Attributes has reached them: Attributes is the one being read.
       fireEvent.scroll(screen.getByTestId('box'));
-      expect(tab('Attributes').getAttribute('aria-selected')).toBe('true');
-      expect(tab('Input').getAttribute('aria-selected')).toBe('false');
+      expect(marked('Attributes')).toBe('true');
+      expect(marked('Input')).toBeNull();
     } finally {
       rect.mockRestore();
     }
@@ -188,7 +215,7 @@ describe('StepFrame', () => {
   it('puts what leads the step before the tabs', () => {
     render(frame({ lead: <p>refund not allowed</p> }));
     const lead = screen.getByText('refund not allowed');
-    expect(lead.compareDocumentPosition(screen.getByRole('tablist', { name: 'Step' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lead.compareDocumentPosition(strip()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -197,7 +224,11 @@ describe('TextSection', () => {
     render(<TextSection tab="input" parsed={{ turns: TURNS }} />);
     const input = screen.getByRole('region', { name: 'Input' });
     expect(within(input).getByText('Where is order 1234?').closest('article')!.getAttribute('aria-label')).toBe('User message');
-    expect(within(input).getByText('The id is in the question.').closest('details')).toBeTruthy();
+    // Thinking is folded away: the kit's fold, closed, with its text in the body it hides.
+    const thinking = within(input).getByRole('region', { name: 'Thinking' });
+    expect(input.querySelector('details')).toBeNull();
+    expect(within(thinking).getByRole('button', { name: 'Thinking' }).getAttribute('aria-expanded')).toBe('false');
+    expect(within(thinking).getByText('The id is in the question.').closest('.fsec-body')!.hasAttribute('hidden')).toBe(true);
     const call = within(input).getByText('lookup_order').closest('article')!;
     expect(within(call).getByText('Tool call')).toBeTruthy();
     // Rendered never shows a line of JSON: the arguments and the result are rows of keys and values.

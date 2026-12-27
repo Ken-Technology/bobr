@@ -17,8 +17,6 @@
 .fchip-x:hover{background:var(--hover);color:var(--text)}
 
 .fbld-wrap{position:relative;display:inline-flex;flex:none}
-/* how many filters there are, on the button: for a phone, where the button in a toolbar is its icon */
-.fbld-n{display:none}
 /* One width, whatever is typed: field, operator, value and Add on one line, on two in a window too narrow for
    it. A long value scrolls inside its field and the filter as text wraps. It never passes the window's edge less
    8px, so the page gets no sideways scroll. */
@@ -35,11 +33,8 @@
 .fbld-code{margin:0 6px 6px;padding:7px 9px;border-radius:7px;background:var(--well);font-family:var(--mono);font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 
 @media (max-width:767px){
-  /* in a toolbar the button is its icon, 36px square, and with filters their count beside it; the label is
-     still its name for a screen reader */
-  .tb > .fbld-wrap > .btn{min-width:36px;padding:0 9px;gap:5px}
-  .tb > .fbld-wrap > .btn > .fbld-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  .tb > .fbld-wrap > .btn > .fbld-n{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--sel);color:var(--text);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+  /* in a toolbar the button says Add filter here too, after the view and the range (toolbar.css): a bare icon
+     said nothing, and the chips under the toolbar are the count */
   .fbld .fbld-k,.fbld .fbld-o{flex:1 1 40%}
   .fbld .fbld-v{flex:1 1 60%}
 }

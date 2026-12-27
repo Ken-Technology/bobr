@@ -20,7 +20,7 @@ import {
   useState,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { decimal } from '../lib/format';
+import { count, decimal } from '../lib/format';
 import { Chip } from './Chip';
 import { Button, Icon, IconButton } from './kit';
 import { NoteField } from './NoteField';
@@ -359,9 +359,11 @@ export function Section({ title, hint, aside, fold, defaultOpen = true, open, on
 // inside it, never the page, and the picked one is kept in view. controls names the panels: tab v is
 // `${controls}-${v}-tab` and controls the element `${controls}-${v}`, which the caller draws as
 // <div role="tabpanel" id={`${controls}-${v}`} aria-labelledby={`${controls}-${v}-tab`}>.
+// A tab's count (how many things its view holds) is drawn after its label as a page tab's is: faint, in the
+// tab's color on the picked tab, and no number for a zero or for a tab that gives none.
 export function ButtonTabs<T extends string>({ value, tabs, onChange, label, controls, className, ...rest }: {
   value: T;
-  tabs: { value: T; label: string }[];
+  tabs: { value: T; label: string; count?: number }[];
   onChange(v: NoInfer<T>): void;
   label: string;
   controls?: string;
@@ -398,6 +400,7 @@ export function ButtonTabs<T extends string>({ value, tabs, onChange, label, con
           id={controls && `${controls}-${t.value}-tab`} aria-controls={controls && `${controls}-${t.value}`}
           className={cx('tab', t.value === value && 'on')} onClick={() => onChange(t.value)}>
           {t.label}
+          {!!t.count && <>{' '}<span className="n">{count(t.count)}</span></>}
         </button>
       ))}
     </div>

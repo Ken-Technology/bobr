@@ -147,6 +147,15 @@ export function dateShort(iso: string): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }
 
+// dateYear is dateShort with its year after it when that is not now's: "Nov 23", and "Nov 23, 2025" a year on. It
+// is for a day that may be years back or ahead (a model's release, a retirement), where "Nov 23" alone would not
+// say which November. The one place a date is written with its year: a day stored without a time (2026-11-20)
+// is passed at noon UTC, which is that day in almost every zone a browser is in.
+export function dateYear(iso: string, now: Date = new Date()): string {
+  const year = new Date(iso).getFullYear();
+  return year === now.getFullYear() ? dateShort(iso) : `${dateShort(iso)}, ${year}`;
+}
+
 // dateTime is the date and the minute, "Nov 23, 14:03", in local time.
 export function dateTime(iso: string): string {
   return `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}`;

@@ -58,6 +58,20 @@ describe('FirstCall', () => {
     expect([open.classList.contains('qlink'), open.classList.contains('link')]).toEqual([true, false]);
   });
 
+  it('waits for "the call", not the first one, in a project that already has calls, and says that one arrived', () => {
+    const { container, rerender } = render(<FirstCall wait={{}} first={false} />);
+    expect(screen.getByRole('status').textContent).toBe('Waiting for the call...Checks every 3 seconds. Run the snippet in your terminal.');
+    expect(container.querySelector('.qs-pulse')!.getAttribute('aria-hidden')).toBe('true');
+    rerender(<FirstCall wait={{ call: CALL }} first={false} />);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('The call arrived');
+    expect(within(status).getByRole('img', { name: 'Arrived' })).toBeTruthy();
+    // The call's card is the same one: only the words about "first" differ.
+    const card = container.querySelector('.qs-call') as HTMLElement;
+    expect(within(card).getByRole('link', { name: 'Open the call' }).getAttribute('href')).toBe('#/calls/c-1');
+    expect(container.textContent).not.toMatch(/first/i);
+  });
+
   it('draws a call with no operation as a dash, links by the row id when it has no call id, and says how it ended', () => {
     const { container } = render(<FirstCall wait={{ call: { id: 'r-9', started_at: '2026-11-23T12:00:05Z', status: 'refused', model: 'large-1' } }} />);
     const card = container.querySelector('.qs-call') as HTMLElement;

@@ -14,6 +14,7 @@
 // cut from, so the rows keep their order and the header shows the sort again when the column is back.
 // useDensity is the list's row height, kept the same way: comfortable until a person picks compact in the
 // LayoutMenu beside the columns menu.
+// useFolds is which groups of a list are folded, kept the same way: DataTable's groupFold names the list.
 import { useMemo } from 'react';
 import { stored, useStored } from '../lib/stored';
 import type { ColumnsMenuProps } from './ColumnsMenu';
@@ -92,4 +93,22 @@ export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: 
 export function useDensity(listId: string): [Density, (d: Density) => void] {
   const [saved, save] = useStored<Density>(`bobr-density:${listId}`, 'comfortable');
   return [saved === 'compact' ? 'compact' : 'comfortable', save];
+}
+
+// useFolds is the keys of a list's folded groups and the function that folds or opens one, for every table that
+// shares the id. With no id nothing is kept: no group is folded and the function does nothing.
+export function useFolds(listId: string | undefined): [ReadonlySet<string>, (group: string, folded: boolean) => void] {
+  const key = `bobr-folds:${listId ?? ''}`;
+  const [saved, save] = useStored<string[]>(key, NONE);
+  return useMemo(() => {
+    const folded = new Set(listId === undefined ? NONE : keysOf(saved));
+    return [folded, (group: string, fold: boolean) => {
+      if (listId === undefined) return;
+      // From what is stored now, as onToggle above reads it.
+      const next = new Set(keysOf(stored<string[]>(key, NONE).get()));
+      if (fold) next.add(group);
+      else next.delete(group);
+      save([...next]);
+    }];
+  }, [listId, saved, save, key]);
 }

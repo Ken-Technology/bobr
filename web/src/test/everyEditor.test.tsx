@@ -243,7 +243,8 @@ const PATHS: Path[] = [
     } },
 
   // The quickstart: web/src/screens/quickstart (QuickstartSheet), which its own address opens over Calls.
-  { screen: 'quickstart', name: 'send your first call', route: '#/quickstart', open: () => dialog('Send your first call') },
+  // The demo project has calls, so the sheet is titled as the button that opens it: "Send a call".
+  { screen: 'quickstart', name: 'send a call', route: '#/quickstart', open: () => dialog('Send a call') },
 
   // New key: web/src/screens/keys.
   { screen: 'keys', name: 'new key', route: '#/keys', open: (u) => pressThen(u, 'New key', 'New key') },

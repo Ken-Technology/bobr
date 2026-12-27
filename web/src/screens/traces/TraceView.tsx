@@ -10,19 +10,19 @@
 // Before the split the view was tab= (timeline, steps, graph) and a span= always opened the tree: such an
 // address still opens what it did.
 // A trace the server does not have (404) is a page of its own: "Trace not found" as its name, the id as the
-// chip that copies it, why in the app's words, and the way back to the list. Asking again would answer the
+// chip that copies it, and the kit's empty state with why in the app's words and the way back to the list. Asking again would answer the
 // same, so it has no "Try again"; any other error says what the server said and has one.
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
-import { count } from '../../lib/format';
 import { href, navigate, replaceHash, useRoute } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { Button, EmptyState, ErrorState, IconButton, PageHeader } from '../../ui/kit';
+import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
 import { STEP_TABS, type StepTab, stepTabOf } from '../calls/CallParts';
-import { EvalActions } from './evalActions';
+import { EvalActions, EvalReason } from './evalActions';
 import { at, traceTokens } from './list';
-import { copyLink, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
+import { copyLink, NO_STEPS, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
@@ -60,13 +60,15 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
         <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} />
         <TokensChip n={traceTokens(t)} />
         <CostChip usd={t.cost_usd} />
-        <Chip icon="stack">{`${count(t.spans)} ${t.spans === 1 ? 'step' : 'steps'}`}</Chip>
+        <Chip icon="stack">{countText(t.spans, t.spans, 'steps')}</Chip>
         <time className="tv-meta-at" dateTime={t.started_at} title="Started">{at(t.started_at)}</time>
         {t.user_id && <span className="tv-meta-k">User <a className="ent" href={href('traces', 'users', t.user_id)}>{t.user_id}</a></span>}
         {t.session_id && <span className="tv-meta-k">Session <a className="ent" href={href('traces', 'sessions', t.session_id)}>{t.session_id}</a></span>}
         {t.tags?.map((tag) => <Chip key={tag} size="sm" outline>{tag}</Chip>)}
       </div>
       <TraceNotes t={t} />
+      {/* Why the header's two eval buttons are held, in words on the page. */}
+      {t.sensitive && <div className="tv-held"><EvalReason subject="trace" sensitive /></div>}
     </>
   );
 }
@@ -102,7 +104,7 @@ export function TraceView({ traceId }: { traceId: string }) {
   let body;
   if (missing) {
     body = (
-      <EmptyState gone icon="trace" title="This trace is not stored." action={<Button size="sm" href={href('traces')}>Back to traces</Button>}>
+      <EmptyState gone icon="trace" title="This trace is not stored" action={<Button variant="primary" href={href('traces')}>Back to Traces</Button>}>
         It is older than the kept period, or the id is wrong.
       </EmptyState>
     );
@@ -112,8 +114,8 @@ export function TraceView({ traceId }: { traceId: string }) {
     body = <div className="tv-wait" aria-busy="true" aria-label="Loading" />;
   } else if (!steps) {
     body = (
-      <EmptyState icon="trace" title="No steps yet" action={<Button size="sm" icon="sync" onClick={again}>Check again</Button>}>
-        Steps are stored as they arrive, so a trace that just started can be empty for a moment.
+      <EmptyState icon="trace" title={NO_STEPS.title} action={<Button size="sm" icon="sync" onClick={again}>Check again</Button>}>
+        {NO_STEPS.body}
       </EmptyState>
     );
   } else {

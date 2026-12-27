@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { duration, money } from '../lib/format';
@@ -490,32 +490,16 @@ describe('FilterBuilder', () => {
     expect(document.activeElement).toBe(search);
   });
 
-  it('counts its filters on the button, for a phone, where the button in a toolbar is its icon and that count', async () => {
-    render(<Bound start="status:error" />);
+  it('says Add filter on a phone as on a wide screen: the button is its icon and its label, and no count', async () => {
+    render(<Bound start="status:error model:large-1" />);
     const button = screen.getByRole('button', { name: 'Add filter' });
-    // the name is the label alone, whatever is drawn: the count is not read with it
-    expect([...button.children].map((c) => `${c.tagName.toLowerCase()}.${c.getAttribute('class') ?? ''}`.replace(/\s.*/, ''))).toEqual(['svg.i', 'span.fbld-l', 'span.fbld-n']);
+    expect([...button.children].map((c) => `${c.tagName.toLowerCase()}.${c.getAttribute('class') ?? ''}`.replace(/\s.*/, ''))).toEqual(['svg.i', 'span.fbld-l']);
     expect(button.querySelector('.fbld-l')!.textContent).toBe('Add filter');
-    expect(button.querySelector('.fbld-n')!.textContent).toBe('1');
-    expect(button.querySelector('.fbld-n')!.getAttribute('aria-hidden')).toBe('true');
-    cleanup();
-    render(<Bound start="status:error model:large-1 -operation:support.reply" />);
-    expect(screen.getByRole('button', { name: 'Add filter' }).querySelector('.fbld-n')!.textContent).toBe('3');
-    // no filter, no count
-    cleanup();
-    render(<Bound start="" />);
-    expect(screen.getByRole('button', { name: 'Add filter' }).querySelector('.fbld-n')).toBeNull();
     const css = await look();
-    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
-    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    // a wide screen shows the label and no count
-    expect(wide).toContain('.fbld-n{display:none}');
-    // a phone, in a toolbar: the label is there for a screen reader only, and the button is 36px square or wider by its count
-    expect(phone).toContain('.tb > .fbld-wrap > .btn{min-width:36px;padding:0 9px;gap:5px}');
-    expect(phone).toContain('.tb > .fbld-wrap > .btn > .fbld-l{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
-    expect(phone).toMatch(/\.tb > \.fbld-wrap > \.btn > \.fbld-n\{display:inline-flex;[^}]*background:var\(--sel\)/);
-    // the filter keeps its place in the toolbar's order
-    expect(phone).not.toContain('.tb > .fbld-wrap{order');
+    // No rule hides the label or draws a count, on a phone or anywhere: the chips under the toolbar are the count.
+    expect(css).not.toMatch(/fbld-l|fbld-n/);
+    // Where the button goes in a phone's toolbar is the toolbar's to say (toolbar.css), not this sheet's.
+    expect(css).not.toContain('.tb > .fbld-wrap{order');
   });
 
   it('draws Add as an outline button, so a page keeps one filled button', async () => {

@@ -43,7 +43,7 @@ describe('step detail: a span', () => {
     expect(s2.textContent).not.toContain('No status');
     expect(s2.textContent).not.toContain('unset');
     // Each tab says how much its section holds: the messages, the facts and attributes, the scores and comments.
-    const tabs = within(within(s2).getByRole('tablist', { name: 'Step' })).getAllByRole('tab');
+    const tabs = within(within(s2).getByRole('navigation', { name: 'Step sections' })).getAllByRole('button');
     await waitFor(() => expect(tabs.map((t) => t.textContent)).toEqual(['Input 2', 'Output 1', 'Attributes 8', 'Feedback 0']));
     for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) expect(within(s2).getByRole('region', { name })).toBeTruthy();
     expect(within(within(s2).getByRole('region', { name: 'Input' })).getByText('2 messages')).toBeTruthy();
@@ -115,7 +115,7 @@ describe('step detail: a span', () => {
     // The attributes keep their keys as sent, sorted, in the code font.
     expect(attrs.classList.contains('plain')).toBe(false);
     expect([...attrs.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['acme.attempt', 'gen_ai.tool.name']);
-    await waitFor(() => expect(within(s3).getByRole('tab', { name: /^Attributes/ }).textContent).toBe('Attributes 8'));
+    await waitFor(() => expect(within(within(s3).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Attributes/ }).textContent).toBe('Attributes 8'));
   });
 
   it("says one status for a step: its Attributes say what its header says", async () => {
@@ -143,7 +143,7 @@ describe('step detail: a span', () => {
     await within(s5).findAllByText(/refund not allowed for order 1234/);
     const err = s5.querySelector('.tv-err')!;
     expect(err.textContent).toContain('PermissionDenied');
-    expect(err.compareDocumentPosition(within(s5).getByRole('tablist', { name: 'Step' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(err.compareDocumentPosition(within(s5).getByRole('navigation', { name: 'Step sections' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const meta = s5.querySelector<HTMLElement>('.sd-meta')!;
     expect(within(meta).getByText('Error').getAttribute('data-tone')).toBe('fail');
     // The time is the failed step's red chip, as in its row, with the reason beside it.
@@ -159,7 +159,7 @@ describe('step detail: a span', () => {
     const { user } = renderWithApp({ routes: [failing, ...fixtures], hash: HASH });
     const s3 = await open(user, 2, 'execute_tool lookup_order');
     const retry = await within(s3).findByRole('button', { name: 'Try again' });
-    expect(retry.compareDocumentPosition(within(s3).getByRole('tablist', { name: 'Step' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(retry.compareDocumentPosition(within(s3).getByRole('navigation', { name: 'Step sections' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(s3).queryByLabelText('Loading')).toBeNull();
     // The error is said once: the sections do not then claim the step has no text.
     expect(within(s3).getAllByText('internal error')).toHaveLength(1);
@@ -197,7 +197,7 @@ describe('step detail: a step that went through bobr', () => {
     const panel = await open(user, 5, 'chat large-1');
     await within(panel).findByRole('link', { name: 'support.reply' });
     expect(within(panel).getByRole('link', { name: 'Open call' })).toBeTruthy();
-    expect(within(panel).getByRole('tablist', { name: 'Step' })).toBeTruthy();
+    expect(within(panel).getByRole('navigation', { name: 'Step sections' })).toBeTruthy();
     // The trace's ledger leads the call; the call adds no second list of attempts under Attributes.
     expect(within(panel).getAllByRole('region', { name: 'Attempts' })).toHaveLength(1);
     expect(within(within(panel).getByRole('region', { name: 'Attributes' })).queryByRole('heading', { name: 'Attempts' })).toBeNull();
@@ -227,7 +227,7 @@ describe('step detail: feedback', () => {
     const { user } = renderWithApp({ routes: [onStep, ...feedbackFixtures(), ...fixtures], hash: PEEK, search: '?fixture=key' });
     sessionStorage.setItem('bobr-key', 'bobr_test_key');
     const step = await screen.findByRole('region', { name: 'Step' });
-    await waitFor(() => expect(within(step).getByRole('tab', { name: /^Feedback/ }).textContent).toBe('Feedback 1'));
+    await waitFor(() => expect(within(within(step).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ }).textContent).toBe('Feedback 1'));
     const feedback = within(step).getByRole('region', { name: 'Feedback' });
     const fold = within(feedback).getByRole('button', { name: 'Feedback' });
     expect(fold.getAttribute('aria-expanded')).toBe('false'); // folded beside the list
@@ -245,7 +245,7 @@ describe('step detail: feedback', () => {
     // The demo's trace is sensitive and the sign-in is a person's: no score form, and no comment is kept.
     renderWithApp({ routes: [onStep, ...feedbackFixtures(), ...fixtures], hash: PEEK });
     const step = await screen.findByRole('region', { name: 'Step' });
-    await waitFor(() => expect(within(step).getByRole('tab', { name: /^Feedback/ }).textContent).toBe('Feedback 1'));
+    await waitFor(() => expect(within(within(step).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ }).textContent).toBe('Feedback 1'));
     expect(within(step).queryByRole('button', { name: 'Add feedback' })).toBeNull();
   });
 });

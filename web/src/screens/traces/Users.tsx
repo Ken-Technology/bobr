@@ -2,27 +2,41 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The users page, #/traces/users: the users of a time range, a table row each (two lines on a phone) that
-// opens the user. Built as the sessions page is (Sessions.tsx): the Toolbar holds the range and the scope,
-// then columns and row height, above the ListBody. The users route reads no filter and has nothing to
-// search, so the toolbar has neither.
+// opens the user. Built as the sessions page is (Sessions.tsx): the Toolbar holds the range, the scope, the
+// search and Add filter, then columns and row height, above the ListBody. The users route reads no filter, so
+// the search and every key of Add filter are read off the rows in the browser (useScopeList, Sessions.tsx).
 import type { ReactElement } from 'react';
 import { ago, count, money } from '../../lib/format';
-import { href, navigate } from '../../shell/route';
+import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { CostChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { isFilterNumber } from '../../ui/filter';
 import { ListBody } from '../../ui/ListBody';
+import type { ListField } from '../../ui/listTools';
 import { RangeChip } from '../../ui/RangeChip';
+import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
-import { at, PAGE, RANGE_OPTIONS, rangeSince, type UserSummary, usePaged } from './list';
-import { emptyOf, errorsCell, ErrorsMark, rangeOf, scopeHref } from './Sessions';
-import { ScopeSwitch, useNow } from './TraceList';
+import { at, type UserSummary } from './list';
+import { errorsCell, ErrorsMark, SCOPE_HELP, useScopeList } from './Sessions';
+import { ScopeSwitch } from './TraceList';
+
+const NUMBER: ListField<UserSummary>['ops'] = ['gt', 'gte', 'lt', 'lte', 'eq'];
+const number = (key: string, label: string, get: (u: UserSummary) => number, write: (n: number) => string = count): ListField<UserSummary> =>
+  ({ key, label, ops: NUMBER, number: true, format: (v) => (isFilterNumber(v) ? write(Number(v)) : v), get });
+
+// USER_FIELDS are the keys the users list's "Add filter" offers: the totals on a row, the failed ones first.
+export const USER_FIELDS: ListField<UserSummary>[] = [
+  number('errors', 'Errors', (u) => u.errors), number('cost', 'Cost', (u) => u.cost_usd, money),
+  number('traces', 'Traces', (u) => u.traces), number('sessions', 'Sessions', (u) => u.sessions),
+];
+const userText = (u: UserSummary) => [u.user_id];
 
 export function Users({ query }: { query: URLSearchParams }): ReactElement {
-  const range = rangeOf(query);
-  const now = useNow(query.toString());
-  const list = usePaged<UserSummary>('/admin/v1/users', { since: rangeSince(range, now), limit: PAGE }, 'users');
+  const l = useScopeList<UserSummary>('users', query, { path: '/admin/v1/users', fields: USER_FIELDS, local: USER_FIELDS, text: userText });
   const [density, setDensity] = useDensity('traces-users');
   const columns: Column<UserSummary>[] = [
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
@@ -30,25 +44,24 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'user', header: 'User', mono: true, hideable: false, cell: (u) => u.user_id },
     { key: 'traces', header: 'Traces', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => count(u.traces) },
     { key: 'sessions', header: 'Sessions', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => count(u.sessions) },
-    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => money(u.cost_usd) },
-    { key: 'errors', header: 'Errors', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => errorsCell(u.errors) },
-    { key: 'seen', header: 'Last seen', phone: 'end', cell: (u) => <span className="tl-muted" title={at(u.last_at)}>{ago(u.last_at, now)}</span> },
+    // The cost and the errors are chips, as the trace and call lists draw a row's measures.
+    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (u) => <CostChip usd={u.cost_usd} /> },
+    { key: 'errors', header: 'Errors', phone: 'line', phoneLabel: true, cell: (u) => errorsCell(u.errors) },
+    { key: 'seen', header: 'Last seen', phone: 'end', cell: (u) => <span className="tl-muted" title={at(u.last_at)}>{ago(u.last_at, l.now)}</span> },
   ];
   const cols = useColumns('traces-users', columns);
   return (
     <div className="tl">
       <SectionHeader tab="traces" />
       <Toolbar label="Users" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
-        <RangeChip label="Time range" value={range} options={RANGE_OPTIONS} onChange={(r) => navigate(scopeHref('users', { range: r }))} />
+        <RangeChip label="Time range" {...l.chip} />
         <ScopeSwitch value="users" />
+        <SearchField {...l.search} placeholder="Search users" help={SCOPE_HELP} />
+        <FilterBuilder label="Add filter" {...l.builder} />
       </Toolbar>
-      <ListBody label="Users" density={density}
-        loading={list.loading && !list.rows.length}
-        error={list.error} onRetry={list.retry}
-        count={list.rows.length} empty={emptyOf('users', range)}
-        onMore={list.next ? list.more : undefined} busy={list.loading}>
+      <ListBody label="Users" density={density} {...l.body}>
         {/* A later page may repeat a user, so a row is keyed by its place, not its id. */}
-        <DataTable label="Users" rows={list.rows} columns={cols.columns} rowKey={(u) => String(list.rows.indexOf(u))}
+        <DataTable label="Users" rows={l.rows} columns={cols.columns} rowKey={(u) => String(l.rows.indexOf(u))}
           rowHref={(u) => href('traces', 'users', u.user_id)} stickyHeader density={density} />
       </ListBody>
     </div>

@@ -8,7 +8,8 @@ import type { components } from '../../api/schema';
 
 export type TraceGraph = components['schemas']['TraceGraph'];
 
-export const NODE_W = 200, NODE_H = 52, LAYER_GAP = 96, NODE_GAP = 24;
+// A node's box holds its name at the page's text size (13px) and a line of its numbers under it.
+export const NODE_W = 232, NODE_H = 56, LAYER_GAP = 72, NODE_GAP = 24;
 // ARC is how far the first arc leaving a node bulges past it, and ARC_STEP how much further each next
 // one does; LABEL is the room a count label takes beside an arc.
 const ARC = 40, ARC_STEP = 16, LABEL = 20;

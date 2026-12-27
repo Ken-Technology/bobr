@@ -132,6 +132,7 @@ describe('span panel: scores', () => {
     const list = await region(s5, 'Scores');
     await waitFor(() => expect(within(list).getAllByText('correct')).toHaveLength(2)); // the list reloads
     expect(within(form).getByLabelText<HTMLInputElement>('Name').value).toBe('');
+    expect((await screen.findByRole('status')).textContent).toBe('Added the score.'); // the page says it is done
 
     // On the root the score is on the trace: no span_id. Choice counts when Value is empty.
     const s1 = await open(user, 0);
@@ -158,6 +159,7 @@ describe('span panel: scores', () => {
     expect((await within(f3).findByRole('alert')).textContent).toBe('this key cannot score calls');
     expect(within(f3).getByLabelText<HTMLInputElement>('Name').value).toBe('correct');
     expect(within(f3).getByLabelText<HTMLInputElement>('Value').value).toBe('0.5');
+    expect(screen.queryByText('Added the score.')).toBeNull(); // nothing was added, so nothing says so
   });
 
   it('a session sign-in shows the command instead of the score form', async () => {
@@ -259,6 +261,7 @@ describe('span panel: comments', () => {
       trace_id: AGENT_TRACE, span_id: '00f067aa0ba90204', text: 'the tool needs the <b>refund</b> scope',
     });
     expect(await within(s5).findByText('the tool needs the <b>refund</b> scope')).toBeTruthy(); // reloaded, as text
+    expect(await screen.findByText('Added the comment.')).toBeTruthy();
     expect(s5.querySelector('b.tv-fb-text, .tv-fb-text b')).toBeNull();
     expect(box.value).toBe('');
 
@@ -290,8 +293,13 @@ describe('span panel: comments', () => {
     await user.click(within(bob).getByRole('button', { name: 'Delete comment' }));
     expect(within(bob).getByText('Delete this comment?')).toBeTruthy();
     expect(sent(calls, 'DELETE', /^\/admin\/v1\/comments\//)).toHaveLength(0); // it asks first
-    await user.click(within(bob).getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByText('Deleted the comment.')).toBeNull();
+    const del = within(bob).getByRole('button', { name: 'Delete' });
+    expect(del.classList.contains('dng')).toBe(true); // the kit's danger button: it takes the comment away for good
+    expect(within(bob).getByRole('button', { name: 'Cancel' }).classList.contains('dng')).toBe(false);
+    await user.click(del);
     await waitFor(() => expect(within(s5).queryByText('I asked the tool owner')).toBeNull()); // reloaded
+    expect(await screen.findByText('Deleted the comment.')).toBeTruthy();
     expect(sent(calls, 'DELETE', /^\/admin\/v1\/comments\//).map((c) => c.path)).toEqual([`/admin/v1/comments/${BOB.id}`]);
     expect(within(s5).getByText('refund tool lacks permission')).toBeTruthy();
     cleanup();

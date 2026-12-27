@@ -111,14 +111,15 @@ describe('Rename from an object page', () => {
     const acts = document.querySelector('header.hdr .acts') as HTMLElement;
     expect([...acts.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More for operation agents.plan', 'Edit']);
     await user.click(screen.getByRole('button', { name: 'More for operation agents.plan' }));
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename']);
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Delete']);
   });
 
   it('puts Rename first in the More menu on a model page', async () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
     await user.click(screen.getByRole('button', { name: 'More for model embed-1' }));
-    // Replace everywhere is the header's third rare action: the page keeps one filled button, Edit.
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Replace everywhere']);
+    // Replace everywhere is the header's third rare action, and Delete ends the menu: the page keeps one filled
+    // button, Edit.
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Replace everywhere', 'Delete']);
   });
 
   it('says the change was a rename, on the page and in the history', async () => {

@@ -20,6 +20,7 @@ import { quote } from '../../ui/filter';
 import { Section } from '../../ui/form';
 import { HoverCard } from '../../ui/HoverCard';
 import { Button, ErrorState, Icon } from '../../ui/kit';
+import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
 import { errorWords } from '../calls/calls';
@@ -108,10 +109,9 @@ function Media({ ids }: { ids: string[] }) {
     return <a className="link" href={it.url} download={`media-${id}`}>Download ({it.type || 'unknown type'})</a>;
   };
   return (
-    <>
-      <h4 className="sd-sub">Media</h4>
+    <Section className="sd-part" title="Media">
       <div className="tv-media">{ids.map((id) => <Fragment key={id}>{view(id, items[id])}</Fragment>)}</div>
-    </>
+    </Section>
   );
 }
 
@@ -124,26 +124,25 @@ function Attributes({ d, status }: { d: SpanDetail; status: ReturnType<typeof st
       <KeyValues plain className="tv-own" rows={factRows(s, status)} />
       <Media ids={d.media ?? NO_MEDIA} />
       {Object.keys(s.attributes ?? {}).length > 0 && (
-        <>
-          <h4 className="sd-sub">Step attributes</h4>
+        <Section className="sd-part" title="Step attributes">
           <KeyValues className="tv-attrs" rows={attrRows(s.attributes)} />
-        </>
+        </Section>
       )}
       {(s.dropped_attributes ?? 0) > 0 && (
-        <p className="tv-note tv-dropped">
-          {s.dropped_attributes === 1 ? '1 attribute' : `${s.dropped_attributes} attributes`} not kept: capture is off for this step
+        <p className="note tv-dropped">
+          <Icon name="info" size={14} />
+          <span>{`${countText(s.dropped_attributes!, s.dropped_attributes!, 'attributes')} not kept: capture is off for this step`}</span>
         </p>
       )}
       {(s.events ?? []).length > 0 && (
-        <>
-          <h4 className="sd-sub">Events</h4>
+        <Section className="sd-part" title="Events">
           {s.events!.map((e, i) => (
             <div key={i} className="tv-event">
               <b>{e.name}</b> <span className="muted">{utcTime(e.at)} UTC</span>
               {Object.keys(e.attributes ?? {}).length > 0 && <KeyValues className="tv-attrs" rows={attrRows(e.attributes)} />}
             </div>
           ))}
-        </>
+        </Section>
       )}
     </>
   );
@@ -247,7 +246,7 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
   const empty = d.error !== undefined ? 'Not loaded.' : undefined;
   return (
     <StepFrame icon={kindIcon(span.type)} kind={kindWords(row)} title={<StepName row={row} />} idChip={span.span_id} idLabel="span id" header={header} tab={tab} onTab={onTab} open={open}
-      actions={span.call_id && <a className="btn out sm" href={href('calls', span.call_id)}>Open call</a>}
+      actions={span.call_id && <Button size="sm" href={href('calls', span.call_id)}>Open call</Button>}
       {...headOf(row, { agent, operation: span.operation, model: span.model }, below)}
       lead={<>
         {d.error !== undefined && <ErrorState error={d.error} onRetry={d.error instanceof ApiError && d.error.status === 404 ? undefined : d.reload} />}
@@ -302,7 +301,7 @@ function Attempts({ node, ms }: { node: CallNode; ms: number }): ReactElement {
   const through = node.latency_ms !== ms ? `, ${duration(node.latency_ms)} in bobr` : '';
   return (
     <Section fold className="sd-sec sd-atts" title="Attempts" defaultOpen={node.status === 'error'}
-      aside={<span className="sd-n">{`${count(n)} ${n === 1 ? 'attempt' : 'attempts'}${through}`}</span>}>
+      aside={<span className="sd-n">{`${countText(n, n, 'attempts')}${through}`}</span>}>
       <KeyValues plain className="sd-at-rows" rows={rows} />
     </Section>
   );
@@ -321,7 +320,7 @@ function heldOf(id: string, item: StepItem, agent?: string): StepHeld {
   const node = row.node;
   return {
     icon: kindIcon(row.type), kind: kindWords(row), title: <StepName row={row} />, idChip: id, idLabel: 'call id',
-    actions: <a className="btn out sm" href={href('calls', id)}>Open call</a>,
+    actions: <Button size="sm" href={href('calls', id)}>Open call</Button>,
     ...headOf(row, { agent, operation: node?.operation, model: node?.model, vendor: node?.attempts.at(-1)?.vendor }),
     lead: node && <Attempts node={node} ms={row.ms} />,
   };

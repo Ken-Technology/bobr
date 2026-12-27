@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The parts of one step's detail, for a call here and for a trace's span in the traces screen: the frame
-// (a header line, a line of measures, a line of linked tags, what leads the step, the jump tabs and the four
+// (a header line, a line of measures, a line of linked tags, what leads the step, the jump links and the four
 // folding sections) and the Input and Output sections, which draw messages as cards with a Rendered or
-// JSON switch. The tabs are anchors of the one box that scrolls the step: each carries the count of what
-// its section holds, pressing one brings its section under the tabs, and scrolling marks the tab of the
-// section being read. Text comes from an outside caller: it is only ever React text, never markup, a link
-// or an image source. Rendered never shows JSON: an object is rows of keys and values, and a key bobr knows
-// is said in words ("Arguments", not gen_ai.tool.call.arguments). The JSON side is MessageCard's and prints
-// what was sent, with its own keys and nothing around it; nothing here indents JSON.
-import {
-  createContext, type KeyboardEvent, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
-} from 'react';
+// JSON switch. The jump links are a nav, not tabs: every section stays on the page, and a link only brings its
+// section to the top of the one box that scrolls the step. Each carries the count of what its section holds, and
+// scrolling marks the link of the section being read. Text comes from an outside caller: it is only ever React
+// text, never markup, a link or an image source. Rendered never shows JSON: an object is rows of keys and
+// values, and a key bobr knows is said in words ("Arguments", not gen_ai.tool.call.arguments). The JSON side is
+// MessageCard's and prints what was sent, with its own keys and nothing around it; nothing here indents JSON.
+import { createContext, type ReactElement, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { count } from '../../lib/format';
 import { Section } from '../../ui/form';
 import { Icon, IconButton, IdChip, type IconName, Segmented } from '../../ui/kit';
@@ -87,12 +85,12 @@ const QUIET_MS = 200;
 // its id (cut to its first letters by its box; the copy is whole) and the caller's actions; then its measures
 // (meta), the records it ran for
 // (tags, a line of linked tags), what must be read first (lead: an error, a note that no text is kept),
-// the tabs and the sections (children). The tabs jump: pressing one opens its section, brings it into
-// view and calls onTab; the arrow keys, Home and End move between them, and they are one tab stop. A tab
-// shows the count its section gave (StepSection's count). With tab the caller keeps the picked tab (in
-// the address); without it the frame does. While the step scrolls, the tab of the section that has
-// reached the tabs is the marked one, until the next press. open lists the sections that start open; the
-// one tab names always does.
+// the jump links and the sections (children). The links are a nav named "Step sections", each a button, as an
+// address in this app is the page's and cannot name a place on it. Pressing one opens its section, brings it
+// into view and calls onTab; each is a tab stop of its own, as any link is. A link shows the count its section
+// gave (StepSection's count). With tab the caller keeps the picked section (in the address); without it the
+// frame does. While the step scrolls, the link of the section that has reached the links is the marked one
+// (aria-current), until the next press. open lists the sections that start open; the one tab names always does.
 export function StepFrame(props: {
   icon: IconName;
   kind?: string; // the kind of step in words, for the icon's tooltip: "Model call, through bobr"
@@ -188,16 +186,6 @@ export function StepFrame(props: {
     reveal(t);
   };
   const marked = seen ?? at;
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = STEP_TABS.findIndex((t) => t.value === marked);
-    const moves: Partial<Record<string, number>> = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: STEP_TABS.length - 1 };
-    const to = moves[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    const next = (to + STEP_TABS.length) % STEP_TABS.length;
-    pick(STEP_TABS[next].value);
-    e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
-  };
   const setOpen = useCallback((t: StepTab, o: boolean) => setShown((s) => ({ ...s, [t]: o })), []);
   const setCount = useCallback((t: StepTab, n: number | undefined) => setCounts((c) => (c[t] === n ? c : { ...c, [t]: n })), []);
   const frame = useMemo(() => ({ open: shown, setOpen, setCount, reveal }), [shown, setOpen, setCount, reveal]);
@@ -219,16 +207,16 @@ export function StepFrame(props: {
           {held?.lead}
           {lead}
         </div>
-        {/* Not ui/form's ButtonTabs: a tab here carries its section's count. */}
-        <div className="tabs btabs sd-tabs" role="tablist" aria-label="Step" onKeyDown={onKeyDown}>
+        {/* Jump links, not tabs: every section stays visible, so nothing here is a tab or selects one. */}
+        <nav className="tabs btabs sd-tabs" aria-label="Step sections">
           {STEP_TABS.map((t) => (
-            <button key={t.value} type="button" role="tab" aria-selected={t.value === marked} tabIndex={t.value === marked ? 0 : -1}
+            <button key={t.value} type="button" aria-current={t.value === marked ? 'true' : undefined}
               className={t.value === marked ? 'tab on' : 'tab'} onClick={() => pick(t.value)}>
               {t.label}
               {counts[t.value] !== undefined && <>{' '}<span className="n">{count(counts[t.value]!)}</span></>}
             </button>
           ))}
-        </div>
+        </nav>
         <div className="sd-secs">{children}</div>
       </div>
     </Frame.Provider>
@@ -236,8 +224,8 @@ export function StepFrame(props: {
 }
 
 // StepSection is one of a step's four sections. Inside a StepFrame the frame keeps it open or folded, so
-// a tab can open it; alone it folds by itself. count is how many things it holds (messages, attributes,
-// scores): its tab shows it, and so does its title line, in the words of countLine when given ("5
+// a jump link can open it; alone it folds by itself. count is how many things it holds (messages, attributes,
+// scores): its link shows it, and so does its title line, in the words of countLine when given ("5
 // messages"). aside sits at the right of the title line: a format switch, a copy button, "Add feedback".
 export function StepSection({ tab, title, aside, count: n, countLine, children }: {
   tab: StepTab;
@@ -305,7 +293,7 @@ export function TurnCards({ turns, json }: { turns: Turn[]; json?: boolean }): R
     <>
       {turns.map((t: SentTurn, i) => {
         if (t.kind === 'thinking' && !json) {
-          return <details key={i} className="sd-think"><summary>Thinking</summary><div>{t.text}</div></details>;
+          return <Section key={i} fold defaultOpen={false} className="sd-think" title="Thinking"><div>{t.text}</div></Section>;
         }
         return <MessageCard key={i} role={t.role} name={t.name} meta={META[t.kind]} text={t.text} format={json ? 'json' : 'text'} raw={json ? sentOf(t) : t.raw} />;
       })}
@@ -401,7 +389,7 @@ function CopyAll({ what, text }: { what: string; text: string }): ReactElement |
   return (
     <>
       <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : `Copy ${what}`} className="sd-copy" onClick={copy} />
-      <span className="sd-said" aria-live="polite">{copied ? 'Copied' : ''}</span>
+      <span className="sr" aria-live="polite">{copied ? 'Copied' : ''}</span>
     </>
   );
 }

@@ -101,8 +101,11 @@ function claims(k: TenantKeyItem): ReactNode {
   return <span className="tn-claims">{chips.map((t) => <Chip key={t} size="sm" outline title={p.evidence || undefined}>{t}</Chip>)}</span>;
 }
 
-// keyColumns are a key's cells. On a phone a key is two lines: its vendor, hint and calls, then whether it is
-// verified, its mode, its last good call, its last error and its buttons.
+// keyColumns are a key's cells. The keys and the picks are the kit's short table in a card (brief), as the
+// overrides and the spend tables are. On a phone a brief row is one line, which has no room for what a key has to
+// say, and a key has no page of its own to say it on: the screen's sheet keeps these two tables' second line
+// (tn-rows2). So on a phone a key is two lines: its vendor, hint and calls, then whether it is verified, its mode,
+// its last good call, its last error and its buttons.
 function keyColumns(act: ((k: TenantKeyItem, act: 'mode' | 'revoke') => void) | undefined): Column<TenantKeyItem>[] {
   const other = (k: TenantKeyItem) => (k.mode === 'exclusive' ? 'fallback' : 'exclusive');
   return [
@@ -281,7 +284,8 @@ export function TenantDetail({ tenant }: { tenant: string }) {
   return (
     <>
       <PageHeader
-        icon="users" title={tenant} crumbs={CRUMBS} idChip={tenant}
+        // A tenant has no id beyond its name, which the title says: an id chip would say it a second time.
+        icon="users" title={tenant} crumbs={CRUMBS}
         // The mark's words are on the page, so its icon is decoration and a screen reader hears the state once.
         status={settled && <StatusMark tone={state.tone} word={state.label} />}
         facts={settled && answered(objects) && (
@@ -321,7 +325,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
             <Block title="Keys" n={keys.data ? live.length : undefined}>
               {dotted ? <p className="tn-note">This tenant's keys cannot be read: its name is a path segment.</p> : (
                 <Guard label="Keys" loading={!keys.data} error={keys.error} stub="Tenant keys are not built yet." onRetry={keys.reload}>
-                  {() => (live.length ? <DataTable label="Keys" rows={live} columns={keyColumnsNow} rowKey={(k) => k.id} /> : (
+                  {() => (live.length ? <div className="tn-rows2"><DataTable brief label="Keys" rows={live} columns={keyColumnsNow} rowKey={(k) => k.id} /></div> : (
                     <p className="tn-note">No live keys. Set one with <code className="mono">bobr tenant-key set {tenant} &lt;vendor&gt; --value -</code>.</p>
                   ))}
                 </Guard>
@@ -332,7 +336,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
                 {() => (picks.items.length ? (
                   <>
                     {picks.more && <p className="tn-note">Showing the first 10,000 picks.</p>}
-                    <DataTable label="Stored picks" rows={picks.items} columns={pickColumnsNow} rowKey={pickId} />
+                    <div className="tn-rows2"><DataTable brief label="Stored picks" rows={picks.items} columns={pickColumnsNow} rowKey={pickId} /></div>
                   </>
                 ) : <p className="tn-note">No stored picks.</p>)}
               </Guard>

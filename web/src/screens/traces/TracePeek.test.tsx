@@ -40,7 +40,7 @@ describe('trace peek', () => {
     expect(stepRow(list, 0).getAttribute('aria-pressed')).toBe('true');
     const step = within(p).getByRole('region', { name: 'Step' });
     expect(within(step).getByRole('heading', { name: 'invoke_agent support-bot', level: 2 })).toBeTruthy();
-    expect(within(step).getByRole('tablist', { name: 'Step' })).toBeTruthy();
+    expect(within(step).getByRole('navigation', { name: 'Step sections' })).toBeTruthy();
     // The list is still there, its open row marked.
     expect(name.closest('tr')!.getAttribute('aria-current')).toBeTruthy();
     expect(document.querySelector('.peek-layout')!.hasAttribute('data-peek')).toBe(true);
@@ -237,7 +237,7 @@ describe('trace peek', () => {
     expect(input.textContent).toContain('"system": [');
     // Attributes and Feedback start folded beside the list; a tab opens one and is kept in the address.
     expect(within(step).getByRole('button', { name: 'Attributes' }).getAttribute('aria-expanded')).toBe('false');
-    await user.click(within(step).getByRole('tab', { name: /^Attributes/ }));
+    await user.click(within(within(step).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Attributes/ }));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
     expect(within(step).getByRole('button', { name: 'Attributes' }).getAttribute('aria-expanded')).toBe('true');
     // Picking another step drops the tab.
@@ -253,7 +253,7 @@ describe('trace peek', () => {
     const p = await peek();
     const step = await within(p).findByRole('region', { name: 'Step' });
     expect(await within(step).findByRole('heading', { name: S5.name, level: 2 })).toBeTruthy();
-    expect(within(step).getByRole('tab', { name: /^Feedback/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(within(step).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ }).getAttribute('aria-current')).toBe('true');
     expect(within(step).getByRole('button', { name: 'Feedback' }).getAttribute('aria-expanded')).toBe('true');
     expect(stepRow(await steps(), 4).getAttribute('aria-pressed')).toBe('true');
     expect(within(p).getByRole('link', { name: 'Open full page' }).getAttribute('href')).toBe(`#/traces/t/${AGENT_TRACE}?span=${S5.span_id}`);
@@ -365,7 +365,7 @@ describe('trace peek', () => {
     await user.click(within(ledger).getByRole('button', { name: 'Attempts' })); // folded while the call answered
     expect(within(ledger).getByText('Attempt 1, tier 0')).toBeTruthy();
     expect(within(ledger).getByRole('link', { name: 'support/reply-system@1' })).toBeTruthy();
-    expect(within(step).getByRole('tablist', { name: 'Step' })).toBeTruthy();
+    expect(within(step).getByRole('navigation', { name: 'Step sections' })).toBeTruthy();
   });
 
   it('shows the steps as a timeline, with the same step picked', async () => {
@@ -410,7 +410,11 @@ describe('trace peek', () => {
     expect(within(view).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Tree', 'Timeline']);
     cleanup();
     renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans: [], calls: [] }), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
-    expect(await within(await peek()).findByText('This trace has no steps.')).toBeTruthy();
+    // The same state as on the trace's page: a title with no period, why, and a way to ask again.
+    const p = await peek();
+    expect(await within(p).findByText('No steps yet')).toBeTruthy();
+    expect(within(p).getByText('Steps are stored as they arrive, so a trace that just started can be empty for a moment.')).toBeTruthy();
+    expect(within(p).getByRole('button', { name: 'Check again' })).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
   });
 
@@ -424,7 +428,9 @@ describe('trace peek', () => {
     expect(bar.textContent).not.toContain(`${id}${id}`);
     await user.click(within(bar).getByRole('button', { name: `Copy the trace id ${id}` }));
     expect(await navigator.clipboard.readText()).toBe(id);
-    expect(within(p).getByText('This trace is not stored.')).toBeTruthy();
+    // The kit's empty state: an icon, a title with no period, a sentence.
+    const state = within(p).getByText('This trace is not stored').closest('.empty')!;
+    expect(state.querySelector('svg')).toBeTruthy();
     expect(within(p).getByText('It is older than the kept period, or the id is wrong.')).toBeTruthy();
     // Asking again would answer the same, and the server's own sentence is not for a person.
     expect(within(p).queryByRole('button', { name: 'Try again' })).toBeNull();
@@ -433,7 +439,10 @@ describe('trace peek', () => {
     expect(within(p).queryByRole('link', { name: 'Open full page' })).toBeNull();
     expect(within(p).queryByRole('button', { name: 'Copy link' })).toBeNull();
     expect(within(p).getByRole('button', { name: 'Close' })).toBeTruthy();
-    await user.click(within(p).getByRole('button', { name: 'Back to traces' }));
+    // Outlined: the list's header beside it keeps the page's one filled button.
+    const back = within(p).getByRole('button', { name: 'Back to Traces' });
+    expect(back.classList.contains('pri')).toBe(false);
+    await user.click(back);
     // The list it was opened beside stays as it was.
     await waitFor(() => expect(location.hash).toBe('#/traces?range=7d'));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Trace not found' })).toBeNull());
@@ -453,7 +462,7 @@ describe('trace peek', () => {
     await waitFor(() => expect(hashQuery().get('peek')).toBe(next));
     // The next row's trace is stored: its steps, and the state is gone.
     expect(await screen.findByRole('list', { name: 'Steps' })).toBeTruthy();
-    expect(screen.queryByText('This trace is not stored.')).toBeNull();
+    expect(screen.queryByText('This trace is not stored')).toBeNull();
     expect(screen.queryByRole('complementary', { name: 'Trace not found' })).toBeNull();
   });
 
@@ -466,8 +475,8 @@ describe('trace peek', () => {
     const { user } = renderWithApp({ routes: [flaky, ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
     const p = await screen.findByRole('complementary', { name: AGENT_TRACE });
     expect(await within(p).findByText('The trace store is not reachable.')).toBeTruthy();
-    expect(within(p).queryByText('This trace is not stored.')).toBeNull();
-    expect(within(p).queryByRole('button', { name: 'Back to traces' })).toBeNull();
+    expect(within(p).queryByText('This trace is not stored')).toBeNull();
+    expect(within(p).queryByRole('button', { name: 'Back to Traces' })).toBeNull();
     // The trace may be there: its full page and its link stay.
     expect(within(p).getByRole('link', { name: 'Open full page' })).toBeTruthy();
     fail = false;

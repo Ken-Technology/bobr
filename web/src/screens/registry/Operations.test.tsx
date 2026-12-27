@@ -182,7 +182,7 @@ describe('the operations list', () => {
       const press = screen.getByRole('columnheader', { name }).querySelector('.dtbl-sort') as HTMLElement;
       expect([...press.childNodes].filter((n) => n.nodeName !== 'svg').map((n) => n.textContent)).toEqual([name]);
     }
-    expect(bands()).toEqual(['search 1 operation', 'support 3 operations']);
+    expect(bands()).toEqual(['search 1 operation', 'spare 0 operations', 'support 3 operations']);
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
     expect(footer()).toBe('4 operations');
     expect(table().classList.contains('sticky')).toBe(true);
@@ -324,7 +324,7 @@ describe('the operations list', () => {
     expect(names()).toEqual(['search.embed', 'support.reply', 'support.classify', 'support.draft']);
     await user.click(screen.getByRole('button', { name: 'Calls, 24 hours' }));
     expect(names()).toEqual(['search.embed', 'support.draft', 'support.classify', 'support.reply']);
-    expect(bands()).toEqual(['search 1 operation', 'support 3 operations']);
+    expect(bands()).toEqual(['search 1 operation', 'spare 0 operations', 'support 3 operations']);
     await user.click(screen.getByRole('button', { name: 'Name' }));
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
   });
@@ -412,9 +412,12 @@ describe('the operations list', () => {
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe('An operation added here takes what the group sets.');
     const add = within(empty).getByRole('button', { name: 'New operation in spare' });
-    // Outline: the header's New operation is the page's one filled button.
-    expect([add.textContent, add.classList.contains('pri')]).toEqual(['New operation', false]);
-    expect(document.querySelectorAll('.rg .btn.pri')).toHaveLength(1);
+    // The empty group's own New operation is the page's one filled button, with its plus. The header's would open
+    // the same form on the same group, so it is not drawn a second time; New group stays there.
+    expect([add.textContent, add.className]).toEqual(['New operation', 'btn pri']);
+    expect(add.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(headerButtons().map((b) => b.textContent)).toEqual(['New group']);
+    expect([...document.querySelectorAll('.rg .btn.pri')]).toEqual([add]);
     await user.click(add);
     const form = await newForm(user);
     await user.type(within(form).getByLabelText('Name'), 'spare.first');

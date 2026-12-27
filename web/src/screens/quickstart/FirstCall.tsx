@@ -18,8 +18,9 @@ import './quickstart.css';
 
 const HINT = 'Checks every 3 seconds. Run the snippet in your terminal.';
 
-// hint is the line under "Waiting for the first call...": what the person does to send it.
-export function FirstCall({ wait, hint = HINT }: { wait: FirstCallWait; hint?: ReactNode }): ReactElement {
+// hint is the line under "Waiting for the first call...": what the person does to send it. first is false in a
+// project that already has calls: the wait is then for "the call", not the first one.
+export function FirstCall({ wait, hint = HINT, first = true }: { wait: FirstCallWait; hint?: ReactNode; first?: boolean }): ReactElement {
   const call = wait.call;
   const id = call ? call.call_id || call.id || '' : '';
   return (
@@ -27,7 +28,7 @@ export function FirstCall({ wait, hint = HINT }: { wait: FirstCallWait; hint?: R
       <div className={call ? 'qs-wait qs-done' : 'qs-wait'} role="status">
         {call ? <StatusIcon tone="ok" label="Arrived" size={20} /> : <span className="qs-pulse" aria-hidden="true" />}
         <span className="qs-wait-t">
-          <b>{call ? 'The first call arrived' : 'Waiting for the first call...'}</b>
+          <b>{call ? (first ? 'The first call arrived' : 'The call arrived') : first ? 'Waiting for the first call...' : 'Waiting for the call...'}</b>
           {!call && <small>{hint}</small>}
           {!call && wait.error && <small>Could not check for calls: {wait.error.message}</small>}
         </span>

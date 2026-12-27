@@ -6,8 +6,10 @@
 // rubric of the same subject. Each is a button with a popover under it that lists the datasets or the rubrics;
 // the list is read only once the popover opens, and one that cannot be read says why there, with a way to try
 // again. A pick that worked closes the popover and says its answer in a toast; the API's error stays in the
-// popover. Both are off on anything sensitive: no dataset or label keeps its text.
-import { type ReactNode, useState } from 'react';
+// popover. Both are held on anything sensitive: no dataset or label keeps its text. The buttons stay in place and
+// take the focus, a press does nothing, and the reason is a line of the page (EvalReason), which each button is
+// described by: the words are read on the page, not only in a tooltip.
+import { type ReactElement, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
@@ -15,6 +17,7 @@ import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Button, ErrorState, Icon, type IconName } from '../../ui/kit';
 import { Popover, type PopoverButton } from '../../ui/Popover';
+import { countText } from '../../ui/listTools';
 import { toast } from '../../ui/Toast';
 
 type S = components['schemas'];
@@ -22,6 +25,8 @@ type Subject = 'trace' | 'session';
 type Choice = { name: string; note?: string };
 
 const DATASETS = '/admin/v1/eval/datasets';
+// cases is a count of cases in words, by the kit's noun pair: "1 case", "3 cases".
+const cases = (n: number) => countText(n, n, 'cases');
 const RUBRICS = '/admin/v1/objects/rubric';
 
 // Choices are a pick's rows, inside its popover: act runs on the one pressed. A pick that worked closes the
@@ -62,12 +67,12 @@ function Choices({ choices, failed, retry, empty, act, close }: {
 function DatasetPick({ subject, traceIds, name, close }: { subject: Subject; traceIds: string[]; name: string; close(): void }) {
   const list = useApi<S['DatasetList']>(DATASETS);
   // A labels dataset of the subject is left out: from-traces adds only to a cases dataset.
-  const choices = list.data?.datasets.filter((d) => d.subject === subject && d.kind !== 'labels').map((d) => ({ name: d.name, note: `${d.cases} cases` }));
+  const choices = list.data?.datasets.filter((d) => d.subject === subject && d.kind !== 'labels').map((d) => ({ name: d.name, note: cases(d.cases) }));
   const act = async (dataset: string) => {
     const c = await api.send<S['TraceCaseCounts']>('POST', `${DATASETS}/${encodeURIComponent(dataset)}/from-traces`,
       { trace_ids: traceIds } satisfies S['TraceCaseSource'], { reason: `add ${subject} ${name} from the app` });
     const skipped = Object.entries(c.skipped ?? {}).map(([why, n]) => `, ${count(n)} skipped (${why.replace(/_/g, ' ')})`).join('');
-    return `Added ${count(c.added)} to ${dataset}. ${count(c.changed)} changed, ${count(c.unchanged)} unchanged${skipped}.`;
+    return `Added ${cases(c.added)} to the dataset ${dataset}. ${count(c.changed)} changed, ${count(c.unchanged)} unchanged${skipped}.`;
   };
   return (
     <Choices choices={choices} failed={list.error} retry={list.reload} act={act} close={close}
@@ -81,18 +86,19 @@ function RubricPick({ subject, traceIds, close }: { subject: Subject; traceIds: 
   const act = async (rubric: string) => {
     const r = await api.send<S['EnqueueLabelsResult']>('POST', '/admin/v1/eval/labels/enqueue',
       { rubric, traces: { trace_ids: traceIds } } satisfies S['EnqueueLabelsRequest']);
-    if (r.added > 0) return `Queued ${count(r.added)} ${r.added === 1 ? 'trace' : 'traces'} for ${rubric}.`;
-    return r.duplicates > 0 ? `Queued nothing for ${rubric}: it is already in the queue.` : `Queued nothing for ${rubric}: it was skipped.`;
+    if (r.added > 0) return `Queued ${countText(r.added, r.added, 'traces')} for the rubric ${rubric}.`;
+    return r.duplicates > 0 ? `Queued nothing for the rubric ${rubric}: it is already in the queue.` : `Queued nothing for the rubric ${rubric}: it was skipped.`;
   };
   return <Choices choices={choices} failed={list.error} retry={list.reload} act={act} close={close} empty={`No ${subject} rubrics yet`} />;
 }
 
-// Action is one of the two buttons and the popover under it. A sensitive trace turns the button off.
+// Action is one of the two buttons and the popover under it. A sensitive trace holds the button: off is the id of
+// the line that says why.
 function Action({ label, icon, off, children }: { label: string; icon: IconName; off?: string; children(close: () => void): ReactNode }) {
   return (
     <Popover label={label} role="dialog" align="end" className="ev-pop"
       button={(b: PopoverButton) => (
-        <Button {...b} size="sm" icon={icon} disabled={!!off} title={off} aria-label={label}>
+        <Button {...b} size="sm" icon={icon} held={!!off} aria-describedby={off} aria-label={label}>
           <span className="hide-phone">{label}</span>
         </Button>
       )}>
@@ -101,16 +107,19 @@ function Action({ label, icon, off, children }: { label: string; icon: IconName;
   );
 }
 
+const whyId = (subject: Subject) => `ev-why-${subject}`;
+
+// EvalReason is the reason line of the two held buttons, for the page to draw under its header: the kit's note,
+// with a lock. Nothing for a trace or a session that is not sensitive.
+export function EvalReason({ subject, sensitive }: { subject: Subject; sensitive: boolean }): ReactElement | null {
+  if (!sensitive) return null;
+  return <p id={whyId(subject)} role="note" className="note ev-why"><Icon name="lock" size={14} /><span>{`Sensitive ${subject}: no dataset or label keeps its text`}</span></p>;
+}
+
 export function EvalActions({ subject, traceIds, sensitive, name }: { subject: Subject; traceIds: string[]; sensitive: boolean; name: string }) {
-  const why = sensitive ? `Sensitive ${subject}: no dataset or label keeps its text` : undefined;
+  const why = sensitive ? whyId(subject) : undefined;
   return (
     <>
-      {why && (
-        // The sentence is the note's name, so a screen reader says it where only the short form is drawn.
-        <span className="muted ev-why" role="note" aria-label={why} title={why}>
-          <Icon name="lock" size={14} /> <span className="ev-why-l">{why}</span><span className="ev-why-s">Sensitive</span>
-        </span>
-      )}
       <Action label={`Add ${subject} to dataset`} icon="layers" off={why}>
         {(close) => <DatasetPick subject={subject} traceIds={traceIds} name={name || traceIds[0]} close={close} />}
       </Action>

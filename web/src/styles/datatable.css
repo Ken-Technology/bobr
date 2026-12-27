@@ -88,6 +88,13 @@
 .dtbl-band-l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dtbl-band-n{font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
 .dtbl-band-end{display:flex;align-items:center;gap:4px;margin-left:auto}
+/* a list that folds its groups (groupFold): the chevron before the label, a small quiet button 6px into the row's
+   left padding, so the label stays near the names under it. A group with no rows keeps the chevron's room and
+   draws nothing there. */
+.dtbl-fold{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin:0 -2px 0 -6px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted);flex:none}
+button.dtbl-fold{cursor:pointer}
+button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
+.dtbl-fold:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 /* a record beside a name (a model, a vendor) is an outlined tag, and the whole tag is its link: a chip with this
    class. chip.css draws the chip; the outline and the link's hover are the table's until the chip has its own. */
 .dtbl .dtbl-tag{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2);transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
@@ -127,6 +134,8 @@
 .dark .dtbl tbody .dtbl-band > td{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
 @media (min-width:768px){
   .dark .dtbl thead th,.dark .dtbl thead td{background:color-mix(in srgb,var(--text) 4%,var(--surface))}
+  /* a column that keeps its cells on one line (Column.nowrap): a time, a row of chips. A phone row wraps. */
+  .dtbl .dtbl-nw{white-space:nowrap}
   .card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}
   /* brief (a short table in a card, Home's summaries): tighter gutters between the columns, so a reason pill
      fits beside a name */
@@ -145,7 +154,7 @@
   .peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > .dtbl-ck + .dtbl-ic{min-width:30px}
 }
 
-/* a phone: one line with the select-all box and the sort buttons, then two lines per row. The first line is the
+/* a phone: the select-all box and the sort buttons, then two lines per row. The first line is the
    status icon (in the left gutter), the name and one end cell; the second is the other cells in a row, drawn as on
    a wide screen, which wraps when it must. */
 @media (max-width:767px){
@@ -154,9 +163,9 @@
   .dtbl-wrap.x{overflow-x:visible}
   .dtbl,.dtbl thead,.dtbl tbody,.dtbl tfoot,.dtbl tfoot tr,.dtbl tfoot td{display:block}
   .dtbl.nohd thead,.dtbl .dtbl-grp{display:none}
-  /* the bar is one line: select all, "Sort" and a button per sortable column. More than fit scroll sideways. */
-  .dtbl .dtbl-hd{display:flex;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
-  .dtbl .dtbl-hd::-webkit-scrollbar{display:none}
+  /* the bar: select all, "Sort" and a button per sortable column. More than fit one line take a second: a line
+     that scrolled sideways cut the last button at the right edge with nothing to say there was more. */
+  .dtbl .dtbl-hd{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line)}
   /* most header cells are hidden here, so a sticky bar paints its own background or the rows show through it */
   .dtbl.sticky .dtbl-hd{background:var(--surface)}
   .dtbl .dtbl-hd > *{display:none;height:auto;padding:0;border:0;background:transparent}

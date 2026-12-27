@@ -4,9 +4,13 @@
 /* The trace view's Graph tab: the toolbar, its notes and the drawing. Every rule sits under .traces-page. */
 .traces-page .graph{display:flex;flex-direction:column;min-height:0}
 .traces-page .graph-bar{display:flex;align-items:center;gap:8px 12px;padding:8px 20px;border-bottom:1px solid var(--line)}
-.traces-page .graph-notes{align-items:center}
-.traces-page .graph-svg{display:block;height:min(70vh,640px);touch-action:none;user-select:none;cursor:grab;background:var(--canvas)}
-.traces-page .graph-svg:active{cursor:grabbing}
+/* what to know about the graph (cut, folded, stale) is the kit's note, in a strip of the bar's gutters */
+.traces-page .graph-notes{flex:none;padding:8px 20px;border-bottom:1px solid var(--line)}
+/* the drawing is never under its own size (a layout unit is a pixel or more), so a node's text is the page's size:
+   its box takes the room that is left and scrolls both ways, and a graph narrower than the box sits in its middle */
+.traces-page .graph-canvas{flex:1;min-height:0;overflow:auto;touch-action:none;user-select:none;cursor:grab;background:var(--canvas)}
+.traces-page .graph-canvas:active{cursor:grabbing}
+.traces-page .graph-svg{display:block;flex:none;margin:0 auto}
 
 /* edges: calls solid, next dashed, failing ones in the error color; counts sit on a halo */
 .traces-page .graph-edge{fill:none;stroke:var(--faint)}
@@ -26,8 +30,8 @@
 .traces-page .graph-node:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .traces-page .graph-node:focus-visible rect{stroke:var(--violet)}
 .traces-page .graph-node .i{color:var(--muted)}
-.traces-page .graph-name{font-size:12px;font-weight:500;fill:var(--text)}
-.traces-page .graph-sub{font-size:11.5px;fill:var(--muted)}
+.traces-page .graph-name{font-size:13px;font-weight:500;fill:var(--text)}
+.traces-page .graph-sub{font-size:12px;fill:var(--muted)}
 .traces-page .graph-err{fill:var(--red)}
 .traces-page .graph-loop circle{fill:var(--amber-bg);stroke:var(--amber-dot)}
 .traces-page .graph-loop .i{color:var(--amber)}
@@ -40,7 +44,8 @@
   .traces-page .graph{position:relative}
 }
 
-/* the phone: the toolbar wraps; the drawing keeps the full width and pans */
+/* the phone: the toolbar wraps; the drawing keeps its size and pans */
 @media (max-width:767px){
   .traces-page .graph-bar{flex-wrap:wrap;padding:8px 14px}
+  .traces-page .graph-notes{padding-left:14px;padding-right:14px}
 }

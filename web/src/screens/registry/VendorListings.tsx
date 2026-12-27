@@ -48,13 +48,14 @@ const SHOWS: Record<Filter, (l: Listed) => boolean> = {
   all: () => true, new: (l) => l.status === 'new', unused: addable, used: (l) => !!l.model, gone: (l) => l.status === 'gone',
 };
 
-// addedText is the toast after Add: the models made, each sentence with its kind ("the model x", "2 models"), that
-// nothing uses them yet, and how many have a price that was copied (or none at all) and so is not confirmed.
+// addedText is the toast after Add, worded as every add in the app is: "Added the model x.", and for several
+// "Added 2 models: a, b.". A second sentence says how many have a price that was copied (or none at all) and so is
+// not confirmed: that one is for the person to act on. That nothing uses a new model yet is what its page shows.
 export function addedText(res: Omit<Added, 'change_set'>): string {
   const names = res.created.map((c) => c.name);
   const unsure = res.created.filter((c) => !c.price_confirmed).length;
-  if (names.length === 1) return `Added the model ${names[0]}. Nothing uses it yet.${unsure ? ' Its price is not confirmed.' : ''}`;
-  const head = `Added ${count(names.length)} models: ${names.join(', ')}. Nothing uses them yet.`;
+  if (names.length === 1) return `Added the model ${names[0]}.${unsure ? ' Its price is not confirmed.' : ''}`;
+  const head = `Added ${count(names.length)} models: ${names.join(', ')}.`;
   if (!unsure) return head;
   return `${head} ${unsure === 1 ? 'One has a price' : `${count(unsure)} have a price`} that is not confirmed.`;
 }

@@ -10,7 +10,7 @@ import { type ReactNode, useState } from 'react';
 import { count, dateShort, duration, money, percent, utcTime } from '../lib/format';
 import { BulkBar } from './BulkBar';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
-import { type Column, DataTable, type Sort } from './DataTable';
+import { type Column, DataTable, type RowGroup, type Sort } from './DataTable';
 import { Button, Icon, IconButton, Segmented } from './kit';
 import { ListBody } from './ListBody';
 import { StatusIcon } from './StatusIcon';
@@ -69,6 +69,15 @@ const OP_COLUMNS: Column<Op>[] = [
 ];
 
 // LONG is a run whose name is wider than its column, and wider than the list beside a peek.
+// The models of OPS as the groups of a list that folds, with one no operation runs on.
+const FOLD_GROUPS: RowGroup[] = ['large-1', 'mid-1', 'small-1'].map((m) => ({ key: m, label: m, count: OPS.filter((o) => o.model === m).length }));
+const DOES: Record<string, string> = {
+  'support.reply': 'Answers a customer in a few sentences, with the order history',
+  'support.classify': 'Picks one label for a ticket',
+  'agents.review': 'Reads a plan and says what is missing before it runs',
+};
+const FOLD_COLUMNS: Column<Op>[] = [...OP_COLUMNS.slice(0, 3), { key: 'does', header: 'What it does', cell: (o) => DOES[o.name], nowrap: true, phone: 'line', phoneLabel: false }, OP_COLUMNS[4]];
+
 const LONG: Run = { id: 'tr_5e2f7b90', name: 'invoke_agent support-bot.escalations.reply-with-order-history-and-refund-policy-for-returning-customers', state: 'ok', model: 'large-1', ms: 2600, tokens: 2400, usd: 0.018, steps: 4, at: '2026-12-26T16:25:00Z' };
 
 // An agent in a summary on Home: a brief table's row. One that needs a look says why in a pill after its name.
@@ -308,6 +317,17 @@ export const kit: { title: string; render(): ReactNode }[] = [
               key: o.model, label: o.model, count: OPS.filter((x) => x.model === o.model).length, noun: ['operation', 'operations'],
               end: o.model === 'large-1' ? <IconButton icon="more" label={`Actions for ${o.model}`} /> : undefined,
             })} />
+        </It>
+      </div>
+    ),
+  },
+  {
+    title: 'DataTable: groups that fold, a group with no rows, a column on one line',
+    render: () => (
+      <div className="kit-row">
+        <It note="groupFold names the list: each group row starts with a chevron, a button named by the group, that folds its rows away, and the fold is kept for the list across a reload. groups is every group the list has, so one with no rows (mid-1) still draws its row, without a chevron. What it does is a nowrap column: its text stays on one line on a wide screen and wraps in a phone row. A row is one tab stop: the arrows reach the model's link from it.">
+          <DataTable rows={[...OPS].sort((a, b) => a.model.localeCompare(b.model))} columns={FOLD_COLUMNS} rowKey={(o) => o.name} label="Operations by model"
+            rowHref={() => '#/kit/table'} groupFold="kit-ops-by-model" groups={FOLD_GROUPS} groupBy={(o) => FOLD_GROUPS.find((g) => g.key === o.model) ?? ''} />
         </It>
       </div>
     ),

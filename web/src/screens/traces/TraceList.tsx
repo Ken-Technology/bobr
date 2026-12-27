@@ -34,10 +34,10 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { splitTerms } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Segmented } from '../../ui/kit';
-import { ListBody } from '../../ui/ListBody';
+import { Button, Segmented } from '../../ui/kit';
+import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { PeekLayout } from '../../ui/Peek';
-import { RangeChip, shortRange } from '../../ui/RangeChip';
+import { RangeChip } from '../../ui/RangeChip';
 import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
@@ -46,8 +46,9 @@ import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
 import { hasTextSearch, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
-import { at, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, summaryStatus,
-  type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
+import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
+  summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
+import type { TraceLayout } from './TraceBody';
 import { TracePeek } from './TracePeek';
 import './list.css';
 
@@ -192,10 +193,11 @@ function Failed({ t }: { t: TraceSummary }) {
   );
 }
 
-// Started is a trace's start in its column: the time of day, after its date where the rows are not under their
-// day. The date is the part that folds beside an open trace.
+// Started is a trace's start in its column. Under its day's row it is the time of day to the second, as the call
+// list writes it. Where the rows are not under their day (another order) it is the date and the minute, and the
+// date is the part that folds beside an open trace. The tooltip has the whole stamp.
 function Started({ at: iso, dated }: { at: string; dated: boolean }) {
-  const time = utcTime(iso, false);
+  const time = utcTime(iso, !dated);
   return (
     <span className="tl-at tl-muted" title={`${utcStamp(iso, true)} UTC`}>
       {dated && <span className="pk-hide">{utcStamp(iso).slice(0, -time.length)}</span>}
@@ -217,7 +219,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const p = listParams(query);
   // The list's own part of the address. The trace open beside the list is not part of it, so moving
   // through rows neither moves the range's clock nor asks for the list again.
-  const own: ListParams = { ...p, peek: undefined, span: undefined, tab: undefined };
+  const own: ListParams = { ...p, peek: undefined, span: undefined, tab: undefined, layout: undefined };
   const now = useNow(listHref(own));
   const list = usePaged<TraceSummary>('/admin/v1/traces', listQuery(query, now), 'traces');
   const [density, setDensity] = useDensity('traces');
@@ -243,11 +245,9 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // is the default one, every trace of the last 24 hours, newest first.
   const dirty = view === undefined ? listKey(own) !== listKey({}) : !!open && listKey(own) !== listKey(viewParams(open, own));
 
-  // The range: one of the four, or the dates of a drill-through, which are one more option of the chip.
-  const dates = p.since && p.until ? `${utcStamp(p.since)} - ${at(p.until)}` : p.since ? `Since ${at(p.since)}` : p.until ? `Until ${at(p.until)}` : '';
-  const ranges = dates ? [...RANGE_OPTIONS, { value: 'dates', label: dates, since: p.since, until: p.until }] : RANGE_OPTIONS;
-  // An unknown range in the address asks for the last 24 hours, so the chip says that.
-  const range = RANGE_OPTIONS.find((r) => r.value === p.range) ?? RANGE_OPTIONS[1];
+  // The range: one of the five, or the dates of a drill-through or a custom range, which are one more option of
+  // the chip. An unknown range in the address asks for the last 24 hours, so the chip says that.
+  const range = rangeView(p);
 
   // The search. Full-text search is a project setting: its three fields are offered where it is on (or where
   // the settings could not be read, and the server answers), and a field the address names is always shown.
@@ -292,10 +292,16 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // step; its place among the loaded rows gives the peek its position and its neighbours. Opening adds a
   // step to the history; previous, next, a step pick and a tab replace the address, so Back leaves the peek
   // and replays neither the rows nor the steps.
+  // How the open trace draws its steps (layout) stays through the rows, as a person set it, and leaves the
+  // address with the trace.
   const peekHref = (id: string) => listHref({ ...p, peek: id, span: undefined, tab: undefined });
+  const layoutOf = (v: TraceLayout) => (v === 'tree' ? undefined : v);
   const place = p.peek ? rows.findIndex((t) => t.trace_id === p.peek) : -1;
   const peek = p.peek && (
-    <TracePeek traceId={p.peek} span={p.span} tab={p.tab}
+    <TracePeek traceId={p.peek} span={p.span} tab={p.tab} view={p.layout}
+      onView={(v) => replaceHash(listHref({ ...p, layout: layoutOf(v) }))}
+      // A run of the graph is a step of the tree.
+      onOpenStep={(id) => replaceHash(listHref({ ...p, layout: undefined, span: id, tab: undefined }))}
       position={place >= 0 ? `${count(place + 1)} of ${count(rows.length)}` : undefined}
       onPrev={place > 0 ? () => replaceHash(peekHref(rows[place - 1].trace_id)) : undefined}
       onNext={place >= 0 && place < rows.length - 1 ? () => replaceHash(peekHref(rows[place + 1].trace_id)) : undefined}
@@ -307,10 +313,9 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // In the order of time the rows sit under their day, so Started is the time alone; in another order (cost,
   // duration) the days are mixed, and every row has its date.
   const byDay = sortOf(p.order).key === 'started';
-  const byErrors = sortOf(p.order).key === 'errors';
   const columns: Column<TraceSummary>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
-    { key: 'status', header: <span className="tl-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
+    { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
       cell: (t) => <StatusMark value={summaryStatus(t)} /> },
     { key: 'name', header: 'Name', keep: true, hideable: false,
       cell: (t) => (
@@ -329,14 +334,13 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'duration', header: 'Duration', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
     { key: 'tokens', header: 'Tokens', phone: 'line', phoneLabel: false, cell: (t) => <TokensChip n={traceTokens(t)} /> },
     { key: 'cost', header: 'Cost', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },
+    // How many steps of the trace failed, as the chip the sessions and users lists draw: red above zero. Its header
+    // orders the list by it: the column is shown from the start, so the traces with the most failed steps are one
+    // press away. A phone row holds it by name ("Errors 2"), and the phone's sort row offers it.
+    { key: 'errors', header: 'Errors', sort: noSort, phone: 'line', phoneLabel: true,
+      cell: (t) => <Chip tone={t.errors > 0 ? 'fail' : 'neutral'}>{count(t.errors)}</Chip> },
     { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, cell: (t) => count(t.spans) },
     { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', cell: (t) => count(t.calls) },
-    // How many steps of the trace failed: the status mark and the chip after the name say that a trace failed and
-    // where, so the count starts hidden (the columns menu shows it). Its header orders the list by it, and a list
-    // that is ordered by it (a saved view, a link) shows it, so what the list is ordered by is on screen. A phone
-    // row holds it by name ("Errors 2") whenever it is shown, and the phone's sort row then offers it.
-    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, phone: 'line', phoneLabel: true, hidden: !byErrors,
-      cell: (t) => (t.errors > 0 ? <span className="dtbl-bad">{count(t.errors)}</span> : count(t.errors)) },
     // A trace with no user, session or tag gives the table nothing, so the cell reads as no value.
     { key: 'user', header: 'User', phone: 'hide', cell: (t) => (t.user_id ? <IdLink kind="users" id={t.user_id} /> : null) },
     { key: 'session', header: 'Session', phone: 'hide', cell: (t) => (t.session_id ? <IdLink kind="sessions" id={t.session_id} /> : null) },
@@ -362,7 +366,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const toolbar = (
     <Toolbar label="Traces"
       end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
-      summary={`${viewName} · ${dates ? shortRange(p.since, p.until) : range.label}`} onSummary={() => navigate(listHref(own))}>
+      summary={`${viewName} · ${range.label}`} onSummary={() => navigate(listHref(own))}>
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={canChange}
         current={view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(listHref({}))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
@@ -390,7 +394,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           // A name in both groups is open as the person's own.
           if (name === p.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
-      <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges} hour
+      <RangeChip label="Time range" value={range.value} options={range.options}
         onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <ScopeSwitch value="traces" />
@@ -401,25 +405,40 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     </Toolbar>
   );
 
-  // first is the list before any trace: no row and no filter. Its empty state offers "Send a call" itself, so
-  // the header does not offer it a second time; and while the first page loads, or when it failed, the header
-  // waits too. The button comes with the rows.
-  const first = !rows.length && !p.q;
+  // A list with no row and no filter is one of two things. In a project with no trace at all it is the first
+  // run: "No traces yet", with the way to the first call. Else the range or the dates hold none: "No traces in
+  // this range", with a wider range to try. All time with no row is the first; for a range, the list asks once
+  // whether the project has any trace (one row, no start). An answer that failed is no proof of an empty project.
+  const bare = !rows.length && !p.q && !list.loading && list.error === undefined;
+  const ranged = range.dated || range.value !== ALL_TIME;
+  const any = useApi<{ traces: TraceSummary[] }>(bare && ranged ? '/admin/v1/traces' : null, { limit: 1 });
+  const asking = bare && ranged && any.data === undefined && any.error === undefined;
+  const inRange = bare && ranged && !asking && (any.error !== undefined || (any.data?.traces.length ?? 0) > 0);
+  const wider = !range.dated && range.value === '30d' ? { range: ALL_TIME, label: 'Show all time' } : { range: '30d', label: 'Show the last 30 days' };
+  const none = range.dated ? 'No trace started in these dates.' : `No trace started ${range.tail}.`;
+  const empty: ListEmpty = inRange ? {
+    icon: 'trace', title: 'No traces in this range', body: none,
+    // The header keeps the page's one filled button, so this one is outlined, as "Clear filters" is.
+    action: <Button href={listHref({ ...own, range: wider.range, since: undefined, until: undefined })}>{wider.label}</Button>,
+  } : { icon: 'trace', title: 'No traces yet', body: 'Traces show here once a call goes through the gateway.', ...FIRST_CALL };
+  // first is the list before any trace. Its empty state offers "Send a call" itself, so the header does not
+  // offer it a second time; and while the first page loads, or when it failed, the header waits too. The
+  // button comes with the rows, and stays over a filter or a range that holds none.
+  const first = !rows.length && !p.q && !inRange;
 
   return (
     <div className="tl" ref={root}>
       <SectionHeader tab="traces" actions={first ? undefined : <SendCall header />} />
       <PeekLayout toolbar={toolbar} peek={peek || undefined}>
-        <ListBody label="Traces" density={density}
-          loading={list.loading && !list.rows.length}
+        <ListBody label="Traces" density={density} noun={counted('trace', 'traces', range.tail)}
+          loading={(list.loading && !list.rows.length) || asking}
           // A refused filter is said under the search field, not in the list's place.
           error={refused ? undefined : list.error} onRetry={list.retry}
+          // "Clear filters" takes the search and the filters away, and leaves the view, the order and the range.
           count={rows.length} filtered={!!p.q} onClear={() => go({ q: undefined })}
-          empty={{
-            icon: 'trace', title: 'No traces yet',
-            body: `Traces from ${dates ? 'this range' : `the ${range.label.toLowerCase()}`} show here once a call goes through the gateway.`,
-            ...FIRST_CALL,
-          }}
+          empty={empty}
+          // The API gives no total: while more pages wait, the kit counts the rows loaded and this says of what.
+          footer={list.next ? `of the traces ${range.tail}`.trim() : undefined} moreLabel={`Load ${count(PAGE)} more`}
           onMore={list.next ? () => {
             moreFrom.current = list.rows.length;
             list.more();

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, compact, compactMoney, count, dateShort, dateTime, decimal, delta, duration, money, NONE, percent, sig4, stamp, stampFull, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
+  ago, compact, compactMoney, count, dateShort, dateTime, dateYear, decimal, delta, duration, money, NONE, percent, sig4, stamp, stampFull, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
   utcWhen,
 } from './format';
 
@@ -155,6 +155,15 @@ describe('format', () => {
     expect(ago(new Date(2026, 10, 23, 16, 27, 0).toISOString(), now)).toBe('3 min ago');
     expect(ago(at, now)).toBe('2 h ago');
     expect(ago(new Date(2026, 10, 20, 9, 0, 0).toISOString(), now)).toBe('Nov 20');
+  });
+
+  it('writes a date with its year only when that is not this year', () => {
+    const now = new Date(2026, 11, 27, 10, 0, 0);
+    expect(dateYear(new Date(2026, 10, 20, 12).toISOString(), now)).toBe('Nov 20');
+    expect(dateYear(new Date(2025, 10, 20, 12).toISOString(), now)).toBe('Nov 20, 2025');
+    expect(dateYear(new Date(2027, 0, 27, 12).toISOString(), now)).toBe('Jan 27, 2027');
+    // The year is the one the browser's zone reads, as the day is: the last evening of a year is that year.
+    expect(dateYear(new Date(2026, 11, 31, 23, 30).toISOString(), new Date(2026, 0, 1, 0, 30))).toBe('Dec 31');
   });
 
   it('writes the call and trace pages\' times in UTC, whatever the browser\'s zone', () => {

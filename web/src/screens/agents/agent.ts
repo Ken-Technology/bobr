@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What an agent's page asks the server, and how it reads the answers.
-import type { Change, Role4Key, SpendRow } from '../../api/types';
+import type { Change, SpendRow } from '../../api/types';
 import { count, dateShort, delta, duration, money, NONE, percent } from '../../lib/format';
 import { termOf } from '../../ui/filter';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
@@ -72,11 +72,6 @@ const CHARTS: Record<AgentChart, { measure: string; by: string }> = {
 export function chartHref(name: string, former: string[], now: Date, chart: AgentChart): string {
   const until = new Date(Math.floor(now.getTime() / HOUR) * HOUR + HOUR).toISOString().replace(/\.\d+Z$/, 'Z');
   return adhocHref({ name: 'overview', range: DEFAULT_RANGE, since: weekStart(now), until, where: callerTerm(name, former) }, CHARTS[chart]);
-}
-
-// roleWord is a role as the one word a person reads: the role's own name, "Change".
-export function roleWord(role: Role4Key): string {
-  return role.charAt(0).toUpperCase() + role.slice(1);
 }
 
 // renamedTo is the name the key once called former has now, or undefined when no key was renamed from it.
