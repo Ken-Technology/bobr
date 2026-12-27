@@ -325,6 +325,8 @@ describe('kit', () => {
       const held = screen.getByRole('link', { name: 'Send a call' });
       expect([held.getAttribute('href'), held.getAttribute('aria-disabled'), held.hasAttribute('disabled')]).toEqual([null, 'true', false]);
       await user.click(held);
+      // A held link keeps the focus, as a held button does; one that is off is passed over, as a disabled button is.
+      expect(held.getAttribute('tabindex')).toBe('held' in off ? '0' : null);
     }
     expect(onClick).not.toHaveBeenCalled();
   });

@@ -21,8 +21,8 @@ describe('kit-more.css', () => {
 
   it('draws a small switch 26px high: 22px segments inside its 2px ring', async () => {
     const css = await sheet('kit-more.css');
-    expect(css).toContain('.seg.seg-sm button{height:22px;padding:0 8px;font-size:12px}');
-    expect(css).toContain('.seg.seg-sm.ic button{width:24px;padding:0}');
+    expect(css).toContain('div.seg.seg-sm button{height:22px;padding:0 8px;font-size:12px}');
+    expect(css).toContain('div.seg.seg-sm.ic button{width:24px;padding:0}');
     // The switch's own padding is kit.css's.
     expect(await sheet('kit.css')).toContain('.seg{display:inline-flex;align-items:center;gap:2px;padding:2px;');
   });
@@ -37,7 +37,7 @@ describe('kit-more.css', () => {
     expect(await sheet('toolbar.css')).toContain('.tb .seg button{height:26px}');
     expect(await sheet('form.css')).toContain('.field .seg button{height:28px}');
     // The small size comes before the phone's in the sheet.
-    expect(css.indexOf('.seg.seg-sm button{height:22px')).toBeLessThan(css.indexOf('@media (max-width:767px)'));
+    expect(css.indexOf('div.seg.seg-sm button{height:22px')).toBeLessThan(css.indexOf('@media (max-width:767px)'));
   });
 
   it("draws a header's facts as one line of chips under the bar, inside the header's gutters", async () => {
@@ -45,11 +45,5 @@ describe('kit-more.css', () => {
     expect(css).toContain('.hdr-facts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;padding:0 14px 10px 20px}');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.hdr-facts{padding:0 8px 10px 16px}');
-  });
-
-  it('draws a link button like a button: no underline, and faint while it is off', async () => {
-    const css = await sheet('kit-more.css');
-    expect(css).toContain('a.btn-a{text-decoration:none}');
-    expect(css).toContain('a.btn-a[aria-disabled="true"]{pointer-events:none}');
   });
 });

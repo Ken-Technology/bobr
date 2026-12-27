@@ -34,12 +34,14 @@ export function DurationChip({ ms, slowMs, fail, size }: { ms: number; slowMs?: 
 }
 
 // TokensChip is a token count, short ("1.2k"); its tooltip and a screen reader get the whole count and the unit.
-export function TokensChip({ n, size }: { n: number; size?: Size }) {
+// dir says which way the tokens went, after the number: "1.2k in", "340 out".
+export function TokensChip({ n, size, dir }: { n: number; size?: Size; dir?: 'in' | 'out' }) {
   const unit = n === 1 ? 'token' : 'tokens';
   return (
-    <Chip icon="tokens" size={size} title={`${count(n)} ${unit}`}>
+    <Chip icon="tokens" size={size} title={`${count(n)} ${unit}${dir ? ` ${dir}` : ''}`}>
       {tokens(n)}
       <span className="chip-sr"> {unit}</span>
+      {dir && ` ${dir}`}
     </Chip>
   );
 }

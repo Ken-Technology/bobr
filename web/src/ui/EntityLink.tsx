@@ -21,16 +21,21 @@ import '../styles/entity.css';
 
 export type EntityKind =
   | 'operation' | 'group' | 'model' | 'vendor' | 'tenant' | 'prompt' | 'budget' | 'experiment' | 'dataset'
-  | 'run' | 'judge' | 'label' | 'trace' | 'batch' | 'alert';
+  | 'run' | 'judge' | 'label' | 'trace' | 'batch' | 'alert'
+  | 'agent' | 'user' | 'session' | 'suite' | 'family' | 'catalog';
 
 const NOUN: Record<EntityKind, string> = {
   operation: 'Operation', group: 'Group', model: 'Model', vendor: 'Vendor', tenant: 'Tenant', prompt: 'Prompt',
   budget: 'Budget', experiment: 'Experiment', dataset: 'Dataset', run: 'Eval run', judge: 'Judge', label: 'Rubric',
   trace: 'Trace', batch: 'Batch job', alert: 'Alert',
+  agent: 'Agent', user: 'User', session: 'Session', suite: 'Suite', family: 'Family', catalog: 'Catalog model',
 };
 
 // entityHref is the page of a thing. A group has no page of its own: it opens the operations list
-// filtered to it. A vendor opens its page.
+// filtered to it. A vendor opens its page. An agent's name here is its key id, which is its address; the
+// words a person reads are the link's children: <EntityLink kind="agent" name={key.id}>{key.name}</EntityLink>.
+// A user and a session are the ones the traces carry. A suite has no page either: it opens its eval runs. A
+// catalog model's name is its identity, a path ("fake/large-1"), each part a part of the address.
 export function entityHref(kind: EntityKind, name: string): string {
   switch (kind) {
     case 'operation': return href('operations', name);
@@ -48,6 +53,12 @@ export function entityHref(kind: EntityKind, name: string): string {
     case 'trace': return href('traces', 't', name);
     case 'batch': return href('batch', name);
     case 'alert': return href('alerts', name);
+    case 'agent': return href('agents', name);
+    case 'user': return href('traces', 'users', name);
+    case 'session': return href('traces', 'sessions', name);
+    case 'suite': return `${href('evals')}?suite=${encodeURIComponent(name)}`;
+    case 'family': return href('families', name);
+    case 'catalog': return href('catalog', ...name.split('/'));
   }
 }
 
@@ -71,6 +82,7 @@ const PREVIEW: EntityKind[] = ['operation', 'group', 'model', 'vendor', 'tenant'
 const KIND_ICON: Record<EntityKind, IconName> = {
   operation: 'ops', group: 'layers', model: 'model', vendor: 'vendor', tenant: 'users', prompt: 'prompt', budget: 'budget',
   experiment: 'flask', dataset: 'table', run: 'eval', judge: 'scale', label: 'label', trace: 'trace', batch: 'stack', alert: 'bell',
+  agent: 'bot', user: 'user', session: 'timeline', suite: 'check-circle', family: 'graph', catalog: 'book',
 };
 
 const DAY = 86_400_000;
@@ -141,8 +153,8 @@ function Usage({ kind, name }: { kind: EntityKind; name: string }) {
   return calls ? <>{`${count(calls)} ${calls === 1 ? 'call' : 'calls'} · ${money(cost)}`}</> : <span className="faint">No calls</span>;
 }
 
-// MONO are the kinds whose name is an id: a catalog model id, and the ids of a run, a trace and a batch.
-const MONO: EntityKind[] = ['model', 'run', 'trace', 'batch'];
+// MONO are the kinds whose name is an id: a model id, a catalog identity, and the ids of a run, a trace and a batch.
+const MONO: EntityKind[] = ['model', 'run', 'trace', 'batch', 'catalog'];
 
 // PreviewBody is the card of a kind that has one: its facts from the registry and its last 7 days.
 function PreviewBody({ kind, name }: { kind: EntityKind; name: string }) {
@@ -171,7 +183,8 @@ type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 // preview (default: the kinds that have one) opens the card on hover and on keyboard focus; Escape or
 // leaving closes it, and it never opens on a touch screen. card is a screen's own card for this record: a
 // <HoverCard title icon rows links /> with no children, or any node; it replaces the built-in one and
-// gives a kind without one (a trace, an alert, a budget) a card. With the card open, the down arrow moves
+// gives a kind without one (a trace, an alert, a budget, an agent, a user, a session, a suite, a family, a
+// catalog model) a card. With the card open, the down arrow moves
 // focus to its first link, and Escape, Tab past its last link or Shift+Tab before its first brings focus
 // back to the name and closes it. A link drawn inside another link's card has none.
 export function EntityLink({ kind, name, children, mono = MONO.includes(kind), preview, variant = 'text', card, className, ...rest }:

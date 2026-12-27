@@ -47,10 +47,16 @@ export function StatusIcon({ tone, label, word, size = 16, className, ...rest }:
 // "OK"). label replaces the word where a
 // screen knows more than the status says ("Recovered: 1 step failed"); the tone stays the status's own. With the
 // word on the page the icon is decoration, so a screen reader says the status once.
-export function StatusMark({ value, ended, of, word, label, size = 16, className, ...rest }:
-  { value: string | undefined; ended?: boolean; of?: StatusKind; word?: boolean; label?: string; size?: Size } & Omit<HTMLAttributes<HTMLSpanElement>, 'children'>) {
-  const read = statusOf(value, { ended, of });
-  const text = label ?? read.word;
+// tone is for a state a screen worked out itself, which no status string says (an agent is stale by its last
+// call): the mark is drawn in that tone and statusOf is not asked. word may then be the word itself, drawn
+// beside the mark: <StatusMark tone="warn" word="Stale: no calls in 7 days" />. A tone with no word draws the
+// icon alone, named by label, or by the tone in a word.
+export function StatusMark({ value, ended, of, tone, word, label, size = 16, className, ...rest }: {
+  value?: string | undefined; ended?: boolean; of?: StatusKind; tone?: StatusTone; word?: boolean | string; label?: string; size?: Size;
+} & Omit<HTMLAttributes<HTMLSpanElement>, 'children'>) {
+  const said = typeof word === 'string' ? word : label;
+  const read = tone ? { tone, word: said ?? TONE_WORD[tone] } : statusOf(value, { ended, of });
+  const text = said ?? read.word;
   if (!word) return <StatusIcon {...rest} tone={read.tone} label={text} size={size} className={className} />;
   return (
     <span {...rest} className={['si-w', className].filter(Boolean).join(' ')} data-tone={read.tone}>
