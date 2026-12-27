@@ -367,6 +367,42 @@ describe('Peek over another panel', () => {
   });
 });
 
+describe('a Peek that floats', () => {
+  it('lies over a scrim that dims the page and closes it on a press, as the mock\'s expanded chart does', async () => {
+    const onClose = vi.fn();
+    const { container } = render(<main className="main"><p>the dashboard</p><Peek title="Cost by operation" onClose={onClose}>x</Peek></main>);
+    const scrim = container.querySelector('.pk-scrim')!;
+    // The scrim comes right before the peek, so the peek is drawn over it.
+    expect(scrim.nextElementSibling).toBe(screen.getByRole('complementary', { name: 'Cost by operation' }));
+    // It is nothing to a screen reader and no stop for Tab: Escape and Close are the peek's.
+    expect(scrim.getAttribute('aria-hidden')).toBe('true');
+    fireEvent.mouseDown(scrim);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const css = await sheet('peek.css');
+    // Over the whole page area, the header too, under the peek (z-index 10); half the scrim, as the mock draws it.
+    expect(css).toContain('.pk-scrim{position:absolute;inset:0;z-index:9;background:var(--scrim);opacity:.5;animation:pfade 200ms var(--ease) backwards}');
+    // On a phone the peek is the whole screen, with nothing left to dim.
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.pk-scrim{display:none}');
+  });
+
+  it('has no scrim beside its list, where the list stays in use', () => {
+    const { container } = render(<PeekLayout peek={<Peek title="support.reply" onClose={nothing}>x</Peek>}><ul><li>row</li></ul></PeekLayout>);
+    expect(container.querySelector('.pk-scrim')).toBeNull();
+  });
+
+  it('floats, with its scrim and no back chevron, when it is drawn inside the list and not as the layout\'s peek', () => {
+    // A chart of a row expanded over the list: it is not the detail the layout makes room for.
+    const { container } = render(
+      <PeekLayout toolbar={<Peek title="In the toolbar" onClose={nothing}>x</Peek>}>
+        <Peek title="Cost by operation" onClose={nothing}>x</Peek>
+      </PeekLayout>,
+    );
+    expect(container.querySelectorAll('.pk-scrim').length).toBe(2);
+    expect(screen.queryByRole('button', { name: 'Back to the list' })).toBeNull();
+    expect(container.querySelector('.peek-layout > .panel.peek')).toBeNull();
+  });
+});
+
 describe('Peek and the focus', () => {
   // A list of rows and the peek of the picked one. mark is how the list marks the picked row.
   function List({ rows, mark = 'aria-current', onAt }: { rows: string[]; mark?: 'aria-current' | 'data-active'; onAt?(at: string | undefined): void }) {
@@ -606,7 +642,7 @@ describe('PeekLayout', () => {
     expect(await sheet('datatable.css')).toContain('.peek-layout[data-peek] .peek-list .dtbl:has(> colgroup > [data-keep]) > * > tr > :not([data-keep]){display:none}');
     const css = await sheet('peek.css');
     // The fold is for the list side: a marked part inside the peek's own panel stays.
-    expect(css).toContain('.peek-layout[data-peek] .pk-hide:not(.panel.peek *){display:none !important}');
+    expect(css).toContain('.peek-layout[data-peek] .pk-hide:not(.panel *){display:none !important}');
     expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-list{flex:0 0 304px}');
     expect(css).toContain('.peek-layout[data-peek]:has(> .panel.peek.wide) > .peek-side{flex:0 0 304px}');
   });

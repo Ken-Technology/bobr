@@ -255,3 +255,67 @@ describe('the ring of a field', () => {
     expect(combo).toContain('.combo-box.off,.combo-multi.off{opacity:.5;cursor:default}');
   });
 });
+
+describe('kit.css: the page column, the sentence link and hidden text', () => {
+  it('draws the page column 1064px wide with 20px gutters, as the mock does', async () => {
+    const css = await sheet('kit.css');
+    // It was 1000px with 28px gutters, so pages that wanted the mock's column each carried a class of their own.
+    expect(css).toContain('.content{max-width:1064px;margin:0 auto;padding:24px 20px 56px}');
+    expect(css).not.toContain('max-width:1000px');
+    // A page with a table too wide for the column takes all the room.
+    expect(css).toContain('.content.wide{max-width:none}');
+    // A phone keeps its 16px gutters.
+    expect(await phoneRules()).toContain('.content{padding:18px 16px 40px}');
+  });
+
+  it('draws a link in a sentence in the color of the text with an underline, never in violet', async () => {
+    const css = await sheet('kit.css');
+    // Violet is for selection, focus and the active tab only: the underline says it is a link.
+    const link = /\.link\{([^}]*)\}/.exec(css)![1];
+    expect(link).toBe('color:var(--text);font-weight:500;font-size:13px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--line-strong)');
+    expect(css).toContain('.link:hover{text-decoration-color:currentColor}');
+    expect(css).not.toMatch(/\.link[^{]*\{[^}]*var\(--violet\)/);
+  });
+
+  it('keeps the underline of a sentence link on every screen: no screen sheet takes it off or colors it', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string; readdirSync(path: string, options: { recursive: true }): string[] };
+    const src = `${(import.meta as ImportMeta & { dirname: string }).dirname}/..`;
+    const bad: string[] = [];
+    for (const p of fs.readdirSync(src, { recursive: true }).map((x) => x.replace(/\\/g, '/')).filter((x) => x.endsWith('.css') && x !== 'styles/kit.css')) {
+      const css = fs.readFileSync(`${src}/${p}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const m of css.matchAll(/([^{}]*)\{([^}]*)\}/g)) {
+        if (/\.link(?![\w-])/.test(m[1]) && /text-decoration|(^|;)color:/.test(m[2])) bad.push(`${p}: ${m[1].trim()}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('has one class for text only a screen reader gets, which leaves a dialog whose own class is sr alone', async () => {
+    const css = await sheet('kit.css');
+    // Every list carried its own copy of this rule (tl-sr, of-sr, chip-sr). The two eval dialogs that are rooted
+    // at .sr (screens/evals/start-run.css) are dialogs, which this rule passes over.
+    expect(css).toContain('.sr:not([role="dialog"]){position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
+    expect(css).not.toMatch(/\.sr\{/);
+  });
+
+  it('starts a side panel under the page header, 10px under its line, and leaves a drawer, a sheet and a peek where they are', async () => {
+    const peek = await sheet('peek.css');
+    const css = await sheet('kit.css');
+    // The header is its bar (48px, or a 30px crumb line and 46px) and its 1px line. The graph's node panel sat
+    // over the page's title and actions.
+    expect(css).toContain('.view:has(.hdr){--hdr-h:49px}');
+    expect(css).toContain('.view:has(.hdr-crumbs){--hdr-h:77px}');
+    expect(css).toContain('.panel:not(.modal){top:calc(var(--hdr-h,0px) + 10px)}');
+    // A floating peek lies over the header, on its scrim: its own sheet says so, a class heavier.
+    expect(peek).toContain('.panel.peek:not(.modal){top:10px}');
+    // The heights are the header's own.
+    expect(css).toContain('.hdr-crumbs{display:flex;align-items:center;gap:6px;height:30px;');
+    expect(css).toContain('.hdr-bar{display:flex;align-items:center;gap:10px;height:48px;');
+    expect(css).toContain('.hdr-crumbs + .hdr-bar{height:46px}');
+    expect(css).toContain('.hdr{flex:none;border-bottom:1px solid var(--line);');
+    // On a phone a panel is the whole screen, the header under it.
+    expect(await phoneRules()).toContain('.panel:not(.modal){top:0}');
+    expect(peek.slice(peek.indexOf('@media (max-width:767px)'))).toContain('.panel.peek:not(.modal){top:0}');
+  });
+});

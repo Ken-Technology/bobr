@@ -66,12 +66,31 @@ describe('format', () => {
 
   it('writes fractions', () => {
     expect(delta(0.084)).toBe('+8.4%');
-    expect(delta(-0.02)).toBe('-2.0%');
     expect(delta(0)).toBe('0.0%');
     expect(percent(0.6)).toBe('60%');
     expect(percent(0.075)).toBe('7.5%');
     expect(percent(0)).toBe('0%');
     expect(percent(808.348)).toBe('80,835%');
+  });
+
+  it('writes a change under zero with a real minus sign, never a hyphen', () => {
+    // A hyphen before a number reads as a range or a dash; the minus sign is as wide as the plus.
+    expect(delta(-0.02)).toBe('\u22122.0%');
+    expect(delta(-0.02)).not.toContain('-');
+    // A change that rounds to nothing has no sign.
+    expect(delta(-0.0004)).toBe('0.0%');
+  });
+
+  it('writes a change in points and in seconds when told the unit', () => {
+    // pts: the difference of two shares, each a fraction as percent takes it.
+    expect(delta(0.021, 'pts')).toBe('+2.1 pts');
+    expect(delta(-0.008, 'pts')).toBe('\u22120.8 pts');
+    expect(delta(0, 'pts')).toBe('0.0 pts');
+    // s: the difference of two times, in milliseconds as duration takes them.
+    expect(delta(-400, 's')).toBe('\u22120.4 s');
+    expect(delta(1250, 's')).toBe('+1.3 s');
+    expect(delta(-12_000, 's')).toBe('\u221212.0 s');
+    expect(delta(20, 's')).toBe('0.0 s');
   });
 
   it('writes durations', () => {

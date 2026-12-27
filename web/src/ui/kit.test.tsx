@@ -237,6 +237,69 @@ describe('kit', () => {
     expect(document.activeElement).toBe(opener);
   });
 
+  // Page is a page with a header and a list, and a side panel over it: open from the start, as from an address,
+  // or opened by its button.
+  function SidePage({ rows = true, start = false }: { rows?: boolean; start?: boolean }) {
+    const [open, setOpen] = useState(start);
+    return (
+      <section className="view">
+        <header className="hdr"><h1 className="title">Traces</h1></header>
+        <input aria-label="Search" />
+        <button type="button" onClick={() => setOpen(true)}>Open span</button>
+        {rows && (
+          <table className="dtbl">
+            <tbody>
+              <tr className="dtbl-row"><td><a className="dtbl-link" href="#/traces/t/tr_1">invoke_agent support-bot</a></td></tr>
+              <tr className="dtbl-row"><td><a className="dtbl-link" href="#/traces/t/tr_2">invoke_agent docs-bot</a></td></tr>
+            </tbody>
+          </table>
+        )}
+        {open && <Panel title="Span" onClose={() => setOpen(false)}><button type="button">Copy the id</button></Panel>}
+      </section>
+    );
+  }
+
+  it('puts the focus on the first row of the page when a side panel opened from its address closes, never on the body', async () => {
+    const user = userEvent.setup();
+    render(<SidePage start />);
+    // Nothing opened it: the address did. Escape with the focus on nothing, then again with it inside the panel.
+    expect(document.activeElement).toBe(document.body);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'Span' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'invoke_agent support-bot' }));
+  });
+
+  it('puts it on the first row too when the focus was inside the panel, and on the heading of a page with no rows', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<SidePage start />);
+    screen.getByRole('button', { name: 'Copy the id' }).focus();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'invoke_agent support-bot' }));
+    unmount();
+    render(<SidePage start rows={false} />);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    const heading = screen.getByRole('heading', { level: 1, name: 'Traces' });
+    expect(document.activeElement).toBe(heading);
+    // The heading takes the focus from a script only: it is no stop for Tab.
+    expect(heading.getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('gives the focus back to what opened a side panel, and leaves it alone when it is elsewhere on the page', async () => {
+    const user = userEvent.setup();
+    render(<SidePage />);
+    const opener = screen.getByRole('button', { name: 'Open span' });
+    await user.click(opener);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(document.activeElement).toBe(opener);
+    // A person working in the search while the panel is open keeps the focus there when Escape closes it.
+    await user.click(opener);
+    const search = screen.getByLabelText('Search');
+    await user.click(search);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'Span' })).toBeNull();
+    expect(document.activeElement).toBe(search);
+  });
+
   it('gives the focus back to what opened a loading panel when the form drawn in its place closes', async () => {
     const user = userEvent.setup();
     // The test says when the loading ends, so no timer races its checks.
