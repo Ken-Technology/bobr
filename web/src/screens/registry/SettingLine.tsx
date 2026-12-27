@@ -88,8 +88,9 @@ export function FormRow({ label, hint, more, error, below, children, ...rest }: 
   );
 }
 
-// SettingLine is one field: its label (for the control id, or naming a group of controls), the control, its
-// error, one line of what it is, notes, and where its value comes from. field is the wrapper's data-field, the
+// SettingLine is one field, in the two parts SettingsForm's own fields have (sf-fl, sf-fc: a sheet draws them side
+// by side): its label (for the control id, or naming a group of controls) and one line of what it is, then the
+// control, its error, notes, and where its value comes from. field is the wrapper's data-field, the
 // full dot path a problem names: "settings.picks", "settings.cache.buckets". A control that shows the error
 // points aria-describedby at `${id}-err`.
 export function SettingLine({ field, id, label, what, group, source, error, notes, children }: {
@@ -118,12 +119,16 @@ export function SettingLine({ field, id, label, what, group, source, error, note
   }
   return (
     <div className="field sf-f" data-field={field}>
-      {group ? <span className="sf-l" id={`${id}-l`}>{label}</span> : <label htmlFor={id} id={`${id}-l`}>{label}</label>}
-      {children}
-      {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
-      {what && <div className="sf-what" id={`${id}-what`}>{what}</div>}
-      {notes}
-      {source !== undefined && <div className="sf-src" id={`${id}-src`}><span>{source}</span></div>}
+      <div className="sf-fl">
+        {group ? <span className="sf-l" id={`${id}-l`}>{label}</span> : <label htmlFor={id} id={`${id}-l`}>{label}</label>}
+        {what && <div className="sf-what" id={`${id}-what`}>{what}</div>}
+      </div>
+      <div className="sf-fc">
+        {children}
+        {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
+        {notes}
+        {source !== undefined && <div className="sf-src" id={`${id}-src`}><span>{source}</span></div>}
+      </div>
     </div>
   );
 }

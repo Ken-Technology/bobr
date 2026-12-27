@@ -355,10 +355,11 @@ export function OperationEditor(p: {
         const refused = operationRefusals(levelSource(r), ctx.name, draft, ctx.stored);
         return (
           <div ref={root} className="of">
-            <Section title="Operation">
+            {/* One line of help, in the sheet's left column under the title: no line under each field. */}
+            <Section title="Operation" hint={`${HINT.group} ${HINT.type}`}>
               <div className="of-g2">
                 <div className="of-cell">
-                  <Field label="Group" hint={HINT.group} data-field="group" error={ctx.errorFor('group')}>
+                  <Field label="Group" data-field="group" error={ctx.errorFor('group')}>
                     <ObjectPicker kind="group" allowCustom className="sf-name" value={draft.group || null} hint={groupHint} placeholder="Pick or type a group"
                       onChange={(g) => set(patch(draft, { group: g ?? '' }))} />
                   </Field>
@@ -369,7 +370,7 @@ export function OperationEditor(p: {
                     </div>
                   )}
                 </div>
-                <Field label="Type" hint={HINT.type} data-field="type" error={ctx.errorFor('type')}>
+                <Field label="Type" data-field="type" error={ctx.errorFor('type')}>
                   <Select<OperationType> value={draft.type ?? ''} options={TYPE_OPTIONS} placeholder="Pick a type"
                     onChange={(t) => set(patch(draft, { type: t }))} />
                 </Field>

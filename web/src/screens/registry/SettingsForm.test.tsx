@@ -529,21 +529,47 @@ describe('SettingsForm: a level the model lacks', () => {
 });
 
 describe('SettingsForm: help under its field, and one word for unset', () => {
-  it('draws a field as its label, its control, what it is, then where its value comes from', () => {
+  it('draws a field in two parts: its label and one line of what it is, then its control and where its value comes from', () => {
     render(<Harness level="operation" inherited={{}} admin />);
-    const parts = [...fieldOf('max_tokens').children].map((el) => (el.tagName === 'LABEL' ? 'label' : el.className.split(' ')[0]));
-    expect(parts).toEqual(['label', 'numf', 'sf-what', 'sf-from']);
+    const first = (el: Element) => (el.tagName === 'LABEL' ? 'label' : el.className.split(' ')[0]);
+    const [left, right] = [...fieldOf('max_tokens').children];
+    // A sheet draws the two side by side, in its two columns: the help is under the label, not under the control.
+    expect([first(left), first(right)]).toEqual(['sf-fl', 'sf-fc']);
+    expect([...left.children].map(first)).toEqual(['sf-lh', 'sf-what']);
+    expect([...left.querySelector('.sf-lh')!.children].map(first)).toEqual(['label']);
+    expect([...right.children].map(first)).toEqual(['numf', 'sf-src']);
+    expect(left.querySelectorAll('.sf-what')).toHaveLength(1);
   });
 
-  it('clears a field with a button that says Clear, beside the line for where the value comes from and not in it', () => {
+  it('says Set here once, on the label\'s row, with the x that clears the field: one quiet control, and no line under the control', () => {
     render(<Harness start={{ model: 'large-1' }} level="operation" inherited={{}} admin />);
     const clear = screen.getByRole('button', { name: 'Clear Model' });
-    expect(clear.textContent).toBe('Clear');
-    // The line describes the control, so a word that is no part of it would be read with it.
+    const set = clear.closest('.sf-set') as HTMLElement;
+    expect(set.textContent).toBe('Set here');
+    expect(set.parentElement?.className).toBe('sf-lh');
+    expect(set.parentElement?.querySelector('label')?.textContent).toBe('Model');
+    // The line describes the control, so a word that is no part of it would be read with it. A plain "Set here"
+    // is for a screen reader alone there: the label's row shows it.
     const control = screen.getByRole('combobox', { name: 'Model' });
-    const said = control.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)?.textContent).join(' ');
+    const lines = control.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!);
+    const said = lines.map((l) => l.textContent).join(' ');
     expect(said).toContain('Set here');
     expect(said).not.toContain('Clear');
+    expect(fieldOf('model').querySelector('.sf-src')?.className).toBe('sf-src sr');
+    // A field this level does not set has neither the words nor the x, and its line says what a call runs with.
+    expect(fieldOf('thinking').querySelector('.sf-set')).toBeNull();
+    expect(fieldOf('thinking').querySelector('.sf-src')?.className).toBe('sf-src');
+  });
+
+  it('says under the control only what a value set here stands over', () => {
+    render(<Harness start={{ thinking: 'high' }} level="operation" inherited={{ thinking: { value: 'low', from: 'group support' } }} admin />);
+    const src = fieldOf('thinking').querySelector('.sf-src') as HTMLElement;
+    expect(src.className).toBe('sf-src');
+    // Read whole by a screen reader; the two words the label's row shows are not drawn twice.
+    expect(src.textContent).toBe('Set here, over Low from group support');
+    expect(src.querySelector('.sr')?.textContent).toBe('Set here, ');
+    expect(src.querySelector('.sf-more')?.textContent).toBe('over Low from group support');
+    expect(fieldOf('thinking').querySelector('.sf-set')?.textContent).toBe('Set here');
   });
 
   it('says in one line what the eval gate is, and what each choice does behind a help mark', () => {
@@ -730,6 +756,10 @@ describe('FoldSection', () => {
     expect(own).not.toMatch(/sf-fold(?!s)/);
     expect(own).not.toContain('grid-template-columns');
     expect(own).not.toMatch(/\.sf-sec:first-child/);
+    // What is here is a field's own shape in a sheet: its label and help in the sheet's left column, its control in
+    // the right, under the section's title, and only while the fold is open.
+    expect(own).toContain('.panel.sht .fsec.sf-sec:not(.closed){display:flex;flex-direction:column}');
+    expect(own).toContain('.panel.sht .fsec.sf-sec > .fsec-body .sf-f > .sf-fl{flex:0 0 200px}');
     const read = (name: string) => fs.readFileSync(`${dir}/../../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(read('sheet.css')).toContain('.panel.sht .fsec.fold.closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding:8px 0}');
     expect(read('form.css')).toContain('.fsec:first-child:not(:where(.fsec ~ * > .fsec)){padding-top:4px;border-top:0}');
