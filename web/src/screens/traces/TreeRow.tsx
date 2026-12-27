@@ -12,10 +12,11 @@
 // are not used: a treeitem cannot be the button a row is.
 import type { CSSProperties, ReactElement } from 'react';
 import { count } from '../../lib/format';
-import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
+import { Chip, DurationChip, TokensChip } from '../../ui/Chip';
 import { Icon, type IconName } from '../../ui/kit';
 import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
+import { CallCost, hasCost } from '../calls/CallCost';
 import { errorWords } from '../calls/calls';
 import { type CallNode, type TraceSpan, type TreeItem, TYPE_ICON } from './traces';
 
@@ -46,7 +47,7 @@ export interface StepRow {
   ms: number; // the step's own time: the app's span around a call, else the call's
   tokens: number;
   costUsd: number;
-  priced: boolean; // a call always shows its cost; a span only one above zero
+  priced: boolean; // it has a cost to show: a call's as the calls list decides (hasCost), a span's above zero
   status: string;
   ended: boolean;
   failed: boolean;
@@ -68,7 +69,7 @@ export function rowOf(item: StepItem): StepRow {
   const reason = !failed ? undefined : node?.status === 'error' && lastKind ? errorWords(lastKind).replace(/^[A-Z]/, (c) => c.toLowerCase()) : span?.error_type || undefined;
   return {
     span, node, id: node ? node.call_id : span!.span_id, type: span ? span.type : 'call', name, model: model && !name.includes(model) ? model : undefined,
-    ms: span ? span.latency_ms : node!.latency_ms, tokens: tokensOf(m), costUsd: m.cost_usd, priced: !!node || m.cost_usd > 0,
+    ms: span ? span.latency_ms : node!.latency_ms, tokens: tokensOf(m), costUsd: m.cost_usd, priced: node ? hasCost(node.cost_usd, node.status) : m.cost_usd > 0,
     status: failed ? 'error' : node ? node.status : span!.status, ended: node ? true : !!span!.ended_at, failed, reason,
     again: failed || !node ? undefined : node.fell_back ? 'fell back' : node.attempts.length > 1 ? 'retried' : undefined,
   };
@@ -88,8 +89,9 @@ export function stepStatus(row: StepRow, below = 0): { value: string; ended: boo
 }
 
 // StepChips is a step's measures, in the order a narrow row keeps them: the time, why it failed or that a later
-// attempt answered, the tokens and the cost. The step's mark alone says that it failed: its time and its reason
-// are plain chips, not the same red two more times. What bobr did on the way follows:
+// attempt answered, the tokens and the cost. A call with no cost recorded shows a dash for it, a span with none
+// nothing. The step's mark alone says that it failed: its time and its reason are plain chips, not the same red
+// two more times. What bobr did on the way follows:
 // the budget, through bobr, the cache; a narrow row drops those. With all, a step's own header, the budget and
 // the cache always show and "through bobr" is left out: the header says it with its tags (StepKind), so the
 // measures keep their line. size sm is the tree row's 20px chip.
@@ -103,7 +105,7 @@ export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'
       {row.reason && <Chip size={size} className="tv-why" title={row.reason}>{row.reason}</Chip>}
       {row.again && <Chip tone="warn" size={size}>{row.again}</Chip>}
       {row.tokens > 0 && <TokensChip n={row.tokens} size={size} />}
-      {row.priced && <CostChip usd={row.costUsd} size={size} />}
+      {(row.priced || node) && <CallCost usd={row.costUsd} status={node?.status} size={size} />}
       {budget && <Chip tone="warn" size={size} className={extra} title={typeof node!.budget_name === 'string' ? node!.budget_name : undefined}>{`budget ${budget}`}</Chip>}
       {row.span && node && !all && <Chip size={size} className={extra}>through bobr</Chip>}
       {node?.cache_status && node.cache_status !== 'off' && <Chip size={size} className={extra}>{`cache ${node.cache_status}`}</Chip>}

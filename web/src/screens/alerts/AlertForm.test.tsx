@@ -180,7 +180,7 @@ describe('alert form', () => {
     await review(user, drawer);
     expect(linesOf(drawer)).toEqual(wordsFor(null, specOf(dryRuns(calls).at(-1)!)));
     // The review names the measure as the form does, not by its identifier.
-    expect(linesOf(drawer)).toContain('Set the measure to Error rate.');
+    expect(linesOf(drawer)).toContain('Sets the measure to Error rate.');
     expect(linesOf(drawer).join(' ')).not.toContain('error_rate');
     await user.type(d.getByLabelText('Note (optional)'), 'page on checkout errors');
     await user.click(d.getByRole('button', { name: 'Create alert' }));
@@ -334,8 +334,8 @@ describe('alert form', () => {
     const hm = (at: string) => timeOfDay(at).slice(0, 5);
     expect(d.getByText(/^In the last 24 hours/).textContent)
       .toBe(`In the last 24 hours, read by the hour. The last time was from ${dateTime(from)} to ${hm(until)}, with error rate at 3.0% at its peak.`);
-    // The link is to the failed calls of those hours, in a new tab: the draft stays as it is.
-    const link = d.getByRole('link', { name: `View the calls from ${hm(from)} to ${hm(until)}` });
+    // The link is to the calls of those hours with an attempt that failed, and says so, in a new tab: the draft stays as it is.
+    const link = d.getByRole('link', { name: `View the calls with a failed attempt from ${hm(from)} to ${hm(until)}` });
     expect(link.getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&since=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}`);
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.className).toBe('qlink');
@@ -655,11 +655,11 @@ describe('alert form', () => {
 describe('alert form helpers', () => {
   it('says a change with the measure by the name the form gives it', () => {
     const cost: AlertSpec = { measure: 'cost_usd', window: '60m', condition: { op: '>', value: 5 } };
-    expect(reviewLines(undefined, cost).slice(0, 2)).toEqual(['Created the alert.', 'Set the measure to Cost.']);
-    expect(reviewLines(cost, { ...cost, measure: 'latency_p95_ms' })).toEqual(['Changed the measure to Latency p95 (was Cost).']);
+    expect(reviewLines(undefined, cost).slice(0, 2)).toEqual(['Creates the alert.', 'Sets the measure to Cost.']);
+    expect(reviewLines(cost, { ...cost, measure: 'latency_p95_ms' })).toEqual(['Changes the measure to Latency p95 (was Cost).']);
     // A measure the form has no name for stays as it is written, and a line about another field is not touched.
-    expect(reviewLines(cost, { ...cost, measure: 'made_up' })).toEqual(['Changed the measure to `made_up` (was Cost).']);
-    expect(reviewLines(cost, { ...cost, where: 'operation:cost_usd' })).toEqual(['Set the filter to `operation:cost_usd`.']);
+    expect(reviewLines(cost, { ...cost, measure: 'made_up' })).toEqual(['Changes the measure to `made_up` (was Cost).']);
+    expect(reviewLines(cost, { ...cost, where: 'operation:cost_usd' })).toEqual(['Sets the filter to `operation:cost_usd`.']);
   });
 
   it('reads a Go duration in seconds, and words it in its largest whole unit', () => {

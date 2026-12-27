@@ -25,6 +25,10 @@ function Member({ who }: { who: string }) {
 // Connect): members sign in with their work account, which this server does not offer yet.
 const SSO_LATER = 'This server signs in with API keys only. The members list applies once single sign-on is set up.';
 
+const ROLE_DOCS = {
+  label: 'How roles work', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/concepts/roles-and-the-audit-trail.md', newTab: true,
+};
+
 export function AccessPage({ r }: { r: Registry }) {
   const session = useSession();
   const admin = can(session, editRole('settings'));
@@ -57,7 +61,7 @@ export function AccessPage({ r }: { r: Registry }) {
               </div>
             ) : (
               keyOnly
-                ? <EmptyState icon="users" title="No members yet">{SSO_LATER}</EmptyState>
+                ? <EmptyState icon="users" title="No members yet" link={ROLE_DOCS}>{SSO_LATER}</EmptyState>
                 : (
                   <EmptyState icon="users" title="No one can sign in to this project yet"
                     action={admin && <Button variant="primary" onClick={() => setEditing(true)}>Add members</Button>}>

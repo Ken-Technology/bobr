@@ -36,6 +36,7 @@ import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { WhereUsed } from '../../ui/WhereUsed';
+import { calibratable } from './Calibrate';
 import { JudgeDisagreements } from './JudgeDisagreements';
 import { EditJudgeButton, NewJudgeButton } from './JudgeEditor';
 import { judgeActions } from './JudgesBulk';
@@ -282,10 +283,12 @@ function Versions({ answer }: { answer: CalibrationAnswer }) {
       cell: (v) => (v.calibrated ? dateShort(v.calibrated) : <span className="muted">Never</span>),
     },
   ];
+  const versions = versionStatuses(answer);
+  if (!versions.length) return null;
   return (
     <Card>
       <CardHeader title="Versions" />
-      <DataTable label="Versions" rows={versionStatuses(answer)} columns={columns} rowKey={(v) => String(v.version)} />
+      <DataTable label="Versions" rows={versions} columns={columns} rowKey={(v) => String(v.version)} />
     </Card>
   );
 }
@@ -494,29 +497,40 @@ function Drift({ points, bar }: { points: DriftPoint[]; bar: Bar }) {
   );
 }
 
-// NotCalibrated stands in for the numbers while the judge has no calibration: why, and what to do. A session
-// that may change judges calibrates with Calibrate in the card at the top, so this card points there; one that
-// may only read is told who calibrates.
-function NotCalibrated({ overview }: { overview: JudgeOverview }) {
+const CALIBRATE_DOCS = {
+  label: 'How calibration works', href: 'https://github.com/Ken-Technology/bobr/blob/main/docs/evals.md#calibrate', newTab: true,
+};
+
+// NotCalibrated stands in for the numbers while the judge has no calibration: why, and the next step. Where one can
+// start, a session that may change judges gets Calibrate here too: slot is given the element the header's own button
+// draws its second in, so the two are one calibration. With nothing labelled yet, or for one who may only read, the
+// step is to label. A runner judge gets its editor, where a model or a panel is picked; one that compares two answers
+// has no step, because the server calibrates none, and links the docs.
+function NotCalibrated({ overview, onChanged, slot }: { overview: JudgeOverview; onChanged(): void; slot(el: HTMLElement | null): void }) {
   const { what } = overview;
   const mayCalibrate = can(useSession(), 'change');
   return (
     <Card>
       <CardHeader title="Calibration" />
       {what.runner ? (
-        <EmptyState icon="scale" title="Not run">
+        // The editor is drawn beside its button (Panel has no portal): .jg-new, as on the list's empty state.
+        <EmptyState icon="scale" title="Not run" link={CALIBRATE_DOCS}
+          action={mayCalibrate && <span className="jg-new"><EditJudgeButton name={overview.judge} onSaved={onChanged} /></span>}>
           This version runs no runner judge: a run or calibration that uses it is refused.{' '}
           {mayCalibrate ? 'Pick a model or a panel with Edit judge to calibrate it.' : (
             <>Name a <code className="mono">model</code> or a <code className="mono">panel</code> to calibrate it.</>
           )}
         </EmptyState>
       ) : what.kind === 'pairwise' ? (
-        <EmptyState icon="scale" title="No numbers">A judge that compares two answers is not calibrated yet, so it has no numbers to show.</EmptyState>
+        <EmptyState icon="scale" title="No numbers" link={CALIBRATE_DOCS}>
+          A judge that compares two answers is not calibrated yet, so it has no numbers to show.
+        </EmptyState>
       ) : (
-        <EmptyState icon="scale" title="Not calibrated yet">
+        <EmptyState icon="scale" title="Not calibrated yet"
+          action={mayCalibrate && calibratable(overview) ? <span ref={slot} /> : <Button href={href('labels', what.rubric)}>Label answers</Button>}>
           Label outputs in <a className="link" href={href('labels', what.rubric)}>Labels</a>, then{' '}
           {mayCalibrate ? (
-            'calibrate it with Calibrate at the top of the page.'
+            'calibrate it against them.'
           ) : (
             <span className="muted">a person with the change role calibrates it with Calibrate at the top of the page.</span>
           )}
@@ -532,6 +546,8 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
   const { data: o, error, reload } = useApi<JudgeOverview>(overviewPath(name));
   // runs is where the lead card draws the line about a calibration run, which the header's Calibrate starts.
   const [runs, setRuns] = useState<HTMLElement | null>(null);
+  // again is where the header's Calibrate draws its second button, in the empty state under The numbers.
+  const [again, setAgain] = useState<HTMLElement | null>(null);
   // Every state sits in the scroll content, as the other pages', so a missing judge or an error
   // shows at the top.
   let body;
@@ -566,7 +582,7 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
             <Drift points={driftPoints(a)} bar={bar} />
           </>
         ) : (
-          <NotCalibrated overview={o} />
+          <NotCalibrated overview={o} onChanged={reload} slot={setAgain} />
         )}
         <WhereUsed kind="judge" name={name} />
       </>
@@ -589,7 +605,7 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
         actions={o && !error && (
           <>
             <EditJudgeButton name={name} onSaved={reload} />
-            <JudgeSteps overview={o} onChanged={reload} size="sm" runInto={runs} />
+            <JudgeSteps overview={o} onChanged={reload} size="sm" runInto={runs} alsoInto={again} />
           </>
         )}
       />

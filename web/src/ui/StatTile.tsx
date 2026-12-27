@@ -17,21 +17,23 @@ function digits(value: string): number {
 }
 
 // delta.tone says what the change means, not its sign: ok is green (fewer errors), fail is red (more
-// errors), neutral or none is plain. hint follows the change: "vs $533.75". A value that is NONE (nothing to
-// show yet) is drawn faint. loading draws a skeleton in place of the number and the line under it. A number
+// errors), neutral or none is plain. hint follows the change: "vs $533.75". note is a caption line of its own under
+// them, for what the tile's link holds: "96 calls with a failed attempt". A value that is NONE (nothing to show
+// yet) is drawn faint. loading draws a skeleton in place of the number and the line under it. A number
 // is never cut silently: a long one is drawn smaller, then wraps at a space, and one that still does not fit
 // ends in an ellipsis; the value's tooltip always holds it whole. tone colors the value itself, for a number that
 // is itself the news: fail is red (a saving that is a loss), warn amber and ok green; with none it is the text's.
-export function StatTile({ label, value, tone, delta, hint, href, loading }: {
+export function StatTile({ label, value, tone, delta, hint, note, href, loading }: {
   label: string;
   value: string;
   tone?: 'ok' | 'warn' | 'fail';
   delta?: { text: string; tone?: 'ok' | 'fail' | 'neutral' };
   hint?: string;
+  note?: string;
   href?: string;
   loading?: boolean;
 }): ReactElement {
-  const name = loading ? `${label}, loading` : [label, value, delta?.text, hint].filter(Boolean).join(', ');
+  const name = loading ? `${label}, loading` : [label, value, delta?.text, hint, note].filter(Boolean).join(', ');
   const body = (
     <>
       <span className="tile-l">
@@ -45,6 +47,7 @@ export function StatTile({ label, value, tone, delta, hint, href, loading }: {
           {hint}
         </span>
       )}
+      {!loading && note && <span className="tile-d">{note}</span>}
     </>
   );
   // Not "empty": that class is the kit's empty state, which centers what it holds.

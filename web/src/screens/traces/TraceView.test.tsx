@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money, tokens } from '../../lib/format';
+import { money, NONE, tokens } from '../../lib/format';
 import { recent } from '../../shell/recent';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
@@ -270,6 +270,19 @@ describe('trace view: header and tree', () => {
     expect(within(call).queryByText('fell back')).toBeNull();
     expect(within(call).getByText('cache hit')).toBeTruthy();
     expect(within(rows[5]).queryByText('through bobr')).toBeNull();
+  });
+
+  it('a call that failed with no cost recorded shows a dash, in its row and in its header', async () => {
+    const failed = { ...AGENT_CALL, parent_span_id: S1.span_id, status: 'error', fell_back: false, cost_usd: 0, attempts: AGENT_CALL.attempts.slice(0, 1) };
+    const { user } = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, calls: [failed] }), ...fixtures], hash: HASH });
+    const call = rowsOf(await tree())[6];
+    expect(within(call).getByTitle('No cost recorded').textContent).toBe(NONE);
+    expect(within(call).queryByText(money(0))).toBeNull();
+    // A tool of the app is no call: with no cost it says nothing about one.
+    expect(within(row(await tree(), 2)).queryByTitle('No cost recorded')).toBeNull();
+    await user.click(pick(call));
+    const meta = (await stepNamed('support.reply large-1')).querySelector<HTMLElement>('.sd-meta')!;
+    expect(within(meta).getByTitle('No cost recorded').textContent).toBe(NONE);
   });
 
   it('a row shows its measures as chips and marks the picked one', async () => {
@@ -614,6 +627,12 @@ describe('trace view: the view, the step and its tab are the address', () => {
     const s3 = await stepNamed('execute_tool lookup_order');
     await user.click(stepTab(s3, 'Attributes'));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
+    // Another step of the trace opens on the tab the person picked, and back.
+    await user.click(pick(row(list, 1)));
+    await waitFor(() => expect(hashQuery().get('span')).not.toBe(S3.span_id));
+    expect(hashQuery().get('tab')).toBe('attributes');
+    await user.click(pick(row(list, 2)));
+    await waitFor(() => expect(location.hash).toBe(`${HASH}?span=${S3.span_id}&tab=attributes`));
 
     await user.click(within(view()).getByRole('button', { name: 'Timeline' }));
     await waitFor(() => expect(location.hash).toBe(`${HASH}?view=timeline&span=${S3.span_id}&tab=attributes`));

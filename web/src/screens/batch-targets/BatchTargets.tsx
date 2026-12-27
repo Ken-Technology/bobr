@@ -130,7 +130,7 @@ export function BatchTargets({ query }: { query: URLSearchParams }) {
   ) : undefined;
 
   const toolbar = (
-    <Toolbar label="Batch targets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+    <Toolbar label="Batch targets" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
       <BatchScope on="targets" />
       <SearchField {...tools.search} placeholder="Search targets" help />
       <FilterBuilder {...tools.builder} />
