@@ -11,10 +11,12 @@ import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { can, useSession } from '../../session/session';
+import { Chip } from '../../ui/Chip';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader, Pill } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { amount, badge, blocks, type BudgetSpec, type BudgetStatus, dateTime, fillTone, ticks, usedText } from '../budgets/budgets';
 import { BudgetEditor } from '../budgets/BudgetForm';
-import { BudgetState } from '../budgets/Budgets';
+import { BudgetMark, TYPE_WORD } from '../budgets/Budgets';
 import { isNotBuilt } from '../registry/registry';
 import {
   alertWords, amountOf, bucketMatches, bucketParts, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
@@ -96,13 +98,13 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
       icon="budget"
       title={name}
       crumbs={[{ label: 'Budgets', href: '#/budgets' }]}
-      tabs={st && kind && (
+      status={st && kind && (
         <span className="bdt-badges">
-          <Pill tone="neutral">{kind}</Pill>
-          <BudgetState spec={st.spec} state={(all ?? st).state} />
+          <BudgetMark spec={st.spec} state={(all ?? st).state} word />
+          <Chip size="sm" outline>{TYPE_WORD[kind]}</Chip>
         </span>
       )}
-      actions={admin && st && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
+      actions={admin && st && <Button variant="primary" onClick={() => setEditing(true)}>Edit</Button>}
     />
   );
 
@@ -110,7 +112,9 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
     return (
       <div className="bud bdt">
         {header}
-        <EmptyState title={`No budget named ${name}`} action={<a href="#/budgets">All budgets</a>} />
+        <EmptyState icon="budget" title={`No budget named ${name}`} action={<Button variant="outline" href="#/budgets">All budgets</Button>}>
+          It may have been renamed or deleted.
+        </EmptyState>
       </div>
     );
   }
@@ -208,7 +212,7 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
         {asked && (
           <p className="bdt-asked">
             <span>Bucket <BucketName bucket={asked} /></span>
-            <a href={href('budget', name)}>Show all buckets</a>
+            <a className="link" href={href('budget', name)}>Show all buckets</a>
           </p>
         )}
       </div>
@@ -362,7 +366,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
             <Meter used={b.used} at={ticks(spec)} label={`${b.bucket} used`} blocking={blocks(spec)} />
             <span className="bdt-pct">{percent(b.used)}</span>
           </span>
-          <span className="bdt-s" role="cell"><BudgetState spec={spec} state={b.state} /></span>
+          <span className="bdt-s" role="cell"><BudgetMark spec={spec} state={b.state} word /></span>
         </div>
       ))}
     </div>
@@ -376,7 +380,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
     else if (found.row && found.row.spent === 0) body = <p className="bdt-quiet">No spend in <BucketName bucket={found.bucket} /> this window</p>;
     else if (found.row) body = table([found.row]);
   } else if (!rows.length) {
-    body = <p className="bdt-quiet">No bucket has spent in this window yet.</p>;
+    body = <EmptyState className="sm" icon="budget" title="No buckets yet">A bucket shows here once a call this budget counts is made in this window.</EmptyState>;
   } else {
     body = table(shown);
   }
@@ -417,7 +421,7 @@ function Buckets({ name, path, status, asked }: { name: string; path: string; st
 function Alerts({ r, notify }: { r: ReturnType<typeof useApi<BudgetAlertList>>; notify?: string[] }) {
   if (r.error) return isNotBuilt(r.error) ? <p className="bdt-quiet">Alerts are not available yet</p> : <ErrorState error={r.error} onRetry={r.reload} />;
   if (!r.data) return <p className="bdt-quiet">Loading</p>;
-  if (!r.data.alerts.length) return <p className="bdt-quiet">No alerts yet.</p>;
+  if (!r.data.alerts.length) return <EmptyState className="sm" icon="bell" title="No alerts yet">A line shows here each time this budget passes an alert mark.</EmptyState>;
   return (
     <ol className="bdt-tl" aria-label="Alert timeline">
       {r.data.alerts.map((a) => {
@@ -448,11 +452,10 @@ function Explain({ r, metric }: { r: ReturnType<typeof useApi<BudgetExplain>>; m
 
 function ExplainBody({ e, metric }: { e: BudgetExplain; metric?: BudgetSpec['metric'] }) {
   const pre = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState<'' | 'copied' | 'selected'>('');
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(e.sql);
-      setCopied('copied');
+      toast('Copied the query.');
     } catch {
       // No clipboard, or it refused: select the text so a keyboard copy takes it.
       const sel = window.getSelection();
@@ -462,7 +465,7 @@ function ExplainBody({ e, metric }: { e: BudgetExplain; metric?: BudgetSpec['met
         sel.removeAllRanges();
         sel.addRange(range);
       }
-      setCopied('selected');
+      toast({ message: 'Selected the query, so copy it with your keyboard.', wait: true });
     }
   };
   return (
@@ -479,7 +482,6 @@ function ExplainBody({ e, metric }: { e: BudgetExplain; metric?: BudgetSpec['met
         <pre className="mono bdt-sql" ref={pre}>{e.sql}</pre>
         <div className="bdt-copy">
           <Button size="xs" onClick={copy}>Copy SQL</Button>
-          {copied && <span className="bdt-quiet" role="status">{copied === 'copied' ? 'Copied' : 'Selected: copy it with your keyboard'}</span>}
         </div>
         <p className="bdt-quiet">Anyone with read access to the database can run this query.</p>
       </details>

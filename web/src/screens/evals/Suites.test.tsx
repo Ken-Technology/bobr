@@ -36,6 +36,15 @@ function value(row: HTMLElement, header: string): HTMLElement {
   const c = row.children[headers().indexOf(header)] as HTMLElement;
   return (c.querySelector('.dtbl-v') ?? c) as HTMLElement;
 }
+// query is the address's filter: each hash parameter by its key.
+const query = () => Object.fromEntries(new URLSearchParams(window.location.hash.split('?')[1] ?? ''));
+const search = () => screen.getByRole('textbox', { name: 'Search suites' }) as HTMLInputElement;
+// cellOf is a row's whole cell under header, with the classes the table gives it.
+const cellOf = (row: HTMLElement, header: string) => row.children[headers().indexOf(header)] as HTMLElement;
+// counted is what the list's footer says.
+const counted = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
+// Where the empty state sends a person to read what a suite is.
+const DOCS = 'https://github.com/Ken-Technology/bobr/blob/main/docs/evals.md#suites-and-scorers';
 const HELPFUL = [{ name: 'helpful', type: 'judge', judge: 'helpful' }];
 const suite = (name: string, scorers: unknown[] = HELPFUL) => ({
   project: 'demo', kind: 'suite', name, version: 1, updated_at: '2026-11-20T00:00:00Z', updated_by: 'ana@example.com',
@@ -70,15 +79,22 @@ describe('suites tab', () => {
   it('heads the table with its columns, the suites by name', async () => {
     at('#/suites');
     await findSuite('support-quality');
-    // The first column is the selection's: the base session can change suites (SuitesBulk.test.tsx).
-    expect(headers()).toEqual(['Select', 'Suite', 'Dataset', 'Checks', 'Last result', 'Trend', 'Judges', '']);
+    // The first column is the selection's: the base session can change suites (SuitesBulk.test.tsx). The second is
+    // the status mark's: its header is read, not drawn (the kit's class for hidden text).
+    expect(headers()).toEqual(['Select', 'Status', 'Suite', 'Dataset', 'Checks', 'Last result', 'Trend', 'Judges', '']);
+    expect(within(table()).getByRole('columnheader', { name: 'Status' }).querySelector('.sr')).toBeTruthy();
     expect(names()).toEqual(['support-pairwise', 'support-quality', 'support-smoke']);
+    expect(counted()).toBe('3 suites');
   });
 
   it("says a suite's operation, dataset and checks", async () => {
     at('#/suites');
     const quality = await findSuite('support-quality');
-    expect(within(quality).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+    const op = within(quality).getByRole('link', { name: 'support.reply' });
+    expect(op.getAttribute('href')).toBe('#/operations/support.reply');
+    // The operation is its tag under the name: one small outlined chip, the whole of it the link.
+    expect(op.className.split(' ')).toEqual(['chip', 'ol', 'sm']);
+    expect(op.closest('.su-name')).toBeTruthy();
     expect(within(value(quality, 'Dataset')).getByRole('link', { name: 'support-gold' }).getAttribute('href')).toBe('#/datasets/support-gold');
     expect(value(quality, 'Checks').textContent).toBe('2 checks: 1 code, 1 judge');
     // The phrase breaks only after its count, so a narrow column never breaks it word by word.
@@ -91,7 +107,8 @@ describe('suites tab', () => {
     at('#/suites');
     const link = await screen.findByRole('link', { name: 'support-quality' });
     expect(link.getAttribute('href')).toBe('#/evals?suite=support-quality');
-    expect(link.className).toContain('mono');
+    // A plain name: the code font is for ids.
+    expect(link.className.split(' ')).toEqual(['ent', 'su-link']);
     // A long name ends in an ellipsis on a phone card: the title keeps it whole.
     expect(link.getAttribute('title')).toBe('support-quality');
   });
@@ -103,8 +120,13 @@ describe('suites tab', () => {
       sentence: 'variant:concise failed: 0.058 below variant:default, more than the 0.02 the gate allows.',
     };
     at('#/suites', [answer('GET', '/admin/v1/eval/runs', { runs: [{ ...runs['run-q3'] }, { ...runs['run-q2'], verdict: v }] })]);
-    const last = value(await findSuite('support-quality'), 'Last result');
-    expect(await within(last).findByText('Failed')).toBeTruthy();
+    const row = await findSuite('support-quality');
+    // The verdict's word is the row's status mark; the cell keeps the score it read.
+    const mark = await within(row).findByRole('img', { name: 'Failed' });
+    expect(mark.getAttribute('data-tone')).toBe('fail');
+    expect(mark.closest('td')!.className).toContain('dtbl-ic');
+    const last = value(row, 'Last result');
+    expect(within(last).queryByText('Failed')).toBeNull();
     expect(within(last).getByText('0.912', { selector: '.ev-lsv b' })).toBeTruthy();
     expect(within(last).getByText('[0.800, 0.970]')).toBeTruthy();
     expect(within(last).getByText('variant:concise')).toBeTruthy();
@@ -120,6 +142,34 @@ describe('suites tab', () => {
     expect(within(last).getByText('[0.847, 0.995]')).toBeTruthy();
     expect(within(last).queryByText(/^(Passed|Failed|Undecided)$/)).toBeNull();
     expect(within(last).queryByText('on the code checks')).toBeNull();
+    expect(within(await findSuite('support-quality')).getByRole('img', { name: 'No verdict' }).getAttribute('data-tone')).toBe('none');
+  });
+
+  it('leads each row with its last result as a status mark, named by its word', async () => {
+    at('#/suites');
+    const mark = async (name: string, word: string) => within(await findSuite(name)).findByRole('img', { name: word });
+    expect((await mark('support-quality', 'Passed')).getAttribute('data-tone')).toBe('ok');
+    expect((await mark('support-smoke', 'Undecided')).getAttribute('data-tone')).toBe('warn');
+    expect((await mark('support-pairwise', 'Undecided')).getAttribute('data-tone')).toBe('warn');
+    // No cell says the word again in a pill.
+    expect(table().querySelector('.pill.green, .pill.red')).toBeNull();
+    expect(within(table()).queryByText(/^(Passed|Failed|Undecided)$/)).toBeNull();
+    cleanup();
+    at('#/suites', [answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
+    expect((await mark('support-smoke', 'No runs yet')).getAttribute('data-tone')).toBe('none');
+    // The cell still says it in words.
+    expect(within(value(await findSuite('support-smoke'), 'Last result')).getByText('No runs yet')).toBeTruthy();
+  });
+
+  it('docks the bar of the ticked rows under the list', async () => {
+    const { user } = at('#/suites');
+    await user.click(await screen.findByRole('checkbox', { name: /^Select support-quality/ }));
+    const bar = screen.getByRole('group', { name: 'Selected suites' });
+    // The list's box comes right before the bar: nothing of the page sits between the list and its actions.
+    expect(bar.previousElementSibling?.classList.contains('lbody')).toBe(true);
+    // The kit docks it (BulkBar's dock): it keeps its height in the page's column, with its line at its top.
+    expect(bar.className.split(' ')).toEqual(['bulk-bar', 'foot']);
+    expect(await cssOf('suites.css')).not.toContain('bulk-bar');
   });
 
   it('reads no gate: the verdict is the result', async () => {
@@ -153,10 +203,10 @@ describe('suites tab', () => {
   });
 
   it('drops the latest score under the trend when the table is short of room, so it fits the page width at 1280', async () => {
-    // The page body is the app's width (1000 px), not a wider one: the Trend column gives up the latest score's
-    // width beside the line, as a judge chip drops its state, so Start a run stays inside the card.
+    // The Trend column gives up the latest score's width beside the line, as a judge chip drops its state, so
+    // Start a run stays inside the page at 1280 wide.
     const wide = (await cssOf('suites.css')).split('@media (min-width:768px)')[1].split('@media')[0];
-    expect(wide).toMatch(/\.ev-page \.su-card \.ev-tr\{flex-wrap:wrap;row-gap:2px\}/);
+    expect(wide).toMatch(/\.ev-page \.su-list \.ev-tr\{flex-wrap:wrap;row-gap:2px\}/);
     at('#/suites');
     const cell = value(await findSuite('support-quality'), 'Trend');
     await waitFor(() => expect(cell.querySelector('.ev-tr svg.ev-trend')).toBeTruthy());
@@ -215,6 +265,7 @@ describe('suites tab', () => {
     expect(names()).toHaveLength(3);
     await waitFor(() => expect(within(value(smoke, 'Last result')).getByTitle('Could not be read').textContent).toBe(NONE));
     expect(within(value(smoke, 'Trend')).getByTitle('Could not be read')).toBeTruthy();
+    expect(within(smoke).getByRole('img', { name: 'Could not be read' }).getAttribute('data-tone')).toBe('none');
     expect(within(smoke).queryByText('No runs yet')).toBeNull();
   });
 
@@ -255,18 +306,58 @@ describe('suites tab', () => {
     expect(within(header as HTMLElement).getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
 
-  it('shows the empty state: New suite for a person who may, who may for one who may only read', async () => {
-    at('#/suites', [answer('GET', '/admin/v1/objects/suite', [])]);
-    expect(await screen.findByText('No suites yet')).toBeTruthy();
-    expect(screen.getByText(/^A suite says what good means for an operation/).textContent).toBe(
-      'A suite says what good means for an operation: the cases it runs and the checks each answer must pass. Add one with New suite, then start a run on it from its row.');
-    expect(screen.queryByText('bobr apply <file>')).toBeNull();
+  it('shows the empty state with New suite in it, and who may add one to a person who may only read', async () => {
+    const { user } = at('#/suites', [answer('GET', '/admin/v1/objects/suite', [])]);
+    const empty = (await screen.findByText('No suites yet')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(within(empty).getByText(/^A suite says/).textContent).toBe(
+      'A suite says what good means for an operation: the cases it runs and the checks each answer must pass.');
+    // The page's one New suite is the empty state's: the header drops its own, and there is no toolbar and no table.
+    expect(screen.getAllByRole('button', { name: 'New suite' })).toHaveLength(1);
+    const add = within(empty).getByRole('button', { name: 'New suite' });
+    expect(add.closest('.su-new')).toBeTruthy();
+    expect(await cssOf('suites.css')).toContain('.ev-page .su-new{display:contents;text-align:left;font-size:14px;color:var(--text)}');
+    // Beside the button, the quiet link to what a suite is, in a new tab.
+    const how = within(empty).getByRole('link', { name: 'How suites work' });
+    expect(how.getAttribute('href')).toBe(DOCS);
+    expect(how.getAttribute('target')).toBe('_blank');
+    expect(screen.queryByRole('toolbar', { name: 'Suites' })).toBeNull();
+    expect(screen.queryByRole('table', { name: 'Suites' })).toBeNull();
+    await user.click(add);
+    expect(await screen.findByRole('dialog')).toBeTruthy();
     cleanup();
-    at('#/suites', [READER, answer('GET', '/admin/v1/objects/suite', [])]);
-    expect((await screen.findByText(/^A suite says what good means for an operation/)).textContent).toBe(
-      'A suite says what good means for an operation: the cases it runs and the checks each answer must pass. A person with the change role adds one with New suite.');
+    // A filter left in the address does not turn "none yet" into "none match".
+    at('#/suites?q=smoke', [READER, answer('GET', '/admin/v1/objects/suite', [])]);
+    const read = (await screen.findByText('No suites yet')).closest('.empty') as HTMLElement;
+    expect(read.querySelector('.empty-i svg')).toBeTruthy();
+    expect(within(read).getByText(/^A person with the change role/).textContent).toBe(
+      'A person with the change role adds the first suite: the cases an operation runs and the checks each answer must pass.');
+    expect(screen.queryByRole('button', { name: 'New suite' })).toBeNull();
+    // The reader's one action is the docs, as the kit's outline button that is a link.
+    expect(within(read).getAllByRole('link')).toHaveLength(1);
+    const docs = within(read).getByRole('link', { name: 'Read about suites' });
+    expect(docs.getAttribute('href')).toBe(DOCS);
+    expect(docs.getAttribute('target')).toBe('_blank');
+    expect(docs.className.split(' ')).toEqual(['btn', 'out']);
     expect(screen.queryByText('bobr apply <file>')).toBeNull();
     expect(screen.queryByText(/bobr eval run/)).toBeNull();
+  });
+
+  it('draws one toolbar over the list: the search, Add filter, then the columns and the row height', async () => {
+    at('#/suites');
+    await findSuite('support-quality');
+    const bar = screen.getByRole('toolbar', { name: 'Suites' });
+    expect(within(bar).getByRole('textbox', { name: 'Search suites' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Search help' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    const end = within(bar).getByRole('button', { name: 'Columns' }).closest('.tb-r') as HTMLElement;
+    expect(within(end).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+    expect(screen.queryByLabelText('Filter suites')).toBeNull();
+    // Edge to edge, in the list's own scroll box, under a header that stays: no card, no page column.
+    expect(table().closest('.card')).toBeNull();
+    expect(table().closest('.content')).toBeNull();
+    expect(table().closest('.lbody')!.className).toContain('su-list');
+    expect(table().className).toContain('sticky');
   });
 
   it('filters by operation, dataset and text, in the address', async () => {
@@ -277,24 +368,127 @@ describe('suites tab', () => {
     ];
     const { user } = at('#/suites', [answer('GET', '/admin/v1/objects/suite', mixed), answer('GET', '/admin/v1/eval/runs', { runs: [] })]);
     await findSuite('rerank-smoke');
-    await user.type(screen.getByLabelText('Filter suites'), 'operation:support.reply{Enter}');
+    // A typed key:value becomes the field's chip on Enter, and leaves the search.
+    await user.type(search(), 'operation:support.reply{Enter}');
     await waitFor(() => expect(names()).toEqual(['reply-judged', 'reply-smoke']));
     expect(window.location.hash).toBe('#/suites?operation=support.reply');
-    window.location.hash = '#/suites?dataset=search-gold';
+    expect(search().value).toBe('');
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Operation is support.reply' })).toBeTruthy();
+    expect(counted()).toBe('2 of 3 suites');
+    // Plain words narrow the rows with every key, and keep the chip.
+    await user.type(search(), 'judged');
+    await waitFor(() => expect(names()).toEqual(['reply-judged']));
+    expect(query()).toEqual({ operation: 'support.reply', q: 'judged' });
+    // A chip's remove button drops its field and keeps the words. (The focus leaving the search commits its text
+    // first: the address ends the same.)
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Operation is support.reply' }));
+    await waitFor(() => expect(query()).toEqual({ q: 'judged' }));
+    // Add filter writes the same address a typed term does.
+    window.location.hash = '#/suites';
+    await waitFor(() => expect(names()).toHaveLength(3));
+    expect(search().value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
+    const pop = await screen.findByRole('dialog', { name: 'Add filter' });
+    await user.selectOptions(within(pop).getByRole('combobox', { name: 'Field' }), 'dataset');
+    await user.selectOptions(within(pop).getByRole('combobox', { name: 'Value' }), 'search-gold');
+    await user.click(within(pop).getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(names()).toEqual(['rerank-smoke']));
+    expect(window.location.hash).toBe('#/suites?dataset=search-gold');
+    // The address alone filters too, and the field shows its words.
     window.location.hash = '#/suites?q=helpful';
     await waitFor(() => expect(names()).toEqual(['reply-judged'])); // by the judge it names
-    window.location.hash = '#/suites?q=nothing-like-this';
-    expect(await screen.findByText('No suites match.')).toBeTruthy();
-    // In the card, under the table's header, as every other list says it.
-    expect(within(screen.getByRole('table', { name: 'Suites' })).getByText('No suites match.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/suites');
+    expect(search().value).toBe('helpful');
+  });
+
+  it('says so when no suite matches, with the way back', async () => {
+    const { user } = at('#/suites?q=nothing-like-this');
+    const none = (await screen.findByText('No suites match')).closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i svg')).toBeTruthy();
+    expect(within(none).getByText('Nothing matches these filters.')).toBeTruthy();
+    expect(screen.queryByText('No suites yet')).toBeNull();
+    // The toolbar stays, the search holding the text, and New suite stays in the header.
+    expect(search().value).toBe('nothing-like-this');
+    expect(screen.getAllByRole('button', { name: 'New suite' })).toHaveLength(1);
+    await user.click(within(none).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(names()).toHaveLength(3));
+    expect(window.location.hash).toBe('#/suites');
+    expect(search().value).toBe('');
+  });
+
+  it('says why a typed term is refused, and searches a word with a colon as text', async () => {
+    const { user } = at('#/suites');
+    await findSuite('support-quality');
+    await user.type(search(), 'operation:nope{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('Operation takes support.reply.');
+    expect(window.location.hash).toBe('#/suites');
+    expect(names()).toHaveLength(3);
+    // A word before a colon that is no field of the list is plain text: it finds nothing here.
+    await user.clear(search());
+    await user.type(search(), 'colour:red');
+    expect(await screen.findByText('No suites match')).toBeTruthy();
+    expect(query()).toEqual({ q: 'colour:red' });
+  });
+
+  it('hides a column from the columns menu, and keeps it hidden for this list', async () => {
+    const { user } = at('#/suites');
+    await findSuite('support-quality');
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const trend = await screen.findByRole('checkbox', { name: 'Trend' });
+    for (const fixed of ['Status', 'Suite', 'Actions']) expect((screen.getByRole('checkbox', { name: fixed }) as HTMLInputElement).disabled).toBe(true);
+    await user.click(trend);
+    await waitFor(() => expect(headers()).not.toContain('Trend'));
+    expect(localStorage.getItem('bobr-cols:suites')).toContain('trend');
+    expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
+  });
+
+  it('draws shorter rows from the row height menu, and keeps them for this list', async () => {
+    const { user } = at('#/suites');
+    await findSuite('support-quality');
+    await user.click(screen.getByRole('button', { name: 'Row height: Comfortable' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Compact' }));
+    await waitFor(() => expect(table().className).toContain('compact'));
+    expect(localStorage.getItem('bobr-density:suites')).toContain('compact');
+    expect(screen.getByRole('button', { name: 'Row height: Compact' })).toBeTruthy();
+  });
+
+  it('says where each cell goes in a phone row', async () => {
+    at('#/suites');
+    const row = await findSuite('support-quality');
+    // The trend stays off a phone. A second-line cell shows its header before the value, unless the cell says
+    // what it is by itself.
+    expect(cellOf(row, 'Trend').className).toContain('hide-phone');
+    for (const named of ['Dataset', 'Last result', 'Judges']) expect(cellOf(row, named).className).toContain('dtbl-named');
+    expect(cellOf(row, 'Checks').className).not.toContain('dtbl-named');
+    // The judges and the row's buttons stay in the row.
+    for (const kept of ['Dataset', 'Checks', 'Last result', 'Judges', '']) expect(cellOf(row, kept).className).not.toContain('hide-phone');
+    // The Last result reads as a phone row's other pairs do, its parts on one line after its label, and they wrap
+    // part by part when the row is short of room. The link is still the screen's own su-res.
+    expect(await within(cellOf(row, 'Last result')).findByRole('link')).toBe(cellOf(row, 'Last result').querySelector('.dtbl-v > a.su-res'));
+    const phone = (await cssOf('suites.css')).split('@media (max-width:767px)')[1];
+    expect(phone).toContain('.ev-page .su-list .su-res{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 8px}');
+  });
+
+  it('keeps violet for selection and focus: the trend and a hovered score are the text\'s own', async () => {
+    const css = await cssOf('suites.css');
+    expect(css).toContain('.ev-page .su-list .ev-tp circle{fill:var(--text-2)}');
+    expect(css).toContain('.ev-page .su-list .su-res:hover b{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}');
+    expect(css).not.toContain('violet');
+  });
+
+  it('draws the skeleton of a list while the suites load', async () => {
+    at('#/suites', [{ method: 'GET', path: '/admin/v1/objects/suite', reply: () => new Promise<never>(() => undefined) }]);
+    expect(await screen.findByRole('status', { name: 'Loading suites' })).toBeTruthy();
+    // Nothing says yet that the project has no suite: the header keeps New suite, and the toolbar is there.
+    expect(await screen.findByRole('button', { name: 'New suite' })).toBeTruthy();
+    expect(screen.getByRole('toolbar', { name: 'Suites' })).toBeTruthy();
     expect(screen.queryByText('No suites yet')).toBeNull();
   });
 
   it('says when the suites cannot be read', async () => {
     at('#/suites', [answer('GET', '/admin/v1/objects/suite', { error: { code: 'internal', message: 'boom' } }, 500)]);
     expect(await screen.findByText('boom')).toBeTruthy();
+    expect(screen.getByText('Suites did not load')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New suite' })).toBeTruthy();
   });
 });

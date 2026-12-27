@@ -1,10 +1,12 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One column's answer: its text, model, tokens, cost and latency, or its refusal.
+// One column's answer: its text, its model and vendor as tags that open their pages, the measures of the
+// call (tokens in and out, cost, duration, the prompt version) as chips, or its refusal.
 import { useState } from 'react';
-import { duration, money, tokens } from '../../lib/format';
 import { href } from '../../shell/route';
+import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
+import { EntityLink } from '../../ui/EntityLink';
 import { Button } from '../../ui/kit';
 import type { ColumnResult } from './run';
 
@@ -35,13 +37,15 @@ export function Result({ result }: { result: ColumnResult }) {
     <div className="pg-res">
       <pre className="pg-answer">{textOf(result.response?.content)}</pre>
       <div className="pg-meta">
+        {result.model && <EntityLink kind="model" name={result.model} variant="tag" />}
+        {result.vendor && <EntityLink kind="vendor" name={result.vendor} variant="tag" />}
         {/* Every call has a variant, default when the operation splits none: only another one is news. */}
-        {result.model && <span>{result.model + (result.vendor ? ` via ${result.vendor}` : '') + (result.variant && result.variant !== 'default' ? `, variant ${result.variant}` : '')}</span>}
-        <span>{`${tokens(u.input_tokens ?? 0)} in`}</span>
-        <span>{`${tokens(u.output_tokens ?? 0)} out`}</span>
-        <span>{money(result.cost_usd)}</span>
-        <span>{duration(result.latency_ms)}</span>
-        {v !== undefined && <span>{v === 0 ? 'draft' : `v${v}`}</span>}
+        {result.variant && result.variant !== 'default' && <Chip>{`variant ${result.variant}`}</Chip>}
+        <TokensChip n={u.input_tokens ?? 0} dir="in" />
+        <TokensChip n={u.output_tokens ?? 0} dir="out" />
+        <CostChip usd={result.cost_usd} />
+        <DurationChip ms={result.latency_ms} />
+        {v !== undefined && <Chip>{v === 0 ? 'draft' : `v${v}`}</Chip>}
       </div>
       <div className="pg-acts">
         <Button size="xs" aria-expanded={open} onClick={() => setOpen(!open)}>Request</Button>

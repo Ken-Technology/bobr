@@ -15,7 +15,7 @@ import type { ApiObject, ModelSpec, RouteVendor, ThinkingLevel } from '../../api
 import { patch, unlessDefault, useObjects } from '../../lib/objects';
 import { Combobox, MultiSelect, type Option } from '../../ui/Combobox';
 import { DateField } from '../../ui/DateField';
-import { ButtonTabs, KeyValueRows, NumberField, RowList, Section, Select, Switch } from '../../ui/form';
+import { ButtonTabs, KeyValueRows, NOT_SET, NumberField, RowList, Section, Select, Switch } from '../../ui/form';
 import type { FormContext, Problem } from '../../ui/formContext';
 import { Button, Field } from '../../ui/kit';
 import { ObjectEditor } from '../../ui/ObjectEditor';
@@ -156,7 +156,7 @@ function ModelForm({ draft, set, ctx }: FormProps): ReactElement {
         <div className="mf-grid">
           <Field label="Family" hint="Versions of one model line. An operation can name the family and follow its current model."
             data-field="family" error={errorFor('family')}>
-            <Combobox value={draft.family ?? null} options={familyOptions} allowCustom clearable placeholder="No family" disabled={readOnly}
+            <Combobox value={draft.family ?? null} options={familyOptions} allowCustom clearable placeholder={NOT_SET} disabled={readOnly}
               loading={families.loading && !families.data} onChange={(v) => set(patch(draft, { family: v || undefined }))} />
           </Field>
           <Field label="Catalog identity" hint="This model's id in the public model catalog, like acme/swift-3. The catalog sets it; leave it as is."
@@ -213,7 +213,7 @@ export function CapabilitiesFields({ value, onChange, stored, at, errorFor, disa
     <>
       <Field label="Thinking levels it accepts" hint="The levels it accepts. Leave it empty when the model has no thinking control." data-field={`${at}.thinking_levels`}
         error={errorFor(`${at}.thinking_levels`)}>
-        <MultiSelect value={levels} options={LEVELS} placeholder="No thinking control" disabled={disabled} onChange={pickLevels} />
+        <MultiSelect value={levels} options={LEVELS} placeholder={NOT_SET} disabled={disabled} onChange={pickLevels} />
       </Field>
       {levels.length > 0 && (
         <div className="mf-group" role="group" aria-labelledby={`${budgetsId}-l`} aria-describedby={`${budgetsId}-h`}

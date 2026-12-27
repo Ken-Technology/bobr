@@ -5,7 +5,6 @@
    screens; the call picker floats in a panel, under .pg-panel. The editor hosts (.pr-code) and
    the save dialog (.pr-dialog) are styled by prompts.css. */
 .pg{display:flex;flex:1;min-height:0;flex-direction:column}
-.pg .pg-wide{max-width:1600px}
 .pg .pg-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 .pg .pg-body{display:flex;flex-direction:column;gap:12px;padding:12px 16px 16px}
 .pg .pg-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
@@ -34,12 +33,12 @@
   .pg .pe-row-h .sp{display:none}
 }
 
-/* the run bar */
-.pg .pg-run{display:flex;flex-direction:column;gap:8px;margin:20px 0 16px}
-.pg .pg-run a{color:var(--violet)}
+/* what a run has to say, under the inputs: who may not run, the run's id, its error. Run itself is in the
+   page's header, and the row is drawn only when it holds a line. */
+.pg .pg-run{display:flex;flex-direction:column;gap:8px;margin:16px 0 0}
 
 /* the columns: side by side, up to four */
-.pg .pg-cols{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
+.pg .pg-cols{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr);margin-top:16px}
 .pg .pg-cols[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
 .pg .pg-cols[data-n="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
 .pg .pg-cols[data-n="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -52,7 +51,8 @@
 .pg .pg-res-t{margin:0;font-size:13.5px;font-weight:600;color:var(--red)}
 .pg .pg-res-m{margin:0;font-size:13px;overflow-wrap:anywhere}
 .pg .pg-answer{margin:0;font-family:var(--sans);font-size:13.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.pg .pg-meta{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* the tags and chips of a result: the wrapper lays them out, the kit draws them */
+.pg .pg-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .pg .pg-call{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .pg .pg-req{display:flex;flex-direction:column;gap:8px}
 .pg .pg-req pre{margin:0;padding:8px 10px;border-radius:8px;background:var(--well);font-family:var(--mono);font-size:12px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}

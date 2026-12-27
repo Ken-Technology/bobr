@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The kit page's group "controls": a button that is a link, the pill's tones, the switch in its two sizes and a
-// More menu with a row that is off. Each entry shows every state once.
+// The kit page's group "controls": a button that is a link, the pill's tones, a note line, the switch in its two
+// sizes and a More menu with a row that is off. Each entry shows every state once.
 import { type ReactNode, useState } from 'react';
 import { Button, Icon, Pill, Segmented } from './kit';
 import { MoreMenu } from './MoreMenu';
@@ -99,6 +99,25 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <Pill tone="red">guardrail</Pill><Pill tone="violet">selected</Pill>
           </span>
         </It>
+      </div>
+    ),
+  },
+  {
+    title: 'Note line: one sentence beside a step\'s fields, and a warning',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <p className="note"><Icon name="info" size={14} /><span>bobr keeps only the key&apos;s hash.</span></p>
+          <small>.note: an icon, then one sentence, on the tinted surface</small>
+        </div>
+        <div className="kit-it grow">
+          <p className="note warn"><Icon name="warn" size={14} /><span>This key is shown once. Copy it now.</span></p>
+          <small>.note.warn: the amber tint and an amber icon; the words stay in the text color</small>
+        </div>
+        <div className="kit-it" style={{ width: 240, maxWidth: '100%' }}>
+          <p className="note warn"><Icon name="warn" size={14} /><span>Summary not built yet; numbers may still change while the last steps arrive.</span></p>
+          <small>a sentence that wraps: the icon stays on its first line</small>
+        </div>
       </div>
     ),
   },

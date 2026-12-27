@@ -8,9 +8,10 @@
 // open it hears Escape and the arrows wherever the focus is, also on the page; a key that a control inside already
 // used (preventDefault) is left alone, as ui/kit.tsx's Panel leaves it. A press on a part of it that takes no focus
 // (a label, a separator, its padding) puts the focus on the panel itself. Children that are a function get close,
-// to call when something was chosen. It never sticks out at a side of the screen, and it opens on the other side of
-// its button when it would leave the bottom of the window (the top, for placement up); drawn above its button it
-// has the class flip, never up, which is a screen's own. A row's text in a
+// to call when something was chosen. It never sticks out at a side of its room, and it opens on the other side of
+// its button when it would leave the room's bottom (its top, for placement up); drawn above its button it has the
+// class flip, never up, which is a screen's own. Its room is the window, or what the boxes around it that scroll
+// or clip leave of it (roomOf): in a peek's body or under a sheet's bar it is not cut. A row's text in a
 // span.pop-t ends in an ellipsis when it is too long for the panel. A caller that passes open decides when it is
 // open, and hears each wish to open or close through onOpenChange.
 import { type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
@@ -25,6 +26,39 @@ const NO_ARROWS = ['text', 'search', 'checkbox'];
 // GAP is the space between the button and the panel, EDGE what the panel keeps to a side of the window.
 const GAP = 6;
 const EDGE = 8;
+
+// Room is the part of the window a layer can be seen in, in the window's own coordinates.
+export interface Room { top: number; right: number; bottom: number; left: number }
+
+const CLIPS = ['auto', 'scroll', 'hidden', 'clip'];
+
+// roomOf is the room a layer hung on el has: the window, cut by every box around el that scrolls or clips (a
+// peek's body, a sheet's form, a panel, a card). A layer is drawn inside such a box, so the box's edge is where it
+// would be cut, not the window's: a button just under a sheet's bar has the whole window above it and no room
+// there. The walk stops at a box fixed to the window (a sheet), which the boxes around it do not cut, and passes
+// a plain box that an absolutely placed one is not placed in. A box that is not laid out (no size) is not counted.
+export function roomOf(el: Element): Room {
+  const room: Room = { top: 0, left: 0, right: document.documentElement.clientWidth || window.innerWidth, bottom: window.innerHeight };
+  let placed = getComputedStyle(el).position;
+  for (let box = el.parentElement; box && placed !== 'fixed' && box !== document.body && box !== document.documentElement; box = box.parentElement) {
+    const style = getComputedStyle(box);
+    if (placed === 'absolute' && (style.position === 'static' || style.position === '')) continue;
+    placed = style.position;
+    const x = CLIPS.includes(style.overflowX);
+    const y = CLIPS.includes(style.overflowY);
+    if (!x && !y) continue;
+    const r = box.getBoundingClientRect();
+    if (y && box.clientHeight > 0) {
+      room.top = Math.max(room.top, r.top + box.clientTop);
+      room.bottom = Math.min(room.bottom, r.top + box.clientTop + box.clientHeight);
+    }
+    if (x && box.clientWidth > 0) {
+      room.left = Math.max(room.left, r.left + box.clientLeft);
+      room.right = Math.min(room.right, r.left + box.clientLeft + box.clientWidth);
+    }
+  }
+  return room;
+}
 
 // A key press as the document and as React hand it over.
 interface Key { key: string; target: EventTarget | null; defaultPrevented: boolean; preventDefault(): void; stopPropagation(): void }
@@ -79,7 +113,7 @@ export function Popover({ label, button, children, role = 'menu', align = 'start
   const now = useRef({ onKey, setOpen });
   now.current = { onKey, setOpen };
 
-  // An opened popover never leaves the screen. It goes to the other side of its button when the side asked for has
+  // An opened popover never leaves its room. It goes to the other side of its button when the side asked for has
   // no room for it and the other has more, and it slides back in by what sticks out at the left or the right. It
   // places itself again when the window or its own content changes size.
   useLayoutEffect(() => {
@@ -88,9 +122,10 @@ export function Popover({ label, button, children, role = 'menu', align = 'start
     if (!open || !p || !w) return;
     const place = () => {
       const b = w.getBoundingClientRect();
+      const room = roomOf(w);
       const need = p.offsetHeight + GAP + EDGE;
-      const above = b.top;
-      const below = window.innerHeight - b.bottom;
+      const above = b.top - room.top;
+      const below = room.bottom - b.bottom;
       const fits = need <= (placement === 'up' ? above : below);
       // A panel with no height is not laid out (a test's page): it stays on the side asked for.
       const other = p.offsetHeight > 0 && !fits && (placement === 'up' ? below > above : above > below);
@@ -103,8 +138,8 @@ export function Popover({ label, button, children, role = 'menu', align = 'start
       const r = p.getBoundingClientRect();
       // The opening animation draws it a little smaller than it will be.
       const grow = Math.max(0, (p.offsetWidth - r.width) / 2);
-      const over = r.right + grow - (window.innerWidth - EDGE);
-      const dx = over > 0 ? -over : Math.max(0, EDGE - (r.left - grow));
+      const over = r.right + grow - (room.right - EDGE);
+      const dx = over > 0 ? -over : Math.max(0, room.left + EDGE - (r.left - grow));
       if (r.width && dx) p.style.setProperty('translate', `${dx}px`);
     };
     place();

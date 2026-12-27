@@ -63,8 +63,14 @@ function parts(state: CodeMirror['state'], v: CodeMirror['view']): Omit<CodeMirr
     '.cm-line': { padding: '0 10px' },
     '.cm-gutters': { backgroundColor: 'var(--well)', color: 'var(--faint)', borderRight: '1px solid var(--line)' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--sel)' },
-    '.pr-var': { color: 'var(--violet)', backgroundColor: 'var(--violet-tint)', borderRadius: '3px' },
-    '.pr-include': { color: 'var(--green)', backgroundColor: 'var(--green-bg)', borderRadius: '3px' },
+    // A variable and an include are marked as the kit marks a value in a snippet: a grey tint and a heavier
+    // weight, no color (violet is for selection and focus, green for what runs or passes). An include names
+    // another prompt, so it is underlined too.
+    '.pr-var': { color: 'var(--text)', backgroundColor: 'var(--sel)', borderRadius: '4px', fontWeight: '500' },
+    '.pr-include': {
+      color: 'var(--text)', backgroundColor: 'var(--sel)', borderRadius: '4px', fontWeight: '500',
+      textDecoration: 'underline dotted var(--line-strong)', textUnderlineOffset: '3px',
+    },
   });
   const heights = new Map<number, Extension>(); // one theme per count, made once
   const minHeight = (lines: number) => {

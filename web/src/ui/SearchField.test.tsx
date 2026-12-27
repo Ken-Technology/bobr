@@ -96,6 +96,21 @@ describe('SearchField', () => {
     expect(a.getAttribute('aria-describedby')).toBe(`${a.id}-err`);
   });
 
+  it('rests on the strong line, as every form field does: 3:1 against the surface, where the hairline is not', async () => {
+    const sheet = await look();
+    const rest = /(?:^|\n)\.srch\{([^}]*)\}/.exec(sheet)![1];
+    // The field kept the hairline when the form's fields moved to --line-strong.
+    expect(rest).toContain('box-shadow:inset 0 0 0 1px var(--line-strong)');
+    expect(rest).not.toContain('var(--line)');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const form = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/form.css`, 'utf8');
+    expect(form).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
+    // The focus and the error still outrank the rest: each rule comes after it and names one thing more.
+    expect(sheet.indexOf(`${RING}{`)).toBeGreaterThan(sheet.indexOf('.srch{'));
+    expect(sheet.indexOf('.srch.err{')).toBeGreaterThan(sheet.indexOf('.srch{'));
+  });
+
   it('draws the violet focus ring outside the red one while it has an error', async () => {
     const sheet = await look();
     expect(sheet).toContain(`${RING}{box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}`);

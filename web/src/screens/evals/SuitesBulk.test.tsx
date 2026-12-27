@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import type { Change } from '../../api/types';
 import { changeSetFixtures, sets } from '../../fixtures/changeSets';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -27,6 +27,9 @@ afterEach(() => {
 const box = (name: string) => screen.findByRole('checkbox', { name: new RegExp(`^Select ${name}`) });
 const specOf = (name: string) => suiteObjects.find((s) => s.name === name)?.spec as { repeats?: number; cap_usd?: number } | undefined;
 const bar = () => screen.getByRole('group', { name: 'Selected suites' });
+// said is the toast an apply shows. The list's footer counts its rows in a status of its own, so the toast is
+// looked for among the toasts and not by the role alone.
+const said = () => waitFor(() => within(document.querySelector('.toasts') as HTMLElement).getByRole('status'));
 
 describe('suites bulk edits', () => {
   it('sets repeats and a spend cap on two suites in one change set', async () => {
@@ -58,7 +61,7 @@ describe('suites bulk edits', () => {
     expect(item('support-smoke')).toContain('Raised how many times each case runs to 3 (was 1).');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
 
-    const status = await screen.findByRole('status');
+    const status = await said();
     expect(status.textContent).toContain('Set 3 runs of each case and a spend cap of $5.00 on 2 suites.');
     expect(status.textContent).toContain('One entry in history.');
     expect(specOf('support-quality')).toMatchObject({ repeats: 3, cap_usd: 5 });
@@ -86,7 +89,7 @@ describe('suites bulk edits', () => {
     await user.type(field, 'smoke-check');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Renamed suite support-smoke to smoke-check.');
+    expect((await said()).textContent).toContain('Renamed suite support-smoke to smoke-check.');
     expect(await box('smoke-check')).toBeTruthy();
     expect(screen.queryByRole('checkbox', { name: /^Select support-smoke/ })).toBeNull();
   });
@@ -103,7 +106,7 @@ describe('suites bulk edits', () => {
     const apply = await within(dialog).findByRole('button', { name: 'Delete 2 suites' });
     expect(apply.className).toContain('danger');
     await user.click(apply);
-    const status = await screen.findByRole('status');
+    const status = await said();
     expect(status.textContent).toContain('Deleted 2 suites.');
     expect(status.textContent).toContain('One entry in history.');
     expect(suiteObjects.map((s) => s.name)).toEqual(['support-quality']);
@@ -213,7 +216,7 @@ describe('suites bulk edits, more', () => {
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).getByText('support-smoke').closest('li')!.textContent).toContain("Took the project's spend cap again (was $10.00).");
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
-    expect((await screen.findByRole('status')).textContent).toContain("Set the project's spend cap on 2 suites.");
+    expect((await said()).textContent).toContain("Set the project's spend cap on 2 suites.");
     expect(specOf('support-quality')).not.toHaveProperty('cap_usd');
     expect(specOf('support-smoke')).not.toHaveProperty('cap_usd');
   });
@@ -231,7 +234,7 @@ describe('suites bulk edits, more', () => {
     expect(within(list).queryByText('support-smoke')).toBeNull();
     expect(dialog.textContent).toContain('Already as asked, left as is: support-smoke.');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
-    const status = await screen.findByRole('status');
+    const status = await said();
     expect(status.textContent).toContain('Set 3 runs of each case on 1 suite.');
     expect(status.textContent).not.toContain('One entry in history.');
   });
@@ -245,7 +248,7 @@ describe('suites bulk edits, more', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     await user.click(await within(dialog).findByRole('button', { name: 'Delete 3 suites' }));
     expect(await screen.findByText('No suites yet')).toBeTruthy();
-    const status = screen.getByRole('status');
+    const status = await said();
     expect(status.textContent).toContain('Deleted 3 suites. One entry in history.');
     await user.click(within(status).getByRole('button', { name: 'Undo all 3' }));
     const undo = await screen.findByRole('dialog', { name: /^Undo · / });

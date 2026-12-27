@@ -195,7 +195,7 @@ describe('budgets bulk', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Apply 1 change' }));
     expect(await screen.findByText(/^Edited 1 budget\./)).toBeTruthy();
     const fc = () => within(screen.getByRole('link', { name: 'fc' }).closest('tr')!);
-    await waitFor(() => expect(fc().getByText('hard')).toBeTruthy());
+    await waitFor(() => expect(fc().getByText('Hard')).toBeTruthy());
     expect(fc().getByText(/^Total since .*, Europe\/Berlin$/)).toBeTruthy();
   });
 
