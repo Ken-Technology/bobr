@@ -181,10 +181,12 @@ function agentTag(agent: string): ReactElement {
 
 type Ran = { agent?: string; operation?: string; model?: string; vendor?: string };
 
-// headOf is the two lines under a step's name. meta: its status in a word, then its row's measures. tags: the
+// headOf is the two lines under a step's name. meta: its status in a word, then its row's measures, which go to
+// the next line together when they do not fit beside a long status, so no chip is left alone on it. tags: the
 // records it ran for, as linked tags in one order (agent, operation, model, vendor), then what kind of step it
-// is, as plain chips in the room the tags leave (StepKind: "through bobr", "Model call"), so the measures are
-// not pushed to a second line. A step that ran for no record has no tags line: its kind follows its measures.
+// is, as plain chips of the same line (StepKind: "through bobr", "Model call"). The line wraps: in a narrow
+// column a chip that does not fit beside the tags starts the next line, whole, and none is cut at the column's
+// edge. A step that ran for no record has no tags line: its kind follows its measures.
 // An operation, a model and a vendor open their own cards (EntityLink); a name the registry does not have says
 // so there.
 function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?: ReactNode } {
@@ -193,8 +195,10 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
     meta: (
       <>
         <StatusMark {...stepStatus(row, below)} word className="sd-st" />
-        <StepChips row={row} all />
-        {!tagged && <StepKind row={row} bare />}
+        <span className="chips">
+          <StepChips row={row} all />
+          {!tagged && <StepKind row={row} bare />}
+        </span>
       </>
     ),
     tags: tagged && (
@@ -203,7 +207,7 @@ function headOf(row: StepRow, o: Ran, below?: number): { meta: ReactNode; tags?:
         {o.operation && <EntityLink kind="operation" name={o.operation} variant="tag" />}
         {o.model && <EntityLink kind="model" name={o.model} variant="tag" />}
         {o.vendor && <EntityLink kind="vendor" name={o.vendor} variant="tag" />}
-        <StepKind row={row} />
+        <StepKind row={row} bare />
       </>
     ),
   };
@@ -289,8 +293,9 @@ function Attempts({ node, ms }: { node: CallNode; ms: number }): ReactElement {
       {a.vendor && <EntityLink kind="vendor" name={a.vendor} />}
       <span className="mono muted">{a.vendor_model}</span>
       <span className="chips">
-        <DurationChip ms={a.latency_ms} fail={a.status === 'error'} />
-        {a.error_kind && <Chip tone="fail" title={a.error_kind}>{errorWords(a.error_kind)}</Chip>}
+        {/* The attempt's mark says that it failed: its time and its reason are plain. */}
+        <DurationChip ms={a.latency_ms} />
+        {a.error_kind && <Chip title={a.error_kind}>{errorWords(a.error_kind)}</Chip>}
         {a.cost_usd > 0 && <CostChip usd={a.cost_usd} />}
       </span>
     </span>,

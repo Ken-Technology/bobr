@@ -60,6 +60,24 @@ export function failedIn(t: Pick<TraceSummary, 'errors' | 'failed_steps' | 'firs
   return t.failed_steps.length ? { step: t.failed_steps[0], more: t.failed_steps.length - 1 } : undefined;
 }
 
+// FailedTrace is what a session's or a user's status reads of one of its traces.
+export type FailedTrace = Pick<TraceSummary, 'status' | 'name' | 'failed_steps' | 'root_status' | 'errors'>;
+
+// worstStatus is the one status of a session or a user: the worst of its traces, by the mapping the trace list
+// gives a row (summaryStatus), so a session whose only failing trace went on after its failed step is amber
+// "Recovered" in the sessions list, as that trace is in the trace list, and never a red cross over it. errors
+// is the record's count: the failed steps of its traces, and for a session its failed calls outside any trace.
+// traces are the failing traces of the record that are at hand. One that failed itself makes it an error.
+// When every error is a failed step of a trace that went on, it recovered. Errors the traces at hand do not
+// account for are a failed call outside any trace, or a trace not read yet: undefined, and the caller says
+// which (ErrorsMark, scopeStatus.tsx).
+export function worstStatus(errors: number, traces: FailedTrace[] | undefined): 'ok' | 'recovered' | 'error' | undefined {
+  if (errors <= 0) return 'ok';
+  const failing = (traces ?? []).filter((t) => t.status === 'error');
+  if (failing.some((t) => summaryStatus(t) === 'error')) return 'error';
+  return failing.length > 0 && failing.reduce((n, t) => n + t.errors, 0) >= errors ? 'recovered' : undefined;
+}
+
 // RANGES are the ranges the trace, session and user lists share with the call list: four that end now, and all
 // time, which has no start (hours 0). The address names one under range=; none is the last 24 hours.
 export const RANGES = [

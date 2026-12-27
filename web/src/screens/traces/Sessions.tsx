@@ -3,8 +3,12 @@
 
 // The sessions page, #/traces/sessions: the sessions of a time range, a table row each (two lines on a
 // phone) that opens the session. It is built as the trace list is (TraceList.tsx), without a peek: the
-// Toolbar (range, scope, search, Add filter, then columns and row height) sits above the ListBody, which
-// holds the DataTable. The range or the dates and the filter text, q, live in the address.
+// Toolbar (the saved views, range, scope, search, Add filter, then columns and row height) sits above the
+// ListBody, which holds the DataTable. The range or the dates and the filter text, q, live in the address.
+// The header and the toolbar are the trace list's: the header's "Send a call", and the saved views as the
+// toolbar's first control (TraceViews). A saved view is a view of the trace list, so picking one opens that
+// list; this scope saves none of its own. The footer counts as the trace list's does.
+// A row's status is the worst of its traces, as the trace list marks them (scopeStatus.tsx).
 //
 // The filter is one text. The server reads four keys of a session (user, environment, tag, cost) and nothing
 // of a user, and neither route searches: the terms the server reads go to it as q, and the rest is read off the
@@ -14,26 +18,33 @@
 // both too.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
 import { ApiError, type Query } from '../../api/client';
-import { ago, count, utcStamp } from '../../lib/format';
+import { ago, count, money, utcStamp } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
+import { useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Chip, CostChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { EntityLink } from '../../ui/EntityLink';
 import { splitTerms, termOf, withTerm } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
 import { Button } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
-import { countText, filterRows, type ListField, readListText } from '../../ui/listTools';
+import { filterRows, type ListField, readListText } from '../../ui/listTools';
 import { RangeChip } from '../../ui/RangeChip';
 import { SearchField } from '../../ui/SearchField';
-import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { ViewPicker } from '../../ui/ViewPicker';
+import { isPreset, type ViewList } from '../analytics/analytics';
+import { SendCall } from '../calls/SendCall';
 import { SESSION_FIELDS } from './filterKeys';
-import { ALL_TIME, at, counted, PAGE, RANGE_OPTIONS, rangeSince, rangeView, type SessionSummary, timeOf, usePaged } from './list';
+import { ALL_TIME, at, counted, listHref, PAGE, RANGE_OPTIONS, rangeSince, rangeView, type SessionSummary, timeOf, usePaged, viewParams } from './list';
+import { UserLink } from './scopeLinks';
+import { ErrorsMark, type Failing, useFailing } from './scopeStatus';
 import { ScopeSwitch, useNow } from './TraceList';
+
+// ErrorsMark is a session's or a user's status mark (scopeStatus.tsx).
+export { ErrorsMark };
 
 type Kind = 'sessions' | 'users';
 // ScopePlace is a sessions or users list's address: its range or its dates, and its filter text.
@@ -59,25 +70,37 @@ export function scopeHref(kind: Kind, p: ScopePlace): string {
 const placeOf = (query: URLSearchParams): ScopePlace =>
   ({ range: rangeOf(query), since: timeOf(query, 'since'), until: timeOf(query, 'until'), q: query.get('q')?.trim() || undefined });
 
-// ErrorsMark is a session's or a user's status: failing once one of its traces or calls failed. A row shows
-// the mark alone; a page's header shows it with its words (word).
-export function ErrorsMark({ errors, word }: { errors: number; word?: boolean }): ReactElement {
-  const label = errors > 0 ? countText(errors, errors, 'errors') : 'No errors';
-  return <StatusMark value={errors > 0 ? 'error' : 'ok'} label={label} word={word} />;
-}
+// errorsCell is an errors total in its column: a plain number, as every count of these lists is, and nothing
+// for none, which the table draws as its dash. The row's status mark says that it failed; the number says how
+// often, and takes no color of its own.
+export const errorsCell = (n: number): ReactNode => (n > 0 ? count(n) : null);
 
-// errorsCell is an errors total as the lists' chips are: a red chip above zero, a plain one for none.
-export const errorsCell = (n: number): ReactNode => <Chip tone={n > 0 ? 'fail' : 'neutral'}>{count(n)}</Chip>;
+// TraceViews is the toolbar's first control on the sessions and users pages: the trace list's saved views, in
+// the place the trace list has them. A view is a view of the trace list, so a pick opens that list with it, and
+// "All traces" opens the list as it starts; these two scopes save no view of their own.
+export function TraceViews(): ReactElement {
+  const me = useSession().principal?.name ?? '';
+  const views = useApi<ViewList>('/admin/v1/views');
+  const saved = (views.data?.views ?? []).filter((v) => v.page === 'traces');
+  return (
+    <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={false}
+      defaultLabel="All traces" onDefault={() => navigate(listHref({}))} error={views.error}
+      onPick={(name, shared) => {
+        const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
+        if (v) navigate(listHref(viewParams(v)));
+      }} />
+  );
+}
 
 // emptyOf is what a list with no session or user in its range says: what one is, and one way on (the
 // longest range, from there all time, and from there every trace). place is the address, for a list on dates.
 export function emptyOf(kind: Kind, range: string, place?: ScopePlace): ListEmpty {
   const view = rangeView({ range, since: place?.since, until: place?.until });
   const all = !view.dated && view.value === ALL_TIME;
-  // The header has no filled button on these pages: the state's one action is the filled one.
-  const on = all ? <Button variant="primary" href="#/traces">See all traces</Button>
-    : !view.dated && view.value === '30d' ? <Button variant="primary" href={scopeHref(kind, { range: ALL_TIME })}>Show all time</Button>
-      : <Button variant="primary" href={scopeHref(kind, { range: '30d' })}>Show the last 30 days</Button>;
+  // The header keeps the page's one filled button, "Send a call", so this one is outlined, as the trace list's is.
+  const on = all ? <Button href="#/traces">See all traces</Button>
+    : !view.dated && view.value === '30d' ? <Button href={scopeHref(kind, { range: ALL_TIME })}>Show all time</Button>
+      : <Button href={scopeHref(kind, { range: '30d' })}>Show the last 30 days</Button>;
   return {
     icon: kind === 'sessions' ? 'hist' : 'users',
     title: all ? `No ${kind} yet` : view.dated ? `No ${kind} in this range` : `No ${kind} in the ${view.label.toLowerCase()}`,
@@ -94,8 +117,10 @@ const keyed = (word: string, fields: FilterField[]) => fields.some((f) => word.r
 // browser, and the others are sent to the server as q. text is what the search's plain words look in.
 // The search field applies its plain words as they are typed, in place of the address; Enter or leaving the
 // field settles them as one step of the history, and a key:value typed there joins the filter then.
-export function useScopeList<T>(kind: Kind, query: URLSearchParams, o: {
-  path: string; fields: FilterField[]; local: ListField<T>[]; text(row: T): (string | undefined)[];
+// failing answers a row's failing traces, for its status mark (useFailing): the rows are read by id, the row's
+// session or user id.
+export function useScopeList<T extends { errors: number }>(kind: Kind, query: URLSearchParams, o: {
+  path: string; fields: FilterField[]; local: ListField<T>[]; text(row: T): (string | undefined)[]; id(row: T): string;
 }) {
   const place = placeOf(query);
   const range = rangeView(place);
@@ -172,9 +197,13 @@ export function useScopeList<T>(kind: Kind, query: URLSearchParams, o: {
     },
   };
 
+  const scoped = (row: T) => ({ id: o.id(row), errors: row.errors });
+  const failed = useFailing(kind === 'sessions' ? 'session_id' : 'user_id', window, rows.map(scoped));
+  const failing = (row: T) => failed(scoped(row));
+
   const [one, many] = kind === 'sessions' ? ['session', 'sessions'] : ['user', 'users'];
   return {
-    place, range, now, rows, list, refused, go,
+    place, range, now, rows, list, refused, go, failing,
     chip: {
       value: range.value, options: range.options,
       onCustom: (since: string, until: string) => go({ range: undefined, since, until }),
@@ -204,22 +233,24 @@ const sessionText = (s: SessionSummary) => [s.session_id, s.user_id];
 // What the search field's help says of a list whose search is plain words.
 export const SCOPE_HELP = 'Plain words look in the ids on the rows that are loaded.';
 
-export function sessionColumns(now: Date): Column<SessionSummary>[] {
+// failing answers a row's failing traces (useFailing), for its status: without it a session with errors is an
+// error, as the server counts it.
+export function sessionColumns(now: Date, failing?: (s: SessionSummary) => ReturnType<Failing>): Column<SessionSummary>[] {
   return [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
-      cell: (s) => <ErrorsMark errors={s.errors} /> },
+      cell: (s) => <ErrorsMark errors={s.errors} {...failing?.(s)} /> },
     // The title: an id, so in the code font. rowHref makes it the link.
     { key: 'session', header: 'Session', mono: true, hideable: false, cell: (s) => s.session_id },
-    { key: 'user', header: 'User', phone: 'hide', cell: (s) => (s.user_id ? <EntityLink kind="user" name={s.user_id} mono /> : null) },
+    { key: 'user', header: 'User', phone: 'hide', cell: (s) => (s.user_id ? <UserLink id={s.user_id} /> : null) },
     { key: 'first', header: 'First (UTC)', label: 'First', phone: 'hide', cell: (s) => utcStamp(s.first_at) },
     { key: 'last', header: 'Last', phone: 'end', cell: (s) => <span className="tl-muted" title={at(s.last_at)}>{ago(s.last_at, now)}</span> },
-    // Totals over the session: plain right-aligned numbers, named on a phone ("Traces 2"); the cost and the
-    // errors are chips, as the trace and call lists draw a row's measures.
+    // Totals over the session: plain right-aligned numbers, the cost and the errors too (a measure is a chip
+    // only in a list of calls and of traces), each named on a phone ("Traces 2").
     { key: 'traces', header: 'Traces', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => count(s.traces) },
     { key: 'calls', header: 'Calls', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => count(s.calls) },
-    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (s) => <CostChip usd={s.cost_usd} /> },
-    { key: 'errors', header: 'Errors', phone: 'line', phoneLabel: true, cell: (s) => errorsCell(s.errors) },
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => money(s.cost_usd) },
+    { key: 'errors', header: 'Errors', align: 'right', phone: 'line', phoneLabel: true, cell: (s) => errorsCell(s.errors) },
   ];
 }
 
@@ -235,13 +266,16 @@ export function SessionTable({ rows, columns, density, stickyHeader, empty }: {
 }
 
 export function Sessions({ query }: { query: URLSearchParams }): ReactElement {
-  const l = useScopeList<SessionSummary>('sessions', query, { path: '/admin/v1/sessions', fields: SESSION_FIELDS, local: NO_LOCAL, text: sessionText });
+  const l = useScopeList<SessionSummary>('sessions', query, {
+    path: '/admin/v1/sessions', fields: SESSION_FIELDS, local: NO_LOCAL, text: sessionText, id: (s) => s.session_id,
+  });
   const [density, setDensity] = useDensity('traces-sessions');
-  const cols = useColumns('traces-sessions', sessionColumns(l.now));
+  const cols = useColumns('traces-sessions', sessionColumns(l.now, l.failing));
   return (
     <div className="tl">
-      <SectionHeader tab="traces" />
+      <SectionHeader tab="traces" actions={<SendCall header />} />
       <Toolbar label="Sessions" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <TraceViews />
         <RangeChip label="Time range" {...l.chip} />
         <ScopeSwitch value="sessions" />
         <SearchField {...l.search} placeholder="Search sessions" help={SCOPE_HELP} />

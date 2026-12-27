@@ -79,13 +79,18 @@ describe('sessions', () => {
       .toEqual(['Status', 'Session', 'User', 'First (UTC)', 'Last', 'Traces', 'Calls', 'Cost', 'Errors']);
     const rows = rowsOf(table);
     expect(rows).toHaveLength(3);
-    // One status: the mark. A session with a failed trace or call is failing, and its count of them is red.
-    expect(within(rows[0]).getByRole('img', { name: '1 error' }).getAttribute('data-tone')).toBe('fail');
+    // One status: the mark. Its failing traces could not be read here (the fixture has no trace route), so a
+    // session with errors is an error, as the server counts it.
+    expect((await within(rows[0]).findByRole('img', { name: '1 error' })).getAttribute('data-tone')).toBe('fail');
     expect(within(rows[1]).getByRole('img', { name: 'No errors' }).getAttribute('data-tone')).toBe('ok');
-    // The errors and the cost are chips, as the trace list draws a row's measures: red above zero, plain for none.
-    const chipsOf = (row: HTMLElement) => [...row.querySelectorAll('td .chip')].map((c) => [c.textContent, c.classList.contains('fail')]);
-    expect(chipsOf(rows[0])).toEqual([['$0.01', false], ['1', true]]);
-    expect(chipsOf(rows[1])).toEqual([['$0.0021', false], ['0', false]]);
+    // The totals are plain numbers at the right of their columns, the cost and the errors too: no chip, no red
+    // count beside the mark that already says it failed. No errors is the table's dash, not a 0.
+    expect(table.querySelector('td .chip')).toBeNull();
+    for (const row of rows) {
+      const right = within(row).getAllByRole('cell').slice(-4);
+      expect(right.map((c) => c.classList.contains('r'))).toEqual([true, true, true, true]);
+    }
+    expect(cells(rows[1]).slice(3)).toEqual([expect.stringMatching(/ago$/), '0', '1', '$0.0021', NONE]);
     expect(table.querySelector('.dtbl-bad')).toBeNull();
     expect(table.querySelector('.st')).toBeNull(); // no dot-and-word status
     expect(within(rows[0]).getByRole('rowheader').textContent).toBe('sess-42');
@@ -98,10 +103,11 @@ describe('sessions', () => {
     expect(within(rows[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
 
-    // one toolbar: the range, the scope, the search, Add filter, then the columns and the row height. No second
-    // row of tabs, no cards of the page's own.
+    // one toolbar, the trace list's: the saved views, the range, the scope, the search, Add filter, then the
+    // columns and the row height. No second row of tabs, no cards of the page's own.
     const bar = screen.getByRole('toolbar', { name: 'Sessions' });
     const order = [
+      within(bar).getByRole('button', { name: 'View: All traces' }),
       within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
       within(bar).getByRole('group', { name: 'Scope' }),
       within(bar).getByRole('textbox', { name: 'Search sessions' }),
@@ -112,7 +118,7 @@ describe('sessions', () => {
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy();
     }
-    expect(within(order[1]).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]))
+    expect(within(order[2]).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]))
       .toEqual([['All', 'false'], ['Sessions', 'true'], ['Users', 'false']]);
     expect(screen.queryByRole('navigation', { name: 'Traces' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Session cards' })).toBeNull();
@@ -120,11 +126,116 @@ describe('sessions', () => {
     expect(Date.parse(sent(calls)[0].query.get('since')!)).toBe(NOW.getTime() - 24 * HOUR);
     expect(sent(calls)[0].query.get('limit')).toBe('50');
     expect(sent(calls)[0].query.get('q')).toBeNull();
-    await user.click(order[0]);
+    await user.click(order[1]);
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 7 days' }));
     await waitFor(() => expect(sent(calls)).toHaveLength(2));
     expect(Date.parse(sent(calls)[1].query.get('since')!)).toBe(NOW.getTime() - 168 * HOUR);
     expect(location.hash).toBe('#/traces/sessions?range=7d');
+  });
+
+  it('a session\'s status is the worst of its traces, as the trace list marks them', async () => {
+    // Three sessions with one error each. sess-42's failing trace went on after its failed step; sess-50's
+    // failed itself; sess-77's error is a call outside any trace, so no failing trace accounts for it.
+    const rows = [S42, session('sess-50'), session('sess-77'), S99];
+    const failing = [
+      summary(2, { session_id: 'sess-42', status: 'error', errors: 1, failed_steps: ['search'], root_status: 'ok' }),
+      summary(3, { session_id: 'sess-50', status: 'error', errors: 1, failed_steps: ['invoke_agent support-bot'], root_status: 'error' }),
+    ];
+    const routes: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/sessions', reply: () => ({ body: { sessions: rows } }) },
+      { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: failing } }) },
+    ];
+    const { calls } = renderWithApp({ routes, hash: '#/traces/sessions' });
+    const table = await screen.findByRole('table', { name: 'Sessions' });
+    const mark = (i: number) => rowsOf(table)[i].querySelector<HTMLElement>('td.dtbl-ic [role="img"]')!;
+    const said = (i: number) => [mark(i).getAttribute('aria-label'), mark(i).getAttribute('data-tone')];
+    // Until its traces are read, a session with errors has an empty ring: no red cross that turns amber.
+    expect(said(3)).toEqual(['No errors', 'ok']);
+    await waitFor(() => expect(said(0)).toEqual(['Recovered', 'warn']));
+    expect(said(1)).toEqual(['1 error', 'fail']);
+    expect(said(2)).toEqual(['1 error', 'fail']);
+    expect(said(3)).toEqual(['No errors', 'ok']);
+    // One read for the page's rows: the traces the server calls an error, over the list's own range.
+    const asked = calls.filter((c) => c.path === '/admin/v1/traces');
+    expect(asked).toHaveLength(1);
+    // It names the sessions that have an error, so it never pages through the failing traces of all the others.
+    expect([asked[0].query.get('q'), asked[0].query.get('limit'), asked[0].query.get('order')])
+      .toEqual(['session:sess-42,sess-50,sess-77 status:error', '200', '-started_at']);
+    expect(asked[0].query.get('since')).toBe(sent(calls)[0].query.get('since'));
+  });
+
+  it('reads the failing traces of many sessions in parts the filter can hold, and a session\'s next page only while it needs one', async () => {
+    // Sixty sessions whose ids are 36 characters: more than one filter text (2048 characters) holds. The first
+    // session's one failing trace is on the second page of its part.
+    const ids = Array.from({ length: 60 }, (_, i) => `${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`);
+    const of = (i: number) => summary(100 + i, { session_id: ids[i], status: 'error', errors: 1, failed_steps: ['search'], root_status: 'ok' });
+    const routes: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/sessions', reply: () => ({ body: { sessions: ids.map((id) => session(id)) } }) },
+      { method: 'GET', path: '/admin/v1/traces', reply: (r) => {
+        const asked = ids.map((id, i) => [id, i] as const).filter(([id]) => r.query.get('q')!.includes(id)).map(([, i]) => i);
+        if (r.query.get('cursor')) return { body: { traces: [of(0)] } };
+        return { body: { traces: asked.filter((i) => i > 0).map(of), next_cursor: 'more' } };
+      } },
+    ];
+    const { calls } = renderWithApp({ routes, hash: '#/traces/sessions' });
+    const table = await screen.findByRole('table', { name: 'Sessions' });
+    await waitFor(() => expect(within(table).getAllByRole('img', { name: 'Recovered' })).toHaveLength(60));
+    const asked = calls.filter((c) => c.path === '/admin/v1/traces');
+    expect(asked.every((c) => c.query.get('q')!.length <= 2048)).toBe(true);
+    // The first part has a second page, for its first session; the second part's one page answers all of it.
+    expect(asked.map((c) => c.query.get('cursor'))).toEqual([null, 'more', null]);
+  });
+
+  it('a list with no error reads no trace, and a session waits as an empty ring while its traces are read', async () => {
+    let answer: (() => void) | undefined;
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/traces',
+      reply: () => new Promise((done) => {
+        answer = () => done({ body: { traces: [summary(2, { session_id: 'sess-42', status: 'error', errors: 1, failed_steps: ['search'], root_status: 'ok' })] } });
+      }),
+    };
+    const quiet: FixtureRoute = { method: 'GET', path: '/admin/v1/sessions', reply: () => ({ body: { sessions: [S99] } }) };
+    const first = renderWithApp({ routes: [quiet, slow], hash: '#/traces/sessions' });
+    await screen.findByRole('table', { name: 'Sessions' });
+    expect(first.calls.some((c) => c.path === '/admin/v1/traces')).toBe(false);
+
+    cleanup();
+    renderWithApp({ routes: [list, slow], hash: '#/traces/sessions' });
+    const table = await screen.findByRole('table', { name: 'Sessions' });
+    const ring = await within(rowsOf(table)[0]).findByRole('img', { name: 'Reading its traces' });
+    expect(ring.getAttribute('data-tone')).toBe('none');
+    await waitFor(() => expect(answer).toBeTruthy());
+    answer!();
+    expect((await within(rowsOf(table)[0]).findByRole('img', { name: 'Recovered' })).getAttribute('data-tone')).toBe('warn');
+  });
+
+  it('keeps the trace list\'s header button and its saved views, which open the trace list', async () => {
+    const views: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/views',
+      reply: () => ({ body: { views: [
+        { project: 'demo', name: 'slow-runs', owner: '', page: 'traces', query: { measures: ['traces'], where: 'env:staging', order: '-duration_ms' }, updated_at: '2026-11-20T09:00:00Z', updated_by: 'bobr' },
+        { project: 'demo', name: 'cost-by-operation', owner: '', page: 'analytics', query: { measures: ['cost_usd'], by: ['operation'] }, updated_at: '2026-11-20T09:00:00Z', updated_by: 'bobr' },
+      ] } }),
+    };
+    const { user } = renderWithApp({ routes: [list, detail, views], hash: '#/traces/sessions?range=7d' });
+    await screen.findByRole('table', { name: 'Sessions' });
+    // The header's one filled button, as on Traces.
+    const send = screen.getByRole('link', { name: 'Send a call' });
+    expect(send.closest('.hdr-bar .acts')).toBeTruthy();
+    expect(send.getAttribute('href')).toBe('#/quickstart');
+    // The saved views are the toolbar's first control, as on Traces.
+    const bar = screen.getByRole('toolbar', { name: 'Sessions' });
+    const slot = within(bar).getByRole('button', { name: 'View: All traces' });
+    expect(bar.querySelector('button')).toBe(slot);
+    await user.click(slot);
+    const pop = await screen.findByRole('dialog', { name: 'Saved views' });
+    // Only the trace list's views, and no way to save one: this scope keeps none of its own.
+    await within(pop).findByText('Slow runs');
+    expect(within(pop).queryByText('Cost by operation')).toBeNull();
+    expect(within(pop).queryByRole('button', { name: /^Save/ })).toBeNull();
+    await user.click(within(pop).getByText('Slow runs'));
+    await waitFor(() => expect(location.hash.startsWith('#/traces?')).toBe(true));
+    expect(new URLSearchParams(location.hash.split('?')[1]).get('view')).toBe('slow-runs');
   });
 
   it('a press on a row opens the session', async () => {
@@ -140,8 +251,7 @@ describe('sessions', () => {
     const cellOf = (header: string) => within(rowsOf(table)[0]).getAllByRole('cell').find((c) => c.querySelector('.dtbl-lbl')?.textContent === header)!;
     expect(cellOf('Last').classList.contains('dtbl-aside')).toBe(true); // at the end of the first line
     for (const h of ['Traces', 'Calls', 'Cost', 'Errors']) expect(cellOf(h).className, h).not.toMatch(/hide-phone|dtbl-aside/);
-    for (const h of ['Traces', 'Calls', 'Errors']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(true); // "Traces 2"
-    expect(cellOf('Cost').classList.contains('dtbl-named')).toBe(false); // its chip says dollars: "$0.01" needs no name
+    for (const h of ['Traces', 'Calls', 'Cost', 'Errors']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(true); // "Traces 2"
     for (const h of ['User', 'First (UTC)']) expect(cellOf(h).classList.contains('hide-phone'), h).toBe(true);
   });
 
@@ -193,7 +303,7 @@ describe('sessions', () => {
     expect(empty.querySelector('.empty-b')?.textContent).toBe('A session is every trace and call sent with the same session id.');
     const actions = [...empty.querySelectorAll('.empty-a > *')];
     expect(actions.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Show the last 30 days', '#/traces/sessions?range=30d']]);
-    expect(actions[0].classList.contains('pri')).toBe(true); // the page's one filled button: its header has none
+    expect(actions[0].classList.contains('pri')).toBe(false); // outlined: the header's "Send a call" is the page's one filled button
     expect(screen.getByRole('toolbar', { name: 'Sessions' })).toBeTruthy(); // the toolbar stays over an empty list
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
 
@@ -387,7 +497,10 @@ describe('sessions', () => {
     const header = screen.getByRole('heading', { name: 'sess-42' }).closest('header')!;
     const crumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('link').at(-1)!;
     expect([crumb.textContent, crumb.getAttribute('href')]).toEqual(['Sessions', '#/traces/sessions']);
-    expect(within(header).getByText('1 error')).toBeTruthy(); // the status, a mark with its words
+    // The status, a mark with its words: the worst of its traces, as the trace list marks them. Its one failing
+    // trace went on after the failed step, so the session recovered: amber, not a red cross.
+    expect(within(header).getByText('Recovered').getAttribute('data-tone')).toBe('warn');
+    expect(within(header).queryByText('1 error')).toBeNull();
 
     // the totals as tiles; Traces and Errors open the trace list at this session, from its first time on
     const asked = (name: string) => new URLSearchParams(screen.getByRole('link', { name }).getAttribute('href')!.split('?')[1]);
@@ -495,13 +608,13 @@ describe('sessions', () => {
 });
 
 describe('sessions: eval actions', () => {
-  it('the header holds the two actions, held when a trace is sensitive, with the reason in a line of the page', async () => {
+  it('the header holds the two actions; with a sensitive trace it holds neither, and a chip after its status says why', async () => {
     renderWithApp({ routes: [detail], hash: '#/traces/sessions/sess-42' });
     let header = (await screen.findByRole('heading', { name: 'sess-42' })).closest('header')!;
     for (const name of ['Add session to dataset', 'Send to labels']) {
       expect((await within(header).findByRole('button', { name })).getAttribute('aria-disabled')).toBeNull();
     }
-    expect(screen.queryByRole('note')).toBeNull();
+    expect(screen.queryByText('Sensitive')).toBeNull();
 
     const secret: FixtureRoute = {
       method: 'GET', path: '/admin/v1/sessions/sess-42',
@@ -510,16 +623,12 @@ describe('sessions: eval actions', () => {
     cleanup();
     renderWithApp({ routes: [secret, detail], hash: '#/traces/sessions/sess-42' });
     header = (await screen.findByRole('heading', { name: 'sess-42' })).closest('header')!;
-    // The sentence is the reason line of the two held buttons: words on the page, over the tiles, which each
-    // button is described by.
-    const line = await screen.findByRole('note');
-    expect(line.textContent).toBe('Sensitive session: no dataset or label keeps its text');
-    expect(header.contains(line)).toBe(false);
-    expect(line.compareDocumentPosition(screen.getByRole('link', { name: 'Traces, 2' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const name of ['Add session to dataset', 'Send to labels']) {
-      const b = await within(header).findByRole('button', { name });
-      expect(b.getAttribute('aria-disabled')).toBe('true');
-      expect(b.getAttribute('aria-describedby')).toBe(line.id);
-    }
+    // The chip is the trace page's own, with the sentence as its description. A button that could do nothing is
+    // not drawn, and no banner stands over the tiles.
+    const chip = await within(header).findByText('Sensitive', { selector: '.chip' });
+    expect(document.getElementById(chip.closest('[tabindex="0"]')!.getAttribute('aria-describedby')!)!.textContent)
+      .toBe('Sensitive session: no dataset or label keeps its text');
+    expect(document.querySelector('.note')).toBeNull();
+    expect(within(header).queryByRole('button')).toBeNull();
   });
 });

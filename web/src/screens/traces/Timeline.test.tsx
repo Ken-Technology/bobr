@@ -59,6 +59,18 @@ describe('trace view: timeline', () => {
     expect(await within(await screen.findByRole('region', { name: 'Step' })).findByRole('heading', { name: 'execute_tool lookup_order', level: 2 })).toBeTruthy();
   });
 
+  it('indents a step by its depth in the tree, as the tree does, and says its level', async () => {
+    const s7 = { ...S3, span_id: '00f067aa0ba90209', parent_span_id: S2.span_id, name: 'late child',
+      started_at: new Date(Date.parse(S1.started_at) + 1000).toISOString(), ended_at: new Date(Date.parse(S1.started_at) + 1050).toISOString(), latency_ms: 50 };
+    renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans: [...AGENT_SPANS, s7] }), ...fixtures], hash: HASH });
+    const rows = rowsOf(await timeline());
+    const depth = rows.map((li) => [nameOf(li), li.style.getPropertyValue('--depth'), li.getAttribute('aria-level')]);
+    expect(depth).toEqual([
+      ['invoke_agent support-bot', '0', '1'], ['chat small-1', '1', '2'], ['execute_tool lookup_order', '1', '2'], ['late child', '2', '3'],
+      ['retrieval', '1', '2'], ['execute_tool refund', '1', '2'], ['chat large-1', '1', '2'],
+    ]);
+  });
+
   it('names a step as its tree row does: a model step with its model in the code font, a call by its operation', async () => {
     const node = { ...AGENT_CALL, parent_span_id: S1.span_id };
     const { user } = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, calls: [node] }), ...fixtures], hash: HASH });
