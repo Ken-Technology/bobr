@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseTerm } from '../../ui/filter';
-import { hasTextSearch, isSearchTerm, SEARCH_FIELDS, searchFieldOf, searchOf, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
+import { hasTextSearch, isSearchTerm, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
 
 // The keys internal/core/traces.go reads, without type (a step's type is not on a trace's row).
 const SERVER = ['name', 'user', 'session', 'tenant', 'environment', 'release', 'tag', 'status', 'operation', 'model', 'tool', 'agent', 'step', 'failed',
@@ -96,6 +96,38 @@ describe('the search term', () => {
     expect(withSearch('', 'name', 'refund status:ok')).toBe('status:ok name:refund*');
     expect(withSearch('tag:beta name:old*', 'name', 'status:error support bot -user:user-7')).toBe('tag:beta status:error -user:user-7 name:"support bot"*');
     expect(searchOf(withSearch('', 'text', 'order 1042 status:error'), 'text')).toBe('order 1042');
+  });
+
+  it('takes a word for a term only when its key is one the trace filter has', () => {
+    // Every key the server reads, the short one for the environment, a metadata key and the keys that are only typed.
+    for (const key of [...SERVER, 'env', 'type', 'text', 'input', 'output', 'meta.plan', 'meta.plan-name']) expect(isTerm(`${key}:x`), key).toBe(true);
+    expect(isTerm('-status:ok')).toBe(true);
+    expect(isTerm('cost:>0.01')).toBe(true);
+    // A name with a colon in it is a name: its first word is no key.
+    for (const word of ['chat:completion', '-chat:completion', 'colour:red', 'meta.:x', 'meta:x', 'status:', 'status', 'http://shop.example']) {
+      expect(isTerm(word), word).toBe(false);
+    }
+  });
+
+  it('knows a word that starts a term: a key of the filter and its colon, with a value or none yet', () => {
+    for (const word of ['status:', 'status:e', '-status:', 'meta.plan:', 'env:', 'cost:>', 'name:"sup']) expect(startsTerm(word), word).toBe(true);
+    for (const word of ['status', 'chat:', 'chat:completion', ':x', '-', 'meta.:', 'http://shop.example']) expect(startsTerm(word), word).toBe(false);
+  });
+
+  it('searches a name that holds a colon as the name it is', () => {
+    expect(withSearch('', 'name', 'chat:completion')).toBe('name:chat:completion*');
+    expect(searchOf('name:chat:completion*', 'name')).toBe('chat:completion');
+    expect(withSearch('status:error', 'name', 'chat:completion v2')).toBe('status:error name:"chat:completion v2"*');
+    expect(withSearch('', 'text', 'order:1042')).toBe('text:order:1042');
+    // Beside a real term the name is still the search.
+    expect(withSearch('', 'name', 'chat:completion status:error')).toBe('status:error name:chat:completion*');
+  });
+
+  it('knows the place of the one term the search field shows: the first of its shape', () => {
+    expect(searchPlace('status:error name:invoke* name:zzz*', 'name')).toBe(1);
+    expect(searchPlace('name:exact name:zzz*', 'name')).toBe(1);
+    expect(searchPlace('status:error', 'name')).toBe(-1);
+    expect(searchPlace('text:a text:b', 'text')).toBe(0);
   });
 
   it('searches an address as text: a word with :// is no term', () => {

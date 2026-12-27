@@ -4,9 +4,9 @@
 // EvalActions are the trace and session views' two ways into evals: add the trace (or the session's traces)
 // to a dataset of the same subject through the audited from-traces route, or send it to the label queue of a
 // rubric of the same subject. Each is a button with a popover under it that lists the datasets or the rubrics;
-// the list is read only once the popover opens. A pick that worked closes the popover and says its answer in a
-// toast; the API's error stays in the popover. Both are off on anything sensitive: no dataset or label keeps
-// its text.
+// the list is read only once the popover opens, and one that cannot be read says why there, with a way to try
+// again. A pick that worked closes the popover and says its answer in a toast; the API's error stays in the
+// popover. Both are off on anything sensitive: no dataset or label keeps its text.
 import { type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
@@ -25,8 +25,12 @@ const DATASETS = '/admin/v1/eval/datasets';
 const RUBRICS = '/admin/v1/objects/rubric';
 
 // Choices are a pick's rows, inside its popover: act runs on the one pressed. A pick that worked closes the
-// popover and says its answer in a toast; the API's error stays here, under the rows.
-function Choices({ choices, empty, act, close }: { choices?: Choice[]; empty: string; act(name: string): Promise<string>; close(): void }) {
+// popover and says its answer in a toast; the API's error stays here, under the rows. While the list is read
+// the popover holds a loading box; a list that cannot be read (failed) says why in its place, with "Try again"
+// (retry).
+function Choices({ choices, failed, retry, empty, act, close }: {
+  choices?: Choice[]; failed?: unknown; retry(): void; empty: string; act(name: string): Promise<string>; close(): void;
+}) {
   const [state, setState] = useState<{ busy?: boolean; error?: unknown }>({});
   const run = async (name: string) => {
     setState({ busy: true });
@@ -40,7 +44,8 @@ function Choices({ choices, empty, act, close }: { choices?: Choice[]; empty: st
   };
   return (
     <>
-      {!choices && <div className="ev-wait" aria-busy="true" aria-label="Loading" />}
+      {!choices && failed === undefined && <div className="ev-wait" aria-busy="true" aria-label="Loading" />}
+      {!choices && failed !== undefined && <ErrorState error={failed} onRetry={retry} />}
       {choices && !choices.length && <p className="muted ev-none">{empty}</p>}
       {choices?.map((c) => (
         <button key={c.name} type="button" className="menu-row" disabled={state.busy} onClick={() => void run(c.name)}>
@@ -63,7 +68,10 @@ function DatasetPick({ subject, traceIds, name, close }: { subject: Subject; tra
     const skipped = Object.entries(c.skipped ?? {}).map(([why, n]) => `, ${count(n)} skipped (${why.replace(/_/g, ' ')})`).join('');
     return `Added ${count(c.added)} to ${dataset}. ${count(c.changed)} changed, ${count(c.unchanged)} unchanged${skipped}.`;
   };
-  return <Choices choices={choices} act={act} close={close} empty={`No ${subject} datasets yet: bobr dataset create <name> --subject ${subject}`} />;
+  return (
+    <Choices choices={choices} failed={list.error} retry={list.reload} act={act} close={close}
+      empty={`No ${subject} datasets yet: bobr dataset create <name> --subject ${subject}`} />
+  );
 }
 
 function RubricPick({ subject, traceIds, close }: { subject: Subject; traceIds: string[]; close(): void }) {
@@ -75,7 +83,7 @@ function RubricPick({ subject, traceIds, close }: { subject: Subject; traceIds: 
     if (r.added > 0) return `Queued ${count(r.added)} ${r.added === 1 ? 'trace' : 'traces'} for ${rubric}.`;
     return r.duplicates > 0 ? `Queued nothing for ${rubric}: it is already in the queue.` : `Queued nothing for ${rubric}: it was skipped.`;
   };
-  return <Choices choices={choices} act={act} close={close} empty={`No ${subject} rubrics yet`} />;
+  return <Choices choices={choices} failed={list.error} retry={list.reload} act={act} close={close} empty={`No ${subject} rubrics yet`} />;
 }
 
 // Action is one of the two buttons and the popover under it. A sensitive trace turns the button off.

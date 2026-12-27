@@ -614,6 +614,20 @@ describe('calls: the toolbar', () => {
     expect(within(chips()).getByRole('button', { name: 'Remove filter: Status is Error' })).toBeTruthy();
   });
 
+  it('a second term of the search\'s shape is a chip: the field shows one term, and every other one can be seen and removed', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls?q=operation%3Asupp*%20operation%3Azzz*%20vendor%3Afake-a&job_id=j1' });
+    await screen.findByRole('toolbar', { name: 'Calls' });
+    expect(search().value).toBe('supp');
+    const labels = () => within(chips()).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label'));
+    expect(labels()).toEqual(['Remove filter: Operation starts with zzz', 'Remove filter: Vendor is fake-a', 'Remove filter: Batch job is j1']);
+    await user.click(within(chips()).getByRole('button', { name: 'Remove filter: Operation starts with zzz' }));
+    await waitFor(() => expect(hashQuery().get('q')).toBe('operation:supp* vendor:fake-a'));
+    expect(search().value).toBe('supp');
+    // Clear all leaves the field's own term, and nothing else.
+    await user.click(within(chips()).getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/calls?q=operation%3Asupp*'));
+  });
+
   it('reads old links: one parameter per facet, tier counted from 1, and the drill-through with dates', async () => {
     const { calls } = renderWithApp({ routes, hash: '#/calls?operation=support.reply&tier=2&since=2026-11-20&until=2026-11-21' });
     await rowOf(/support\.reply/);
@@ -660,6 +674,36 @@ describe('calls: the toolbar', () => {
     // The default view opens every call.
     await user.click(within(await openViews(user, 'View: Slow, changed')).getByRole('button', { name: 'All calls' }));
     await waitFor(() => expect(window.location.hash).toBe('#/calls'));
+  });
+
+  it('a view in the address that no saved view has is not open: the picker shows the default and the address loses it, in place', async () => {
+    atEnd();
+    const views = [sv('slow', '', 'calls', { measures: ['calls'], where: 'latency:>5000', window: '7d' }), sv('costs', 'ana@example.com', 'dashboard', {})];
+    renderWithApp({ routes: [...routes, viewsRoute(views)], hash: `#/calls/${A}?q=status%3Aerror&view=gone` });
+    const before = history.length;
+    await screen.findByRole('toolbar', { name: 'Calls' });
+    // The rest of the address stays, the open call too, and Back does not return to the unknown name.
+    await waitFor(() => expect(window.location.hash).toBe(`#/calls/${A}?q=status%3Aerror`));
+    expect(history.length).toBe(before);
+    expect(within(bar()).getByRole('button', { name: 'View: All calls, changed' })).toBeTruthy();
+    expect(within(bar()).getByRole('button', { name: 'All calls · All time' })).toBeTruthy();
+    expect(screen.queryByText(/Gone/)).toBeNull();
+    // A name only another page's view has is not a view of this list either.
+    window.location.hash = '#/calls?view=costs';
+    await waitFor(() => expect(window.location.hash).toBe('#/calls'));
+    expect(within(bar()).getByRole('button', { name: 'View: All calls' })).toBeTruthy();
+    // A saved view's name stays.
+    window.location.hash = '#/calls?q=latency%3A%3E5000&range=7d&view=slow';
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow' })).toBeTruthy();
+    expect(hashQuery().get('view')).toBe('slow');
+  });
+
+  it('keeps the view the address names while the saved views cannot be read', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/views', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'The views did not load.' } } }) };
+    renderWithApp({ routes: [...routes, down], hash: '#/calls?view=slow' });
+    await rowOf(/support\.reply/);
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/calls?view=slow');
   });
 
   it('saves the list as a view with its filter and its range, and says so', async () => {
