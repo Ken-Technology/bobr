@@ -36,15 +36,19 @@
 .hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .hdr-crumbs a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 .hdr .sep{flex:none;color:var(--faint)}
-/* the page's own name is in the title below, so in a line too long for its box it is cut before a crumb is */
-.crumb-here{flex-shrink:999;font-weight:500;color:var(--text-2)}
+/* the page's own name is in the title below, so in a line too long for its box it is cut before a crumb is; it
+   keeps a few letters, so the line never ends in a slash */
+.crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}
 .crumb-here::after{content:attr(data-label)}
 .hdr-bar{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px 0 20px;min-width:0}
 .hdr-crumbs + .hdr-bar{height:46px}
 .hdr-bar > svg{color:var(--muted)}
 .hdr .title{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
-.idchip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 6px 0 7px;border:0;border-radius:6px;background:var(--hover);color:var(--muted);font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em;white-space:nowrap;flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.idchip{display:inline-flex;align-items:center;gap:5px;height:22px;max-width:100%;min-width:0;padding:0 6px 0 7px;border:0;border-radius:6px;background:var(--hover);color:var(--muted);font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em;white-space:nowrap;flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
 .idchip:hover{background:var(--sel);color:var(--text)}
+/* the chip never shrinks to make room, so a short id is never cut; one wider than its place (max-width) is cut with
+   an ellipsis, and the copy icon beside it keeps its size */
+.idchip-v{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* a quiet link: beside an empty state's button, under a card */
 .qlink{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;font-weight:500}
 .qlink:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
@@ -147,8 +151,14 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   /* the bar wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right, and wrap there */
   .hdr-crumbs{height:34px;padding:8px 8px 0 16px}
   .hdr-bar,.hdr-crumbs + .hdr-bar{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
-  .hdr .tabs{height:auto;align-self:stretch;margin-top:-9px;margin-bottom:-9px}
+  /* tabs take a row of their own under the title and the actions, from the bar's left edge, down to the header's line */
+  .hdr .tabs{order:3;flex-basis:100%;align-self:stretch;height:36px;margin:0 0 -9px}
   .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
+  /* a finger needs more than a 19px line: a crumb and a quiet link take a tap 7px above and below and 4px beside,
+     without moving the layout. A crumb cuts its text, which would cut a pseudo-element too, so its own box grows. */
+  .hdr-crumbs a{margin:-7px -4px;padding:7px 4px}
+  .qlink{position:relative}
+  .qlink::after{content:"";position:absolute;inset:-7px -4px}
   .content{padding:18px 16px 32px}
   .empty{padding:40px 20px}
   /* a row of tabs or chips scrolls sideways, with no scrollbar, rather than wrap or run off the screen */
