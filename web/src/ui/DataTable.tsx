@@ -72,8 +72,9 @@ export interface Column<R> {
 
 // RowGroup is a group row with more than a word: its label, how many rows the group holds (a muted number after
 // the label) and what sits at its right end (a small action, a menu). Rows with the same key share one group row;
-// a key of '' draws none.
-export interface RowGroup { key: string; label: ReactNode; count?: number; end?: ReactNode }
+// a key of '' draws none. noun is what the count counts, one and many: with it the number reads "3 operations",
+// not a bare 3.
+export interface RowGroup { key: string; label: ReactNode; count?: number; noun?: readonly [one: string, many: string]; end?: ReactNode }
 
 export interface Sort { key: string; dir: 'asc' | 'desc' }
 
@@ -396,6 +397,23 @@ export function DataTable<R>(p: {
     }
   }
 
+  // A list whose rows open a page has no row to focus: its tab stop is the row's link. From that link J and the
+  // down arrow go to the next row's link, K and the up arrow to the one before, over a group row or a sub-row.
+  // Not with Ctrl, Cmd or Alt, which are the browser's. A list whose rows open in place has its row's own keys
+  // above, and J and K there are the panel's beside it (ui/Peek.tsx).
+  function linkKeyDown(e: KeyboardEvent<HTMLTableRowElement>) {
+    if (e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof HTMLElement) || !e.target.classList.contains('dtbl-link')) return;
+    const down = e.key === 'j' || e.key === 'J' || e.key === 'ArrowDown';
+    if (!down && e.key !== 'k' && e.key !== 'K' && e.key !== 'ArrowUp') return;
+    const step = down ? 'nextElementSibling' : 'previousElementSibling';
+    let to = e.currentTarget[step];
+    while (to && !to.querySelector('.dtbl-link')) to = to[step];
+    const link = to?.querySelector<HTMLElement>('.dtbl-link');
+    if (!link) return;
+    e.preventDefault();
+    link.focus();
+  }
+
   const left = sorted.length - shown.length;
   const selId = `${id}-sel`;
 
@@ -495,7 +513,9 @@ export function DataTable<R>(p: {
                       {typeof group === 'object' ? (
                         <div className="dtbl-band-in">
                           <span className="dtbl-band-l">{group.label}</span>
-                          {group.count !== undefined && <span className="dtbl-band-n">{count(group.count)}</span>}
+                          {group.count !== undefined && (
+                            <span className="dtbl-band-n">{count(group.count)}{group.noun && ` ${group.noun[group.count === 1 ? 0 : 1]}`}</span>
+                          )}
                           {!nothing(group.end) && <span className="dtbl-band-end">{group.end}</span>}
                         </div>
                       ) : group}
@@ -507,7 +527,7 @@ export function DataTable<R>(p: {
                   aria-current={key === activeKey ? 'true' : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
                   onClick={(onRowClick || rowHref) && ((e) => rowClick(e, row))}
-                  onKeyDown={onRowClick && ((e) => rowKeyDown(e, row))}
+                  onKeyDown={onRowClick ? (e) => rowKeyDown(e, row) : rowHref ? linkKeyDown : undefined}
                 >
                   {selectable && (
                     <td className="dtbl-ck" data-keep={whole} onClick={(e) => e.target === e.currentTarget && toggle(key, e.shiftKey)}>

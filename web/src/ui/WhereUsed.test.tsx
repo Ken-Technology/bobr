@@ -96,7 +96,8 @@ describe('WhereUsed', () => {
     const suites = await screen.findByRole('list', { name: 'Suites' });
     const a = within(suites).getByRole('link', { name: 'support-quality' });
     expect(a.getAttribute('href')).toBe('#/evals?suite=support-quality');
-    expect(a.className).toBe('ent mono');
+    // A suite's name is a name, not an id: the text's font.
+    expect(a.className).toBe('ent');
   });
 
   it("reads the object's references and lists each group with its rows", async () => {
