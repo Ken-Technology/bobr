@@ -211,7 +211,7 @@ After you change `.env`, run `docker compose up -d` again.
 
 ## Sign-in with OpenID Connect
 
-Without it, the app signs in with an admin key. To let people sign in with your identity provider, register bobr there with the redirect URL `<BOBR_PUBLIC_URL>/auth/callback` (for example `https://bobr.example.com/auth/callback`), then add to `.env`:
+Without it, the app signs in with a bobr API key of the role `read` or higher, such as the admin key. To let people sign in with your identity provider, register bobr there with the redirect URL `<BOBR_PUBLIC_URL>/auth/callback` (for example `https://bobr.example.com/auth/callback`), then add to `.env`:
 
 ```sh
 BOBR_PUBLIC_URL=https://bobr.example.com
