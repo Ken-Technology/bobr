@@ -5,6 +5,8 @@
 // range at the right of its header as a link to the calls behind it, and has a control that opens it large.
 import type { ReactElement, ReactNode } from 'react';
 import { ChartCard } from '../../ui/ChartCard';
+import type { Rest } from '../../ui/charts/fold';
+import { ChartRest } from '../../ui/charts/frame';
 import { traceMeasure } from '../traces/list';
 import { DashChart, drillFor } from './DashChart';
 import { groupOf, type Plan, type Scope, shapeOf, whereOf } from './plan';
@@ -32,11 +34,12 @@ export function emptyOf(c: ChartDef, scope: Scope): string {
   return whereOf(c, scope) ? `No ${things} match this filter` : `No ${things} in this range`;
 }
 
-export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor, byLabel, cardActions, words }: {
+export function DashGrid({ charts, scope, plan, answerOf, restOf, reload, now, expandFor, byLabel, cardActions, words }: {
   charts: ChartDef[];
   scope: Scope;
   plan: Plan;
   answerOf(id: string): Answer;
+  restOf?(key: string): Rest | undefined; // what a chart says of its rest (useCards), by the chart's key
   reload(): void;
   now: Date;
   expandFor(c: ChartDef): string;
@@ -59,7 +62,12 @@ export function DashGrid({ charts, scope, plan, answerOf, reload, now, expandFor
             total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined}
             totalHref={shape ? drillFor(c, shape, scope) : undefined}
             actions={cardActions?.(c)}>
-            {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={now} words={words} />}
+            {shape && (
+              // The card answers for its own chart alone, whatever the chart is titled: another card may have the title too.
+              <ChartRest.Provider value={() => restOf?.(c.key)}>
+                <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={now} words={words} />
+              </ChartRest.Provider>
+            )}
           </ChartCard>
         );
       })}

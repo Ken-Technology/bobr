@@ -119,7 +119,7 @@ function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddr
           empty={none ? emptyOf(c, scope) : undefined}
           total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined}>
           {shape && (
-            <ChartRest.Provider value={restOf}>
+            <ChartRest.Provider value={() => restOf(c.key)}>
               <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />
             </ChartRest.Provider>
           )}
