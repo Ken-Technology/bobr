@@ -120,7 +120,7 @@ describe('the kit page\'s table group', () => {
     expect(brief.container.querySelector('.card table.dtbl.brief')).not.toBeNull();
     cleanup();
     const grouped = draw('DataTable: group rows with a count and an action');
-    expect([...grouped.container.querySelectorAll('.dtbl-band-in')].map((b) => b.textContent)).toEqual(['large-12', 'small-11']);
+    expect([...grouped.container.querySelectorAll('.dtbl-band-in')].map((b) => b.textContent)).toEqual(['large-12 operations', 'small-11 operation']);
     expect(screen.getByRole('button', { name: 'Actions for large-1' })).toBeTruthy();
     cleanup();
     const docked = draw('BulkBar docked at the foot of its list');
