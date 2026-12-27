@@ -6,9 +6,11 @@
 // few slices of calls (first tries that hit or miss the cache, cut at the length limit, errors, and
 // fallbacks to another vendor), each with every dimension and the sums the measures are made from.
 // The numbers come from the hour and the operation alone, so every range and dimension add up to the
-// same totals. Fixtures are for the demo only: the parser here is a small copy of the grammar, and
-// the server's (internal/analytics/where.go) is the one the app trusts.
+// same totals. Under ?fixture=empty the query is answered over no calls: the transport empties GET
+// lists, and this read is a POST. Fixtures are for the demo only: the parser here is a small copy of
+// the grammar, and the server's (internal/analytics/where.go) is the one the app trusts.
 import type { components } from '../../api/schema';
+import { emptyDemo } from '../../fixtures/empty';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { BYS, MEASURES } from './analytics';
 
@@ -404,8 +406,9 @@ function windowMs(w: string): number {
 }
 
 // answer is the fixture's POST /admin/v1/query, the server's rules in small: the catalog, at most two
-// by, the grammar, limit and the window limits, compare, order and saved.
-export function answer(body: QuerySpec, now: number, views: SavedView[] = []): { status?: number; body: unknown } {
+// by, the grammar, limit and the window limits, compare, order and saved. With empty the project has
+// no calls: the same checks, columns and filters, no row, and every total 0.
+export function answer(body: QuerySpec, now: number, views: SavedView[] = [], empty = false): { status?: number; body: unknown } {
   if (body.window !== undefined) return invalid('window is only for saved views: send since and until');
   let spec = body;
   if (body.saved) {
@@ -450,8 +453,10 @@ export function answer(body: QuerySpec, now: number, views: SavedView[] = []): {
   if (om[1] === 'delta:' && !compare) return invalid('order delta: needs compare');
 
   const shift = compare === 'week' ? 7 * DAY : until - since;
-  const cur = sumUp(since, until, now, by, filters, interval);
-  const prev = compare ? sumUp(since - shift, until - shift, now, by, filters, interval) : undefined;
+  const sum = (from: number, to: number) =>
+    (empty ? { groups: new Map<string, Group>(), total: zero() } : sumUp(from, to, now, by, filters, interval));
+  const cur = sum(since, until);
+  const prev = compare ? sum(since - shift, until - shift) : undefined;
   const valuesOf = (s: Sums) => measures.map((m) => round(VALUE[m](s)));
 
   // Rank the keys by the order over the window, keep limit and fold the rest into _other.
@@ -614,7 +619,7 @@ export function analyticsFixtures(): FixtureRoute[] {
         } catch {
           return invalid('the body is not JSON');
         }
-        return answer(spec, Date.now(), views);
+        return answer(spec, Date.now(), views, emptyDemo());
       },
     },
     ...viewFixtures(views),
