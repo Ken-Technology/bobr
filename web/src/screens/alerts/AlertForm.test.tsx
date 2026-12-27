@@ -414,9 +414,14 @@ describe('alert form', () => {
     // The answers stay under the button: no toast says them again.
     expect(document.querySelector('.toasts')?.textContent ?? '').toBe('');
 
-    // Inbox only empties the channels.
+    // Inbox only empties the channels, and the answers go with them.
     await user.click(d.getByRole('radio', { name: 'Inbox only' }));
     expect(d.queryByRole('button', { name: 'Send a test' })).toBeNull();
+    await user.click(d.getByRole('radio', { name: 'Channels' }));
+    await user.type(d.getByRole('combobox', { name: 'Channels' }), 'ops');
+    await user.keyboard('{Enter}');
+    expect(d.getByText('Sends a sample notice to ops now.')).toBeTruthy();
+    expect(d.queryByText('ops: Sent: HTTP 200')).toBeNull();
   });
 
   it('a person with the change role picks channels and gets no Send a test', async () => {

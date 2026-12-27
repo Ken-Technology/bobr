@@ -227,7 +227,7 @@ function AlertForm({ draft, set, ctx, channels, chartWhere, onChartWhere }: {
   return (
     <div className="al-form-body">
       <Section title="Metric" hint="What the alert measures.">
-        <Segmented<string> label="Metric" className="al-seg" value={more ? MORE : draft.measure} options={METRIC_OPTIONS}
+        <Segmented<string> label="Metric" className="al-metric" value={more ? MORE : draft.measure} options={METRIC_OPTIONS}
           onChange={(v) => {
             setMore(v === MORE);
             if (v !== MORE) set(patch(draft, measurePatch(draft, stored, v)));
@@ -426,7 +426,7 @@ function Notify({ value, channels, error, onChange }: { value: string[]; channel
   const kind: Tell = value.length ? 'channels' : picked;
   const none = channels !== undefined && channels.length === 0;
   return (
-    <div className="field" data-field="notify">
+    <div className="al-tell" data-field="notify">
       <RadioCards<Tell> label="Notify" value={kind}
         onChange={(v) => {
           setPicked(v);
@@ -451,7 +451,8 @@ function Notify({ value, channels, error, onChange }: { value: string[]; channel
             ),
           },
         ]} />
-      <SendTest names={value} />
+      {/* Keyed by the channels: an answer is about the channels as they were picked then. */}
+      <SendTest key={value.join(' ')} names={value} />
       {none && (
         <div className="field-hint">
           This project has no channels yet. Without one, the alert still fires and shows on this page. An admin adds channels on
