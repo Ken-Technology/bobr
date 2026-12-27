@@ -233,20 +233,25 @@ export function dayOf(t: string, now: Date): string {
 // cannot read), with no next page, as theirs belongs to the old query; the page says the refusal. Any other
 // failure of a first page takes them away: they answered another query, and the error stands in their place.
 // A later page that fails keeps the rows. An answer to an older request is dropped.
+// A page belongs to the query it was asked with (key). From the draw a new query comes in until its first page
+// answers, the page on screen is the old query's: its rows stay, and it is loading, with no next page and no
+// error. So a caller that reads next in that draw (an effect that loads the pages that are left) never asks the
+// new query with the old one's cursor.
+interface Paged<T> { key: string; rows: T[]; next: string; loading: boolean; error?: unknown; failed?: string }
+
 export function usePaged<T>(path: string, query: Query, field: string) {
   const key = JSON.stringify([path, query]);
-  const [page, setPage] = useState<{ rows: T[]; next: string; loading: boolean; error?: unknown; failed?: string }>(
-    { rows: [], next: '', loading: true });
+  const [page, setPage] = useState<Paged<T>>({ key, rows: [], next: '', loading: true });
   const seq = useRef(0);
   const load = useCallback((cursor: string) => {
     const id = ++seq.current;
-    setPage((p) => ({ ...p, loading: true, error: undefined }));
+    setPage((p) => (p.key === key ? { ...p, loading: true, error: undefined } : { key, rows: p.rows, next: '', loading: true }));
     api.get<Record<string, unknown>>(path, { ...query, cursor: cursor || undefined }).then(
       (a) => seq.current === id && setPage((p) => ({
-        rows: [...(cursor ? p.rows : []), ...((a[field] as T[] | undefined) ?? [])], next: String(a.next_cursor ?? ''), loading: false,
+        key, rows: [...(cursor ? p.rows : []), ...((a[field] as T[] | undefined) ?? [])], next: String(a.next_cursor ?? ''), loading: false,
       })),
       (error: unknown) => seq.current === id && setPage((p) => ({
-        ...p, rows: cursor || (error instanceof ApiError && error.status === 400) ? p.rows : [], next: cursor ? p.next : '', loading: false, error, failed: cursor,
+        ...p, key, rows: cursor || (error instanceof ApiError && error.status === 400) ? p.rows : [], next: cursor ? p.next : '', loading: false, error, failed: cursor,
       })),
     );
     // key holds path and query, so a new load comes only when one of them changes.
@@ -257,7 +262,8 @@ export function usePaged<T>(path: string, query: Query, field: string) {
       seq.current++;
     };
   }, [load]);
-  return { ...page, more: () => load(page.next), retry: () => load(page.failed ?? '') };
+  const { rows, next, loading, error, failed }: Paged<T> = page.key === key ? page : { key, rows: page.rows, next: '', loading: true };
+  return { rows, next, loading, error, failed, more: () => load(next), retry: () => load(failed ?? '') };
 }
 
 // The trace and span measures, in the order Analytics offers them after its own.

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseTerm } from '../../ui/filter';
-import { hasTextSearch, isSearchTerm, isTerm, SEARCH_FIELD, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TEXT_SEARCH, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
+import { hasTextSearch, isSearchTerm, isTerm, keyNeedsValue, SEARCH_FIELD, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_KEY_MENU, TEXT_SEARCH, TRACE_FIELDS, TRACE_KEY_MENU, withSearch } from './filterKeys';
 
 // The keys internal/core/traces.go reads, without type (a step's type is not on a trace's row).
 const SERVER = ['name', 'user', 'session', 'tenant', 'environment', 'release', 'tag', 'status', 'operation', 'model', 'tool', 'agent', 'step', 'failed',
@@ -116,6 +116,18 @@ describe('the search term', () => {
   it('knows a word that starts a term: a key of the filter and its colon, with a value or none yet', () => {
     for (const word of ['status:', 'status:e', '-status:', 'meta.plan:', 'env:', 'cost:>', 'name:"sup']) expect(startsTerm(word), word).toBe(true);
     for (const word of ['status', 'chat:', 'chat:completion', ':x', '-', 'meta.:', 'http://shop.example']) expect(startsTerm(word), word).toBe(false);
+  });
+
+  it('says which key of the filter was left with its colon and no value, and nothing of any other word', () => {
+    expect(keyNeedsValue('status:')).toBe('Status needs a value.');
+    expect(keyNeedsValue('refund -user:')).toBe('User needs a value.');
+    expect(keyNeedsValue('failed:')).toBe('Failed step needs a value.'); // the key in the words its chip has
+    expect(keyNeedsValue('type:')).toBe('Step type needs a value.'); // a key that is only typed
+    expect(keyNeedsValue('env:')).toBe('Environment needs a value.'); // the server's short key
+    expect(keyNeedsValue('meta.plan:')).toBe('meta.plan needs a value.'); // a metadata key is the person's own name
+    // Every word the search waits on with no value yet is one it then refuses: none is searched for.
+    for (const f of TRACE_FIELDS) expect(keyNeedsValue(`${f.key}:`), f.key).toBe(`${f.label} needs a value.`);
+    for (const text of ['status:error', 'chat:', 'meta.:', 'http:', 'status:""', '"status:"', 'refund', '']) expect(keyNeedsValue(text), text).toBeUndefined();
   });
 
   it('searches a name that holds a colon as the name it is', () => {

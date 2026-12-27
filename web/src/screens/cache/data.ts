@@ -64,10 +64,14 @@ const EVER = '1970-01-01T00:00:00Z';
 // CrRange is the range of an address: one of CR_RANGES, or the dates of a custom range (value "dates").
 export interface CrRange { value: CrRangeName | 'dates'; since?: string; until?: string }
 
-const timeOf = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? v : undefined);
+// timeOf is a time of the address as the server reads one. Date.parse takes more than the server does (a day
+// alone, "2026-11-20", a time with an offset), so what it read is written again as RFC 3339 in UTC: a date
+// typed by hand asks for that day's midnight, not for a 400.
+const timeOf = (v: string | null) => (v && !Number.isNaN(Date.parse(v)) ? iso(Date.parse(v)) : undefined);
 
 // rangeOf reads the address: ?since= and ?until= when both are times and the end is the later one, else
-// ?range=, else the ?window= the page wrote before (24h, 7d, 30d), else 7 days.
+// ?range=, else the ?window= the page wrote before (24h, 7d, 30d), else 7 days. The dates it answers are
+// RFC 3339, whatever form the address has them in.
 export function rangeOf(query: URLSearchParams): CrRange {
   const [since, until] = [timeOf(query.get('since')), timeOf(query.get('until'))];
   if (since && until && Date.parse(since) < Date.parse(until)) return { value: 'dates', since, until };
@@ -166,6 +170,12 @@ export function crDays(since: string, until: string): CrDay[] {
     out.push({ since: iso(Math.max(start, s)), until: iso(Math.min(start + DAY, u)), label });
   }
   return out;
+}
+
+// crCut says days, which crDays made of a window that starts at since, are not the whole of it: the window
+// touches more than 30 days, and they are its newest 30. A chart of them says so.
+export function crCut(since: string, days: CrDay[]): boolean {
+  return days.length > 0 && Date.parse(since) < Date.parse(days[0].since);
 }
 
 // Mix is one answer's calls by status: partials are embedding calls that took some inputs from the cache,
