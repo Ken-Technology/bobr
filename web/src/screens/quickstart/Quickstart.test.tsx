@@ -7,6 +7,9 @@ import type { ApiObject, CallRow } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { navigate } from '../../shell/route';
 import { renderSettled, renderWithApp } from '../../test/render';
+import { fixtures as callFixtures } from '../calls/fixtures';
+import { keyFixtures } from '../keys/fixtures';
+import { fixtures as registryFixtures } from '../registry/fixtures';
 import { QUICKSTART } from './Quickstart';
 import source from './Quickstart.tsx?raw';
 import { POLL_MS } from './useFirstCall';
@@ -217,5 +220,31 @@ describe('the quickstart sheet', () => {
     expect(within(s).getByRole('link', { name: 'Add a model' }).getAttribute('href')).toBe('#/models');
     expect(code(s)).toContain('"model": "your-model"');
     expect(code(s)).not.toContain('X-Bobr-Operation');
+  });
+
+  it('does not say the project has no model when its models could not be read', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'down' } } }) };
+    await renderSettled({ routes: [down, ...world({ operations: [] }).routes], hash: QUICKSTART });
+    const s = await sheet();
+    expect(code(s)).toContain('"model": "your-model"');
+    expect(within(s).queryByText(/This project has no chat model yet\./)).toBeNull();
+    expect(within(s).queryByRole('link', { name: 'Add a model' })).toBeNull();
+  });
+
+  it('finishes in the emptied demo too: every list is empty, and the call of the key made here still arrives', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { user } = renderWithApp({ routes: [...callFixtures, ...keyFixtures(), ...registryFixtures], search: 'fixture=empty', hash: QUICKSTART });
+    const s = await sheet();
+    // The emptied project has no model and no operation.
+    expect(await within(s).findByText(/This project has no chat model yet\./)).toBeTruthy();
+    expect(code(s)).not.toContain('X-Bobr-Operation');
+    await user.click(await within(s).findByRole('button', { name: 'Create a key' }));
+    await within(s).findByText(ONCE);
+    expect(within(s).getByRole('status').textContent).toContain('Waiting for the first call...');
+    // The demo's ledger answers the third read for a new key with a call by it (src/screens/calls/fixtures.ts),
+    // and the emptied demo keeps the calls of a key made in it (src/fixtures/empty.ts).
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
+    expect(await within(s).findByText('The first call arrived')).toBeTruthy();
+    expect(within(s).getByRole('button', { name: 'Open the call' })).toBeTruthy();
   });
 });

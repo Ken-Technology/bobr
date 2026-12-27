@@ -37,7 +37,7 @@ interface Quick {
   tabs: ReturnType<typeof snippetTabs>;
   values: Record<string, string>;
   code: string; // the filled code of the tab that shows
-  noModel: boolean; // the lists are read and the project has no chat model
+  noModel: boolean; // both lists were read and the project has no chat model
   wait: FirstCallWait;
 }
 
@@ -56,7 +56,8 @@ function useQuick(): Quick {
   const wait = useFirstCall({ caller: made?.name });
   return {
     how, setHow, lang: tab.value, setLang, made, setMade, tabs, values, code: fillSnippet(tab.code, values),
-    noModel: !operations.loading && !models.loading && !target.model, wait,
+    // A list that is loading, or that could not be read, says nothing about the project's models.
+    noModel: Boolean(operations.data && models.data) && !target.model, wait,
   };
 }
 

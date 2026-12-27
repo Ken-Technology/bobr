@@ -59,7 +59,7 @@
 .qs-picks{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;min-width:0}
 .qs-picks [role="radiogroup"]{display:contents}
 .qs-picks [role="radiogroup"] > div{flex:none;border-radius:8px}
-.qs-picks [role="radiogroup"] label{align-items:center;gap:7px;min-height:32px;padding:0 12px 0 9px}
+.qs-picks [role="radiogroup"] label{align-items:center;gap:7px;min-height:32px;padding:0 11px 0 8px}
 .qs-picks [role="radiogroup"] input{margin:0}
 .qs-picks [role="radiogroup"] b{font-size:13px;white-space:nowrap}
 .qs-agent{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:0 10px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;font-weight:500;color:var(--text-2);white-space:nowrap;transition:background-color 150ms var(--ease)}
