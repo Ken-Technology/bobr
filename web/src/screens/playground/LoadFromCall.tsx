@@ -11,6 +11,7 @@ import { ago } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Section } from '../../ui/form';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { callsHref } from '../../ui/EntityLink';
 import { Button, EmptyState } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { Sheet } from '../../ui/Sheet';
@@ -21,12 +22,20 @@ const NONE = "This call's capture holds no variables.";
 
 const idOf = (c: CallRow) => (c.call_id ?? c.id)!;
 
-export function LoadFromCall({ operation, onLoad }: { operation: string; onLoad: (values: Record<string, string>) => void }) {
+// onSetOperation puts the focus in the field that names the operation: the sheet's next step while none is set.
+export function LoadFromCall({ operation, onLoad, onSetOperation }: {
+  operation: string; onLoad: (values: Record<string, string>) => void; onSetOperation?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>Load from call</Button>
-      {open && <Calls operation={operation} onLoad={(v) => { onLoad(v); setOpen(false); }} onClose={() => setOpen(false)} />}
+      {open && <Calls operation={operation} onLoad={(v) => { onLoad(v); setOpen(false); }} onClose={() => setOpen(false)}
+        onSetOperation={onSetOperation && (() => {
+          setOpen(false);
+          // After the sheet is gone: it gives the focus back to the button that opened it.
+          window.setTimeout(onSetOperation, 0);
+        })} />}
     </>
   );
 }
@@ -51,7 +60,9 @@ const COLUMNS: Column<CallRow>[] = [
   { key: 'id', header: 'Call', mono: true, phoneLabel: false, cell: idOf },
 ];
 
-function Calls({ operation, onLoad, onClose }: { operation: string; onLoad: (values: Record<string, string>) => void; onClose: () => void }) {
+function Calls({ operation, onLoad, onClose, onSetOperation }: {
+  operation: string; onLoad: (values: Record<string, string>) => void; onClose: () => void; onSetOperation?: () => void;
+}) {
   const list = useApi<CallList>(operation ? '/admin/v1/calls' : null, { operation, limit: 20 });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -84,12 +95,13 @@ function Calls({ operation, onLoad, onClose }: { operation: string; onLoad: (val
               icon: 'calls',
               title: `No recent call of ${operation} has a capture`,
               body: 'Calls of a sensitive or zero-retention operation keep no capture.',
+              link: { label: 'Open its calls', href: callsHref({ operation }) },
             }}>
             <DataTable label="Calls" rows={calls} columns={COLUMNS} rowKey={idOf} onRowClick={(c) => void pick(idOf(c))} />
           </ListBody>
         </Section>
       ) : (
-        <EmptyState icon="ops" title="Set an operation first">
+        <EmptyState icon="ops" title="Set an operation first" action={onSetOperation && <Button onClick={onSetOperation}>Set the operation</Button>}>
           Calls are listed by operation. Set the Operation of column 1, then load the variables of one of its calls.
         </EmptyState>
       )}

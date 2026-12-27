@@ -505,7 +505,10 @@ describe('registry: screens', () => {
     // With no members, the card does not say that no one can sign in: a key signs in.
     ({ user } = renderWithApp({ routes: routes([]), hash: '#/access', search: '?fixture=key' }));
     await signIn(user);
-    expect(await screen.findByText('No members yet')).toBeTruthy();
+    const none = (await screen.findByText('No members yet')).closest('.empty') as HTMLElement;
+    // It links the docs on roles and offers nothing that adds a member.
+    expect(within(none).getByRole('link', { name: 'How roles work' }).getAttribute('target')).toBe('_blank');
+    expect(within(none).queryByRole('button')).toBeNull();
     expect(screen.getByText(SSO_LATER)).toBeTruthy();
     expect(screen.queryByText('No one can sign in to this project yet')).toBeNull();
   });
