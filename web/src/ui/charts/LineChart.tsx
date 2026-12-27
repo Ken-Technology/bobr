@@ -20,8 +20,9 @@ export interface LineSeries { key: string; label: string; points: (number | null
 const R = 6;
 const T = 10;
 const B = 26;
-// The tooltip is 180px wide at least and TIP at most, and sits GAP from the hairline.
-const TIP = 280;
+// The tooltip is TIP_MIN to TIP_MAX wide, as charts.css has it, and sits GAP from the hairline.
+const TIP_MIN = 180;
+const TIP_MAX = 280;
 const GAP = 16;
 
 // seriesClass is a series' color class: ch-s1 to ch-s8 by its place, the ninth starting over, or its tone's.
@@ -142,9 +143,10 @@ export function LineChart({ series, buckets, format, threshold, height, label, a
   // room on its side, so a long name is cut and not the tooltip. In a plot with no room for its least width
   // on either side it keeps to the right edge, over the hairline.
   const tipAt = (cx: number): CSSProperties => {
-    if (cx + GAP + 196 <= W) return { left: cx + GAP, maxWidth: Math.min(TIP, W - cx - GAP) };
-    const end = cx >= 196 ? cx - GAP : W;
-    return { left: end, maxWidth: Math.min(TIP, end), transform: 'translateX(-100%)' };
+    if (cx + GAP + TIP_MIN + GAP <= W) return { left: cx + GAP, maxWidth: Math.min(TIP_MAX, W - cx - GAP) };
+    // It ends where left says: GAP before the hairline, or at the plot's right edge.
+    const end = cx >= GAP + TIP_MIN ? cx - GAP : W;
+    return { left: end, maxWidth: Math.min(TIP_MAX, end), transform: 'translateX(-100%)' };
   };
   return (
     <div className="ch">
