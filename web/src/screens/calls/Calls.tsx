@@ -434,10 +434,9 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     </Toolbar>
   );
 
-  // The footer is one sentence with the range: "46 calls in the last 24 hours". The API counts no total, so
-  // while older calls can be loaded ListBody says how many are loaded, and the range follows it.
-  const noun = place.outcome === 'failed' ? ['call with an error', 'calls with an error'] : ['call', 'calls'];
-  const nouns: [string, string] = [[noun[0], where].filter(Boolean).join(' '), [noun[1], where].filter(Boolean).join(' ')];
+  // The footer is the count, then the range, as every list's is: "46 calls · In the last 24 hours". The API counts no
+  // total, so while older calls can be loaded ListBody says how many are loaded.
+  const nouns: [string, string] = place.outcome === 'failed' ? ['call with an error', 'calls with an error'] : ['call', 'calls'];
   // The day row says the zone, at every width: a phone row has no column head to say it.
   const dayRow = (day: string) => (day ? { key: day, label: `${day} · UTC` } : '');
 
@@ -456,7 +455,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           count={groups.length} filtered={filtered} onClear={() => go({ q: '', outcome: undefined, job_id: undefined })} empty={empty}
           // After "Load more" ListBody puts the focus on the first call the page brought.
           onMore={list.next ? list.more : undefined} moreLabel={moreLabel} busy={list.loading}
-          footer={list.next && where ? where[0].toUpperCase() + where.slice(1) : undefined}>
+          footer={where ? where[0].toUpperCase() + where.slice(1) : undefined}>
           <DataTable label="Calls" rows={groups} columns={cols.columns} rowKey={(g) => callId(g) || String(groups.indexOf(g))} stickyHeader density={density}
             groupBy={byDay ? (g) => dayRow(callDay(g, now)) : undefined}
             // The rows come ordered (sortCalls): the table shows the sort and hands a header press to the address.

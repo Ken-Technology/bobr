@@ -148,7 +148,7 @@ export const queryFromText = (text: string): Query => callQuery(readText(text).v
 
 // quote writes a value as one term's value: in double quotes when it holds what the grammar reads
 // (a space, a comma, a quote, a star, a comparison), so an older link's value stays exact.
-const quote = (v: string) => (v === '' || /[\s,"*<>\\]/.test(v) ? `"${v.replace(/["\\]/g, '\\$&')}"` : v);
+export const quote = (v: string) => (v === '' || /[\s,"*<>\\]/.test(v) ? `"${v.replace(/["\\]/g, '\\$&')}"` : v);
 
 // viewFromUrl reads the hash query: q, and the own keys. The foundation's links carry one parameter
 // per facet (?operation=support.reply&tier=2): each becomes a term after q, tier counted from 0 as

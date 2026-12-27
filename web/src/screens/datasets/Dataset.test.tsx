@@ -454,8 +454,15 @@ function callRoutes(attempts: CallRow[], capture = CAPTURE, id = CALL): FixtureR
   ];
 }
 
+// feedback shows the Feedback tab of the open call: its scores and "Add to dataset" are that tab's panel, and the
+// call opens on Input.
+async function feedback(user: ReturnType<typeof renderWithApp>['user']) {
+  await user.click(await screen.findByRole('tab', { name: /^Feedback/ }));
+}
+
 // addToDataset opens "Add to dataset", picks support-gold, gives the note, if any, and presses Add.
 async function addToDataset(user: ReturnType<typeof renderWithApp>['user'], reason = 'from prod') {
+  await feedback(user);
   await user.click(await screen.findByRole('button', { name: 'Add to dataset' }));
   const form = await screen.findByRole('form', { name: 'Add to dataset' });
   const select = (await within(form).findByLabelText('Dataset')) as HTMLSelectElement;
@@ -467,7 +474,8 @@ async function addToDataset(user: ReturnType<typeof renderWithApp>['user'], reas
 
 describe('call viewer: scores and Add to dataset', () => {
   it("shows a call's scores", async () => {
-    renderWithApp({ routes: [...callFixtures, ...fixtures], hash: `#/calls/${SCORED}` });
+    const { user } = renderWithApp({ routes: [...callFixtures, ...fixtures], hash: `#/calls/${SCORED}` });
+    await feedback(user);
     expect(await screen.findByRole('heading', { name: 'Scores' })).toBeTruthy();
     const helpful = (await screen.findByText('helpful')).closest('.ds-sc') as HTMLElement;
     expect(within(helpful).getByText('yes')).toBeTruthy();
@@ -498,12 +506,15 @@ describe('call viewer: scores and Add to dataset', () => {
 
   it('says when a call has no scores', async () => {
     const other = '0194a3c0-5e1d-7a00-8000-000000000021'; // a support.classify call that kept its text
-    renderWithApp({ routes: [...callFixtures, ...fixtures], hash: `#/calls/${other}` });
+    const { user } = renderWithApp({ routes: [...callFixtures, ...fixtures], hash: `#/calls/${other}` });
+    await feedback(user);
     expect(await screen.findByText('No scores on this call.')).toBeTruthy();
+    // The rest of the call is there: its attempts over the tabs, and the other three tabs, with the tokens under
+    // Attributes.
     expect(screen.getByRole('heading', { name: 'Attempts' })).toBeTruthy();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent!.replace(/\s*\d+$/, ''))).toEqual(['Input', 'Output', 'Attributes', 'Feedback']);
+    await user.click(screen.getByRole('tab', { name: /^Attributes/ }));
     expect(screen.getByRole('heading', { name: 'Tokens' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Input' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Output' })).toBeTruthy();
   });
 
   it('says when the scores cannot be read, and keeps the rest of the panel', async () => {
@@ -512,9 +523,10 @@ describe('call viewer: scores and Add to dataset', () => {
       reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'internal error' } } }),
     };
     const { calls, user } = renderWithApp({ routes: [failing, ...callRoutes([callRow()]), ...fixtures], hash: `#/calls/${CALL}` });
+    await feedback(user);
     expect(await screen.findByText(/Scores could not be read\./)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Attempts' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Input' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Input/ })).toBeTruthy();
     const before = calls.filter((c) => c.path.endsWith('/scores')).length;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/scores')).length).toBe(before + 1));
@@ -525,6 +537,7 @@ describe('call viewer: scores and Add to dataset', () => {
       routes: [asKey('change'), answer({ added: 1, changed: 0, unchanged: 0 }), ...callRoutes([callRow()]), ...fixtures],
       hash: `#/calls/${CALL}`,
     });
+    await feedback(user);
     await user.click(await screen.findByRole('button', { name: 'Add to dataset' }));
     const form = await screen.findByRole('form', { name: 'Add to dataset' });
     const select = (await within(form).findByLabelText('Dataset')) as HTMLSelectElement;
@@ -605,7 +618,8 @@ describe('call viewer: scores and Add to dataset', () => {
       ['read role', [asPerson('read'), ...callRoutes([callRow()])]],
     ];
     for (const [label, routes] of variants) {
-      renderWithApp({ routes: [...routes, ...fixtures], hash: `#/calls/${CALL}` });
+      const { user } = renderWithApp({ routes: [...routes, ...fixtures], hash: `#/calls/${CALL}` });
+      await feedback(user);
       expect(await screen.findByText('No scores on this call.')).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Add to dataset' }), label).toBeNull();
       cleanup();
@@ -617,6 +631,7 @@ describe('call viewer: scores and Add to dataset', () => {
       routes: [asKey('change'), ...callRoutes([callRow({ operation: 'support.classify' })]), ...fixtures],
       hash: `#/calls/${CALL}`,
     });
+    await feedback(user);
     await user.click(await screen.findByRole('button', { name: 'Add to dataset' }));
     expect(await screen.findByText('No dataset for support.classify. Create one: bobr dataset create <name> --op support.classify')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();

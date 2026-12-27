@@ -519,7 +519,7 @@ describe('observability', () => {
   it('channels list and send test', async () => {
     const { user } = renderWithApp({ routes: routes(server()), hash: '#/channels' });
     const table = await screen.findByRole('table', { name: 'Channels' });
-    expect([...table.querySelectorAll('thead .dtbl-hd th')].map((th) => th.textContent)).toEqual(['State', 'Name', 'Type', 'Sends to', 'Signed with', '']);
+    expect([...table.querySelectorAll('thead .dtbl-hd th')].map((th) => th.textContent)).toEqual(['State', 'Name', 'Type', 'Sends to', 'Signed with', 'Used by', '']);
     const hook = await row('ops-hook');
     expect(cell(hook, 'Type')).toBe('Webhook');
     expect(cell(hook, 'Sends to')).toBe('https://hooks.example.com/bobr');
@@ -944,10 +944,10 @@ describe('observability', () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
     const hook = await row('ops-hook');
-    // A row starts with its status mark, then the name, which opens its sheet, and the type in a chip.
+    // A row starts with its status mark, then the name, which opens its sheet, and the type in plain words.
     expect(hook.firstElementChild!.contains(within(hook).getByRole('img', { name: 'On' }))).toBe(true);
     expect(within(hook).getByRole('link', { name: 'ops-hook' }).getAttribute('href')).toBe('#/channels?edit=ops-hook');
-    expect(hook.querySelector('td .chip')!.textContent).toBe('Webhook');
+    expect(within(hook).getByText('Webhook').className).toBe('muted');
     // One filled button on the page, the header's; the card has none of its own.
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect([...document.querySelectorAll('.view .btn.pri')].map((b) => [b.textContent, header.contains(b)])).toEqual([['New channel', true]]);

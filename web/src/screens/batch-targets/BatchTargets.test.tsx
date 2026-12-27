@@ -50,14 +50,15 @@ describe('batch targets', () => {
     expect((flight.firstElementChild as HTMLElement).style.width).toBe('20%');
     expect(document.querySelector('.bt-bar')).toBeNull();
     expect(cell(a, 'Lane')).toBe('batch');
-    // The lane is its word in the kit's neutral chip: no dot and no class gives it a colour.
-    expect(within(a).getByText('batch').className).toMatch(/^chip\b/);
+    // The lane and the source are plain words in the secondary tone: no chip, no dot, no colour of their own.
+    expect(within(a).getByText('batch').className).toBe('muted');
+    expect(within(a).getByText('Measured').className).toBe('muted');
     expect(document.querySelector('.bt .bt-dot, .bt [class*="lane-"]')).toBeNull();
     expect(cell(a, 'Vendor model')).toBe('a-small-1');
     expect(cell(a, 'Target')).toBe('fake-a@batch');
     // The model is a tag that opens the model.
     expect(within(a).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe(entityHref('model', 'small-1'));
-    // A target has no status: the source is a tag, not a status mark.
+    // A target has no status: the source is a word, not a status mark.
     expect(within(a).queryByRole('img')).toBeNull();
     const b = await row('fake-b@batch');
     expect(cell(b, 'Source')).toBe('Prior');
@@ -76,8 +77,8 @@ describe('batch targets', () => {
     const bar = within(screen.getByRole('toolbar', { name: 'Batch targets' }));
     expect(bar.getByRole('button', { name: 'Columns' })).toBeTruthy();
     expect(bar.getByRole('button', { name: /^Row height/ })).toBeTruthy();
-    // Nothing can be created here, so no button is the filled one.
-    expect(document.querySelector('.btn.pri')).toBeNull();
+    // The header's one filled button is the one Calls and Traces have.
+    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Send a call']);
   });
 
   it("keeps a target on one line with the columns' own nowrap", async () => {

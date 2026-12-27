@@ -219,6 +219,45 @@ describe('StepFrame', () => {
   });
 });
 
+describe('StepFrame that switches', () => {
+  const picked = () => screen.getAllByRole('tab').filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.textContent);
+  const shown = () => screen.getAllByRole('tabpanel').map((p) => p.getAttribute('data-step'));
+
+  it('shows the section of the picked tab alone, untitled, and keeps the others mounted', async () => {
+    const onTab = vi.fn();
+    const user = userEvent.setup();
+    render(frame({ switching: true, onTab }));
+    expect(screen.queryByRole('navigation', { name: 'Step sections' })).toBeNull();
+    // A tab that holds nothing to count has no number.
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input 3', 'Output', 'Attributes 4', 'Feedback']);
+    expect(shown()).toEqual(['input']);
+    expect(screen.queryByRole('region', { name: 'Input' })).toBeNull();
+    // What it holds and its format switch sit on a line over it.
+    expect(within(screen.getByRole('tabpanel')).getByText('3 messages')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'JSON' }));
+    await user.click(screen.getByRole('tab', { name: 'Attributes 4' }));
+    expect([shown(), picked()]).toEqual([['attributes'], ['Attributes 4']]);
+    expect(onTab).toHaveBeenLastCalledWith('attributes');
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: 'Attributes 4' }).id);
+    // Input was not drawn again: its format is the one that was picked.
+    await user.click(screen.getByRole('tab', { name: 'Input 3' }));
+    expect(screen.getByRole('button', { name: 'JSON' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows the tab its caller holds, and moves by the arrow keys', async () => {
+    const onTab = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(frame({ switching: true, tab: 'output', onTab }));
+    expect(shown()).toEqual(['output']);
+    screen.getByRole('tab', { name: 'Output' }).focus();
+    await user.keyboard('{ArrowRight}');
+    expect(onTab).toHaveBeenCalledWith('attributes');
+    expect(shown()).toEqual(['output']);   // the caller did not change it
+    rerender(frame({ switching: true, tab: 'attributes', onTab }));
+    expect(shown()).toEqual(['attributes']);
+  });
+});
+
 describe('TextSection', () => {
   it('draws each message as a card, a tool call and its result as rows, and thinking folded', () => {
     render(<TextSection tab="input" parsed={{ turns: TURNS }} />);
@@ -363,6 +402,9 @@ describe('TextSection', () => {
     rerender(<TextSection tab="input" empty="Not loaded." />);
     expect(screen.queryByText('No input text.')).toBeNull();
     expect(screen.getByText('Not loaded.')).toBeTruthy();
+    // The note that says why, given whole, takes the place of the text.
+    rerender(<TextSection tab="input" empty={<div>Not stored</div>} />);
+    expect(screen.getByText('Not stored').closest('.sd-empty')).toBeNull();
     rerender(<TextSection tab="output" parsed={{ turns: [] }} />);
     expect(screen.getByText('Empty.')).toBeTruthy();
   });

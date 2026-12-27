@@ -30,6 +30,7 @@ import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
 import { sortOf, sortParam } from '../cache/data';
 import { CacheScope } from '../cache/Responses';
+import { SendCall } from '../calls/SendCall';
 import { pcChips, pcDayLabel, pcGroups, pcNotBuilt, pcPts, pcRangeOf, pcWindow, TIERS } from './data';
 import { OperationPeek } from './OperationPeek';
 import type { CacheAlertList, CachePlanList, CachePlanRecord, CacheReport, CacheReportRow, CacheTier, PcWindow } from './types';
@@ -98,7 +99,7 @@ const COLUMNS: Column<Lane>[] = [
     cell: (r) => (
       <span className="pc-who">
         {r.many && <Chip size="sm" mono title={`Variant ${r.variant}`}>{r.variant}</Chip>}
-        <EntityLink kind="vendor" name={r.vendor} variant="tag" card={(
+        <EntityLink kind="vendor" name={r.vendor} card={(
           <HoverCard title={r.vendor} icon="vendor"
             rows={[['Vendor model', <span className="mono">{r.vendor_model}</span>], ['Computed', r.computed_at ? ago(r.computed_at) : 'Not computed yet']]}
             links={[{ label: 'Open vendor', href: entityHref('vendor', r.vendor) }]} />
@@ -229,7 +230,7 @@ export function PromptCache({ open, variant, vendor, query }: { open?: string; v
   const at = !open ? -1 : rows.findIndex((r) => r.operation === open && (!lane || (r.variant === lane.variant && r.vendor === lane.vendor)));
   const active = at >= 0 ? rows[at] : undefined;
   const step = (i: number) => (at >= 0 && rows[i] ? () => replaceHash(to(rows[i])) : undefined);
-  // The footer counts the rows, as the position does, and then says how many operations they are.
+  // The footer counts the rows, as the position does, and then says how many operations they are and the range.
   const shownOps = useMemo(() => operationsOf(tools.rows).length, [tools.rows]);
   const allOps = useMemo(() => operationsOf(lanes ?? []).length, [lanes]);
 
@@ -257,7 +258,8 @@ export function PromptCache({ open, variant, vendor, query }: { open?: string; v
 
   return (
     <div className="pc">
-      <SectionHeader tab="cache" />
+      {/* The header's "Send a call", as on Calls: not beside an empty state, which has a filled button of its own. */}
+      <SectionHeader tab="cache" actions={lanes?.length ? <SendCall header /> : undefined} />
       <PeekLayout toolbar={toolbar} peek={open ? (
         <OperationPeek operation={open} rows={opRows} since={since} until={until} plans={plans}
           position={at >= 0 ? `${count(at + 1)} of ${count(rows.length)}` : undefined} onPrev={step(at - 1)} onNext={step(at + 1)}
@@ -271,7 +273,7 @@ export function PromptCache({ open, variant, vendor, query }: { open?: string; v
           </EmptyState>
         ) : (
           <ListBody label="Operations" density={density} loading={(!report.data && !report.error) || (none && wider.loading)} error={report.error} onRetry={report.reload}
-            {...tools.body} footer={countText(shownOps, allOps, NOUN)}
+            {...tools.body} footer={`${countText(shownOps, allOps, NOUN)} · In the ${RANGES.find((r) => r.value === win)!.label.toLowerCase()}`}
             empty={emptyOf(narrowed, link(undefined, undefined, { range: '30d' }))}>
             <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={keyOf} stickyHeader density={density}
               groupBy={(r) => bandOf.get(r.tier) ?? ''}
