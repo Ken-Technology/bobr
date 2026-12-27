@@ -214,7 +214,7 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
   const columns = useMemo<Column<Case>[]>(() => [
     {
       key: 'case', header: 'Case', cell: (c) => (
-        <button type="button" className="ds-id" aria-expanded={open.has(c.id)} onClick={() => toggle(c.id)}>
+        <button type="button" className="ds-id" title={c.id} aria-expanded={open.has(c.id)} onClick={() => toggle(c.id)}>
           <Icon name={open.has(c.id) ? 'chev' : 'chevr'} size={12} />
           <span className="mono">{c.id}</span>
         </button>
@@ -245,7 +245,7 @@ function Cases({ d, holdout, reloads, onAdd }: { d: DatasetInfo; holdout: boolea
       <Toolbar label="Cases" end={<ColumnsMenu {...cols.menu} />}>
         <Segmented<Side> label="Side" value={side} options={sides} onChange={setSide} />
       </Toolbar>
-      <ListBody label="Cases" noun={CASE_NOUN} loading={first.loading && !base}
+      <ListBody label="Cases" className="ds-cases" noun={CASE_NOUN} loading={first.loading && !base}
         error={first.error ?? moreError} onRetry={first.error ? first.reload : () => void loadMore()}
         count={base ? rows.length : undefined} total={total} filtered={side !== 'all'} onClear={() => setSide('all')}
         empty={{
