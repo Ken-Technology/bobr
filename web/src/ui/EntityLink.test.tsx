@@ -78,8 +78,9 @@ describe('entityHref and callsHref', () => {
     // A key's page is addressed by its name; an agent's tag carries the key's id, which the page sends on.
     expect(entityHref('key', 'support-bot')).toBe('#/agents/support-bot');
     // A caller with no key has no page: its name opens its calls, quoted as the Calls page quotes a value.
-    expect(entityHref('caller', 'ci-bot')).toBe('#/calls?q=caller%3Aci-bot');
-    expect(entityHref('caller', 'my bot')).toBe('#/calls?q=caller%3A%22my+bot%22');
+    // Over all time: the record that names the caller may be older than the list's own last 24 hours.
+    expect(entityHref('caller', 'ci-bot')).toBe('#/calls?q=caller%3Aci-bot&range=all');
+    expect(entityHref('caller', 'my bot')).toBe('#/calls?q=caller%3A%22my+bot%22&range=all');
     expect(new URLSearchParams(entityHref('caller', 'a"b\\c').split('?')[1]).get('q')).toBe('caller:"a\\"b\\\\c"');
     // A channel has no page either: its name opens its sheet over the list.
     expect(entityHref('channel', 'ops-slack')).toBe('#/channels?edit=ops-slack');
@@ -646,9 +647,9 @@ describe('EntityLink: a version, another address, a caller with no key', () => {
       </>,
     );
     const person = screen.getByRole('link', { name: 'ana@example.com' });
-    expect([person.className, person.title, person.getAttribute('href')]).toEqual(['ent', 'Calls by ana@example.com', '#/calls?q=caller%3Aana%40example.com']);
+    expect([person.className, person.title, person.getAttribute('href')]).toEqual(['ent', 'Calls by ana@example.com', '#/calls?q=caller%3Aana%40example.com&range=all']);
     const own = screen.getByRole('link', { name: 'evals' });
-    expect([own.className, own.title, own.getAttribute('href')]).toEqual(['chip ol', 'Calls by evals', '#/calls?q=caller%3Aevals']);
+    expect([own.className, own.title, own.getAttribute('href')]).toEqual(['chip ol', 'Calls by evals', '#/calls?q=caller%3Aevals&range=all']);
     // A screen's own tooltip wins, and a key's link has none of this: it opens the agent's page.
     expect(screen.getByRole('link', { name: 'catalog' }).title).toBe("bobr's catalog probes");
     expect(screen.getByRole('link', { name: 'ci-bot' }).title).toBe('');

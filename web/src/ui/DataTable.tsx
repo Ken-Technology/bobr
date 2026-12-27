@@ -558,19 +558,23 @@ export function DataTable<R>(p: {
   // What the table sorts by is said to the toolbar's Filters sheet (ui/listSort.ts): on a phone the list's toolbar
   // offers the sort there, and marks this table data-sort-in, so the bar of sort buttons over the rows is not
   // drawn twice. The columns are the ones the phone's bar holds: those that sort and that a phone row shows. A
-  // brief table has no bar, and says nothing.
+  // brief table has no bar, and says nothing. A toolbar is told only when the columns or the sort change, so the
+  // sortBy it holds may be one said draws ago: it calls through sortNow, which every draw sets, and so runs the
+  // onSort the page gave this draw and never one that closed over an earlier draw's filters.
   const sorts = p.brief ? [] : columns.filter((c, j) => c.sort && place[j] !== 'hide');
+  const sortNow = useRef<(key: string) => void>(() => undefined);
   const sortsSame = `${p.label}\n${sorts.map((c) => `${c.key} ${typeof c.header === 'string' ? c.header : c.label ?? ''}`).join('\n')}\n${sortCol?.key ?? ''} ${desc}`;
   useLayoutEffect(() => {
+    sortNow.current = (key) => {
+      const c = columns.find((x) => x.key === key && x.sort);
+      if (c) sortBy(c);
+    };
     if (!table.current || !sorts.length) return saySort(id, undefined);
     saySort(id, {
       label: p.label,
       table: table.current,
       columns: sorts.map((c) => ({ key: c.key, header: headed(c.header) && typeof c.header !== 'object' ? c.header : c.label ?? c.header, on: sortCol?.key === c.key, desc })),
-      sortBy: (key) => {
-        const c = columns.find((x) => x.key === key && x.sort);
-        if (c) sortBy(c);
-      },
+      sortBy: (key) => sortNow.current(key),
     }, sortsSame);
   });
   useEffect(() => () => saySort(id, undefined), [id]);

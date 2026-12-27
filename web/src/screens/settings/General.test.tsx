@@ -108,7 +108,11 @@ describe('Settings > General', () => {
   });
 
   it('starts the groups few projects set folded, each with a line that says what is inside and how much of it is set', async () => {
-    const { routes } = serve({ settings: { ...STORED, defaults: { thinking: 'low', capture: false }, batch: { results_days: 3, max_running_jobs: 5 }, cache_hot_share: 0.9 } });
+    // The upstream rules are kept in the catalog's block and set on Settings > Upstream changes: no field of this page.
+    const { routes } = serve({ settings: {
+      ...STORED, defaults: { thinking: 'low', capture: false }, batch: { results_days: 3, max_running_jobs: 5 }, cache_hot_share: 0.9,
+      catalog: { upstream: { new_version: 'auto' } },
+    } });
     const { user } = renderWithApp({ routes, hash: '#/settings' });
     const f = await form();
     const toggle = (title: string) => within(f).getByRole('button', { name: title });
@@ -273,9 +277,11 @@ describe('Settings > General', () => {
     state.object = obj('settings', 'project', { ...STORED, verdict_days: 60 }, 4);
     down = true;
     await user.click(saveChanges());
-    const line = await screen.findByRole('alert');
-    await waitFor(() => expect(line.textContent).toContain('the store did not answer'));
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+    const [line, why] = screen.getAllByRole('alert');
     expect(line.textContent).toBe('The latest version of the project settings did not load: the store did not answer. Your changes are still here.Try again');
+    // Under it, why the save did not go through. That the edits are on top of the latest version waits for that version.
+    expect(why.textContent).toBe('Someone changed the project settings since you opened them.');
     // The form is the one the person typed in, not a new one drawn from what is stored.
     expect(await form()).toBe(f);
     expect(num(f, 'Keep captured text for').value).toBe('14');
@@ -319,6 +325,58 @@ describe('Settings > General', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(await form()).toBe(f);
+  });
+
+  it('says why a save was refused under the line that says the latest version did not load', async () => {
+    const { routes, writes, state } = serve();
+    let down = false;
+    let refuse = false;
+    let same = false;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/settings',
+      reply: () => (down ? { status: 500, body: { error: { code: 'internal', message: 'the store did not answer' } } } : { body: [state.object] }),
+    };
+    const put = routes.find((r) => r.method === 'PUT')!;
+    const strict: FixtureRoute = {
+      ...put,
+      reply: (req, m) => (refuse ? { status: 400, body: { error: { code: 'invalid', message: 'capture_days is more than the plan keeps' } } }
+        : same ? { body: { changed: false, object: state.object } } : put.reply(req, m)),
+    };
+    const { user } = renderWithApp({ routes: [flaky, strict, ...routes], hash: '#/settings' });
+    const f = await form();
+    await user.clear(num(f, 'Keep captured text for'));
+    await user.type(num(f, 'Keep captured text for'), '14');
+    await user.click(saveChanges());
+    down = true;
+    await user.click(within(await review()).getByRole('button', { name: 'Save project settings' }));
+    const stale = 'The latest version of the project settings did not load: the store did not answer.';
+    await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([`${stale} The page shows the last version it has.Try again`]));
+    // The read still fails, and the next save is refused by the dry run: the page says both, the refusal under the line.
+    refuse = true;
+    await user.clear(num(f, 'Keep captured text for'));
+    await user.type(num(f, 'Keep captured text for'), '9000');
+    await user.click(saveChanges());
+    await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      `${stale} Your changes are still here.Try again`, 'capture_days is more than the plan keeps',
+    ]));
+    expect(screen.queryByRole('dialog', { name: 'Save the project settings?' })).toBeNull();
+    // A draft the server finds no change in says so too, as a status and no alert.
+    refuse = false;
+    same = true;
+    await user.clear(num(f, 'Keep captured text for'));
+    await user.type(num(f, 'Keep captured text for'), '21');
+    await user.click(saveChanges());
+    // The toast of the save is a status too: the form's message is the one in the page.
+    const said = () => [...document.querySelectorAll('.content [role="status"]')].map((n) => n.textContent);
+    await waitFor(() => expect(said()).toEqual(['Nothing to change: this matches the stored project settings.']));
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([`${stale} Your changes are still here.Try again`]);
+    // A change of the draft takes the form's message away; the line stays until the read answers.
+    await user.selectOptions(within(f).getByRole('combobox', { name: 'Thinking' }), 'high');
+    expect(said()).toEqual([]);
+    down = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(writes.filter((w) => !w.query.has('dry_run'))).toHaveLength(1);
   });
 
   it('still says so in place of the page when the settings never loaded', async () => {

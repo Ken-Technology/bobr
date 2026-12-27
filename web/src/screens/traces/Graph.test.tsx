@@ -125,6 +125,11 @@ describe('trace view: graph', () => {
     expect(size(svg)).toEqual([w * 0.75, h * 0.75]);
     await user.click(screen.getByRole('button', { name: 'Reset zoom' }));
     expect(size(svg)).toEqual([w, h]);
+    // After Reset zoom the wheel still goes out to the size it opened at, and no further: the whole graph again.
+    for (let i = 0; i < 40; i++) fireEvent.wheel(canvas(svg), { deltaY: 100, ctrlKey: true });
+    expect(size(svg)).toEqual([w * 0.75, h * 0.75]);
+    await user.click(screen.getByRole('button', { name: 'Reset zoom' }));
+    expect(size(svg)).toEqual([w, h]);
     // It is fitted once: what a person does with it after that stands.
     await user.click(nodesOf(svg)[0]);
     expect(size(svg)).toEqual([w, h]);

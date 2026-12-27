@@ -23,7 +23,7 @@ Every list is the same table: a checkbox on each row, one in the header that tic
 
 ## 2. Pick an action
 
-With rows ticked, a bar at the foot of the list says how many (`4 selected`) and holds the list's actions, with Delete last, in red, and `Clear`. On Alerts, Tenants and the lists under Agents the bar is above the table. An action that cannot run on what you ticked is greyed, and its reason shows when you point at it: "Rename one at a time" with two keys ticked, or "Only keys have a role" with a person ticked on Agents > People.
+With rows ticked, a bar at the foot of the list says how many (`4 selected`) and holds the list's actions, with Delete last, in red, and `Clear`. On Alerts the bar is above the table. An action that cannot run on what you ticked is greyed, and its reason shows when you point at it: "Rename one at a time" with two keys ticked, or "Only keys have a role" with a person ticked on Agents > People.
 
 ## 3. Fill in the drawer
 
@@ -65,8 +65,8 @@ Some writes have no one-step undo, and their drawers say so before you apply:
 | Prompts | Move a label (to each prompt's newest version, or remove it), Rename, Delete | `change` |
 | Models | Replace with..., Change vendors, Set limits, Follow vendor prices (or Set by hand), Rename, Delete | `change` |
 | Vendors | Set limits (of the models that route to them); Price setting, Rotate key (one vendor at a time), Rename | `change` for Set limits, `admin` for the rest |
-| Agents, API keys, People | Set quota; for keys also Change role, Rename, Revoke | `admin` |
-| Tenants | Set quota | `admin` |
+| Agents, API keys, People | Set quota, Remove quota; for keys also Change role, Rename, Revoke | `admin` |
+| Tenants | Set quota, Remove quota | `admin` |
 | Budgets | Edit settings (limit, when it starts over, alert at, when it is spent, cheaper model), Rename, Delete. A quota's budget keeps its name | `admin` |
 | Alerts | Edit settings (add or remove a channel, severity, mute, on or off), Rename, Delete | `change` |
 | Suites | Edit settings (repeats, spend cap), Rename, Delete | `change` |
