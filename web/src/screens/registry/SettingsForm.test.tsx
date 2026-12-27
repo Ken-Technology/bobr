@@ -3,14 +3,14 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type ComponentProps, useState } from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setTransport } from '../../api/client';
 import type { ApiObject, ObjectKind, OperationSpec, Settings } from '../../api/types';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import type { Registry } from './registry';
-import { inheritedFor, SettingsForm } from './SettingsForm';
+import { inheritedFor, settingsFields, SettingsForm } from './SettingsForm';
 
 const obj = (kind: ObjectKind, name: string, spec: unknown = {}): ApiObject => ({
   project: 'demo', kind, name, version: 1, spec: spec as ApiObject['spec'], updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -552,5 +552,87 @@ describe('SettingsForm: help under its field, and one word for unset', () => {
     render(<Harness level="operation" admin inherited={{ max_tokens: { value: 1024, from: 'group support' } }} />);
     expect((screen.getByLabelText('Max tokens') as HTMLInputElement).placeholder).toBe('1,024');
     expect(sourceOf('max_tokens')).toBe('Inherited: 1,024, from group support');
+  });
+});
+
+describe('SettingsForm with fold: the blocks most levels leave alone start closed', () => {
+  const FOLDS = ['Answer', 'Cache', 'Text and evals', 'Privacy and picks'];
+  const toggle = (title: string) => screen.getByRole('button', { name: title });
+  const open = () => FOLDS.filter((t) => toggle(t).getAttribute('aria-expanded') === 'true');
+
+  it('keeps Model and thinking open with no way to close it, and folds the other four', () => {
+    render(<Harness fold about="Each field set here wins over the group and the project defaults." level="operation" inherited={{}} admin />);
+    const first = screen.getByRole('region', { name: 'Model and thinking' });
+    expect(first.querySelector('.fsec-tg')).toBeNull();
+    expect(first.querySelector('.fsec-d')?.textContent)
+      .toBe('What the calls run on, through which vendors, and how hard the model thinks. Each field set here wins over the group and the project defaults.');
+    expect(open()).toEqual([]);
+    expect(screen.getByRole('combobox', { name: 'Model' })).toBeTruthy();
+    expect(screen.queryByRole('spinbutton', { name: 'Max tokens' })).toBeNull();
+    // A closed fold keeps its fields drawn, so nothing typed is lost and a problem still finds its field.
+    expect(fieldOf('max_tokens')).toBeTruthy();
+    expect(document.querySelector('.sf-block')).toBeNull();
+  });
+
+  it('opens a fold that holds a value set here, and a closed one says how many it holds', async () => {
+    const user = userEvent.setup();
+    render(<Harness fold start={{ max_tokens: 512, temperature: 0, capture: false }} level="operation" inherited={{}} admin />);
+    expect(open()).toEqual(['Answer', 'Text and evals']);
+    const chip = (title: string) => toggle(title).closest('.fsec')!.querySelector('.fsec-h .chip')?.textContent;
+    // Open, a fold says nothing beside its title; so does a closed one that holds nothing.
+    expect([chip('Answer'), chip('Cache')]).toEqual([undefined, undefined]);
+    await user.click(toggle('Answer'));
+    expect(open()).toEqual(['Text and evals']);
+    expect(chip('Answer')).toBe('2 set');
+    await user.click(toggle('Text and evals'));
+    expect(chip('Text and evals')).toBe('1 set');
+  });
+
+  it('keeps what was typed in a fold that is closed and opened again', async () => {
+    const user = userEvent.setup();
+    const seen: (Settings | undefined)[] = [];
+    render(<Harness fold seen={seen} level="operation" inherited={{}} admin />);
+    await user.click(toggle('Answer'));
+    await user.type(screen.getByRole('spinbutton', { name: 'Max tokens' }), '256');
+    await user.click(toggle('Answer'));
+    expect(screen.queryByRole('spinbutton', { name: 'Max tokens' })).toBeNull();
+    await user.click(toggle('Answer'));
+    expect((screen.getByRole('spinbutton', { name: 'Max tokens' }) as HTMLInputElement).value).toBe('256');
+    expect(seen.at(-1)).toEqual({ max_tokens: 256 });
+  });
+
+  it('opens a fold when a problem names one of its fields, and keeps it open while it does', async () => {
+    const user = userEvent.setup();
+    const errorFor = (f: string) => (f === 'settings.flex' ? 'Flex lane first is 0 to 600 seconds.' : undefined);
+    render(<Harness fold level="operation" inherited={{}} admin errorFor={errorFor} />);
+    expect(open()).toEqual(['Privacy and picks']);
+    await user.click(toggle('Privacy and picks'));
+    expect(open()).toEqual(['Privacy and picks']);
+  });
+
+  it('opens and closes a fold of a form nobody can change, by the pointer and by the keyboard', () => {
+    render(<Harness fold start={{ max_tokens: 512 }} level="operation" inherited={{}} admin disabled />);
+    // The folds start as in any form: open where this level sets a value.
+    expect(open()).toEqual(['Answer']);
+    // A browser sends this click: a fieldset turns off form controls only. (user-event sends none inside one.)
+    fireEvent.click(toggle('Cache'));
+    expect(open()).toEqual(['Answer', 'Cache']);
+    fireEvent.keyDown(toggle('Text and evals'), { key: 'Enter' });
+    expect(open()).toEqual(['Answer', 'Cache', 'Text and evals']);
+    fireEvent.keyDown(toggle('Text and evals'), { key: ' ' });
+    expect(open()).toEqual(['Answer', 'Cache']);
+    // The fields inside stay off.
+    expect((screen.getByRole('spinbutton', { name: 'Max tokens' }) as HTMLInputElement).matches(':disabled')).toBe(true);
+  });
+
+  it('lists in settingsFields every field the form can draw, so no problem misses its fold', async () => {
+    const user = userEvent.setup();
+    render(<Harness start={{ cache: { response: true }, picks: { models: [] } }} level="operation" inherited={{}} admin />);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Keep answers for' }), 'custom');
+    const drawn = [...document.querySelectorAll<HTMLElement>('[data-field]')].map((el) => el.dataset.field!);
+    expect(drawn.length).toBeGreaterThan(20);
+    expect(drawn.filter((f) => !settingsFields('settings').includes(f))).toEqual([]);
+    expect(settingsFields('variants.0.settings', ['output']))
+      .toEqual(['variants.0.settings.max_tokens', 'variants.0.settings.temperature', 'variants.0.settings.prompt']);
   });
 });

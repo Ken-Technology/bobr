@@ -17,7 +17,7 @@ import { levelsOf, useModelThinking } from '../../lib/thinking';
 import { href } from '../../shell/route';
 import { Combobox, type Option } from '../../ui/Combobox';
 import { EntityLink } from '../../ui/EntityLink';
-import { NOT_SET, NumberField, RowList, Select } from '../../ui/form';
+import { NOT_SET, NumberField, RowList, Section, Select } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
 import { IconButton } from '../../ui/kit';
 import { PromptPicker } from '../../ui/pickers';
@@ -90,6 +90,24 @@ const SECTIONS: Record<SettingsSection, { title: string; hint(gate: boolean): st
 };
 
 const ALL: SettingsSection[] = ['model', 'output', 'cache', 'data', 'privacy'];
+
+// The data-field of each field a block can draw, without the form's path: what a fold watches for a problem. The
+// test "lists in settingsFields every field the form can draw" fails when a new field is missing here.
+const BLOCK_FIELDS: Record<SettingsSection, string[]> = {
+  model: ['model', 'vendors', 'thinking'],
+  output: ['max_tokens', 'temperature', 'prompt'],
+  cache: [
+    'cache', 'cache.response', 'cache.ttl_seconds', 'cache.ttl_custom', 'cache.scope', 'cache.sampling', 'cache.buckets', 'cache.ignore_fields',
+    'cache.plan', 'cache.hold_ms', 'cache.predict',
+  ],
+  data: ['capture', 'eval_gate'],
+  privacy: ['privacy.zdr', 'privacy.no_training', 'privacy.regions', 'picks', 'tenant_keys', 'flex'],
+};
+
+// settingsFields is every data-field a settings form at path can draw, or only those of sections: a fold around
+// a form, or around one of its blocks, opens when a problem names one of them.
+export const settingsFields = (path: string, sections: SettingsSection[] = ALL): string[] =>
+  sections.flatMap((s) => BLOCK_FIELDS[s].map((f) => (path ? `${path}.${f}` : f)));
 const UNSORTED = 'unsorted'; // the group the gateway puts an operation in that it adds on a first call
 const THE_OPERATION = 'the operation'; // where a variant's inherited value comes from when its operation sets it
 const CAPTURE_ADMIN = 'Changing capture needs the admin role.';
@@ -103,6 +121,48 @@ function isSet(key: string, v: unknown): boolean {
   if (v === undefined || v === null || v === '') return false;
   if (Array.isArray(v)) return v.length > 0;
   return !(key === 'max_tokens' && v === 0);
+}
+
+// heldIn is how many fields of a block this level sets: a fold that holds one starts open, and a closed one says
+// the number. The cache block is set whole, so it counts once.
+function heldIn(key: SettingsSection, s: Settings | undefined): number {
+  const own = (s ?? {}) as Record<string, unknown>;
+  if (key === 'cache') return s?.cache ? 1 : 0;
+  if (key !== 'privacy') return BLOCK_FIELDS[key].filter((k) => isSet(k, own[k])).length;
+  const need: PrivacyNeed = s?.privacy ?? {};
+  return [
+    need.zdr === true, need.no_training === true, (need.regions ?? []).length > 0, s?.picks !== undefined && s.picks !== null,
+    isSet('tenant_keys', own.tenant_keys), s?.flex !== undefined && s.flex !== null,
+  ].filter(Boolean).length;
+}
+
+// FoldSection is a Section for fields most objects leave alone. It starts closed, unless it holds a value (held,
+// how many of its fields are set) or startOpen says so, and it opens by itself when a problem names one of
+// fields, so the editor can show that field and put the focus in it. Closed, its title row says what it holds:
+// "2 set", or with noun "2 variants". A person can close and open it, in a form nobody can change too (the kit's
+// Section sees to that); while a problem names one of its fields it stays open.
+export function FoldSection({ title, hint, held, noun, fields, errorFor, startOpen, className, children }: {
+  title: string;
+  hint?: ReactNode;
+  held: number;
+  noun?: [one: string, many: string];
+  fields: string[];
+  errorFor?(field: string): string | undefined;
+  startOpen?: boolean;
+  className?: string;
+  children: ReactNode;
+}): ReactElement {
+  const [open, setOpen] = useState(held > 0 || !!startOpen);
+  const named = !!errorFor && fields.some((f) => errorFor(f) !== undefined);
+  // Opened while drawing, not in an effect: the editor focuses the field in a layout effect of this same draw.
+  if (named && !open) setOpen(true);
+  const holds = noun ? `${count(held)} ${held === 1 ? noun[0] : noun[1]}` : `${count(held)} set`;
+  return (
+    <Section fold title={title} hint={hint} className={className} open={open || named} onOpenChange={setOpen}
+      foldNote={held > 0 ? holds : undefined}>
+      {children}
+    </Section>
+  );
 }
 
 // GATE_WORDS are the eval gate's choices as its list names them.
@@ -308,6 +368,7 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
 }
 
 // SettingsForm draws the fields of one Settings object at one level. value undefined: the level sets nothing.
+// With fold the blocks are sections of the sheet, and all but the first fold (FoldSection).
 // Each field shows its control, then what it is, then where the value in force comes from.
 // sections limits the blocks drawn (default: all). A field the form does not draw is kept as it is.
 // onChange gets undefined once no field is left set, so a spec does not gain an empty settings: {}.
@@ -323,7 +384,7 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
 // operation editor gives it for the operation and each variant, as only it sees the whole operation (a variant's
 // level refused once the operation's model changes). Without it the form compares with stored.
 export function SettingsForm({
-  value, onChange, level, inherited, admin, sections = ALL, disabled, path = 'settings', errorFor, stored, below, group, levelRefused,
+  value, onChange, level, inherited, admin, sections = ALL, disabled, path = 'settings', errorFor, stored, below, group, levelRefused, fold, about,
 }: {
   value: Settings | undefined;
   onChange(next: Settings | undefined): void; // undefined once no field is left set
@@ -339,6 +400,12 @@ export function SettingsForm({
   below?: Partial<Record<Drawn, ReactNode>>;
   group?: string;
   levelRefused?: boolean;
+  // fold: the blocks are sections of the sheet the form sits in (ui Section): "Model and thinking" stays open and
+  // the others fold, each open when this level sets one of its fields and when a problem names one. about is one
+  // more sentence for the first section's hint: what setting a field at this level means. Without fold the blocks
+  // are drawn open under small titles, for a form inside a section or a row.
+  fold?: boolean;
+  about?: string;
 }): ReactElement {
   const uid = useId();
   const [first] = useState(value);
@@ -476,17 +543,30 @@ export function SettingsForm({
   };
   const gate = level === 'project' || level === 'group' || level === 'operation';
   const note = (text: string | false | undefined) => (text ? <div className="sf-note">{text}</div> : null);
-  const block = (key: SettingsSection, fields: ReactNode) => sections.includes(key) && (
-    <div className="sf-block" role="group" aria-labelledby={`${uid}-${key}-h`}>
-      <h4 id={`${uid}-${key}-h`}>{SECTIONS[key].title}</h4>
-      <p className="sf-bd">{SECTIONS[key].hint(gate)}</p>
-      <div className="sf-fields">{fields}</div>
-    </div>
-  );
+  const block = (key: SettingsSection, fields: ReactNode) => {
+    if (!sections.includes(key)) return null;
+    const { title } = SECTIONS[key];
+    const hint = SECTIONS[key].hint(gate);
+    if (!fold) {
+      return (
+        <div className="sf-block" role="group" aria-labelledby={`${uid}-${key}-h`}>
+          <h4 id={`${uid}-${key}-h`}>{title}</h4>
+          <p className="sf-bd">{hint}</p>
+          <div className="sf-fields">{fields}</div>
+        </div>
+      );
+    }
+    if (key === 'model') return <Section className="sf-sec" title={title} hint={about ? `${hint} ${about}` : hint}>{fields}</Section>;
+    return (
+      <FoldSection className="sf-sec" title={title} hint={hint} held={heldIn(key, value)} fields={settingsFields(path, [key])} errorFor={errorFor}>
+        {fields}
+      </FoldSection>
+    );
+  };
 
   // The fieldset disables every control at once, the buttons of the rows too.
   return (
-    <fieldset className="sf" disabled={disabled}>
+    <fieldset className={fold ? 'sf sf-folds' : 'sf'} disabled={disabled}>
       {block('model', (
         <>
           {line('model', (

@@ -4,7 +4,7 @@
 /* The settings form (SettingsForm.tsx). Every rule sits under .sf, the form's root, so nothing reaches another screen. */
 .sf{display:flex;flex-direction:column;gap:20px;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
 
-/* a block: its title, one line of what it is for, then its fields */
+/* a block, where the form is drawn without fold: its title, one line of what it is for, then its fields */
 .sf .sf-block{display:flex;flex-direction:column;min-width:0}
 .sf .sf-block{padding-top:4px}
 .sf .sf-block + .sf-block{padding-top:20px;border-top:1px solid var(--line)}
@@ -13,6 +13,10 @@
 .sf .sf-fields{display:flex;flex-direction:column;gap:16px;margin-top:12px}
 /* a row list's add button: its icon starts at the fields' left edge, the ghost button's padding hanging outside */
 .sf .rowlist-add{margin-left:-10px}
+/* With fold the blocks are sections of the sheet (ui Section), which carry their own space and line. The first
+   section of any form draws no line above it: after another section of the editor's form it needs one. */
+.sf.sf-folds{gap:0}
+.sf.sf-folds:not(:first-child) > .sf-sec:first-child{border-top:1px solid var(--line)}
 
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
 .sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
