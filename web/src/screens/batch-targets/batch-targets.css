@@ -4,9 +4,8 @@
 /* The Batch targets screen. Every rule sits under .bt, the screen's root, so nothing reaches another screen. */
 .bt{display:flex;flex:1;min-height:0;flex-direction:column}
 
-/* the kit's table: a header with a tooltip says so; above a phone's width a target stays on one line and, with
-   eleven columns at 1280px, the cells stand closer, as on Traces */
-.bt .dtbl[aria-label="Targets"] thead [title]{cursor:help}
+/* the kit's table: above a phone's width a target stays on one line and, with eleven columns at 1280px, the
+   cells stand closer, as on Traces */
 .bt .bt-sub{display:block;margin-top:2px;font-size:11.5px;color:var(--muted)}
 @media (min-width:768px){
   .bt .dtbl[aria-label="Targets"] .dtbl-row > *{white-space:nowrap}
@@ -14,13 +13,15 @@
   .bt .dtbl[aria-label="Targets"] :is(thead tr,.dtbl-row) > :not(:last-child){padding-right:6px}
 }
 
-/* the lane's dot in its chip: the lane's colour (--lane, set by .lane-* in kit.css, as on the jobs screen) */
-.bt .bt-dot{width:6px;height:6px;border-radius:9px;background:var(--lane,var(--faint));flex:none}
+/* a target beside the list: the kit's key-value lines, then the note on priors */
+.bt .bt-facts{margin:0 0 16px}
+.bt .bt-facts > dd{display:flex;align-items:center;min-height:20px}
 
 /* batches in flight against max_active, with the mock's progress bar under the count */
 .bt .bt-fl{display:inline-flex;flex-direction:column;gap:4px;min-width:64px}
 .bt .bt-bar{display:block;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
 .bt .bt-bar i{display:block;height:100%;border-radius:6px;background:var(--text-2)}
+/* a phone's row keeps two lines: how often the vendor was busy is in the target's peek, as "Vendor busy" */
 @media (max-width:767px){
-  .bt .dtbl .bt-sub{display:inline;margin:0 0 0 6px}
+  .bt .dtbl .bt-sub{display:none}
 }

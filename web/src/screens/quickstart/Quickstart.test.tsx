@@ -173,13 +173,13 @@ describe('the quickstart sheet', () => {
     expect(((await within(s).findByLabelText('Key name')) as HTMLInputElement).value).toBe('quickstart');
     await user.click(within(s).getByRole('button', { name: 'Create a key' }));
     // The line that says the key shows once is the kit's amber note.
-    expect((await within(s).findByText(ONCE)).className).toBe('note warn');
+    expect((await within(s).findByText(ONCE)).closest('p')!.className).toBe('note warn');
     const sent = calls.find((c) => c.method === 'POST' && c.path === '/admin/v1/keys')!;
     expect(JSON.parse(sent.body!)).toEqual({ name: 'quickstart', role: 'call' });
     // The write ends with a toast: a sentence, verb first, that names the key.
     expect(await screen.findByText('Created the key quickstart.')).toBeTruthy();
     expect(screen.getAllByText('Created the key quickstart.')).toHaveLength(1);
-    expect(source).toContain('toast(`Created the key ${key.name}.`)');
+    expect(source).toContain('toastKeyCreated(key.name)');
     expect(code(s)).toContain(`-H "Authorization: Bearer ${SECRET}"`);
     // The key in the snippet is the one value bobr shows only now: marked apart, under "Shown once", as in Connect.
     const snippet = within(s).getByRole('group', { name: 'Snippet' });

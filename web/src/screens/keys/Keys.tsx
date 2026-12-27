@@ -11,7 +11,7 @@ import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Button } from '../../ui/kit';
 import { KeysTable, type TabCounts } from './KeysTable';
-import { NewKeyDialog } from './NewKey';
+import { NewKeyDialog, useNewKey } from './NewKey';
 
 export type KeysTab = 'agents' | 'keys' | 'people';
 
@@ -38,7 +38,7 @@ export function keyMade(): void {
 
 export function Keys({ tab, query }: { tab: KeysTab; query: URLSearchParams }): ReactElement {
   const admin = can(useSession(), 'admin');
-  const [newKey, setNewKey] = useState(false);
+  const [newKey, setNewKey] = useNewKey(query);
   // round counts the keys made here; each one reads the table again.
   const [round, setRound] = useState(0);
   const made = () => setRound((n) => n + 1);

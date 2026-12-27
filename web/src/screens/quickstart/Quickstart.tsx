@@ -15,7 +15,7 @@ import { Sheet, SheetExtra } from '../../ui/Sheet';
 import { fillSnippet, Snippet } from '../../ui/Snippet';
 import { toast } from '../../ui/Toast';
 import { FirstCall } from './FirstCall';
-import { KeyStep, type MadeKey } from './KeyStep';
+import { KeyStep, type MadeKey, toastKeyCreated } from './KeyStep';
 import { type How, HOWS, snippetTabs, snippetValues, targetOf } from './snippets';
 import { type FirstCallWait, useFirstCall } from './useFirstCall';
 import './quickstart.css';
@@ -51,11 +51,11 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
   };
   const [lang, setLang] = useState('');
   const [made, keep] = useState<MadeKey>();
-  // The write ends with a toast that says what it did, as every write does. It is said here, where the sheet
-  // takes the key, so one create says it once.
+  // The write ends with the toast of a made key (KeyStep's, the one Connect says), as every write says what it
+  // did. It is said here, where the sheet takes the key: a create that outlives the sheet is said by the step.
   const setMade = (key: MadeKey) => {
     keep(key);
-    toast(`Created the key ${key.name}.`);
+    toastKeyCreated(key.name);
   };
   const operations = useObjects('operation');
   const models = useObjects('model');
