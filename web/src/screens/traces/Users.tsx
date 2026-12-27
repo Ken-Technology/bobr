@@ -25,7 +25,7 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
   const list = usePaged<UserSummary>('/admin/v1/users', { since: rangeSince(range, now), limit: PAGE }, 'users');
   const [density, setDensity] = useDensity('traces-users');
   const columns: Column<UserSummary>[] = [
-    { key: 'status', header: <span className="tl-sr">Status</span>, label: 'Status', icon: true, hideable: false,
+    { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (u) => <ErrorsMark errors={u.errors} /> },
     { key: 'user', header: 'User', mono: true, hideable: false, cell: (u) => u.user_id },
     { key: 'traces', header: 'Traces', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => count(u.traces) },

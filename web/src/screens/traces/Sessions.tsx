@@ -83,7 +83,7 @@ export function useMore(label: string, list: { rows: unknown[]; loading: boolean
 export function sessionColumns(now: Date): Column<SessionSummary>[] {
   return [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
-    { key: 'status', header: <span className="tl-sr">Status</span>, label: 'Status', icon: true, hideable: false,
+    { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
       cell: (s) => <ErrorsMark errors={s.errors} /> },
     // The title: an id, so in the code font. rowHref makes it the link.
     { key: 'session', header: 'Session', mono: true, hideable: false, cell: (s) => s.session_id },
