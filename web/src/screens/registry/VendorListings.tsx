@@ -16,6 +16,7 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, replaceHash, useRoute } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { Dialog, Select } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, Pill, Segmented } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
@@ -70,7 +71,8 @@ function fromChoices(r: Registry | undefined, vendor: string): string[] {
 
 const columns: Column<Listed>[] = [
   { key: 'id', header: 'Vendor id', mono: true, cell: (l) => l.id },
-  { key: 'model', header: 'In this project', cell: (l) => (l.model ? <a className="ent mono" href={href('models', l.model)}>{l.model}</a> : '-') },
+  // The model that sends the id: the kit's tag for a model, as every list names one.
+  { key: 'model', header: 'In this project', cell: (l) => (l.model ? <EntityLink kind="model" name={l.model} variant="tag" /> : '-') },
   { key: 'price', header: 'Price at the vendor', cell: (l) => (l.price ? priceText([l.price]) : <span className="muted">Not known</span>) },
   { key: 'context', header: 'Context', align: 'right', hidePhone: true, cell: (l) => (l.context_window ? tokens(l.context_window) : '-') },
   { key: 'first', header: 'First seen', hidePhone: true, cell: (l) => dateShort(l.first_seen) },
@@ -152,7 +154,7 @@ function Listings({ vendor, r }: { vendor: string; r?: Registry }): ReactElement
   }
   return (
     <Card className="rg-gap">
-      <CardHeader className="rg-lh" title={<>Models <span className="mono">{vendor}</span> lists</>}>
+      <CardHeader className="rg-lh" title={`Models ${vendor} lists`}>
         {canAdd && toAdd.length > 0 && (
           <Button size="sm" icon="plus" onClick={() => setAdding(toAdd)}>Add {count(toAdd.length)} to project</Button>
         )}
@@ -221,7 +223,7 @@ function AddModelsDialog({ vendor, rows, from, onClose, onAdded }: {
   const fromOptions = [{ value: '', label: 'Nothing: build it from the catalog' }, ...from.map((m) => ({ value: m, label: m }))];
   return (
     <Dialog
-      title={many ? <>Add {count(rows.length)} models from <span className="mono">{vendor}</span></> : <>Add <span className="mono">{rows[0].id}</span> from <span className="mono">{vendor}</span></>}
+      title={many ? <>Add {count(rows.length)} models from {vendor}</> : <>Add <span className="mono">{rows[0].id}</span> from {vendor}</>}
       onClose={onClose}
       actions={
         <>

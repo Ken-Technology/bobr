@@ -49,6 +49,8 @@ const toastOf = (text: string) => waitFor(() => {
   return found as HTMLElement;
 });
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
+// moveTitles is each move's title as it reads, "large-1 → swift-4": two linked models around an arrow.
+const moveTitles = (el: ParentNode = document) => [...el.querySelectorAll('.fm-move-t')].map((t) => t.textContent);
 const messages = (el: ParentNode) => [...el.querySelectorAll('pre.fm-msg')].map((p) => p.textContent);
 // events is what each message is, as its line above the text names it.
 const events = (el: ParentNode) => [...el.querySelectorAll('.fm-m .fm-meta > :first-child')].map((e) => e.textContent);
@@ -506,7 +508,7 @@ describe('families', () => {
     const [three, two] = [...document.querySelectorAll<HTMLElement>('.fm-move')];
     expect(document.querySelectorAll('.fm-move')).toHaveLength(2);
     // The arrow is the arrow, not a hyphen and an angle bracket.
-    expect(within(three).getByText('swift-2 → large-1')).toBeTruthy();
+    expect(moveTitles(three)).toEqual(['swift-2 → large-1']);
     expect(document.body.textContent).not.toContain('->' + ' large-1');
     expect(within(three).getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
     expect(within(three).getByText('Moved by a person')).toBeTruthy();
@@ -730,6 +732,10 @@ describe('families', () => {
     expect(within(crumbs).getByRole('link', { name: 'Families' }).getAttribute('href')).toBe('#/families');
     // Its version is a chip beside the name, and its facts are one line of chips under the bar.
     expect(within(header).getByLabelText('Version 4').textContent).toBe('v4');
+    // The version is an outlined chip, after the name and before the status, as on every record page.
+    const version = within(header).getByLabelText('Version 4');
+    expect(['chip', 'ol', 'mono'].every((c) => version.classList.contains(c))).toBe(true);
+    expect(version.previousElementSibling?.tagName).toBe('H1');
     const facts = header.querySelector('.hdr-facts') as HTMLElement;
     expect(within(facts).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
     expect(within(facts).getByRole('link', { name: 'Catalog family acme/swift' }).getAttribute('href')).toBe('#/catalog?family=acme%2Fswift');
@@ -1016,6 +1022,18 @@ describe('families', () => {
     ]);
     expect(within(three).queryByText('Evals: none started')).toBeNull();
     expect(within(two).getByText('Evals: none started')).toBeTruthy();
+    // A run's line is a sentence: the text face, not the code font.
+    expect(three.querySelector('.fm-evals .mono')).toBeNull();
+  });
+
+  it("names a move's two models as the kit's links to them", async () => {
+    renderWithApp({ routes: familyRoutes(familyData()), hash: '#/families/swift' });
+    expect(await screen.findByText('Moved by a person')).toBeTruthy();
+    const title = document.querySelector('.fm-move .fm-move-t') as HTMLElement;
+    const models = within(title).getAllByRole('link');
+    expect(title.textContent).toBe(`${models[0].textContent} → ${models[1].textContent}`);
+    expect(models.map((a) => [a.className, a.getAttribute('href')])).toEqual(
+      models.map((a) => ['ent mono', `#/models/${a.textContent}`]));
   });
 
   it('drops a Load more that was still running when the page reads its messages again', async () => {
@@ -1072,7 +1090,7 @@ describe('families', () => {
     expect(await within(panel).findByText('This family moved since you opened this. Close this and open Revert again to see its last move.')).toBeTruthy();
     // Only the dry run the panel sent when it opened.
     expect(writes.map((w) => w.query.get('dry_run'))).toEqual(['true']);
-    expect(await screen.findByText('large-1 → swift-4')).toBeTruthy();
+    await waitFor(() => expect(moveTitles()).toContain('large-1 → swift-4'));
   });
 
   it('reverts nothing when the family moves between the panel reading it and the revert', async () => {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The operations list as a list page: one toolbar over one table with a row per group, the status mark first, the
-// numbers of the last 24 hours and 7 days, a group's line when the list shows one group, the list's states, and a
+// numbers of the last 24 hours, Group by, a group's line when the list shows one group, the list's states, and a
 // create that opens what it made.
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -72,37 +72,22 @@ function serve(store: Objects): FixtureRoute[] {
   ];
 }
 
-// day answers the query of the last 24 hours and week the spend of the last 7 days, for three of the four
-// operations: support.draft had no call.
+// day answers the query of the last 24 hours, for three of the four operations: support.draft had no call.
 const day: FixtureRoute = {
   method: 'POST', path: '/admin/v1/query',
   reply: () => ({
     body: {
       columns: [], filters: [], source: 'rollup', approximate: false,
       rows: [
-        { keys: ['support.reply'], values: [1204, 0.048, 4100] },
-        { keys: ['search.embed'], values: [455, 0, 6800] },
-        { keys: ['support.classify'], values: [24, 0.083, 420] },
+        { keys: ['support.reply'], values: [1204, 0.048, 4100, 142.33] },
+        { keys: ['search.embed'], values: [455, 0, 6800, 17.87] },
+        { keys: ['support.classify'], values: [24, 0.083, 420, 36.53] },
       ],
-      totals: { keys: [], values: [1683, 0.036, 4100] },
+      totals: { keys: [], values: [1683, 0.036, 4100, 196.73] },
     },
   }),
 };
-const spendRow = (key: string, calls: number, cost_usd: number) => ({
-  key, calls, cost_usd, wasted_cost_usd: 0, unpriced_calls: 0, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
-  cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0, errors: 0,
-});
-const week: FixtureRoute = {
-  method: 'GET', path: '/admin/v1/spend',
-  reply: () => ({
-    body: {
-      rows: [spendRow('support.reply', 8000, 1142.33), spendRow('search.embed', 3100, 177.87), spendRow('support.classify', 160, 236.53)],
-      total: spendRow('', 11260, 1556.73),
-    },
-  }),
-};
-const use = (): FixtureRoute[] => [day, week];
-const all = (store: Objects = objects()): FixtureRoute[] => [...use(), ...serve(store)];
+const all = (store: Objects = objects()): FixtureRoute[] => [day, ...serve(store)];
 
 const reader: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
@@ -153,16 +138,23 @@ async function newForm(user: UserEvent): Promise<HTMLElement> {
   });
 }
 const REVIEW = 'Review and create';
+const NUMBERS = ['Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours'];
 
 describe('the operations list', () => {
-  it('has one toolbar over one table: the search, Add filter, Groups, the columns menu and the row height', async () => {
+  it('has one toolbar over one table: the types, the search, Add filter, Group by, the columns menu and the row height', async () => {
     renderWithApp({ routes: all(), hash: '#/operations?group=support&q=reply' });
     await screen.findByRole('link', { name: 'support.reply' });
     const bar = screen.getByRole('toolbar', { name: 'Operations' });
     expect((within(bar).getByRole('textbox', { name: 'Search operations' }) as HTMLInputElement).value).toBe('reply');
     // Thinking and Type start hidden, and the columns button says so.
-    for (const name of ['Search help', 'Add filter', 'Groups', 'Columns, 2 hidden', 'Row height: Comfortable']) {
+    for (const name of ['Search help', 'Add filter', 'Group by: Group', 'Columns, 2 hidden', 'Row height: Comfortable']) {
       expect(within(bar).getByRole('button', { name })).toBeTruthy();
+    }
+    // The order every list's toolbar has: the scope switch first, then the search, Add filter and the view's choice.
+    const inOrder = [within(bar).getByRole('group', { name: 'Types' }), within(bar).getByRole('textbox', { name: 'Search operations' }),
+      within(bar).getByRole('button', { name: 'Add filter' }), within(bar).getByRole('button', { name: 'Group by: Group' })];
+    for (const [i, el] of inOrder.entries()) {
+      if (i > 0) expect(inOrder[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     // The group of the address is a chip of the built filter.
     expect(within(bar).getByRole('button', { name: 'Remove filter: Group is support' })).toBeTruthy();
@@ -176,10 +168,10 @@ describe('the operations list', () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     // Thinking and Type start hidden: the columns menu shows them.
-    expect(heads()).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 7 days']);
+    expect(heads()).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Calls, 24 hours', 'p95', 'Error rate', 'Cost, 24 hours']);
     // A right-aligned header draws its sort arrow first (the kit reverses the button's pieces), so a header with its
     // period is one piece: the name never lands after the period.
-    for (const name of ['Calls, 24 hours', 'Cost, 7 days']) {
+    for (const name of ['Calls, 24 hours', 'Cost, 24 hours']) {
       const press = screen.getByRole('columnheader', { name }).querySelector('.dtbl-sort') as HTMLElement;
       expect([...press.childNodes].filter((n) => n.nodeName !== 'svg').map((n) => n.textContent)).toEqual([name]);
     }
@@ -191,24 +183,83 @@ describe('the operations list', () => {
     expect(within(screen.getByRole('navigation', { name: 'Operations' })).getByRole('link', { name: 'Operations 4' })).toBeTruthy();
   });
 
-  it("sums the shown rows in the footer: their groups, their calls of the last 24 hours and their 7 days' cost", async () => {
+  it('switches the types first in the toolbar, and keeps the type in the address with the rest of the filter', async () => {
+    const { user } = renderWithApp({ routes: all(), hash: '#/operations?group=support' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    const types = screen.getByRole('group', { name: 'Types' });
+    // Only the types the project has, each with how many operations it has.
+    expect(within(types).getAllByRole('button').map((b) => b.textContent?.replace(/\s/g, ''))).toEqual(['All4', 'Chat3', 'Embedding1']);
+    expect(within(types).getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(within(types).getByRole('button', { name: /^Embedding/ }));
+    await waitFor(() => expect(window.location.hash).toBe('#/operations?type=embedding&group=support'));
+    // The switch says the type, so no chip says it a second time.
+    expect(screen.queryByRole('button', { name: /^Remove filter: Type/ })).toBeNull();
+    await user.click(within(types).getByRole('button', { name: /^All/ }));
+    await waitFor(() => expect(window.location.hash).toBe('#/operations?group=support'));
+  });
+
+  it('says a type of the address the project has no operation of as a chip, as the switch has no option for it', async () => {
+    const { user } = renderWithApp({ routes: all(), hash: '#/operations?type=image' });
+    await screen.findByText('No operations match');
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Type is Image' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/operations'));
+    expect(await screen.findByRole('link', { name: 'support.reply' })).toBeTruthy();
+  });
+
+  it("groups the rows by the first part of their name, by model or by type, or not at all, and keeps it in the address", async () => {
+    const store = objects();
+    store.operation.push(obj('operation', 'translate', { group: 'support', type: 'chat', settings: { model: 'gone-1' } }));
+    const { user } = renderWithApp({ routes: all(store), hash: '#/operations?order=-calls' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    const pick = async (from: string, to: string) => {
+      await user.click(screen.getByRole('button', { name: `Group by: ${from}` }));
+      const menu = await screen.findByRole('menu', { name: 'Group by' });
+      expect(within(menu).getAllByRole('menuitemradio').map((m) => m.textContent)).toEqual(['Group', 'Prefix', 'Model', 'Type', 'None']);
+      await user.click(within(menu).getByRole('menuitemradio', { name: to }));
+    };
+    await pick('Group', 'Prefix');
+    await waitFor(() => expect(window.location.hash).toBe('#/operations?order=-calls&by=prefix'));
+    // A name with no dot has no prefix, and its group comes last.
+    expect(bands()).toEqual(['search 1 operation', 'support 3 operations', 'No prefix 1 operation']);
+    expect(names()).toEqual(['search.embed', 'support.reply', 'support.classify', 'support.draft', 'translate']);
+    // The footer counts groups only while the rows are headed by them, so no two counts of "groups" disagree.
+    expect(totals()).toBe('1,683 calls and $196.73 in the last 24 hours');
+    await pick('Prefix', 'Model');
+    // support.classify takes its group's model; a model the registry has is a link in its row, as it is everywhere.
+    await waitFor(() => expect(bands()).toEqual(['gone-1 1 operation', 'large-1 1 operation', 'small-1 2 operations', 'swift 1 operation']));
+    expect(within(band('small-1')).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
+    await pick('Model', 'Type');
+    await waitFor(() => expect(bands()).toEqual(['Chat 4 operations', 'Embedding 1 operation']));
+    // A filter keeps the grouping.
+    window.location.hash = '#/operations?by=type&type=chat';
+    await waitFor(() => expect(bands()).toEqual(['Chat 4 operations']));
+    await pick('Type', 'None');
+    await waitFor(() => expect(window.location.hash).toBe('#/operations?by=none&type=chat'));
+    expect(bands()).toEqual([]);
+    // By group is how the list opens: it writes nothing.
+    await pick('None', 'Group');
+    await waitFor(() => expect(window.location.hash).toBe('#/operations?type=chat'));
+    expect(bands()).toEqual(['support 4 operations']);
+  });
+
+  it('sums the shown rows in the footer: their groups, and their calls and cost of the last 24 hours', async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(totals()).toBe('2 groups · 1,683 calls in the last 24 hours · $1,556.73 in 7 days'));
+    await waitFor(() => expect(totals()).toBe('2 groups · 1,683 calls and $196.73 in the last 24 hours'));
     // One group: its line names it, so the footer does not count groups.
     window.location.hash = '#/operations?group=support';
-    await waitFor(() => expect(totals()).toBe('1,228 calls in the last 24 hours · $1,378.86 in 7 days'));
+    await waitFor(() => expect(totals()).toBe('1,228 calls and $178.86 in the last 24 hours'));
     expect(footer()).toBe('3 of 4 operations');
   });
 
-  it('leaves the calls out of the footer when the last 24 hours cannot be read', async () => {
+  it('leaves the calls and the cost out of the footer when the last 24 hours cannot be read', async () => {
     const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
-    renderWithApp({ routes: [broken, week, ...serve(objects())], hash: '#/operations' });
+    renderWithApp({ routes: [broken, ...serve(objects())], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(totals()).toBe('2 groups · $1,556.73 in 7 days'));
+    await waitFor(() => expect(totals()).toBe('2 groups'));
   });
 
-  it("marks each operation by its last 24 hours and says its calls, p95, error rate and 7 days' cost", async () => {
+  it("marks each operation by its last 24 hours and says its calls, p95, error rate and cost of the same range", async () => {
     renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     await waitFor(() => expect(mark('support.reply').getAttribute('aria-label')).toBe('Serving: 1,204 calls in the last 24 hours'));
@@ -218,23 +269,31 @@ describe('the operations list', () => {
     expect([mark('support.draft').getAttribute('aria-label'), mark('support.draft').getAttribute('data-tone')])
       .toEqual(['No calls in the last 24 hours', 'none']);
     expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.reply', h))).toEqual(['1,204', '4.1 s', '4.8%']);
-    await waitFor(() => expect(value('support.reply', 'Cost, 7 days')).toBe('$1,142.33'));
-    // A p95 over 5 s is a red chip, an error rate from 5% up is red; nothing else is.
-    expect(cell('search.embed', 'p95').querySelector('.chip')?.className).toBe('chip fail');
-    expect(cell('support.reply', 'p95').querySelector('.chip')?.className).toBe('chip');
+    await waitFor(() => expect(value('support.reply', 'Cost, 24 hours')).toBe('$142.33'));
+    // A p95 from 5 s up and an error rate from 5% up are red; nothing else is.
+    expect(cell('search.embed', 'p95').querySelector('.dtbl-bad')?.textContent).toBe('6.8 s');
+    expect(cell('support.reply', 'p95').querySelector('.dtbl-bad')).toBeNull();
     expect(cell('support.classify', 'Error rate').querySelector('.dtbl-bad')?.textContent).toBe('8.3%');
     expect(cell('support.reply', 'Error rate').querySelector('.dtbl-bad')).toBeNull();
-    // No call: a zero, and no p95 or rate to say.
-    expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.draft', h))).toEqual(['0', '–', '–']);
+    // No call: it cost nothing, and there is no p95 or rate to say.
+    expect(NUMBERS.map((h) => value('support.draft', h))).toEqual(['0', '–', '–', '$0.00']);
+  });
+
+  it('draws the numbers plain and at the right: a measure chip is for a list of calls', async () => {
+    renderWithApp({ routes: all(), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    await waitFor(() => expect(value('support.reply', 'p95')).toBe('4.1 s'));
+    for (const h of NUMBERS) {
+      expect([h, cell('support.reply', h).classList.contains('r'), cell('support.reply', h).querySelector('.chip')]).toEqual([h, true, null]);
+    }
   });
 
   it('keeps the list when the last 24 hours cannot be read: the mark says so and the cells are empty', async () => {
     const broken: FixtureRoute = { method: 'POST', path: '/admin/v1/query', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'no' } } }) };
-    renderWithApp({ routes: [broken, week, ...serve(objects())], hash: '#/operations' });
+    renderWithApp({ routes: [broken, ...serve(objects())], hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     await waitFor(() => expect(mark('support.reply').getAttribute('aria-label')).toBe('The calls of the last 24 hours could not be read'));
-    expect(['Calls, 24 hours', 'p95', 'Error rate'].map((h) => value('support.reply', h))).toEqual(['–', '–', '–']);
-    await waitFor(() => expect(value('support.reply', 'Cost, 7 days')).toBe('$1,142.33'));
+    expect(NUMBERS.map((h) => value('support.reply', h))).toEqual(['–', '–', '–', '–']);
     expect(names()).toHaveLength(4);
   });
 
@@ -252,8 +311,21 @@ describe('the operations list', () => {
     const sensitive = within(row('support.draft')).getByText('Sensitive');
     expect([sensitive.className, sensitive.getAttribute('title')]).toEqual(['chip sm', "bobr stores no text of this operation's calls"]);
     expect(row('support.classify').querySelector('.rg-flags')?.textContent).toBe('');
-    // Only a route's vendors are still mono links.
-    expect([...document.querySelectorAll('.rg table .ent.mono')].every((a) => a.closest('.rg-route') !== null)).toBe(true);
+    // A vendor is its tag too, tier by tier in route order, as the Models list draws a route.
+    const vendor = within(row('support.reply')).getByRole('link', { name: 'fake-a' });
+    expect([vendor.className, vendor.getAttribute('href')]).toEqual(['chip ol', '#/vendors/fake-a']);
+  });
+
+  it('draws the vendors of a route with an arrow between its tiers', async () => {
+    const store = objects();
+    store.model[0] = obj('model', 'large-1', {
+      types: ['chat'], price: { input: 3, output: 15 },
+      route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'a' }, { vendor: 'fake-b', vendor_model: 'b' }] }, { vendors: [{ vendor: 'fake-c', vendor_model: 'c' }] }],
+    });
+    renderWithApp({ routes: all(store), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    expect([...row('support.reply').querySelectorAll('.rg-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent))).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
+    expect(row('support.reply').querySelectorAll('.rg-then')).toHaveLength(1);
   });
 
   it("heads each group with its name, a link to the group, how many operations it holds and what the group sets", async () => {
@@ -266,6 +338,7 @@ describe('the operations list', () => {
     expect(support.querySelector('.rg-band-c')?.textContent).toBe('3 operations');
     // What the group sets is one quiet line in its row, as its line over the list says it: no hover is needed to read it.
     expect(support.querySelector('.rg-band-set')?.textContent).toBe('Model small-1');
+    expect(within(support).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect(support.querySelector('.rg-band-set')?.getAttribute('title')).toBeNull();
     // The kit's bare count is not drawn: the row says the noun.
     expect(support.querySelector('.dtbl-band-n')).toBeNull();
@@ -289,11 +362,11 @@ describe('the operations list', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/operations?order=calls'));
     expect(sorted('Calls, 24 hours')).toBe('ascending');
     // A filter keeps the order, and the order keeps the filter.
-    await user.click(screen.getByRole('button', { name: 'Groups' }));
-    await user.click(within(await screen.findByRole('menu', { name: 'Groups' })).getByRole('menuitem', { name: 'support, 3 operations' }));
+    await user.click(screen.getByRole('button', { name: 'Group by: Group' }));
+    await user.click(within(await screen.findByRole('menu', { name: 'Group by' })).getByRole('menuitem', { name: 'support, 3 operations' }));
     await waitFor(() => expect(window.location.hash).toBe('#/operations?order=calls&group=support'));
     expect(names()).toEqual(['support.draft', 'support.classify', 'support.reply']);
-    await user.click(screen.getByRole('button', { name: 'Cost, 7 days' }));
+    await user.click(screen.getByRole('button', { name: 'Cost, 24 hours' }));
     await waitFor(() => expect(window.location.hash).toBe('#/operations?order=-cost&group=support'));
     // By name, A first, is the list as it opens: the address says no order.
     await user.click(screen.getByRole('button', { name: 'Name' }));
@@ -306,9 +379,9 @@ describe('the operations list', () => {
   it('opens in the order the address names, and by name for an order it does not know', async () => {
     renderWithApp({ routes: all(), hash: '#/operations?order=-cost' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(value('support.reply', 'Cost, 7 days')).toBe('$1,142.33'));
+    await waitFor(() => expect(value('support.reply', 'Cost, 24 hours')).toBe('$142.33'));
     expect(names()).toEqual(['search.embed', 'support.reply', 'support.classify', 'support.draft']);
-    expect(screen.getByRole('columnheader', { name: 'Cost, 7 days' }).getAttribute('aria-sort')).toBe('descending');
+    expect(screen.getByRole('columnheader', { name: 'Cost, 24 hours' }).getAttribute('aria-sort')).toBe('descending');
     // Typing a search keeps the order.
     window.location.hash = '#/operations?order=-cost&q=support';
     await waitFor(() => expect(names()).toEqual(['support.reply', 'support.classify', 'support.draft']));
@@ -330,18 +403,20 @@ describe('the operations list', () => {
     expect(names()).toEqual(['search.embed', 'support.classify', 'support.draft', 'support.reply']);
   });
 
-  it('says where each cell goes in a phone row of two lines: the cost ends the first, and the second holds the model and three numbers', async () => {
+  it('says where each cell goes in a phone row: the cost ends the first line, then the model, the vendors, the flags and three numbers', async () => {
     const { user } = renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
-    await waitFor(() => expect(value('support.reply', 'Cost, 7 days')).toBe('$1,142.33'));
+    await waitFor(() => expect(value('support.reply', 'Cost, 24 hours')).toBe('$142.33'));
     await showColumns(user, 'Thinking', 'Type');
-    // The flags (the header with no text), the vendors and the two columns that start hidden are left off a phone.
-    expect([...table().querySelectorAll('thead th.hide-phone')].map((h) => h.textContent)).toEqual(['', 'Vendors', 'Thinking', 'Type']);
-    expect(row('support.reply').querySelector('td.dtbl-aside .dtbl-v')?.textContent).toBe('$1,142.33');
+    // Only the two columns that start hidden are left off a phone.
+    expect([...table().querySelectorAll('thead th.hide-phone')].map((h) => h.textContent)).toEqual(['Thinking', 'Type']);
+    expect(cell('support.reply', 'Vendors').textContent).toContain('fake-a');
+    expect(row('support.reply').querySelector('.rg-flags')?.textContent).toBe('A/B');
+    expect(row('support.reply').querySelector('.rg-flags')?.closest('td')?.classList.contains('hide-phone')).toBe(false);
+    expect(row('support.reply').querySelector('td.dtbl-aside .dtbl-v')?.textContent).toBe('$142.33');
     // No header is drawn in the line: each number is followed by its noun (operations.css), which a singular keeps right.
     expect(row('support.reply').querySelectorAll('td.dtbl-named:not(.hide-phone)')).toHaveLength(0);
-    expect(row('support.reply').querySelector('.rg-n-calls')?.getAttribute('data-unit')).toBe('calls');
-    expect(row('support.reply').querySelector('.rg-n-errors')?.getAttribute('data-unit')).toBe('errors');
+    expect([...row('support.reply').querySelectorAll('.rg-n')].map((n) => n.getAttribute('data-unit'))).toEqual(['calls', 'p95', 'errors']);
     // Where the model comes from is left off a phone too: the model's tag says the model.
     expect(row('support.classify').querySelector('.rg-model .rg-src')?.classList.contains('hide-phone')).toBe(true);
   });
@@ -354,7 +429,7 @@ describe('the operations list', () => {
     // The status and the name always show. The flags column has no header: the menu names it Flags.
     expect([...menu.querySelectorAll('label.cols-row')].map((l) => [l.textContent, (l.querySelector('input') as HTMLInputElement).disabled])).toEqual([
       ['Status', true], ['Name', true], ['Flags', false], ['Model', false], ['Vendors', false], ['Thinking', false], ['Type', false],
-      ['Calls, 24 hours', false], ['p95', false], ['Error rate', false], ['Cost, 7 days', false],
+      ['Calls, 24 hours', false], ['p95', false], ['Error rate', false], ['Cost, 24 hours', false],
     ]);
     // Thinking and Type start unticked.
     expect([...menu.querySelectorAll('label.cols-row')].filter((l) => !(l.querySelector('input') as HTMLInputElement).checked).map((l) => l.textContent)).toEqual(['Thinking', 'Type']);
@@ -374,12 +449,12 @@ describe('the operations list', () => {
     expect(screen.getByRole('button', { name: 'Row height: Compact' })).toBeTruthy();
   });
 
-  it('lists every group in the Groups menu, and shows one with its line: what it sets, Edit group and Rename group', async () => {
+  it('lists every group under Group by, and shows one with its line: what it sets, Edit group and Rename group', async () => {
     const { user } = renderWithApp({ routes: all(), hash: '#/operations' });
     await screen.findByRole('link', { name: 'support.reply' });
     expect(screen.queryByRole('group', { name: /^Group / })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Groups' }));
-    const menu = await screen.findByRole('menu', { name: 'Groups' });
+    await user.click(screen.getByRole('button', { name: 'Group by: Group' }));
+    const menu = await screen.findByRole('menu', { name: 'Group by' });
     expect(within(menu).getAllByRole('menuitem').map((m) => m.getAttribute('aria-label')))
       .toEqual(['search, 1 operation', 'spare, 0 operations', 'support, 3 operations']);
     await user.click(within(menu).getByRole('menuitem', { name: 'support, 3 operations' }));
@@ -428,19 +503,40 @@ describe('the operations list', () => {
     expect(JSON.parse(puts(calls)[0].body!)).toEqual({ spec: { group: 'spare', type: 'chat' }, expected_version: 0 });
   });
 
-  it('puts New group, then New operation as the one filled button, in the header, also on a project with nothing in it', async () => {
-    renderWithApp({ routes: [...use(), ...serve({})], hash: '#/operations' });
+  it('puts New group, then New operation as the one filled button, in the header of a list with operations', async () => {
+    renderWithApp({ routes: all(), hash: '#/operations' });
+    await screen.findByRole('link', { name: 'support.reply' });
+    expect(headerButtons().map((b) => b.textContent)).toEqual(['New group', 'New operation']);
+    expect([...document.querySelectorAll('.rg .btn.pri')]).toEqual([headerButtons()[1]]);
+  });
+
+  it('starts a project with nothing in it on New operation, the one filled button, with a quiet link to the quickstart and no toolbar', async () => {
+    const { user } = renderWithApp({ routes: [day, ...serve({})], hash: '#/operations' });
     const empty = (await screen.findByText('No operations yet')).closest('.empty') as HTMLElement;
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent)
-      .toBe('The gateway registers an operation on its first call, or add one with New operation to set its model first.');
-    const link = within(empty).getByRole('link', { name: 'Read the quickstart' });
-    expect(link.className).toBe('btn out');
-    expect(headerButtons().map((b) => b.textContent)).toEqual(['New group', 'New operation']);
-    expect(headerButtons().map((b) => b.classList.contains('pri'))).toEqual([false, true]);
-    expect(document.querySelectorAll('.rg .btn.pri')).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Groups' })).toBeNull();
+      .toBe('The gateway registers an operation on its first call. Add one yourself to set its model first.');
+    const add = within(empty).getByRole('button', { name: 'New operation' });
+    expect(add.className).toBe('btn pri');
+    // The button is in the empty state alone: the header does not repeat it, and New group stays there.
+    expect([...document.querySelectorAll('.rg .btn.pri')]).toEqual([add]);
+    expect(headerButtons().map((b) => b.textContent)).toEqual(['New group']);
+    const link = within(empty).getByRole('link', { name: /^Read the quickstart/ });
+    expect([link.classList.contains('btn'), link.getAttribute('target')]).toEqual([false, '_blank']);
+    // Nothing to search, filter, group or lay out.
+    expect(screen.queryByRole('toolbar')).toBeNull();
     expect(footer()).toBeUndefined();
+    await user.click(add);
+    expect(await screen.findByRole('dialog', { name: /^New operation/ })).toBeTruthy();
+  });
+
+  it('says a project with nothing in it is empty whatever the address filters, and to a reader who may add', async () => {
+    renderWithApp({ routes: [reader, day, ...serve({})], hash: '#/operations?type=chat&q=reply' });
+    const empty = (await screen.findByText('No operations yet')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('The gateway registers an operation on its first call, or a person with the change role adds one.');
+    expect(within(empty).queryByRole('button')).toBeNull();
+    expect(within(empty).getByRole('link', { name: /^Read the quickstart/ })).toBeTruthy();
+    expect(headerButtons()).toEqual([]);
   });
 
   it('docks the bar of the ticked rows under the list', async () => {

@@ -6,10 +6,11 @@
 // saved view's list: it has no versions, so the sheet has no review step, and its one filled button stores it.
 import { type ReactElement, useState } from 'react';
 import { ChartCard } from '../../ui/ChartCard';
+import { ChartRest } from '../../ui/charts/frame';
 import { Combobox, type Option } from '../../ui/Combobox';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Section } from '../../ui/form';
-import { Button, Field, Segmented } from '../../ui/kit';
+import { Button, EmptyState, Field, Segmented } from '../../ui/kit';
 import { RadioCards } from '../../ui/RadioCards';
 import { Sheet } from '../../ui/Sheet';
 import { viewWords } from '../../ui/ViewPicker';
@@ -17,13 +18,14 @@ import { BYS, measureLabel, MEASURES, type SavedView } from '../analytics/analyt
 import { TRACE_FIELDS } from '../traces/filterKeys';
 import { bysOf, TRACE_MEASURES, traceMeasure } from '../traces/list';
 import type { DashAddress } from './address';
+import { useCards } from './Board';
 import { DASH_FIELDS } from './DashBar';
 import { DashChart } from './DashChart';
 import { emptyOf, subtitleOf } from './DashGrid';
 import { planFor, type Scope, shapeOf, windowOf } from './plan';
 import type { ChartDef, DashboardChart } from './presets';
 import { headTotal } from './total';
-import { useClock, useDashboard } from './useDashboard';
+import { useClock } from './useDashboard';
 
 // Draft is the form's state. measure is '' until one is picked; by is a dimension, or "none".
 export interface Draft { title: string; measure: string; by: string; type: DashboardChart['type']; span: 1 | 2; where: string }
@@ -94,33 +96,42 @@ export function chartOf(d: Draft, from?: DashboardChart): DashboardChart {
 
 // Preview draws the draft as its card will be: its own request over the dashboard's range and filter, with
 // the chart's own grouping. A press on a point or a name would leave the sheet and lose the form, so the chart
-// is drawn with no link: it still reads under a pointer, by keyboard and to a screen reader.
+// is drawn with no link: it still reads under a pointer, by keyboard and to a screen reader. With no metric yet the
+// card is there with the kit's empty state in it, where the chart will be.
 function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddress }): ReactElement {
   const clock = useClock(`${address.range} ${address.since ?? ''} ${address.until ?? ''}`);
   const scope: Scope = { ...windowOf(address, clock.now), where: address.where };
   const c: ChartDef | undefined = chart && { ...chart, key: 'preview' };
-  const plan = planFor({ lead: 'calls', charts: c ? [c] : [] }, scope);
-  const { answerOf } = useDashboard(plan.requests);
-  const a = c ? answerOf(plan.of[c.key]) : undefined;
+  const charts = c ? [c] : [];
+  const plan = planFor({ lead: 'calls', charts }, scope);
+  const { cards, restOf } = useCards(charts, plan);
+  const a = c ? cards.answerOf(c.key) : undefined;
   const shape = c && a?.data ? shapeOf(c, scope, a.data, plan.buckets) : undefined;
   const none = a?.data !== undefined && a.data.rows.length === 0;
   return (
     <>
       <h3>Preview</h3>
-      <p>{c ? `Over the dashboard's range${address.where.trim() ? ' and filter' : ''}, grouped as the chart is saved.` : 'Pick a metric to see the chart here.'}</p>
-      {c && a && (
+      <p>Over the dashboard's range{address.where.trim() ? ' and filter' : ''}, grouped as the chart is saved.</p>
+      {!c || !a ? (
+        <ChartCard title="New chart" empty={<EmptyState className="sm" icon="chart" title="No metric yet">Pick a metric to see the chart here.</EmptyState>}>{null}</ChartCard>
+      ) : (
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope)} loading={a.loading} error={a.error}
           empty={none ? emptyOf(c, scope) : undefined}
           total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined}>
-          {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />}
+          {shape && (
+            <ChartRest.Provider value={restOf}>
+              <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />
+            </ChartRest.Provider>
+          )}
         </ChartCard>
       )}
     </>
   );
 }
 
-export function AddChart({ editing, address, views, onSave, onClose }: {
+export function AddChart({ editing, dashboard, address, views, onSave, onClose }: {
   editing?: DashboardChart; // the chart being changed; none adds one
+  dashboard?: string; // the dashboard's name as a person reads it, for the title of a new chart's sheet
   address: DashAddress; // the dashboard's range and filter, which the preview draws with
   views: SavedView[]; // every saved view, for "From a saved view"
   onSave(chart: DashboardChart): Promise<void>;
@@ -169,7 +180,7 @@ export function AddChart({ editing, address, views, onSave, onClose }: {
   };
 
   return (
-    <Sheet title={editing ? 'Edit chart' : 'Add chart'} onClose={onClose}
+    <Sheet title={editing ? 'Edit chart' : dashboard ? `Add a chart to ${dashboard}` : 'Add chart'} onClose={onClose}
       preview={<Preview chart={d.measure ? chartOf(d, editing) : undefined} address={address} />}
       // A save the server refused: its message stays in view under the form.
       footer={error ? <span className="dash-err" role="alert">{error}</span> : undefined}
