@@ -21,13 +21,6 @@ import type { CachePurgeRequest, CachePurgeResult, CacheStats, Resolved } from '
 
 const SHARED = 'Every tenant of this project shares these answers: a hit tells one tenant that another sent the same text.';
 
-// copyLink puts the address of the page, which holds the open operation, on the clipboard and answers the
-// clipboard's promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink). Both
-// cache peeks use it.
-export function copyLink(): Promise<void> {
-  return navigator.clipboard.writeText(location.href);
-}
-
 export function OperationPeek({ operation, range, row, loaded, position, onPrev, onNext, onClose, onPurged, actions }: {
   operation: string;
   range: { since: string; until: string };
@@ -50,7 +43,7 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
   return (
     // The operation's own page is the peek's full page: the bar's link, as a trace's peek has its trace page. A
     // button with words there would take the room of the position ("2 of 5") in a 452px bar.
-    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
+    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} link
       expandHref={entityHref('operation', operation)}>
       {shared && <p className="note warn cr-shared"><Icon name="warn" size={14} /><span>{SHARED}</span></p>}
       <p className="cr-sum">

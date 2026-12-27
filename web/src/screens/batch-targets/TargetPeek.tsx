@@ -31,10 +31,6 @@ export function InFlight({ t }: { t: Target }) {
   );
 }
 
-// copyLink puts the page's address, which holds the open target, on the clipboard and answers the clipboard's
-// promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink).
-const copyLink = () => navigator.clipboard.writeText(location.href);
-
 // lines are the target's facts, each a name and its value; a number the answer or the lane does not have is
 // left out, so no line reads as a dash.
 function lines(t: Target): [string, ReactNode][] {
@@ -84,7 +80,7 @@ export function TargetPeek({ target, position, onPrev, onNext, onClose, listHref
     );
   }
   return (
-    <Peek title={<span className="mono">{targetName(target)}</span>} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}>
+    <Peek title={<span className="mono">{targetName(target)}</span>} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} link>
       <KeyValues plain className="bt-facts" rows={lines(target)} />
       <p className="note"><Icon name="info" size={14} />{PRIORS}</p>
     </Peek>

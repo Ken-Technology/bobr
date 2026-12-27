@@ -127,6 +127,31 @@ describe('shell', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('copies the project name by a field nobody sees where the browser gives the page no clipboard, as on plain http', async () => {
+    const { user } = renderWithApp();
+    const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const exec = (document as { execCommand?: unknown }).execCommand;
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    const copied: string[] = [];
+    (document as { execCommand?: unknown }).execCommand = vi.fn(() => {
+      copied.push((document.activeElement as HTMLTextAreaElement).value);
+      return true;
+    });
+    try {
+      const button = within(await screen.findByRole('complementary')).getByRole('button', { name: 'Project demo' });
+      await user.click(button);
+      await user.click(within(screen.getByRole('menu', { name: 'Project' })).getByRole('menuitem', { name: 'Copy project name' }));
+      expect(copied).toEqual(['demo']);
+      expect(await screen.findByText('Copied the project name.')).toBeTruthy();
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    } finally {
+      if (own) Object.defineProperty(navigator, 'clipboard', own);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      (document as { execCommand?: unknown }).execCommand = exec;
+    }
+  });
+
   it('opens the palette from Search and from Ctrl+K, and a picked page opens', async () => {
     const { user } = renderWithApp();
     const side = await screen.findByRole('complementary');

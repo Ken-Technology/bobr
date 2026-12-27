@@ -12,6 +12,7 @@ import { count } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
 import { backHref, rememberBack, SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
 import { type Session, useSession } from '../session/session';
+import { copyText } from '../ui/copyByField';
 import { Button, EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
 import { SectionCounts } from './counts';
@@ -182,10 +183,8 @@ function Project() {
   const project = s.principal!.project;
   const copy = () => {
     close();
-    void navigator.clipboard.writeText(project).then(
-      () => toast('Copied the project name.'),
-      () => toast({ message: 'The browser did not let bobr copy the name.', tone: 'fail' }),
-    );
+    // Where the browser gives the page no clipboard (plain http) a field nobody sees takes the name.
+    void copyText(project).then((ok) => (ok ? toast('Copied the project name.') : toast({ message: 'The browser did not let bobr copy the name.', tone: 'fail' })));
   };
   return (
     <div className="proj-wrap" ref={box} onKeyDown={onKeyDown} onBlur={onBlur}>
@@ -202,15 +201,10 @@ function Project() {
             <span className="proj">{project}</span>
             <span className="name">This project</span>
           </div>
-          {/* A browser that gives the page no clipboard gets no copy line. */}
-          {navigator.clipboard && (
-            <>
-              <div className="menu-sep" />
-              <button type="button" role="menuitem" className="menu-row" onClick={copy}>
-                <Icon name="copy" />Copy project name
-              </button>
-            </>
-          )}
+          <div className="menu-sep" />
+          <button type="button" role="menuitem" className="menu-row" onClick={copy}>
+            <Icon name="copy" />Copy project name
+          </button>
         </div>
       )}
     </div>

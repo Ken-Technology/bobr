@@ -406,10 +406,6 @@ export function CallStep({ id, ...step }: { id: string } & StepProps): ReactElem
   return <CallView id={id} call={call} {...step} />;
 }
 
-// copyLink puts the address of the page, which holds the open call, on the clipboard and answers the
-// clipboard's promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink).
-const copyLink = () => navigator.clipboard.writeText(location.href);
-
 // CallPanel is the call in a peek, with every section open: a call is opened for its attempts and route as
 // often as for its text. Its bar is the trace peek's: the status mark, the name as the row that opened it
 // says it (a step's name under a StepHolder, else the operation, else the call id), the id to copy, the
@@ -429,7 +425,7 @@ export function CallPanel({ id, traceUrl, onClose, onPrev, onNext, position, nam
       title={<span className="cp-t">{held?.title ?? (call.last ? call.last.operation || callId : name || 'Call')}</span>}
       idChip={<IdChip className="calls-id" value={callId} label="call id" />}
       meta={first?.started_at ? <span title="Started, UTC">{utcWhen(first.started_at, new Date())}</span> : undefined}
-      onCopyLink={copyLink}>
+      link>
       <CallView id={id} call={call} traceUrl={traceUrl} header={false} open={ALL} onBack={onClose} />
     </Peek>
   );

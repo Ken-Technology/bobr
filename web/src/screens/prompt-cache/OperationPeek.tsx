@@ -19,7 +19,6 @@ import { ErrorState } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
-import { copyLink } from '../cache/OperationPeek';
 import { type PcFit, type PcShares, pcChips, pcDayLabel, pcDayShares, pcDays, pcFits, pcLever, pcMisses, pcNotBuilt, pcPts } from './data';
 import type { CacheCalibrationList, CacheExplanation, CacheLeverResult, CachePlanList, CachePlanRecord, CacheReport, CacheReportRow, CallList } from './types';
 
@@ -88,7 +87,7 @@ export function OperationPeek({ operation, rows, since, until, plans, position, 
   return (
     // The operation's own page is the peek's full page: the bar's link, as a trace's peek has its trace page. A
     // button with words there would take the room of the position ("2 of 8") in a 452px bar.
-    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
+    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} link
       expandHref={entityHref('operation', operation)}>
       {pcNotBuilt(daily.error) ? (
         <Section title="Daily read share" aside={actions}>{failure(daily.error, daily.reload)}</Section>
