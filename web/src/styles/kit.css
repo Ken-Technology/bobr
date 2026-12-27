@@ -30,12 +30,23 @@
 .main{position:relative;flex:1;min-width:0;margin:8px 8px 8px 0;background:var(--surface);border-radius:12px;box-shadow:var(--sh-main);overflow:hidden;display:flex;flex-direction:column}
 .view{display:flex;flex:1;min-height:0;flex-direction:column;animation:vin 240ms var(--ease) backwards}
 @keyframes vin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.hdr{display:flex;align-items:center;gap:10px;height:48px;flex:none;padding:0 14px 0 20px;border-bottom:1px solid var(--line);min-width:0}
-.hdr > svg{color:var(--muted)}
-.hdr .title{font-size:14px;font-weight:500;white-space:nowrap}
-.hdr .crumb{font-size:14px;color:var(--muted);white-space:nowrap}
-.hdr .crumb:hover{color:var(--text)}
-.hdr .sep{color:var(--faint)}
+/* the page header: a line of crumbs, then the bar with the title, the tabs and the actions */
+.hdr{flex:none;border-bottom:1px solid var(--line);min-width:0}
+.hdr-crumbs{display:flex;align-items:center;gap:6px;height:30px;padding:10px 14px 0 20px;font-size:12.5px;color:var(--muted);white-space:nowrap;min-width:0}
+.hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hdr-crumbs a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+.hdr .sep{flex:none;color:var(--faint)}
+.crumb-here{font-weight:500;color:var(--text-2)}
+.crumb-here::after{content:attr(data-label)}
+.hdr-bar{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px 0 20px;min-width:0}
+.hdr-crumbs + .hdr-bar{height:46px}
+.hdr-bar > svg{color:var(--muted)}
+.hdr .title{font-size:16px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.idchip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 6px 0 7px;border:0;border-radius:6px;background:var(--hover);color:var(--muted);font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em;white-space:nowrap;flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}
+.idchip:hover{background:var(--sel);color:var(--text)}
+/* a quiet link: beside an empty state's button, under a card */
+.qlink{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;font-weight:500}
+.qlink:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 .hdr .sp{flex:1}
 .hdr .acts{display:flex;align-items:center;gap:8px;flex:none}
 .only-phone{display:none !important}
@@ -64,11 +75,11 @@
 .link{color:var(--violet);font-weight:500;font-size:13px}
 .link:hover{text-decoration:underline;text-underline-offset:3px}
 /* A linked name (EntityLink, or an <a> with the class ent): the name or id of a stored thing that opens its page. It
-   keeps the color and face of the text around it, with a dotted grey underline at rest, and turns violet with a solid
-   underline on hover, on keyboard focus and while its preview card is open. a.ent outranks a screen's own two-class
-   rule. A text link in a sentence is .link. */
-.ent{color:inherit;text-decoration:underline dotted var(--faint);text-decoration-thickness:1px;text-underline-offset:3px;transition:color 150ms var(--ease),text-decoration-color 150ms var(--ease)}
-a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text-decoration-style:solid;text-decoration-color:currentColor}
+   keeps the color and face of the text around it and is plain at rest; a thin underline shows on hover, on keyboard
+   focus and while its preview card is open. a.ent outranks a screen's own two-class rule. A text link in a sentence
+   is .link. */
+.ent{color:inherit}
+a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;flex:none}
 .pill.ol{box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
 .pill.vi{background:var(--violet-tint);color:var(--violet)}
@@ -118,7 +129,13 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 @keyframes pin{from{opacity:0;transform:translateX(32px)}to{opacity:1;transform:none}}
 .ph{display:flex;align-items:center;gap:10px;height:52px;padding:0 10px 0 18px;border-bottom:1px solid var(--line);flex:none}
 .pbody{flex:1;overflow:auto;padding:16px 18px 24px}
-.empty{flex:1;display:flex;flex-direction:column;gap:8px;align-items:center;justify-content:center;padding:24px;text-align:center;color:var(--muted)}
+.empty{flex:1;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;padding:56px 24px;text-align:center;color:var(--muted)}
+.empty-i{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin-bottom:10px;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
+.empty-a{display:flex;align-items:center;gap:14px;margin-top:12px}
+/* the small form, and any empty state inside a card or a panel's body, where 56px above and below is too much */
+.empty.sm,.card .empty,.pbody .empty{padding:28px 16px}
+.empty.sm .empty-i{width:36px;height:36px;margin-bottom:6px;border-radius:10px}
+.empty.sm .empty-t{font-size:14px}
 .tabbar,.sheet,.scrim{display:none}
 @media (max-width:767px){
   .side{display:none}
@@ -126,13 +143,13 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
   .main{margin:8px 8px 0;border-radius:12px}
   .only-phone{display:inline-flex !important}
   .hide-phone{display:none !important}
-  /* the header wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right, and wrap there */
-  .hdr{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
+  /* the bar wraps rather than squeeze its title: actions that do not fit drop to their own row, at the right, and wrap there */
+  .hdr-crumbs{height:34px;padding:8px 8px 0 16px}
+  .hdr-bar,.hdr-crumbs + .hdr-bar{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}
   .hdr .tabs{height:auto;align-self:stretch;margin-top:-9px;margin-bottom:-9px}
   .hdr .acts{margin-left:auto;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
-  .hdr .crumb.back{display:inline-flex;align-items:center;gap:2px;height:30px;margin-left:-4px}
-  .hdr .crumb.back svg{transform:rotate(180deg)}
   .content{padding:18px 16px 32px}
+  .empty{padding:40px 20px}
   /* a row of tabs or chips scrolls sideways, with no scrollbar, rather than wrap or run off the screen */
   .tabs,.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
   .tabs::-webkit-scrollbar,.seg::-webkit-scrollbar{display:none}
@@ -161,13 +178,13 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 
 /* the mark, the header and the shell's own pieces */
 .mark{display:block;flex:none}
-.brand .mark,.hdr-mark{color:var(--text)}
+.brand .mark{color:var(--text)}
 .hdr .title{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .me{position:relative}
 .me-btn{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:40px;margin-left:-6px;padding:0 6px;border:0;border-radius:8px;background:transparent;text-align:left;transition:background-color 150ms var(--ease)}
 .me-btn:hover,.me-btn[aria-expanded="true"]{background:var(--hover)}
-.empty-t{margin:0;color:var(--text);font-size:14px;font-weight:500}
-.empty-b{max-width:420px;font-size:13.5px}
+.empty-t{margin:0;color:var(--text);font-size:15px;font-weight:600;letter-spacing:-.005em}
+.empty-b{max-width:400px;margin:0;font-size:13.5px}
 .ph-t{flex:1;min-width:0;font-size:14px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* the person menu */
