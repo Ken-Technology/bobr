@@ -12,6 +12,7 @@ import type { BulkResult, SendOptions } from '../lib/changeSets';
 import { SessionProvider } from '../session/session';
 import { BulkDrawer, ReviewList, reviewItems } from './BulkDrawer';
 import { SetApplied } from './SetApplied';
+import { ToastHost } from './Toast';
 
 const change = (name: string, before: unknown, after: unknown, more: Partial<Change> = {}): Change => ({
   id: 0, project: 'demo', kind: 'operation', name, version: 5, before, after, reason: '',
@@ -270,10 +271,11 @@ describe('BulkDrawer on behalf of', () => {
 });
 
 describe('SetApplied', () => {
-  it('says one entry in history only when the write made a change set', () => {
-    const { rerender } = render(<SetApplied message="Moved `support.reply` to `search`." result={{ change_set: null, changes: [] }} onClose={() => undefined} />);
-    expect(screen.getByRole('status').textContent).toBe('Moved support.reply to search.');
-    rerender(<SetApplied message="Moved 2 operations." result={APPLIED} onClose={() => undefined} />);
-    expect(screen.getByRole('status').querySelector('.set-done-t')!.textContent).toBe('Moved 2 operations. One entry in history.');
+  it('says one entry in history only when the write made a change set', async () => {
+    const none = () => undefined;
+    const { rerender } = render(<><ToastHost /><SetApplied message="Moved `support.reply` to `search`." result={{ change_set: null, changes: [] }} onClose={none} /></>);
+    expect((await screen.findByText(/^Moved/)).textContent).toBe('Moved support.reply to search.');
+    rerender(<><ToastHost /><SetApplied message="Moved 2 operations." result={{ ...APPLIED }} onClose={none} /></>);
+    expect((await screen.findByText(/^Moved 2/)).textContent).toBe('Moved 2 operations. One entry in history.');
   });
 });

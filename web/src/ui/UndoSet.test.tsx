@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ApiRequest, setTransport } from '../api/client';
@@ -11,6 +12,7 @@ import { baseFixtures } from '../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../fixtures/transport';
 import { SessionProvider } from '../session/session';
 import { SetApplied } from './SetApplied';
+import { ToastHost } from './Toast';
 import { UndoSetDialog } from './UndoSet';
 
 const change = (name: string, before: unknown, after: unknown, more: Partial<Change> = {}): Change => ({
@@ -137,28 +139,106 @@ describe('undoable', () => {
   });
 });
 
+// List draws the banner the way a list does: while it has a result, and not while it reads itself again.
+// The toast host comes first, so it is there when the banner speaks.
+function List({ result, onUndone }: { result: BulkResult; onUndone?(res: BulkResult): void }) {
+  const [reading, setReading] = useState(false);
+  return (
+    <>
+      <ToastHost />
+      <button type="button" onClick={() => setReading(!reading)}>{reading ? 'Read' : 'Read again'}</button>
+      {!reading && <SetApplied message="Moved 2 operations to `search`." result={result} onClose={() => {}} onUndone={onUndone} />}
+    </>
+  );
+}
+// applied is a new answer for the set: a result is said once, so each test brings its own.
+const applied = (): BulkResult => ({ ...APPLIED, change_set: { ...SET } });
+
 describe('SetApplied', () => {
-  it('offers Undo all for a stored set, then says what the undo did', async () => {
-    const onUndone = vi.fn();
-    render(<SetApplied message="Moved 2 operations to search." result={APPLIED} onClose={() => {}} onUndone={onUndone} />);
-    const user = userEvent.setup();
-    expect(screen.getByRole('status').textContent).toContain('Moved 2 operations to search. One entry in history.');
-    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
-    await screen.findByRole('list', { name: 'What changes' });
-    await user.click(screen.getByRole('button', { name: 'Undo 2 changes' }));
-    expect((await screen.findByRole('status')).textContent).toContain('Undid 2 changes. One entry in history.');
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Undo all 2' })).toBeNull();
-    expect(onUndone).toHaveBeenCalledTimes(1);
+  beforeEach(() => history.replaceState(null, '', '/#/operations'));
+
+  it('says what was applied in a toast with Undo all, and draws no line of its own', async () => {
+    render(<List result={applied()} />);
+    const said = await screen.findByText(/^Moved 2 operations to/);
+    expect(said.textContent).toBe('Moved 2 operations to search. One entry in history.');
+    expect(said.classList.contains('set-done-t')).toBe(true);
+    expect(document.querySelector('.set-done')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Undo all 2' })).toBeTruthy();
   });
 
-  it('offers no undo without a stored set, for a dry run, or for a set with a key change', () => {
-    const none = () => {};
-    const { rerender } = render(<SetApplied message="Moved." result={{ change_set: null, changes: [APPLIED.changes[0]] }} onClose={none} />);
-    expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
-    rerender(<SetApplied message="Moved." result={{ ...APPLIED, change_set: { ...SET, id: 0 } }} onClose={none} />);
-    expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
-    rerender(<SetApplied message="Set 2 roles." result={{ change_set: SET, changes: [change('ci-bot', {}, {}, { kind: 'key' }), change('ci-runner', {}, {}, { kind: 'key' })] }} onClose={none} />);
+  it('undoes from the toast through the dialog, then says what the undo did', async () => {
+    const onUndone = vi.fn();
+    render(<List result={applied()} onUndone={onUndone} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Undo all 2' }));
+    await screen.findByRole('list', { name: 'What changes' });
+    await user.click(screen.getByRole('button', { name: 'Undo 2 changes' }));
+    expect((await screen.findByText(/^Undid 2 changes\./)).textContent).toBe('Undid 2 changes. One entry in history.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onUndone).toHaveBeenCalledTimes(1);
+    expect(onUndone).toHaveBeenCalledWith(expect.objectContaining({ change_set: expect.objectContaining({ id: 15 }) }));
+    // The toast went when its Undo was pressed, so nothing offers the undo a second time.
+    expect(screen.queryByRole('button', { name: 'Undo all 2' })).toBeNull();
+    expect(screen.queryByText(/^Moved 2 operations to/)).toBeNull();
+  });
+
+  it('says it once when the list around it is drawn again, and Undo finds the banner that is there now', async () => {
+    render(<List result={applied()} />);
+    const user = userEvent.setup();
+    await screen.findByText(/^Moved 2 operations to/);
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await user.click(screen.getByRole('button', { name: 'Read' }));
+    expect(screen.getAllByText(/^Moved 2 operations to/)).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    expect(await screen.findByRole('dialog', { name: 'Undo · Move 2 operations to search' })).toBeTruthy();
+  });
+
+  it('offers Undo again when the undo is cancelled', async () => {
+    render(<List result={applied()} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Undo all 2' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Undo · Move 2 operations to search' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Undo all 2' })).toBeTruthy();
+    expect(screen.getAllByText(/^Moved 2 operations to/)).toHaveLength(1);
+  });
+
+  it('opens the set in History when no list is there to undo it from', async () => {
+    render(<List result={applied()} />);
+    const user = userEvent.setup();
+    await screen.findByText(/^Moved 2 operations to/);
+    await user.click(screen.getByRole('button', { name: 'Read again' }));
+    await user.click(screen.getByRole('button', { name: 'Undo all 2' }));
+    await waitFor(() => expect(location.hash).toBe('#/history?set=12'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says each sentence of an answer that holds nothing, which pages share, and says one again on the next visit', async () => {
+    const NONE: BulkResult = { changes: [] };
+    const line = (message: string) => <><ToastHost /><SetApplied message={message} result={NONE} onClose={() => {}} /></>;
+    const first = render(line('Vendor `fake-c` is now called `fake-d`.'));
+    expect(await screen.findByText(/is now called/)).toBeTruthy();
+    first.rerender(line('Renamed vendor `fake-d` back to `fake-c`.'));
+    expect(await screen.findByText(/^Renamed vendor/)).toBeTruthy();
+    // Drawn again on the same page, it says nothing new.
+    first.rerender(<ToastHost />);
+    first.rerender(line('Renamed vendor `fake-d` back to `fake-c`.'));
+    expect(screen.getAllByText(/^Renamed vendor/)).toHaveLength(1);
+    // The person leaves the page (the toasts go with this test's host): the next visit says its line again.
+    history.replaceState(null, '', '/#/models');
+    first.unmount();
+    render(line('Renamed vendor `fake-d` back to `fake-c`.'));
+    expect(await screen.findByText(/^Renamed vendor/)).toBeTruthy();
+  });
+
+  it.each([
+    ['a write that made no set', { change_set: null, changes: [APPLIED.changes[0]] }],
+    ['a dry run', { ...APPLIED, change_set: { ...SET, id: 0 } }],
+    ['a set with a key change', { change_set: { ...SET }, changes: [change('ci-bot', {}, {}, { kind: 'key' }), change('ci-runner', {}, {}, { kind: 'key' })] }],
+  ] as [string, BulkResult][])('offers no undo for %s', async (_what, result) => {
+    render(<List result={result} />);
+    await screen.findByText(/^Moved 2 operations to/);
     expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
   });
 });
