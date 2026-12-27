@@ -233,6 +233,19 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   .dtbl.brief .dtbl-row > .dtbl-named{align-items:center}
   /* a row with something after its name drops its middle cells, so the name is not cut for them */
   .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}
+  /* brief with twoLine: rows whose cells have no other page to be read on (a tenant's keys: the mode, the last
+     error, the buttons). The row keeps the second line every other table's phone row has: it wraps again, its
+     cells come back after the break, also in a row with something after its name, and each says its label. The
+     header stays off, and the name keeps the brief size. */
+  .dtbl.brief.two .dtbl-row{flex-wrap:wrap;min-height:0;padding:11px 16px 12px;gap:6px 8px}
+  .dtbl.brief.two.can-sel .dtbl-row,.dtbl.brief.two .dtbl-row:has(> .dtbl-ic){padding-left:44px}
+  .dtbl.brief.two .dtbl-row::before{display:block}
+  .dtbl.brief.two .dtbl-row > .dtbl-ic{top:11px;bottom:auto;left:16px;height:21px}
+  .dtbl.brief.two .dtbl-row > td:not(.dtbl-ic){order:4}
+  .dtbl.brief.two .dtbl-row > .dtbl-aside{order:2;color:var(--muted);font-size:12.5px}
+  .dtbl.brief.two .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:inline-flex}
+  .dtbl.brief.two .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
+  .dtbl.brief.two .dtbl-row > .dtbl-named{align-items:baseline}
   .dtbl .dtbl-empty td,.dtbl .dtbl-more td{display:block;border-bottom:0}
   .dtbl .dtbl-sub > td{display:block;border-bottom:1px solid var(--line)}
 }

@@ -21,12 +21,12 @@
 .dtbl .calls-att{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:32px;font-size:12.5px;color:var(--text-2)}
 .dtbl .calls-att:hover{color:var(--text)}
 .dtbl .calls-att-n{min-width:72px;color:var(--muted)}
-/* the call list's table, by its name, so no other table is reached. Its cells stay on one line, their chips too:
-   the list has the room, and scrolls sideways when it has not; thirteen columns: 6px at each side of a cell, not
-   the table's 10px, as on Traces */
+/* the call list keeps its cells on one line with its columns' own nowrap (the kit's dtbl-nw), and scrolls
+   sideways when it has not the room; a cell's chips then stay on that line too. The gutters are the call list's
+   table's, found by its name so no other table is reached: thirteen columns, 6px at each side of a cell, not the
+   table's 10px, as on Traces */
 @media (min-width:768px){
-  .calls-page .dtbl[aria-label="Calls"] :is(th,td){white-space:nowrap}
-  .calls-page .dtbl[aria-label="Calls"] .calls-cell{flex-wrap:nowrap}
+  .dtbl .dtbl-nw .calls-cell{flex-wrap:nowrap}
   .calls-page .dtbl[aria-label="Calls"] :is(th,td):not(:first-child){padding-left:6px}
   .calls-page .dtbl[aria-label="Calls"] :is(th,td):not(:last-child):not(.dtbl-ic){padding-right:6px}
 }

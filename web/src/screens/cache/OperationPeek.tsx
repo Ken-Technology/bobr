@@ -21,13 +21,11 @@ import type { CachePurgeRequest, CachePurgeResult, CacheStats, Resolved } from '
 
 const SHARED = 'Every tenant of this project shares these answers: a hit tells one tenant that another sent the same text.';
 
-// copyLink puts the address of the page on the clipboard and says so, or says it could not. Both cache peeks use it.
-export function copyLink() {
-  const done = () => toast('Copied the link to this operation.');
-  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(done, failed);
+// copyLink puts the address of the page, which holds the open operation, on the clipboard and answers the
+// clipboard's promise: the peek says "Copied the link." or that it could not (ui/Peek.tsx, onCopyLink). Both
+// cache peeks use it.
+export function copyLink(): Promise<void> {
+  return navigator.clipboard.writeText(location.href);
 }
 
 export function OperationPeek({ operation, range, row, loaded, position, onPrev, onNext, onClose, onPurged, actions }: {
@@ -143,12 +141,13 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [would, setWould] = useState<number>();
-  const [error, setError] = useState('');
+  // What failed, and at which step: the dry run ("Check") or the purge itself.
+  const [error, setError] = useState<{ step: 'Check' | 'Purge'; message: string }>();
   const ok = !busy;
 
   const run = async (dryRun: boolean) => {
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       const body: CachePurgeRequest = { operation };
       const r = await api.send<CachePurgeResult>('POST', '/admin/v1/cache/purge', body, { reason: reason.trim() || undefined, dryRun });
@@ -161,7 +160,7 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
         toast(`Purged ${entries(r.deleted)} of ${operation} (change ${r.change_id}).`);
       }
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong.');
+      setError({ step: dryRun ? 'Check' : 'Purge', message: e instanceof ApiError ? e.message : 'Something went wrong.' });
     } finally {
       setBusy(false);
     }
@@ -183,7 +182,7 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
         )}
       </div>
       {would !== undefined && <p className="cr-msg">{entries(would)} would be deleted</p>}
-      {error && <p className="note warn" role="alert"><Icon name="warn" size={14} /><span>{error}</span></p>}
+      {error && <p className="note fail" role="alert"><Icon name="x-circle" size={14} /><span><b>{error.step} failed:</b> {error.message}</span></p>}
     </form>
   );
 }

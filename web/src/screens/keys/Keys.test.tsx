@@ -21,6 +21,9 @@ const me = (role: string, kind = 'user', name = 'bo@example.com'): FixtureRoute 
 
 const reads = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path);
 // A tab's table is named as the tab: Agents, API keys or People.
+// headText is a column header's word. A header with help (the kit's Term, on Quota) holds its sentence too, hidden
+// until asked for: the word is what a person reads in the header.
+const headText = (h: Element) => (h.querySelector('.term') ?? h).textContent;
 const table = (tab = 'Agents') => screen.getByRole('table', { name: tab });
 const shown = (tab = 'Agents') => screen.findByRole('table', { name: tab });
 // names are the table's rows by name, top to bottom; a row's first cell is its header.
@@ -29,7 +32,7 @@ const names = (tab = 'Agents') => within(table(tab)).queryAllByRole('rowheader')
 const row = (name: string, tab = 'Agents') => within(table(tab)).getAllByRole('rowheader').find((h) => h.querySelector('a.ent')?.textContent === name)!.closest('tr')!;
 // cell is a row's cell under the header named header.
 const cell = (name: string, header: string, tab = 'Agents') => {
-  const headers = within(table(tab)).getAllByRole('columnheader').map((h) => h.textContent);
+  const headers = within(table(tab)).getAllByRole('columnheader').map(headText);
   return row(name, tab).children[headers.indexOf(header)] as HTMLElement;
 };
 // value is what a cell shows, without the label a phone draws before it.
@@ -101,9 +104,9 @@ describe('keys', () => {
     expect(within(ci).getByText('ci-deploy').getAttribute('title')).toBe('ci-deploy, bobr_Zp81mKr…');
     expect(within(ci).getByRole('link', { name: 'Change' })).toBeTruthy();
     // The tab says the kind: no Kind column.
-    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Kind');
+    expect(within(table()).getAllByRole('columnheader').map(headText)).not.toContain('Kind');
     // Created is a column to turn on.
-    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Created');
+    expect(within(table()).getAllByRole('columnheader').map(headText)).not.toContain('Created');
     withCreated();
     // The date and who made the key on one line, by the part before the @. A key from another year shows the
     // year; the hover has the full date and time and the whole address.
@@ -300,7 +303,7 @@ describe('the three tabs', () => {
     expect(within(row('support-bot')).getByRole('link', { name: 'Change' }).getAttribute('href')).toBe('#/access');
     expect(within(row('support-bot')).getByText('+2')).toBeTruthy();
     expect(row('support-bot').querySelectorAll('.pill')).toHaveLength(0);
-    const headers = within(table()).getAllByRole('columnheader').map((h) => h.textContent);
+    const headers = within(table()).getAllByRole('columnheader').map(headText);
     expect(headers).toEqual(['Select', 'Status', 'Name', 'Last used', 'Client', 'Role', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
     // A caller the week's query names has its rate; one with no calls has the dash.
     expect(row('support-bot').querySelector('.ky-err')!.getAttribute('title')).toMatch(/^[\d,]+ of [\d,]+ calls failed$/);
@@ -328,7 +331,7 @@ describe('the three tabs', () => {
     expect(location.hash).toBe('#/agents?role=change&show=revoked');
     expect(names()).toEqual(['triage-agent']);
     expect(within(table()).getByRole('img', { name: /^Revoked / }).getAttribute('data-tone')).toBe('off');
-    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Revoked');
+    expect(within(table()).getAllByRole('columnheader').map(headText)).toContain('Revoked');
     // A revoked key takes no action: no boxes. And it has no state to filter by.
     expect(within(table()).queryAllByRole('checkbox')).toEqual([]);
     expect(screen.queryByRole('link', { name: /revoked$/ })).toBeNull();
@@ -437,7 +440,7 @@ describe('the three tabs', () => {
     const { user } = await renderSettled({ routes: all(), hash: '#/agents' });
     await user.click(screen.getByRole('button', { name: /^Columns/ }));
     await user.click(screen.getByRole('checkbox', { name: 'Client' }));
-    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Client');
+    expect(within(table()).getAllByRole('columnheader').map(headText)).not.toContain('Client');
     expect(localStorage.getItem('bobr-cols:agents')).toContain('client');
     // The status and the name cannot be hidden.
     expect((screen.getByRole('checkbox', { name: 'Status' }) as HTMLInputElement).disabled).toBe(true);
@@ -454,7 +457,7 @@ describe('the three tabs', () => {
     expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
     expect(names()).toEqual(expect.arrayContaining(['checkout-web', 'support-bot', 'ana@example.com']));
-    expect(within(table()).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Name', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
+    expect(within(table()).getAllByRole('columnheader').map(headText)).toEqual(['Name', 'Spend this month', 'Quota', 'Calls, 7 days', 'Error rate, 7 days']);
     expect(screen.getByText('Only an admin sees which callers are keys.')).toBeTruthy();
     expect(counted()).toMatch(/^\d+ callers$/);
     for (const tab of ['keys', 'people']) {

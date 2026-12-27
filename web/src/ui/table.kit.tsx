@@ -103,6 +103,11 @@ const AGENT_COLUMNS: Column<Agent>[] = [
   { key: 'usd', header: 'Spend', cell: (a) => money(a.usd), align: 'right', sort: (a, b) => a.usd - b.usd, sortFirst: 'desc', phone: 'end' },
 ];
 
+// TWO_LINE_COLUMNS are the same cells for a brief table that keeps its second line on a phone (twoLine): the
+// client and the calls say their label there, and no row links to a page.
+const TWO_LINE_COLUMNS: Column<Agent>[] = AGENT_COLUMNS.map((c) => (
+  c.key === 'client' ? { ...c, phoneLabel: true } : c.key === 'calls' ? { ...c, phone: 'line' as const, phoneLabel: true } : c));
+
 // Docked is a list with rows ticked and its bulk bar under it: the bar sticks to the foot of the box that scrolls.
 function Docked() {
   const [selected, setSelected] = useState(new Set([MANY[1].id, MANY[2].id]));
@@ -303,6 +308,12 @@ export const kit: { title: string; render(): ReactNode }[] = [
               rowHref={(a) => `#/kit/table?agent=${a.name}`} />
           </div>
           <small>brief: Home&apos;s summary tables. 44px rows with tighter gutters; never a sticky header or a footer. On a phone it has no header line and each row is one line: the status, the name, the cells of the second line without their labels, and the end cell (Spend) in the text&apos;s color. A row with a pill after its name drops the middle cells, so the name keeps its room.</small>
+        </div>
+        <div className="kit-it grow">
+          <div className="card">
+            <DataTable brief twoLine rows={AGENTS.slice(0, 4)} columns={TWO_LINE_COLUMNS} rowKey={(a) => a.name} label="Agents, two lines on a phone" />
+          </div>
+          <small>brief with twoLine: rows that have no page of their own. The same table on a wide screen; on a phone each row keeps its second line, as a full list&apos;s row does: the name and the end cell, then the other cells with their labels (Client, Calls), also in a row with a pill after its name.</small>
         </div>
       </div>
     ),

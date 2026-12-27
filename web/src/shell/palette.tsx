@@ -17,7 +17,7 @@ import { entityHref } from '../ui/EntityLink';
 import type { IconName } from '../ui/icons';
 import { type Recent, remember, useRecent } from './recent';
 import { href, navigate, parseHash, type Route, useRoute } from './route';
-import { findScreen } from './screens';
+import { findScreen, navOf } from './screens';
 import { ALL_SECTIONS, sectionOf, visibleTabs } from './sections';
 
 export type { PaletteGroup, PaletteItem } from '../ui/CommandPalette';
@@ -83,7 +83,7 @@ function objectOf(r: Route): { one: string; icon: IconName } | undefined {
 export function recentItems(list: Recent[]): PaletteItem[] {
   return list.map((r) => {
     const route = parseHash(r.href);
-    const path = findScreen(route.path)?.nav ?? route.path;
+    const path = navOf(findScreen(route.path), route);
     const section = sectionOf(path);
     const object = objectOf(route);
     const hint = r.kind ?? object?.one ?? (section?.label === r.label ? undefined : section?.label);

@@ -259,7 +259,9 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // that order puts it, without a chevron; a list with groups and no rows draws them and no empty line. rowClass adds a
 // class to a row: dtbl-dim is the kit's, for a row that is off (a paused alert, a revoked key). brief is a short
 // table in a card (Home's summaries): on a phone it has no header and each row is one line (the icon, the name,
-// the other cells without their labels, the end cell), and it never has a sticky header or a footer. When activeKey changes, its
+// the other cells without their labels, the end cell), and it never has a sticky header or a footer. twoLine is
+// for a brief table whose rows have no page of their own (a tenant's keys): its phone row keeps the second line
+// every other table's has, each cell with its label, so nothing a row says is lost on a phone. When activeKey changes, its
 // row is brought into view inside the box the table scrolls in. stickyHeader keeps the header in view while that
 // box scrolls: the table is then not its own sideways scroll box, so its box (a PeekLayout's list, a ListBody) is.
 //
@@ -292,7 +294,7 @@ export function DataTable<R>(p: {
   rowTitle?(row: R): string | undefined;
   density?: 'comfortable' | 'compact'; groupBy?(row: R): string | RowGroup;
   groupFold?: string; groups?: RowGroup[];
-  rowClass?(row: R): string | undefined; brief?: boolean;
+  rowClass?(row: R): string | undefined; brief?: boolean; twoLine?: boolean;
 }): ReactElement {
   const { rows, columns, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
   const selected = p.selected && onSelect ? p.selected : undefined;
@@ -637,7 +639,7 @@ export function DataTable<R>(p: {
 
   return (
     <div className={cx('dtbl-wrap', !sticky && 'x')}>
-      <table ref={table} className={cx('dtbl', p.brief && 'brief', sticky && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
+      <table ref={table} className={cx('dtbl', p.brief && 'brief', p.brief && p.twoLine && 'two', sticky && 'sticky', p.density === 'compact' && 'compact', selectable && 'can-sel', (onRowClick || rowHref) && 'click', phoneSort && 'has-sort', !(selectable || phoneSort) && 'nohd')} aria-label={p.label}>
         {selectable && (
           <colgroup>
             <col className="dtbl-ckcol" data-keep={whole} />

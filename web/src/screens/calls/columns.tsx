@@ -10,6 +10,7 @@ import { duration, utcStamp, utcTime } from '../../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import type { Column } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
+import { Flag } from '../../ui/Flag';
 import { Term } from '../../ui/form';
 import { IconButton } from '../../ui/kit';
 import { statusOf } from '../../ui/status';
@@ -26,10 +27,11 @@ const TTFT_NOTE = 'Time to first token: how long until the first part of the ans
 const staleTitle = (r: CallRow) => `Picked ${r.picked}; ${r.model} ran`;
 
 // StaleChip marks a call whose pick did not run: the model that ran is not the one picked, as the pick is no
-// longer allowed. The list and the call's own detail draw this one chip; its word is on it, and its tooltip
-// says which model was picked and which ran.
+// longer allowed. The list and the call's own detail draw this one mark, the kit's Flag in amber: its word is
+// text (a phone draws it beside the icon, a screen reader reads it), and its sentence, on hover, focus and a
+// press, says which model was picked and which ran.
 export function StaleChip({ row }: { row: CallRow }): ReactElement {
-  return <Chip size="sm" tone="warn" title={staleTitle(row)}>Stale pick</Chip>;
+  return <Flag icon="clock" tone="warn" label="Stale pick" help={staleTitle(row)} />;
 }
 
 // lockNote is why a call's text is not stored.
@@ -67,11 +69,12 @@ export interface CallColumnsOptions {
   sortable?: boolean;              // Started, Duration and Cost have a header that sorts, highest or newest on the first press
   open?: ReadonlySet<string>;      // the calls whose attempts show, by callId
   onToggle?(id: string): void;     // with it a call with more than one loaded row has the Show attempts button, and Attempt cannot be hidden
+  nowrap?: boolean;                // every column keeps its cells on one line (the kit's Column.nowrap): the call list, which scrolls sideways. Without it a cell's chips wrap, for a table in a narrow card
 }
 
-export function callColumns({ href, days, sortable, open, onToggle }: CallColumnsOptions): Column<CallGroup>[] {
+export function callColumns({ href, days, sortable, open, onToggle, nowrap }: CallColumnsOptions): Column<CallGroup>[] {
   const sorts = (key: 'started' | 'duration' | 'cost'): Pick<Column<CallGroup>, 'sort' | 'sortFirst'> => (sortable ? { sort: compareCalls(key), sortFirst: 'desc' } : {});
-  return [
+  const columns: Column<CallGroup>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
       cell: (g) => <StatusMark value={g.latest.status} /> },
@@ -83,8 +86,8 @@ export function callColumns({ href, days, sortable, open, onToggle }: CallColumn
         return (
           <span className="calls-name">
             {id ? <a className="ent" href={href(id)} title={name}>{name}</a> : <span title={name}>{name}</span>}
-            {/* The lock carries its words: a tooltip alone says nothing on a phone or to a keyboard. */}
-            {r.sensitive && <Chip size="sm" outline icon="lock" className="calls-lk" title={lockNote(r)}>Not stored</Chip>}
+            {/* The lock is the kit's Flag: its word is text, drawn on a phone, and its sentence says why. */}
+            {r.sensitive && <Flag icon="lock" label="Not stored" help={lockNote(r)} className="calls-lk" />}
           </span>
         );
       } },
@@ -145,6 +148,7 @@ export function callColumns({ href, days, sortable, open, onToggle }: CallColumn
     { key: 'cache', header: 'Cache', phone: 'hide', hidden: true, cell: (g) => cacheOf(g.latest) },
     { key: 'ttft', header: <Term help={TTFT_NOTE}>TTFT</Term>, label: 'TTFT', align: 'right', phone: 'hide', hidden: true, cell: (g) => ttftOf(g.latest) },
   ];
+  return nowrap ? columns.map((c) => ({ ...c, nowrap: true })) : columns;
 }
 
 // CallAttempts are a call's loaded attempts, in attempt order, for the row under the call: each line opens the call.

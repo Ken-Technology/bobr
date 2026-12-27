@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { Session } from '../session/session';
 import { redirectFor } from './redirects';
 import { parseHash } from './route';
-import { allScreens, findScreen } from './screens';
+import { allScreens, findScreen, navOf } from './screens';
 import { ALL_SECTIONS, phoneBar, SECTIONS, SETTINGS, sectionOf, visibleTabs } from './sections';
 
 // OLD is every address the app had before the sections, one of each shape.
@@ -117,7 +117,7 @@ describe('sections', () => {
   });
 
   it('reach every screen: a screen is a tab, or names one in nav', () => {
-    expect(allScreens.filter((s) => !sectionOf(s.nav ?? s.path)).map((s) => `#/${s.path} is in no section`)).toEqual([]);
+    expect(allScreens.filter((s) => !sectionOf(navOf(s, parseHash(`#/${s.path}`)))).map((s) => `#/${s.path} is in no section`)).toEqual([]);
   });
 
   it('rank the phone bar, which holds the four lowest ranks in rank order', () => {
@@ -147,7 +147,7 @@ describe('sections', () => {
     expect(redirectFor(at)).toBeUndefined();
     const s = findScreen(at.path);
     expect(s).toBeTruthy();
-    expect(sectionOf(s!.nav ?? s!.path)?.key).toBe(section);
+    expect(sectionOf(navOf(s, at))?.key).toBe(section);
     // The connect panel is the connect flow now, with what its address held.
     if (r.rest[0] === 'connect') expect([at.path, at.rest, at.query.has('connect'), at.query.get('from')]).toEqual(['agents', [], true, r.query.get('from')]);
   });
@@ -157,7 +157,7 @@ describe('sections', () => {
       const r = parseHash(old);
       const to = redirectFor(r);
       const s = findScreen(to ? parseHash(to).path : r.path);
-      return !s || !sectionOf(s.nav ?? s.path);
+      return !s || !sectionOf(navOf(s, to ? parseHash(to) : r));
     });
     expect(lost).toEqual([]);
   });

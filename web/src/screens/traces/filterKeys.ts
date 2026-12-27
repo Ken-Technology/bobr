@@ -44,6 +44,11 @@ export const TRACE_FIELDS: FilterField[] = [
   typed('text', 'Text'), typed('input', 'Input'), typed('output', 'Output'), typed('type', 'Step type'),
 ];
 
+// TRACE_KEY_MENU is the search field's key menu (the kit's keyMenu): the keys "Add filter" offers, in its order.
+// A pick writes the key and its colon into the field, and the person types the value. The keys that are only
+// typed are named in the field's help.
+export const TRACE_KEY_MENU: readonly { key: string; label: string }[] = TRACE_FIELDS.filter((f) => !f.typed).map(({ key, label }) => ({ key, label }));
+
 // SESSION_FIELDS are the keys the sessions list's "Add filter" offers: all the server reads there
 // (internal/traces/sessions.go). User and Cost are the session's own; Environment and Tag hold when one of
 // its traces has them.

@@ -3,10 +3,10 @@
 
 import { describe, expect, it } from 'vitest';
 import type { APIKey, ApiObject } from '../../api/types';
-import { kindOf } from '../keys/spenders';
+import { agentKeys, kindOf } from '../keys/spenders';
 import { CONNECT, QUICKSTART } from './links';
 import { type StartReads, stepsOf } from './steps';
-import { agentKeys, agentRows } from './summary';
+import { agentRows } from './summary';
 
 const NOW = new Date('2026-03-10T12:00:00Z');
 const obj = (name: string, spec: unknown) => ({ kind: 'x', name, spec, version: 1 }) as unknown as ApiObject;

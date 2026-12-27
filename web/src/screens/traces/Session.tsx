@@ -20,7 +20,7 @@ import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
 import { EvalActions, EvalReason } from './evalActions';
-import { at, listHref, type SessionDetail, summaryStatus } from './list';
+import { ALL_TIME, at, listHref, type SessionDetail, summaryStatus } from './list';
 import { ErrorsMark } from './Sessions';
 
 const CRUMBS = [{ label: 'Sessions', href: '#/traces/sessions' }];
@@ -71,7 +71,8 @@ export function Session({ id }: { id: string }) {
     // many of its errors are calls: those are the table on this page.
     const outside = failedCalls(data.calls);
     const inTraces = data.traces.some((t) => t.status === 'error');
-    const failedHref = `${href('calls')}?q=${encodeURIComponent(`${termOf({ key: 'session_id', op: 'eq', values: [s.session_id] })} -status:ok`)}`;
+    // The session is the limit, so the link asks the call list for All time: its own range is 24 hours.
+    const failedHref = `${href('calls')}?q=${encodeURIComponent(`${termOf({ key: 'session_id', op: 'eq', values: [s.session_id] })} -status:ok`)}&range=${ALL_TIME}`;
     const errorsHref = s.errors === 0 ? undefined : outside > 0 && !inTraces ? failedHref : traces(' status:error');
     body = (
       <div className="scroll">

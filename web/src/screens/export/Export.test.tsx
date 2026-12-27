@@ -91,7 +91,9 @@ describe('Settings > Export', () => {
     // The kit's note, as an alert: no red line of the page's own.
     const failed = await screen.findByRole('alert');
     expect(failed.textContent).toBe('Could not download the registry: the store is down');
-    expect(failed.className).toBe('note warn ex-failed');
+    // The failing note: red, the failing icon, and its word first.
+    expect(failed.className).toBe('note fail ex-failed');
+    expect(failed.querySelector('b')!.textContent).toBe('Could not download the registry:');
     expect(failed.querySelector('svg')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download registry' }).hasAttribute('disabled')).toBe(false);
     expect(names).toEqual([]);

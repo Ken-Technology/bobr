@@ -24,21 +24,35 @@ describe('a quota in words', () => {
 
   it('draws a bar, amber from the alert on and red past the limit with what that does, or says there is none', () => {
     const { container, rerender } = render(<QuotaCell q={q()} />);
+    // The bar is the kit's Meter, its small size: a meter named by whose quota it is, grey under the alert.
+    const bar = () => container.querySelector<HTMLElement>('[role="meter"]')!;
+    const fill = () => bar().querySelector<HTMLElement>('.mtr-fill')!;
+    expect(bar().className).toBe('mtr sm qt-bar');
+    expect(bar().getAttribute('aria-label')).toBe('ci-bot quota used');
+    expect([bar().getAttribute('aria-valuenow'), bar().getAttribute('aria-valuetext')]).toEqual(['50', '50%']);
+    expect(container.querySelector('.qt-fill')).toBeNull();
     expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(false);
-    expect((container.querySelector('.qt-fill') as HTMLElement).style.width).toBe('50%');
+    expect(fill().style.width).toBe('50%');
+    expect(fill().className).toBe('mtr-fill');
     expect(container.textContent).toBe('$412.06 of $1,000.00 a month');
     rerender(<QuotaCell q={q({ share: 0.85, spent_usd: 850 })} />);
     expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(true);
+    expect(fill().className).toBe('mtr-fill warn');
     expect(container.querySelector('.qt-over')).toBeNull();
     rerender(<QuotaCell q={q({ share: 1.4, spent_usd: 1400 })} />);
     expect(container.querySelector('.qt')!.classList.contains('over')).toBe(true);
     expect(container.querySelector('.qt')!.classList.contains('warn')).toBe(false);
-    expect((container.querySelector('.qt-fill') as HTMLElement).style.width).toBe('100%');
+    expect(fill().style.width).toBe('100%');
+    expect(fill().className).toBe('mtr-fill fail');
+    expect(bar().getAttribute('aria-valuetext')).toBe('140%');
     expect(container.querySelector('.qt-over')!.textContent).toBe('Blocking');
     rerender(<QuotaCell q={q({ share: 1, spent_usd: 1000, at_limit: 'switch', switch_to: 'small-1' })} />);
     expect(container.querySelector('.qt-over')!.textContent).toBe('Switched to small-1');
     rerender(<QuotaCell q={q({ share: 2, spent_usd: 2000, at_limit: 'alert' })} />);
     expect(container.querySelector('.qt-over')!.textContent).toBe('Over, alerting only');
+    // A tenant's quota is named by its tenant.
+    rerender(<QuotaCell q={q({ caller: undefined, tenant: 'tenant-7', budget: 'quota.tenant.tenant-7' })} />);
+    expect(bar().getAttribute('aria-label')).toBe('tenant-7 quota used');
     rerender(<QuotaCell />);
     expect(container.textContent).toBe('No quota');
   });

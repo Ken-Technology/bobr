@@ -22,6 +22,17 @@ describe('the kit page\'s controls', () => {
     expect(off.title).toBe('This is the key you are signed in with.');
   });
 
+  it('shows the note line in its three tones: plain, a warning and a failure', () => {
+    render(<>{entry('Note line').render()}</>);
+    // The failing note is an alert with the failing icon, and starts with its word.
+    const failed = screen.getByRole('alert');
+    expect(failed.className).toBe('note fail');
+    expect(failed.querySelector('svg')).toBeTruthy();
+    expect(failed.querySelector('b')!.textContent).toBe('Purge failed:');
+    expect(failed.textContent).toBe('Purge failed: the store is down');
+    expect([...document.querySelectorAll('.note')].map((n) => n.className)).toEqual(['note', 'note warn', 'note warn', 'note fail']);
+  });
+
   it('shows the danger variant as a link too', () => {
     render(<>{entry('Button as a link').render()}</>);
     const link = screen.getByRole('link', { name: 'Revoke key' });

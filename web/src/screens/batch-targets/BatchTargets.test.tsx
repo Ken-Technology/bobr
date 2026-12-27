@@ -43,6 +43,12 @@ describe('batch targets', () => {
     expect(cell(a, 'Row failures')).toBe('3.0%');
     expect(cell(a, 'Cancel')).toBe('1.5 min');
     expect(cell(a, 'In flight')).toBe('2 of 10');
+    // Under the count, the kit's Progress: 2 of the 10 batches the target may have in flight.
+    const flight = within(a).getByRole('progressbar', { name: 'Batches in flight' });
+    expect(flight.className).toBe('prog bt-prog');
+    expect([flight.getAttribute('aria-valuenow'), flight.getAttribute('aria-valuemax')]).toEqual(['2', '10']);
+    expect((flight.firstElementChild as HTMLElement).style.width).toBe('20%');
+    expect(document.querySelector('.bt-bar')).toBeNull();
     expect(cell(a, 'Lane')).toBe('batch');
     // The lane is its word in the kit's neutral chip: no dot and no class gives it a colour.
     expect(within(a).getByText('batch').className).toMatch(/^chip\b/);
@@ -362,7 +368,9 @@ describe('a batch target beside the list', () => {
     const peek = await screen.findByRole('complementary', { name: 'fake-a@batch' });
     await user.click(within(peek).getByRole('button', { name: 'Copy link' }));
     expect(await navigator.clipboard.readText()).toBe(location.href);
-    expect(await screen.findByText('Copied the link to this target.')).toBeTruthy();
+    // The peek says it, once, in its own words: the screen writes no toast for it.
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(document.querySelectorAll('.toast')).toHaveLength(1);
   });
 
   it('an address that names no target says so, with the way back', async () => {

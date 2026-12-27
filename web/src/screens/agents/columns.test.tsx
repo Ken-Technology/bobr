@@ -160,6 +160,10 @@ describe('QuotaLine', () => {
     const link = screen.getByRole('link', { name: /82% of \$5,000\.00/ });
     expect(link.getAttribute('href')).toContain('quota.caller.support-bot');
     expect(link.querySelector('.qt')?.className).toBe('qt warn');
+    // The bar is the kit's Meter, amber from the quota's alert on.
+    const bar = link.querySelector('[role="meter"]')!;
+    expect([bar.className, bar.getAttribute('aria-label')]).toEqual(['mtr sm qt-bar', 'support-bot quota used']);
+    expect(bar.querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
     expect(link.querySelector('.qt-t')?.textContent).toBe('82% of $5,000.00');
   });
 
