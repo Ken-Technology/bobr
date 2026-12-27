@@ -43,6 +43,8 @@
 .numf::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none}
 .numf input{flex:1;min-width:0;height:100%;border:0;padding:0 10px;background:transparent;outline:none;font-size:13px}
 .numf-u{display:inline-flex;align-items:center;height:100%;padding:0 10px;border-left:1px solid var(--line);background:var(--well);color:var(--muted);font-size:12.5px;white-space:nowrap}
+/* a prefix before the number ("$"): the unit's box, with its dividing line on the number's side */
+.numf-u.pre{border-left:0;border-right:1px solid var(--line)}
 .numf.off{opacity:.5}
 
 /* The ring of every field, in one place, so no field draws its own again: an input, a select, a text area and a
@@ -55,6 +57,14 @@
    later wins, so their order is rest, focus, problem, problem with the focus. */
 :root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}
 :root .numf::after{box-shadow:inset 0 0 0 1px var(--line-strong)}
+/* A field that only shows a value (an input or a text area with readonly, a NumberField with readOnly) is on the
+   well, with the hairline and quieter text: it reads as a value, not as a place to type. Nothing about it changes
+   under the pointer. Its text is selected and copied as any text, and it takes the focus ring below, so a
+   keyboard still shows where it is. */
+:root .input[readonly]{background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
+:root .numf.ro{background:var(--well)}
+:root .numf.ro::after{box-shadow:inset 0 0 0 1px var(--line)}
+:root .numf.ro input{color:var(--text-2)}
 :root :is(.input:focus,.combo-box:focus-within,.combo-multi:focus-within){box-shadow:inset 0 0 0 1px var(--violet),0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
 :root .numf:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)}
 :root .numf:focus-within::after{box-shadow:inset 0 0 0 1px var(--violet)}
@@ -70,15 +80,30 @@
 .fsec-d{max-width:64ch;margin-top:2px;font-size:13px;color:var(--muted);line-height:1.45}
 .fsec-body{display:flex;flex-direction:column;gap:16px;margin-top:14px}
 /* a section that folds (Section fold): its title is the button, and a closed one shows its title line only. The
-   button is as tall as its title needs (28px for one line), so a long title wraps and pushes the hint down. */
+   button is as tall as its title needs (28px for one line), so a long title wraps and pushes the hint down. It
+   starts 6px left of its heading and may end where the heading does: in a heading only as wide as its title (one
+   with a chip after it) a button held to the heading's own width would be 6px short and break its last letter. */
 .fsec.fold{padding:8px 0}
 .fsec.fold .fsec-h{min-height:28px}
-.fsec-tg{display:inline-flex;align-items:flex-start;gap:6px;max-width:100%;min-height:28px;margin-left:-6px;padding:4px 8px 4px 4px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:13.5px;line-height:20px;text-align:left;overflow-wrap:anywhere;transition:background-color 150ms var(--ease)}
+.fsec-tg{display:inline-flex;align-items:flex-start;gap:6px;max-width:calc(100% + 6px);min-height:28px;margin-left:-6px;padding:4px 8px 4px 4px;border:0;border-radius:7px;background:transparent;color:var(--text);font:inherit;font-size:13.5px;line-height:20px;text-align:left;overflow-wrap:anywhere;transition:background-color 150ms var(--ease)}
 .fsec-tg:hover{background:var(--hover)}
 .fsec-tg svg{flex:none;margin-top:3px;color:var(--muted);transition:transform 180ms var(--ease)}
 .fsec.closed .fsec-tg svg{transform:rotate(-90deg)}
 .fsec.fold .fsec-body{gap:8px;margin-top:8px;padding-bottom:8px}
 .fsec-body[hidden],.fsec-d[hidden]{display:none}
+/* what a closed fold holds, in a small chip after its title: the title takes only its own width beside it, and
+   the chip the room up to whatever sits at the right of the line. The rule outranks the sheet's own for a title
+   (.panel.sht .fsec-h h3), whichever sheet the page loads last. */
+.fsec.fold > .fsec-h > h3:has(+ .fsec-note){flex:0 1 auto}
+.fsec-note{margin-right:auto}
+/* a fold inside a read-only form: its title is a button by role (a disabled fieldset turns real buttons off) */
+span.fsec-tg{cursor:pointer;user-select:none}
+/* a numbered step (Section number): its place among the numbered sections around it, counted by the stylesheet,
+   in a small disc before the title. The count starts over in each box that holds steps: a sheet's form
+   (sheet.css), a dialog's body, a drawer's, and on a page the element marked fsec-steps. */
+.dlg-b,.pbody,.fsec-steps{counter-reset:fsec-n}
+.fsec.numbered{counter-increment:fsec-n}
+.fsec.numbered > .fsec-h h3::before{content:counter(fsec-n);display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin-right:8px;border-radius:99px;background:var(--hover);font-size:11.5px;font-weight:600;line-height:1;color:var(--text-2);vertical-align:1px;font-variant-numeric:tabular-nums}
 
 /* button tabs: kit's underline tabs, on a line of their own */
 .tabs.btabs{height:auto;margin:0;gap:18px;box-shadow:inset 0 -1px 0 var(--line);overflow-x:auto;scrollbar-width:none}
