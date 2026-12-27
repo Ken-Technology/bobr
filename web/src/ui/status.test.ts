@@ -46,8 +46,44 @@ describe('statusOf', () => {
   it('reads any case, and keeps the text of a word it does not know', () => {
     expect(read(' ERROR ')).toBe('fail: Error');
     expect(read('Ok')).toBe('ok: Success');
-    expect(read('dry_run')).toBe('none: Dry run');
-    expect(read('dry_run', true)).toBe('none: Dry run');
+    expect(read('half_open')).toBe('none: Half open');
+    expect(read('half_open', true)).toBe('none: Half open');
+  });
+
+  it('reads a batch job in the spelling the API sends, with its chunks and rows', () => {
+    // "canceling" read as an empty ring and "canceled" as one too, where "cancelled" was switched off.
+    expect(['draft', 'running', 'canceling', 'completed', 'canceled'].map((s) => read(s)))
+      .toEqual(['none: Draft', 'run: Running', 'run: Canceling', 'ok: Completed', 'off: Canceled']);
+    expect(['planned', 'submitting', 'ended', 'abandoned', 'queued', 'succeeded'].map((s) => read(s)))
+      .toEqual(['none: Planned', 'run: Submitting', 'ok: Ended', 'off: Abandoned', 'none: Queued', 'ok: Succeeded']);
+  });
+
+  it('reads the states the other screens map: an experiment, an eval result, a budget, a check, a suggestion', () => {
+    expect(['draft', 'running', 'stopped', 'concluded'].map((s) => read(s))).toEqual(['none: Draft', 'run: Running', 'warn: Stopped', 'ok: Concluded']);
+    expect(['passed', 'pass', 'regression', 'undecided', 'reused', 'skipped', 'grader_error'].map((s) => read(s)))
+      .toEqual(['ok: Passed', 'ok: Passed', 'fail: Got worse', 'warn: Undecided', 'ok: Reused', 'off: Skipped', 'warn: Grader error']);
+    expect(['blocking', 'over', 'exhausted', 'alert', 'counting'].map((s) => read(s)))
+      .toEqual(['fail: Blocking', 'warn: Over', 'warn: Over', 'warn: Alert', 'run: Catching up']);
+    expect(['dry_run', 'not_found', 'deprecated', 'retiring', 'retired'].map((s) => read(s)))
+      .toEqual(['ok: Dry run', 'fail: Not found', 'warn: Deprecated', 'warn: Retiring', 'off: Retired']);
+    expect(['open', 'applied', 'auto_applied', 'accepted', 'dismissed', 'rejected', 'undone', 'closed'].map((s) => read(s)))
+      .toEqual(['none: Open', 'ok: Applied', 'ok: Applied automatically', 'ok: Accepted', 'off: Dismissed', 'off: Rejected', 'off: Undone', 'off: Closed']);
+    expect(['active', 'verified', 'unverified', 'moved', 'reverted', 'waiting'].map((s) => read(s)))
+      .toEqual(['ok: Active', 'ok: Verified', 'none: Unverified', 'ok: Moved', 'off: Reverted', 'warn: Waiting']);
+  });
+
+  it('reads the status of an alert or a budget in that screen\'s words: OK, and No data for an alert with none', () => {
+    const of = (value: string | undefined, kind: 'alert' | 'budget') => {
+      const s = statusOf(value, { of: kind });
+      return `${s.tone}: ${s.word}`;
+    };
+    expect(['ok', 'pending', 'firing', 'resolved', 'none'].map((s) => of(s, 'alert'))).toEqual(['ok: OK', 'warn: Pending', 'fail: Firing', 'ok: Resolved', 'none: No data']);
+    expect(of('OK', 'alert')).toBe('ok: OK');
+    expect(['ok', 'alert', 'over', 'blocking'].map((s) => of(s, 'budget'))).toEqual(['ok: OK', 'warn: Alert', 'warn: Over', 'fail: Blocking']);
+    // A call's ok is still Success, and a status with nothing set is still read from whether it ended.
+    expect(read('ok')).toBe('ok: Success');
+    expect(read('none')).toBe('none: No status');
+    expect(of(undefined, 'budget')).toBe('none: No status');
   });
 
   it('lists every tone once with its word, for the kit', () => {

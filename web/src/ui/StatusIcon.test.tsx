@@ -14,6 +14,28 @@ describe('StatusIcon', () => {
     expect(icon.textContent).toBe('');
   });
 
+  it('always has a name: with no label and no word, its tone in a word', () => {
+    const named = (tone: 'ok' | 'fail' | 'warn' | 'off' | 'run' | 'running' | 'none') => {
+      const { container, unmount } = render(<StatusIcon tone={tone} />);
+      const icon = container.querySelector('[role="img"]')!;
+      const out = [icon.getAttribute('aria-label'), icon.getAttribute('title')];
+      unmount();
+      return out;
+    };
+    expect((['ok', 'fail', 'warn', 'off', 'run', 'running', 'none'] as const).map(named)).toEqual([
+      ['Success', 'Success'], ['Error', 'Error'], ['Warning', 'Warning'], ['Off', 'Off'], ['Running', 'Running'], ['Running', 'Running'], ['No status', 'No status'],
+    ]);
+    // An empty label or word is no name either.
+    render(<StatusIcon tone="fail" label="" word="" />);
+    expect(screen.getByRole('img', { name: 'Error' })).toBeTruthy();
+  });
+
+  it('reads an alert\'s or a budget\'s status in that screen\'s words', () => {
+    render(<><StatusMark value="ok" of="alert" /><StatusMark value="ok" of="budget" word data-testid="b" /><StatusMark value="ok" data-testid="call" /></>);
+    expect(screen.getAllByRole('img').map((i) => i.getAttribute('aria-label'))).toEqual(['OK', 'Success']);
+    expect(screen.getByTestId('b').textContent).toBe('OK');
+  });
+
   it('draws a glyph for ok, fail, warn and off, each its own, and none for running and none', () => {
     const glyph = (tone: 'ok' | 'fail' | 'warn' | 'off' | 'run' | 'running' | 'none') => {
       const { container, unmount } = render(<StatusIcon tone={tone} label={tone} />);
