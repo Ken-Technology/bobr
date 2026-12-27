@@ -31,7 +31,8 @@ const RULE: [string, string[]][] = [
   ['Calls', []],
   ['Monitoring', ['Alerts']],
   ['Evals', ['Suites', 'Judges', 'Labels', 'Datasets']],
-  ['Spend', ['Budgets', 'Tenants']],
+  // Tenants lists things too, and has no number: see "has no number on Tenants" below.
+  ['Spend', ['Budgets']],
 ];
 
 // The first page of a file loads every screen and its fixtures, slowly when the whole suite runs beside it.
@@ -97,27 +98,56 @@ describe('the count on a tab', () => {
 
   it("comes from the list the page reads, which is read once, and from the shell's read of each other tab's list", async () => {
     const { calls } = renderWithApp({ routes: demo(), hash: '#/budgets' });
-    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, true]), { timeout: WAIT });
+    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, false]), { timeout: WAIT });
     // The shell reads no list the page reads for itself.
     expect(paths(calls, '/admin/v1/budgets')).toBe(1);
-    // The other tabs' lists are read for their numbers.
-    expect(paths(calls, '/admin/v1/tenant-keys')).toBeGreaterThan(0);
+    cleanup();
+    // On another tab of the section the shell reads the list for the number, through the cache the screens share.
+    const overview = renderWithApp({ routes: demo(), hash: '#/spend' });
+    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, false]), { timeout: WAIT });
+    expect(paths(overview.calls, '/admin/v1/budgets')).toBe(1);
   }, SLOW);
 
   it('stays while the person moves to the next tab, and is read again there', async () => {
     const { calls } = renderWithApp({ routes: demo(), hash: '#/budgets' });
-    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, true]), { timeout: WAIT });
+    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, false]), { timeout: WAIT });
     const before = row('Spend');
-    const [budgets, picks] = [paths(calls, '/admin/v1/budgets'), paths(calls, '/admin/v1/picks')];
+    const budgets = paths(calls, '/admin/v1/budgets');
     act(() => navigate('#/spend'));
-    // The next tab's first draw has both numbers: neither blinks while its page loads.
+    // The next tab's first draw has the number: it does not blink while its page loads.
     await waitFor(() => expect(screen.getByRole('link', { name: 'Overview', current: 'page' })).toBeTruthy());
     expect(row('Spend')).toEqual(before);
-    // Budgets is closed now, so the shell reads it, and reads the tab that stayed closed again, once.
+    // Budgets is closed now, so the shell reads it.
     await waitFor(() => expect(paths(calls, '/admin/v1/budgets')).toBeGreaterThan(budgets));
-    await waitFor(() => expect(paths(calls, '/admin/v1/picks')).toBe(picks + 1));
     await act(async () => {});
     expect(row('Spend')).toEqual(before);
+  }, SLOW);
+
+  // Why Tenants says no number. Its list is every tenant with spend in the last 30 days, a live key, a pick or a
+  // quota (screens/tenants summarize), and no request the server bounds holds that: the spend report and the
+  // quotas leave out a tenant that has only a key or a pick, and the keys and the picks come a page of 500 at a
+  // time, up to 20 pages each. A number on the tab cost up to 40 requests on every visit to Spend or Budgets, and
+  // again on each move between them, to draw one figure. So the tab has none, on every tab of the section, as a
+  // tab over a stream has none; the Tenants list says how many there are at its foot.
+  it('has no number on Tenants, so no tab of Spend pages through every tenant key and every pick to draw one', async () => {
+    expect(TAB_COUNTS.tenants).toBe(STREAM);
+    const { calls } = renderWithApp({ routes: demo(), hash: '#/spend' });
+    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, false]), { timeout: WAIT });
+    act(() => navigate('#/budgets'));
+    await waitFor(() => expect(screen.getByRole('link', { name: /^Budgets/, current: 'page' })).toBeTruthy());
+    await waitFor(() => expect(paths(calls, '/admin/v1/budgets')).toBeGreaterThan(1));
+    act(() => navigate('#/spend'));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Overview', current: 'page' })).toBeTruthy());
+    await act(async () => {});
+    expect(paths(calls, '/admin/v1/tenant-keys')).toBe(0);
+    expect(paths(calls, '/admin/v1/picks')).toBe(0);
+    expect(row('Spend')[2]).toEqual(['Tenants', undefined]);
+    // The Tenants page reads them, for its rows, and its tab has no number either: the same on every tab.
+    act(() => navigate('#/tenants'));
+    const table = await screen.findByRole('table', { name: 'Tenants' }, { timeout: WAIT });
+    await waitFor(() => expect(within(table.closest('.lbody') as HTMLElement).getByRole('status').textContent).toMatch(/^\d+ tenants$/));
+    expect(paths(calls, '/admin/v1/tenant-keys')).toBeGreaterThan(0);
+    expect(row('Spend')).toEqual([['Overview', undefined], ['Budgets', expect.any(String)], ['Tenants', undefined]]);
   }, SLOW);
 
   it("reads nothing on an object's page, which draws no tabs", async () => {

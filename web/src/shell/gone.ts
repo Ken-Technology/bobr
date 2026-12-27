@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What the shell reads of a page whose object is not there. A page marks the state that says so (EmptyState's
-// gone, which ErrorState sets for the server's 404), and that mark is all the shell reads: no sentence. The mark
-// alone does not say whose it is, though. A page that is there can hold a part that is not (a trace's step that
-// is no longer stored), and that part's state carries the same mark. The two differ in where they stand:
+// gone, which ErrorState sets for the server's 404 to a read the page calls its own), and that mark is all the
+// shell reads: no sentence, and no 404 of a read the page did not name. A page marks only the state of its own
+// object. Where it stands is checked as well, since a part of a page that is there (a trace's step that is no
+// longer stored) may be drawn by a component that is a page's own state somewhere else:
 //
 //   the page's own   in place of the page's body: nothing of the page is written before it but its header, its
 //                    tabs and the head of its panel

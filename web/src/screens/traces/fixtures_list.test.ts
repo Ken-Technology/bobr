@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { matcher, sessionMatcher, summary } from './fixtures_list';
+import { listFixtures, matcher, sessionMatcher, summary } from './fixtures_list';
 import { SESSION_FIELDS, TRACE_FIELDS } from './filterKeys';
 import type { SessionSummary } from './list';
 
@@ -40,6 +40,19 @@ describe('the demo trace filter', () => {
     expect(keep('tool:lookup_order')).toEqual([cheap.trace_id]);
     expect(keep('model:small*')).toEqual([dear.trace_id]);
     expect(keep('model:small-1,large-1')).toEqual([cheap.trace_id, dear.trace_id]);
+  });
+});
+
+describe('the demo trace list', () => {
+  it('refuses a since or an until that is no RFC 3339 time, in the server\'s sentence', async () => {
+    const route = listFixtures.find((r) => r.path === '/admin/v1/traces')!;
+    const ask = async (query: Record<string, string>) => {
+      const r = await route.reply({ method: 'GET', path: '/admin/v1/traces', query: new URLSearchParams(query), headers: {} }, null);
+      return [r.status ?? 200, (r.body as { error?: { message: string } }).error?.message];
+    };
+    expect(await ask({ since: '2026-11-20' })).toEqual([400, 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z']);
+    expect(await ask({ until: 'soon' })).toEqual([400, 'until must be an RFC 3339 time, like 2026-01-02T15:04:05Z']);
+    expect(await ask({ since: '2026-11-20T00:00:00Z', until: '2026-11-28T00:00:00Z' })).toEqual([200, undefined]);
   });
 });
 

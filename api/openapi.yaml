@@ -9430,10 +9430,18 @@ paths:
         `updated_at` the client read, the write fails with `conflict` (409)
         unless the stored view still has it: a view written or deleted since
         is not replaced. Read the view again and send the change again.
-        Without it the write replaces whatever is stored. A dashboard never
-        replaces a view of one query of the same owner and name, nor the
-        reverse: that answers `conflict` too, with a message that says which
-        the stored one is.
+        With `expected_absent` true, the write only creates: it fails with
+        `conflict` when a view of this owner and name is stored, so a client
+        that makes a new view, or puts a deleted one back, never replaces
+        one that someone else stored meanwhile. A write takes one of the two,
+        not both. Without either the write replaces whatever is stored. A
+        dashboard never replaces a view of one query of the same owner and
+        name, nor the reverse: that answers `conflict` too, with a message
+        that says which the stored one is. A view read at the address
+        without `shared` can be the project's shared one (GET falls back to
+        it): a write there with its `expected_updated_at` answers `conflict`
+        with a message that says the view is the project's, and is sent
+        again with `shared=true`.
       x-bobr-role: read
       requestBody:
         required: true
@@ -9460,11 +9468,23 @@ paths:
       operationId: deleteView
       tags: [admin]
       summary: Delete a saved view
-      description: A shared view (`shared=true`) needs `change`.
+      description: |
+        A shared view (`shared=true`) needs `change`. The answer holds the
+        view as it was stored, so a client can put back exactly what it
+        deleted. With `expected_updated_at`, the `updated_at` the client
+        read, the delete fails with `conflict` (409) when the view was
+        written since: read it again before deleting it.
       x-bobr-role: read
+      parameters:
+        - name: expected_updated_at
+          in: query
+          description: Delete only when the stored view's `updated_at` is this, as the client read it.
+          schema:
+            type: string
+            format: date-time
       responses:
         "200":
-          description: Deleted.
+          description: Deleted, with the view as it was stored.
           content:
             application/json:
               schema:
@@ -9477,6 +9497,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
 
   /admin/v1/alerts:
     get:
@@ -29983,6 +30005,9 @@ components:
           type: string
           format: date-time
           description: Write only if the stored view's `updated_at` is this, as the client read it. A view written or deleted since answers 409.
+        expected_absent:
+          type: boolean
+          description: "`true`: write only if no view of this owner and name is stored. One that is answers 409. Not beside `expected_updated_at`."
     ViewDeleted:
       type: object
       required: [name, deleted]
@@ -29991,6 +30016,9 @@ components:
           type: string
         deleted:
           type: boolean
+        view:
+          $ref: "#/components/schemas/View"
+          description: The view as it was stored when it was deleted.
     AlertList:
       type: object
       required: [alerts]
