@@ -17,9 +17,10 @@ import { BulkDrawer } from '../../ui/BulkDrawer';
 import { Select } from '../../ui/form';
 import { Field } from '../../ui/kit';
 import { renameAction } from '../../ui/RenameDrawer';
+import { roleLabel } from './NewKey';
 import type { Quota } from './quota';
 import { quotaAction, removeQuotaAction } from './QuotaDrawer';
-import { roleOptions, roleWord } from './roles';
+import { roleOptions } from './roles';
 import type { Spender } from './spenders';
 
 type KeyFields = { name?: string; role?: string };
@@ -35,7 +36,7 @@ export function describeKey(c: Change): string[] | undefined {
   if (c.after === null || c.after === undefined) return ['Revoked.'];
   const b = (c.before ?? {}) as KeyFields;
   const a = c.after as KeyFields;
-  return b.role !== undefined && a.role !== undefined && b.role !== a.role ? [`Role ${roleWord(b.role)} → ${roleWord(a.role)}.`] : undefined;
+  return b.role !== undefined && a.role !== undefined && b.role !== a.role ? [`Role ${roleLabel(b.role)} → ${roleLabel(a.role)}.`] : undefined;
 }
 
 // sendKeys is a key drawer's send: the batch route, read as a bulk result. A key named that did not change
@@ -76,7 +77,7 @@ const roleDrawer = (noun: Noun) => function RoleDrawer({ picked, onClose, onAppl
       describe={describeKey}
       footnote="Role changes are one entry in history; change them back by hand."
       onClose={onClose}
-      onApplied={(res) => onApplied(res, `Changed the role of ${changedRows(res, noun)} to ${roleWord(role)}.`)}
+      onApplied={(res) => onApplied(res, `Changed the role of ${changedRows(res, noun)} to ${roleLabel(role)}.`)}
     >
       <Field label="New role" hint={options.find((r) => r.value === role)?.hint}>
         <Select<Role4Key> value={role} options={options} onChange={setRole} placeholder="Pick a role" />

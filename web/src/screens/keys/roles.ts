@@ -1,25 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A key's role as people read it. The roles and the one sentence each has are one table, ROLES (NewKey.tsx); this
-// file gives the list, its filter and its drawers the word of a role ("Call", "Read", "Change", "Admin": the
-// table's label) and that table as a picker's choices.
+// The roles as a filter and a picker take them. The roles, the word of each ("Call", "Read", "Change", "Admin")
+// and its one sentence are one table, ROLES (NewKey.tsx), and roleLabel there is a role's word. Both functions
+// here read ROLES when called, not when this file loads: NewKey.tsx and the list import each other.
 import type { Role4Key } from '../../api/types';
 import { ROLES } from './NewKey';
 
-// roleWord is a role's word, the table's label: "change" is "Change". A role this app does not know reads as the
-// server wrote it, with a capital.
-export function roleWord(role: string): string {
-  return ROLES.find((r) => r.role === role)?.label ?? (role ? role[0].toUpperCase() + role.slice(1) : role);
-}
-
-// roleText is the role's one sentence, from ROLES; none for a role this app does not know.
-export function roleText(role: string): string | undefined {
-  return ROLES.find((r) => r.role === role)?.text;
-}
-
 // roleWords is each role's word by its value, for a filter that offers and accepts the word in the value's place.
-// It and roleOptions read ROLES when called, not when this file loads: NewKey.tsx and the list import each other.
 export function roleWords(): Record<string, string> {
   return Object.fromEntries(ROLES.map((r) => [r.role, r.label]));
 }
