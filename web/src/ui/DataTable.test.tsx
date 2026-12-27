@@ -495,4 +495,29 @@ describe('DataTable', () => {
     const c = render(<DataTable rows={OPS.slice(0, 1)} columns={[ICON, ...COLUMNS]} rowKey={key} label="Operations" selected={new Set()} onSelect={() => undefined} />);
     expect(c.container.querySelector('[data-keep]')).toBeNull();
   });
+
+  it('tints the header, keeps a row 44px high, and beside a peek hides what is not marked', async () => {
+    // jsdom applies no stylesheet, so this reads it.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(css).toContain('.dtbl thead th,.dtbl thead td{height:36px;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap;background:var(--well);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}');
+    expect(css).toContain('.dtbl tbody th,.dtbl tbody td{height:44px;padding-top:5px;padding-bottom:5px;border-bottom:1px solid var(--line)}');
+    expect(css).toContain('.dtbl th:first-child,.dtbl td:first-child{padding-left:20px}');
+    expect(css).not.toContain('uppercase');
+    // The phone bar is not tinted: the rule that clears a header cell there also clears its background, and no
+    // sticky rule outranks it.
+    expect(phone).toContain('.dtbl .dtbl-hd > *{display:none;height:auto;padding:0;border:0;background:transparent}');
+    expect(css).not.toContain('.dtbl.sticky thead th');
+    // In a card the first cell keeps the card's 16px, on a wide screen only: on a phone a card's cells have no padding.
+    expect(css).toContain('@media (min-width:768px){');
+    expect(css.slice(css.indexOf('@media (min-width:768px){'), css.indexOf('@media (max-width:767px)'))).toContain('.card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}');
+    expect(css).toContain('.peek-layout[data-peek] .peek-list .dtbl:has([data-keep]) :is(th,td,col):not([data-keep]){display:none}');
+    // A status icon sits in a phone card's left gutter, after the checkbox when the table has one.
+    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-ic{position:absolute;top:11px;left:16px;display:flex;align-items:center;width:auto;height:21px}');
+    expect(phone).toContain('.dtbl.can-sel .dtbl-row > .dtbl-ic{left:46px}');
+    expect(phone).toContain('.dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ic{grid-column:auto;grid-row:auto}');
+  });
 });

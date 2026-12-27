@@ -8,18 +8,18 @@
 .dtbl-wrap.x{overflow-x:auto}
 .dtbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px}
 .dtbl th,.dtbl td{padding:0 10px;text-align:left;vertical-align:middle;font-weight:400}
-.dtbl th:first-child,.dtbl td:first-child{padding-left:16px}
+.dtbl th:first-child,.dtbl td:first-child{padding-left:20px}
 .dtbl th:last-child,.dtbl td:last-child{padding-right:16px}
 .dtbl .r{text-align:right}
 
-/* the header: group names over the column names */
-.dtbl thead th,.dtbl thead td{height:36px;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap;border-bottom:1px solid var(--line)}
+/* the header: group names over the column names, on the tinted surface with a line above and below */
+.dtbl thead th,.dtbl thead td{height:36px;font-size:12px;font-weight:500;color:var(--muted);white-space:nowrap;background:var(--well);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .dtbl .dtbl-grp th,.dtbl .dtbl-grp td{height:28px;padding-top:6px;font-size:11.5px;color:var(--faint);border-bottom:0}
 .dtbl .dtbl-grp th{border-bottom:2px solid var(--line)}
+.dtbl .dtbl-grp + .dtbl-hd > *{border-top:0}
 .dtbl.sticky thead{position:sticky;top:0;z-index:2}
-.dtbl.sticky thead th,.dtbl.sticky thead td{background:var(--surface)}
 .dtbl-sort{display:inline-flex;align-items:center;gap:3px;height:24px;margin:0 -4px;padding:0 4px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;white-space:nowrap;transition:color 150ms var(--ease)}
-.dtbl-sort:hover,.dtbl-sort.on{color:var(--text-2)}
+.dtbl-sort:hover,.dtbl-sort.on{color:var(--text)}
 .dtbl-sort svg{opacity:0;transition:opacity 150ms var(--ease)}
 .dtbl-sort:hover svg,.dtbl-sort:focus-visible svg,.dtbl-sort.on svg{opacity:1}
 [aria-sort="ascending"] > .dtbl-sort svg{transform:rotate(180deg)}
@@ -32,9 +32,13 @@
 .dtbl .dtbl-ck input{display:block;width:15px;height:15px;margin:0;accent-color:var(--fill);cursor:pointer}
 .dtbl .dtbl-ck input:disabled{opacity:.35;cursor:default}
 .dtbl .dtbl-ck:has(input:disabled){cursor:default}
+/* an icon column: the row's status, as narrow as its icon, before the title */
+.dtbl .dtbl-ic{width:1px;padding-right:0}
+.dtbl .dtbl-ck + .dtbl-ic{padding-left:8px}
+.dtbl .dtbl-ic > *{display:block}
 
 /* the rows */
-.dtbl tbody th,.dtbl tbody td{height:46px;padding-top:6px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.dtbl tbody th,.dtbl tbody td{height:44px;padding-top:5px;padding-bottom:5px;border-bottom:1px solid var(--line)}
 .dtbl tbody tr:last-child > *{border-bottom:0}
 .dtbl-row{transition:background-color 150ms var(--ease)}
 .dtbl.click .dtbl-row{cursor:pointer}
@@ -44,15 +48,34 @@
 .dtbl .dtbl-row.on{background:var(--sel)}
 .dtbl .dtbl-row.on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
 .dtbl .dtbl-title{color:var(--text)}
+/* a row's link (rowHref): the name, plain, with a thin underline on hover and focus */
+.dtbl .dtbl-link{color:inherit}
+.dtbl .dtbl-link:hover,.dtbl .dtbl-link:focus-visible{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+/* a sub-row (subRows): what the caller draws under a row, edge to edge */
+.dtbl tbody .dtbl-sub > td{height:auto;padding:0}
 /* a cell's label is for the phone card; on a wide screen its column header says it */
 .dtbl .dtbl-lbl{display:none}
 .dtbl .dtbl-lg{color:var(--faint)}
 
 /* nothing to show, the next rows, the footer */
 .dtbl .dtbl-empty td{height:auto;padding:40px 16px;text-align:center;color:var(--muted)}
+/* an EmptyState brings its own padding */
+.dtbl .dtbl-empty td:has(> .empty){padding:0}
 .dtbl .dtbl-more td{height:auto;padding:12px 16px}
 .dtbl .dtbl-more div{display:flex;align-items:center;justify-content:center;gap:12px;font-size:12.5px;color:var(--muted)}
 .dtbl tfoot td{padding:12px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+
+/* beside an open peek a table with kept columns shows only what it marks: kept columns, the title, the icon, the checkbox */
+.peek-layout[data-peek] .peek-list .dtbl:has([data-keep]) :is(th,td,col):not([data-keep]){display:none}
+
+/* in a card: the card's 16px at the left, and a table that opens the card has no line above and the card's corners.
+   Wide screens only: on a phone a card's cells have no padding, and these rules would outrank that. */
+@media (min-width:768px){
+  .card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}
+  .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > *{border-top:0}
+  .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :first-child{border-top-left-radius:10px}
+  .card > .dtbl-wrap:first-child .dtbl thead tr:first-child > :last-child{border-top-right-radius:10px}
+}
 
 /* a phone: a bar with the select-all box and the sort buttons, then one card per row */
 @media (max-width:767px){
@@ -62,7 +85,7 @@
   .dtbl .dtbl-hd{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line)}
   /* most header cells are hidden here, so a sticky bar paints its own background or the cards show through it */
   .dtbl.sticky .dtbl-hd{background:var(--surface)}
-  .dtbl .dtbl-hd > *{display:none;height:auto;padding:0;border:0}
+  .dtbl .dtbl-hd > *{display:none;height:auto;padding:0;border:0;background:transparent}
   .dtbl .dtbl-hd > .dtbl-ck{order:-1;display:flex;align-items:center;justify-content:center;width:30px;height:30px;margin:0 4px 0 -8px;padding:0}
   .dtbl.has-sort .dtbl-hd::before{content:"Sort";margin-right:2px;font-size:12.5px;color:var(--muted)}
   .dtbl .dtbl-hd > .can-sort{display:block}
@@ -83,6 +106,7 @@
   .dtbl .dtbl-lbl{display:block;color:var(--muted)}
   .dtbl .dtbl-v{min-width:0;overflow-wrap:anywhere}
   .dtbl .dtbl-empty td,.dtbl .dtbl-more td{display:block;border-bottom:0}
+  .dtbl .dtbl-sub > td{display:block;border-bottom:1px solid var(--line)}
   /* a card with an aside: the title and the aside share the first line, every other line spans both */
   .dtbl .dtbl-row:has(> .dtbl-aside){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:3px;align-content:start}
   .dtbl .dtbl-row:has(> .dtbl-aside) > *{grid-column:1 / -1}
@@ -92,6 +116,12 @@
   /* the aside reads as the value and then its header in lower case: "10 cases", "$49.08 saved" */
   .dtbl .dtbl-row > .dtbl-aside{display:flex;flex-direction:row-reverse;align-items:baseline;gap:4px;grid-column:2;grid-row:1;justify-self:end;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .dtbl .dtbl-aside .dtbl-lbl{text-transform:lowercase}
+  /* a status icon sits in the card's left gutter, on the title's line, after the checkbox when there is one */
+  .dtbl .dtbl-row:has(> .dtbl-ic){padding-left:42px}
+  .dtbl.can-sel .dtbl-row:has(> .dtbl-ic){padding-left:72px}
+  .dtbl .dtbl-row > .dtbl-ic{position:absolute;top:11px;left:16px;display:flex;align-items:center;width:auto;height:21px}
+  .dtbl.can-sel .dtbl-row > .dtbl-ic{left:46px}
+  .dtbl .dtbl-row:has(> .dtbl-aside) > .dtbl-ic{grid-column:auto;grid-row:auto}
 }
 
 /* an empty cell (DataTable's cellOrNone): an en dash, faint, so it does not read as a minus sign */
