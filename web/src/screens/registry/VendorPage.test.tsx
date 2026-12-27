@@ -10,6 +10,7 @@ import { fixtures as capacity, resetReleased, TENANT_B_KEY } from '../capacity/f
 import { fixtures as catalog } from '../catalog/fixtures';
 import { vendorModelRoutes } from '../inbox/fixtures';
 import { fixtures as spend } from '../spend/fixtures';
+import { fixtures as upstream } from '../upstream/fixtures';
 import { fixtures as registry } from './fixtures';
 import { addable, type Listed, statusText } from './VendorListings';
 
@@ -327,8 +328,8 @@ describe('vendor page', () => {
   it('gives an admin the vendor list\'s editors', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-a' });
     expect(within(header()).getByRole('button', { name: 'Edit vendor fake-a' })).toBeTruthy();
-    expect(within(header()).queryByRole('button', { name: 'Mapping of vendor fake-a' })).toBeNull();
-    await user.click(within(header()).getByRole('button', { name: 'Edit privacy of vendor fake-a' }));
+    await user.click(within(header()).getByRole('button', { name: 'More for vendor fake-a' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Privacy' }));
     // Privacy opens the vendor form on its Privacy section.
     const drawer = await screen.findByRole('dialog', { name: 'vendor fake-a' });
     const zdr = await within(drawer).findByLabelText('Zero data retention');
@@ -362,7 +363,8 @@ describe('vendor page', () => {
 
   it('shows Mapping for a mapped vendor, which opens its call types in the Mapping drawer', async () => {
     const { user } = await renderSettled({ routes: all, hash: '#/vendors/fake-j' });
-    await user.click(within(header()).getByRole('button', { name: 'Mapping of vendor fake-j' }));
+    await user.click(within(header()).getByRole('button', { name: 'More for vendor fake-j' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Mapping' }));
     const drawer = await screen.findByRole('dialog', { name: 'Mapping of fake-j' });
     expect(within(drawer).getByRole('group', { name: 'Evaluation' })).toBeTruthy();
     expect(within(drawer).getByRole('region', { name: 'Test' })).toBeTruthy();
@@ -416,5 +418,110 @@ describe('vendor page', () => {
     expect(addable(l({ status: 'retiring' }))).toBe(true);
     expect(addable(l({ model: 'small-1', status: 'in_use' }))).toBe(false);
     expect(addable(l({ status: 'gone' }))).toBe(false);
+  });
+});
+
+describe("a vendor's header, its column and its empty states", () => {
+  const checked = [...upstream, ...all];
+  // more is the button of the header's More menu.
+  const more = (name: string) => within(header()).getByRole('button', { name: `More for vendor ${name}` });
+
+  it('draws the crumb line, the name as plain text, and Edit vendor as the one filled button, last', async () => {
+    const { user } = await renderSettled({ routes: checked, hash: '#/vendors/fake-j' });
+    const crumbs = within(header()).getByRole('navigation', { name: 'Breadcrumb' });
+    const links = [...crumbs.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')]);
+    expect(links.slice(-2)).toEqual([['Models', '#/models'], ['Vendors', '#/vendors']]);
+    expect(crumbs.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('fake-j');
+    const h1 = within(header()).getByRole('heading', { level: 1 });
+    expect(h1.textContent).toBe('fake-j');
+    expect(h1.querySelector('.mono')).toBeNull();
+    const buttons = [...header().querySelectorAll('.acts button')];
+    expect(buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More for vendor fake-j', 'Edit vendor fake-j']);
+    expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
+    expect(buttons[1].textContent).toBe('Edit vendor');
+    // The rarer actions are one menu: Privacy, Mapping for a mapped vendor, Rotate key, Rename.
+    await user.click(more('fake-j'));
+    expect(screen.getAllByRole('menuitem').map((i) => i.querySelector('.more-t > span')?.textContent)).toEqual(['Privacy', 'Mapping', 'Rotate key', 'Rename']);
+  });
+
+  it('leaves Mapping out of the menu of a vendor that is not mapped, and holds one filled button on the page', async () => {
+    const { user } = await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
+    expect(document.querySelectorAll('.rg .btn.pri')).toHaveLength(1);
+    await user.click(more('fake-a'));
+    expect(screen.getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Privacy', 'Rotate key', 'Rename']);
+  });
+
+  it("says in the header how the last check of the vendor's model list went", async () => {
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
+    const ok = header().querySelector('.si-w') as HTMLElement;
+    expect(ok.getAttribute('data-tone')).toBe('ok');
+    expect(ok.textContent).toMatch(/^Checked /);
+    cleanup();
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-c' });
+    const failing = header().querySelector('.si-w') as HTMLElement;
+    expect([failing.getAttribute('data-tone'), failing.textContent]).toEqual(['fail', 'Model list check failing']);
+    cleanup();
+    // bobr checks no list of fake-j: the header says nothing.
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-j' });
+    expect(header().querySelector('.si-w')).toBeNull();
+  });
+
+  it('sits in the wide column of a detail page', async () => {
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
+    expect(card('Limits and load').closest('.content')?.className).toBe('content vb-col');
+  });
+
+  it('says a name no vendor has with an icon, one sentence and the way back', async () => {
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-x' });
+    const empty = screen.getByText('No vendor named fake-x.').closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted.');
+    const back = within(empty).getByRole('link', { name: 'All vendors' });
+    expect([back.getAttribute('href'), back.className]).toEqual(['#/vendors', 'btn out']);
+    // No vendor, so no actions in the header.
+    expect(within(header()).queryByRole('button', { name: /Edit vendor/ })).toBeNull();
+  });
+
+  it('shows the same missing page for a vendor of the emptied demo', async () => {
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-a', search: '?fixture=empty' });
+    expect(within(screen.getByText('No vendor named fake-a.').closest('.empty') as HTMLElement).getByRole('link', { name: 'All vendors' })).toBeTruthy();
+  });
+
+  it('gives the empty Limits and load table an icon, a sentence and the way to the models', async () => {
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-j' });
+    const empty = within(card('Limits and load')).getByText('No model in this project routes to fake-j.').closest('.empty') as HTMLElement;
+    expect(empty.classList.contains('sm')).toBe(true);
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe("Add this vendor to a model's route, and its limits and load show here.");
+    const models = within(empty).getByRole('link', { name: 'Open Models' });
+    expect([models.getAttribute('href'), models.className]).toEqual(['#/models', 'btn out sm']);
+  });
+
+  it('says so, with the way back to all, when the Show switch leaves no listed model', async () => {
+    const one: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/upstream/vendors/fake-a/models',
+      reply: () => ({
+        body: {
+          vendor: 'fake-a', listed_at: '2026-12-15T10:00:00Z',
+          models: [{ id: 'fake-a/nimbus-2', model: '', status: 'new', first_seen: '2026-12-15T10:00:00Z', price: null, context_window: 0 }],
+        },
+      }),
+    };
+    const { user } = await renderSettled({ routes: [one, ...checked], hash: '#/vendors/fake-a' });
+    await user.click(within(card('Models fake-a lists')).getByRole('button', { name: 'Gone' }));
+    const empty = within(card('Models fake-a lists')).getByText('No listed model matches this filter.').closest('.empty') as HTMLElement;
+    expect(empty.classList.contains('sm')).toBe(true);
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe("The rest of this vendor's list is under All.");
+    await user.click(within(empty).getByRole('button', { name: 'Show all' }));
+    expect(rowsOf('Models fake-a lists')).toHaveLength(1);
+  });
+
+  it("draws a listed id's state with the kit's status mark and words", async () => {
+    await renderSettled({ routes: checked, hash: '#/vendors/fake-a' });
+    const marks = [...card('Models fake-a lists').querySelectorAll('td .si-w')];
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((m) => ['New', 'In use', 'Available', 'Price changed', 'Retiring', 'Gone'].includes(m.textContent ?? ''))).toBe(true);
+    expect(card('Models fake-a lists').querySelector('td .pill.vio')).toBeNull();
   });
 });

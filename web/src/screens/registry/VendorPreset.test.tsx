@@ -8,7 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { ADAPTERS, PRESETS } from './fixtures';
-import { buildSpec, type PresetForm } from './VendorPreset';
+import { buildSpec, presetCard, type PresetForm } from './VendorPreset';
 
 const obj = (name: string, spec: unknown, version = 1) => ({
   project: 'demo', kind: 'vendor', name, version, spec, updated_at: '2026-11-20T10:00:00Z', updated_by: 'ana@example.com',
@@ -48,12 +48,17 @@ function routes(writes: ApiRequest[], vendors = VENDORS, put?: FixtureRoute['rep
   ];
 }
 
-// open renders the Vendors screen as an admin and opens "Add from preset" on preset.
+// sheet is the New vendor sheet while it shows the presets or a preset's fields. The plain vendor form is a dialog
+// of the same name, one after the other: tests tell them apart by what they hold.
+const sheet = () => screen.findByRole('dialog', { name: 'New vendor' });
+
+// open renders the Vendors screen as an admin, presses "New vendor" and then the card of preset (the first preset
+// when none is named), which shows that preset's fields.
 async function open(writes: ApiRequest[] = [], preset?: string, put?: FixtureRoute['reply']) {
   const app = renderWithApp({ routes: routes(writes, VENDORS, put), hash: '#/vendors' });
-  await app.user.click(await screen.findByRole('button', { name: 'Add from preset' }));
+  await app.user.click(await screen.findByRole('button', { name: 'New vendor' }));
+  await app.user.click(await within(await sheet()).findByRole('button', { name: preset ?? PRESETS[0].name }));
   const select = (await screen.findByLabelText('Preset')) as HTMLSelectElement;
-  if (preset) await app.user.selectOptions(select, preset);
   return { ...app, select };
 }
 
@@ -136,7 +141,7 @@ describe('vendors: add from a preset', () => {
     await user.type(screen.getByLabelText('Name'), 'My Vendor');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/^A name is 1 to 128 characters/);
-    expect(screen.queryByRole('dialog', { name: /^New vendor/ })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: /^New vendor \S/ })).toBeNull();
     expect(writes).toHaveLength(0);
 
     // Once the name is fixed, the problem with it goes, before the next Continue.
@@ -282,6 +287,81 @@ describe('vendors: add from a preset', () => {
     expect(within(await row('fake-w')).getByText('aws_sigv4 · us-east-1')).toBeTruthy();
     expect((await row('fake-x')).querySelector('.vf-sub')).toBeNull();
   });
+
+  it('opens New vendor as a sheet on the presets as cards, with Empty vendor beside them', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'New vendor' }));
+    const dialog = await sheet();
+    expect(dialog.classList.contains('sht')).toBe(true);
+    expect(dialog.querySelector('.sht-t')?.textContent).toBe('New vendor');
+    const cards = within(await within(dialog).findByRole('group', { name: 'Start from a preset' })).getAllByRole('button');
+    expect(cards.map((c) => c.querySelector('b')?.textContent)).toEqual(PRESETS.map((p) => p.name));
+    expect(cards.every((c) => c.querySelector('svg') !== null)).toBe(true);
+    // The hint says the adapter only when the name does not, then the call types.
+    expect(within(dialog).getByRole('button', { name: 'groq' }).querySelector('small')?.textContent).toBe('openai adapter · chat, transcription');
+    expect(within(dialog).getByRole('button', { name: 'anthropic' }).querySelector('small')?.textContent).toBe('chat');
+    expect(within(within(dialog).getByRole('group', { name: 'Start from scratch' })).getByRole('button', { name: 'Empty vendor' })).toBeTruthy();
+    // Nothing of the form shows before a pick, and the bar holds Cancel alone.
+    expect(within(dialog).queryByLabelText('Preset')).toBeNull();
+    expect(within(dialog).queryByLabelText('Name')).toBeNull();
+    const bar = dialog.querySelector('.ph-acts') as HTMLElement;
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cancel']);
+    expect(screen.queryByRole('complementary', { name: /preset/i })).toBeNull();
+  });
+
+  it("shows the picked preset's fields, the focus in Name, and Back and Continue in the sheet's bar", async () => {
+    const { user } = await open([], 'groq');
+    const dialog = await sheet();
+    expect(value('Preset')).toBe('groq');
+    expect(value('Base URL')).toBe('https://api.groq.com/openai/v1');
+    expect(within(dialog).queryByRole('group', { name: 'Start from a preset' })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Name')));
+    const bar = dialog.querySelector('.ph-acts') as HTMLElement;
+    const buttons = within(bar).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Back', 'Continue']);
+    expect(buttons.map((b) => b.classList.contains('pri'))).toEqual([false, true]);
+    // Back shows the cards again; the sheet stays open.
+    await user.click(buttons[0]);
+    expect(await within(dialog).findByRole('group', { name: 'Start from a preset' })).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Continue' })).toBeNull();
+    expect(dialog.isConnected).toBe(true);
+  });
+
+  it('opens the plain vendor form from Empty vendor', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'New vendor' }));
+    await user.click(await within(await sheet()).findByRole('button', { name: 'Empty vendor' }));
+    const form = await screen.findByRole('dialog', { name: 'New vendor' });
+    expect(await within(form).findByLabelText('Adapter')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Start from a preset' })).toBeNull();
+  });
+
+  it('says so, with the way to the plain form, when the server lists no presets', async () => {
+    const noPresets: FixtureRoute = { method: 'GET', path: '/admin/v1/presets', reply: () => ({ body: [] }) };
+    const { user } = renderWithApp({ routes: [noPresets, ...routes([])], hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'New vendor' }));
+    const dialog = await sheet();
+    const empty = (await within(dialog).findByText('The server lists no presets')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('Add the vendor with its own adapter and address instead.');
+    const scratch = within(empty).getByRole('button', { name: 'Empty vendor' });
+    expect(scratch.classList.contains('pri')).toBe(false);
+    await user.click(scratch);
+    expect(await within(await screen.findByRole('dialog', { name: 'New vendor' })).findByLabelText('Adapter')).toBeTruthy();
+  });
+
+  it('still opens the plain form when the presets do not load', async () => {
+    const down: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/presets', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }),
+    };
+    const { user } = renderWithApp({ routes: [down, ...routes([])], hash: '#/vendors' });
+    await user.click(await screen.findByRole('button', { name: 'New vendor' }));
+    const alert = await within(await sheet()).findByRole('alert');
+    expect(alert.textContent).toContain('The presets did not load');
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    await user.click(within(alert).getByRole('button', { name: 'Empty vendor' }));
+    expect(await within(await screen.findByRole('dialog', { name: 'New vendor' })).findByLabelText('Adapter')).toBeTruthy();
+  });
 });
 
 describe('vendors: buildSpec', () => {
@@ -317,5 +397,15 @@ describe('vendors: buildSpec', () => {
     expect(dialectOf(buildSpec('my-v', form, { cost_field: 'openrouter' }))).toBeUndefined();
     // An adapter that reads no dialect gets none, whatever the preset says.
     expect(dialectOf(buildSpec('my-v', { ...form, dialect: undefined }, preset))).toBeUndefined();
+  });
+
+  it('presetCard words a preset as a card', () => {
+    const p = (name: string) => PRESETS.find((x) => x.name === name)!;
+    expect(presetCard(p('groq'))).toEqual({ key: 'groq', title: 'groq', hint: 'openai adapter · chat, transcription', icon: 'vendor' });
+    expect(presetCard(p('anthropic'))).toEqual({ key: 'anthropic', title: 'anthropic', hint: 'chat', icon: 'vendor' });
+    // A server on this machine gets the terminal.
+    expect(presetCard(p('ollama'))).toEqual({ key: 'ollama', title: 'ollama', hint: 'openai adapter · chat, embedding', icon: 'terminal' });
+    expect(presetCard({ ...p('groq'), name: 'bare', types: [] }).hint).toBe('openai adapter');
+    expect(presetCard({ ...p('anthropic'), types: [] }).hint).toBe('No call types');
   });
 });

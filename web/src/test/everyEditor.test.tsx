@@ -106,7 +106,13 @@ const PATHS: Path[] = [
       await u.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
       return dialog(/^Duplicate large-1/);
     } },
-  { screen: 'registry', name: 'new vendor', route: '#/vendors', open: (u) => editor(u, 'New vendor', /^New vendor/) },
+  { screen: 'registry', name: 'new vendor', route: '#/vendors',
+    open: async (u) => {
+      // New vendor opens the presets first; "Empty vendor" is the plain form.
+      await press(u, 'New vendor');
+      await press(u, 'Empty vendor', await dialog('New vendor'));
+      return drawn(/^New vendor/);
+    } },
   { screen: 'registry', name: 'edit a vendor, from its row menu', route: '#/vendors',
     open: (u) => fromMenu(u, 'More for vendor fake-a', 'Edit', /^vendor fake-a/) },
   { screen: 'registry', name: "a vendor's privacy, from its row menu", route: '#/vendors',
@@ -117,24 +123,32 @@ const PATHS: Path[] = [
     open: (u) => fromMenu(u, 'More for vendor fake-j', 'Mapping', /fake-j/) },
   { screen: 'registry', name: 'add a vendor from a preset', route: '#/vendors',
     open: async (u) => {
-      await press(u, 'Add from preset');
-      return waitFor(() => screen.queryByRole('dialog', { name: /preset/i }) ?? screen.getByRole('complementary', { name: /preset/i }));
+      await press(u, 'New vendor');
+      const panel = await dialog('New vendor');
+      await within(panel).findByRole('group', { name: 'Start from a preset' });
+      return panel;
     } },
   { screen: 'registry', name: 'continue from a preset into the vendor form', route: '#/vendors',
     open: async (u) => {
-      await press(u, 'Add from preset');
-      const panel = await aside('Add a vendor from a preset');
+      await press(u, 'New vendor');
+      const panel = await dialog('New vendor');
+      // The sheet opens on the presets as cards: a press on one shows its fields.
+      await press(u, 'groq', panel);
       await u.type(await within(panel).findByLabelText('Name'), 'fake-new');
       return editor(u, 'Continue', /^New vendor fake-new/, panel);
     } },
   { screen: 'registry', name: 'edit a vendor, from its page', route: '#/vendors/fake-a', open: (u) => editor(u, 'Edit vendor fake-a', /^vendor fake-a/) },
   { screen: 'registry', name: "a vendor's privacy, from its page", route: '#/vendors/fake-a',
-    open: (u) => editor(u, 'Edit privacy of vendor fake-a', /^vendor fake-a/) },
-  { screen: 'registry', name: "a mapped vendor's mapping, from its page", route: '#/vendors/fake-j', open: (u) => editor(u, 'Mapping of vendor fake-j', /fake-j/) },
+    open: (u) => fromMenu(u, 'More for vendor fake-a', 'Privacy', /^vendor fake-a/) },
+  { screen: 'registry', name: "a mapped vendor's mapping, from its page", route: '#/vendors/fake-j', open: (u) => fromMenu(u, 'More for vendor fake-j', 'Mapping', /fake-j/) },
   { screen: 'registry', name: "a vendor's price rule, from its page", route: '#/vendors/fake-a',
     open: (u) => pressThen(u, 'Change', /^Price changes at fake-a/) },
   { screen: 'registry', name: "rotate a vendor's key, from its page", route: '#/vendors/fake-a',
-    open: (u) => pressThen(u, 'Rotate key', /^Rotate key/) },
+    open: async (u) => {
+      await press(u, 'More for vendor fake-a');
+      await u.click(await screen.findByRole('menuitem', { name: 'Rotate key' }));
+      return dialog(/^Rotate key/);
+    } },
   { screen: 'registry', name: 'the project settings', route: '#/settings', open: (u) => editor(u, 'Edit', /settings/i) },
   { screen: 'registry', name: 'who signs in, from Access', route: '#/access', open: (u) => editor(u, 'Edit', /settings/i) },
 

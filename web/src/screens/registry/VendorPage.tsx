@@ -17,8 +17,10 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { callsHref } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
+import { MoreMenu } from '../../ui/MoreMenu';
 import { RenameDrawer } from '../../ui/RenameDrawer';
-import { SetApplied } from '../../ui/SetApplied';
+import { dismissApplied, SetApplied } from '../../ui/SetApplied';
+import { StatusMark } from '../../ui/StatusIcon';
 import { WhereUsed } from '../../ui/WhereUsed';
 import { type CapacityMember, isNotBuilt, type VendorHold } from '../capacity/capacity';
 import { Changes } from './Changes';
@@ -33,6 +35,7 @@ import { MappingEditor } from './VendorMapping';
 import { VendorPriceRule } from './VendorPriceRule';
 import { headersText, PrivacyBadges, whereOf } from './Vendors';
 import { noKeyWhy, RotateKeyDrawer } from './VendorsBulk';
+import { useVendorChecks, vendorStatus } from './vendorStatus';
 import { backWords, formerOwner, formerWords, leaveNotice, NO_RESULT, renamedBack, renamedWords, usePageNotice } from '../../lib/renames';
 
 // Entry is one route entry of a project model on this vendor: the model, the entry's place in the model's live
@@ -207,7 +210,12 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
         {off && <p className="ld-note">This server does not report live load.</p>}
         {failed}
         <DataTable label="Limits and load" rows={rows} columns={columns} rowKey={(e) => `${e.model}/${e.tier}/${e.v.vendor_model}`}
-          empty={`No model in this project routes to ${name}.`} />
+          empty={(
+            <EmptyState className="sm" icon="model" title={`No model in this project routes to ${name}.`}
+              action={<Button size="sm" href={href('models')}>Open Models</Button>}>
+              Add this vendor to a model's route, and its limits and load show here.
+            </EmptyState>
+          )} />
       </div>
       {holds.length > 0 && (
         <div className="rg-holds">
@@ -224,8 +232,9 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
   );
 }
 
-// VendorPage is one vendor. A person who may edit vendors gets the vendor list's buttons: Edit and Privacy open
-// the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted from the form leaves the
+// VendorPage is one vendor. Edit vendor is the page's filled button; Privacy, Mapping, Rotate key and Rename are
+// in the More menu beside it. A person who may edit vendors gets them: Edit and Privacy open the vendor form
+// (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted from the form leaves the
 // page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
 // renamed vendor's page opens under its new name, and so does an address that names one of its former names.
 export function VendorPage({ r, name }: { r: Registry; name: string }) {
@@ -265,26 +274,43 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
     leaveNotice('vendor', nowNamed, { message: formerWords('vendor', name, nowNamed), result: NO_RESULT });
     replaceHash(href('vendors', nowNamed));
   }, [nowNamed, name]);
+  // The vendor's status in the header: how the last check of its model list went. A vendor bobr checks no list
+  // of says nothing there.
+  const checks = useVendorChecks();
+  const st = vendorStatus(o ? checks.of(name) : undefined, checks.loaded);
+  // A new action takes the last answer's toast away, so it does not lie over the drawer that opens.
+  const start = (open: () => void) => {
+    if (done) dismissApplied(done.result);
+    setDone(undefined);
+    open();
+  };
+  // The header's actions, for a person who may edit vendors: the rarer ones in one menu (Rotate key is off there,
+  // with its reason, for a vendor with no key secret), and the page's one filled button, Edit vendor, last.
   const actions = o && can(session, editRole('vendor')) ? (
     <>
-      <Button size="sm" aria-label={`Edit privacy of vendor ${name}`} onClick={() => setEdit({ object: o, focus: 'privacy' })}>Privacy</Button>
-      <Button size="sm" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit</Button>
-      {v.adapter === 'mapped' && <Button size="sm" aria-label={`Mapping of vendor ${name}`} onClick={() => setMappingOf(o)}>Mapping</Button>}
-      <Button size="sm" icon="key" disabled={noKeyWhy(o) !== undefined} title={noKeyWhy(o)} onClick={() => {
-        setDone(undefined);
-        setRotating(true);
-      }}>Rotate key</Button>
-      <Button size="sm" onClick={() => setRenaming(true)}>Rename</Button>
+      <MoreMenu label={`More for vendor ${name}`} items={[
+        { key: 'privacy', label: 'Privacy', run: () => setEdit({ object: o, focus: 'privacy' }) },
+        ...(v.adapter === 'mapped' ? [{ key: 'mapping', label: 'Mapping', run: () => setMappingOf(o) }] : []),
+        { key: 'rotate', label: 'Rotate key', icon: 'key', disabled: noKeyWhy(o) !== undefined, reason: noKeyWhy(o), run: () => start(() => setRotating(true)) },
+        { key: 'rename', label: 'Rename', run: () => start(() => setRenaming(true)) },
+      ]} />
+      <Button size="sm" variant="primary" aria-label={`Edit vendor ${name}`} onClick={() => setEdit({ object: o })}>Edit vendor</Button>
     </>
   ) : undefined;
-  const header = <PageHeader icon="vendor" crumbs={[{ label: 'Vendors', href: href('vendors') }]} title={<span className="mono">{name}</span>} actions={actions} />;
+  // The crumb line is the shell's project and section, then Vendors, then this name, which is plain text.
+  const header = (
+    <PageHeader icon="vendor" crumbs={[{ label: 'Vendors', href: href('vendors') }]} title={name} label={name}
+      status={st.word ? <StatusMark value={st.value} word label={st.word} /> : undefined} actions={actions} />
+  );
   if (r.error) return <>{header}<ErrorState error={r.error} onRetry={r.reload} /></>;
   if (r.loading || movedTo !== undefined || nowNamed !== undefined) return header;
   if (!o) {
     return (
       <>
         {header}
-        <EmptyState title={`No vendor named ${name}.`} action={<a className="link" href={href('vendors')}>All vendors</a>} />
+        <EmptyState icon="vendor" title={`No vendor named ${name}.`} action={<Button href={href('vendors')}>All vendors</Button>}>
+          It may have been renamed or deleted.
+        </EmptyState>
       </>
     );
   }
@@ -293,7 +319,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
     <>
       {header}
       <div className="scroll">
-        <div className="content">
+        <div className="content vb-col">
           <VendorProps o={o} name={name} models={models} />
           {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />}
           <div className="two rg-top">
