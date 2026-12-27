@@ -141,6 +141,30 @@ describe('dashboards', () => {
     expect(screen.getAllByRole('link').filter((a) => a.classList.contains('tile'))[0].getAttribute('aria-label')).toMatch(/vs the window before$/);
   });
 
+  it('draws a request that fails in its own cards, and asks every request again from one of them', async () => {
+    const query = analyticsFixtures().find((r) => r.method === 'POST' && r.path === '/admin/v1/query')!;
+    let down = true;
+    // The calls request fails until told otherwise; the other is answered as the demo answers it.
+    const flaky: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/query',
+      reply: (req, match) => (down && (JSON.parse(req.body ?? '{}') as QuerySpec).grain === 'calls'
+        ? { status: 500, body: { error: { code: 'internal', message: 'the ledger is not answering' } } } : query.reply(req, match)),
+    };
+    const { calls, user } = await renderSettled({ routes: [flaky, ...routes()], hash: '#/dashboards' });
+    expect(card('Calls').getByText('the ledger is not answering')).toBeTruthy();
+    expect(box('Calls').querySelector('.cc-v')).toBeNull();
+    // The card of the request that was answered draws, and a tile with no value says no "vs".
+    expect(box('Tokens').querySelector('.ch-b')).toBeTruthy();
+    const tiles = () => screen.getAllByRole('link').filter((a) => a.classList.contains('tile')).map((t) => t.getAttribute('aria-label'));
+    expect(tiles()).toEqual(['Calls, –', 'Cost, –', 'Error rate, –', 'Latency p95, –']);
+    down = false;
+    const asked = queries(calls).length;
+    await user.click(card('Calls').getByRole('button', { name: 'Try again' }));
+    expect(await card('Calls').findByRole('list', { name: 'Legend' })).toBeTruthy();
+    expect(queries(calls).length).toBe(asked + 2);
+    expect(tiles()[0]).toMatch(/^Calls, [\d,]+, [+-]?\d+\.\d%, vs the 7 days before$/);
+  });
+
   it('says once when the server refuses the filter, and clears it', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/errors?where=nope%3Ax' });
     expect(screen.getByText('This filter cannot run')).toBeTruthy();
