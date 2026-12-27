@@ -109,6 +109,21 @@ describe('a field at rest', () => {
 });
 
 describe('the refreshed rows, by their stylesheets', () => {
+  it('shortens an id chip that has a width in its middle, and a header\'s only where the bar is short of room', async () => {
+    const css = await sheet('kit.css');
+    // The chip is at most as wide as it was told (IdChip maxWidth sets --id-max), and never wider than its place.
+    expect(css).toContain('.idchip.mid{max-width:min(100%,var(--id-max,100%))}');
+    // The id's two parts sit in a row: the start shrinks and ends in the ellipsis, the last four keep their width.
+    expect(css).toContain('.idchip.mid > .idchip-v{display:flex}');
+    expect(css).toContain('.idchip-a{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).toContain('.idchip-z{flex:none}');
+    // A 32-character trace id is 247px: beside a title, tabs and three buttons it wrapped the bar at 1280px. From
+    // 1440px the header has the room, and its chip is whole again.
+    expect(css).toMatch(/@media \(min-width:1440px\)\{\s*\.hdr-bar > \.idchip\.mid\{max-width:100%\}\s*\}/);
+    // The rules come after the chip's own, which they outweigh by a class.
+    expect(css.indexOf('.idchip.mid{')).toBeGreaterThan(css.indexOf('.idchip{'));
+  });
+
   it('cuts a long id in its chip with an ellipsis and never its copy icon', async () => {
     const css = await sheet('kit.css');
     // A 67-character id measured 491px in a 342px phone header, id and icon clipped.

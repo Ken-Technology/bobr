@@ -58,6 +58,16 @@
 /* the chip never shrinks to make room, so a short id is never cut; one wider than its place (max-width) is cut with
    an ellipsis, and the copy icon beside it keeps its size */
 .idchip-v{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* IdChip maxWidth: the chip is at most that wide (--id-max) and never wider than its place, and a long id gives
+   way in its middle: its start ends in the ellipsis and its last four characters keep their width */
+.idchip.mid{max-width:min(100%,var(--id-max,100%))}
+.idchip.mid > .idchip-v{display:flex}
+.idchip-a{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.idchip-z{flex:none}
+/* a page header holds its id chip to a width only where the bar is short of room: from 1440px the id is whole */
+@media (min-width:1440px){
+  .hdr-bar > .idchip.mid{max-width:100%}
+}
 /* a quiet link: beside an empty state's button, under a card */
 .qlink{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:13px;font-weight:500}
 .qlink:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}

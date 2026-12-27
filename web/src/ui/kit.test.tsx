@@ -580,7 +580,8 @@ describe('kit', () => {
     const user = userEvent.setup();
     const { container } = render(<PageHeader title="Nightly batch" idChip="batch_7c1e" status={<span className="pill gr">Done</span>} />);
     const chip = screen.getByRole('button', { name: 'Copy the id batch_7c1e' });
-    expect([chip.className, chip.textContent, chip.getAttribute('type')]).toEqual(['idchip', 'batch_7c1e', 'button']);
+    // The header's chip is the kit's, held to a width: its class says so, and a short id is still whole.
+    expect([chip.className, chip.textContent, chip.getAttribute('type')]).toEqual(['idchip mid', 'batch_7c1e', 'button']);
     expect(chip.previousElementSibling).toBe(container.querySelector('h1.title'));
     expect(chip.nextElementSibling!.textContent).toBe('Done');
     await user.click(chip);
@@ -670,6 +671,50 @@ describe('kit', () => {
     const chip = screen.getByRole('button', { name: 'Copy the id tr_8f3a61c2' });
     expect([...chip.children].map((c) => `${c.tagName.toLowerCase()}.${c.getAttribute('class')}`)).toEqual(['span.idchip-v', 'svg.i s12']);
     expect(chip.firstElementChild!.textContent).toBe('tr_8f3a61c2');
+  });
+
+  it('shortens a long id in its middle when it is given a width: the start and the last four stay, and a press copies all of it', async () => {
+    const user = userEvent.setup();
+    const id = '0af7651916cd43dd8448eb211c80319c';
+    const { rerender } = render(<IdChip value={id} label="trace id" maxWidth={168} />);
+    // Its name holds all of it, whatever is drawn.
+    const chip = screen.getByRole('button', { name: `Copy the trace id ${id}` });
+    expect(chip.className).toBe('idchip mid');
+    expect(chip.style.getPropertyValue('--id-max')).toBe('168px');
+    // The id is still one text in the page, in two parts: the start gives way with an ellipsis, the end keeps its width.
+    const shown = chip.firstElementChild as HTMLElement;
+    expect(shown.className).toBe('idchip-v');
+    expect([...shown.children].map((c) => `${c.className}: ${c.textContent}`)).toEqual(['idchip-a: 0af7651916cd43dd8448eb211c80', 'idchip-z: 319c']);
+    expect(shown.textContent).toBe(id);
+    // All of it on hover, where the drawn id is cut.
+    expect(shown.title).toBe(id);
+    await user.click(chip);
+    expect(await navigator.clipboard.readText()).toBe(id);
+    expect(await screen.findByRole('button', { name: `Copied ${id}` })).toBe(chip);
+    // A 36-character id, and a width in a CSS length.
+    const uuid = '3f2b8c1e-9a47-4d0b-b6e2-51c7a0d9e4f8';
+    rerender(<IdChip value={uuid} maxWidth="12rem" style={{ marginLeft: 4 }} />);
+    expect(chip.style.getPropertyValue('--id-max')).toBe('12rem');
+    expect(chip.style.marginLeft).toBe('4px');
+    expect([...chip.firstElementChild!.children].map((c) => c.textContent)).toEqual(['3f2b8c1e-9a47-4d0b-b6e2-51c7a0d9', 'e4f8']);
+    // An id of a few characters has no middle to give: it is one text, held to the width like any other.
+    rerender(<IdChip value="k_4c1e" maxWidth={168} />);
+    expect(chip.className).toBe('idchip mid');
+    expect(chip.firstElementChild!.children).toHaveLength(0);
+    expect(chip.firstElementChild!.textContent).toBe('k_4c1e');
+    // Without a width nothing changes: no class, no variable, one text.
+    rerender(<IdChip value={id} />);
+    expect([chip.className, chip.style.getPropertyValue('--id-max'), chip.firstElementChild!.children.length, chip.firstElementChild!.getAttribute('title')]).toEqual(['idchip', '', 0, null]);
+  });
+
+  it('holds a page header\'s id chip to 168px, so a 32 or 36 character id does not push the bar to wrap', () => {
+    const id = '0af7651916cd43dd8448eb211c80319c';
+    render(<PageHeader title="invoke_agent support-bot" idChip={id} />);
+    const chip = screen.getByRole('button', { name: `Copy the id ${id}` });
+    expect(chip.className).toBe('idchip mid');
+    expect(chip.style.getPropertyValue('--id-max')).toBe('168px');
+    expect([...chip.firstElementChild!.children].map((c) => c.textContent)).toEqual([id.slice(0, -4), '319c']);
+    expect(chip.parentElement!.className).toBe('hdr-bar');
   });
 
   describe('an id chip', () => {

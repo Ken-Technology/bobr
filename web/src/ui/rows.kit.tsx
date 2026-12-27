@@ -157,6 +157,15 @@ export const kit: { title: string; render(): ReactNode }[] = [
               </HeaderRoot.Provider>
             </div>
           </It>
+          <It grow note="a 32-character id: under 1440px the header holds its chip to 168px and cuts the id in its middle, so the bar does not wrap; a press copies all of it">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={ROOT}>
+                <PageHeader icon="trace" title="invoke_agent support-bot" idChip="0af7651916cd43dd8448eb211c80319c"
+                  crumbs={[{ label: 'Traces', href: '#/kit/rows' }]} status={<StatusIcon tone="ok" label="Success" />}
+                  actions={<><Button variant="ghost" size="sm">Copy link</Button><Button size="sm">Add to dataset</Button></>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
           <It grow note="a page with no name yet: the line ends at its last link">
             <div className="kit-frame" style={{ maxWidth: 300 }}>
               <HeaderRoot.Provider value={null}>
@@ -177,6 +186,13 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <It note="a long id is cut with an ellipsis; the copy icon stays">
           <span className="chips" style={{ maxWidth: 220 }}><IdChip value="tr_8f3a61c2d94e4b07a1c5e2f6b3d8a9c0e7f1" label="trace id" /></span>
         </It>
+        <It note="maxWidth: a 32-character id and a 36-character one in 168px, cut in the middle, the start and the last four kept; all of it is copied, named and shown on hover">
+          <span className="chips" style={{ gap: 8 }}>
+            <IdChip value="0af7651916cd43dd8448eb211c80319c" label="trace id" maxWidth={168} />
+            <IdChip value="3f2b8c1e-9a47-4d0b-b6e2-51c7a0d9e4f8" label="run id" maxWidth={168} />
+          </span>
+        </It>
+        <It note="maxWidth on an id that fits: whole"><span className="chips"><IdChip value="tr_8f3a61c2" maxWidth={168} /></span></It>
       </div>
     ),
   },

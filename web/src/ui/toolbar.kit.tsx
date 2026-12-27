@@ -15,7 +15,8 @@ import { ColumnsMenu, LayoutMenu } from './ColumnsMenu';
 import { type Column, DataTable } from './DataTable';
 import { FilterBuilder } from './FilterBuilder';
 import { Auto, FIELDS } from './filter.kit';
-import { Segmented } from './kit';
+import { Select } from './form';
+import { Button, Segmented } from './kit';
 import { ListBody } from './ListBody';
 import { type ListField, useListTools } from './listTools';
 import { RangeChip } from './RangeChip';
@@ -64,6 +65,25 @@ function Bar({ start = '', error, filters = '', view, dirty, peek }: {
         <Segmented className="pk-hide" label="Scope" value={scope} options={SCOPES} onChange={setScope} />
         <SearchField value={q} onChange={setQ} placeholder="Search traces" error={error} fields={SEARCH_IN} field={searchIn} onField={setSearchIn} help={TYPED} />
         <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
+      </Toolbar>
+    </div>
+  );
+}
+
+// OneHeight is a toolbar with what a page may put beside the kit's own controls: a select, a small button.
+function OneHeight() {
+  const [q, setQ] = useState('');
+  const [range, setRange] = useState('24h');
+  const [suite, setSuite] = useState('support-quality');
+  return (
+    <div className="kit-frame" style={{ overflow: 'visible' }}>
+      <Toolbar label="Runs">
+        <RangeChip value={range} options={RANGES} onChange={setRange} />
+        <Select aria-label="Suite" style={{ width: 180 }} value={suite} onChange={setSuite}
+          options={[{ value: 'support-quality', label: 'support-quality' }, { value: 'search-answers', label: 'search-answers' }]} />
+        <SearchField value={q} onChange={setQ} placeholder="Search runs" />
+        <Button size="sm">Compare</Button>
+        <Button>Start a run</Button>
       </Toolbar>
     </div>
   );
@@ -163,6 +183,17 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </div>
         </div>
       </>
+    ),
+  },
+  {
+    title: 'Toolbar with a field and a small button: every control has one height',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <OneHeight />
+          <small>A select is 32px in a form and a small button 28px: in a toolbar each is 30px, as the buttons, the search and the switch are (36px on a phone)</small>
+        </div>
+      </div>
     ),
   },
   {
