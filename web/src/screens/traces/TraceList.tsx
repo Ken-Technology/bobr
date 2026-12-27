@@ -1,23 +1,34 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The trace list, #/traces: the trace summaries of a time range, newest first, one row each (a card on a
-// phone) that opens the trace. The filter, the range or dates, the order and the open saved view live in
-// the address. The views menu and the save form are the analytics screen's, kept to the traces views;
-// they draw with its styles, so the page's root wears its class too. The header, the range switch, the
-// table, the cards and the paged body serve the sessions and users pages too.
-import { type ReactNode, useRef, useState } from 'react';
-import { ApiError } from '../../api/client';
-import { count, duration, money, tokens, utcStamp } from '../../lib/format';
+// The trace list, #/traces: the trace summaries of a time range, in the server's order, a table row each
+// (a card on a phone) that opens the trace. One toolbar holds the saved view, the range, the scope, the
+// search, Add filter and the columns. The filter is one text, q; it, the range or dates, the order and
+// the open saved view live in the address. The header with sub-tabs, the range switch, the old table,
+// the cards and the paged body still serve the sessions and users pages.
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { api, ApiError } from '../../api/client';
+import { count, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
-import { Button, EmptyState, ErrorState, Icon, Pill, Segmented, Status } from '../../ui/kit';
-import { type ViewList, words } from '../analytics/analytics';
-import '../analytics/analytics.css';
-import { SaveView, ViewsMenu } from '../analytics/ViewsMenu';
-import { at, listHref, listQuery, type ListParams, matchHref, ORDERS, RANGES, timeOf, type TraceSummary, traceTokens, usePaged, when } from './list';
+import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
+import { useColumns } from '../../ui/columns';
+import { ColumnsMenu } from '../../ui/ColumnsMenu';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button, EmptyState, ErrorState, Segmented, Status } from '../../ui/kit';
+import { RangeChip } from '../../ui/RangeChip';
+import { SearchField } from '../../ui/SearchField';
+import { StatusIcon } from '../../ui/StatusIcon';
+import { toast } from '../../ui/Toast';
+import { Toolbar } from '../../ui/Toolbar';
+import { ViewPicker } from '../../ui/ViewPicker';
+import { isPreset, type ViewList } from '../analytics/analytics';
+import { SEARCH_FIELDS, searchOf, TRACE_FIELDS, withSearch } from './filterKeys';
+import { at, listHref, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, RANGES, sortOf, type TraceSummary, traceTokens,
+  usePaged, viewParams, viewPath, viewQuery, when } from './list';
 import './list.css';
 
 const TABS = [
@@ -32,6 +43,15 @@ export function TracesHeader({ tab, actions }: { tab: string; actions?: ReactNod
       <SectionHeader tab="traces" actions={actions} />
       <SubTabs label="Traces" value={tab} tabs={TABS} />
     </>
+  );
+}
+
+// ScopeSwitch is the toolbar's scope: every trace, or the traces grouped by session or by user. Beside an open
+// trace it is hidden, as the toolbar's other pickers are.
+export function ScopeSwitch({ value }: { value: 'traces' | 'sessions' | 'users' }): ReactElement {
+  return (
+    <Segmented<string> className="pk-hide" label="Scope" value={value} options={TABS}
+      onChange={(v) => navigate(TABS.find((t) => t.value === v)!.href)} />
   );
 }
 
@@ -116,24 +136,49 @@ export function Paged({ list, empty, emptyAction, children }: {
   );
 }
 
-// FilterField holds the filter as typed and applies it on Enter or blur when it changed; a refusal shows under it.
-// The placeholder stays short enough to show whole at 1280; the title gives the syntax.
-function FilterField({ value, error, onApply }: { value: string; error?: string; onApply(q: string): void }) {
-  const [text, setText] = useState(value);
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    setText(value);
+// Search is the toolbar's search field over the filter text. What is typed applies 300 ms after the last
+// keystroke, or on Enter: the field's own term is set or removed, or typed terms join the filter and the
+// field clears. The picker says what the text searches, so picking another moves the term to it.
+function Search({ q, error, onApply }: { q: string; error?: string; onApply(q: string): void }) {
+  // A text search in the address (a saved view, a reload) opens in its own field.
+  const [field, setField] = useState(() => SEARCH_FIELDS.find((f) => searchOf(q, f.value))?.value ?? 'name');
+  const shown = searchOf(q, field);
+  const [text, setText] = useState(shown);
+  const [seen, setSeen] = useState(shown);
+  if (seen !== shown) {
+    setSeen(shown);
+    // The address changed under the field. Text that reads the same stays as typed: a space at its end is
+    // the start of the next word.
+    if (text.trim() !== shown) setText(shown);
   }
-  const apply = () => text.trim() !== value && onApply(text.trim());
+  const apply = useRef<() => void>(() => undefined);
+  apply.current = () => {
+    // Nothing was typed since the address was read: leave the filter as it is written, its terms in their order.
+    if (text.trim() === shown) return;
+    const next = withSearch(q, field, text);
+    const kept = searchOf(next, field);
+    if (kept !== text.trim()) setText(kept); // typed terms are filters now, not the search
+    onApply(next);
+  };
+  useEffect(() => {
+    const t = setTimeout(() => apply.current(), 300);
+    return () => clearTimeout(t);
+  }, [text]);
+  const pick = (to: string) => {
+    setField(to);
+    const typed = text.trim();
+    // Nothing to move: the field shows what the filter holds for the new pick.
+    if (!typed && !shown) return;
+    const cleared = withSearch(q, field, '');
+    const next = typed ? withSearch(cleared, to, typed) : cleared;
+    const kept = searchOf(next, to);
+    setSeen(kept);
+    setText(kept);
+    onApply(next);
+  };
   return (
-    <div className="tl-filter">
-      <input className="input mono" aria-label="Filter" placeholder="Filter, e.g. status:error tool:refund"
-        title="key:value terms that must all match, e.g. status:error tool:refund user:user-7. A leading - leaves matches out; a trailing * matches a prefix." spellCheck={false}
-        autoCapitalize="off" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && apply()} onBlur={apply} />
-      {error && <p className="tl-err" role="alert">{error}</p>}
-    </div>
+    <SearchField value={text} onChange={setText} placeholder="Search traces" fields={SEARCH_FIELDS} field={field} onField={pick} error={error}
+      onKeyDown={(e) => e.key === 'Enter' && apply.current()} />
   );
 }
 
@@ -150,96 +195,101 @@ function Matches({ t }: { t: TraceSummary }) {
         const name = m.name || m.span_id || m.call_id;
         return (
           <a key={i} href={matchHref(t.trace_id, m)} aria-label={`open ${name}, ${m.side} matched`}>
-            <Pill>{`${name} · ${m.side}`}</Pill>
+            <Chip>{`${name} · ${m.side}`}</Chip>
           </a>
         );
       })}
-      {all.length > MAX_CHIPS && <Pill>{`+${all.length - MAX_CHIPS}`}</Pill>}
+      {all.length > MAX_CHIPS && <Chip>{`+${all.length - MAX_CHIPS}`}</Chip>}
     </span>
   );
 }
 
-const KEYS = ['q', 'since', 'until', 'order', 'range', 'view'] as const;
-const NEWEST = '-started_at';
-const traceHref = (t: TraceSummary) => href('traces', 't', t.trace_id);
+export const traceHref = (t: TraceSummary) => href('traces', 't', t.trace_id);
+// A trace slower than this draws its duration as slow.
+const SLOW_MS = 5000;
+// The server orders the list: a sortable column only needs its header to be a button.
+const noSort = () => 0;
 
-export function TraceList({ query }: { query: URLSearchParams }) {
+export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   const session = useSession();
   const me = session.principal?.name ?? '';
   const canChange = can(session, 'change');
-  // A since or until Date.parse cannot read is left out, as the request leaves it out.
-  const p: ListParams = { ...Object.fromEntries(KEYS.map((k) => [k, query.get(k) || undefined])), since: timeOf(query, 'since'), until: timeOf(query, 'until') };
-  const now = useNow(query.toString());
+  const p = listParams(query);
+  // The list's own part of the address. The trace open beside the list is not part of it, so moving
+  // through rows neither moves the range's clock nor asks for the list again.
+  const own: ListParams = { ...p, peek: undefined, span: undefined, tab: undefined };
+  const now = useNow(listHref(own));
   const list = usePaged<TraceSummary>('/admin/v1/traces', listQuery(query, now), 'traces');
   const views = useApi<ViewList>('/admin/v1/views');
-  const [menu, setMenu] = useState<'views' | 'save' | null>(null);
-  const toggle = (m: 'views' | 'save') => setMenu(menu === m ? null : m);
-  // go changes the address; any change but opening a view closes the open one.
-  const go = (patch: ListParams) => navigate(listHref({ ...p, view: undefined, ...patch }));
-  const order = ORDERS.find((o) => o.value === p.order)?.value ?? NEWEST;
-  const pickOrder = (o?: string) => (o === NEWEST ? undefined : o);
-  // A filter the server refuses (400) keeps the rows shown, its message under the field.
+  const saved = (views.data?.views ?? []).filter((v) => v.page === 'traces');
+  // go changes the list; any change but opening a view closes the open one.
+  const go = (patch: ListParams) => navigate(listHref({ ...own, view: undefined, ...patch }));
+  // A filter the server refuses (400) keeps the rows shown, its message under the search field.
   const refused = list.error instanceof ApiError && list.error.status === 400 ? list.error.message : undefined;
-  const dates = p.since && p.until ? `${utcStamp(p.since)} - ${at(p.until)}` : p.since ? `Since ${at(p.since)}` : p.until && `Until ${at(p.until)}`;
+  const dates = p.since && p.until ? `${utcStamp(p.since)} - ${at(p.until)}` : p.since ? `Since ${at(p.since)}` : p.until ? `Until ${at(p.until)}` : '';
+  const ranges = dates ? [...RANGE_OPTIONS, { value: 'dates', label: dates }] : RANGE_OPTIONS;
+  // An unknown range in the address asks for the last 24 hours, so the chip says that.
+  const range = RANGE_OPTIONS.some((r) => r.value === p.range) ? p.range! : '24h';
+
+  const columns: Column<TraceSummary>[] = [
+    // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
+    { key: 'status', header: <span className="tl-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
+      cell: (t) => <StatusIcon tone={t.status === 'error' ? 'fail' : 'ok'} label={t.status === 'error' ? 'Error' : 'Success'} /> },
+    { key: 'name', header: 'Name', keep: true, hideable: false,
+      cell: (t) => <><a className="ent" href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></> },
+    { key: 'started', header: 'Started (UTC)', label: 'Started', sort: noSort, cell: (t) => when(t.started_at, now) },
+    { key: 'duration', header: 'Duration', sort: noSort, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
+    { key: 'tokens', header: 'Tokens', cell: (t) => <TokensChip n={traceTokens(t)} /> },
+    { key: 'cost', header: 'Cost', sort: noSort, cell: (t) => <CostChip usd={t.cost_usd} /> },
+    { key: 'steps', header: 'Steps', align: 'right', cell: (t) => count(t.spans) },
+    { key: 'calls', header: 'Calls', align: 'right', cell: (t) => count(t.calls) },
+    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, cell: (t) => (t.errors > 0 ? <Chip tone="fail">{count(t.errors)}</Chip> : count(t.errors)) },
+    // A trace with no user, session or tag gives the table nothing, so the cell reads as no value.
+    { key: 'user', header: 'User', cell: (t) => (t.user_id ? <IdLink kind="users" id={t.user_id} /> : null) },
+    { key: 'session', header: 'Session', cell: (t) => (t.session_id ? <IdLink kind="sessions" id={t.session_id} /> : null) },
+    { key: 'tags', header: 'Tags', hidePhone: true, cell: (t) => (t.tags.length ? <span className="tl-tags">{t.tags.map((g) => <Chip key={g}>{g}</Chip>)}</span> : null) },
+    { key: 'environment', header: 'Environment', hidePhone: true, cell: (t) => t.environment || 'default' },
+  ];
+  const cols = useColumns('traces', columns);
 
   return (
-    <div className="tl an">
-      <TracesHeader tab="traces" actions={<>
-        <Button size="sm" aria-haspopup="dialog" aria-expanded={menu === 'views'} onClick={() => toggle('views')}>{p.view ? words(p.view) : 'Views'}</Button>
-        <Button size="sm" aria-expanded={menu === 'save'} onClick={() => toggle('save')}>Save</Button>
-      </>} />
-      {menu && <div className="an-scrim" onClick={() => setMenu(null)} />}
-      {menu === 'views' && (
-        <ViewsMenu views={(views.data?.views ?? []).filter((v) => v.page === 'traces')} me={me} canChange={canChange} error={views.error}
-          current={p.view} onClose={() => setMenu(null)}
-          onPick={(v) => {
-            setMenu(null);
-            go({ q: v.query.where || undefined, order: pickOrder(v.query.order), view: v.name });
+    <div className="tl">
+      <SectionHeader tab="traces" />
+      <Toolbar label="Traces" end={<ColumnsMenu {...cols.menu} />}>
+        <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={canChange}
+          current={p.view} error={views.error}
+          onPick={(name, shared) => {
+            const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
+            if (v) navigate(listHref(viewParams(v)));
           }}
-          onDeleted={(v) => {
+          onSave={async (name, shared) => {
+            // The picker asks before it replaces a traces view. A name is one view on every page, so a name
+            // another page's view has is refused here: saving would replace that view unasked.
+            const other = (views.data?.views ?? []).find((v) => v.name === name && v.page !== 'traces' && v.owner === (shared ? '' : me));
+            if (other) throw new ApiError(409, 'conflict', `${name} is ${other.page === 'dashboard' ? 'a dashboard' : `a view of the ${other.page} page`}. Pick another name.`);
+            await api.send('PUT', viewPath(name, shared), { page: 'traces', query: viewQuery(own) });
             views.reload();
-            if (v.name === p.view) go({});
-          }} />
-      )}
-      {menu === 'save' && (
-        // measures holds traces because the view check needs one known measure; the list reads only where and order.
-        <SaveView views={views.data?.views ?? []} me={me} canChange={canChange} page="traces" onClose={() => setMenu(null)}
-          query={{ measures: ['traces'], ...(p.q ? { where: p.q } : {}), order }}
-          onSaved={(name) => {
-            setMenu(null);
-            views.reload();
+            toast('View saved');
             go({ view: name });
+          }}
+          onDelete={async (name, shared) => {
+            await api.send('DELETE', viewPath(name, shared));
+            views.reload();
+            toast('View deleted');
+            // A name in both groups is open as the person's own.
+            if (name === p.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({});
           }} />
-      )}
-      <div className="tl-bar">
-        <FilterField value={p.q ?? ''} error={refused} onApply={(q) => go({ q: q || undefined })} />
-        <div className="tl-switches">
-          <RangePick value={dates ? '' : (p.range ?? '24h')}
-            onChange={(r) => go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
-          {dates && (
-            <Pill className="tl-dates">
-              {dates}
-              <button type="button" aria-label="Remove the dates" title="Remove the dates" onClick={() => go({ since: undefined, until: undefined })}>
-                <Icon name="x" size={12} />
-              </button>
-            </Pill>
-          )}
-          <Segmented<string> label="Order" value={order} options={ORDERS} onChange={(o) => go({ order: pickOrder(o) })} />
-        </div>
-      </div>
+        <RangeChip label="Time range" value={dates ? 'dates' : range} options={ranges}
+          onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
+        <ScopeSwitch value="traces" />
+        <Search q={p.q ?? ''} error={refused} onApply={(q) => go({ q: q || undefined })} />
+        <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} onChange={(q) => go({ q: q.trim() || undefined })} />
+      </Toolbar>
       <Paged list={{ ...list, error: refused ? undefined : list.error }} empty={p.q ? 'No traces match this filter.' : 'No traces in this range'}
-        emptyAction={p.q && <a className="link" href={listHref({ ...p, q: undefined, view: undefined })}>Clear filter</a>}>
-        <Table label="Traces" rows={list.rows} to={traceHref} cols={[
-          ['Time (UTC)', (t) => when(t.started_at, now), 'tl-muted'], ['Name', (t) => <><a className="ent" href={traceHref(t)}>{t.name || t.trace_id}</a><Matches t={t} /></>],
-          ['User', (t) => <IdLink kind="users" id={t.user_id} />], ['Session', (t) => <IdLink kind="sessions" id={t.session_id} />],
-          ['Duration', (t) => duration(t.duration_ms), 'r'], ['Steps', (t) => count(t.spans), 'r'], ['Calls', (t) => count(t.calls), 'r'],
-          ['Cost', (t) => money(t.cost_usd), 'r'], ['Tokens', (t) => tokens(traceTokens(t)), 'r'], ['Errors', (t) => <Errors n={t.errors} />, 'r'],
-          ['Tags', (t) => t.tags.map((g) => <Pill key={g}>{g}</Pill>), 'tl-tags'], ['Environment', (t) => t.environment || 'default'],
-        ]} />
-        <Cards label="Trace cards" rows={list.rows} to={traceHref}
-          head={(t) => <><b>{t.name || t.trace_id}</b><Status tone={t.status === 'error' ? 'fail' : 'ok'}>{t.status}</Status></>}
-          facts={(t) => [`${when(t.started_at, now)} UTC`, duration(t.duration_ms), money(t.cost_usd), plural(t.spans, 'step'), plural(t.calls, 'call')]}
-          links={(t) => <><IdLink kind="users" id={t.user_id} /><IdLink kind="sessions" id={t.session_id} /><Matches t={t} /></>} />
+        emptyAction={p.q && <a className="link" href={listHref({ ...own, q: undefined, view: undefined })}>Clear filter</a>}>
+        {/* A later page may repeat a trace, so a row is keyed by its place, not its id. */}
+        <DataTable label="Traces" rows={list.rows} columns={cols.columns} rowKey={(t) => String(list.rows.indexOf(t))}
+          serverSort sort={sortOf(p.order)} onSort={(s) => go({ order: orderOf(s) })} onRowClick={(t) => navigate(traceHref(t))} />
       </Paged>
     </div>
   );
