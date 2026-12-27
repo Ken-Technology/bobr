@@ -7,6 +7,7 @@
 // it keeps its color from card to card. The legend names the vendors and says what the bands are; the screen
 // draws the daily numbers as a table of its own, so the chart writes no hidden one.
 import { dateShort, sig4, twoDecimals } from '../../lib/format';
+import { ChartFrame } from '../../ui/charts/frame';
 import { LineChart, type LineSeries } from '../../ui/charts/LineChart';
 import { band, type DriftGroup } from './drift';
 
@@ -43,8 +44,12 @@ export function DriftChart({ group, threshold, range, vendors }: { group: DriftG
 
   return (
     <div className="dr-chart">
-      <LineChart label={`Daily value of ${group.question} for ${n} ${n === 1 ? 'vendor' : 'vendors'}`} series={series} buckets={days}
-        format={twoDecimals} axis={sig4} tick={short} marks={marks} bandsLabel={`Baseline ± ${threshold}`} table={false} />
+      {/* The chart shares the card's body with the flags beside it, so it is not the plot the card stretches to its
+          own height: it keeps the height it asks for, as a chart on its own does. */}
+      <ChartFrame.Provider value={false}>
+        <LineChart label={`Daily value of ${group.question} for ${n} ${n === 1 ? 'vendor' : 'vendors'}`} series={series} buckets={days}
+          format={twoDecimals} axis={sig4} tick={short} marks={marks} bandsLabel={`Baseline ± ${threshold}`} table={false} />
+      </ChartFrame.Provider>
     </div>
   );
 }

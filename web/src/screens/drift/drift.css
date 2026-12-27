@@ -18,13 +18,9 @@
 .dr .dr-wait{height:236px;border-radius:10px;background:var(--well)}
 .dr .dr-card + .dr-card{margin-top:16px}
 
-/* chart and flags. The chart is the kit's line chart: it fills its side of the row as it fills a card's body
-   (cards.css), so a long list of flags leaves no room under it. */
+/* chart and flags: the kit's line chart beside the days each flag fell on */
 .dr .dr-body{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:8px}
-.dr .dr-chart{display:flex;flex-direction:column;min-width:0}
-.dr .dr-chart > .ch{display:flex;flex-direction:column;flex:1}
-.dr .dr-chart > .ch > .ch-plot{position:relative;flex:1 0 auto}
-.dr .dr-chart > .ch > .ch-plot > svg{position:absolute;top:0;left:0}
+.dr .dr-chart{min-width:0}
 .dr .dr-flags{list-style:none;margin:0;padding:8px 0;display:flex;flex-direction:column;gap:12px;font-size:12.5px}
 .dr .dr-flags li{display:flex;flex-direction:column;gap:4px}
 .dr .dr-v{font-weight:500}
