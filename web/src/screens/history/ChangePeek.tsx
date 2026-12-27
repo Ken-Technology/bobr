@@ -159,8 +159,8 @@ function Missing({ what, listHref, more, busy }: { what: string; listHref: strin
       It is older than the changes the list has read so far.
     </EmptyState>
   ) : (
-    <EmptyState icon="hist" title={`No ${what}`} action={<Button href={listHref}>All changes</Button>}>
-      This project has no {what}. The link may be from another project.
+    <EmptyState icon="hist" title={`No ${what}`} action={<Button variant="primary" href={listHref}>All changes</Button>}>
+      The link may be old, or the {what.startsWith('change set') ? 'set' : 'change'} may belong to another project.
     </EmptyState>
   );
 }

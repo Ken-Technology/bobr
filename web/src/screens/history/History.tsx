@@ -147,9 +147,11 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
   const canRevert = (c: Change) => can(session, editRole(c.kind)) && !NO_UNDO_KINDS.has(c.kind);
   // Until a set is read, the kind of the one change the list shows of it covers a server that marks nothing.
   const canUndo = (set: ChangeSet, shownKind?: string) => can(session, 'change') && setUndoable(set) && !NO_UNDO_KINDS.has(shownKind ?? '');
-  const undone = (set: ChangeSet, res: BulkResult) => {
+  const undone = (res: BulkResult) => {
     setUndoing(undefined);
-    toast(`Undid the change set ${set.title}.`);
+    // The kit's words for an undone set (ui/SetApplied.tsx).
+    const undid = `Undid ${howMany(res.changes.length, 'change')}.`;
+    toast(res.change_set ? `${undid} One entry in history.` : undid);
     reload();
     if (res.change_set?.id) navigate(hrefWith({ set: res.change_set.id }));
   };
@@ -279,7 +281,7 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
             reload();
           }} />
       )}
-      {undoing && <UndoSetDialog id={undoing.id} title={undoing.title} onClose={() => setUndoing(undefined)} onUndone={(res) => undone(undoing, res)} />}
+      {undoing && <UndoSetDialog id={undoing.id} title={undoing.title} onClose={() => setUndoing(undefined)} onUndone={undone} />}
     </div>
   );
 }

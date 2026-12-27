@@ -179,7 +179,7 @@ describe('Settings > History', () => {
     expect(undos.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(undos[1].headers['X-Bobr-Reason']).toBe('wrong group');
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/changes').length).toBe(lists + 1));
-    expect(document.querySelector('.toasts')!.textContent).toContain('Undid the change set Move 2 operations to search.');
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Undid 2 changes. One entry in history.')).toBeTruthy();
     expect(location.hash).toBe('#/history?set=15');
   });
 
@@ -196,9 +196,10 @@ describe('Settings > History', () => {
   it('says when ?set= names no set, with the way back to every change', async () => {
     await renderSettled({ routes: routes(), hash: '#/history?set=99' });
     const panel = await peek('Change set 99');
-    expect(within(panel).getByText('No change set 99')).toBeTruthy();
-    expect(within(panel).getByText('This project has no change set 99. The link may be from another project.')).toBeTruthy();
-    expect(within(panel).getByRole('link', { name: 'All changes' }).getAttribute('href')).toBe('#/history');
+    const none = within(panel).getByText('No change set 99').closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(none).getByText('The link may be old, or the set may belong to another project.')).toBeTruthy();
+    expect(within(none).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['All changes', '#/history', 'btn pri']]);
     // The panel that waited for the set is the one that says so: the focus is not thrown to the list's first row.
     expect(document.activeElement).toBe(document.body);
   });
@@ -211,7 +212,9 @@ describe('Settings > History', () => {
     expect(await peek('model large-1')).toBeTruthy();
     cleanup();
     await renderSettled({ routes: routes(), hash: '#/history?change=7' });
-    expect(within(await peek('Change 7')).getByText('No change 7')).toBeTruthy();
+    const gone = await peek('Change 7');
+    expect(within(gone).getByText('No change 7')).toBeTruthy();
+    expect(within(gone).getByText('The link may be old, or the change may belong to another project.')).toBeTruthy();
   });
 
   it('keeps only what bobr changed by itself with ?actor=upstream', async () => {
