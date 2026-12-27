@@ -25,6 +25,7 @@ describe('sign-in', () => {
     const examples = [...document.querySelectorAll('.auth-ex')];
     expect(examples).toHaveLength(6);
     expect(examples.every((e) => e.getAttribute('aria-hidden') === 'true')).toBe(true);
+    expect(examples.every((e) => e.querySelector('a, button, input, [tabindex]') === null)).toBe(true);
     expect(examples.at(-1)!.textContent).toBe('support-bot$4,050.00 of $5,000.0081%');
     expect(screen.getByText('Use your work account.')).toBeTruthy();
     expect(screen.getByText(window.location.origin).className).toBe('mono');
