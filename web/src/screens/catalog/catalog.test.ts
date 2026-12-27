@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../api/client';
-import { changeText, fromWord, identityHref, notBuilt, priceCell, subjectText } from './catalog';
+import { changeText, dayText, fromWord, identityHref, notBuilt, priceCell, subjectText } from './catalog';
 
 describe('subjectText', () => {
   it('reads a model, an offer and anything else', () => {
@@ -56,6 +56,23 @@ describe('priceCell', () => {
     expect(priceCell(0.1113)).toBe('$0.1113');
     expect(priceCell(0)).toBe('-');
     expect(priceCell(undefined)).toBe('-');
+  });
+});
+
+describe('dayText', () => {
+  const now = new Date('2026-12-27T10:00:00Z');
+  it('writes a stored day as the app writes a date, with the year when it is not this one', () => {
+    expect(dayText('2026-11-20', now)).toBe('Nov 20');
+    expect(dayText('2026-01-01', now)).toBe('Jan 1');
+    expect(dayText('2025-12-01', now)).toBe('Dec 1, 2025');
+    expect(dayText('2027-01-27', now)).toBe('Jan 27, 2027');
+  });
+
+  it('writes a month alone with its year, and leaves anything else as stored', () => {
+    expect(dayText('2026-06', now)).toBe('Jun 2026');
+    expect(dayText('2025-12', now)).toBe('Dec 2025');
+    expect(dayText('2026', now)).toBe('2026');
+    expect(dayText('soon', now)).toBe('soon');
   });
 });
 

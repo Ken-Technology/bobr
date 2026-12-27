@@ -4,10 +4,11 @@
 // VendorListFailing is the line above a vendor's list card when bobr's checks of its model list fail, so the list
 // below reads as old as it is. It reads the vendors source's own state of each vendor from GET
 // /admin/v1/catalog/sources, as Settings > Upstream changes does, and draws nothing while that reads, when it
-// fails, or when the vendor's last check worked.
+// fails, or when the vendor's last check worked. It is the kit's amber note: a warning, with its icon.
 import { ago, count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
+import { Icon } from '../../ui/kit';
 import { errorWords, SOURCES, type Source, type VendorList } from '../upstream/sources';
 
 // failingText is the line for a vendor list whose last check failed, else undefined.
@@ -27,8 +28,9 @@ export function VendorListFailing({ vendor }: { vendor: string }) {
   const text = failingText(lists?.find((v) => v.vendor === vendor));
   if (!text) return null;
   return (
-    <p className="rg-warn rg-listfail">
-      {text} <a className="link" href={href('upstream')}>Where bobr looks</a>
+    <p className="note warn vb-listfail">
+      <Icon name="warn" size={14} />
+      <span>{text} <a className="link" href={href('upstream')}>Where bobr looks</a></span>
     </p>
   );
 }
