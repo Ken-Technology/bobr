@@ -10,7 +10,7 @@ const admin: Session = { status: 'signed-in', mode: 'oidc', principal: { project
 describe('the palette pages', () => {
   it('list every section, opening its first tab', () => {
     expect(pageItems(admin).filter((i) => !i.hint).map((i) => [i.label, i.href])).toEqual([
-      ['Inbox', '#/inbox'], ['Agents', '#/keys'], ['Operations', '#/operations'], ['Models', '#/models'], ['Calls', '#/calls'],
+      ['Home', '#/home'], ['Inbox', '#/inbox'], ['Agents', '#/keys'], ['Operations', '#/operations'], ['Models', '#/models'], ['Calls', '#/calls'],
       ['Monitoring', '#/analytics'], ['Evals', '#/evals'], ['Spend', '#/spend'], ['Settings', '#/settings'],
     ]);
   });
