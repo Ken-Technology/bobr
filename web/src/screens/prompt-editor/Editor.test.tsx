@@ -91,6 +91,13 @@ describe('prompt editor', () => {
     expect(screen.queryByRole('list', { name: 'Warnings' })).toBeNull();
   });
 
+  it("names the prompt alone in the breadcrumb line: the title's pill is not part of its name", async () => {
+    renderWithApp({ hash: REPLY, routes: editorFixtures() });
+    expect(await screen.findByText('draft of v2')).toBeTruthy();
+    const here = screen.getByRole('navigation', { name: 'Breadcrumb' }).querySelector('.crumb-here')!;
+    await waitFor(() => expect(here.getAttribute('data-label')).toBe('support/reply-system'));
+  });
+
   it('flags an undeclared variable', async () => {
     const { user } = renderWithApp({ routes: editorFixtures(), hash: REPLY });
     write(await editorOf('Template'), ' Ask {{unknown}}.');

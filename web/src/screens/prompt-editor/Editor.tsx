@@ -46,8 +46,9 @@ export function Editor({ name }: { name?: string }) {
   return name ? <Draft name={name} /> : <NewPrompt />;
 }
 
-const header = (title: ReactNode, actions?: ReactNode) => (
-  <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title={title} actions={actions} />
+// label is the prompt's name alone, for the breadcrumb line, where the title holds a pill beside it.
+const header = (title: ReactNode, actions?: ReactNode, label?: string) => (
+  <PageHeader icon="prompt" crumbs={[{ label: 'Prompts', href: href('prompts') }]} title={title} label={label} actions={actions} />
 );
 
 function NewPrompt() {
@@ -179,7 +180,7 @@ function Draft({ name }: { name: string }) {
     } else if (loaded.error) {
       body = <ErrorState error={loaded.error} onRetry={loaded.reload} />;
     }
-    return <>{header(title)}{body}</>;
+    return <>{header(title, undefined, name)}{body}</>;
   }
 
   const update = (patch: Partial<PromptSpec>) => setEdited((prev) => ({ ...(prev ?? draft), ...patch }));
@@ -192,7 +193,7 @@ function Draft({ name }: { name: string }) {
 
   return (
     <>
-      {header(title, save)}
+      {header(title, save, name)}
       <div className="scroll">
         <div className="content pe-wide">
           {!allowed && <p className="pe-note">{NO_ROLE}. You can read this draft but not change it.</p>}

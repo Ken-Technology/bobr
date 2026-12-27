@@ -33,12 +33,7 @@ const MEANT = new Set<string>([
 
 // Clashes that were here when this test was written, in files of other changes, as "<class>: <new sheet>".
 // Add none; a line whose clash is fixed can go.
-const KNOWN = new Set<string>([
-  // menus.css opens a popover upward with .pop.up, as combobox.css and menu.css do with their lists, and the
-  // upstream screen's root is .up{display:flex;flex-direction:column;flex:1;min-height:0}: with that screen's
-  // sheet in the page, a popover that opens upward is laid out as that root.
-  'up: styles/menus.css',
-]);
+const KNOWN = new Set<string>([]);
 
 interface Fs {
   readFileSync(path: string, encoding: 'utf8'): string;

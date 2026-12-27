@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { type FormEvent, useState } from 'react';
+import { useTheme } from '../shell/theme';
 import { Button, Card, Field, Mark } from '../ui/kit';
 import { useSession } from './session';
 
-// SignIn is the only screen before signing in: single sign-on in oidc mode, an API key in key mode.
+// SignIn is the only screen before signing in: single sign-on in oidc mode, an API key in key mode. It
+// reads the theme, so the page follows the device when its setting changes, as the app does once signed in.
 export function SignIn() {
   const s = useSession();
+  useTheme();
   return (
     <main className="signin">
       <Card className="signin-card">
