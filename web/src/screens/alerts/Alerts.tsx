@@ -11,13 +11,15 @@
 //   DataTable      the rows: the status mark first, the name, then the rule, the scope, the value and the channels.
 // A person who may change alerts ticks rows to edit, rename or delete them together, and creates one with
 // New alert, which opens the template page (the list's address with ?new) and then the alert's sheet
-// (?new=<key>); a saved alert opens beside the list.
+// (?new=<key>); a saved alert opens beside the list, and its Edit sheet is in the address too
+// (#/alerts/<name>?edit), so a reload keeps it.
 import { type ReactNode, useMemo } from 'react';
 import type { ApiObject } from '../../api/types';
 import { ago, count } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate, parseHash, replaceHash, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
@@ -65,27 +67,28 @@ function scopeCell(a: AlertStatus): ReactNode {
   return <Chip mono title={where}><span className="al-where">{where}</span></Chip>;
 }
 
-// valueCell is the worst series' value, red while the alert fires, with "<n> series" after it when there are
-// more. An alert with no series has none: the table draws its dash. A null states is no series.
+// valueCell is the worst series' value, red while the alert fires, with "<n> series" after it on the same line
+// when there are more. An alert with no series has none: the table draws its dash. A null states is no series.
 function valueCell(a: AlertStatus, now: Date): ReactNode {
   const states = a.states ?? [];
   const worst = worstSeries(states);
   if (!worst) return null;
   const text = valueText(worst.value, a.spec);
   return (
-    <>
-      {stateOf(a, now).text === 'Firing' ? <span className="dtbl-bad">{text}</span> : text}
+    <span className="al-value">
+      {stateOf(a, now).status === 'firing' ? <span className="dtbl-bad">{text}</span> : text}
       {states.length > 1 && <small className="al-sub">{count(states.length)} series</small>}
-    </>
+    </span>
   );
 }
 
 // channelsCell is who hears of the alert: Muted first while it is muted, then each channel as a link to
-// Settings > Notifications (a channel has no page of its own), or the Inbox alone.
-function channelsCell(a: AlertStatus, now: Date): ReactNode {
+// Settings > Notifications (a channel has no page of its own), or the Inbox alone. On a wide screen the chips
+// stay on the row's one line (the kit's chips one); on a phone they wrap inside the row's second line.
+function channelsCell(a: AlertStatus, now: Date, phone: boolean): ReactNode {
   const channels = a.spec.notify ?? [];
   return (
-    <span className="chips">
+    <span className={phone ? 'chips' : 'chips one'}>
       {isMuted(a.spec, now) && <Chip tone="warn">Muted</Chip>}
       {channels.length
         ? channels.map((c) => <Chip key={c} href={href('channels')} title="Open Notifications">{c}</Chip>)
@@ -97,14 +100,18 @@ function channelsCell(a: AlertStatus, now: Date): ReactNode {
 export function Alerts({ openName }: { openName?: string }) {
   const list = useApi<AlertList>('/admin/v1/alerts');
   const may = can(useSession(), editRole('alert'));
+  const phone = usePhone();
   // new on the list's address is the template page, and new=<key> the sheet from that template ("custom" from
-  // the starting rule), for the role that may edit alerts. A key with no rule behind it (the budget card's, a
-  // mistyped one) is the template page.
+  // the starting rule), for the role that may edit alerts. A key with no rule behind it is the template page: the
+  // budget card's as it is, and one no template has (a mistyped one) with a line that says so.
   const route = useRoute();
   const fresh = may ? route.query.get('new') : null;
   const template = fresh ? templateOf(fresh) : undefined;
   const writing = fresh !== null && (fresh === CUSTOM || template?.spec !== undefined);
   const picking = fresh !== null && !writing;
+  const unknown = picking && fresh !== '' && !template ? fresh : undefined;
+  // edit on an open alert's address is its Edit sheet, over the peek.
+  const editing = may && openName !== undefined && route.query.has('edit');
   const now = new Date();
   const alerts = useMemo(() => sortAlerts(list.data?.alerts ?? [], new Date()), [list.data]);
   const [density, setDensity] = useDensity('alerts');
@@ -121,6 +128,11 @@ export function Alerts({ openName }: { openName?: string }) {
   const hrefOf = (name?: string) => {
     const query = parseHash(window.location.hash).query;
     return filterHref(pathOf(name), { ...filtersFrom(query, fields), q: query.get('q') ?? '' });
+  };
+  // editHref is the open alert's address with its Edit sheet: the peek's address and edit.
+  const editHref = (name: string) => {
+    const at = hrefOf(name);
+    return `${at}${at.includes('?') ? '&' : '?'}edit`;
   };
   // New alert opens the template page on the list's own address, so the filter is still there on the way back.
   const newButton = may && <Button variant="primary" icon="plus" onClick={() => navigate(newHref(hrefOf()))}>New alert</Button>;
@@ -144,10 +156,11 @@ export function Alerts({ openName }: { openName?: string }) {
       },
     },
     { key: 'name', header: 'Name', keep: true, hideable: false, cell: (a) => a.name },
-    { key: 'rule', header: 'Rule', phone: 'line', phoneLabel: false, cell: (a) => <span className="al-rule">{sentence(a.spec)}</span> },
+    // The rule is one line: the table cuts a long one and keeps all of it in the cell's tooltip.
+    { key: 'rule', header: 'Rule', phone: 'line', phoneLabel: false, cut: true, maxWidth: '340px', cell: (a) => sentence(a.spec) },
     { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: false, cell: scopeCell },
     { key: 'value', header: 'Value', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => valueCell(a, now) },
-    { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => channelsCell(a, now) },
+    { key: 'notify', header: 'Channels', phone: 'line', phoneLabel: false, cell: (a) => channelsCell(a, now, phone) },
     {
       key: 'last', header: 'Last change', align: 'right', keep: true, phone: 'end', phoneLabel: false,
       cell: (a) => {
@@ -176,8 +189,8 @@ export function Alerts({ openName }: { openName?: string }) {
     </>
   );
 
-  // The footer counts what the state switch used to, after the count of the rows: "7 alerts" and "1 firing, 1
-  // muted, 1 off". Under a filter it is the count alone, "2 of 7 alerts".
+  // The footer counts the states after the count of the rows, as the rows' marks show them: "7 alerts" and "2
+  // firing, 1 of them muted, 1 off". Under a filter it is the count alone, "2 of 7 alerts".
   const tally = tools.filtered ? '' : stateTally(alerts, now);
   // The tab says how many alerts fire now, as the footer counts them: not the muted ones, not the ones that are off.
   const firing = alerts.filter((a) => stateKey(a, now) === 'firing').length;
@@ -197,6 +210,14 @@ export function Alerts({ openName }: { openName?: string }) {
       onNext={at >= 0 && at < shown.length - 1 ? () => replaceHash(hrefOf(shown[at + 1].name)) : undefined}
       onClose={() => navigate(hrefOf())}
       onChanged={list.reload}
+      editing={editing}
+      // Edit is a step of the history, as New alert is, and Cancel, Close and Escape leave it. A save replaces
+      // the address instead (settled), so Back does not open the sheet again over what was just saved; so does
+      // an alert that could not be read.
+      onEditing={(open, settled) => {
+        if (open) navigate(editHref(openName));
+        else if (parseHash(window.location.hash).query.has('edit')) (settled ? replaceHash : navigate)(hrefOf(openName));
+      }}
     />
   ) : undefined;
 
@@ -204,7 +225,7 @@ export function Alerts({ openName }: { openName?: string }) {
   if (picking) {
     return (
       <div className="al">
-        <AlertTemplates onPick={(key) => navigate(templateOf(key)?.to ?? newHref(hrefOf(), key))} onCancel={() => navigate(hrefOf())} />
+        <AlertTemplates unknown={unknown} onPick={(key) => navigate(templateOf(key)?.to ?? newHref(hrefOf(), key))} onCancel={() => navigate(hrefOf())} />
       </div>
     );
   }
@@ -245,8 +266,9 @@ export function Alerts({ openName }: { openName?: string }) {
           }}
           onSaved={(saved: ApiObject) => {
             list.reload();
-            // Without the filter: the new alert may not match it.
-            navigate(href('alerts', saved.name));
+            // Without the filter: the new alert may not match it. The new alert takes the sheet's place in the
+            // history, so Back goes to the templates and not to the sheet, filled, one press from a second alert.
+            replaceHash(href('alerts', saved.name));
           }} />
       )}
       {/* The banner draws nothing here: it is the toast that says what a bulk action did. */}
