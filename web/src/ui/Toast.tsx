@@ -268,15 +268,18 @@ function useSheetLift(showing: boolean): number | undefined {
 // open, else to the page's first row or its main heading, never to the body (landFocus). The same holds
 // when a toast is left with nowhere to give the focus back to. While a sheet is open the toasts sit over
 // its footer.
-// A toast belongs to the session it was shown in. The host reads the session and, once nobody is signed in
-// (Sign out, or a 401), empties the list and closes what a toast opened: an Undo holds what one person did
-// and would run with the next person's credential, and a line that names an object must not stay over the
-// sign-in screen. A toast shown after that (a request that was on its way reports its failure) goes at once.
-// Outside a SessionProvider (the host alone, in a test) there is no session to end.
+// A toast belongs to the session it was shown in. The host reads the session and, when it ends (Sign out, or
+// a 401), empties the list and closes what a toast opened: an Undo holds what one person did and would run
+// with the next person's credential, and a line that names an object must not stay over the sign-in screen.
+// Until someone signs in again, a toast shown after that (a request that was on its way reports its failure)
+// goes at once. With no session to end (the host alone, or under a provider nobody signed in to, as the kit's
+// tests draw it) the toasts are left alone.
 export function ToastHost(): ReactElement {
   const all = useSyncExternalStore(subscribe, () => items);
-  const session = useOptionalSession();
-  const ended = session !== null && session.status !== 'signed-in';
+  const signedIn = useOptionalSession()?.status === 'signed-in';
+  const hadSession = useRef(false);
+  if (signedIn) hadSession.current = true;
+  const ended = hadSession.current && !signedIn;
   // Nothing is drawn from the first draw after the end, before the list is emptied.
   const list = ended ? NO_TOASTS : all;
   const route = useRoute();

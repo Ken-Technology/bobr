@@ -113,6 +113,14 @@ describe('a toast and the end of the session', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
+  it('leaves a toast alone where no session has ended: before anyone signed in', async () => {
+    renderWithApp({ search: '?fixture=signed-out' });
+    expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
+    const { id } = undoToast();
+    expect(shown()).toEqual([LINE]);
+    expect(toastShown(id)).toBe(true);
+  });
+
   it('still shows a toast to the person signed in', async () => {
     renderWithApp();
     await signedIn();
