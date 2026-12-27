@@ -110,7 +110,8 @@ export function Budgets({ query }: { query: URLSearchParams }) {
       cell: (b) => <a className="ent bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a>,
       after: stateChip },
     { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: true, cell: (b) => <Scope spec={b.spec} /> },
-    { key: 'window', header: 'Window', phone: 'line', phoneLabel: true, cell: (b) => windowLine(b.spec) },
+    // Wide enough for "Each month" on one line when a full row squeezes the columns.
+    { key: 'window', header: 'Window', width: '120px', phone: 'line', phoneLabel: true, cell: (b) => windowLine(b.spec) },
     { key: 'used', header: 'Used', phone: 'line', phoneLabel: true, cell: (b) => <Used b={b} /> },
     { key: 'type', header: 'Type', phone: 'line', phoneLabel: true, cell: (b) => <Chip size="sm" outline>{TYPE_WORD[badge(b.spec)]}</Chip> },
     ...(admin ? [{
