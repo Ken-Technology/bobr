@@ -55,18 +55,20 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
   label?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [end, setEnd] = useState(false); // hung from the button's right edge, when the left one would leave the window
+  // Where the panel hangs when the button's left edge would push it out of the window: from the button's right
+  // edge ('end'), or, where that leaves the window too (a phone), this many pixels from the button's left edge.
+  const [side, setSide] = useState<'end' | number>();
   const [key, setKey] = useState('');
   const [opId, setOpId] = useState('');
   const [text, setText] = useState('');
   const wrap = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const pop = useRef<HTMLFormElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
   const errId = useId();
 
   const shut = () => {
     setOpen(false);
-    setEnd(false);
+    setSide(undefined);
     setText('');
   };
 
@@ -80,9 +82,11 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
   }, [open]);
 
   useLayoutEffect(() => {
-    if (!open || !pop.current) return;
+    if (!open || !pop.current || !wrap.current) return;
     const width = document.documentElement.clientWidth;
-    setEnd(width > 0 && pop.current.getBoundingClientRect().right > width - 8);
+    const box = pop.current.getBoundingClientRect();
+    const host = wrap.current.getBoundingClientRect();
+    if (width > 0 && box.right > width - 8) setSide(host.right - box.width >= 8 ? 'end' : 12 - host.left);
     pop.current.querySelector('select')?.focus();
   }, [open]);
 
@@ -129,8 +133,9 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
             {label}
           </button>
           {open && field && op && (
-            <form ref={pop} className={end ? 'fb-pop end' : 'fb-pop'} role="dialog" aria-label={label} onSubmit={add}>
-              <div className="fb">
+            <div ref={pop} className={side === 'end' ? 'fb-pop end' : 'fb-pop'} style={typeof side === 'number' ? { left: side } : undefined}
+              role="dialog" aria-label={label}>
+              <form className="fb" onSubmit={add}>
                 <Select className="fb-k" aria-label="Field" value={field.key} options={fields.map((f) => ({ value: f.key, label: f.label }))}
                   onChange={(k) => { setKey(k); setOpId(''); setText(''); }} />
                 <Select className="fb-o" aria-label="Operator" value={op.id} options={ops.map((o) => ({ value: o.id, label: o.word }))} onChange={setOpId} />
@@ -143,10 +148,10 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
                     onChange={(e) => setText(e.target.value)} />
                 )}
                 <Button variant="primary" type="submit" disabled={!draft}>Add</Button>
-              </div>
+              </form>
               {why && <div id={errId} className="field-err fb-err" role="alert">{why}</div>}
               <div className="fb-code" title="The same filter as text">{draft ? termOf(draft) : `${field.key}:`}</div>
-            </form>
+            </div>
           )}
         </span>
       )}

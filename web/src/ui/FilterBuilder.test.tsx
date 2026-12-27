@@ -155,6 +155,30 @@ describe('FilterBuilder', () => {
     expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
   });
 
+  it('keeps the panel inside the window: from the right edge of the button, or of a phone', async () => {
+    // jsdom measures nothing, so the test says where the button is and how wide the panel and the window are.
+    const at = { button: 0, window: 1280 };
+    const box = (left: number, width: number) => ({ left, width, right: left + width }) as DOMRect;
+    const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.className.startsWith('fb-pop') ? box(at.button, 440) : this.className.startsWith('fb-wrap') ? box(at.button, 110) : box(0, 0);
+    });
+    const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => at.window);
+    const user = userEvent.setup();
+    render(<Bound />);
+    const opened = async (button: number, window: number) => {
+      Object.assign(at, { button, window });
+      const dialog = await open(user);
+      const where = [dialog.className, dialog.style.left];
+      await user.keyboard('{Escape}');
+      return where;
+    };
+    expect(await opened(300, 1280)).toEqual(['fb-pop', '']); // room at the right
+    expect(await opened(1100, 1280)).toEqual(['fb-pop end', '']); // 1100 + 440 passes 1280, and 1210 - 440 is inside
+    expect(await opened(250, 390)).toEqual(['fb-pop', '-238px']); // neither edge fits: 12px inside the window
+    rects.mockRestore();
+    width.mockRestore();
+  });
+
   it('closes on Escape, which a panel around it does not see, and on a press outside', async () => {
     const user = userEvent.setup();
     const seen: boolean[] = [];
