@@ -44,8 +44,11 @@ function subscribe(fn: () => void): () => void {
   };
 }
 
-// useListSorts is every table's sorting, read again when one of them says something new.
-export function useListSorts(): ListSort[] {
-  useSyncExternalStore(subscribe, () => version);
-  return [...tables.values()].map((t) => t.sort);
+const never = (): (() => void) => () => undefined;
+
+// useListSorts is every table's sorting, read again when one of them says something new. A reader that is off
+// (a toolbar on a wide screen, which draws no sort) gets none and is never drawn again for a table's sake.
+export function useListSorts(on = true): ListSort[] {
+  useSyncExternalStore(on ? subscribe : never, () => (on ? version : 0));
+  return on ? [...tables.values()].map((t) => t.sort) : [];
 }

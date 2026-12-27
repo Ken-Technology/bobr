@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { Profiler, useState } from 'react';
 import { LayoutMenu } from './ColumnsMenu';
 import { type Column, DataTable } from './DataTable';
 import { FilterBuilder, type FilterField } from './FilterBuilder';
@@ -83,24 +83,25 @@ describe('Toolbar', () => {
       scope: <Segmented label="Scope" value="all" options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} onChange={nothing} />,
       view: <ViewPicker views={[]} me="ana" canChange defaultLabel="All traces" onPick={nothing} />,
       range: <RangeChip value="24h" options={RANGES} onChange={nothing} />,
-      quick: <Button size="sm">Compare</Button>,
+      quick: <Popover label="Retires" button={(b) => <Button className="pick" {...b}>Within 90 days</Button>}>{() => null}</Popover>,
+      act: <Button size="sm">Compare</Button>,
       search: <SearchField value="" onChange={nothing} placeholder="Search traces" />,
       filter: <FilterBuilder fields={FIELDS} value="status:failed" onChange={nothing} />,
       group: <Popover label="Groups" button={(b) => <Button className="pick" {...b}>Group by: Prefix</Button>}>{() => null}</Popover>,
     };
     const drawn = (tb: HTMLElement) => [...tb.querySelectorAll<HTMLElement>('.tb-p')].map((p) => p.dataset.slot);
 
-    it('is one on every list, whatever order the page wrote: scope, view, range, quick filters, search, Add filter, then the group menu at the right', () => {
+    it('is one on every list, whatever order the page wrote: scope, view, range, quick filters, search, Add filter, a button of the page, then the group menu at the right', () => {
       const { rerender } = render(
         <Toolbar label="Traces" end={<button type="button">Columns</button>}>
-          {PARTS.group}{PARTS.filter}{PARTS.search}{PARTS.quick}{PARTS.range}{PARTS.view}{PARTS.scope}
+          {PARTS.group}{PARTS.act}{PARTS.filter}{PARTS.search}{PARTS.quick}{PARTS.range}{PARTS.view}{PARTS.scope}
         </Toolbar>,
       );
       const tb = screen.getByRole('toolbar', { name: 'Traces' });
-      expect(drawn(tb)).toEqual(['scope', 'view', 'range', 'quick', 'search', 'filter', 'group']);
+      expect(drawn(tb)).toEqual(['scope', 'view', 'range', 'quick', 'search', 'filter', 'act', 'group']);
       // The order seen is the order of the page: Tab and a screen reader go the same way.
       expect(within(tb).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual([
-        'All', 'Errors', 'View: All traces', 'Time range: Last 24 hours', 'Compare', 'Add filter', 'Remove filter: Status is failed', 'Group by: Prefix', 'Columns',
+        'All', 'Errors', 'View: All traces', 'Time range: Last 24 hours', 'Within 90 days', 'Add filter', 'Remove filter: Status is failed', 'Compare', 'Group by: Prefix', 'Columns',
       ]);
       // The group menu is in the end box, before the columns and the row height.
       const end = tb.querySelector('.tb-r')!;
@@ -109,10 +110,10 @@ describe('Toolbar', () => {
       // A page that wrote them in the kit's order gets the same row.
       rerender(
         <Toolbar label="Traces" end={<button type="button">Columns</button>}>
-          {PARTS.scope}{PARTS.view}{PARTS.range}{PARTS.quick}{PARTS.search}{PARTS.filter}{PARTS.group}
+          {PARTS.scope}{PARTS.view}{PARTS.range}{PARTS.quick}{PARTS.search}{PARTS.filter}{PARTS.act}{PARTS.group}
         </Toolbar>,
       );
-      expect(drawn(tb)).toEqual(['scope', 'view', 'range', 'quick', 'search', 'filter', 'group']);
+      expect(drawn(tb)).toEqual(['scope', 'view', 'range', 'quick', 'search', 'filter', 'act', 'group']);
     });
 
     it('keeps the page\'s order among parts of one kind, takes a fragment as its parts, and draws a group menu with no end', () => {
@@ -126,9 +127,36 @@ describe('Toolbar', () => {
         </Toolbar>,
       );
       const tb = screen.getByRole('toolbar', { name: 'Runs' });
-      expect(drawn(tb)).toEqual(['scope', 'quick', 'quick', 'search', 'group']);
+      // a button of the page's is no filter: it stays after the search, in the order written
+      expect(drawn(tb)).toEqual(['scope', 'search', 'act', 'act', 'group']);
       expect(within(tb).getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Errors', 'Compare', 'Start a run', 'Group by: Prefix']);
       expect(tb.querySelector('.tb-r > .tb-p[data-slot="group"]')).not.toBeNull();
+    });
+
+    it('draws once for a page that wrote its parts in this order, and a second time only to move one', () => {
+      // A second draw straight after the first makes React run the page's first effects early: a page in the
+      // toolbar's order, which is nearly every page, keeps the timing it had.
+      let draws = 0;
+      const said = () => {
+        draws += 1;
+      };
+      const first = render(
+        <Profiler id="toolbar" onRender={said}>
+          <Toolbar label="Traces" end={<button type="button">Columns</button>}>{PARTS.scope}{PARTS.view}{PARTS.range}{PARTS.search}{PARTS.filter}</Toolbar>
+        </Profiler>,
+      );
+      expect(draws).toBe(1);
+      // Each box still says what it holds.
+      expect(drawn(screen.getByRole('toolbar', { name: 'Traces' }))).toEqual(['scope', 'view', 'range', 'search', 'filter']);
+      first.unmount();
+      draws = 0;
+      render(
+        <Profiler id="toolbar" onRender={said}>
+          <Toolbar label="Traces">{PARTS.search}{PARTS.scope}</Toolbar>
+        </Profiler>,
+      );
+      expect(draws).toBe(2);
+      expect(drawn(screen.getByRole('toolbar', { name: 'Traces' }))).toEqual(['scope', 'search']);
     });
 
     it('does not draw a part again when the page draws: a field keeps the focus and what was typed', async () => {
@@ -138,7 +166,7 @@ describe('Toolbar', () => {
         return (
           <Toolbar label="Traces">
             <SearchField value={q} onChange={setQ} placeholder="Search traces" />
-            {q !== '' && <Button size="sm">Compare</Button>}
+            {q !== '' && PARTS.quick}
             {PARTS.scope}
           </Toolbar>
         );

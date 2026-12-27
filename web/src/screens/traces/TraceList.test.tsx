@@ -120,9 +120,9 @@ describe('trace list', () => {
     await screen.findByText('invoke_agent support-bot');
     expect(screen.getByRole('heading', { name: 'Calls' })).toBeTruthy();
     const order = [
+      within(bar()).getByRole('group', { name: 'Scope' }),
       within(bar()).getByRole('button', { name: 'View: All traces' }),
       within(bar()).getByRole('button', { name: 'Time range: Last 24 hours' }),
-      within(bar()).getByRole('group', { name: 'Scope' }),
       search(),
       within(bar()).getByRole('button', { name: 'Add filter' }),
       within(bar()).getByRole('button', { name: 'Columns' }),

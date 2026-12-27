@@ -270,10 +270,14 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // opened. A table whose rows do not open is left as it is: every control in it is a stop.
 // When another row opens while the focus is in the list (J, K or the peek's arrows moved the open row), the focus
 // goes to the open row, so one row is marked and not two. A focus outside the list (in the peek) stays there.
-// On a phone each row is two lines: the status icon, the title and one end cell, then the other cells as they draw
-// on a wide screen, each after its column's header: "Steps 6" (Column.phone says where a cell goes, phoneLabel
-// false leaves the header to a screen reader). A title that is text is one line, cut with an ellipsis, with all
-// of it in its tooltip; text in another column wraps unless the column sets cut or maxWidth.
+// On a phone each row is a card: the status icon, the title and one end cell, then the other cells as they draw
+// on a wide screen, each on a line of two columns, its column's header at the left in the secondary tone and the
+// value in the rest (Column.phone says where a cell goes, phoneLabel false leaves the header to a screen reader
+// and the cell in a line with such cells). A cell that draws a bar (the kit's Meter) has a line as wide as the
+// card, the bar under its label and over its caption. A title that is text is one line, cut with an ellipsis,
+// with all of it in its tooltip; text in another column wraps unless the column sets cut or maxWidth. Over the
+// rows a phone has a bar with the select-all box and a button for each column that sorts, unless the list's
+// toolbar offers the sort in its Filters sheet (ui/Toolbar.tsx): then the bar is the box alone, or is not drawn.
 //
 // density "compact" draws 36px rows in place of 44px ones. groupBy draws a muted row with the value it gives above
 // each run of rows that share it (a day, a prefix), in the order drawn; '' draws none. It may answer a RowGroup

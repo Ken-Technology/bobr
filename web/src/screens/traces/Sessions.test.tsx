@@ -98,12 +98,12 @@ describe('sessions', () => {
     expect(within(rows[0]).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
 
-    // one toolbar: the range, the scope, the search, Add filter, then the columns and the row height. No second
+    // one toolbar: the scope, the range, the search, Add filter, then the columns and the row height. No second
     // row of tabs, no cards of the page's own.
     const bar = screen.getByRole('toolbar', { name: 'Sessions' });
     const order = [
-      within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
       within(bar).getByRole('group', { name: 'Scope' }),
+      within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
       within(bar).getByRole('textbox', { name: 'Search sessions' }),
       within(bar).getByRole('button', { name: 'Add filter' }),
       within(bar).getByRole('button', { name: 'Columns' }),
@@ -112,7 +112,7 @@ describe('sessions', () => {
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, String(i)).toBeTruthy();
     }
-    expect(within(order[1]).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]))
+    expect(within(order[0]).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]))
       .toEqual([['All', 'false'], ['Sessions', 'true'], ['Users', 'false']]);
     expect(screen.queryByRole('navigation', { name: 'Traces' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Session cards' })).toBeNull();
@@ -120,7 +120,7 @@ describe('sessions', () => {
     expect(Date.parse(sent(calls)[0].query.get('since')!)).toBe(NOW.getTime() - 24 * HOUR);
     expect(sent(calls)[0].query.get('limit')).toBe('50');
     expect(sent(calls)[0].query.get('q')).toBeNull();
-    await user.click(order[0]);
+    await user.click(order[1]);
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 7 days' }));
     await waitFor(() => expect(sent(calls)).toHaveLength(2));
     expect(Date.parse(sent(calls)[1].query.get('since')!)).toBe(NOW.getTime() - 168 * HOUR);

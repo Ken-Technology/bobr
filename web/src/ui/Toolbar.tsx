@@ -14,13 +14,14 @@ import '../styles/toolbar.css';
 // An end that holds nothing draws no box. Extra props go to the element.
 //
 // Its parts stand in one order on every page, whatever order the page wrote them: the scope switch, the saved
-// view, the time range, the page's quick filters, the search, Add filter, and at the right edge the group
-// menu, then end: the columns menu and the row height. The toolbar puts each child in a box of its own (tb-p,
+// view, the time range, the page's quick filters, the search, Add filter, a button of the page's own, and at
+// the right edge the group menu, then end: the columns menu and the row height. The toolbar puts each child in a box of its own (tb-p,
 // which takes no room: its content is laid out as the row's own), reads what the child drew and moves the boxes,
 // so the order of the page, of Tab and of a screen reader is the order seen. A part is known by what it draws:
 // the search by SearchField's field, Add filter by FilterBuilder's button or chips, the scope by a Segmented,
 // the view and the range by their pickers' names ("View", "Time range"), the group menu by a picker whose words
-// start with "Group" (or the class tb-group). Anything else is a quick filter, and keeps its place among them.
+// start with "Group" (or the class tb-group), and a plain button or link is an action of the page's, which
+// stays after the search and Add filter. Anything else is a quick filter, and keeps its place among them.
 // Each box says what it holds in data-slot. A page that wrote its parts in this order is drawn once: the toolbar
 // draws again only when what it read moves a part, so a page's first effects run when they always did.
 //
@@ -70,8 +71,8 @@ function blank(node: ReactNode): boolean {
 // the row (the row height) draws itself whole there.
 export const InFilters = createContext(false);
 
-type Slot = 'scope' | 'view' | 'range' | 'quick' | 'search' | 'filter' | 'group';
-const RANK: Record<Slot, number> = { scope: 0, view: 1, range: 2, quick: 3, search: 4, filter: 5, group: 6 };
+type Slot = 'scope' | 'view' | 'range' | 'quick' | 'search' | 'filter' | 'act' | 'group';
+const RANK: Record<Slot, number> = { scope: 0, view: 1, range: 2, quick: 3, search: 4, filter: 5, act: 6, group: 7 };
 // NAMES is what the sheet writes over a part; a quick filter and a group menu say what they are themselves.
 const NAMES: Partial<Record<Slot, string>> = { scope: 'Show', view: 'View', range: 'Time range', filter: 'Filters' };
 
@@ -84,6 +85,7 @@ function slotOf(box: Element): Slot {
   if (has('.pop-wrap > .pick[aria-label^="Time range"]')) return 'range';
   if (has('.seg')) return 'scope';
   if (has('.tb-group') || /^group/i.test(box.querySelector(':scope > .pop-wrap > .btn')?.textContent ?? '')) return 'group';
+  if (has(':is(button,a).btn')) return 'act';
   return 'quick';
 }
 
@@ -128,7 +130,7 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
   const [chips, setChips] = useState(0);
   const [open, setOpen] = useState(false);
   const [sorted, setSorted] = useState<HTMLTableElement>();
-  const sorts = useListSorts();
+  const sorts = useListSorts(phone);
 
   const written = partsOf(children);
   const parts = placed(written, slots);
@@ -143,14 +145,16 @@ export function Toolbar({ label, children, end, summary, onSummary, filters, onC
       next[key] = slotOf(box);
       box.setAttribute('data-slot', next[key]);
     }
-    setSlots((was) => (drawn(written, was, phone) === drawn(written, next, phone) ? was : next));
-    setChips(!phone ? 0 : (bar.current?.querySelectorAll('.fchip').length ?? 0) + (sheet.current?.querySelectorAll('.fchip').length ?? 0));
+    if (drawn(written, slots, phone) !== drawn(written, next, phone)) setSlots(next);
+    const found = !phone ? 0 : (bar.current?.querySelectorAll('.fchip').length ?? 0) + (sheet.current?.querySelectorAll('.fchip').length ?? 0);
+    if (found !== chips) setChips(found);
     // The list's table is the one with the toolbar's label, else the only one beside the toolbar: in its page,
     // and in the same panel or in none.
     const el = bar.current;
     const near = !el || !folded ? [] : sorts.filter((s) => s.columns.length > 0 && s.table.isConnected
       && (el.closest('.view') ?? document).contains(s.table) && s.table.closest('.panel') === el.closest('.panel'));
-    setSorted((near.find((s) => s.label === label) ?? (near.length === 1 ? near[0] : undefined))?.table);
+    const table = (near.find((s) => s.label === label) ?? (near.length === 1 ? near[0] : undefined))?.table;
+    if (table !== sorted) setSorted(table);
   });
   // The table the sheet sorts draws no sort buttons of its own (datatable.css).
   useLayoutEffect(() => {

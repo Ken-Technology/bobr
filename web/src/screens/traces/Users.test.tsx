@@ -63,11 +63,11 @@ describe('users', () => {
     expect(table.querySelector('.dtbl-bad')).toBeNull();
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
 
-    // the same toolbar as the sessions list: the range, the scope, the search, Add filter
+    // the same toolbar as the sessions list: the scope, the range, the search, Add filter
     const bar = screen.getByRole('toolbar', { name: 'Users' });
     const order = [
-      within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
       within(bar).getByRole('group', { name: 'Scope' }),
+      within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
       within(bar).getByRole('textbox', { name: 'Search users' }),
       within(bar).getByRole('button', { name: 'Add filter' }),
       within(bar).getByRole('button', { name: 'Columns' }),

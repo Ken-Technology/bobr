@@ -104,3 +104,36 @@ describe('the columns of a list', () => {
     expect(css).toContain('.lbody:not(.panel *,.card *) > .lbody-sk .lbody-b.dot{margin-right:6px}');
   });
 });
+
+// phone is the part of a sheet for a phone: its max-width block.
+function phone(css: string): string {
+  return css.slice(css.indexOf('@media (max-width:767px)'));
+}
+
+describe('a row on a phone', () => {
+  it('writes each column as a label and its value, both in the row for the sheet to place', () => {
+    render(<DataTable label="Operations" columns={COLUMNS} rows={OPS} rowKey={key} />);
+    const cell = screen.getByRole('row', { name: /support\.reply/ }).querySelector('td.dtbl-named:last-child')!;
+    expect([...cell.children].map((c) => [c.className, c.textContent])).toEqual([['dtbl-lbl', 'Calls'], ['dtbl-v', '120']]);
+  });
+
+  it('is two columns: the label at the left in the secondary tone, the value in the rest', async () => {
+    const css = phone(await sheet('datatable.css'));
+    expect(css).toContain('.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,124px) minmax(0,1fr);column-gap:12px;align-items:baseline;flex:0 0 100%}');
+    expect(css).toMatch(/\.dtbl \.dtbl-named > \.dtbl-lbl\{[^}]*color:var\(--muted\)\}/);
+    // a cell with nothing to say stays out of the card
+    expect(css).toMatch(/\.dtbl-nil\{display:none/);
+  });
+
+  it('gives a bar a line of its own, as wide as the card, with its caption under it', async () => {
+    const css = phone(await sheet('datatable.css'));
+    expect(css).toContain('.dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]):not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,1fr);row-gap:6px;flex:0 0 100%}');
+    expect(css).toContain('.dtbl:is(:not(.brief),.two) .dtbl-row > td:has([role="meter"]) [role="meter"]{width:100%;max-width:none}');
+  });
+
+  it('draws no sort buttons over a list whose toolbar offers the sort in its Filters sheet', async () => {
+    const css = phone(await sheet('datatable.css'));
+    expect(css).toContain('.dtbl[data-sort-in] .dtbl-hd > .can-sort{display:none}');
+    expect(css).toContain('.dtbl[data-sort-in]:not(.can-sel) thead{display:none}');
+  });
+});

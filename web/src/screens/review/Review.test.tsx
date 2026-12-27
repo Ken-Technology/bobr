@@ -165,7 +165,7 @@ describe('review screen', () => {
     expect(within(show).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open 10', 'All', 'Retiring']);
     // One toolbar, which starts with what this page shows: the tab row says where the page is.
     const bar = screen.getByRole('toolbar', { name: 'Review' });
-    expect(bar.firstElementChild).toBe(show);
+    expect(bar.firstElementChild?.firstElementChild).toBe(show);
     expect(screen.queryByRole('navigation', { name: 'Catalog' })).toBeNull();
     expect(showOf('Open').getAttribute('aria-pressed')).toBe('true');
     // The queue has no columns and no row height to pick.
@@ -876,7 +876,7 @@ describe('review screen', () => {
     expect(models()).toEqual(['tiny-1']);
     expect(count()).toBe('1 of 2 models');
     const bar = screen.getByRole('toolbar', { name: 'Review' });
-    expect(bar.firstElementChild).toBe(screen.getByRole('group', { name: 'Show' }));
+    expect(bar.firstElementChild?.firstElementChild).toBe(screen.getByRole('group', { name: 'Show' }));
     expect(within(bar).getByRole('button', { name: 'Retires: Within 1 year' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Columns' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: /^Row height/ })).toBeTruthy();
