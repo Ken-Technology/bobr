@@ -11,6 +11,9 @@ import { analyticsFixtures } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 
+// The tests run on Node, which reads TZ again when it is set.
+declare const process: { env: Record<string, string | undefined> };
+
 // The routes the Agents list's tests give its tabs.
 const all = (): FixtureRoute[] => [...keyFixtures(), ...spendFixtures, ...analyticsFixtures()];
 const me = (role: string): FixtureRoute => ({
@@ -133,7 +136,7 @@ describe("an agent's page", () => {
     const spend = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/spend').map((c) => c.query);
     const daily = spend.find((q) => q.get('interval') === 'day');
     expect([daily?.get('by'), daily?.get('caller'), daily?.get('since')]).toEqual(['caller', 'support-bot', '2026-12-02T00:00:00.000Z']);
-    expect(spend.some((q) => q.get('by') === 'operation' && q.get('limit') === '10' && q.get('caller') === 'support-bot')).toBe(true);
+    expect(spend.some((q) => q.get('by') === 'operation' && q.get('limit') === '1000' && q.get('caller') === 'support-bot')).toBe(true);
     const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}'));
     expect(asked.some((b) => b.where === 'caller:support-bot -status:ok' && b.by?.[0] === 'vendor')).toBe(true);
     // The week beside the week before, each named in the chart's legend.
@@ -143,6 +146,46 @@ describe("an agent's page", () => {
     // support-bot calls agents.plan in the demo: its row links to the operation.
     const ops = screen.getByRole('region', { name: 'Calls by operation' });
     expect(within(ops).getByRole('link', { name: /^agents\.plan, / }).getAttribute('href')).toBe('#/operations/agents.plan');
+  });
+
+  it('counts every call in Calls by operation: the busiest ten by calls, the rest as Others', async () => {
+    // Twelve operations, the cheapest of them the busiest: a cut by cost would leave it out.
+    const byOp = Array.from({ length: 12 }, (_, i) => ({ key: i ? `support.op${i}` : 'support.tag', calls: i ? i : 500, cost_usd: i ? 10 * i : 0.01 }));
+    const real = all().filter((r) => r.method === 'GET' && r.path === '/admin/v1/spend');
+    const ops: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req, match) => (req.query.get('by') === 'operation' ? { body: { rows: byOp, total: { calls: 566, cost_usd: 660.01 } } } : real[0].reply(req, match)),
+    };
+    const { calls } = await renderSettled({ routes: [ops, ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    // The read is not cut to the ten costliest: the page ranks by calls itself.
+    const asked = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/spend').map((c) => c.query).find((q) => q.get('by') === 'operation');
+    expect(asked?.get('limit')).toBe('1000');
+    const card = within(screen.getByRole('region', { name: 'Calls by operation' }));
+    const list = within(card.getByRole('list', { name: 'Calls by operation' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(list).toHaveLength(11);
+    expect(list[0]).toBe('support.tag500');
+    expect(list[1]).toBe('support.op1111');
+    // The two least busy are one last line, and no link: there is no one operation behind it.
+    expect(list[10]).toBe('Others3');
+    expect(card.queryByRole('link', { name: /^Others/ })).toBeNull();
+    // 500 + 1 + ... + 11.
+    expect(card.getByText('566')).toBeTruthy();
+  });
+
+  it('labels the days of Spend by day as the UTC days they are, also west of UTC', async () => {
+    const tz = process.env.TZ;
+    process.env.TZ = 'America/New_York'; // here a UTC day's midnight is the evening before
+    try {
+      await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+      const days = within(screen.getByRole('region', { name: 'Spend by day' }));
+      // The demo's clock is in Dec 15 UTC: the week ends on it, and starts on Dec 9.
+      expect(days.getAllByText('Dec 15').length).toBeGreaterThan(0);
+      expect(days.getAllByText('Dec 9').length).toBeGreaterThan(0);
+      expect(days.queryByText('Dec 8')).toBeNull();
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it('lists the recent traces of its calls, newest first, status first', async () => {
@@ -366,6 +409,11 @@ describe("an agent's page", () => {
     await waitFor(() => expect(wheres().some((q) => q.compare === 'previous' && q.where === 'caller:helper-bot,support-bot')).toBe(true));
     await waitFor(() => expect(wheres().some((q) => q.where === 'caller:helper-bot,support-bot -status:ok')).toBe(true));
     await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:helper-bot,support-bot')).toBe(true));
+    // The ways to its calls list them under both names too: the traces block's link, a tile and the chart's total.
+    const both = /^#\/calls\?q=caller%3Ahelper-bot%2Csupport-bot&/;
+    await waitFor(() => expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toMatch(both));
+    expect(screen.getByText('Calls, 7 days').closest('.tile')!.getAttribute('href')).toMatch(both);
+    expect(screen.getByText('Spend, 7 days').closest('.tile')!.getAttribute('href')).toMatch(both);
     // The next action starts from the new name.
     await user.click(within(card('Key')).getByRole('button', { name: 'Rename' }));
     expect(await screen.findByRole('dialog', { name: 'Rename · key helper-bot' })).toBeTruthy();
@@ -415,6 +463,27 @@ describe("an agent's page", () => {
     const own = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/agent.css`, 'utf8');
     expect(own).not.toContain('agp-danger');
     expect(own).not.toContain('.card-h');
+  });
+
+  it("starts another agent's page clean: not the drawer or the toast of the agent it came from", async () => {
+    const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
+    // A drawer left open on one agent is not open on the next, where it would still change the first.
+    await user.click(within(card('What it may do')).getByRole('button', { name: 'Change role' }));
+    expect(screen.getByRole('dialog', { name: 'Change role · support-bot' })).toBeTruthy();
+    await act(async () => navigate('#/agents/ci-deploy'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'ci-deploy' })).toBeTruthy());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Nor is the toast of what was applied there, with its Undo.
+    await act(async () => navigate('#/agents/support-bot'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'support-bot' })).toBeTruthy());
+    await user.click(within(card('Key')).getByRole('button', { name: 'Revoke' }));
+    const dialog = screen.getByRole('dialog', { name: 'Revoke · support-bot' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Revoke support-bot' }));
+    expect((await toast()).textContent).toContain('Revoked');
+    await act(async () => navigate('#/agents/ci-deploy'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'ci-deploy' })).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('.toast[role="status"]')).toBeNull());
   });
 
   it('revokes from the page and stays', async () => {

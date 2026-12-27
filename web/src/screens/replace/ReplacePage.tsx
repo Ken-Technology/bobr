@@ -403,7 +403,16 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
     if (said.current) dismissToast(said.current);
     said.current = undefined;
   };
-  useEffect(() => unsay, []);
+  // left says this flow is gone: an apply the server answers after that still says what it wrote, with no Undo,
+  // since nothing is left to open the undo dialog.
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      unsay();
+    };
+  }, []);
   // A change key names on whose behalf it replaces. The previews send the app's word (they store nothing), so typing
   // the name does not ask them again; the apply sends the name.
   const behalf = useBehalf();
@@ -497,11 +506,13 @@ function ReplaceFlow({ from, to, exists, vendor, vendorModel, picker, onWritten 
       onWritten();
       // The toast says it beside the result card, with Undo all when the changes are one set that can be undone:
       // the card's own condition for its Undo. Both open the one dialog.
-      const set = res.change_set && res.change_set.id > 0 && undoable(res.changes) ? res.change_set : undefined;
-      said.current = toast({
+      const set = !left.current && res.change_set && res.change_set.id > 0 && undoable(res.changes) ? res.change_set : undefined;
+      const id = toast({
         message: <ChangeLine text={`Replaced ${names(from)} with ${mono(to)}.`} />,
         action: set ? { label: `Undo all ${count(set.size)}`, run: () => setUndoing(true) } : undefined,
       });
+      // A flow that is gone takes no toast away any more, so it keeps none: that one goes by its own clock.
+      if (!left.current) said.current = id;
     } catch (e) {
       if (!behalf.failed(e)) {
         setError(refusalText(e, true));

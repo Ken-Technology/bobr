@@ -5,11 +5,11 @@
 // one, whether the list calls it an agent or an API key. Its actions are the list's own drawers
 // (keys/KeysBulk.tsx), opened for this one key. It is an admin's page: only an admin reads the keys, so anyone
 // else gets one state that says so (AdminOnly).
-import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { APIKey, CallRow, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { code } from '../../lib/describeChange';
-import { ago, count, dateShort, money, percent } from '../../lib/format';
+import { ago, count, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, replaceHash } from '../../shell/route';
@@ -41,7 +41,9 @@ import { kindOf, type Spender, weekStart } from '../keys/spenders';
 import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
 import { type TraceSummary, traceTokens } from '../traces/list';
-import { callerTerm, dailySpend, errorsSpec, formerNames, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import {
+  callerTerm, callsByOperation, callsHref, dailySpend, dayLabel, errorsSpec, formerNames, OPS_LIMIT, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart,
+} from './agent';
 import { clientLabel } from './clients';
 import { keyState } from './columns';
 import { recentCalls, RecentCalls } from './RecentCalls';
@@ -54,7 +56,7 @@ const NO_NAMES: string[] = [];
 const LINKED = new Set(['Spend, 7 days', 'Calls, 7 days']);
 
 // former are the names a renamed key had (formerNames): the tiles, the failed attempts and the traces count the
-// calls made under them too.
+// calls made under them too, and the links to its calls list them (callsHref).
 function Tiles({ name, former, since, now }: { name: string; former: string[]; since: string; now: Date }) {
   const spec = useMemo(() => tileSpec(name, since, former), [name, since, former]);
   const q = useQuery(spec);
@@ -63,7 +65,7 @@ function Tiles({ name, former, since, now }: { name: string; former: string[]; s
     <div className="tiles">
       {tilesOf(q.data).map((t) => (
         <StatTile key={t.label} label={t.label} value={t.value} delta={t.delta} hint={t.hint} loading={q.loading && !q.data}
-          href={LINKED.has(t.label) ? callerLink(name, now) : undefined} />
+          href={LINKED.has(t.label) ? callsHref(name, former, now) : undefined} />
       ))}
     </div>
   );
@@ -78,23 +80,26 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 function Charts({ name, former, since, now }: { name: string; former: string[]; since: string; now: Date }) {
   const daily = useApi<SpendReport>('/admin/v1/spend', { by: 'caller', caller: name, interval: 'day', since: twoWeeksStart(now) });
-  const ops = useApi<SpendReport>('/admin/v1/spend', { by: 'operation', caller: name, since, limit: 10 });
+  const ops = useApi<SpendReport>('/admin/v1/spend', { by: 'operation', caller: name, since, limit: OPS_LIMIT });
   const spec = useMemo(() => errorsSpec(name, since, former), [name, since, former]);
   const errors = useQuery(spec);
   const d = dailySpend(daily.data?.rows ?? [], now);
   const week = sum(d.week);
-  const calls = (ops.data?.rows ?? []).filter((r) => !r.others && r.key && r.calls > 0).sort((a, b) => b.calls - a.calls);
+  const calls = useMemo(() => callsByOperation(ops.data?.rows ?? []), [ops.data]);
   const failed = byKey(errors.data);
   return (
     <div className="agp-three">
-      <ChartCard title="Spend by day" subtitle="Last 7 days against the 7 before" total={daily.data ? money(week) : undefined} totalHref={callerLink(name, now)}
+      <ChartCard title="Spend by day" subtitle="Last 7 days against the 7 before" total={daily.data ? money(week) : undefined} totalHref={callsHref(name, former, now)}
         loading={daily.loading && !daily.data} error={daily.error} onRetry={daily.reload} empty={week + sum(d.before) === 0 && 'No spend in the last 14 days'}>
-        <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets} tick={dateShort} height={140} legend
+        <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets} tick={dayLabel} height={140} legend
           series={[{ key: 'week', label: 'This week', points: d.week, fill: true }, { key: 'before', label: 'Week before', points: d.before, tone: 'compare' }]} />
       </ChartCard>
-      <ChartCard title="Calls by operation" subtitle="Last 7 days" total={ops.data ? count(sum(calls.map((r) => r.calls))) : undefined}
-        loading={ops.loading && !ops.data} error={ops.error} onRetry={ops.reload} empty={!calls.length && 'No calls in the last 7 days'}>
-        <BarList label="Calls by operation" format={count} rows={calls.map((r) => ({ key: r.key!, label: r.key!, value: r.calls, href: entityHref('operation', r.key!) }))} />
+      <ChartCard title="Calls by operation" subtitle="Last 7 days" total={ops.data ? count(calls.total) : undefined}
+        loading={ops.loading && !ops.data} error={ops.error} onRetry={ops.reload} empty={!calls.bars.length && 'No calls in the last 7 days'}>
+        {/* The last line sums what the ten busiest leave out. It is no one operation, so it is no link. */}
+        <BarList label="Calls by operation" format={count} rows={calls.bars.map((b) => (b.key === undefined
+          ? { key: '\u0000others', label: 'Others', value: b.calls }
+          : { key: b.key, label: b.key, value: b.calls, href: entityHref('operation', b.key) }))} />
       </ChartCard>
       <ChartCard title="Errors by vendor" subtitle="Last 7 days" total={errors.data ? count(sum(failed.map((r) => r.value))) : undefined}
         loading={errors.loading && !errors.data} error={errors.error} onRetry={errors.reload} empty={!failed.length && 'No failed calls in the last 7 days'}>
@@ -126,8 +131,9 @@ type CallsRead = ReturnType<typeof useApi<{ calls: CallRow[] }>>;
 // are read by id. No trace is asked for when no call names one. A call sent outside a trace has a trace id of
 // its own and is in no trace list, since a trace lists once a span was sent for it: when the agent has calls and
 // none of them a listed trace, the card is Recent calls and lists its latest calls instead. It never says there
-// are no traces of an agent that has calls. calls is the page's read of the caller's newest calls.
-function RecentTraces({ name, now, calls }: { name: string; now: Date; calls: CallsRead }) {
+// are no traces of an agent that has calls. calls is the page's read of the caller's newest calls, and former the
+// names a renamed key had: the way to all its calls lists them under those too.
+function RecentTraces({ name, former, now, calls }: { name: string; former: string[]; now: Date; calls: CallsRead }) {
   const made = calls.data?.calls;
   const ids = useMemo(() => recentTraceIds(made ?? []), [made]);
   const traces = useApi<{ traces: TraceSummary[] }>(ids.length ? '/admin/v1/traces' : null, { q: `trace_id:${ids.join(',')}` });
@@ -139,7 +145,7 @@ function RecentTraces({ name, now, calls }: { name: string; now: Date; calls: Ca
     calls.reload();
     traces.reload();
   };
-  const all = callerLink(name, now);
+  const all = callsHref(name, former, now);
   const listed = !loading && error === undefined;
   // The calls stand in for the traces only once both reads have answered.
   const asCalls = listed && rows.length === 0 && !!made?.length;
@@ -254,11 +260,28 @@ function AdminOnly({ name }: { name: string }) {
 }
 
 // AgentPage is #/agents/<name>: the key's page for an admin, and for anyone else the one state that says so.
+// The screen is one component for every name, so an address that moves to another agent would keep what the last
+// one left: its open drawer, its toast with Undo, its clock. page counts the agents the screen went through, and
+// each is drawn as a page of its own. The page's own moves are not another agent: the key renamed here, and an id
+// or a former name sent on to the key's name, say where they go first (follow), and the page goes on under it.
 export function AgentPage({ name }: { name: string }): ReactElement {
-  return can(useSession(), 'admin') ? <KeyPage name={name} /> : <AdminOnly name={name} />;
+  const admin = can(useSession(), 'admin');
+  const [page, setPage] = useState({ name, n: 0 });
+  const next = useRef<{ from: string; to: string } | undefined>(undefined);
+  // Set while drawing: the page of the new name is drawn at once, never the last agent's under the new address.
+  if (page.name !== name) setPage({ name, n: next.current?.from === page.name && next.current.to === name ? page.n : page.n + 1 });
+  // A move that was followed is used up once its address is drawn.
+  useEffect(() => {
+    next.current = undefined;
+  }, [name]);
+  const follow = useCallback((from: string, to: string) => {
+    next.current = { from, to };
+  }, []);
+  return admin ? <KeyPage key={page.n} name={name} onMove={follow} /> : <AdminOnly key={page.n} name={name} />;
 }
 
-function KeyPage({ name }: { name: string }): ReactElement {
+// onMove hears where the page is about to send its own address, before it does: from the name it has to the next.
+function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: string): void }): ReactElement {
   // The page opened now: the week, the state and the links read one clock.
   const [now] = useState(() => new Date());
   const since = useMemo(() => weekStart(now), [now]);
@@ -279,8 +302,11 @@ function KeyPage({ name }: { name: string }): ReactElement {
   // page of the key's name, the one address a page has.
   const byId = named ? undefined : list?.find((k) => k.id === name);
   useEffect(() => {
-    if (byId) replaceHash(href('agents', byId.name));
-  }, [byId]);
+    if (!byId) return;
+    onMove(name, byId.name);
+    replaceHash(href('agents', byId.name));
+    // name is the address this effect leaves.
+  }, [byId, onMove]);
   const key = named ?? (renamed?.to === name ? list?.find((k) => k.id === renamed.id) : undefined);
   // An address that holds the name a key had before a rename (a bookmark, Recently viewed) is sent on to the key's
   // page, which says so: movedTo is the name it has now. The rows are asked whatever the address names, so nothing
@@ -292,10 +318,11 @@ function KeyPage({ name }: { name: string }): ReactElement {
   }, [list, key, byId, changes.items, name]);
   useEffect(() => {
     if (movedTo === undefined) return;
+    onMove(name, movedTo);
     replaceHash(href('agents', movedTo));
     toast({ message: <ChangeLine text={`Opened ${code(movedTo)}, the new name of the key ${code(name)}.`} /> });
     // name is the address this effect leaves: it runs once per move.
-  }, [movedTo]);
+  }, [movedTo, onMove]);
   // The same names are the same list from draw to draw: the reads that hold it are not asked again when the keys
   // or the rows are read again and say what they said.
   const formerKey = key ? formerNames(changes.items, key.name).join('\n') : '';
@@ -319,11 +346,12 @@ function KeyPage({ name }: { name: string }): ReactElement {
       target: (s) => ({ kind: 'key', id: s.key!.id, name: s.name }), oneAtATime: true,
       onRenamed: (to) => {
         setRenamed({ id: row.id, to });
+        onMove(row.name, to);
         replaceHash(href('agents', to));
       },
     });
     return keyActions({ admin: true, quotas: quotas.data }).map((a) => (a.key === 'rename' ? rename : a)).filter((a) => !a.why?.([row]));
-  }, [live, row, quotas.data]);
+  }, [live, row, quotas.data, onMove]);
   const act = (k: string) => actions.find((a) => a.key === k);
   // A new action takes the last toast away as its drawer opens, as the list does.
   const start = (action: ListAction<Spender>) => {
@@ -350,7 +378,7 @@ function KeyPage({ name }: { name: string }): ReactElement {
       status={state && <StatusMark tone={state.tone} word={state.label} />}
       actions={key && (
         <MoreMenu items={[
-          { key: 'calls', label: 'Open its calls', icon: 'calls', run: () => navigate(callerLink(name, now)) },
+          { key: 'calls', label: 'Open its calls', icon: 'calls', run: () => navigate(callsHref(name, former, now)) },
           ...actions.map((a) => ({ key: a.key, label: a.label, icon: a.icon, danger: a.danger, run: () => start(a) })),
         ]} />
       )} />
@@ -371,7 +399,7 @@ function KeyPage({ name }: { name: string }): ReactElement {
       <>
         <Tiles name={name} former={former} since={since} now={now} />
         <Charts name={name} former={former} since={since} now={now} />
-        <RecentTraces name={name} now={now} calls={calls} />
+        <RecentTraces name={name} former={former} now={now} calls={calls} />
         <div className="agp-three">
           <FactCard title="What it may do" icon="shield" actions={button('role')}>
             <Fact label="Role"><Chip outline size="sm">{key.role}</Chip> {role?.text}</Fact>
