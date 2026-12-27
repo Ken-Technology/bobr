@@ -62,7 +62,7 @@ export function AccessPage({ r }: { r: Registry }) {
             )}
           </Card>
           <p className="rg-note">
-            API keys and connected agents are under <a className="link" href={href('keys')}>Spend &gt; Keys and agents</a>.
+            API keys and connected agents are under <a className="link" href={href('keys')}>Agents &gt; API keys</a>.
           </p>
         </div>
       </div>
