@@ -189,6 +189,15 @@ describe('registry stylesheets', () => {
     expect(css).toContain('.rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}');
   });
 
+  // Under 1280px Vendors.tsx leaves whole columns out (VendorList.test.tsx), so the row fits from 1024px up and
+  // Privacy takes what is left: the sheet lets it give way from that width, not only from 1200px.
+  it('lets the Vendors list fit from 1024px up: Privacy gives way there, and is cut at a fixed width only under it', async () => {
+    const css = await sheet('vendors-bulk.css');
+    expect(css).toContain('@media (min-width:1024px){\n  .rg .vb-list td:has(> .dtbl-v > .rg-priv){max-width:0}');
+    expect(css).toContain('@media (min-width:768px) and (max-width:1023px){\n  .rg .vb-list .rg-badges > .pill:first-child{max-width:112px}');
+    expect(css).not.toContain('1199px');
+  });
+
   it('draws an unmet privacy check as an amber box', async () => {
     expect(await sheet('registry.css')).toContain(
       '.rg .rg-unmet{display:flex;gap:10px;align-items:flex-start;margin:6px 0 2px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;font-weight:400;color:var(--text)}');

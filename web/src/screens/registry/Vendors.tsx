@@ -9,7 +9,7 @@
 // one fills the vendor form (VendorForm.tsx), which Edit and Privacy in a row's More menu open too; Mapping in
 // the menu opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions of VendorsBulk.tsx.
 // A row is one line: a long value is cut and whole in its tooltip, and the privacy claims past the first are a
-// count. The order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
+// count. Under 1280px the least needed columns are left out by width, so the list does not scroll sideways. The order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
 import { useMemo, useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -38,6 +38,7 @@ import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from
 import { VendorEditor } from './VendorForm';
 import { MappingEditor } from './VendorMapping';
 import { VendorPresetPanel } from './VendorPreset';
+import { useMedia } from './useMedia';
 import { noPriceWhy, priceRule, projectPriceRule, RULE_SHORT, RULE_WORDS, vendorActions } from './VendorsBulk';
 import { modelCount, seenWords, useUpstreamVendors } from './vendorSeen';
 import { useVendorChecks, vendorStatus } from './vendorStatus';
@@ -74,6 +75,10 @@ const KEEP = ['order'];
 // Privacy, the column that gives way.
 const TIGHT = '1%';
 const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+// The widths under which the list leaves a column out: Key and headers under 1280px, Price changes under 1152px.
+// With both gone the row fits a 1024px window with the sidebar beside it.
+const NO_KEY = '(max-width: 1279px)';
+const NO_PRICES = '(max-width: 1151px)';
 
 // The list reads its filter from the address itself (useListTools); query is still passed by the screen.
 export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }) {
@@ -110,6 +115,12 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
   const now = new Date();
   // Each vendor's status: how the last check of its model list went.
   const checks = useVendorChecks();
+  // What a window narrower than the whole row leaves out, by width, as it already leaves out the host under
+  // 1440px (vendors-bulk.css). What a vendor is set up with goes first, since its page says it: the key's secret
+  // and headers (its Connection card), then what bobr does with its price changes (its Prices card). Privacy, the
+  // last change and the count of the project's models stay at every width, with the row's menu.
+  const noKey = useMedia(NO_KEY);
+  const noPrices = useMedia(NO_PRICES);
 
   const columns: Column<ApiObject>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
@@ -225,8 +236,11 @@ export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }
     });
   }
 
-  // Which columns show and how high the rows are is kept per list, in the browser.
-  const cols = useColumns('vendors', columns);
+  // Which columns show and how high the rows are is kept per list, in the browser. A window with no room for
+  // every column leaves out the least needed, so the list never scrolls sideways for them: the columns menu
+  // offers the ones the window has room for, and the vendor's page says the rest.
+  const fits = columns.filter((c) => !(c.key === 'key' && noKey) && !(c.key === 'prices' && noPrices));
+  const cols = useColumns('vendors', fits);
   const [density, setDensity] = useDensity('vendors');
   const about = 'A vendor is an AI provider bobr sends calls to: its address, and the secret that holds its key.';
   // read: every list answered. none: the project has no vendor, whatever filter the address holds.

@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
@@ -301,5 +301,72 @@ describe('vendor list: its states', () => {
     expect(alert.textContent).toContain('the store is down');
     expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy();
     expect(screen.queryByRole('table', { name: 'Vendors' })).toBeNull();
+  });
+});
+
+// window is a window that many pixels wide, for what asks by media query: a (max-width: Npx) query matches while
+// the width is no more than N. resize changes the width and tells the listeners, as a browser does.
+function windowOf(width: number) {
+  const state = { width, listeners: new Set<() => void>() };
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    get matches() {
+      const max = /^\(max-width: (\d+)px\)$/.exec(query);
+      return max ? state.width <= Number(max[1]) : false;
+    },
+    addEventListener: (_: string, fn: () => void) => state.listeners.add(fn),
+    removeEventListener: (_: string, fn: () => void) => state.listeners.delete(fn),
+  }));
+  return {
+    resize(next: number) {
+      state.width = next;
+      act(() => state.listeners.forEach((fn) => fn()));
+    },
+  };
+}
+
+describe('vendor list: the columns a window has room for', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  // named is each column a person reads the name of, without the sort arrow and the host's part of Adapter.
+  const named = () => heads().filter((h) => h && h !== 'Status' && h !== 'Select').map((h) => h.replace(' and host', ''));
+  const WHOLE = ['Vendor', 'Adapter', 'Key and headers', 'Privacy', 'Price changes', 'Last change', 'Your models'];
+
+  it('shows every column from 1280px up', async () => {
+    windowOf(1280);
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    expect(named()).toEqual(WHOLE);
+  });
+
+  it('leaves out Key and headers under 1280px, and Price changes too under 1152px, so the list does not scroll sideways', async () => {
+    const w = windowOf(1279);
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    expect(named()).toEqual(WHOLE.filter((h) => h !== 'Key and headers'));
+    w.resize(1152);
+    expect(named()).toEqual(WHOLE.filter((h) => h !== 'Key and headers'));
+    w.resize(1151);
+    expect(named()).toEqual(['Vendor', 'Adapter', 'Privacy', 'Last change', 'Your models']);
+    w.resize(1024);
+    expect(named()).toEqual(['Vendor', 'Adapter', 'Privacy', 'Last change', 'Your models']);
+    // The row's menu stays at every width, and the columns come back with the room.
+    expect(within(table()).getByRole('button', { name: 'More for vendor fake-a' })).toBeTruthy();
+    w.resize(1440);
+    expect(named()).toEqual(WHOLE);
+  });
+
+  it('offers in the columns menu only the columns the window has room for', async () => {
+    windowOf(1100);
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const offered = [...document.querySelectorAll('.cols-row > span')].map((b) => b.textContent);
+    expect(offered).not.toContain('Key and headers');
+    expect(offered).not.toContain('Price changes');
+    expect(offered).toContain('Privacy');
+  });
+
+  it('still says what a narrow row leaves out on the vendor page', async () => {
+    windowOf(1100);
+    await renderSettled({ routes: all, hash: '#/vendors/fake-b' });
+    const connection = screen.getByRole('heading', { name: 'Connection' }).closest('.card') as HTMLElement;
+    expect(within(connection).getByText('fake-b-key')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Prices' })).toBeTruthy();
   });
 });

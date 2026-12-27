@@ -8,7 +8,8 @@
    holds all of it. Privacy is the column that gives way: it takes the room the other columns leave (Vendors.tsx
    gives it width 100%, and max-width 0 lets it be narrower than its pills), so a long claim is cut and the list
    does not scroll sideways for it. Under 1440px a row has no room for the host beside the adapter's tag, and
-   the column's header says Adapter alone. */
+   the column's header says Adapter alone. Under 1280px the list leaves whole columns out (Vendors.tsx: Key and
+   headers, then Price changes under 1152px), so from 1024px up the row fits beside the sidebar. */
 .rg .vb-nw{white-space:nowrap}
 .rg .vb-one{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
 .rg .vb-one > *{flex:none}
@@ -19,13 +20,13 @@
 .rg .vb-list .rg-badges > .pill:first-child{flex:0 1 auto;min-width:0;display:block;line-height:20px;overflow:hidden;text-overflow:ellipsis}
 .rg .vb-list .rg-priv{white-space:nowrap}
 .rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}
-@media (min-width:1200px){
+@media (min-width:1024px){
   .rg .vb-list td:has(> .dtbl-v > .rg-priv){max-width:0}
   .rg .vb-list .dtbl-v:has(> .rg-priv){overflow:hidden}
 }
-/* Narrower than that the other columns leave Privacy nothing: its first pill is cut at a fixed width, and the
+/* Narrower than 1024px the other columns leave Privacy nothing: its first pill is cut at a fixed width, and the
    list scrolls sideways as a table too wide for its page does. */
-@media (min-width:768px) and (max-width:1199px){
+@media (min-width:768px) and (max-width:1023px){
   .rg .vb-list .rg-badges > .pill:first-child{max-width:112px}
 }
 @media (min-width:768px) and (max-width:1439px){

@@ -36,4 +36,14 @@
   .tn .tn-cnt{flex-direction:row}
   .tn .tn-two{grid-template-columns:minmax(0,1fr)}
   .tn .tn-acts{justify-content:flex-start}
+  /* the keys and the picks (tn-rows2) are the kit's brief tables, whose phone row is one line. A key's mode, last
+     error and buttons, and a pick's model and who set it, have no other page to be read on, so these two keep
+     the second line every other table's phone row has: the row wraps again, its cells come back after the break,
+     also in a row with a chip after its name, and each says its label */
+  .tn .tn-rows2 .dtbl.brief .dtbl-row{flex-wrap:wrap;min-height:0;padding:11px 16px 12px;gap:6px 8px}
+  .tn .tn-rows2 .dtbl.brief .dtbl-row::before{display:block}
+  .tn .tn-rows2 .dtbl.brief .dtbl-row > td{order:4}
+  .tn .tn-rows2 .dtbl.brief .dtbl-row > .dtbl-aside{order:2;color:var(--muted);font-size:12.5px}
+  .tn .tn-rows2 .dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:inline-flex}
+  .tn .tn-rows2 .dtbl.brief .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
 }
