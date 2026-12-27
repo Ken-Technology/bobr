@@ -46,18 +46,27 @@
 .ch-bar.ch-open{opacity:.6}
 .ch-bar.ch-dim{opacity:.35}
 .ch-thr line{stroke:var(--series-fail);stroke-width:1.5;stroke-dasharray:5 4}
-.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500}
+/* the threshold's label ends where its line does; ringed in the color under the chart, so a series that crosses
+   it does not strike it through */
+.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500;paint-order:stroke;stroke:var(--ch-ground,var(--surface));stroke-width:3px;stroke-linejoin:round}
 /* a baseline band: the room between two values, in the neutral gray behind the lines, with its label over its
    top edge at the right */
 .ch-band{fill:var(--series-other);opacity:.14}
 .ch-plot .ch-band-t{fill:var(--muted);font-weight:500}
+/* a series' own band: the room between its low and its high at each point, in its color behind the lines, and
+   fainter still when its line steps back; the legend's line for the bands has a gray block for a swatch */
+.ch-rib{fill:var(--c);stroke:none;opacity:.14;transition:opacity 150ms var(--ease)}
+.ch-rib.ch-faded{opacity:.04}
+.ch-legend i.ch-rib-k{width:12px;height:8px;border-radius:2px;background:var(--series-other);opacity:.4}
 /* a flagged point: an amber ring around it, over the color under the chart, so the line shows through no ring */
 .ch-flag{fill:var(--ch-ground,var(--surface));stroke:var(--amber-dot);stroke-width:2;pointer-events:none}
 .ch-hit{cursor:crosshair}
 .ch-hit.ch-click{cursor:pointer}
 
 /* the tooltip: one for every series at that time, 180px to 280px wide (the chart narrows it to its room). The day
-   and the way to its calls share the first line, so it ends inside the plot. Only one with links takes the pointer. */
+   and the way to its calls share the first line. It is as long as its lines: in a short plot it lies over the
+   legend and the card's edge, and the chart moves it up by what would leave the window. Only one with links
+   takes the pointer. */
 .ch-tip{position:absolute;z-index:3;display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;min-width:180px;max-width:280px;padding:8px 10px;border-radius:10px;background:var(--raised);box-shadow:var(--sh-menu);font-size:12.5px;color:var(--text-2);pointer-events:none;opacity:0;transition:opacity 150ms var(--ease)}
 .dark .ch-tip{box-shadow:var(--sh-main)}
 .ch-tip.on{opacity:1}
@@ -109,6 +118,8 @@
 .ch-legend a{color:inherit}
 .ch-legend a:hover{text-decoration:underline;text-underline-offset:3px}
 .ch-legend li.ch-faded{opacity:.45}
+/* the series with no line to see, folded into one count */
+.ch-legend li.ch-fold{color:var(--muted);white-space:nowrap}
 
 /* dark: a filled bar is not the brightest thing on the page, and its legend dot is the same tone */
 .dark .ch-b .ch-bars:not(.ch-fail):not(.ch-other),.dark .ch-b .ch-legend i:not(.ch-fail):not(.ch-other),.dark .hb-t:not(.fail){opacity:.85}

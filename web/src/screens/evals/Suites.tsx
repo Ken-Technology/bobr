@@ -11,21 +11,24 @@ import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count, dateShort, NONE } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useObjects, useSharedGet } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
+import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { filterHref } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
-import { Button, Pill } from '../../ui/kit';
+import { Button } from '../../ui/kit';
 import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
+import { statusOf } from '../../ui/status';
 import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import {
@@ -52,8 +55,6 @@ import './suites.css';
 const RUNS = '/admin/v1/eval/runs';
 // TREND_RUNS is how many of a suite's newest runs its row reads: the trend draws up to 20.
 const TREND_RUNS = 20;
-
-const JUDGE_TONE = { gate: 'green', advisory: 'amber', uncalibrated: 'outline' } as const;
 
 const specOf = (o: ApiObject) => (o.spec ?? {}) as unknown as Partial<SuiteSpec>;
 const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
@@ -150,12 +151,15 @@ function useCalibrations(judges: string[]): Record<string, JudgeRead> {
   return reads;
 }
 
+// JudgeChip is a judge the suite names and where it stands, in the kit's words and tone (ui/status.ts): "Trusted",
+// "Not trusted yet", "Not calibrated", as the Judges list says them.
 function JudgeChip({ name, read }: { name: string; read?: JudgeRead }) {
   const { data, error } = read ?? {};
+  const status = data && statusOf(data.status);
   return (
     <span className="ev-jc" title={data?.reason}>
       <span className="mono">{name}</span>
-      {error ? <span className="muted">-</span> : data && <Pill tone={JUDGE_TONE[data.status]}>{data.status}</Pill>}
+      {error ? <span className="muted">-</span> : status && <Chip size="sm" tone={status.tone}>{status.word}</Chip>}
     </span>
   );
 }
@@ -281,7 +285,7 @@ export function SuitesPage(): ReactElement {
     { key: 'judges', header: 'Judges', phone: 'line', phoneLabel: true,
       cell: (o) => {
         const names = judgesOf(specOf(o));
-        return names.length ? <span className="ev-sj">{names.map((j) => <JudgeChip key={j} name={j} read={judges[j]} />)}</span> : null;
+        return names.length ? <span className="ev-sj">{names.map((j) => <JudgeChip key={j} name={j} read={lookup(judges, j)} />)}</span> : null;
       } },
     { key: 'actions', header: '', label: 'Actions', hideable: false, align: 'right',
       cell: (o) => (
@@ -294,13 +298,13 @@ export function SuitesPage(): ReactElement {
   const cols = useColumns('suites', columns);
   // none: the suites were read and there is none. While they load, and when they cannot be read, nothing says so.
   const none = !!all && all.length === 0;
-  // A sheet is drawn where its button is, so .su-new gives the editor back the page's alignment, text size and
-  // color, which the empty state would pass down to it.
+  // The editor's sheet is drawn where its button is, inside the empty state. A sheet starts its own text over
+  // (sheet.css), so it takes none of the empty state's centered, muted text.
   const empty: ListEmpty = changer
     ? {
       icon: 'eval', title: 'No suites yet',
       body: 'A suite says what good means for an operation: the cases it runs and the checks each answer must pass.',
-      action: <span className="su-new"><NewSuiteButton onSaved={suites.reload} /></span>,
+      action: <NewSuiteButton onSaved={suites.reload} />,
       link: HOW,
     }
     : {
@@ -310,7 +314,7 @@ export function SuitesPage(): ReactElement {
     };
   return (
     <div className="ev-page">
-      <SectionHeader tab="suites" actions={none ? undefined : <NewSuiteButton onSaved={suites.reload} />} />
+      <SectionHeader tab="suites" counts={{ suites: all?.length }} actions={none ? undefined : <NewSuiteButton onSaved={suites.reload} />} />
       {!none && (
         <Toolbar label="Suites" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search suites" help />

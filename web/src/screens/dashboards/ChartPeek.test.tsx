@@ -56,7 +56,7 @@ describe('a chart opened large', () => {
     expect(queries(sent).filter((q) => q.compare).map((q) => [q.measures, q.by, q.interval, q.compare, q.order])).toEqual([
       [['cost_usd'], ['operation'], 'day', 'previous', '-cost_usd'], [['cost_usd'], ['operation'], undefined, 'previous', '-cost_usd'],
     ]);
-    const all = `#/calls?q=&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`;
+    const all = `#/calls?since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`;
     expect(peek().getByText('By operation, per day')).toBeTruthy();
     expect(peek().getByRole('img', { name: 'Cost' })).toBeTruthy();
     // The card's total is the kit's header value, a link to the calls behind the chart.
@@ -97,6 +97,15 @@ describe('a chart opened large', () => {
     const found = within(peek().getByRole('table', { name: 'Calls behind this chart' }));
     await user.click(found.getByRole('link', { name: 'search.embed' }).closest('tr')!.querySelector('td:last-child')!);
     expect(location.hash).toBe('#/calls/call-2');
+  });
+
+  it('draws the calls with the call list\'s cells, and no calls page around them', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    const table = peek().getByRole('table', { name: 'Calls behind this chart' });
+    // The cells are styled under the table itself (screens/calls/calls.css), so the peek wraps it in its own box only.
+    expect(table.querySelector('.calls-name')).toBeTruthy();
+    expect(table.closest('.dash-pk-calls')).toBeTruthy();
+    expect(document.querySelector('.calls-page')).toBeNull();
   });
 
   it('narrows the plot and the calls to a line of the table, and to what the named keys leave for Others', async () => {
@@ -216,7 +225,24 @@ describe('a chart opened large', () => {
     const { calls: sent } = await renderSettled({ routes: routes(), hash: '#/dashboards/errors?chart=errors', search: '?fixture=empty' });
     expect(peek().getByText('No calls in this range')).toBeTruthy();
     expect(peek().queryByRole('table')).toBeNull();
-    expect(listed(sent)).toEqual([]);
+    // The one read of the ledger is the page's own, under the chart: whether the project has sent any call yet.
+    expect(listed(sent)).toEqual([{ limit: '1' }]);
+  });
+
+  it('keeps every row of the calls inside the card: the vendor\'s chips go under its name when the line is full', async () => {
+    await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    // The vendor is the table's last column, and its cell the call list's own: the name, then its chips.
+    const behind = within(peek().getByRole('table', { name: 'Calls behind this chart' }));
+    expect(heads(behind).at(-1)).toBe('Vendor');
+    const row = behind.getAllByRole('row').find((r) => r.classList.contains('dtbl-row'))!;
+    expect(row.lastElementChild!.querySelector('.calls-cell')).toBeTruthy();
+    expect(row.closest('.dash-pk-calls')).toBeTruthy();
+    // jsdom lays nothing out, so the rest reads the stylesheet, without its comments: every cell stays on one line
+    // but the last, whose chips wrap.
+    const wide = (await sheet()).split('@media (min-width:768px){')[1];
+    expect(wide).toContain('.dash-pk-calls :is(th,td){white-space:nowrap}');
+    expect(wide).toContain('.dash-pk-calls td:last-child{white-space:normal}');
+    expect(wide).toMatch(/\.dash-pk-calls td:last-child \.calls-cell\{flex-wrap:wrap[;}]/);
   });
 
   it('opens nothing for a chart the dashboard does not have', async () => {
@@ -225,3 +251,10 @@ describe('a chart opened large', () => {
     expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(6);
   });
 });
+
+async function sheet(): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/dashboards.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}

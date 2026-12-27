@@ -8,6 +8,7 @@ const fixed = (digits: number) =>
 const usd2 = fixed(2);
 const usdSmall = new Intl.NumberFormat('en-US', { minimumSignificantDigits: 2, maximumSignificantDigits: 2 });
 const whole = fixed(0);
+const one = fixed(1);
 const upTo2 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const sig4Plain = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 });
 const sig4Signed = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4, signDisplay: 'exceptZero' });
@@ -70,6 +71,24 @@ export function tokens(n: number): string {
   }
 }
 
+// compact is a count where a whole one has no room, a chart card's total: whole under a million, "1,204" and
+// "999,999", and from a million one decimal and M, "724.9M", "1.0M", from a billion B, "1.3B". The whole number
+// is count's, for the title of what shows this one. tokens is shorter still, and loses the decimal from 100 up.
+export function compact(n: number): string {
+  const a = Math.abs(n);
+  if (Math.round(a) < 1e6) return count(n);
+  // What one decimal rounds to a thousand millions is a billion.
+  const billions = a >= 1e9 || Number((a / 1e6).toFixed(1)) >= 1000;
+  return signed(n, one.format(a / (billions ? 1e9 : 1e6)) + (billions ? 'B' : 'M'));
+}
+
+// twoDecimals is a score, a mean or an agreement with two decimals: "0.82", "3.00", "1,234.50". One that rounds
+// to nothing has no sign: "0.00".
+export function twoDecimals(n: number): string {
+  const s = usd2.format(n);
+  return s === '-0.00' ? '0.00' : s;
+}
+
 // MINUS is the minus sign a change under zero is written with: as wide as the plus, and never read as a hyphen or
 // a range.
 const MINUS = '\u2212';
@@ -112,6 +131,11 @@ export function timeOfDay(iso: string): string {
 export function dateShort(iso: string): string {
   const d = new Date(iso);
   return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+}
+
+// dateTime is the date and the minute, "Nov 23, 14:03", in local time.
+export function dateTime(iso: string): string {
+  return `${dateShort(iso)}, ${timeOfDay(iso).slice(0, 5)}`;
 }
 
 // The call and trace pages write their times in UTC, the zone their filters read a date in, so a time

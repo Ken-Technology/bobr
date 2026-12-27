@@ -11,6 +11,7 @@ import { Popover } from '../../ui/Popover';
 import { RangeChip } from '../../ui/RangeChip';
 import { statusOf } from '../../ui/status';
 import { Toolbar } from '../../ui/Toolbar';
+import { rangeOf } from '../analytics/analytics';
 import { type DashAddress, RANGE_OPTIONS } from './address';
 
 const TEXT: Filter['op'][] = ['eq', 'prefix'];
@@ -67,27 +68,36 @@ function GroupBy({ value, options, onChange }: { value: string; options: GroupOp
 }
 
 // DashRange is the dashboard's range chip: the bar's, and the open chart's own, which covers the bar on a phone.
-export function DashRange({ address: a, onRange }: { address: DashAddress; onRange(range: string): void }): ReactElement {
+// It offers the last hour too, and with onDates a custom range, From and To: a fixed window for the address.
+export function DashRange({ address: a, onRange, onDates }: {
+  address: DashAddress;
+  onRange(range: string): void;
+  onDates?(since: string, until: string): void;
+}): ReactElement {
   // A fixed window in the address is one more row of the range menu, the one chosen.
   const dates = a.since && a.until ? `${utcStamp(a.since)} - ${utcStamp(a.until)}` : '';
   // The option carries its dates, so the closed chip shows them short ("Nov 10 to 12") and whole in its title.
-  const ranges = dates ? [...RANGE_OPTIONS, { value: 'dates', label: dates, since: a.since, until: a.until }] : RANGE_OPTIONS;
-  return <RangeChip value={dates ? 'dates' : a.range} options={ranges} onChange={(r) => r !== 'dates' && onRange(r)} />;
+  // So is a window the menu has no row for, which a saved view or an old address can bring ("90m", "14d").
+  // The last hour is the chip's own row ("Last hour"), not one of these.
+  const other = dates || a.range === '1h' || RANGE_OPTIONS.some((r) => r.value === a.range) ? [] : [{ value: a.range, label: `Last ${rangeOf(a.range).label}` }];
+  const ranges = dates ? [...RANGE_OPTIONS, { value: 'dates', label: dates, since: a.since, until: a.until }] : [...RANGE_OPTIONS, ...other];
+  return <RangeChip value={dates ? 'dates' : a.range} options={ranges} hour onCustom={onDates} onChange={(r) => r !== 'dates' && onRange(r)} />;
 }
 
-// DashBar draws the three controls. group is the grouping drawn now, one of groups' values; onRange, onGroup
-// and onWhere say what the person picked, and the page writes the address.
-export function DashBar({ address: a, group, groups, onRange, onGroup, onWhere }: {
+// DashBar draws the three controls. group is the grouping drawn now, one of groups' values; onRange, onDates,
+// onGroup and onWhere say what the person picked, and the page writes the address.
+export function DashBar({ address: a, group, groups, onRange, onDates, onGroup, onWhere }: {
   address: DashAddress;
   group: string;
   groups: GroupOption[];
   onRange(range: string): void;
+  onDates?(since: string, until: string): void;
   onGroup(group: string): void;
   onWhere(where: string): void;
 }): ReactElement {
   return (
     <Toolbar label="Dashboard" className="dash-tb">
-      <DashRange address={a} onRange={onRange} />
+      <DashRange address={a} onRange={onRange} onDates={onDates} />
       <GroupBy value={group} options={groups} onChange={onGroup} />
       <FilterBuilder fields={DASH_FIELDS} value={a.where} onChange={(w) => onWhere(w.trim())} />
     </Toolbar>

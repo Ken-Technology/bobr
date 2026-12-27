@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -58,6 +58,9 @@ describe("the project's own dashboards", () => {
     expect([links[7].textContent, links[7].getAttribute('href')]).toEqual(['Support costs', '#/dashboards/support-costs?range=24h']);
     // New dashboard is the strip's last item.
     expect(screen.getByRole('navigation', { name: 'Dashboards' }).lastElementChild).toBe(strip().getByRole('button', { name: 'New dashboard' }));
+    // It is the kit's quiet button, small, with its plus: no button of the strip's own.
+    expect(strip().getByRole('button', { name: 'New dashboard' }).className).toBe('btn gh sm dash-new');
+    expect(strip().getByRole('button', { name: 'New dashboard' }).querySelector('svg')).toBeTruthy();
     // A preset is bobr's own: no Add chart, and so no filled button.
     expect(filled()).toEqual([]);
   });
@@ -87,6 +90,9 @@ describe("the project's own dashboards", () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await user.click(screen.getByRole('button', { name: 'Add chart' }));
     const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    // The sheet is in the address.
+    expect(location.hash).toBe('#/dashboards/support-costs?add');
+    const entries = history.length;
     const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
     // Nothing is picked yet: the filled button waits for a metric, and the preview says so.
     expect(sheet.getByRole('button', { name: 'Add chart' })).toHaveProperty('disabled', true);
@@ -108,6 +114,9 @@ describe("the project's own dashboards", () => {
     expect(preview.getByRole('heading', { level: 3, name: 'Error rate by operation' }).closest('[inert]')).toBeNull();
     await user.click(sheet.getByRole('button', { name: 'Add chart' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    // Saved, the dashboard's address takes the sheet's place in the history: Back does not open the form again.
+    expect(location.hash).toBe('#/dashboards/support-costs');
+    expect(history.length).toBe(entries);
     const added = { title: 'Error rate by operation', type: 'line', span: 1, query: { measures: ['error_rate'], by: ['operation'] } };
     expect(writes(calls)).toHaveLength(1);
     expect(writes(calls)[0].slice(0, 3)).toEqual(['PUT', '/admin/v1/views/support-costs', '']);
@@ -153,6 +162,8 @@ describe("the project's own dashboards", () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs' });
     await menu(user, 'More for Error rate', 'Edit chart');
     const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+    // The address names the chart by its key, as chart= does: the second of three.
+    expect(location.hash).toBe('#/dashboards/support-costs?edit=c2');
     expect(shown(sheet, 'Metric')).toBe('Error rate');
     expect(sheet.queryByRole('combobox', { name: 'From a saved view' })).toBeNull();
     // Nothing changed yet: Save chart waits.
@@ -162,6 +173,7 @@ describe("the project's own dashboards", () => {
     await user.click(sheet.getByRole('button', { name: 'Save chart' }));
     await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Failing calls', 'Calls by vendor']));
     expect(await screen.findByText('Saved the chart Failing calls.')).toBeTruthy();
+    expect(location.hash).toBe('#/dashboards/support-costs');
 
     // By keyboard: Enter opens the menu on its first row, the arrow goes down to Move earlier, Enter moves the chart.
     screen.getByRole('button', { name: 'More for Failing calls' }).focus();
@@ -184,6 +196,58 @@ describe("the project's own dashboards", () => {
     await waitFor(() => expect(cards()).toEqual(['Failing calls', 'Cost by model', 'Calls by vendor']));
     expect(await screen.findByText('Put back the chart Failing calls.')).toBeTruthy();
     expect(writes(calls).map((w) => w[3]!.length)).toEqual([3, 3, 2, 3]);
+  });
+
+  it('keep the Add chart sheet over a reload, and close it to the dashboard\'s own address', async () => {
+    const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&add' });
+    const sheet = within(screen.getByRole('dialog', { name: 'Add chart' }));
+    expect(sheet.getByRole('button', { name: 'Add chart' })).toHaveProperty('disabled', true);
+    // The dashboard is drawn under it, over the address's range.
+    expect(cards().slice(0, 3)).toEqual(SAVED);
+    await user.click(sheet.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add chart' })).toBeNull());
+    expect(location.hash).toBe('#/dashboards/support-costs?range=24h');
+  });
+
+  it('keep the Edit chart sheet over a reload, on the chart the address names', async () => {
+    const { user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?edit=c3' });
+    const sheet = within(screen.getByRole('dialog', { name: 'Edit chart' }));
+    expect(shown(sheet, 'Metric')).toBe('Calls');
+    expect((sheet.getByRole('textbox', { name: 'Title' }) as HTMLInputElement).value).toBe('Calls by vendor');
+    // Escape closes it, as the cross does.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit chart' })).toBeNull());
+    expect(location.hash).toBe('#/dashboards/support-costs');
+  });
+
+  it('open no sheet the address cannot mean, and put the address right', async () => {
+    // No fourth chart.
+    await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&edit=c4' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/dashboards/support-costs?range=24h');
+    expect(cards()).toEqual(SAVED);
+  });
+
+  it('open no sheet for who may not change the dashboard, or on one that is full', async () => {
+    const first = await renderSettled({ routes: [reader, ...withViews(shared('team', [calls1]))], hash: '#/dashboards/team?add' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/dashboards/team');
+    expect(writes(first.calls)).toEqual([]);
+    cleanup();
+
+    const many = Array.from({ length: 24 }, (_, i): DashboardChart => ({ ...calls1, title: `Calls ${i + 1}` }));
+    await renderSettled({ routes: withViews(shared('team', many)), hash: '#/dashboards/team?add' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.hash).toBe('#/dashboards/team');
+    // A full dashboard still changes the charts it has.
+    cleanup();
+    await renderSettled({ routes: withViews(shared('team', many)), hash: '#/dashboards/team?edit=c24' });
+    expect(within(screen.getByRole('dialog', { name: 'Edit chart' })).getByRole<HTMLInputElement>('textbox', { name: 'Title' }).value).toBe('Calls 24');
+  });
+
+  it('leave the sheet behind on the way to another dashboard', async () => {
+    await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards/support-costs?range=24h&add' });
+    expect(strip().getByRole('link', { name: 'Errors', hidden: true }).getAttribute('href')).toBe('#/dashboards/errors?range=24h');
   });
 
   it('put a removed chart back among the charts the dashboard holds by then', async () => {
@@ -213,7 +277,7 @@ describe("the project's own dashboards", () => {
     await user.clear(name);
     await user.type(name, 'Cost by operation');
     await user.click(create);
-    expect(dialog.getByText('Cost by operation is a view of the analytics page. Pick another name.')).toBeTruthy();
+    expect(dialog.getByText('Cost by operation is a saved chart view. Pick another name.')).toBeTruthy();
     expect(writes(calls)).toEqual([]);
     await user.clear(name);
     // Plain words in, the stored name derived: a comma cannot be kept, so the field says how the name will read.

@@ -48,15 +48,20 @@ describe('inbox stylesheet', () => {
     expect(wide).toMatch(/\.ib \.ib-list \.dtbl-row > \.dtbl-ck input\{margin-top:3px\}/);
   });
 
-  it("draws the actions of a box that asks for outlines as outline buttons, on any page: the kit's outline, at rest, on hover and held", () => {
-    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri\{background:var\(--surface\);box-shadow:inset 0 0 0 1px var\(--line\);color:var\(--text\)\}/);
-    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri:hover\{background:var\(--hover\)\}/);
-    expect(css).toMatch(/\n\.ib-outline > \.btn\.pri:disabled:hover,\.ib-outline > \.btn\.pri\[aria-disabled="true"\]:hover\{background:var\(--surface\)\}/);
+  it('repaints no button: a box that asks for outlines gets outline buttons from its actions', () => {
+    expect(css).not.toMatch(/\.btn\b/);
+    expect(css).not.toContain('ib-outline');
   });
 
-  it("sets a count on the switch faint, and leaves a tab's count to the shell", () => {
-    expect(css).toMatch(/\.ib \.ib-n\{margin-left:6px;font-size:12\.5px;font-weight:400;color:var\(--faint\);font-variant-numeric:tabular-nums\}/);
+  it("sets a count on the switch as the Budgets switch sets its own, and leaves a tab's count to the shell", () => {
+    // One space before it, the label's size and weight, faint, and muted on the chip that is on (budgets.css, .bud-n).
+    expect(css).toMatch(/\.ib \.ib-n\{color:var\(--faint\);font-variant-numeric:tabular-nums\}/);
+    expect(css).toMatch(/\.ib \.seg button\.on \.ib-n\{color:var\(--muted\)\}/);
     expect(css).not.toMatch(/\.tab\b/);
+  });
+
+  it('writes why Apply is off over the docked bar, in the muted text of a note', () => {
+    expect(css).toMatch(/\.ib \.ib-why\{flex:none;margin:0;padding:8px 20px;border-top:1px solid var\(--line\);font-size:13px;line-height:1\.5;color:var\(--muted\)\}/);
   });
 
   it("sets a row's last line, its group and time, muted under its details", () => {
@@ -70,7 +75,7 @@ describe('inbox stylesheet', () => {
 
   it('starts every rule with a class of its own, or the dialog and the drawer its parts are drawn in', () => {
     const selectors = (css.match(/[^{}]+(?=\{)/g) ?? []).flatMap((s) => s.split(',')).map((s) => s.trim()).filter((s) => s && !s.startsWith('@'));
-    expect(selectors.filter((s) => !/^(\.ib[ .{]|\.ib$|\.ib-next|\.ib-outline > |\.dlg\.ib-fix |\.bulk-dr \.ib-)/.test(s))).toEqual([]);
+    expect(selectors.filter((s) => !/^(\.ib[ .{]|\.ib$|\.ib-next|\.dlg\.ib-fix |\.bulk-dr \.ib-)/.test(s))).toEqual([]);
     expect(css).not.toMatch(/\.(chip|si|tb|srch|fbld|fchip|lbody|toast|pop|hc)\b/);
   });
 });

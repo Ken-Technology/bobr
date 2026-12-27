@@ -68,8 +68,9 @@ describe('suites tab', () => {
   it('opens after Runs among the Evals tabs', async () => {
     at('#/suites');
     const tabs = await screen.findByRole('navigation', { name: 'Evals' });
-    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']);
-    const on = within(tabs).getByRole('link', { name: 'Suites' });
+    // A tab's label is its first text; a tab over a list has its count after it ("Suites 3").
+    expect(within(tabs).getAllByRole('link').map((a) => a.firstChild!.textContent)).toEqual(['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']);
+    const on = within(tabs).getByRole('link', { name: /^Suites( \d+)?$/ });
     expect(on.getAttribute('href')).toBe('#/suites');
     expect(on.getAttribute('aria-current')).toBe('page');
     const sidebar = within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Evals' });
@@ -238,9 +239,10 @@ describe('suites tab', () => {
     const chip = async (name: string, judge: string) =>
       (await within(await findSuite(name)).findByText(judge, { selector: '.ev-jc > .mono' })).closest('.ev-jc') as HTMLElement;
     const helpful = await chip('support-quality', 'helpful');
-    expect(await within(helpful).findByText('advisory')).toBeTruthy();
+    // The judge's status in the kit's words and tone (ui/status.ts), as the Judges list says it.
+    expect((await within(helpful).findByText('Not trusted yet')).className).toBe('chip warn sm');
     expect(helpful.getAttribute('title')).toBe('too few held-out labels');
-    expect(await within(await chip('support-pairwise', 'helpful-pair')).findByText('uncalibrated')).toBeTruthy();
+    expect((await within(await chip('support-pairwise', 'helpful-pair')).findByText('Not calibrated')).className).toBe('chip sm');
     expect((await findSuite('support-smoke')).querySelectorAll('.ev-jc')).toHaveLength(0);
   });
 
@@ -248,7 +250,7 @@ describe('suites tab', () => {
     at('#/suites', [answer('GET', '/admin/v1/eval/judges/helpful/calibration', { judge: 'helpful', version: 3, status: 'gate', calibration: null, history: [] })]);
     const quality = await findSuite('support-quality');
     const helpful = (await within(quality).findByText('helpful', { selector: '.ev-jc > .mono' })).closest('.ev-jc') as HTMLElement;
-    expect(await within(helpful).findByText('gate')).toBeTruthy();
+    expect((await within(helpful).findByText('Trusted')).className).toBe('chip ok sm');
   });
 
   it("keeps the table when one suite's reads fail", async () => {
@@ -271,7 +273,7 @@ describe('suites tab', () => {
 
   it('reads each judge once, however many suites name it', async () => {
     const { calls } = at('#/suites', [answer('GET', '/admin/v1/objects/suite', ['s-a', 's-b', 's-c'].map((n) => suite(n)))]);
-    await waitFor(() => expect(screen.getAllByText('advisory')).toHaveLength(3));
+    await waitFor(() => expect(screen.getAllByText('Not trusted yet')).toHaveLength(3));
     expect(calls.filter((c) => c.path === '/admin/v1/eval/judges/helpful/calibration')).toHaveLength(1);
   });
 
@@ -315,8 +317,11 @@ describe('suites tab', () => {
     // The page's one New suite is the empty state's: the header drops its own, and there is no toolbar and no table.
     expect(screen.getAllByRole('button', { name: 'New suite' })).toHaveLength(1);
     const add = within(empty).getByRole('button', { name: 'New suite' });
-    expect(add.closest('.su-new')).toBeTruthy();
-    expect(await cssOf('suites.css')).toContain('.ev-page .su-new{display:contents;text-align:left;font-size:14px;color:var(--text)}');
+    // Its sheet is drawn here, inside the empty state's centered, muted text, and takes none of it: every sheet
+    // starts its own text over, so the page needs no wrapper and no rule for that.
+    expect(add.parentElement!.className).toBe('empty-a');
+    expect(await cssOf('suites.css')).not.toContain('su-new');
+    expect(await cssOf('suite-editor.css')).not.toContain('se-host');
     // Beside the button, the quiet link to what a suite is, in a new tab.
     const how = within(empty).getByRole('link', { name: 'How suites work' });
     expect(how.getAttribute('href')).toBe(DOCS);
@@ -324,7 +329,8 @@ describe('suites tab', () => {
     expect(screen.queryByRole('toolbar', { name: 'Suites' })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Suites' })).toBeNull();
     await user.click(add);
-    expect(await screen.findByRole('dialog')).toBeTruthy();
+    const sheet = await screen.findByRole('dialog');
+    expect([sheet.classList.contains('sht'), empty.contains(sheet)]).toEqual([true, true]);
     cleanup();
     // A filter left in the address does not turn "none yet" into "none match".
     at('#/suites?q=smoke', [READER, answer('GET', '/admin/v1/objects/suite', [])]);
@@ -469,10 +475,15 @@ describe('suites tab', () => {
   });
 
   it('keeps violet for selection and focus: the trend and a hovered score are the text\'s own', async () => {
-    const css = await cssOf('suites.css');
-    expect(css).toContain('.ev-page .su-list .ev-tp circle{fill:var(--text-2)}');
-    expect(css).toContain('.ev-page .su-list .su-res:hover b{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}');
-    expect(css).not.toContain('violet');
+    // The rules are the evals sheet's own: the trend's points are the text's grey, and a hovered result underlines
+    // its score. The Suites sheet has nothing to undo.
+    const css = await cssOf('evals.css');
+    expect(css).toContain('.ev-page .ev-tp circle{fill:var(--text-2)}');
+    expect(css).toContain('.ev-page .ev-ls:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}');
+    for (const rule of css.split('}')) if (/\.ev-(ls|tp)\b/.test(rule)) expect(rule).not.toContain('violet');
+    const own = await cssOf('suites.css');
+    expect(own).not.toContain('violet');
+    expect(own).not.toMatch(/\.ev-tp|\.su-res:hover/);
   });
 
   it('draws the skeleton of a list while the suites load', async () => {

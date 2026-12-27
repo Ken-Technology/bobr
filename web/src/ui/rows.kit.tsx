@@ -286,8 +286,8 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="neutral, with an icon, mono">
             <span className="chips"><Chip>3 steps</Chip><Chip icon="clock">820 ms</Chip><Chip mono>large-1</Chip></span>
           </It>
-          <It note="ok, warn, fail">
-            <span className="chips"><Chip tone="ok">helpful 0.92</Chip><Chip tone="warn">stale</Chip><Chip tone="fail" icon="clock">5.5 s</Chip></span>
+          <It note="ok, run (the same green: bobr at work), warn, fail">
+            <span className="chips"><Chip tone="ok">helpful 0.92</Chip><Chip tone="run">Catching up</Chip><Chip tone="warn">stale</Chip><Chip tone="fail" icon="clock">5.5 s</Chip></span>
           </It>
           <It note="a tag is outlined; small is 20px, for a tree row">
             <span className="chips"><Chip outline>beta</Chip><Chip size="sm" icon="clock">210 ms</Chip><Chip size="sm" outline>retry</Chip></span>
@@ -430,7 +430,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'Tabs with counts',
     render: () => (
       <div className="kit-row">
-        <It grow note="a section's tabs take counts by tab (SectionHeader counts), the row under a header a count per tab: muted after the label, in the tab's color on the tab that is on">
+        <It grow note="a section's tabs take counts by tab (SectionHeader counts), the row under a header a count per tab: muted after the label, in the tab's color on the tab that is on; a count of 0 (People) draws no number">
           <div className="kit-frame">
             <SubTabs label="Agents, with counts" value="agents" tabs={[
               { value: 'agents', label: 'Agents', href: '#/kit/rows', count: 6 },

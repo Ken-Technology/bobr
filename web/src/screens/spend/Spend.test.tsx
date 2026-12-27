@@ -51,6 +51,19 @@ const spend: FixtureRoute = {
   reply: (req) => ({ body: { rows: ROWS[req.query.get('by') ?? 'group']?.[req.query.get('since')!.slice(0, 7)] ?? [] } }),
 };
 
+// rowOf is the breakdown's row that holds el. valueOf is the value of its nth cell, without the label a phone shows
+// before it: 1 is Calls, 2 Spend, 3 Share, 4 the change.
+const rowOf = (el: Element) => el.closest('tr') as HTMLElement;
+const valueOf = (tr: Element, n: number) => tr.children[n].querySelector('.dtbl-v')!.textContent;
+// countOf is what the breakdown's footer says it holds: the card's own status line, not a toast's or the shell's.
+const countOf = () => (screen.getByRole('heading', { name: 'Breakdown' }).closest('.card') as HTMLElement).querySelector('.sp-bd [role="status"]')?.textContent;
+// pending never answers, so the first read stays on its way.
+const pending: FixtureRoute = { method: 'GET', path: '/admin/v1/spend', reply: () => new Promise<never>(() => undefined) };
+// only answers month (the first 7 characters of since) with rows, and every other month with none.
+const only = (month: string, rows: ReturnType<typeof row>[]): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/spend', reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith(month) ? rows : [] } }),
+});
+
 describe('spend', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -73,8 +86,8 @@ describe('spend', () => {
     expect(nov?.query.get('by')).toBe('group');
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('since') === '2026-10-01T00:00:00Z')).toBe(true);
 
-    const support = screen.getByRole('button', { name: 'Show support on the chart' }).closest('.tr')!;
-    const search = screen.getByRole('button', { name: 'Show search on the chart' }).closest('.tr')!;
+    const support = rowOf(screen.getByRole('button', { name: 'Show support on the chart' }));
+    const search = rowOf(screen.getByRole('button', { name: 'Show search on the chart' }));
     expect(support.textContent).toContain('$300.00');
     expect(support.textContent).toContain('60%');
     expect(support.textContent).toContain('+100.0%');                       // 300 against 150
@@ -105,15 +118,15 @@ describe('spend', () => {
 
     await user.click(screen.getByRole('button', { name: 'Variant' }));
     expect(window.location.hash).toBe('#/spend?by=variant');
-    const b = (await screen.findByRole('button', { name: 'Show b on the chart' })).closest('.tr')!;
+    const b = rowOf(await screen.findByRole('button', { name: 'Show b on the chart' }));
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'variant')).toBe(true);
     expect(b.textContent).toContain('$100.00');
-    expect(screen.getByRole('button', { name: 'Show default on the chart' }).closest('.tr')!.textContent).toContain('$400.00');
-    expect(screen.getByText('Variant', { selector: '.th span' })).toBeTruthy();
+    expect(rowOf(screen.getByRole('button', { name: 'Show default on the chart' })).textContent).toContain('$400.00');
+    expect(screen.getByRole('columnheader', { name: 'Variant' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Tenant' }));
     expect(window.location.hash).toBe('#/spend?by=tenant');
-    expect((await screen.findByRole('button', { name: 'Show t-acme on the chart' })).closest('.tr')!.textContent).toContain('$300.00');
+    expect(rowOf(await screen.findByRole('button', { name: 'Show t-acme on the chart' })).textContent).toContain('$300.00');
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'tenant')).toBe(true);
     expect(screen.getByText('No tenant')).toBeTruthy();                     // calls with no tenant
   });
@@ -143,13 +156,13 @@ describe('spend', () => {
     const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=tenant' });
     expect((await screen.findByRole('link', { name: 'Calls of t-acme' })).getAttribute('href'))
       .toBe('#/calls?tenant=t-acme&since=2026-11-01&until=2026-12-01');
-    expect(screen.getByText('No tenant').closest('.tr')!.querySelector('a')).toBeNull();
+    expect(rowOf(screen.getByText('No tenant')).querySelector('a')).toBeNull();
 
     // The calls screen has no variant filter: a variant row keeps its key button, and its count is plain text.
     await user.click(screen.getByRole('button', { name: 'Variant' }));
-    const b = (await screen.findByRole('button', { name: 'Show b on the chart' })).closest('.tr')!;
+    const b = rowOf(await screen.findByRole('button', { name: 'Show b on the chart' }));
     expect(b.querySelector('a')).toBeNull();
-    expect(b.children[1].textContent).toBe('3');
+    expect(valueOf(b, 1)).toBe('3');
     expect(screen.queryAllByRole('link', { name: /^Calls of/ })).toEqual([]);
 
     // Selecting a variant follows it in the chart, and a day of it opens nothing.
@@ -167,11 +180,11 @@ describe('spend', () => {
     await screen.findByText('$500.00');
     await user.click(screen.getByRole('button', { name: 'Caller' }));
     expect(window.location.hash).toBe('#/spend?by=caller');
-    const web = (await screen.findByRole('button', { name: 'Show checkout-web on the chart' })).closest('.tr')!;
+    const web = rowOf(await screen.findByRole('button', { name: 'Show checkout-web on the chart' }));
     expect(web.textContent).toContain('$300.00');
-    expect(screen.getByRole('button', { name: 'Show ana@example.com on the chart' }).closest('.tr')!.textContent).toContain('$180.00');
+    expect(rowOf(screen.getByRole('button', { name: 'Show ana@example.com on the chart' })).textContent).toContain('$180.00');
     expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'caller')).toBe(true);
-    expect(screen.getByText('Caller', { selector: '.th span' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Caller' })).toBeTruthy();
     expect(screen.getByText('No caller')).toBeTruthy();                     // calls with no caller
     // The calls screen has no caller filter: a caller row keeps its key button and links nowhere.
     expect(web.querySelector('a')).toBeNull();
@@ -240,17 +253,6 @@ describe('spend', () => {
     expect(within(head).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
   });
 
-  it('links a breakdown name to its calls that month, and picks it for the chart with the button beside it', async () => {
-    const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
-    const name = await screen.findByRole('link', { name: 'support' });
-    expect(name.className).toBe('ent mono spend-key');
-    expect(name.getAttribute('href')).toBe(screen.getByRole('link', { name: 'Calls of support' }).getAttribute('href'));
-    const pick = screen.getByRole('button', { name: 'Show support on the chart' });
-    expect(pick.getAttribute('aria-pressed')).toBe('false');
-    await user.click(pick);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Show support on the chart' }).getAttribute('aria-pressed')).toBe('true'));
-  });
-
   it('draws today apart from the closed days, so a partial day does not look like a fall', async () => {
     renderWithApp({ routes: [spend], hash: '#/spend' });
     await screen.findByText('$500.00');
@@ -282,11 +284,15 @@ describe('spend', () => {
     // metered-op is 129% used; tenant-cap and watch are at 100%, by name; fake-a-monthly (alert, 82%) would be fourth.
     expect(rows.map((r) => r.querySelector('a')!.textContent)).toEqual(['metered-op', 'tenant-cap', 'watch']);
     const name = within(rows[0]).getByRole('link', { name: 'metered-op' });
-    expect([name.getAttribute('href'), name.className]).toEqual(['#/budget/metered-op', 'ent mono sp-near-name']);
-    expect(rows[0].querySelector('.st')!.textContent).toBe('over, not blocking');
+    expect([name.getAttribute('href'), name.className]).toEqual(['#/budget/metered-op', 'ent sp-near-name']);
+    // The state is the Budgets list's own mark, with its words beside it.
+    const said = `${rows[0].textContent} ${[...rows[0].querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join(' ')}`;
+    expect(said).toMatch(/over, not blocking/i);
+    expect(rows[0].querySelector('.si-w')!.getAttribute('data-tone')).toBe('warn');
     expect(within(rows[0]).getByRole('meter', { name: 'metered-op used' }).getAttribute('aria-valuenow')).toBe('129');
     expect(rows[0].querySelector('.bud-amt')!.textContent).toMatch(/ of 7/);
-    expect(within(card).getByRole('link', { name: 'See all 6 budgets' }).getAttribute('href')).toBe('#/budgets');
+    const all = within(card).getByRole('link', { name: 'See all 6 budgets' });
+    expect([all.getAttribute('href'), all.className]).toEqual(['#/budgets', 'qlink']);
     // Under the figures, above Daily spend.
     const daily = screen.getByRole('heading', { name: 'Daily spend' });
     expect(document.querySelector('.spend-stats')!.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -317,8 +323,10 @@ describe('spend', () => {
     expect(screen.queryByRole('heading', { name: 'Near a limit' })).toBeNull();
     expect(screen.queryByText('budgets are down')).toBeNull();
     cleanup();
+    // A past month has no card. The budgets are still read, once, for the count on the Budgets tab.
     const { calls } = await renderSettled({ routes: [spend, ...budgetFixtures()], hash: '#/spend?month=2026-10' });
-    expect(calls.some((c) => c.path === '/admin/v1/budgets')).toBe(false);
+    expect(screen.queryByRole('heading', { name: 'Near a limit' })).toBeNull();
+    expect(calls.filter((c) => c.path === '/admin/v1/budgets')).toHaveLength(1);
   });
 
   it('projects nothing on the 1st, when no day of the month has ended', async () => {
@@ -337,37 +345,9 @@ describe('spend', () => {
   it('tops the figures on one line and fills the share bars grey', async () => {
     const css = await cssOf('spend.css');
     expect(css).toMatch(/\.spend \.spend-stats\{[^}]*align-items:flex-start/);
-    const bar = css.match(/\.spend \.share \.bar i\{([^}]*)\}/)![1];
+    const bar = css.match(/\.spend \.sp-bar i\{([^}]*)\}/)![1];
     expect(bar).toContain('background:var(--text-2)');
     expect(bar).not.toContain('--violet');
-  });
-
-  it('opens the calls behind a number, and filters by group or operation', async () => {
-    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
-    await screen.findByText('$500.00');
-    expect(screen.getByRole('link', { name: 'Calls of support' }).getAttribute('href'))
-      .toBe('#/calls?group=support&since=2026-11-01&until=2026-12-01');
-
-    await user.type(screen.getByLabelText('Filter spend'), 'operation:support.reply{Enter}');
-    expect(window.location.hash).toContain('operation=support.reply');
-    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('operation') === 'support.reply')).toBe(true);
-    expect((await screen.findByRole('link', { name: 'Calls of support' })).getAttribute('href'))
-      .toBe('#/calls?operation=support.reply&group=support&since=2026-11-01&until=2026-12-01');
-  });
-
-  it('steps between months and back to this one', async () => {
-    const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=operation' });
-    await screen.findByText('Spent this month');
-    expect(screen.getByRole('button', { name: 'Next month' }).hasAttribute('disabled')).toBe(true);
-
-    await user.click(screen.getByRole('button', { name: 'Previous month' }));
-    expect(window.location.hash).toBe('#/spend?by=operation&month=2026-10');
-    expect(await screen.findByText('Spent in October 2026')).toBeTruthy();
-    expect(screen.getByText('No calls in October 2026.')).toBeTruthy();
-
-    await user.click(screen.getByRole('button', { name: 'October 2026' }));
-    expect(window.location.hash).toBe('#/spend?by=operation');
-    expect(await screen.findByText('Spent this month')).toBeTruthy();
   });
 
   it('counts calls from the total, so a call that fell back counts once', async () => {
@@ -389,7 +369,7 @@ describe('spend', () => {
     const tile = screen.getAllByText('Calls').map((e) => e.closest('.stat')).find((e) => e !== null)!;
     expect(tile.querySelector('.mid')!.textContent).toBe('1');               // not 2, the sum of the rows
     expect(screen.getByText('1 call had no price and counts as $0.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Show fake-a on the chart' }).closest('.tr')!.textContent).toContain('$0.0000040');
+    expect(rowOf(screen.getByRole('button', { name: 'Show fake-a on the chart' })).textContent).toContain('$0.0000040');
   });
 
   it('opens the failed attempts of a past month', async () => {
@@ -403,16 +383,6 @@ describe('spend', () => {
     expect(link.getAttribute('href')).toBe('#/calls?group=support&status=error&since=2026-10-01&until=2026-11-01');
     expect(screen.getByText('Nothing spent in September')).toBeTruthy();
     expect(screen.getByRole('link', { name: '$20.00' }).getAttribute('href')).toBe('#/calls?group=support&since=2026-10-01&until=2026-11-01');
-  });
-
-  it('says free text filters nothing here', async () => {
-    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
-    await screen.findByText('$500.00');
-    await user.type(screen.getByLabelText('Filter spend'), 'group:search refunds{Enter}');
-    expect(await screen.findByText('Filter with group: or operation:.')).toBeTruthy();
-    expect(window.location.hash).toBe('#/spend?group=search');
-    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('group') === 'search')).toBe(true);
-    expect((screen.getByLabelText('Filter spend') as HTMLInputElement).value).toBe('group:search refunds');
   });
 
   it("opens a day's calls from the chart, of the selected key", async () => {
@@ -456,7 +426,8 @@ describe('spend', () => {
     await user.click(screen.getByRole('button', { name: 'Operation' }));
     expect(window.location.hash).toBe('#/spend?by=operation');
     await screen.findByRole('button', { name: 'Show support.reply on the chart' });
-    const asked = calls.filter((c) => c.path === '/admin/v1/spend');
+    // The overview's own reads are by day. The read for the count on the Tenants tab is not one of them.
+    const asked = calls.filter((c) => c.path === '/admin/v1/spend' && c.query.has('interval'));
     expect(asked.length).toBeGreaterThanOrEqual(4);
     expect(asked.some((c) => c.query.has('limit'))).toBe(false);
   });
@@ -473,35 +444,14 @@ describe('spend', () => {
 
     const none = await screen.findByText('No group');
     expect(none.classList.contains('mono')).toBe(false);
-    const tr = none.closest('.tr')!;
+    const tr = rowOf(none);
     expect(tr.querySelector('button')).toBeNull();
     expect(tr.querySelector('a')).toBeNull();
     expect(screen.getAllByRole('link', { name: /^Calls of/ }).map((a) => a.getAttribute('aria-label'))).toEqual(['Calls of support']);
+    expect(countOf()).toBe('1 group'); // the row with no group is a row, not a key
     // An empty key in the address selects nothing.
     expect(screen.getByRole('img', { name: 'Daily spend, November 2026 against October 2026' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Daily spend' })).toBeTruthy();
-  });
-
-  it('says when the month has no calls yet', async () => {
-    renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend' });
-    expect(await screen.findByText('No calls in November yet.')).toBeTruthy();
-  });
-
-  it('says when the filter matches nothing, and links to the month without it', async () => {
-    const { user } = renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend?by=operation&group=nope' });
-    expect(await screen.findByText('No calls in November match this filter.')).toBeTruthy();
-    expect(screen.getByText('Nothing spent on Oct 1\u201323')).toBeTruthy();  // the same days of last month
-    // An all-zero month has no scale: the chart draws its $0 baseline and no gridline or label above it.
-    const chart = screen.getByRole('img', { name: /^Daily spend/ });
-    expect(chart.querySelectorAll('line.g-line')).toHaveLength(1);
-    expect([...chart.querySelectorAll('text')].map((t) => t.textContent).filter((t) => t!.startsWith('$'))).toEqual(['$0']);
-    const clear = screen.getByRole('link', { name: 'Clear the filter' });
-    expect(clear.getAttribute('href')).toBe('#/spend?by=operation');
-
-    await user.click(clear);
-    expect(window.location.hash).toBe('#/spend?by=operation');
-    expect(await screen.findByText('No calls in November yet.')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Clear the filter' })).toBeNull();
   });
 
   it('counts one unpriced call in the singular', async () => {
@@ -535,8 +485,8 @@ describe('spend', () => {
     renderWithApp({ routes: [down], hash: '#/spend' });
     expect(await screen.findByText(/against \$200\.00 on Oct 1\u201323/)).toBeTruthy();
     expect(screen.getByText('\u221250.0%', { selector: '.dl b' })).toBeTruthy();
-    const tr = screen.getByRole('link', { name: 'support' }).closest('.tr') as HTMLElement;
-    expect(tr.lastElementChild!.textContent).toBe('\u221250.0%');
+    const tr = rowOf(screen.getByRole('link', { name: 'support' }));
+    expect(valueOf(tr, 4)).toBe('\u221250.0%');
     expect(document.body.textContent).not.toContain('-50.0%');
   });
 
@@ -590,5 +540,282 @@ describe('spend', () => {
     renderWithApp({ routes: [spend], hash: '#/spend?by=variant&key=default' });
     expect((await screen.findByRole('heading', { name: 'Daily spend: default' })).querySelector('a')).toBeNull();
     expect(screen.queryByRole('link', { name: 'default' })).toBeNull();
+  });
+
+  it('puts the month and the filter on one toolbar under the header, and nothing in the header', async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+    const bar = screen.getByRole('toolbar', { name: 'Spend' });
+    const stepper = within(bar).getByRole('group', { name: 'Month' });
+    expect([...stepper.querySelectorAll('button')].map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Previous month', 'Month: November 2026', 'Next month']);
+    expect(within(bar).getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    // The stepper comes first, where a list has its range chip.
+    expect(stepper.compareDocumentPosition(within(bar).getByRole('button', { name: 'Add filter' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const header = document.querySelector('.spend .hdr') as HTMLElement;
+    expect(within(header).queryByRole('button', { name: /month/i })).toBeNull();
+    expect(header.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByLabelText('Filter spend')).toBeNull();
+    // The page's column is the kit's wide one, so it starts at the toolbar's left edge; sp-col brings it up under the toolbar.
+    expect(document.querySelector('.spend .scroll > .content.wide.sp-col')).toBeTruthy();
+  });
+
+  it('steps between months, picks one from the menu, and comes back to this one', async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend?by=operation' });
+    await screen.findByText('Spent this month');
+    expect(screen.getByRole('button', { name: 'Next month' }).hasAttribute('disabled')).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    expect(window.location.hash).toBe('#/spend?by=operation&month=2026-10');
+    // Nothing was spent by operation in October or September: the page says so and offers the way back.
+    expect(await screen.findByText('No spend in October 2026')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Month: October 2026' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Next month' }).hasAttribute('disabled')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Back to this month' }));
+    expect(window.location.hash).toBe('#/spend?by=operation');
+    expect(await screen.findByText('Spent this month')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Month: November 2026' }));
+    const months = await screen.findAllByRole('menuitemradio');
+    expect(months).toHaveLength(12);
+    expect([months[0].textContent, months[1].textContent, months[11].textContent]).toEqual(['November 2026', 'October 2026', 'December 2025']);
+    expect(months[0].getAttribute('aria-checked')).toBe('true');
+    await user.click(months[1]);
+    expect(window.location.hash).toBe('#/spend?by=operation&month=2026-10');
+    await user.click(await screen.findByRole('button', { name: 'Month: October 2026' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'November 2026' }));
+    expect(window.location.hash).toBe('#/spend?by=operation');
+  });
+
+  it('lists a month older than a year last in the month menu', async () => {
+    const { user } = renderWithApp({ routes: [only('2024-03', [row('support', '2024-03-02', 40)])], hash: '#/spend?month=2024-03' });
+    await user.click(await screen.findByRole('button', { name: 'Month: March 2024' }));
+    const months = await screen.findAllByRole('menuitemradio');
+    expect(months).toHaveLength(13);
+    expect([months[12].textContent, months[12].getAttribute('aria-checked')]).toEqual(['March 2024', 'true']);
+  });
+
+  it('builds the filter from Group and Operation, keeps it in the address, and opens the calls behind a number with it', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    await screen.findByText('$500.00');
+    expect(screen.getByRole('link', { name: 'Calls of support' }).getAttribute('href'))
+      .toBe('#/calls?group=support&since=2026-11-01&until=2026-12-01');
+
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
+    const pop = await screen.findByRole('dialog', { name: 'Add filter' });
+    expect(within(within(pop).getByRole('combobox', { name: 'Field' })).getAllByRole('option').map((o) => o.textContent)).toEqual(['Group', 'Operation']);
+    await user.selectOptions(within(pop).getByRole('combobox', { name: 'Field' }), 'operation');
+    await user.type(within(pop).getByRole('textbox', { name: 'Value' }), 'support.reply');
+    await user.click(within(pop).getByRole('button', { name: 'Add' }));
+    expect(window.location.hash).toBe('#/spend?operation=support.reply');
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('operation') === 'support.reply')).toBe(true);
+    expect((await screen.findByRole('link', { name: 'Calls of support' })).getAttribute('href'))
+      .toBe('#/calls?operation=support.reply&group=support&since=2026-11-01&until=2026-12-01');
+
+    await user.click(within(screen.getByRole('group', { name: 'Filters' })).getByRole('button', { name: 'Remove filter: Operation is support.reply' }));
+    expect(window.location.hash).toBe('#/spend');
+    expect(screen.queryByRole('group', { name: 'Filters' })).toBeNull();
+  });
+
+  it('shows the filter of the address as chips, a value with a space too, and keeps the month and the dimension through a change', async () => {
+    const { calls, user } = renderWithApp({ routes: [spend], hash: '#/spend?by=operation&month=2026-11&group=my%20team&operation=support.reply' });
+    const chips = await screen.findByRole('group', { name: 'Filters' });
+    expect(within(chips).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Remove filter: Group is my team', 'Remove filter: Operation is support.reply']);
+    expect(calls.some((c) => c.path === '/admin/v1/spend' && c.query.get('group') === 'my team' && c.query.get('operation') === 'support.reply')).toBe(true);
+    await user.click(within(chips).getByRole('button', { name: 'Remove filter: Group is my team' }));
+    expect(window.location.hash).toBe('#/spend?by=operation&month=2026-11&operation=support.reply');
+  });
+
+  it("names a breakdown row with a plain link to its record's page, links its calls on the number, and picks it for the chart with the button beside it", async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    const table = await screen.findByRole('table', { name: 'Spend by group' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Group', 'Calls', 'Spend', 'Share', 'vs Oct']);
+    // The name is the kit's text link, in the row's title cell, with all of it in its tooltip.
+    const name = within(table).getByRole('link', { name: 'support' });
+    expect([name.className, name.getAttribute('href'), name.getAttribute('title')]).toEqual(['ent sp-key', '#/operations?group=support', 'support']);
+    expect(name.closest('th')!.classList.contains('dtbl-title')).toBe(true);
+    expect(within(table).getByRole('link', { name: 'Calls of support' }).getAttribute('href')).toBe('#/calls?group=support&since=2026-11-01&until=2026-12-01');
+    const tr = rowOf(name);
+    expect([valueOf(tr, 1), valueOf(tr, 2), valueOf(tr, 4)]).toEqual(['20', '$300.00', '+100.0%']);
+    expect(valueOf(tr, 3)).toContain('60%');
+    // No chip in the row: its name is plain text, not a tag, and its totals are plain numbers.
+    expect(tr.querySelector('.chip')).toBeNull();
+    const pick = screen.getByRole('button', { name: 'Show support on the chart' });
+    expect(pick.getAttribute('aria-pressed')).toBe('false');
+    expect(tr.classList.contains('sp-on')).toBe(false);
+    await user.click(pick);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Show support on the chart' }).getAttribute('aria-pressed')).toBe('true'));
+    // The row of the key on the chart is marked for the tint, and is not the table's open row: that would scroll the page to it.
+    const on = rowOf(screen.getByRole('button', { name: 'Show support on the chart' }));
+    expect([on.classList.contains('sp-on'), on.getAttribute('aria-current')]).toEqual([true, null]);
+    expect(table.querySelectorAll('.sp-on')).toHaveLength(1);
+    expect(countOf()).toBe('2 groups');
+  });
+
+  it('names a model in the code font, as every model id is', async () => {
+    const models: FixtureRoute = { ...spend, reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11') ? [row('large-1', '2026-11-02', 40)] : [] } }) };
+    renderWithApp({ routes: [models], hash: '#/spend?by=model' });
+    const name = await screen.findByRole('link', { name: 'large-1' });
+    expect([name.className, name.getAttribute('href')]).toEqual(['ent mono sp-key', '#/models/large-1']);
+    expect(countOf()).toBe('1 model');
+  });
+
+  it('names a caller and a variant in plain words, and draws an en dash where there is nothing to compare', async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend?by=caller' });
+    const web = rowOf(await screen.findByRole('button', { name: 'Show checkout-web on the chart' }));
+    const key = web.querySelector('.sp-key')!;
+    expect([key.tagName, key.textContent, key.classList.contains('mono')]).toEqual(['SPAN', 'checkout-web', false]);
+    expect(valueOf(web, 4)).toBe(NONE); // October has no callers
+    expect(countOf()).toBe('2 callers'); // the row with no caller is not counted
+  });
+
+  it('draws a breakdown of rows with no key as a table with no count, never as an empty state', async () => {
+    const refused: FixtureRoute = { ...spend, reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11') ? [row('', '2026-11-02', 0, 3)] : [] } }) };
+    renderWithApp({ routes: [refused], hash: '#/spend?group=support' });
+    const table = await screen.findByRole('table', { name: 'Spend by group' });
+    expect(within(table).getByText('No group')).toBeTruthy();
+    expect(countOf()).toBeUndefined();
+    expect(screen.queryByText('No groups match')).toBeNull();
+  });
+
+  it('says where each cell goes in a phone row', async () => {
+    renderWithApp({ routes: [spend], hash: '#/spend' });
+    const tr = rowOf(await screen.findByRole('button', { name: 'Show support on the chart' }));
+    const cls = (n: number) => tr.children[n].className;
+    expect(tr.children[0].classList.contains('dtbl-title')).toBe(true);
+    expect(cls(2)).toContain('dtbl-aside'); // Spend ends the first line
+    for (const n of [1, 3, 4]) {
+      expect(cls(n)).toContain('dtbl-named'); // Calls, Share and the change say what they are on the second line
+      expect(cls(n)).not.toContain('hide-phone');
+    }
+  });
+
+  it('hides a column and makes the rows compact, and keeps both', async () => {
+    const { user } = renderWithApp({ routes: [spend], hash: '#/spend' });
+    const table = await screen.findByRole('table', { name: 'Spend by group' });
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = await screen.findByRole('dialog', { name: 'Columns' });
+    expect((within(menu).getByRole('checkbox', { name: 'Group' }) as HTMLInputElement).disabled).toBe(true);
+    await user.click(within(menu).getByRole('checkbox', { name: 'Calls' }));
+    expect(within(table).queryByRole('columnheader', { name: 'Calls' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('bobr-cols:spend')!)).toEqual(['calls']);
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'Row height: Comfortable' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Compact' }));
+    expect(table.classList.contains('compact')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Row height: Compact' })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem('bobr-density:spend')!)).toBe('compact');
+  });
+
+  it('shows a skeleton while the first read is on its way, with the toolbar already there', async () => {
+    renderWithApp({ routes: [pending], hash: '#/spend' });
+    expect(await screen.findByRole('status', { name: 'Loading spend' })).toBeTruthy();
+    expect(screen.getByRole('toolbar', { name: 'Spend' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Breakdown' })).toBeNull();
+  });
+
+  it('says when the read failed, and asks again on Try again', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req) => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the ledger is down' } } } : spend.reply(req, null)),
+    };
+    const { user } = renderWithApp({ routes: [flaky], hash: '#/spend' });
+    expect(await screen.findByText('Spend did not load')).toBeTruthy();
+    expect(screen.getByText('the ledger is down')).toBeTruthy();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('$500.00')).toBeTruthy();
+  });
+
+  it('sends a project with no spend at all to its first call', async () => {
+    renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend' });
+    expect(await screen.findByText('No spend yet')).toBeTruthy();
+    expect(screen.getByText('Every call that goes through the gateway shows here with what it cost.')).toBeTruthy();
+    const first = screen.getByRole('link', { name: 'Send your first call' });
+    expect([first.getAttribute('href'), first.className]).toEqual(['#/quickstart', 'btn pri']);
+    // The state is the page: no figures, no chart, no breakdown. The toolbar stays, so another month is one press away.
+    expect(screen.queryByText('Spent this month')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Daily spend' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Breakdown' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeTruthy();
+    expect(document.body.textContent).not.toContain('Nothing to show');
+  });
+
+  it('shows the same state in the emptied demo', async () => {
+    renderWithApp({ routes: [spend], search: 'fixture=empty', hash: '#/spend' });
+    expect(await screen.findByText('No spend yet')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Send your first call' })).toBeTruthy();
+  });
+
+  it('keeps the figures and the chart when only this month is empty, and offers the month before', async () => {
+    const { user } = renderWithApp({ routes: [only('2026-10', [row('support', '2026-10-04', 80)])], hash: '#/spend' });
+    expect(await screen.findByText('No spend in November yet')).toBeTruthy();
+    expect(screen.getByText('Calls made this month show here with what they cost.')).toBeTruthy();
+    expect(screen.getByText('Spent this month')).toBeTruthy();
+    expect(screen.getByText(/October closed at \$80\.00/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Daily spend' })).toBeTruthy();
+    // The state sits in the Breakdown card.
+    const card = screen.getByRole('heading', { name: 'Breakdown' }).closest('.card') as HTMLElement;
+    expect(within(card).getByText('No spend in November yet')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Send your first call' })).toBeNull();
+    await user.click(within(card).getByRole('button', { name: 'See October' }));
+    expect(window.location.hash).toBe('#/spend?month=2026-10');
+  });
+
+  it('says a past month had no spend, in the Breakdown card when the month before it had some', async () => {
+    const { user } = renderWithApp({ routes: [only('2026-09', [row('support', '2026-09-04', 80)])], hash: '#/spend?month=2026-10' });
+    const title = await screen.findByText('No spend in October 2026');
+    expect(title.closest('.card')).toBeTruthy();
+    expect(screen.getByText('No call went through the gateway that month.')).toBeTruthy();
+    expect(screen.getByText('Spent in October 2026')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back to this month' }));
+    expect(window.location.hash).toBe('#/spend');
+  });
+
+  it('says when the filter matches nothing, and clears it', async () => {
+    const { user } = renderWithApp({ routes: [{ ...spend, reply: () => ({ body: { rows: [] } }) }], hash: '#/spend?by=operation&group=nope' });
+    expect(await screen.findByText('No operations match')).toBeTruthy();
+    expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
+    expect(screen.getByText('Nothing spent on Oct 1\u201323')).toBeTruthy();  // the same days of last month: the figures stay
+    // An all-zero month has no scale: the chart draws its $0 baseline and no gridline or label above it.
+    const chart = screen.getByRole('img', { name: /^Daily spend/ });
+    expect(chart.querySelectorAll('line.g-line')).toHaveLength(1);
+    expect([...chart.querySelectorAll('text')].map((t) => t.textContent).filter((t) => t!.startsWith('$'))).toEqual(['$0']);
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(window.location.hash).toBe('#/spend?by=operation');
+    expect(await screen.findByText('No spend yet')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+  });
+
+  it('keeps the last answer on screen while the read without the filter is on its way, and never says a project has no spend meanwhile', async () => {
+    const waiting: (() => void)[] = [];
+    // The overview's reads are by day. The read for the count on the Tenants tab, which has no interval, answers at once.
+    const slow: FixtureRoute = {
+      ...spend,
+      reply: (req) => (req.query.has('group') || !req.query.has('interval')
+        ? { body: { rows: [] } }
+        : new Promise((answer) => { waiting.push(() => answer(spend.reply(req, null))); })),
+    };
+    const { user } = renderWithApp({ routes: [slow], hash: '#/spend?group=nope' });
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(window.location.hash).toBe('#/spend');
+    await waitFor(() => expect(waiting).toHaveLength(2)); // both months are asked again, without the filter
+    expect(screen.queryByText('No spend yet')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Breakdown' })).toBeTruthy();
+    for (const answer of waiting) answer();
+    expect(await screen.findByText('$500.00')).toBeTruthy();
+    expect(screen.queryByText('No groups match')).toBeNull();
+  });
+
+  it('keeps the month, the dimension and the chosen key when the filter is cleared', async () => {
+    const none: FixtureRoute = { ...spend, reply: (req) => ({ body: { rows: req.query.has('group') ? [] : ROWS.operation['2026-11'] } }) };
+    const { user } = renderWithApp({ routes: [none], hash: '#/spend?by=operation&month=2026-10&key=support.reply&group=nope&operation=x' });
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(window.location.hash).toBe('#/spend?by=operation&month=2026-10&key=support.reply');
   });
 });

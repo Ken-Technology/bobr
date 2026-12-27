@@ -14,7 +14,8 @@
 //                  what stays beside a peek (keep) and where a cell goes on a phone (phone). Beside a peek the
 //                  list is the status, the name over the step it failed in, and the time. The mark is the
 //                  status the opened trace has (summaryStatus): amber "Recovered" when a step under the trace
-//                  failed and the trace went on, red "Error" when it failed itself.
+//                  failed and the trace went on, red "Error" when it failed itself. The count of failed steps
+//                  is a column that starts hidden; its header orders the list by errors.
 // The address is the state. A change of the list adds a step to the history (go); moving through the open
 // trace's neighbours and its steps and typing in the search replace the address, so one Back leaves the peek
 // and one Back undoes one search. A search leaves the open trace open; another change of the list closes it.
@@ -31,6 +32,7 @@ import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { splitTerms } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
@@ -43,9 +45,9 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
-import { hasTextSearch, isSearchTerm, SEARCH_FIELDS, searchFieldOf, searchOf, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
-import { at, dayOf, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, summaryStatus, type TraceSummary,
-  traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
+import { hasTextSearch, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
+import { at, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, summaryStatus,
+  type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import { TracePeek } from './TracePeek';
 import './list.css';
 
@@ -78,9 +80,10 @@ export function IdLink({ kind, id }: { kind: 'users' | 'sessions'; id?: string }
 // Search is the toolbar's search field over the filter text. The field it searches follows the filter: field
 // is the one whose term q holds, else the person's pick. What is typed applies 300 ms after the last keystroke
 // in place of the address (onApply with commit false), and Enter or leaving the field settles it (commit
-// true): the screen then adds the one step to the history. Words that are terms (status:error) join the
-// filter and leave the field, which settles them at once; the other words are the field's own term. Picking
-// another field moves the term to it.
+// true): the screen then adds the one step to the history. Text that holds a term or the start of one
+// (status:error, status:) waits for the commit, as the call list's does: a term half typed (status:e) is no
+// filter yet, and a pause must not take it out of the field. On the commit the terms join the filter and
+// leave the field; the other words are the field's own term. Picking another field moves the term to it.
 function Search({ q, field, fields, error, onField, onApply }: {
   q: string; field: string; fields: { value: string; label: string }[]; error?: string;
   onField(field: string): void; onApply(q: string, commit: boolean): void;
@@ -102,11 +105,12 @@ function Search({ q, field, fields, error, onField, onApply }: {
       if (commit) onApply(q, true);
       return;
     }
+    if (!commit && splitTerms(text.trim()).some(startsTerm)) return;
     const next = withSearch(q, field, text);
     const kept = searchOf(next, field);
-    // Typed terms are filters now, not the search: they leave the field, and that is settled.
+    // Typed terms are filters now, not the search: they leave the field.
     if (kept !== text.trim()) setText(kept);
-    onApply(next, commit || kept !== text.trim());
+    onApply(next, commit);
   };
   useEffect(() => {
     const t = setTimeout(() => apply.current(false), 300);
@@ -172,12 +176,18 @@ function Matches({ t }: { t: TraceSummary }) {
 }
 
 // Failed is the step a trace failed in, as a red chip after its name, and under it beside an open trace; "+N"
-// when more than one failed. A trace that recovered keeps it: it is why the trace is not a plain success.
-function Failed({ steps }: { steps: string[] }) {
-  if (!steps.length) return null;
+// when more than one step failed. A trace that recovered keeps it: it is why the trace is not a plain success.
+// Its tooltip says the step and, when more failed, how many and their names.
+function Failed({ t }: { t: TraceSummary }) {
+  const failed = failedIn(t);
+  if (!failed) return null;
+  const names = t.failed_steps.join(', ');
+  // A server that names the step counts the steps; an older one sends only their names.
+  const title = !t.first_failed_step ? `Failed ${t.failed_steps.length === 1 ? 'step' : 'steps'}: ${names}`
+    : failed.more ? `Failed in ${failed.step}. ${count(failed.more + 1)} steps failed: ${names}` : `Failed in ${failed.step}`;
   return (
-    <Chip size="sm" tone="fail" className="tl-why" title={`Failed ${steps.length === 1 ? 'step' : 'steps'}: ${steps.join(', ')}`}>
-      {steps.length === 1 ? steps[0] : `${steps[0]} +${count(steps.length - 1)}`}
+    <Chip size="sm" tone="fail" className="tl-why" title={title}>
+      {failed.more ? `${failed.step} +${count(failed.more)}` : failed.step}
     </Chip>
   );
 }
@@ -297,6 +307,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
   // In the order of time the rows sit under their day, so Started is the time alone; in another order (cost,
   // duration) the days are mixed, and every row has its date.
   const byDay = sortOf(p.order).key === 'started';
+  const byErrors = sortOf(p.order).key === 'errors';
   const columns: Column<TraceSummary>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'status', header: <span className="tl-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
@@ -306,7 +317,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         <>
           <span className="tl-name">
             <a className="ent" href={peekHref(t.trace_id)} title={t.name || t.trace_id}>{t.name || t.trace_id}</a>
-            <Failed steps={t.failed_steps} />
+            <Failed t={t} />
           </span>
           <Matches t={t} />
         </>
@@ -320,6 +331,12 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'cost', header: 'Cost', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },
     { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, cell: (t) => count(t.spans) },
     { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', cell: (t) => count(t.calls) },
+    // How many steps of the trace failed: the status mark and the chip after the name say that a trace failed and
+    // where, so the count starts hidden (the columns menu shows it). Its header orders the list by it, and a list
+    // that is ordered by it (a saved view, a link) shows it, so what the list is ordered by is on screen. A phone
+    // row holds it by name ("Errors 2") whenever it is shown, and the phone's sort row then offers it.
+    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, phone: 'line', phoneLabel: true, hidden: !byErrors,
+      cell: (t) => (t.errors > 0 ? <span className="dtbl-bad">{count(t.errors)}</span> : count(t.errors)) },
     // A trace with no user, session or tag gives the table nothing, so the cell reads as no value.
     { key: 'user', header: 'User', phone: 'hide', cell: (t) => (t.user_id ? <IdLink kind="users" id={t.user_id} /> : null) },
     { key: 'session', header: 'Session', phone: 'hide', cell: (t) => (t.session_id ? <IdLink kind="sessions" id={t.session_id} /> : null) },
@@ -352,7 +369,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         // page's view has would replace that view, or open in its place there.
         taken={(name) => {
           const other = everyPage.find((v) => v.name === name && v.page !== 'traces');
-          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : `a view of the ${other.page} page`}. Pick another name.`;
+          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : other.page === 'analytics' ? 'a saved chart view' : `a view of the ${other.page} page`}. Pick another name.`;
         }}
         onPick={(name, shared) => {
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
@@ -373,11 +390,13 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
           // A name in both groups is open as the person's own.
           if (name === p.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
-      <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges}
+      <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges} hour
+        onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <ScopeSwitch value="traces" />
       <Search q={p.q ?? ''} field={field} fields={fields} error={refused} onField={setPicked} onApply={search} />
-      <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(term) => isSearchTerm(term, field)}
+      {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. */}
+      <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(_term, at) => at === searchPlace(p.q ?? '', field)}
         onChange={(q) => go({ q: q.trim() || undefined })} />
     </Toolbar>
   );

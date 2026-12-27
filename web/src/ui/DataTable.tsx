@@ -3,15 +3,17 @@
 
 // DataTable is the shared list table, styled by styles/datatable.css. It sorts (or shows the server's order), selects and opens rows, draws
 // 200 rows at a time so 5,000 stay smooth, and turns each row into two lines on a phone. Callers filter and page; ui/ListBody.tsx draws a
-// list's loading, empty and error states and its footer around it.
+// list's loading, empty and error states and its footer around it, and a list it loads more of is drawn whole (PagedRows).
 import {
   type ChangeEvent,
+  createContext,
   type CSSProperties,
   Fragment,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
   type ReactNode,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -20,11 +22,13 @@ import {
 } from 'react';
 import { count, NONE } from '../lib/format';
 import { navigate } from '../shell/route';
+import { allColumns } from './columns';
 import { Button, EmptyState, Icon } from './kit';
 import '../styles/datatable.css';
 
 // cellOrNone is a cell as drawn: an empty cell (nothing, '', or a lone '-') is the faint en dash every list
-// shows for no value, so it never reads as a minus sign.
+// shows for no value, so it never reads as a minus sign. A wide table draws the dash under the column's header;
+// a phone row leaves such a cell out with its label (dtbl-nil), where "Chunk –" would say nothing.
 const cellOrNone = (v: ReactNode): ReactNode => (v === null || v === undefined || v === '' || v === '-' ? <span className="none">{NONE}</span> : v);
 
 export interface Column<R> {
@@ -48,7 +52,10 @@ export interface Column<R> {
   // A text cell cut to one line with an ellipsis, all of it in its tooltip. Unset, only the title is cut; another
   // column's text wraps unless the column sets maxWidth. false lets the title wrap too.
   cut?: boolean;
-  maxWidth?: string;             // the most a cut text cell takes: 320px for the title and 260px for another unless said; it cuts the cell
+  // The most a cell takes: 320px for a cut title and 260px for another cut text unless said; it cuts a text cell.
+  // A cell that is not text (it draws its own link, a tag) is held to it and never cut by the table, and so is the
+  // line a title shares with what follows it (after).
+  maxWidth?: string;
   group?: string;                // columns with the same group share a header above them
   label?: string;                // the column's name in a columns menu, for a header that is not text
   keep?: boolean;                // stays beside an open peek; a table with no kept column keeps all
@@ -71,6 +78,16 @@ export interface Sort { key: string; dir: 'asc' | 'desc' }
 
 // PAGE is how many rows the table draws at first, and how many more each "Show more" adds.
 const PAGE = 200;
+
+// PagedRows is true for a table whose caller pages its rows (ui/ListBody.tsx sets it for a list with "Load more"):
+// the rows given are the ones a person asked for, a page at a time, so the table draws every one of them. Its own
+// 200 at a time would leave the rows of a later page undrawn under a footer that counts them.
+export const PagedRows = createContext(false);
+
+// DRAWN is, for the tables that share a range (found by the range's anchor, the one thing they all hold), the keys
+// each draws and lets a person tick. A span from one table to another ticks only those: a table knows what its
+// own canSelect refuses and which of its rows are drawn, and nothing of the kind about its neighbours.
+const DRAWN = new WeakMap<object, Map<string, ReadonlySet<string>>>();
 
 // PHONE_COLUMNS is how many columns a phone row holds before the rest are left off.
 const PHONE_COLUMNS = 6;
@@ -159,7 +176,8 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // A real <table>. Sorting is kept by the table unless sort and onSort are given. With selected and
 // onSelect each row has a checkbox and the header has one for all shown rows (Shift+click selects a
 // span, across the tables that share a range). canSelect leaves a row out: its box is off, and the header box and
-// a Shift+click span skip it. onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
+// a Shift+click span skip it, also a span that began in another table of the range: that one ticks drawn rows only.
+// onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
 // On a phone each row is two lines: the status icon, the title and one end cell, then the other cells as they draw
 // on a wide screen, each after its column's header: "Steps 6" (Column.phone says where a cell goes, phoneLabel
 // false leaves the header to a screen reader). A title that is text is one line, cut with an ellipsis, with all
@@ -174,9 +192,10 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // row is brought into view inside the box the table scrolls in. stickyHeader keeps the header in view while that
 // box scrolls: the table is then not its own sideways scroll box, so its box (a PeekLayout's list, a ListBody) is.
 //
-// The table always orders the rows by the sort's column. sort alone is where it starts; with onSort as well
-// the caller keeps the sort (in the URL, say) and passes each change back. "Shown" rows are the ones drawn:
-// the header checkbox adds or removes those and leaves every other key in selected as it is.
+// The table always orders the rows by the sort's column, also while the list's columns menu hides that column.
+// sort alone is where it starts; with onSort as well the caller keeps the sort (in the URL, say) and passes each
+// change back. "Shown" rows are the ones drawn: the header checkbox adds or removes those and leaves every other
+// key in selected as it is.
 //
 // serverSort is for rows the server ordered: the table shows the sort and calls onSort, and never reorders. A column
 // is sortable when it has sort; with serverSort that function is not called. subRows draws what it returns in a row
@@ -184,7 +203,9 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // in a new tab, and a plain click on the row goes there; with onRowClick as well, a plain click on the row or on its
 // link opens it in place (a peek) and the link's address is for a new tab. A row rowHref gives no address ('' too)
 // has no link, and without onRowClick it does not open. The title is the first column that is not an icon column;
-// when its cell is text, the cell's tooltip holds it for where the styles cut it short. Beside an open peek (styles:
+// when its cell is text, the cell's tooltip holds it for where the styles cut it short. rowTitle gives the row's
+// link a tooltip of the page's own (the whole name where the cell draws a short one); on a row with no link it is
+// the name's. Beside an open peek (styles:
 // [data-peek]) a table with a kept column keeps only what it marks with data-keep: the kept columns, the title, the
 // icon, the checkbox, the header of a group with a kept column and the lines that span the table.
 export function DataTable<R>(p: {
@@ -197,6 +218,7 @@ export function DataTable<R>(p: {
   onRowClick?(row: R): void; activeKey?: string;
   empty?: ReactNode; footer?: ReactNode; stickyHeader?: boolean;
   serverSort?: boolean; subRows?(row: R): ReactNode | undefined; rowHref?(row: R): string | undefined;
+  rowTitle?(row: R): string | undefined;
   density?: 'comfortable' | 'compact'; groupBy?(row: R): string | RowGroup;
   rowClass?(row: R): string | undefined; brief?: boolean;
 }): ReactElement {
@@ -205,12 +227,14 @@ export function DataTable<R>(p: {
   const [ownSort, setOwnSort] = useState<Sort | undefined>(p.sort);
   const sort = p.sort && p.onSort ? p.sort : ownSort;
   const [limit, setLimit] = useState(PAGE);
+  const paged = useContext(PagedRows);
   // anchor is the key of the last row whose checkbox was clicked: Shift+click selects from it.
   const anchor = useRef<string | undefined>(undefined);
   const last = p.range?.anchor ?? anchor;
   const id = useId();
 
-  const sortCol = columns.find((c) => c.key === sort?.key && c.sort);
+  // The sort's column may be one a person hid in the list's columns menu (ui/columns.ts): the rows keep its order.
+  const sortCol = allColumns(columns).find((c) => c.key === sort?.key && c.sort);
   // Rows the server ordered are drawn as they came.
   const by = p.serverSort ? undefined : sortCol?.sort;
   const desc = sort?.dir === 'desc';
@@ -219,12 +243,23 @@ export function DataTable<R>(p: {
     const sign = desc ? -1 : 1;
     return [...rows].sort((a, b) => sign * by(a, b));
   }, [rows, by, desc]);
-  const shown = useMemo(() => (sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit]);
+  const shown = useMemo(() => (!paged && sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit, paged]);
   const keys = useMemo(() => shown.map(rowKey), [shown, rowKey]);
   // refused are the shown keys canSelect leaves out; pickable the others, the ones the header box ticks.
   const { canSelect } = p;
   const refused = useMemo(() => new Set(canSelect ? shown.filter((r) => !canSelect(r)).map(rowKey) : []), [shown, rowKey, canSelect]);
   const pickable = useMemo(() => (refused.size ? keys.filter((k) => !refused.has(k)) : keys), [keys, refused]);
+
+  const shared = p.range?.anchor;
+  useEffect(() => {
+    if (!shared) return undefined;
+    const tables = DRAWN.get(shared) ?? new Map<string, ReadonlySet<string>>();
+    DRAWN.set(shared, tables);
+    tables.set(id, new Set(pickable));
+    return () => {
+      tables.delete(id);
+    };
+  }, [shared, id, pickable]);
 
   const selectable = !!selected;
   const picked = selected ? pickable.filter((k) => selected.has(k)).length : 0;
@@ -271,8 +306,11 @@ export function DataTable<R>(p: {
     const a = shift && from !== undefined ? order.indexOf(from) : -1;
     const b = order.indexOf(key);
     const span = a >= 0 && b >= 0 ? order.slice(Math.min(a, b), Math.max(a, b) + 1) : [key];
+    // Over the range a span ticks only what one of its tables draws with a box that is on: not a row another
+    // table refuses, nor one past the rows a table draws, which nobody sees.
+    const tables = order === keys || !shared ? undefined : [...(DRAWN.get(shared)?.values() ?? [])];
     for (const k of span) {
-      if (refused.has(k)) continue;
+      if (refused.has(k) || (tables && !tables.some((t) => t.has(k)))) continue;
       if (on) next.add(k);
       else next.delete(k);
     }
@@ -457,21 +495,26 @@ export function DataTable<R>(p: {
                     const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', place[j] === 'hide' && 'hide-phone', place[j] === 'end' && 'dtbl-aside');
                     const cell = c.icon && j !== titleAt ? undefined : c.cell(row);
                     const shownCell = cellOrNone(cell);
-                    const text = typeof cell === 'string' && shownCell === cell ? cell : undefined;
+                    const nil = shownCell !== cell;
+                    const text = typeof cell === 'string' && !nil ? cell : undefined;
                     // The title's text is one line, and another column's when it says so; its tooltip holds all of it.
                     const isCut = text !== undefined && (c.cut ?? (j === titleAt || c.maxWidth !== undefined));
-                    const cut = isCut && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
+                    // What is not text is held to the column's maxWidth and drawn as the caller made it.
+                    const held = text === undefined && !nil && c.maxWidth !== undefined;
+                    const cut = (isCut || held) && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
                     if (j === titleAt) {
                       const name = shownCell;
                       const after = c.after?.(row);
+                      // The page's own tooltip for the row takes the place of the name's.
+                      const tip = p.rowTitle?.(row) || undefined;
                       if (!nothing(after)) {
                         // The name and what follows it share a line: the name is the box that is cut, and the
                         // row's link, and the checkbox is named by it alone.
                         return (
                           <th key={c.key} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, 'dtbl-has-after')} style={cut}>
                             <div className="dtbl-name">
-                              {to === undefined ? <span id={titleId} className="dtbl-n" title={text}>{name}</span> : (
-                                <a id={titleId} className="dtbl-link dtbl-n" href={to} title={text} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                              {to === undefined ? <span id={titleId} className="dtbl-n" title={tip ?? text}>{name}</span> : (
+                                <a id={titleId} className="dtbl-link dtbl-n" href={to} title={tip ?? text} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
                               )}
                               <span className="dtbl-after">{after}</span>
                             </div>
@@ -479,23 +522,26 @@ export function DataTable<R>(p: {
                         );
                       }
                       return (
-                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut')} style={cut} title={text}>
+                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut', held && 'dtbl-held')} style={cut} title={to === undefined ? tip ?? text : tip ? undefined : text}>
                           {to === undefined ? name : (
-                            <a className="dtbl-link" href={to} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                            <a className="dtbl-link" href={to} title={tip} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
                           )}
                         </th>
                       );
                     }
                     if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
+                    // Text with a hyphen in it is a name ("chunk-2"), not a number: it keeps the narrow hyphen, which
+                    // the tabular figures of a value cell would widen. A number column, at the right, keeps its figures.
+                    const word = text !== undefined && c.align !== 'right' && text.includes('-');
                     // A phone shows the header before a second-line value unless the column says no.
                     const named = c.phoneLabel ?? (place[j] === 'line' && headed(c.header));
                     return (
-                      <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named') || undefined} style={cut}>
+                      <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named', nil && 'dtbl-nil') || undefined} style={cut}>
                         <span className="dtbl-lbl">
                           {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
                           {c.header}
                         </span>
-                        <div className={cx('dtbl-v', isCut && 'dtbl-cut')} title={isCut ? text : undefined}>{shownCell}</div>
+                        <div className={cx('dtbl-v', isCut && 'dtbl-cut', held && 'dtbl-held', word && 'dtbl-word')} title={isCut ? text : undefined}>{shownCell}</div>
                       </td>
                     );
                   })}

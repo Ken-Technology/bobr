@@ -5,9 +5,10 @@
 // and users, the trace and span measures Analytics offers, and the drill-through from an Analytics row
 // to the trace list. The app never parses the trace filter: it only writes terms with termOf.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Query } from '../../api/client';
+import { api, ApiError, type Query } from '../../api/client';
 import type { components } from '../../api/schema';
 import { utcStamp, utcWhen } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { href } from '../../shell/route';
 import type { Sort } from '../../ui/DataTable';
 import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
@@ -32,14 +33,28 @@ export function traceTokens(t: TraceSummary): number {
   return t.input_tokens + t.cache_read_tokens + t.cache_write_tokens + t.reasoning_tokens + t.output_tokens;
 }
 
-// summaryStatus is a trace's one status as its list row can tell it, so the row and the opened trace never say
-// two things. The opened trace reads it from its steps (traceStatus, TraceBody.tsx): it recovered when no top
-// step failed itself and a step under them did. A summary has no depths, only the names of the steps that
-// failed, so the row reads the same from those: a failed trace whose own name is not among its failed steps
-// went on after them. One whose name is among them, or that names no failed step, failed itself. This is the
-// row's mark only: the server's status, which the filter and the counts ask, still calls both an error.
-export function summaryStatus(t: Pick<TraceSummary, 'status' | 'name' | 'failed_steps'>): string {
-  return t.status === 'error' && t.failed_steps.length > 0 && !t.failed_steps.includes(t.name) ? 'recovered' : t.status;
+// summaryStatus is a trace's one status as its list row tells it, so the row and the opened trace never say two
+// things. The opened trace reads it from its steps (traceStatus, TraceBody.tsx): it recovered when no top step
+// failed itself and a step under them did. The summary says the same as a fact, root_status: a failed trace
+// whose top steps did not fail went on after the steps that did. A server from before that field sends none,
+// and the row then reads the names of the steps that failed, as it always did: a failed trace whose own name
+// is not among them went on, and one whose name is among them, or that names no failed step, failed itself.
+// That is a guess, wrong when a trace is named apart from its root span. This is the row's mark only: the
+// server's status, which the filter and the counts ask, still calls both an error.
+export function summaryStatus(t: Pick<TraceSummary, 'status' | 'name' | 'failed_steps' | 'root_status'>): string {
+  if (t.status !== 'error') return t.status;
+  if (t.root_status) return t.root_status === 'ok' ? 'recovered' : 'error';
+  return t.failed_steps.length > 0 && !t.failed_steps.includes(t.name) ? 'recovered' : 'error';
+}
+
+// failedIn is the step a trace failed in, and how many more steps failed: what the red chip after a trace's name
+// says. The server names the step (first_failed_step: the deepest failed step, then the earliest, the one the
+// opened trace's own sentence names) and counts the failed steps (errors). A server from before that field
+// sends only the failed steps' names, in the order of the alphabet: the first of them stands in, and the
+// names are counted. undefined for a trace no step of which failed.
+export function failedIn(t: Pick<TraceSummary, 'errors' | 'failed_steps' | 'first_failed_step'>): { step: string; more: number } | undefined {
+  if (t.first_failed_step) return { step: t.first_failed_step, more: Math.max(0, t.errors - 1) };
+  return t.failed_steps.length ? { step: t.failed_steps[0], more: t.failed_steps.length - 1 } : undefined;
 }
 
 export const RANGES = [
@@ -174,9 +189,11 @@ export function dayOf(t: string, now: Date): string {
   return day === utcDay(now.getTime() - DAY) ? `Yesterday, ${date}` : date;
 }
 
-// usePaged reads a list route's pages: the first for a new query (the rows shown stay until it
-// answers, and stay when it is refused, with no next page: theirs belongs to the old query), the next
-// on more(). An answer to an older request is dropped.
+// usePaged reads a list route's pages: the first for a new query, the next on more(). The rows shown stay
+// until a new query's first page answers. They stay too when the server refuses the query (400: a filter it
+// cannot read), with no next page, as theirs belongs to the old query; the page says the refusal. Any other
+// failure of a first page takes them away: they answered another query, and the error stands in their place.
+// A later page that fails keeps the rows. An answer to an older request is dropped.
 export function usePaged<T>(path: string, query: Query, field: string) {
   const key = JSON.stringify([path, query]);
   const [page, setPage] = useState<{ rows: T[]; next: string; loading: boolean; error?: unknown; failed?: string }>(
@@ -189,7 +206,9 @@ export function usePaged<T>(path: string, query: Query, field: string) {
       (a) => seq.current === id && setPage((p) => ({
         rows: [...(cursor ? p.rows : []), ...((a[field] as T[] | undefined) ?? [])], next: String(a.next_cursor ?? ''), loading: false,
       })),
-      (error: unknown) => seq.current === id && setPage((p) => ({ ...p, next: cursor ? p.next : '', loading: false, error, failed: cursor })),
+      (error: unknown) => seq.current === id && setPage((p) => ({
+        ...p, rows: cursor || (error instanceof ApiError && error.status === 400) ? p.rows : [], next: cursor ? p.next : '', loading: false, error, failed: cursor,
+      })),
     );
     // key holds path and query, so a new load comes only when one of them changes.
   }, [key]);
@@ -290,7 +309,7 @@ export function traceDrillHref(o: {
     if (Object.hasOwn(STEP, dim)) narrow(key, dim);
     else if (key !== OTHER) terms.push(term({ key: dim, op: 'eq', values: [key] }, traceKey(grain, dim)));
   });
-  terms.push(MEASURE_TERMS[o.measure] ?? '');
+  terms.push(lookup(MEASURE_TERMS, o.measure) ?? '');
   if (o.bucket) narrow(o.bucket.start, o.bucket.interval);
   return listHref({ q: [...new Set(terms.filter(Boolean))].join(' '), since, until });
 }

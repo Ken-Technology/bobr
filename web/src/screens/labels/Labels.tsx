@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count as num } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { editRole } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -124,7 +125,7 @@ export function LabelQueues() {
   };
   return (
     <div className="lb-page">
-      <SectionHeader tab="labels" actions={mayCreate && !none ? <NewRubric /> : undefined} />
+      <SectionHeader tab="labels" counts={{ labels: queues?.length }} actions={mayCreate && !none ? <NewRubric /> : undefined} />
       {!idle && !only && !!queues && (
         <Toolbar label="Label queues" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search label queues" help />
@@ -218,7 +219,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
 
   async function submit() {
     if (!work || work.answer || busyRef.current) return;
-    if (criteria.some((c) => !work.marks[c.name])) {
+    if (criteria.some((c) => !lookup(work.marks, c.name))) {
       setWarn('Mark every line first.');
       return;
     }
@@ -367,7 +368,7 @@ export function LabelSession({ rubric }: { rubric: string }) {
               key={c.name}
               criterion={c}
               current={!done && i === work.current}
-              mark={work.marks[c.name]}
+              mark={lookup(work.marks, c.name)}
               judge={work.answer && (judgeChoice(work.answer.judge?.choices, c.name) ?? '')}
               locked={done || busy}
               onPick={(key) => pick(i, key)}

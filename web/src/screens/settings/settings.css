@@ -17,3 +17,33 @@
   /* no bar under the page while Settings is open: the card keeps its 8px from the screen's edge */
   .stg-pick ~ .main{margin-bottom:calc(8px + env(safe-area-inset-bottom))}
 }
+
+/* Settings > General (General.tsx): the project's settings as one form on the page. A section is a row, its title
+   and hint in a left column and its fields in the right one, as a sheet lays its sections out (styles/sheet.css);
+   on a phone the two stack. The form is a fieldset, which turns every field off for a reader and while a check
+   runs. */
+.stg-form{display:block;min-width:0;min-inline-size:0;margin:0;padding:0;border:0}
+.stg-form > .fsec{display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}
+.stg-form > .fsec:first-child{padding-top:4px}
+.stg-form > .fsec > .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;min-height:0}
+.stg-form > .fsec > .fsec-h h3{line-height:1.4;overflow-wrap:break-word}
+.stg-form > .fsec > .fsec-d{grid-column:1;grid-row:2;margin-top:0}
+.stg-form > .fsec > .fsec-body{grid-column:2;grid-row:1 / span 2;max-width:560px;margin-top:0;gap:14px}
+/* the line over the form: a problem to fix, what the server answered, or that a reader cannot change the fields.
+   It stays in view while the form scrolls under it. */
+.stg-note{position:sticky;top:0;z-index:2;margin:0 0 14px;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;line-height:1.5;color:var(--text-2)}
+.stg-note.err{background:var(--red-bg);box-shadow:none;color:var(--red)}
+.stg-note ul{margin:4px 0 0;padding-left:18px}
+.stg-broken{margin:0;font-size:13px;line-height:1.5;color:var(--red)}
+/* the stored version, under the last section */
+.stg-ver{margin:0;padding:14px 0 4px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+/* the review of a save, in its dialog, which is drawn outside the page: what the dry run says changes */
+.stg-dry{margin:0;color:var(--muted)}
+.stg-lines{display:flex;flex-direction:column;gap:6px;margin:10px 0 0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);list-style:none;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.stg-warn{margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--amber);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.stg-warn ul{margin:4px 0 0;padding-left:18px}
+@media (max-width:767px){
+  .stg-form > .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}
+  .stg-form > .fsec > .fsec-h,.stg-form > .fsec > .fsec-d,.stg-form > .fsec > .fsec-body{grid-column:1;grid-row:auto}
+  .stg-form > .fsec > .fsec-body{max-width:none;margin-top:9px}
+}

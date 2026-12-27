@@ -5,17 +5,17 @@
 // edit, move or remove it, and the dashboard's own menu to delete it. NewDashboard is the last item of the
 // strip, which names a new one.
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
-import { navigate } from '../../shell/route';
+import { navigate, parseHash, replaceHash } from '../../shell/route';
 import { ConfirmDialog, Dialog, Switch } from '../../ui/form';
-import { Button, EmptyState, Field, Icon } from '../../ui/kit';
+import { Button, EmptyState, Field } from '../../ui/kit';
 import { type MoreItem, MoreMenu } from '../../ui/MoreMenu';
 import { toast } from '../../ui/Toast';
 import { viewSlug, viewWords } from '../../ui/ViewPicker';
 import type { SavedView } from '../analytics/analytics';
 import { AddChart } from './AddChart';
 import { type DashAddress, dashHref } from './address';
-import { Board } from './Board';
-import type { ChartDef, DashboardChart } from './presets';
+import { type AdHoc, Board } from './Board';
+import { type ChartDef, type DashboardChart, keyed } from './presets';
 import { dashboardOf, deleteDashboard, MAX_CHARTS, moved, nameProblem, saveDashboard, type Stored } from './store';
 
 const said = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
@@ -60,7 +60,7 @@ export function NewDashboard({ views, me, canShare, onMade }: {
   };
   return (
     <>
-      <button type="button" className="dash-tab dash-new" onClick={() => setOpen(true)}><Icon name="plus" size={14} />New dashboard</button>
+      <Button variant="ghost" size="sm" icon="plus" className="dash-new" onClick={() => setOpen(true)}>New dashboard</Button>
       {open && (
         <Dialog title="New dashboard" onClose={close}
           actions={<><Button onClick={close}>Cancel</Button><Button variant="primary" disabled={!name} held={busy} onClick={make}>Create dashboard</Button></>}>
@@ -80,22 +80,42 @@ export function NewDashboard({ views, me, canShare, onMade }: {
   );
 }
 
-export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged }: {
+export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adhoc }: {
   stored: Stored;
   address: DashAddress;
   tabs: ReactNode;
   views: SavedView[];
   canEdit: boolean; // a shared dashboard is changed by who may change the project; one's own always
   onChanged(): void; // the dashboard was stored again: read the list again
+  adhoc?: AdHoc; // a chart the address describes itself, open large over this dashboard
 }): ReactElement {
-  // adding is the place of the chart being changed, -1 for a new one, undefined for no sheet.
-  const [adding, setAdding] = useState<number>();
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const label = viewWords(stored.name);
   const full = stored.charts.length >= MAX_CHARTS;
   const last = stored.charts.length - 1;
+  // The sheet is in the address, so a reload keeps it: ?add adds a chart and ?edit=<key> changes the chart of
+  // that key (c1, c2, ... by place, as chart= names one). adding is the place of the chart being changed, -1 for
+  // a new one, undefined for no sheet: for who may not change the dashboard, a new chart on a full one, and a
+  // key no chart has.
+  const editAt = address.edit === undefined ? -1 : keyed(stored.charts).findIndex((c) => c.key === address.edit);
+  const adding = !canEdit ? undefined : address.add ? (full ? undefined : -1) : editAt >= 0 ? editAt : undefined;
+  const asked = address.add === true || address.edit !== undefined;
+  // The dashboard with no sheet open.
+  const closed = dashHref({ ...address, add: undefined, edit: undefined });
+  // An address that asks for a sheet this page cannot open is put right, in place: Back does not return to it.
+  useEffect(() => {
+    if (asked && adding === undefined) replaceHash(closed);
+  }, [asked, adding, closed]);
+  // setAdding opens the sheet on a place, or closes it: a new entry either way, so Back undoes the press. A close
+  // after the address has already left the sheet (a save puts the dashboard's own in its place) changes nothing.
+  const setAdding = (at: number | undefined) => {
+    if (at !== undefined) navigate(dashHref({ ...address, chart: undefined, add: at < 0 ? true : undefined, edit: at < 0 ? undefined : keyed(stored.charts)[at]?.key }));
+    else if (['add', 'edit'].some((k) => parseHash(location.hash).query.has(k))) navigate(closed);
+  };
+  // Saved, the dashboard's own address takes the sheet's place in the history: Back does not open the form again.
+  const saved = () => replaceHash(closed);
   // held is the charts as last stored or read. An Undo pressed later puts its chart back among them, so it
   // takes nothing away that was added, moved or removed since. It follows the list when what is read changes.
   const held = useRef(stored.charts);
@@ -162,7 +182,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged }: {
     setBusy(true);
     deleteDashboard(stored).then(() => {
       // The address first, then the word: the toast is read on the page it leads to. Overview keeps the range and the filter.
-      navigate(dashHref({ ...address, name: 'overview', group: undefined, chart: undefined }));
+      navigate(dashHref({ ...address, name: 'overview', group: undefined, chart: undefined, add: undefined, edit: undefined }));
       onChanged();
       toast({
         message: `Deleted the dashboard ${label}.`,
@@ -182,7 +202,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged }: {
 
   return (
     <>
-      <Board dashboard={dashboardOf(stored)} address={address} tabs={tabs}
+      <Board dashboard={dashboardOf(stored)} address={address} tabs={tabs} adhoc={adhoc}
         actions={canEdit && (
           <>
             <MoreMenu label={`More for ${label}`} items={[{ key: 'delete', label: 'Delete dashboard', icon: 'trash', danger: true, run: () => setDeleting(true) }]} />
@@ -199,7 +219,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged }: {
         <AddChart editing={adding < 0 ? undefined : stored.charts[adding]} address={address} views={views} onClose={() => setAdding(undefined)}
           onSave={(chart) => (adding < 0
             ? put([...stored.charts, chart], `Added the chart ${chart.title}.`)
-            : put(stored.charts.map((c, j) => (j === adding ? chart : c)), `Saved the chart ${chart.title}.`))} />
+            : put(stored.charts.map((c, j) => (j === adding ? chart : c)), `Saved the chart ${chart.title}.`)).then(saved)} />
       )}
       {deleting && (
         <ConfirmDialog title={`Delete ${label}?`} confirmLabel="Delete dashboard" danger busy={busy} error={error || undefined}

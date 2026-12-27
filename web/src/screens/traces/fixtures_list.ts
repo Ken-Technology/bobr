@@ -3,7 +3,9 @@
 
 // Invented trace summaries, sessions and users for the trace list, the sessions and the users pages:
 // thirty agent runs of support-bot and shop-search over the last day, by user-7 and user-8, in the
-// sessions sess-42 and sess-50, every fifth one failed, and sess-99 with one call outside any trace.
+// sessions sess-42 and sess-50, every fifth one failed, and sess-99 with one call outside any trace. A failed
+// run recovered (its root went on after the refund failed), but for one, which is named apart from its root span
+// and failed itself. sess-50 also has a failed call outside any trace.
 // The newest is the agent run fixtures.ts stores in full; it builds every other row's trace from its
 // row. Only fixtures mode and tests load this file.
 import type { CallRow } from '../../api/types';
@@ -35,17 +37,26 @@ export function summary(n: number, over: Partial<TraceSummary> = {}): TraceSumma
 export const AGENT_TRACE = '4bf92f3577b34da6a3ce000000000017';
 export const AGENT_START = Math.floor((Math.min(...callRowsOf(AGENT_TRACE).map((r) => Date.parse(r.started_at!))) - 1460) / 1000) * 1000;
 
+// OWN_FAILED is the one failed run of the demo that failed itself: the trace is named shop.search by its app, its
+// root span is invoke_agent shop-search, and that span failed after the refund under it did. Its row says Error
+// by the summary's root status; by the names alone it would read as recovered.
+const OWN_FAILED = 10;
+
 // The demo's traces, newest first, 45 minutes apart from the agent run, so all thirty fall in the last
 // day. Each opens as the agent run's spans (fixtures.ts): six with the failed refund, five without it.
-// The newest is the agent run itself, with its totals.
+// The newest is the agent run itself, with its totals. A failed run's root went on after the refund, so the
+// run recovered; OWN_FAILED's root failed too.
 export const TRACES: TraceSummary[] = Array.from({ length: 30 }, (_, i) => {
   const failed = i % 5 === 0;
+  const own = i === OWN_FAILED;
   const anon = i % 7 === 6;
   const agent = i % 3 === 1 ? 'shop-search' : 'support-bot';
   return summary(i + 1, {
-    name: `invoke_agent ${agent}`, agents: [agent],
+    name: own ? 'shop.search' : `invoke_agent ${agent}`, agents: [agent],
     started_at: iso(AGENT_START - i * 45 * 60_000), duration_ms: 800 + ((i * 337) % 5000),
-    status: failed ? 'error' : 'ok', errors: failed ? 1 : 0, failed_steps: failed ? ['execute_tool refund'] : [],
+    status: failed ? 'error' : 'ok', errors: failed ? (own ? 2 : 1) : 0,
+    failed_steps: failed ? ['execute_tool refund', ...(own ? [`invoke_agent ${agent}`] : [])] : [],
+    root_status: own ? 'error' : 'ok', ...(failed && { first_failed_step: 'execute_tool refund' }),
     spans: failed ? 6 : 5, calls: 2, tools: failed ? ['lookup_order', 'refund'] : ['lookup_order'], cost_usd: 0.0012 * (1 + ((i * 7) % 11)),
     input_tokens: 400 + 37 * i, cache_read_tokens: i % 3 ? 0 : 256, output_tokens: 120 + 11 * i,
     user_id: anon ? undefined : i % 2 ? 'user-8' : 'user-7',
@@ -67,14 +78,26 @@ const CALL: CallRow = {
   started_at: iso(AGENT_START - 3 * HOUR), operation: 'support.reply', model: 'small-1', vendor: 'fake-a', status: 'ok', cost_usd: 0.0021,
 };
 
+// FAILED_CALL is sess-50's call outside any trace: fake-a refused it with a rate limit and nothing answered.
+const FAILED_CALL: CallRow = {
+  id: '019b7680-0064-7000-8000-0000000000b1', call_id: '019b7680-0064-7000-8000-0000000000b1', attempt: 1,
+  started_at: iso(AGENT_START - 2 * HOUR), operation: 'support.reply', model: 'small-1', vendor: 'fake-a', status: 'error',
+  error_kind: 'rate_limit', cost_usd: 0,
+};
+// The calls outside any trace of the sessions that have some.
+const OUTSIDE: Record<string, CallRow[]> = { 'sess-99': [CALL], 'sess-50': [FAILED_CALL] };
+
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
-// The sessions and users, summed from the traces, sess-99 from its call.
+// The sessions and users, summed from the traces, sess-99 from its call. A session's calls and errors count its
+// calls outside traces too; a user's errors are its traces' only.
 const SESSIONS: SessionSummary[] = [...new Set(TRACES.map((t) => t.session_id).filter((s): s is string => !!s))].map((id) => {
   const ts = TRACES.filter((t) => t.session_id === id);
+  const outside = Object.hasOwn(OUTSIDE, id) ? OUTSIDE[id] : [];
   return {
-    session_id: id, first_at: ts[ts.length - 1].started_at, last_at: ts[0].ended_at, traces: ts.length, calls: sum(ts.map((t) => t.calls)),
-    cost_usd: sum(ts.map((t) => t.cost_usd)), errors: sum(ts.map((t) => t.errors)), user_id: ts[0].user_id,
+    session_id: id, first_at: ts[ts.length - 1].started_at, last_at: ts[0].ended_at, traces: ts.length,
+    calls: sum(ts.map((t) => t.calls)) + outside.length, cost_usd: sum(ts.map((t) => t.cost_usd)),
+    errors: sum(ts.map((t) => t.errors)) + outside.filter((c) => c.status !== 'ok').length, user_id: ts[0].user_id,
   };
 }).concat({
   session_id: 'sess-99', first_at: CALL.started_at!, last_at: CALL.started_at!, traces: 0, calls: 1, cost_usd: CALL.cost_usd!, errors: 0,
@@ -95,7 +118,7 @@ const TEXT = { input: 'Where is my order 1042? It was due on Monday.', output: '
 function sessionDetail(s: SessionSummary): SessionDetail {
   const traces: SessionTrace[] = TRACES.filter((t) => t.session_id === s.session_id).reverse()
     .map((t, i) => ({ ...t, ...(i === 0 ? TEXT : { input: null, output: null }) }));
-  return { session: s, traces, calls: s.session_id === 'sess-99' ? [CALL] : [] };
+  return { session: s, traces, calls: Object.hasOwn(OUTSIDE, s.session_id) ? OUTSIDE[s.session_id] : [] };
 }
 
 const KEYS = 'name, user, session, tenant, env, release, tag, meta.<key>, status, operation, model, tool, agent, step, failed, type, ' +

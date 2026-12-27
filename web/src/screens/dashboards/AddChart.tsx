@@ -13,7 +13,7 @@ import { Button, Field, Segmented } from '../../ui/kit';
 import { RadioCards } from '../../ui/RadioCards';
 import { Sheet } from '../../ui/Sheet';
 import { viewWords } from '../../ui/ViewPicker';
-import { BYS, formatValue, measureLabel, MEASURES, type SavedView } from '../analytics/analytics';
+import { BYS, measureLabel, MEASURES, type SavedView } from '../analytics/analytics';
 import { TRACE_FIELDS } from '../traces/filterKeys';
 import { bysOf, TRACE_MEASURES, traceMeasure } from '../traces/list';
 import type { DashAddress } from './address';
@@ -22,6 +22,7 @@ import { DashChart } from './DashChart';
 import { subtitleOf } from './DashGrid';
 import { planFor, type Scope, shapeOf, windowOf } from './plan';
 import type { ChartDef, DashboardChart } from './presets';
+import { headTotal } from './total';
 import { useClock, useDashboard } from './useDashboard';
 
 // Draft is the form's state. measure is '' until one is picked; by is a dimension, or "none".
@@ -37,12 +38,12 @@ const TYPES: { value: DashboardChart['type']; title: string; hint: string }[] = 
   { value: 'table', title: 'Table', hint: 'A row per key' },
 ];
 const GRAIN: Record<string, string> = { traces: 'Traces', spans: 'Steps' };
-const METRICS: Option[] = [
+export const METRICS: Option[] = [
   ...MEASURES.map((m) => ({ value: m.name, label: m.label, group: 'Calls' })),
   ...TRACE_MEASURES.map((m) => ({ value: m.name, label: m.label, group: GRAIN[m.grain] })),
 ];
 // A dimension as a person reads it: "vendor_model" is "Vendor model".
-const sentence = (key: string) => key[0].toUpperCase() + key.slice(1).replace(/_/g, ' ');
+export const sentence = (key: string) => key[0].toUpperCase() + key.slice(1).replace(/_/g, ' ');
 // The dimensions a metric can be grouped by: its grain's.
 const dimsOf = (measure: string): { name: string }[] => bysOf(measure) || BYS;
 // A trace or span metric filters traces, with the trace list's keys; any other filters calls.
@@ -99,7 +100,7 @@ function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddr
       {c && a && (
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope)} loading={a.loading} error={a.error}
           empty={none ? (ofTraces(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
-          total={shape && c.type !== 'number' ? formatValue(shape.total, shape.unit) : undefined}>
+          total={shape && c.type !== 'number' ? headTotal(shape.total, shape.unit) : undefined}>
           {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />}
         </ChartCard>
       )}

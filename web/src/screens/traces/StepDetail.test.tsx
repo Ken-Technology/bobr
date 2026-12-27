@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
-import { AGENT_SPANS, AGENT_TRACE, feedbackFixtures, fixtures } from './fixtures';
+import { AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, feedbackFixtures, fixtures } from './fixtures';
 import type { SpanDetail } from './traces';
 
 const HASH = `#/traces/t/${AGENT_TRACE}`;
@@ -32,8 +32,13 @@ describe('step detail: a span', () => {
     // The fixture's spans carry no status of their own (`status: 'unset'`), as most real spans do: a step
     // that ended reads Success, in the header and among its facts, and its kind is said in words.
     expect(within(meta).getByText('Success').getAttribute('data-tone')).toBe('ok');
-    expect(within(meta).getByText('Model call')).toBeTruthy();
     expect(within(meta).getByText('800 ms')).toBeTruthy(); // the row's own time
+    // What kind of step it is sits with the tags, so the measures keep the first line to themselves.
+    expect(within(meta).queryByText('Model call')).toBeNull();
+    const kind = within(s2.querySelector<HTMLElement>('.sd-tags')!).getByText('Model call');
+    expect([kind.classList.contains('chip'), kind.parentElement!.className]).toEqual([true, 'sd-kinds']);
+    // The header's icon says the same in its tooltip, for a column too narrow for the chip.
+    expect(s2.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call');
     await within(s2).findByText('Where is order 1234?');
     expect(s2.textContent).not.toContain('No status');
     expect(s2.textContent).not.toContain('unset');
@@ -113,6 +118,25 @@ describe('step detail: a span', () => {
     await waitFor(() => expect(within(s3).getByRole('tab', { name: /^Attributes/ }).textContent).toBe('Attributes 8'));
   });
 
+  it("says one status for a step: its Attributes say what its header says", async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: HASH });
+    // The root did not fail itself, and a step under it did: it recovered, in its header and among its facts.
+    const root = await open(user, 0, 'invoke_agent support-bot');
+    const said = within(root.querySelector<HTMLElement>('.sd-meta')!).getByText('Recovered: 1 step under it failed');
+    expect(said.getAttribute('data-tone')).toBe('warn');
+    const facts = within(root).getByRole('region', { name: 'Attributes' }).querySelector<HTMLElement>('dl.kv')!;
+    await within(facts).findByText('Status');
+    const status = within(facts).getByText('Status').nextElementSibling as HTMLElement;
+    expect(status.textContent).toBe('Recovered: 1 step under it failed');
+    expect(status.querySelector('.si-w')!.getAttribute('data-tone')).toBe('warn');
+    expect(within(facts).queryByText('Success')).toBeNull();
+    // A step that failed says Error in both places.
+    const s5 = await open(user, 4, 'execute_tool refund');
+    expect(within(s5.querySelector<HTMLElement>('.sd-meta')!).getByText('Error')).toBeTruthy();
+    const failed = within(s5).getByRole('region', { name: 'Attributes' }).querySelector<HTMLElement>('dl.kv')!;
+    await waitFor(() => expect(within(failed).getByText('Status').nextElementSibling?.textContent).toBe('Error'));
+  });
+
   it('puts a failed step\'s error before the tabs', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: HASH });
     const s5 = await open(user, 4, S5.name);
@@ -149,6 +173,23 @@ describe('step detail: a span', () => {
   });
 });
 
+describe('step detail: a step that ran for no record', () => {
+  it('says its kind after its measures, and draws no tags line for it alone', async () => {
+    // The trace names no agent, and a tool step names no operation and no model: nothing to link.
+    const [root, ...rest] = AGENT_SPANS;
+    const bare: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`,
+      reply: () => ({ body: { ...AGENT_DETAIL, spans: [{ ...root, agent: undefined }, ...rest] } }),
+    };
+    const { user } = renderWithApp({ routes: [bare, ...fixtures], hash: HASH });
+    const s3 = await open(user, 2, 'execute_tool lookup_order');
+    expect(s3.querySelector('.sd-tags')).toBeNull();
+    const meta = s3.querySelector<HTMLElement>('.sd-meta')!;
+    expect([...meta.children].map((c) => c.textContent)).toEqual(['Success', '150 ms', 'Tool']);
+    expect(meta.querySelector('.sd-kinds')).toBeNull();
+  });
+});
+
 describe('step detail: a step that went through bobr', () => {
   it('opens the call in the same frame', async () => {
     const { user } = renderWithApp({ routes: [...fixtures, ...callFixtures], hash: HASH });
@@ -165,9 +206,14 @@ describe('step detail: a step that went through bobr', () => {
     expect(within(meta).getByText('Success')).toBeTruthy();
     expect(within(meta).getByText('2.2 s')).toBeTruthy();
     expect(within(meta).getByText('fell back').classList.contains('warn')).toBe(true);
-    expect(within(meta).getByText('through bobr')).toBeTruthy();
     const tags = panel.querySelector<HTMLElement>('.sd-tags')!;
     expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b']);
+    // The first line is the status and the measures alone. That it went through bobr, and what kind of step it
+    // is, follow the linked tags on the line under it, as plain chips.
+    expect([...meta.children].map((c) => c.textContent)).toEqual(['Success', '2.2 s', 'fell back', '4.8k tokens', '$0.03']);
+    const kinds = tags.lastElementChild!;
+    expect([kinds.className, [...kinds.children].map((c) => [c.textContent, c.className])]).toEqual(['sd-kinds', [['through bobr', 'chip'], ['Model call', 'chip']]]);
+    expect(panel.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call, through bobr');
     expect(within(tags).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
   });
 });

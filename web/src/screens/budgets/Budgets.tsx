@@ -2,17 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The budgets screen: every budget, how far along its window it is, and for an admin the budget form that
-// creates, edits and deletes one. It is built the way a list page is built: the section header with the page's
+// creates one. A row opens the budget's page, as rows do on the other lists; Edit and Delete of one budget are on
+// that page. It is built the way a list page is built: the section header with the page's
 // one filled button, a Toolbar (the state switch, the search, Add filter, then columns and row height), a
 // ListBody for the loading, failed, empty and filtered states and the count, and the shared table with the
 // state as a status mark first. The state lives in the address, #/budgets?state=over, and so do the search and
 // the filters (useListTools), so a link keeps them. An admin ticks rows to edit, rename or delete them together,
 // from the bar docked under the list; a new state or filter starts the selection from nothing.
-import { Fragment, useMemo, useState } from 'react';
+// A new budget's sheet is in the address too, for an admin: ?new is its template step and ?new=<key> the form from
+// that template (BudgetForm's EMPTY_START for the empty form), so a reload keeps the sheet and Back closes it.
+import { Fragment, useMemo } from 'react';
 import { count, dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
-import { href, navigate } from '../../shell/route';
+import { href, navigate, parseHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { can, useSession } from '../../session/session';
 import { useBulk } from '../../ui/BulkBar';
@@ -22,10 +25,12 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Section } from '../../ui/form';
 import { Button, Segmented, Status } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { SearchField } from '../../ui/SearchField';
+import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import {
@@ -38,9 +43,6 @@ import { budgetActions } from './BudgetsBulk';
 
 type Filter = 'all' | ShownState;
 const FILTERS: Filter[] = ['all', ...SHOWN];
-
-// Editing is the editor that is open: a budget's name, or none for a new one.
-interface Editing { name?: string }
 
 // TYPE_WORD is what a budget does when spent, as the Type column, its filter and the budget's page write it.
 export const TYPE_WORD: Record<Badge, string> = { hard: 'Hard', soft: 'Soft', observe: 'Observe' };
@@ -69,14 +71,13 @@ const budgetText = (b: BudgetStatus) => [b.name, scopeWords(b.spec)];
 const NOUN = ['budget', 'budgets'] as const;
 const KEEP = ['state'];
 
-// stateName is a shown state in sentence case, the words before the colon of its sentence: "Over, not blocking".
-const stateName = (s: ShownState) => STATE_SENTENCE[s].slice(0, STATE_SENTENCE[s].indexOf(':'));
+// budgetHref is a budget's page, which its row opens.
+const budgetHref = (b: BudgetStatus) => href('budget', b.name);
 
 export function Budgets({ query }: { query: URLSearchParams }) {
   const session = useSession();
   const admin = can(session, 'admin');
   const list = useApi<BudgetList>('/admin/v1/budgets');
-  const [editing, setEditing] = useState<Editing | null>(null);
   const [density, setDensity] = useDensity('budgets');
 
   const all = useMemo(() => sortBudgets(list.data?.budgets ?? []), [list.data]);
@@ -95,6 +96,15 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const shown = inState(filter);
   // none: the answer came and holds no budget. The empty state then has the page's one filled button.
   const none = !!list.data && all.length === 0;
+  // fresh is the new budget the address asks for, for an admin: '' is its template step, a key its form.
+  const fresh = admin ? query.get('new') : null;
+  // listHref is this list as its state, search and filters have it, without a new budget or at one's step.
+  const listHref = (step?: string) => {
+    const q = new URLSearchParams(query);
+    q.delete('new');
+    const parts = [q.toString(), step === undefined ? '' : step === '' ? 'new' : `new=${encodeURIComponent(step)}`].filter(Boolean);
+    return '#/budgets' + (parts.length ? `?${parts.join('&')}` : '');
+  };
 
   // The state, the search and the filters are the selection's scope: a change of one starts from nothing.
   const sel = useSelection(`${filter} ${tools.scope}`, shown.map((b) => b.name));
@@ -104,27 +114,25 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
     { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, hideable: false,
       cell: (b) => <BudgetMark spec={b.spec} state={b.state} /> },
-    // The name is a plain link on one line (budgets.css cuts it; its tooltip holds all of it). The table draws the
-    // chip after it whole, cuts the name to make room, and names the row's tick box by the name alone.
-    { key: 'name', header: 'Name', hideable: false, phone: 'title',
-      cell: (b) => <a className="ent bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a>,
-      after: stateChip },
-    { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: true, cell: (b) => <Scope spec={b.spec} /> },
+    // The name is text: the table makes it the row's link to the budget's page (rowHref), on one line, cut with all
+    // of it in its tooltip. It draws the chip after it whole, cuts the name to make room, and names the row's tick
+    // box by the name alone.
+    { key: 'name', header: 'Name', hideable: false, phone: 'title', cell: (b) => b.name, after: stateChip },
+    // On a phone a budget is two lines, as a row of the other lists is: the mark, the name with its state and the
+    // type at the end; then the window and the bar with what was spent, each saying what it is without its
+    // header. What it counts is on the budget's page there.
+    { key: 'scope', header: 'Scope', phone: 'hide', cell: (b) => <Scope spec={b.spec} /> },
     // Wide enough for "Each month" on one line when a full row squeezes the columns.
-    { key: 'window', header: 'Window', width: '120px', phone: 'line', phoneLabel: true, cell: (b) => windowLine(b.spec) },
-    { key: 'used', header: 'Used', phone: 'line', phoneLabel: true, cell: (b) => <Used b={b} /> },
-    { key: 'type', header: 'Type', phone: 'line', phoneLabel: true, cell: (b) => <Chip size="sm" outline>{TYPE_WORD[badge(b.spec)]}</Chip> },
-    ...(admin ? [{
-      key: 'edit', header: '', label: 'Edit', hideable: false, align: 'right' as const, phone: 'end' as const,
-      cell: (b: BudgetStatus) => <Button size="xs" className="bud-edit" aria-label={`Edit ${b.name}`} onClick={() => setEditing({ name: b.name })}>Edit</Button>,
-    }] : []),
+    { key: 'window', header: 'Window', width: '120px', phone: 'line', phoneLabel: false, cell: (b) => windowLine(b.spec) },
+    { key: 'used', header: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
+    { key: 'type', header: 'Type', phone: 'end', cell: (b) => <Chip size="sm" outline>{TYPE_WORD[badge(b.spec)]}</Chip> },
   ];
   const cols = useColumns('budgets', columns);
 
-  const create = () => setEditing({});
+  const create = () => navigate(listHref(''));
   return (
     <div className="bud">
-      <SectionHeader tab="budgets" actions={admin && !none ? <Button variant="primary" icon="plus" onClick={create}>New budget</Button> : undefined} />
+      <SectionHeader tab="budgets" counts={{ budgets: list.data ? all.length : undefined }} actions={admin && !none ? <Button variant="primary" icon="plus" onClick={create}>New budget</Button> : undefined} />
       {!none && (
         <Toolbar label="Budgets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <Segmented<Filter>
@@ -152,26 +160,31 @@ export function Budgets({ query }: { query: URLSearchParams }) {
             : <Button variant="outline" href={href('spend')}>Open Spend</Button>,
         }}>
         <DataTable rows={shown} columns={cols.columns} rowKey={(b) => b.name} label="Budgets" stickyHeader density={density}
-          {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
+          rowHref={budgetHref} {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         <div className="bud-notes">
-          <details className="bud-states">
-            <summary>What the states mean</summary>
+          {/* The kit's fold, closed until asked for: one sentence for each state the list shows. */}
+          <Section fold defaultOpen={false} className="bud-states" title="What the states mean">
             <ul>
               {SHOWN.filter((s) => shown.some((b) => shownState(b.spec, b.state) === s)).map((s) => <li key={s}>{STATE_SENTENCE[s]}</li>)}
             </ul>
-          </details>
+          </Section>
           <p className="bud-foot">A tick on a bar marks where the budget alerts.</p>
         </div>
       </ListBody>
       {/* The bar of the ticked rows is docked under the list (the kit's dock "foot"). */}
       {admin && bulk.bar}
-      {editing && (
+      {/* A new budget, from the address. The template step and the form are one sheet at two addresses: a pick goes
+          to the form's. Cancel, Close and Escape leave ?new, back to the list as its filter has it; so does a save,
+          after the list is read again. */}
+      {fresh !== null && (
         <BudgetEditor
-          key={editing.name ?? '\u0000new'}
-          name={editing.name}
-          onClose={() => setEditing(null)}
+          key={`new ${fresh}`}
+          start={fresh}
+          onStart={(key) => navigate(listHref(key))}
+          onClose={() => {
+            if (parseHash(window.location.hash).query.has('new')) navigate(listHref());
+          }}
           onSaved={() => list.reload()}
-          onDeleted={() => list.reload()}
         />
       )}
       {bulk.drawer}
@@ -183,12 +196,12 @@ export function Budgets({ query }: { query: URLSearchParams }) {
 // BudgetMark is a budget's or a bucket's state as the app's one status mark, the kit's StatusMark: ui/status.ts
 // reads the state as a budget's (of "budget") and gives the tone, red only when it blocks, amber when it is over or
 // past an alert mark, the running ring while bobr catches up, green under its first alert mark. Its name is the
-// state in sentence case ("Over, not blocking", fuller than the kit's "Over") and its tooltip the state's sentence.
+// kit's word for a budget's state ("Over, not blocking") and its tooltip the state's sentence.
 // With word, the state is written beside the mark (a page header, a bucket's row), in span.bud-st, and the mark is
 // decoration.
 export function BudgetMark({ spec, state, word }: { spec: BudgetSpec; state: BudgetLevel; word?: boolean }) {
   const s = shownState(spec, state);
-  return <StatusMark value={s} of="budget" word={word} label={stateName(s)} title={STATE_SENTENCE[s]} className={word ? 'bud-st' : undefined} />;
+  return <StatusMark value={s} of="budget" word={word} title={STATE_SENTENCE[s]} className={word ? 'bud-st' : undefined} />;
 }
 
 // BudgetState is the older dot and words, which the Spend overview's "Near a limit" card still draws
@@ -199,11 +212,14 @@ export function BudgetState({ spec, state }: { spec: BudgetSpec; state: BudgetLe
 }
 
 // stateChip is a budget's state as a small chip after its name, when the budget is not OK, so the row says why its
-// mark is not green: red when it blocks, amber when it is over or past an alert mark, neutral while bobr catches
-// up, which is no warning. The chip is for the eye only: the mark in the first cell already names the state.
+// mark is not green: the mark's own tone and word, from ui/status.ts. Red when it blocks, amber when it is over or
+// past an alert mark, the green of running while bobr catches up, which is no warning. The chip is for the eye
+// only: the mark in the first cell already names the state.
 function stateChip(b: BudgetStatus) {
   const s = shownState(b.spec, b.state);
-  return s === 'ok' ? null : <Chip size="sm" tone={s === 'counting' ? 'neutral' : shownTone(s)} aria-hidden="true">{stateName(s)}</Chip>;
+  if (s === 'ok') return null;
+  const { tone, word } = statusOf(s, { of: 'budget' });
+  return <Chip size="sm" tone={tone} aria-hidden="true">{word}</Chip>;
 }
 
 // Used is a budget's bar and amount, when it runs out if the forecast says it does, and for a spent hard budget on
@@ -227,7 +243,8 @@ function Used({ b }: { b: BudgetStatus }) {
   );
 }
 
-// Meter is the used share as a bar, with a tick at each alert_at, whose title says what it is.
+// Meter is the used share as a bar, with a tick at each alert_at, whose title says what it is. Its color is the
+// state's, the one the row's mark shows.
 export function Meter({ b }: { b: BudgetStatus }) {
   const at = ticks(b.spec);
   const pct = Math.round(b.used * 100);
@@ -241,7 +258,7 @@ export function Meter({ b }: { b: BudgetStatus }) {
       aria-valuemax={100}
       aria-valuetext={`${percent(b.used)} used`}
     >
-      <i className={`bud-fill ${fillTone(b.used, at, blocks(b.spec))}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
+      <i className={`bud-fill ${fillTone(b.used, at, blocks(b.spec), b.state)}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
       {at.map((f) => <b key={f} className="bud-tick" title={`Alerts at ${percent(f)} of the limit`} style={{ left: `${f * 100}%` }} />)}
     </span>
   );

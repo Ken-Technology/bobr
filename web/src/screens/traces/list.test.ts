@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { byFor, dayOf, listHref, listKey, listParams, listQuery, orderOf, PAGE, sortOf, summaryStatus, timeOf, type TraceSummary, traceDrillHref, traceTokens,
+import { byFor, dayOf, failedIn, listHref, listKey, listParams, listQuery, orderOf, PAGE, sortOf, summaryStatus, timeOf, type TraceSummary, traceDrillHref, traceTokens,
   viewParams, viewPath, viewQuery } from './list';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
@@ -35,6 +35,35 @@ describe('trace list', () => {
     // A trace that passed is what the server says, whatever else the row holds.
     expect(summaryStatus(row({ status: 'ok' }))).toBe('ok');
     expect(summaryStatus(row({ status: 'ok', failed_steps: ['execute_tool refund'] }))).toBe('ok');
+  });
+
+  it('summaryStatus takes the root\'s status from the summary when the server sends it, whatever the names say', () => {
+    const row = (over: Partial<TraceSummary>) => ({ name: 'checkout', status: 'error', failed_steps: [], ...over }) as TraceSummary;
+    // A trace named apart from its root span, whose root failed: by the names it recovered, and it did not.
+    expect(summaryStatus(row({ failed_steps: ['invoke_agent root'], root_status: 'error' }))).toBe('error');
+    // A root that went on after a failed step with its own name: by the names it failed itself, and it did not.
+    expect(summaryStatus(row({ name: 'agent', failed_steps: ['agent'], root_status: 'ok' }))).toBe('recovered');
+    // A root name past the list's cap of failed steps is still the root's.
+    expect(summaryStatus(row({ failed_steps: ['a', 'b'], root_status: 'error' }))).toBe('error');
+    expect(summaryStatus(row({ failed_steps: [], root_status: 'ok' }))).toBe('recovered');
+    // A trace that passed is what the server says.
+    expect(summaryStatus(row({ status: 'ok', root_status: 'ok' }))).toBe('ok');
+    // An older server sends no root status: the row reads the names, as it did.
+    expect(summaryStatus(row({ failed_steps: ['invoke_agent root'] }))).toBe('recovered');
+    expect(summaryStatus(row({ failed_steps: ['checkout'] }))).toBe('error');
+  });
+
+  it('failedIn is the step the trace failed in and how many more failed', () => {
+    const row = (over: Partial<TraceSummary>) => ({ errors: 0, failed_steps: [], ...over }) as TraceSummary;
+    expect(failedIn(row({}))).toBeUndefined();
+    // The server names the step: it is not the first of the names, which are in the order of the alphabet.
+    expect(failedIn(row({ errors: 2, failed_steps: ['alpha', 'zeta'], first_failed_step: 'zeta' }))).toEqual({ step: 'zeta', more: 1 });
+    expect(failedIn(row({ errors: 1, failed_steps: ['execute_tool refund', 'refund'], first_failed_step: 'execute_tool refund' })))
+      .toEqual({ step: 'execute_tool refund', more: 0 });
+    // Three steps failed, two of them with one name: the count is of steps, not of names.
+    expect(failedIn(row({ errors: 3, failed_steps: ['alpha', 'zeta'], first_failed_step: 'zeta' }))).toEqual({ step: 'zeta', more: 2 });
+    // An older server names no step: the first name stands in, as it did.
+    expect(failedIn(row({ errors: 2, failed_steps: ['alpha', 'zeta'] }))).toEqual({ step: 'alpha', more: 1 });
   });
 
   it('listQuery reads the URL', () => {

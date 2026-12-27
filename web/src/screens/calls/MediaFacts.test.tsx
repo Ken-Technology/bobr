@@ -41,6 +41,7 @@ describe('MediaFacts', () => {
     expect(unitWords(600, 'vendor_unit')).toBe('600 vendor units');
     expect(unitWords(3, 'minute')).toBe('3 minute');
     expect(unitWords(5)).toBe('5 units');
+    expect(unitWords(2, 'constructor')).toBe('2 constructor');
     expect(unitWords(1200, 'second')).toBe('1,200 seconds');
     // Seconds of audio are fractional: they show as billed, not rounded to a whole number.
     expect(unitWords(0.4, 'second')).toBe('0.4 seconds');

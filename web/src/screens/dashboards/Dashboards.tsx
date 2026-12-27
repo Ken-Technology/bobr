@@ -13,6 +13,7 @@ import { EmptyState, ErrorState } from '../../ui/kit';
 import { viewWords } from '../../ui/ViewPicker';
 import type { ViewList } from '../analytics/analytics';
 import { addressOf, dashHref } from './address';
+import { useAdHoc } from './AdHoc';
 import { Board } from './Board';
 import { DashTabs } from './DashTabs';
 import { NewDashboard, OwnBoard } from './Own';
@@ -28,8 +29,10 @@ export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchPa
   const stored = storedOf(views, me);
   const preset = presetNamed(a.name);
   const own = preset ? undefined : stored.find((s) => s.name === a.name);
-  // Another dashboard opens with the same range and filter, its own grouping, and no chart open.
-  const link = (name: string) => dashHref({ ...a, name, group: undefined, chart: undefined });
+  // A chart the address describes itself (measure=, by=, view=) opens large over whichever dashboard this is.
+  const adhoc = useAdHoc({ address: a, query, list });
+  // Another dashboard opens with the same range and filter, its own grouping, and no chart or sheet open.
+  const link = (name: string) => dashHref({ ...a, name, group: undefined, chart: undefined, add: undefined, edit: undefined });
   const tabs = (
     <DashTabs current={a.name}
       tabs={[
@@ -44,9 +47,9 @@ export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchPa
       )} />
   );
   // A key per dashboard, so one dashboard's answers never draw under another's name.
-  if (preset) return <Board key={preset.name} dashboard={preset} address={a} tabs={tabs} />;
+  if (preset) return <Board key={preset.name} dashboard={preset} address={a} tabs={tabs} adhoc={adhoc} />;
   if (own) {
-    return <OwnBoard key={own.name} stored={own} address={a} tabs={tabs} views={views} canEdit={!own.shared || can(session, 'change')} onChanged={list.reload} />;
+    return <OwnBoard key={own.name} stored={own} address={a} tabs={tabs} views={views} canEdit={!own.shared || can(session, 'change')} onChanged={list.reload} adhoc={adhoc} />;
   }
   return (
     <div className="dash">

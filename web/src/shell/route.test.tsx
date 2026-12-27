@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { useState } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { guardNavigation, parseHash, useRoute } from './route';
+import { goBack, guardNavigation, onReplaced, parseHash, replaceHash, useRoute } from './route';
 
 // poke draws Where again, as a list that loads or a timer would.
 let poke = () => {};
@@ -262,5 +262,35 @@ describe('route and the browser history', () => {
     await waitFor(() => expect(location.hash).toBe('#/budgets'));
     act(() => poke());
     expect(where()).toBe('budgets');
+  });
+
+  it('goBack returns to the entry the page was opened from, and leaves the history as it was', async () => {
+    await start('#/home', '#/quickstart');
+    const entries = history.length;
+    act(() => goBack('#/calls'));
+    await waitFor(() => expect(where()).toBe('home'));
+    expect(location.hash).toBe('#/home');
+    // No new entry: Forward opens what was closed, as after any Back.
+    expect(history.length).toBe(entries);
+  });
+
+  it('goBack goes to its fallback from an address that was opened from outside the app', async () => {
+    // A fresh tab at the address: the entry has no stamp of the app before it.
+    history.replaceState(null, '', '/#/quickstart');
+    render(<Where />);
+    act(() => goBack('#/calls'));
+    await waitFor(() => expect(where()).toBe('calls'));
+  });
+
+  it('tells its listeners each address replaceHash put in place of another, until they stop listening', async () => {
+    await start('#/home', '#/operations/support.reply');
+    const heard: string[] = [];
+    const stop = onReplaced((from, to) => heard.push(`${from} > ${to}`));
+    act(() => replaceHash('#/operations/support.answer'));
+    expect(heard).toEqual(['#/operations/support.reply > #/operations/support.answer']);
+    stop();
+    act(() => replaceHash('#/operations/support.final'));
+    expect(heard).toHaveLength(1);
+    expect(where()).toBe('operations');
   });
 });

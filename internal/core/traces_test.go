@@ -324,12 +324,13 @@ func init() {
 				UserID: "user-7", SessionID: "sess-42", Tenant: "t1", Environment: "staging", Release: "1.4.0", Tags: []string{"vip"},
 				Metadata: map[string]string{"plan": "pro"}, Operations: []string{"support.reply"}, Models: []string{"small-1"},
 				Names: []string{"lookup_order"}, Tools: []string{"lookup_order"}, Agents: []string{"support-bot"},
-				FailedSteps: []string{"lookup_order"}, Truncated: true, Sensitive: true, UpdatedAt: t1, Stale: true,
+				FailedSteps: []string{"lookup_order"}, RootStatus: SpanStatusOK, FirstFailedStep: "lookup_order", Truncated: true,
+				Sensitive: true, UpdatedAt: t1, Stale: true,
 				Matches: []TraceTextMatch{evTextMatch}},
 			keys: "trace_id name root_span_id started_at ended_at duration_ms status errors spans calls cost_usd input_tokens " +
 				"cache_read_tokens cache_write_tokens reasoning_tokens output_tokens unpriced_calls user_id session_id tenant " +
-				"environment release tags metadata operations models names tools agents failed_steps truncated sensitive updated_at stale " +
-				"matches",
+				"environment release tags metadata operations models names tools agents failed_steps root_status first_failed_step " +
+				"truncated sensitive updated_at stale matches",
 			always: "trace_id name started_at ended_at duration_ms status errors spans calls cost_usd input_tokens cache_read_tokens " +
 				"cache_write_tokens reasoning_tokens output_tokens unpriced_calls tags metadata operations models names tools agents " +
 				"failed_steps truncated sensitive updated_at"},

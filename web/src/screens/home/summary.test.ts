@@ -7,8 +7,10 @@ import { NONE } from '../../lib/format';
 import { parseHash } from '../../shell/route';
 import { statusOf } from '../../ui/status';
 import { keyState, stateOf } from '../agents/columns';
-import { type QueryResult, viewFrom } from '../analytics/analytics';
+import type { QueryResult } from '../analytics/analytics';
 import type { BudgetList } from '../budgets/budgets';
+import { addressOf } from '../dashboards/address';
+import { namedOf } from '../dashboards/adhoc';
 import { DASHBOARDS, tracePeek } from './links';
 import { agentRows, agentStatus, budgetRows, operationRows, opsSpec, tileSpec, tilesOf } from './summary';
 
@@ -75,11 +77,12 @@ describe('the tiles', () => {
       ['Spend', NONE, undefined], ['Calls', NONE, undefined], ['Error rate', NONE, undefined], ['p95 latency', NONE, undefined]]);
   });
 
-  it('link each measure to a chart the chart page opens on that measure', () => {
+  it('link each measure to its chart by operation, open large over Overview, over 24 hours', () => {
     for (const m of MEASURES) {
-      const v = viewFrom(parseHash(DASHBOARDS[m]).query);
-      expect([parseHash(DASHBOARDS[m]).path, v.measure, v.compare, v.range]).toEqual(['analytics', m, 'previous', '24h']);
+      const r = parseHash(DASHBOARDS[m]);
+      expect([r.path, addressOf(r.rest, r.query), namedOf(r.query)]).toEqual(['dashboards', { name: 'overview', range: '24h', where: '' }, { measure: m, by: 'operation' }]);
     }
+    expect(DASHBOARDS.calls).toBe('#/dashboards?range=24h&measure=calls&by=operation');
   });
 });
 
@@ -119,6 +122,15 @@ describe('the agents table', () => {
       expect(keyState(k, spent, NOW).state).toBe(agentStatus(k, true, NOW).status);
       expect(keyState(k, undefined, NOW).label).toBe(agentStatus(k, false, NOW).label);
     }
+  });
+
+  it('says active for an agent whose first calls came before its last use is written, as the Agents list does', () => {
+    const fresh = spend([['ci-deploy', 1, 0.01]]);
+    const row = agentRows(keys, fresh, budgets, NOW).find((a) => a.name === 'ci-deploy')!;
+    expect([row.calls, row.status, row.label, row.why]).toEqual([1, 'active', 'Active: made its first call', undefined]);
+    const k = keys.find((x) => x.name === 'ci-deploy')!;
+    expect(agentStatus(k, false, NOW, 1)).toEqual({ status: 'active', label: stateOf(k, false, NOW, 1).label, why: undefined });
+    expect(agentStatus(k, false, NOW).status).toBe('unused');
   });
 
   it('is empty before the keys are here, and blocks nobody without the budgets', () => {

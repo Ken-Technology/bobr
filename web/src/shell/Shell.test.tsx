@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { type ReactNode, useContext, useEffect } from 'react';
+import { type ReactNode, useContext, useEffect, useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { api } from '../api/client';
 import type { FixtureRoute } from '../fixtures/transport';
 import { renderWithApp } from '../test/render';
-import { HeaderRoot, PageHeader } from '../ui/kit';
+import { EmptyState, HeaderRoot, PageHeader } from '../ui/kit';
 import { recent } from './recent';
-import { guardNavigation } from './route';
+import { guardNavigation, replaceHash } from './route';
 import { SectionHeader } from './SectionHeader';
 import { initials } from './Shell';
 import { phoneBar, SECTIONS } from './sections';
@@ -218,6 +218,63 @@ describe('shell', () => {
     expect(row('support.reply', 'Operation')).toBeTruthy();
   });
 
+  it('moves a recently viewed page to the new address and name when its object is renamed from its page', async () => {
+    // The page reports itself as an object's header does, under the name its address has.
+    function Named() {
+      const h = useContext(HeaderRoot);
+      const name = decodeURIComponent(location.hash.split('/')[2] ?? '');
+      useEffect(() => h?.viewed?.({ href: location.hash, label: name }), [h, name]);
+      return <p>{name}</p>;
+    }
+    found.screen = { path: 'operations', render: () => <Named /> };
+    renderWithApp({ hash: '#/operations/support.classify' });
+    await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/operations/support.classify']));
+    act(() => {
+      location.hash = '#/operations/support.reply';
+    });
+    await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/operations/support.reply', '#/operations/support.classify']));
+    // The rename's page sends itself to the new name, in place of the old address.
+    act(() => replaceHash('#/operations/support.answer'));
+    await screen.findByText('support.answer');
+    expect(recent('demo', ANA).map((r) => [r.href, r.label])).toEqual([
+      ['#/operations/support.answer', 'support.answer'], ['#/operations/support.classify', 'support.classify'],
+    ]);
+  });
+
+  it('drops a recently viewed page the first time it answers that no such object is there, and does not keep it again', async () => {
+    const page = { gone: false };
+    function Maybe() {
+      const h = useContext(HeaderRoot);
+      const [, draw] = useState(0);
+      const at = location.hash;
+      useEffect(() => h?.viewed?.({ href: at, label: decodeURIComponent(at.split(/[/?]/)[2]) }), [h, at]);
+      return page.gone
+        ? <EmptyState title="No operation named support.reply." />
+        : <button type="button" onClick={() => { page.gone = true; draw((n) => n + 1); }}>Read</button>;
+    }
+    found.screen = { path: 'operations', render: () => <Maybe /> };
+    const { user } = renderWithApp({ hash: '#/operations/support.reply' });
+    await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/operations/support.reply']));
+    // The page reads its lists, and the object is not in them.
+    await user.click(await screen.findByRole('button', { name: 'Read' }));
+    await screen.findByText('No operation named support.reply.');
+    await waitFor(() => expect(recent('demo', ANA)).toEqual([]));
+    // Its header reports again (a new draw): the page stays out.
+    act(() => {
+      location.hash = '#/operations/support.reply?tab=route';
+    });
+    await screen.findByText('No operation named support.reply.');
+    await act(async () => {});
+    expect(recent('demo', ANA)).toEqual([]);
+    // A list that says "No operations match" is not such a page, and neither is an object's page that is there.
+    page.gone = false;
+    act(() => {
+      location.hash = '#/operations/support.classify';
+    });
+    await screen.findByRole('button', { name: 'Read' });
+    await waitFor(() => expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/operations/support.classify']));
+  });
+
   it("gives a page's header its section as the first breadcrumb, and none outside a section", async () => {
     found.screen = { path: 'prompts', render: () => <Root /> };
     renderWithApp({ hash: '#/prompts/support' });
@@ -339,7 +396,11 @@ describe('shell', () => {
 
   it('shows "Not in this build yet" for a section with no screen', async () => {
     renderWithApp({ hash: '#/models' });
-    expect(await screen.findByText('Not in this build yet')).toBeTruthy();
+    const empty = (await screen.findByText('Not in this build yet')).closest('.empty') as HTMLElement;
+    // The kit's empty state: an icon, a sentence, and one filled button home.
+    expect(empty.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(empty).getByText('This build of bobr does not draw this page yet.')).toBeTruthy();
+    expect(within(empty).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['Go to Home', '#/home', 'btn pri']]);
     expect(screen.getByRole('heading', { name: 'Models' })).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
@@ -464,10 +525,16 @@ describe('shell', () => {
     expect(location.hash).toBe('#/observability/ingest?x=1');
   });
 
-  it('shows "Nothing here" for an unknown path, with a link to Home', async () => {
+  it('shows "Nothing here" for an unknown path: an icon, a sentence and one filled button home', async () => {
     renderWithApp({ hash: '#/nope' });
-    expect(await screen.findByText('Nothing here')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Go to Home' }).getAttribute('href')).toBe('#/home');
+    const empty = (await screen.findByText('Nothing here')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(empty).getByText('No page has this address. The link may be old, or mistyped.')).toBeTruthy();
+    expect(within(empty).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['Go to Home', '#/home', 'btn pri']]);
+    // The header has its icon, as every page's has, and the page's one filled button is the way home.
+    expect(document.querySelector('header.hdr svg')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Not found' })).toBeTruthy();
+    expect(document.querySelectorAll('.view .btn.pri')).toHaveLength(1);
   });
 
   it('shows Home for an empty hash', async () => {
@@ -619,24 +686,31 @@ describe('shell', () => {
     return [...within(nav).getAllByRole('link').map((a) => `${a.textContent} ${a.getAttribute('href')}`), nav.querySelector('.crumb-here')?.getAttribute('data-label')];
   };
 
-  it("starts every page's breadcrumb line at the project: the section on its first tab, then the tab on another", async () => {
+  it("starts every page's breadcrumb line at the project, then the section, then the tab unless it has the section's name", async () => {
+    const open = async (tab: string, want: (string | undefined)[]) => {
+      found.screen = { path: tab, render: () => <SectionHeader tab={tab} /> };
+      act(() => {
+        location.hash = `#/${tab}`;
+      });
+      await waitFor(() => expect(line()).toEqual(want));
+    };
     found.screen = { path: 'calls', render: () => <SectionHeader tab="calls" /> };
     renderWithApp({ hash: '#/calls' });
     await screen.findByRole('heading', { name: 'Calls' });
+    // A first tab named as its section is the section's page.
     expect(line()).toEqual(['demo #/home', 'Calls']);
-    found.screen = { path: 'traces', render: () => <SectionHeader tab="traces" /> };
-    act(() => {
-      location.hash = '#/traces';
-    });
-    await waitFor(() => expect(line()).toEqual(['demo #/home', 'Calls #/calls', 'Traces']));
+    await open('traces', ['demo #/home', 'Calls #/calls', 'Traces']);
     // The title is still the section's, with its tabs.
     expect(screen.getByRole('heading', { level: 1, name: 'Calls' })).toBeTruthy();
+    // A first tab with a name of its own is said after the section, as every other tab is.
+    await open('dashboards', ['demo #/home', 'Monitoring #/dashboards', 'Dashboards']);
+    await open('alerts', ['demo #/home', 'Monitoring #/dashboards', 'Alerts']);
+    await open('spend', ['demo #/home', 'Spend #/spend', 'Overview']);
+    await open('evals', ['demo #/home', 'Evals #/evals', 'Runs']);
+    await open('agents', ['demo #/home', 'Agents']);
+    await open('keys', ['demo #/home', 'Agents #/agents', 'API keys']);
     // A section with one tab is that page.
-    found.screen = { path: 'inbox', render: () => <SectionHeader tab="inbox" /> };
-    act(() => {
-      location.hash = '#/inbox';
-    });
-    await waitFor(() => expect(line()).toEqual(['demo #/home', 'Inbox']));
+    await open('inbox', ['demo #/home', 'Inbox']);
   });
 
   it("writes an object's page as project, section, object, and a page outside the sections under the project", async () => {

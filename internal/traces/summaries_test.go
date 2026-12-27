@@ -82,7 +82,9 @@ func TestSummarize(t *testing.T) {
 		Tools:       []string{"lookup_order", "refund"},
 		Agents:      []string{"support-bot"},
 		FailedSteps: []string{"execute_tool refund", "refund"},
-		UpdatedAt:   now.UTC(),
+		// The refund failed under the root, which went on: the trace recovered.
+		RootStatus: "ok", FirstFailedStep: "execute_tool refund",
+		UpdatedAt: now.UTC(),
 	}
 	if !reflect.DeepEqual(s, want) {
 		t.Fatalf("summary\n got %+v\nwant %+v", s, want)
@@ -160,6 +162,119 @@ func TestSummarizeErrorsOnce(t *testing.T) {
 	if s, _ := Summarize("demo", sumTrace, nil, rows, 0, sumT0); s.Errors != 1 {
 		t.Fatalf("errors %d, want 1", s.Errors)
 	}
+}
+
+// stepSpan is a span of sumTrace for the root status and first failed step tests: ok unless failed.
+func stepSpan(spanID, parent, name string, start int, failed bool) core.SpanRecord {
+	s := core.SpanRecord{Project: "demo", TraceID: sumTrace, SpanID: spanID, ParentSpanID: parent, Name: name, Type: core.SpanTypeSpan,
+		StartedAt: at(start), EndedAt: at(start + 100), LatencyMS: 100, Status: core.SpanStatusOK}
+	if failed {
+		s.Status = core.SpanStatusError
+	}
+	return s
+}
+
+// stepCall is a one-attempt gateway call of sumTrace under parent, n its number.
+func stepCall(n int, parent, operation string, start int, status string) core.CallRow {
+	id := fmt.Sprintf("0190a000-0000-7000-8000-0000000000c%d", n)
+	return core.CallRow{ID: id, CallID: id, Attempt: 1, Project: "demo", StartedAt: at(start), Operation: operation, Status: status,
+		LatencyMS: 50, TraceID: sumTrace, ParentSpanID: parent, Lane: core.LaneSync}
+}
+
+// root_status is a fact about the steps at the top of the tree, never read from names: a trace named apart from
+// its root span fails with that span, and a step that shares the root's name does not fail the root.
+func TestSummarizeRootStatus(t *testing.T) {
+	const a, b, c, gone = "00000000000000a1", "00000000000000b1", "00000000000000c1", "00000000000000f1"
+	named := stepSpan(a, "", "invoke_agent root", 0, true)
+	named.TraceName = "checkout"
+	gateway := stepSpan(a, "", "chat", 0, false)
+	gateway.ViaGateway = true
+	for name, tc := range map[string]struct {
+		spans      []core.SpanRecord
+		rows       []core.CallRow
+		status     string
+		rootStatus string
+	}{
+		"a named trace whose root failed": {[]core.SpanRecord{named, stepSpan(b, a, "lookup", 10, false)}, nil, "error", "error"},
+		"a step under the root failed, with the root's name": {
+			[]core.SpanRecord{stepSpan(a, "", "agent", 0, false), stepSpan(b, a, "agent", 10, true)}, nil, "error", "ok"},
+		"nothing failed": {[]core.SpanRecord{stepSpan(a, "", "agent", 0, false), stepSpan(b, a, "lookup", 10, false)}, nil, "ok", "ok"},
+		"the second span with no parent failed": {
+			[]core.SpanRecord{stepSpan(a, "", "agent", 0, false), stepSpan(b, "", "cleanup", 10, true)}, nil, "error", "error"},
+		"no span without a parent: the root that stands in failed": {
+			[]core.SpanRecord{stepSpan(a, gone, "worker", 0, true), stepSpan(b, gone, "other", 10, false)}, nil, "error", "error"},
+		"no span without a parent: a later one failed": {
+			[]core.SpanRecord{stepSpan(a, gone, "worker", 0, false), stepSpan(b, gone, "other", 10, true)}, nil, "error", "ok"},
+		"a call under the root failed": {
+			[]core.SpanRecord{stepSpan(a, "", "agent", 0, false), stepSpan(b, a, "lookup", 10, false)},
+			[]core.CallRow{stepCall(1, a, "support.reply", 20, "error")}, "error", "ok"},
+		"no span: a call failed": {nil, []core.CallRow{stepCall(1, a, "support.reply", 0, "ok"), stepCall(2, a, "support.reply", 10, "error")},
+			"error", "error"},
+		"no span: no call failed": {nil, []core.CallRow{stepCall(1, a, "support.reply", 0, "ok")}, "ok", "ok"},
+		"the root is the client span around its one call, which failed": {
+			[]core.SpanRecord{gateway}, []core.CallRow{stepCall(1, a, "support.reply", 5, "error")}, "error", "error"},
+		"the root around a call has another step: the call is a step under it": {
+			[]core.SpanRecord{gateway, stepSpan(c, a, "lookup", 10, false)}, []core.CallRow{stepCall(1, a, "support.reply", 5, "error")},
+			"error", "ok"},
+		"a call whose parent is not stored sits under the root": {
+			[]core.SpanRecord{gateway}, []core.CallRow{stepCall(1, gone, "support.reply", 5, "error")}, "error", "error"},
+	} {
+		s, _ := Summarize("demo", sumTrace, tc.spans, tc.rows, 0, sumT0)
+		if s.Status != tc.status || s.RootStatus != tc.rootStatus {
+			t.Errorf("%s: status %q root status %q, want %q %q", name, s.Status, s.RootStatus, tc.status, tc.rootStatus)
+		}
+	}
+}
+
+// first_failed_step is the step Failing puts first: the deepest failed step, then the one that started first,
+// whatever its name sorts as. With capture off for the trace a span stored before that gives only its type.
+func TestSummarizeFirstFailedStep(t *testing.T) {
+	const a, b, c, d = "00000000000000a1", "00000000000000b1", "00000000000000c1", "00000000000000d1"
+	root := func(failed bool) core.SpanRecord { return stepSpan(a, "", "agent", 0, failed) }
+	for name, tc := range map[string]struct {
+		spans []core.SpanRecord
+		rows  []core.CallRow
+		want  string
+	}{
+		"nothing failed": {[]core.SpanRecord{root(false), stepSpan(b, a, "lookup", 10, false)}, nil, ""},
+		"the earlier of two, not the first by name": {
+			[]core.SpanRecord{root(false), stepSpan(c, a, "alpha", 200, true), stepSpan(b, a, "zeta", 10, true)}, nil, "zeta"},
+		"the step under a failed step, not the root that failed with it": {
+			[]core.SpanRecord{root(true), stepSpan(b, a, "plan", 10, true), stepSpan(c, b, "refund", 20, true)}, nil, "refund"},
+		"a call under a step is deeper than the step": {
+			[]core.SpanRecord{root(false), stepSpan(b, a, "plan", 10, true)}, []core.CallRow{stepCall(1, b, "support.reply", 500, "error")},
+			"support.reply"},
+		"a call under the root and a step beside it: the earlier": {
+			[]core.SpanRecord{root(false), stepSpan(b, a, "plan", 300, true)}, []core.CallRow{stepCall(1, a, "support.reply", 20, "error")},
+			"support.reply"},
+		"no span: the earlier failed call": {nil,
+			[]core.CallRow{stepCall(2, d, "support.reply", 40, "error"), stepCall(1, d, "support.summarize", 10, "error")}, "support.summarize"},
+	} {
+		s, _ := Summarize("demo", sumTrace, tc.spans, tc.rows, 0, sumT0)
+		if s.FirstFailedStep != tc.want {
+			t.Errorf("%s: first failed step %q, want %q", name, s.FirstFailedStep, tc.want)
+		}
+		if f := Failing(firstOrdered(tc.spans, tc.rows)); tc.want != "" && (len(f) == 0 || f[0].Name != tc.want) {
+			t.Errorf("%s: Failing puts %+v first, want %q", name, f, tc.want)
+		}
+	}
+	// Capture off: the failed span stored before capture turned off gives its type, as failed_steps does.
+	spans := []core.SpanRecord{root(false), stepSpan(b, a, "my card was charged twice", 10, true)}
+	spans[0].CaptureOff = true
+	if s, _ := Summarize("demo", sumTrace, spans, nil, 0, sumT0); s.FirstFailedStep != core.SpanTypeSpan || !slices.Equal(s.FailedSteps, []string{core.SpanTypeSpan}) {
+		t.Errorf("capture off: first failed step %q, failed steps %v", s.FirstFailedStep, s.FailedSteps)
+	}
+}
+
+// firstOrdered is Failing's input for spans and rows, as the trace route builds it.
+func firstOrdered(spans []core.SpanRecord, rows []core.CallRow) ([]core.SpanRecord, []int, []CallNode) {
+	ordered, depth := Ordered(spans)
+	root := ""
+	if len(ordered) > 0 {
+		root = ordered[0].SpanID
+	}
+	nodes, _ := CallNodes(ordered, rows, root)
+	return ordered, depth, nodes
 }
 
 // Cost is summed in nano-dollars, so the sum is the rows' to the nano-dollar (money rule).
