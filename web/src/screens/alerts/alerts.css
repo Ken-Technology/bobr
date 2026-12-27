@@ -9,12 +9,27 @@
 .al .al-err{margin:0 0 14px;font-size:13px;overflow-wrap:anywhere}
 
 /* the list: the cells of the shared table. Every row is one line: the value keeps "<n> series" beside it, and
-   the time of the last change does not wrap. The rule is cut by the table (Column cut). */
+   the time of the last change does not wrap. The rule is cut by the table (Column cut). A value is a plain
+   number in the text color: the row's mark says that it fires. */
 .al .al-value{white-space:nowrap}
 .al .al-sub{margin-left:6px;font-size:12px;font-weight:400;color:var(--muted)}
 .al .al-when{color:var(--muted);white-space:nowrap}
-/* a filter that is more than one record, as written: cut inside its chip, whole in its tooltip */
-.al .al-where{display:block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Muted, after the name: a plain word in the secondary tone, never a pill beside the row's mark */
+.al .al-muted{font-size:12.5px;font-weight:400;color:var(--muted);white-space:nowrap}
+/* the scope (cells.tsx), one shape for a record, a pattern and a filter: the kind in the secondary tone, then the
+   name in the text face. No box around it, and the line's own height, so no descender is cut. Only a filter as
+   written is in the code font; in a row it is cut at its end, whole in its tooltip. */
+.al .al-scope{white-space:nowrap}
+.al .al-scope-k{color:var(--muted)}
+.al .al-scope-f{display:inline-block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;line-height:inherit}
+/* the channels of a row (cells.tsx). The row is one line, and with two channels' chips the table is wider than a
+   1280px window has room for: from the phone's width up to 1359px the chips after the first fold into the "+1"
+   chip, which names them in its tooltip. A wider window draws every chip and no "+1"; a phone's row wraps them. */
+.al .al-chans > .al-rest{display:none}
+@media (min-width:768px) and (max-width:1359px){
+  .al .al-chans > :nth-child(n+2):not(.al-rest){display:none}
+  .al .al-chans > .al-rest{display:inline-flex}
+}
 /* the bulk drawers */
 .al-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .al-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
@@ -25,6 +40,11 @@
 /* the kit's note lines (.note), one under the other, and the kit's rows of keys and values (.kv) */
 .al .al-notes{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
 .al .al-kv{margin-bottom:16px}
+/* in the opened alert the scope has the panel's width: a filter wraps and is never cut */
+.al .al-kv .al-scope{white-space:normal}
+.al .al-kv .al-scope-f{display:inline;max-width:none;white-space:normal;overflow-wrap:anywhere}
+/* the minute of the last change, after how long ago it was */
+.al .al-at{margin-left:8px;color:var(--muted)}
 .al .al-actions{margin-bottom:18px}
 .al .al-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .al .al-form{display:flex;flex-direction:column;gap:10px;margin-top:10px;padding:12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
@@ -36,6 +56,13 @@
 .al .al-chart.al-wait{height:160px}
 .al .al-chart.al-msg{margin:0;padding:24px 0;text-align:center}
 .al .al-chart .al-note{margin-top:10px}
+/* The threshold is named in the legend under the plot (AlertChart.tsx), not on its line, where a series crosses
+   it: its swatch there is the dashed red line it is drawn with. The legend's list and its other swatches are the
+   kit's. */
+.al .al-chart i.al-thr-k{width:14px;height:2px;margin-top:8px;border-radius:0;background:repeating-linear-gradient(90deg,var(--series-fail) 0 4px,transparent 4px 7px)}
+/* under the preview's card: how often the rule would have fired, in the sheet's own heading and line */
+.al .al-fired-h{margin-top:20px}
+.al .al-fired-l{display:inline-flex;margin:0}
 /* the events under the peek's card: the card's own edge divides them, so the section draws no rule of its own */
 .al .al-sec{padding:18px 0 0;border-top:0}
 .al .al-sec .fsec-body{gap:0;margin-top:6px}

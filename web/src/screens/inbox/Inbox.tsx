@@ -30,6 +30,7 @@ import { INBOX, useReloadInbox } from './count';
 import { ItemDetails, itemStatus } from './ItemDetails';
 import { inboxHref, openHref, openLabel, reviewQueueHref } from './links';
 import { Sentence } from './Sentence';
+import { Source, sourceOf } from './Source';
 import {
   andList, GROUP_LABEL, GROUPS, type InboxActManyResult, type InboxGroup, type InboxItem, type InboxList, type InboxState, KIND_GROUP,
   KIND_WORDS, KINDS, STATES,
@@ -254,7 +255,11 @@ export function Inbox({ query }: { query: URLSearchParams }) {
         <div className="ib-what">
           <div className="ib-title"><Sentence text={it.title} item={it} /></div>
           <ItemDetails item={it} />
-          <div className="ib-sub">{GROUP_LABEL[it.group]} · <time className="ib-when" dateTime={it.created_at}>{ago(it.created_at)}</time></div>
+          {/* The last line: its group, what made it ask (Source.tsx), and when. */}
+          <div className="ib-sub">
+            {GROUP_LABEL[it.group]}{sourceOf(it) && <>{' · '}<Source item={it} /></>}{' · '}
+            <time className="ib-when" dateTime={it.created_at}>{ago(it.created_at)}</time>
+          </div>
         </div>
       ),
     },

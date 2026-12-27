@@ -8,6 +8,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
+import { dateTime, timeOfDay } from '../../lib/format';
 import { alertProblem, durationWords, reviewLines } from './AlertForm';
 import { type AlertSpec, type AlertStatus, seconds } from './alerts';
 
@@ -161,7 +162,7 @@ describe('alert form', () => {
     expect(spin(drawer, 'Only with at least').placeholder).toBe('20 (default)');
     expect(spin(drawer, 'Remind every').placeholder).toBe('never');
     // The preview draws the draft: one query, and the threshold at 5.0%.
-    expect(await d.findByLabelText('Threshold 5.0%')).toBeTruthy();
+    expect(await d.findByText('Threshold 5.0%')).toBeTruthy();
     expect(queries(calls)).toHaveLength(1);
     expect(JSON.parse(queries(calls)[0].body!)).toMatchObject({ measures: ['error_rate'], by: [], interval: 'hour', grain: 'calls' });
   });
@@ -188,7 +189,7 @@ describe('alert form', () => {
     // The panel opens with the alert and its chart.
     const panel = within(await screen.findByRole('complementary', { name: 'demo-errors' }));
     expect(await panel.findByText('Error rate is over 5.0% in the last 10 minutes')).toBeTruthy();
-    expect(await panel.findByLabelText('Threshold 5.0%')).toBeTruthy();
+    expect(await panel.findByText('Threshold 5.0%')).toBeTruthy();
     expect(screen.queryByRole('dialog', { name: /New alert|Review (changes|the alert)/ })).toBeNull();
     const put = puts(calls).filter((c) => c.query.get('dry_run') !== 'true');
     expect(put).toHaveLength(1);
@@ -274,12 +275,12 @@ describe('alert form', () => {
     const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const drawer = await openNew(user);
     const d = within(drawer);
-    await d.findByLabelText('Threshold 5.0%');
+    await d.findByText('Threshold 5.0%');
     expect(queries(calls)).toHaveLength(1);
 
     // The threshold follows the condition without a query.
     await setNumber(user, spin(drawer, 'Value'), '10');
-    expect(await d.findByLabelText('Threshold 10%')).toBeTruthy();
+    expect(await d.findByText('Threshold 10%')).toBeTruthy();
 
     await user.click(d.getByRole('radio', { name: 'A filter' }));
     const where = d.getByRole('textbox', { name: 'Which calls' });
@@ -299,11 +300,54 @@ describe('alert form', () => {
     expect(specOf(dryRuns(calls).at(-1)!).where).toBe('bad:1');
   });
 
+  it('the preview names the threshold in its legend and says how often the rule would have fired, with a link to those calls', async () => {
+    const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
+    const drawer = await openNew(user);
+    const d = within(drawer);
+    await d.findByText('Threshold 5.0%');
+    // The legend is under the plot, in the chart's card: the line by the measure's name, then the threshold.
+    const legend = d.getByRole('list', { name: 'Legend' });
+    expect(legend.closest('.cc')).not.toBeNull();
+    expect([...legend.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['Error rate', 'Threshold 5.0%']);
+    // One line is told by its stroke, and the threshold by its own dashed one.
+    expect([...legend.querySelectorAll('li i')].map((i) => i.className)).toEqual(['ch-s1 ch-sw ch-ln', 'al-thr-k']);
+    // The hours hold 2.0% and 3.0%: neither is over 5.0%.
+    expect(d.getByRole('heading', { name: 'Would not have fired' })).toBeTruthy();
+    expect(d.getByText('No hour of the last 24 was over 5.0%.')).toBeTruthy();
+    expect(d.queryByRole('link', { name: /^View the calls/ })).toBeNull();
+
+    // It follows the condition without a query: both hours are over 1.0%, one run.
+    await setNumber(user, spin(drawer, 'Value'), '1');
+    expect(await d.findByRole('heading', { name: 'Would have fired once' })).toBeTruthy();
+    expect(queries(calls)).toHaveLength(1);
+    const from = '2026-11-25T10:00:00Z';
+    const until = '2026-11-25T12:00:00Z';
+    const hm = (at: string) => timeOfDay(at).slice(0, 5);
+    expect(d.getByText(/^In the last 24 hours/).textContent)
+      .toBe(`In the last 24 hours, read by the hour. The last time was from ${dateTime(from)} to ${hm(until)}, with error rate at 3.0% at its peak.`);
+    // The link is to the failed calls of those hours, in a new tab: the draft stays as it is.
+    const link = d.getByRole('link', { name: `View the calls from ${hm(from)} to ${hm(until)}` });
+    expect(link.getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&since=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}`);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.className).toBe('qlink');
+
+    // Under 2.5% it is the first hour alone, and the words say its lowest value.
+    await user.selectOptions(select(drawer, 'Comparison'), 'under');
+    await setNumber(user, spin(drawer, 'Value'), '2.5');
+    expect(await d.findByRole('heading', { name: 'Would have fired once' })).toBeTruthy();
+    expect(d.getByText(/^In the last 24 hours/).textContent).toContain(`from ${dateTime(from)} to ${hm('2026-11-25T11:00:00Z')}, with error rate at 2.0% at its lowest.`);
+
+    // A percent change has no threshold to read the hours against: the preview says nothing of firing.
+    await user.selectOptions(select(drawer, 'Compare'), 'Change from the window before');
+    await waitFor(() => expect(d.queryByRole('heading', { name: /^Would/ })).toBeNull());
+    expect(d.queryByRole('list', { name: 'Legend' })).toBeNull();
+  });
+
   it('a filter typed and not left yet is a change: Escape asks before it is lost', async () => {
     const { user, calls } = renderWithApp({ routes: routes(), hash: '#/alerts' });
     const drawer = await openNew(user);
     const d = within(drawer);
-    await d.findByLabelText('Threshold 5.0%');
+    await d.findByText('Threshold 5.0%');
     await user.click(d.getByRole('radio', { name: 'A filter' }));
     await user.type(d.getByRole('textbox', { name: 'Which calls' }), 'operation:support.* status:error ');
     // The draft has the filter as typed, trimmed, while the field keeps the space being typed.
