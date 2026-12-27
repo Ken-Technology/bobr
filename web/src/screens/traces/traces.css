@@ -82,7 +82,7 @@
 .traces-page .tv-tm-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .traces-page .tv-tm-ms{flex:none;color:var(--muted)}
 .traces-page .tv-tm-track{position:relative;height:12px;overflow:hidden}
-.traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--violet)}
+.traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--series-1)}
 .traces-page .tv-tm-row.failed .tv-tm-bar{background:var(--red-dot)}
 .traces-page .tv-tm-row.failed .tv-tm-name{color:var(--red)}
 

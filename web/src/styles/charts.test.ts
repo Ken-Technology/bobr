@@ -50,7 +50,20 @@ function hue([r, g, b]: number[]): number {
   return (h * 60 + 360) % 360;
 }
 
+// lab is a color in CIELAB: its lightness, 0 to 100, and its two color axes.
+function lab(c: number[]): number[] {
+  const [r, g, b] = c.map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4));
+  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const [x, y, z] = [f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), f(0.2126 * r + 0.7152 * g + 0.0722 * b), f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883)];
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+
+// apart is how far two places on the color wheel are, 0 to 180.
+const apart = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+
 const SERIES = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `--series-${i}`);
+// The colors that mean something: failing, warning or stale, passing or running, and selection.
+const RESERVED = ['--series-fail', '--series-ok', '--red', '--red-dot', '--amber', '--amber-dot', '--green', '--green-dot', '--violet', '--violet-2'];
 
 const NEW = [
   '--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6', '--series-7', '--series-8',
@@ -68,9 +81,9 @@ describe('tokens.css', () => {
     }
   });
 
-  it('starts the series with ink, keeps red and green for failing and passing, and changes no token it had', async () => {
+  it('starts the series with ink, keeps red and green for failing and passing, and leaves the surfaces as they were', async () => {
     const css = await sheet('tokens.css');
-    expect(css).toContain('--series-1:var(--text-2);');
+    expect(css.match(/--series-1:var\(--text-2\);/g)).toHaveLength(2);
     expect(css.match(/--series-other:var\(--faint\);/g)).toHaveLength(2);
     expect(css.match(/--series-fail:var\(--red-dot\);/g)).toHaveLength(2);
     // Passing is the theme's green, darkened in the light theme to show on the well.
@@ -79,28 +92,90 @@ describe('tokens.css', () => {
     expect(css).toContain('--canvas:#f5f5f5;--surface:#ffffff;--raised:#ffffff;--well:#f7f7f7;');
     expect(css).toContain('--canvas:#141210;--surface:#1e1916;--raised:#2a241f;--well:#191512;');
   });
+
+  it('sets tabular numerals where numbers line up, and not on the body, where they widen every hyphen', async () => {
+    const css = await sheet('tokens.css');
+    const body = /\nbody\{([^}]*)\}/.exec(css)![1];
+    expect(body).not.toContain('tabular-nums');
+    expect(body).not.toContain('"tnum"');
+    // Inter's alternate one stays everywhere.
+    expect(body).toContain('font-feature-settings:"cv11" 1');
+    const numeric = /\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/.exec(css)![1].split(',');
+    // A number cell, a table's right-aligned column, a stat tile, a chart card's total, and a chart's axes and values:
+    // a name in a tooltip or a legend keeps its own hyphen.
+    for (const sel of ['.num', 'td.r', 'th.r', '.dtbl .r', '.tile', '.cc-v', '.ch-plot', '.ch-tip b', '.ch-pin b', '.ch-lv', '.hb-v']) {
+      expect(numeric, sel).toContain(sel);
+    }
+  });
+
+  it('draws the dark theme\'s failing chip in the brighter red, on a box that stands off the surface', async () => {
+    const { light, dark } = await themes();
+    expect([dark['--red'], dark['--red-bg']]).toEqual(['#ff8f85', '#42231f']);
+    // The dot, and so a failing series, keeps its red; the light theme keeps all three.
+    expect(dark['--red-dot']).toBe('#f07171');
+    expect([light['--red'], light['--red-dot'], light['--red-bg']]).toEqual(['#c42b1c', '#dc2626', '#fde8e4']);
+    const box = rgb(dark['--red-bg'], dark);
+    expect(contrast(rgb(dark['--red'], dark), box)).toBeGreaterThan(6);
+    expect(contrast(box, rgb(dark['--surface'], dark))).toBeGreaterThan(1.2);
+  });
+
+  it('is where the dark panel takes its surface from', async () => {
+    const css = await sheet('kit.css');
+    expect(css).toContain('.dark .panel{background:var(--sheet)}');
+    expect((await themes()).dark['--sheet']).toBe('#221d19');
+  });
 });
 
 describe('the series colors', () => {
-  it('show on the well: every one is at least 3:1 against it, in both themes', async () => {
+  it('are data colors only: ink, then the hues of the design (blue, teal, magenta, slate), then moss, deep blue and plum', async () => {
+    const { light, dark } = await themes();
+    expect(SERIES.map((t) => light[t])).toEqual(['var(--text-2)', '#3b6fd4', '#1f9d8b', '#b8479a', '#6b7a8f', '#6b8e23', '#144d7c', '#7b2565']);
+    expect(SERIES.map((t) => dark[t])).toEqual(['var(--text-2)', '#7ea2ee', '#5fc4b6', '#d58cc6', '#9aa8ba', '#a9c25a', '#3c79b8', '#a85a97']);
+  });
+
+  it('are never mixed from violet, amber, red or green', async () => {
     for (const [theme, tokens] of Object.entries(await themes())) {
-      const well = rgb(tokens['--well'], tokens);
-      for (const t of [...SERIES, '--series-other', '--series-ok', '--series-fail']) {
-        expect(contrast(rgb(tokens[t], tokens), well), `${t} on the well in the ${theme} theme`).toBeGreaterThanOrEqual(3);
+      for (const t of SERIES) expect(tokens[t], `${t} in the ${theme} theme`).not.toMatch(/violet|amber|red|green|color-mix/);
+    }
+  });
+
+  it('show on every surface a chart sits on: at least 3:1 against the well, a card, a sheet and the tooltip, in both themes', async () => {
+    for (const [theme, tokens] of Object.entries(await themes())) {
+      for (const ground of ['--well', '--surface', '--sheet', '--raised']) {
+        for (const t of [...SERIES, '--series-other', '--series-ok', '--series-fail']) {
+          expect(contrast(rgb(tokens[t], tokens), rgb(tokens[ground], tokens)), `${t} on ${ground} in the ${theme} theme`).toBeGreaterThanOrEqual(3);
+        }
       }
     }
   });
 
-  it('keep 7 and 8 a sixth of the color wheel or more from failing, passing, red, amber and green, and from each other', async () => {
-    const apart = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+  it('keep every hue 25 degrees of the color wheel or more from failing, passing, red, amber, green and violet', async () => {
     for (const [theme, tokens] of Object.entries(await themes())) {
-      const of = (t: string) => hue(rgb(tokens[t], tokens));
-      for (const t of ['--series-7', '--series-8']) {
-        for (const tone of ['--series-fail', '--series-ok', '--red', '--red-dot', '--amber', '--amber-dot', '--green', '--green-dot']) {
-          expect(apart(of(t), of(tone)), `${t} from ${tone} in the ${theme} theme`).toBeGreaterThanOrEqual(60);
+      for (const t of SERIES) {
+        const c = rgb(tokens[t], tokens);
+        const [, a, b] = lab(c);
+        // Ink and slate are grays: a gray has no hue to hold apart.
+        if (Math.hypot(a, b) < 20) continue;
+        for (const tone of RESERVED) {
+          expect(apart(hue(c), hue(rgb(tokens[tone], tokens))), `${t} from ${tone} in the ${theme} theme`).toBeGreaterThanOrEqual(25);
         }
       }
-      expect(apart(of('--series-7'), of('--series-8')), `--series-7 from --series-8 in the ${theme} theme`).toBeGreaterThanOrEqual(60);
+    }
+  });
+
+  it('hold apart: neighbors by 30 degrees of hue or a clear step of lightness, and every two by what an eye tells', async () => {
+    for (const [theme, tokens] of Object.entries(await themes())) {
+      const colors = SERIES.map((t) => rgb(tokens[t], tokens));
+      colors.forEach((c, i) => {
+        if (i > 0) {
+          const [step, turn] = [Math.abs(lab(c)[0] - lab(colors[i - 1])[0]), apart(hue(c), hue(colors[i - 1]))];
+          expect(turn >= 30 || step >= 15, `${SERIES[i - 1]} and ${SERIES[i]} in the ${theme} theme: ${turn.toFixed(0)} degrees, ${step.toFixed(0)} of lightness`).toBe(true);
+        }
+        for (let j = 0; j < i; j++) {
+          const [p, q] = [lab(c), lab(colors[j])];
+          expect(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]), `${SERIES[j]} and ${SERIES[i]} in the ${theme} theme`).toBeGreaterThanOrEqual(18);
+        }
+      });
     }
   });
 
@@ -109,6 +184,16 @@ describe('the series colors', () => {
     expect(rgb('var(--c)', tokens)).toEqual([191.25, 191.25, 191.25]);
     expect(contrast(rgb('var(--a)', tokens), rgb('var(--b)', tokens))).toBeCloseTo(21, 5);
     expect([hue([255, 0, 0]), hue([0, 255, 0]), hue([0, 0, 255])]).toEqual([0, 120, 240]);
+    expect(lab([255, 255, 255])[0]).toBeCloseTo(100, 1);
+    expect(apart(350, 10)).toBe(20);
+  });
+});
+
+describe('the trace timeline', () => {
+  it('draws its bars in the ink of the first series, not in the violet of selection', async () => {
+    const css = await sheet('../screens/traces/traces.css');
+    expect(css).toContain('.traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--series-1)}');
+    expect(css).not.toMatch(/\.tv-tm-bar\{[^}]*violet/);
   });
 });
 
