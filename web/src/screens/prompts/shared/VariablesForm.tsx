@@ -18,7 +18,7 @@ export function VariablesForm({ variables, values, onChange, errors }: {
       {variables.map((v) => (
         <Field key={v.name} label={v.required === false ? v.name : `${v.name} (required)`} hint={v.description} error={lookup(errors, v.name)}>
           <input
-            className="input mono"
+            className="input"
             aria-label={v.name}
             value={lookup(values, v.name) ?? ''}
             placeholder={v.default}

@@ -5,7 +5,7 @@
 // the way a list page is built: a Toolbar (whose changes, the search, Add filter, then columns and row height), a
 // ListBody for the loading, failed, empty and filtered states and the count, and the shared table with one row a
 // change. A change set is one row under its title (collapse=sets). A row opens beside the list (ChangePeek.tsx):
-// a change with its before and after and its Revert, a set with every object's change and its Undo. Revert and
+// a change with the diff of its fields and its Revert, a set with every object's change and its Undo. Revert and
 // Undo are also at the row's end, so neither needs the peek.
 //
 // The address holds all of it: #/history?actor=upstream keeps what bobr changed by itself, ?kind=model one kind,
@@ -32,12 +32,11 @@ import { ListBody, type ListEmpty } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
 import { PeekLayout } from '../../ui/Peek';
 import { SearchField, SEARCH_FORMS } from '../../ui/SearchField';
-import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { Toolbar } from '../../ui/Toolbar';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { dayOf } from '../traces/list';
-import { By, ChangePeek, kindWords, linesOf, MissingPeek, ObjectName, SetPeek } from './ChangePeek';
+import { ActionMark, By, ChangePeek, kindWords, linesOf, MissingPeek, ObjectName, SetPeek } from './ChangePeek';
 import { RevertChangeDialog } from './RevertChange';
 
 const PAGE = 50;
@@ -156,30 +155,38 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
     if (res.change_set?.id) navigate(hrefWith({ set: res.change_set.id }));
   };
 
+  // The row open beside the list.
+  const openKey = openSet ? `set-${openSet}` : openChange ? `c-${openChange}` : undefined;
   const now = new Date();
   const columns: Column<Entry>[] = [
-    // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
-    { key: 'state', header: <span className="sr">State</span>, label: 'State', icon: true, keep: true, hideable: false,
-      cell: (e) => (e.set?.undone_by ? <StatusMark tone="off" label="Undone" /> : <StatusMark tone="ok" label="Applied" />) },
+    // The kind of change, as its icon. The column is as narrow as that, so its header is for a screen reader and the
+    // columns menu. The widths are the table's layout (history.css): the change has none, so it takes what is left.
+    { key: 'state', header: <span className="sr">Action</span>, label: 'Action', icon: true, keep: true, hideable: false, width: '46px',
+      cell: (e) => <ActionMark c={e.c} set={e.set} /> },
     // What changed: a set's title, or a change's first sentence on one line, its tooltip holding all of it. The
-    // sentence draws its names in the code font and links none: the row itself is the link.
-    { key: 'change', header: 'Change', keep: true, hideable: false,
+    // sentence draws its names in the code font and links none: the row itself is the link. Beside an open change the
+    // object's and the maker's columns are gone, so a second line names both.
+    { key: 'change', header: 'Change', keep: true, hideable: false, maxWidth: 'none',
       cell: (e) => {
-        if (e.set) return e.set.title;
-        const first = linesOf(e.c)[0];
-        return <span className="hs-line" title={plain(first)}><ChangeLine text={first} /></span>;
+        const first = e.set ? e.set.title : linesOf(e.c)[0];
+        return (
+          <>
+            <span className="hs-line" title={plain(first)}>{e.set ? first : <ChangeLine text={first} />}</span>
+            {openKey && <span className="hs-line2">{e.set ? howMany(e.set.size, 'change') : `${kindWords(e.c.kind)} ${e.c.name}`} · {who(e).actor}</span>}
+          </>
+        );
       },
       after: (e) => {
         const rest = e.set ? 0 : linesOf(e.c).length - 1;
         return rest > 0 ? <Chip size="sm" title={`${howMany(rest, 'more change')} in this save`}>+{count(rest)}</Chip> : null;
       } },
-    { key: 'object', header: 'Object', phone: 'line', phoneLabel: false,
+    { key: 'object', header: 'Object', width: '19%', phone: 'line', phoneLabel: false,
       cell: (e) => (e.set ? <span className="hs-muted">{howMany(e.set.size, 'change')}</span> : <ObjectName kind={e.c.kind} name={e.c.name} />) },
-    { key: 'by', header: 'Made by', phone: 'line', phoneLabel: false, cell: (e) => <By c={who(e)} /> },
-    { key: 'note', header: 'Note', phone: 'hide', maxWidth: '140px', cell: (e) => noteOf(e) },
-    { key: 'when', header: <span>Time<span className="pk-hide"> (UTC)</span></span>, label: 'Time', align: 'right', keep: true, phone: 'end', phoneLabel: false,
+    { key: 'by', header: 'Made by', width: '19%', phone: 'line', phoneLabel: false, cell: (e) => <By c={who(e)} short /> },
+    { key: 'note', header: 'Note', width: '12%', phone: 'hide', maxWidth: 'none', cell: (e) => noteOf(e) },
+    { key: 'when', header: <span>Time<span className="pk-hide"> (UTC)</span></span>, label: 'Time', align: 'right', keep: true, width: '92px', phone: 'end', phoneLabel: false,
       cell: (e) => <span className="hs-when">{utcTime(who(e).created_at, false)}</span> },
-    { key: 'act', header: '', label: 'Revert', hideable: false, align: 'right', phone: 'hide',
+    { key: 'act', header: '', label: 'Revert', hideable: false, align: 'right', width: '98px', phone: 'hide',
       cell: (e) => (e.set
         ? canUndo(e.set, e.c.kind) && <Button size="xs" icon="undo" onClick={() => setUndoing(e.set)}>Undo</Button>
         : canRevert(e.c) && <Button size="xs" variant="ghost" icon="undo" onClick={() => setReverting(e.c)}>Revert</Button>) },
@@ -205,10 +212,9 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
     </Toolbar>
   );
 
-  // The row open beside the list. Its place among the shown rows gives the peek its position and its neighbours;
+  // The open row's place among the shown rows gives the peek its position and its neighbours;
   // a set the filter leaves out, or one on a later page, still opens, with neither. Opening is a step of the
   // history; Previous and Next replace the address, so one Back leaves the peek.
-  const openKey = openSet ? `set-${openSet}` : openChange ? `c-${openChange}` : undefined;
   const at = openKey ? shown.findIndex((e) => e.key === openKey) : -1;
   const open = at >= 0 ? shown[at] : loaded?.find((e) => e.key === openKey);
   const close = () => navigate(hrefWith());

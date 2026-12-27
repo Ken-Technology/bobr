@@ -39,7 +39,7 @@ import { WhereUsed } from '../../ui/WhereUsed';
 import { JudgeDisagreements } from './JudgeDisagreements';
 import { EditJudgeButton, NewJudgeButton } from './JudgeEditor';
 import { judgeActions } from './JudgesBulk';
-import { JudgeTrustCard } from './JudgeTrust';
+import { JudgeSteps, JudgeTrustCard } from './JudgeTrust';
 import { JudgeRecentVerdicts } from './JudgeVerdicts';
 import { JudgeWhatCard } from './JudgeWhat';
 import {
@@ -147,7 +147,7 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
     },
     {
       // The name is the row's link (rowHref), cut to make room for what follows it: the version and, on a wide
-      // screen, the server's reason as a chip. A phone has no tooltip and little room: its row says the status
+      // screen, the server's reason in plain words. A phone has no tooltip and little room: its row says the status
       // in words on its second line (wordColumn).
       key: 'judge', header: 'Judge', hideable: false, maxWidth: '520px', cell: (j) => j.name,
       after: (j) => {
@@ -155,14 +155,16 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
         return (
           <>
             <span className="muted jg-v">v{j.version}</span>
-            {a?.reason && <Chip size="sm" tone={a.status === 'advisory' ? 'warn' : 'neutral'} className="jg-why hide-phone" title={a.reason}>{a.reason}</Chip>}
+            {/* Plain text: the row's mark holds the state's color, so the reason is not a second amber thing. */}
+            {a?.reason && <span className="muted jg-why hide-phone" title={a.reason}>{a.reason}</span>}
           </>
         );
       },
     },
     { key: 'kind', header: 'Kind', phone: 'hide', cell: (j) => <span className="muted">{j.spec.kind}</span> },
     // A judge that names no model, panel or runner has nothing here: null, so the table draws its dash.
-    { key: 'runs', header: 'Runs', phone: 'line', phoneLabel: false, cell: (j) => (j.spec.runner || j.spec.model || j.spec.panel?.length ? <span className="jg-runs"><Runs spec={j.spec} /></span> : null) },
+    // The column holds what the judge runs on (a model, a panel's models or a runner), as its page's "Runs on" says.
+    { key: 'runs', header: 'Runs on', phone: 'line', phoneLabel: false, cell: (j) => (j.spec.runner || j.spec.model || j.spec.panel?.length ? <span className="jg-runs"><Runs spec={j.spec} /></span> : null) },
     // Plain text: the one link that carries a judge's name is its own, and a rubric is often named as its judge.
     { key: 'rubric', header: 'Rubric', phone: 'hide', cell: (j) => j.spec.rubric },
     { key: 'dist', header: 'Against the bar', phone: 'line', phoneLabel: false, cell: (j) => distance(read(j), details?.rubrics.get(j.spec.rubric)) },
@@ -527,6 +529,8 @@ function NotCalibrated({ overview }: { overview: JudgeOverview }) {
 // answers for it, and its rubric's questions and bar. show 'disagreements' scrolls to where it disagreed with people.
 export function JudgePage({ name, show }: { name: string; show?: string }) {
   const { data: o, error, reload } = useApi<JudgeOverview>(overviewPath(name));
+  // runs is where the lead card draws the line about a calibration run, which the header's Calibrate starts.
+  const [runs, setRuns] = useState<HTMLElement | null>(null);
   // Every state sits in the scroll content, as the other pages', so a missing judge or an error
   // shows at the top.
   let body;
@@ -544,7 +548,7 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
     const rubric: RubricSpec = { criteria: o.what.criteria };
     body = (
       <>
-        <JudgeTrustCard overview={o} onChanged={reload} />
+        <JudgeTrustCard overview={o} onChanged={reload} steps={false} runSlot={setRuns} />
         <JudgeWhatCard overview={o} onChanged={reload} />
         {/* Keyed by the newest calibration, so a new one reads its disagreements again. */}
         <JudgeDisagreements key={o.trust.calibrated_at ?? 'none'} overview={o} focus={show === 'disagreements'} />
@@ -573,13 +577,20 @@ export function JudgePage({ name, show }: { name: string; show?: string }) {
         icon="scale"
         crumbs={[{ label: 'Judges', href: href('judges') }]}
         title={name}
+        // The kit's header: the name, its version as the outlined chip, then its state; the actions with the
+        // outline buttons first and the page's one filled button, the next step, last.
         status={o && !error && (
           <span className="jg-hst">
-            <StatusMark value={o.trust.status} word />
             <Chip size="sm" outline title={`Version ${count(o.version)}`}>v{o.version}</Chip>
+            <StatusMark value={o.trust.status} word />
           </span>
         )}
-        actions={o && !error && <EditJudgeButton name={name} onSaved={reload} />}
+        actions={o && !error && (
+          <>
+            <EditJudgeButton name={name} onSaved={reload} />
+            <JudgeSteps overview={o} onChanged={reload} size="sm" runInto={runs} />
+          </>
+        )}
       />
       <div className="scroll">
         <div className="content jg-stack">{body}</div>

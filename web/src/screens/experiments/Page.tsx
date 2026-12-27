@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // One experiment: its header (the name, the state as a status mark with its word, the Results and History tabs,
-// the actions), its result in one sentence and what each variant ran (Result.tsx), and a phase picker. Results
-// reads the report of one phase (the split check, the metrics with their intervals, the guardrails and the newest
-// replay), each a card that holds the kit's table; History is History.tsx. A person with the change role can edit
-// a draft or a running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx) and replay
-// a phase on an eval suite (Replay.tsx), each on a sheet, and ramp, stop or conclude it in a small dialog, each time
-// with a reason. Each write ends in a toast.
+// the actions with Conclude the filled one, and a line of facts), its result in one sentence and what each variant
+// ran (Result.tsx), and a phase picker. Results reads the report of one phase (the split check, the metrics with
+// their intervals, the guardrails and the newest replay), each a card that holds the kit's table; History is
+// History.tsx. A person with the change role can edit a draft or a running experiment in the experiment form
+// (ExperimentForm.tsx), start a draft (Start.tsx) and replay a phase on an eval suite (Replay.tsx), each on a sheet,
+// and ramp, stop or conclude it in a small dialog, each time with a reason. Each write ends in a toast.
 import './page.css';
 import { useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
@@ -26,7 +26,6 @@ import { NoteField } from '../../ui/NoteField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
-import { runHref } from '../evals/RunState';
 import { headerProblem } from '../registry/registry';
 import { EditExperiment } from './ExperimentForm';
 import { History } from './History';
@@ -52,13 +51,12 @@ export type Replay = Omit<S['ReplaySummary'], 'summary' | 'gate'> & {
 };
 type Report = Omit<S['Report'], 'replay'> & { replay?: Replay };
 
-const cx = (...n: (string | false | undefined)[]) => n.filter(Boolean).join(' ');
 const fin = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
 
-// What the split check, a verdict and the replay gate say on their chips is not here, nor the experiment's own
+// What the split check, a verdict and the replay gate say beside their marks is not here, nor the experiment's own
 // state: ui/status.ts reads their words and tones (the split check as a split's, an arm's verdict as a
 // comparison's), so the list and this page say one thing.
-// SPLIT_TITLE says what the split check's status means, on its chip's tooltip (internal/ab/stats/srm.go).
+// SPLIT_TITLE says what the split check's status means, on its mark's tooltip (internal/ab/stats/srm.go).
 const SPLIT_TITLE: Record<string, string> = {
   ok: 'Units per arm match the weights',
   too_few: 'Under 100 units: too few to check the split',
@@ -121,13 +119,14 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
     report.reload();
   };
 
-  // Edit, then the moves the state allows, for the change role and up. None leaves the header without a box.
+  // Edit, then the moves the state allows, for the change role and up: Conclude, which ends the test, is the page's
+  // filled button and comes last. None leaves the header without a box.
   const changer = d !== undefined && can(session, 'change');
   const offered = changer ? (ALLOWED[state] ?? []) : [];
   const buttons = [
     ...(changer && EDITABLE.has(state) ? [<Button key="edit" size="sm" onClick={() => setEditing(true)}>Edit</Button>] : []),
     // The action dialog and the replay sheet are both modal: opening one closes the other.
-    ...offered.map((a) => <Button key={a} size="sm" onClick={() => {
+    ...offered.map((a) => <Button key={a} size="sm" variant={a === 'conclude' ? 'primary' : undefined} onClick={() => {
       setReplaying(null);
       setAction(a);
     }}>{VERB[a]}</Button>),
@@ -152,6 +151,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
         ]} />
       ) : undefined}
       actions={actions}
+      facts={d && <Facts d={d} />}
     />
   );
   if (exp.error) return <div className="exp-page">{header}<ErrorState own error={exp.error} onRetry={exp.reload} /></div>;
@@ -165,15 +165,14 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
       {header}
       <div className="scroll">
         <div className="content">
-          <Info d={d} />
           {draft ? (
             <EmptyState icon="flask" title="Not started yet"
               action={changer ? <Button variant="primary" onClick={() => setStarting(true)}>Start</Button> : undefined}>
               {changer ? (
-                <>Start sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>
+                <>Start sends <EntityLink kind="operation" name={d.spec.operation} />'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>
               ) : (
                 <>
-                  Starting it sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares picked then. Until then
+                  Starting it sends <EntityLink kind="operation" name={d.spec.operation} />'s live calls to its variants at the shares picked then. Until then
                   nothing changes for users. A person with the change role starts it here.
                 </>
               )}
@@ -240,21 +239,22 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
   );
 }
 
-// Info is the line under the header: the operation as a tag, the control, what the split randomizes on, and how it
-// ended; the state is in the header. The end's reason is left out when it only repeats the state: a running
+// Facts is the header's line of facts: the operation as a tag, the control, what the split randomizes on, and how it
+// ended; the state is beside the name. The end's reason is left out when it only repeats the state: a running
 // experiment's conclude says "concluded".
-function Info({ d }: { d: Detail }) {
+function Facts({ d }: { d: Detail }) {
   const s = d.spec;
   const state = s.state ?? 'draft';
   const why = s.end_reason && s.end_reason !== state ? `, ${s.end_reason}` : '';
   return (
-    <div className="exp-info">
+    <>
       <EntityLink kind="operation" name={s.operation} variant="tag" />
-      <span>Control {s.control ?? 'default'}</span>
-      <span>Split by {s.unit ?? 'unit'}</span>
-      {s.ended_at && <span>{`Ended ${dateShort(s.ended_at)}${why}`}</span>}
-      {s.shipped && <span>{`shipped ${s.shipped}`}</span>}
-    </div>
+      <Chip outline>{`Control ${s.control ?? 'default'}`}</Chip>
+      <Chip outline>{`Split by ${s.unit ?? 'unit'}`}</Chip>
+      {s.shipped && <Chip outline>{`Shipped ${s.shipped}`}</Chip>}
+      {/* The reason a person gave is a sentence of any length: text that wraps, not a chip. */}
+      {s.ended_at && <span className="exp-ended">{`Ended ${dateShort(s.ended_at)}${why}`}</span>}
+    </>
   );
 }
 
@@ -315,7 +315,6 @@ function Results({ r, onReplay }: { r: Report; onReplay?: () => void }) {
 function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
   const sc = r.split_check;
   const total = Object.values(sc.units).reduce((n, u) => n + u, 0);
-  const split = statusOf(sc.status, { of: 'split' });
   // An arm with no share to show answers nothing, and the table draws its dash.
   const columns: Column<string>[] = [
     { key: 'arm', header: 'Arm', mono: true, cell: (a) => a },
@@ -326,7 +325,7 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
   return (
     <Card className="exp-card">
       <CardHeader title="Split check">
-        <Chip tone={split.tone} title={SPLIT_TITLE[sc.status]}>{split.word}</Chip>
+        <StatusMark value={sc.status} of="split" word title={SPLIT_TITLE[sc.status]} />
       </CardHeader>
       <DataTable label="Split check" rows={arms} columns={columns} rowKey={(a) => a} />
       <div className="exp-cb">
@@ -354,14 +353,14 @@ function scaleOf(m: Metric): number {
 }
 
 // IntervalBar draws a comparison's interval on its row's scale, or says it has none. It never
-// draws an interval the report did not give, nor a zero-width one.
-function IntervalBar({ m, c, scale, gray, dp }: { m: Metric; c: Comparison; scale: number; gray: boolean; dp: number }) {
+// draws an interval the report did not give, nor a zero-width one. It is grey whatever the verdict, whose mark
+// beside it has the color.
+function IntervalBar({ m, c, scale, dp }: { m: Metric; c: Comparison; scale: number; dp: number }) {
   if (!fin(c.low) || !fin(c.high) || !(c.high > c.low)) return <span className="exp-none">no interval</span>;
   const x = (v: number) => 60 + (60 * v) / scale;
-  const tone = gray ? 'exp-gray' : c.verdict === 'better' ? 'exp-better' : c.verdict === 'worse' ? 'exp-worse' : 'exp-gray';
   return (
     <svg
-      className={cx('exp-bar', tone)}
+      className="exp-bar"
       width={120}
       height={16}
       viewBox="0 0 120 16"
@@ -378,7 +377,6 @@ function IntervalBar({ m, c, scale, gray, dp }: { m: Metric; c: Comparison; scal
 function CompareCell({ m, c, scale, dp }: { m: Metric; c: Comparison; scale: number; dp: number }) {
   const descriptive = m.role === 'descriptive';
   const advisory = m.role === 'advisory';
-  const verdict = statusOf(c.verdict, { of: 'comparison' });
   return (
     <div className="exp-cmp">
       <div className="exp-chg">
@@ -387,11 +385,11 @@ function CompareCell({ m, c, scale, dp }: { m: Metric; c: Comparison; scale: num
       </div>
       {!descriptive && (
         <div className="exp-chg">
-          <IntervalBar m={m} c={c} scale={scale} gray={advisory} dp={dp} />
+          <IntervalBar m={m} c={c} scale={scale} dp={dp} />
           {advisory ? (
-            <Chip outline className="exp-verdict" title="Shown only: a judge below gate does not decide">{verdict.word}</Chip>
+            <StatusMark tone="none" word={statusOf(c.verdict, { of: 'comparison' }).word} title="Shown only: a judge below gate does not decide" />
           ) : (
-            <Chip tone={verdict.tone} className="exp-verdict">{verdict.word}</Chip>
+            <StatusMark value={c.verdict} of="comparison" word />
           )}
         </div>
       )}
@@ -415,7 +413,7 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
       key: 'metric', header: 'Metric', cut: false, cell: (m) => <span className="mono">{m.metric}</span>,
       after: (m) => (m === r.metrics[0] || m.role !== 'decides' ? (
         <span className="exp-tags">
-          {m === r.metrics[0] && <Chip>primary</Chip>}
+          {m === r.metrics[0] && <Chip outline>primary</Chip>}
           {m.role !== 'decides' && <Chip outline>{m.role}</Chip>}
         </span>
       ) : null),
@@ -523,20 +521,19 @@ function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
   }
   const diffs = p.summary?.diffs ?? [];
   // The gate's answer reads as an eval run's does: one that could not decide waits on a person, in amber.
-  const gate = p.gate?.answer ? statusOf(p.gate.answer) : undefined;
   return (
     <Card className="exp-card">
       <CardHeader title="Replay">
-        {gate && <Chip tone={gate.tone}>{gate.word}</Chip>}
+        {p.gate?.answer && <StatusMark value={p.gate.answer} word />}
         {button}
       </CardHeader>
       <div className="exp-cb">
         <dl className="exp-kv">
           {/* The run is a link here too, not only in the toast that said the replay started. */}
-          <dt>Run</dt><dd><a className="ent mono" href={runHref(p.run_id)}>{p.run_id}</a></dd>
-          <dt>Dataset</dt><dd>{p.dataset}</dd>
+          <dt>Run</dt><dd><EntityLink kind="run" name={p.run_id} variant="tag" /></dd>
+          <dt>Dataset</dt><dd><EntityLink kind="dataset" name={p.dataset} variant="tag" /></dd>
           <dt>Started</dt><dd>{ago(p.started_at)}</dd>
-          {p.summary?.status && <><dt>Status</dt><dd>{p.summary.status}</dd></>}
+          {p.summary?.status && <><dt>Status</dt><dd><StatusMark value={p.summary.status} word /></dd></>}
         </dl>
       </div>
       {diffs.length > 0 && <DataTable label="Replay, arm by arm" rows={diffs} columns={DIFF_COLUMNS} rowKey={(x) => String(diffs.indexOf(x))} />}

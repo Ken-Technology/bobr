@@ -126,7 +126,8 @@ describe('new rubric', () => {
 
   it('is not drawn for the read role, on Labels, a queue or a judge page', async () => {
     renderWithApp({ hash: '#/labels', routes: labelsAt([asPerson('read')]) });
-    expect(await screen.findByRole('link', { name: 'helpful' })).toBeTruthy();
+    // The queue's own link is the one in its row's header cell: a judge of the same name is a link in the row too.
+    expect(await screen.findByRole('rowheader', { name: 'helpful' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New rubric' })).toBeNull();
     window.location.hash = '#/labels/tone';
     expect(await screen.findByText('Judge agrees with you')).toBeTruthy();

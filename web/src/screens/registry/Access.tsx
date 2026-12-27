@@ -18,8 +18,7 @@ import { editRole, type Registry, specOf } from './registry';
 // Member is a members key in words: an email as it is; "@example.com", which matches every email at that
 // domain, as "Anyone at example.com".
 function Member({ who }: { who: string }) {
-  if (!who.startsWith('@')) return <span className="mono">{who}</span>;
-  return <span>Anyone at <span className="mono">{who.slice(1)}</span></span>;
+  return <span>{who.startsWith('@') ? `Anyone at ${who.slice(1)}` : who}</span>;
 }
 
 // SSO_LATER is the Members card's note on a server that signs in with API keys only (no OpenID
@@ -50,9 +49,9 @@ export function AccessPage({ r }: { r: Registry }) {
                 {members.map(([who, role]) => (
                   <div key={who} className="rg-tr rg-member">
                     <Member who={who} />
-                    {/* Two looks, neither a colour: a role that changes things is filled, one that only reads is outlined.
-                        It reads as the account menu and the members form name it: "Admin", "Read". */}
-                    <Chip outline={role !== 'admin' && role !== 'change'}>{ROLE_LABEL[role] ?? role}</Chip>
+                    {/* One look for every role: its word says its weight, as the account menu and the members form
+                        name it: "Admin", "Read". */}
+                    <Chip outline>{ROLE_LABEL[role] ?? role}</Chip>
                   </div>
                 ))}
               </div>

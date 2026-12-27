@@ -63,6 +63,10 @@ const suiteObject = (name: string, operation: string) => ({
 const suitesOf = (...list: ReturnType<typeof suiteObject>[]): FixtureRoute => ({ method: 'GET', path: '/admin/v1/objects/suite', reply: () => ({ body: list }) });
 const replays = (calls: ApiRequest[]) => posts(calls).filter((c) => c.path.endsWith('/replay'));
 
+// markOf is the tone of the status mark a word stands beside, and factsOf the header's facts as a person reads them.
+const markOf = (word: HTMLElement) => word.closest('.si-w')?.getAttribute('data-tone');
+const factsOf = () => [...document.querySelectorAll('.hdr-facts > *')].map((f) => f.textContent!);
+
 describe('experiment page', () => {
   it('shows the header', async () => {
     open('#/experiments/draft-concise');
@@ -73,21 +77,20 @@ describe('experiment page', () => {
     expect(title.querySelector('.mono')).toBeNull();
     const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('link').map((a) => a.textContent);
     expect(crumbs.slice(-2)).toEqual(['Operations', 'Experiments']);
-    // The operation is a tag under the header.
+    // The operation is a tag in the header's line of facts, as it is on every record's page.
     const tag = await screen.findByRole('link', { name: 'support.draft' });
     expect(tag.getAttribute('href')).toBe('#/operations/support.draft');
     expect(tag.className.split(' ')).toContain('chip');
-    expect(screen.getByText('Control default')).toBeTruthy();
-    expect(screen.getByText('Split by unit')).toBeTruthy();
+    expect(tag.closest('.hdr-facts')).toBeTruthy();
+    expect(factsOf()).toEqual(expect.arrayContaining(['Control default', 'Split by unit', 'Shipped default']));
     // The state is said once, in the header, in a word beside its mark; no chip says it again.
     const said = within(header).getByText('Concluded').closest('.si-w') as HTMLElement;
     expect(said.getAttribute('data-tone')).toBe(statusOf('concluded').tone);
     expect(screen.queryByText('concluded')).toBeNull();
     expect(within(header).getByRole('link', { name: 'Results' })).toBeTruthy();
     expect(within(header).getByRole('link', { name: 'History' })).toBeTruthy();
-    expect(screen.getByText('shipped default')).toBeTruthy();
     // bobr's guardrail stop ended it; the conclude after it keeps that end and its reason.
-    expect(screen.getByText(/^Ended .*, guardrail error_rate$/)).toBeTruthy();
+    expect(factsOf().some((f) => /^Ended .*, guardrail error_rate$/.test(f))).toBe(true);
   });
 
   it('does not repeat the state as the end reason', async () => {
@@ -95,17 +98,19 @@ describe('experiment page', () => {
       ...d, spec: { ...d.spec, state: 'concluded', ended_at: '2026-11-24T10:00:00Z', end_reason: 'concluded', shipped: 'low-thinking' },
     }));
     open('#/experiments/reply-thinking', [concluded]);
-    expect(await screen.findByText('shipped low-thinking')).toBeTruthy();
-    const info = document.querySelector('.exp-info') as HTMLElement;
-    expect(within(info).queryByText(/concluded/)).toBeNull();
-    expect(within(info).getByText(/^Ended \w+ \d+$/)).toBeTruthy();
+    await waitFor(() => expect(factsOf()).toContain('Shipped low-thinking'));
+    expect(factsOf().some((f) => /concluded/.test(f))).toBe(false);
+    expect(factsOf().some((f) => /^Ended \w+ \d+$/.test(f))).toBe(true);
   });
 
   it('opens the draft the list links to', async () => {
     const { calls } = open('#/experiments/classify-small');
     expect(await screen.findByText('Not started yet')).toBeTruthy();
     // The line under the header names the operation; the draft's body names it too, in what Start does.
-    expect(within(document.querySelector('.exp-info') as HTMLElement).getByText('support.classify')).toBeTruthy();
+    expect(within(document.querySelector('.hdr-facts') as HTMLElement).getByRole('link', { name: 'support.classify' })).toBeTruthy();
+    // There it is a link in the sentence's own face, not a word in the code font.
+    const said = within(document.querySelector('.empty') as HTMLElement).getByRole('link', { name: 'support.classify' });
+    expect([said.getAttribute('href'), said.className]).toEqual(['#/operations/support.classify', 'ent']);
     expect(screen.getByText('Draft').closest('.si-w')).toBeTruthy();
     expect(screen.queryByText(/does not exist/)).toBeNull();
     expect(reports(calls)).toEqual([]);
@@ -190,9 +195,9 @@ describe('experiment page', () => {
     expect(within(con).getByText('50%')).toBeTruthy();
     expect(within(split).getByText('Crossovers').nextElementSibling?.textContent).toBe('0');
     expect(within(split).getByText('Calls without a unit key').nextElementSibling?.textContent).toBe('4');
-    const chip = within(split).getByText('Shares off plan');
-    expect(chip.className.split(' ')).toContain('fail');
-    expect(chip.getAttribute('title')).toBe('Units per arm do not match the weights');
+    const mark = within(split).getByText('Shares off plan');
+    expect(markOf(mark)).toBe('fail');
+    expect(mark.getAttribute('title')).toBe('Units per arm do not match the weights');
     expect(within(split).getByText('Evidence against the planned shares: 1,920. At 1,000 or more the shares count as off plan.')).toBeTruthy();
   });
 
@@ -202,7 +207,7 @@ describe('experiment page', () => {
     const rows = within(row.closest('table')!).getAllByRole('row');
     expect(rows[1]).toBe(row); // the first row under the column names
     // "primary" is a neutral chip: violet is for selection.
-    expect(within(row).getByText('primary').className).toBe('chip');
+    expect(within(row).getByText('primary').className).toBe('chip ol');
     expect(document.querySelector('.exp-page .pill')).toBeNull();
     expect(within(row).getByText('$0.00422')).toBeTruthy();
     expect(within(row).getByText('$0.00036')).toBeTruthy();
@@ -210,7 +215,7 @@ describe('experiment page', () => {
     expect(within(row).getByText('\u2212$0.00386')).toBeTruthy();
     expect(within(row).getByText('\u221291.5%')).toBeTruthy();
     expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change \u2212$0.00386, interval \u2212$0.00396 to \u2212$0.00376');
-    expect(within(row).getByText('Better').className.split(' ')).toContain('ok');
+    expect(markOf(within(row).getByText('Better'))).toBe('ok');
     expect(within(await metricRow('latency_ms')).queryByText('primary')).toBeNull();
   });
 
@@ -271,9 +276,10 @@ describe('experiment page', () => {
     open('#/experiments/draft-concise?phase=2');
     const advisory = await metricRow('score:helpful');
     expect(within(advisory).getByText('advisory').className.split(' ')).toContain('ol');
-    const chip = within(advisory).getByText('Undecided');
-    expect(chip.getAttribute('title')).toBe('Shown only: a judge below gate does not decide');
-    expect(chip.className.split(' ')).toContain('ol');
+    // Its verdict decides nothing, so its mark has no color.
+    const mark = within(advisory).getByText('Undecided');
+    expect(mark.getAttribute('title')).toBe('Shown only: a judge below gate does not decide');
+    expect(markOf(mark)).toBe('none');
     const descriptive = await metricRow('latency_p95');
     expect(within(descriptive).getByText('descriptive')).toBeTruthy();
     expect(within(descriptive).queryByRole('img')).toBeNull();
@@ -311,12 +317,14 @@ describe('experiment page', () => {
     expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change 0 ms, interval \u2212180 ms to +60 ms');
   });
 
-  it('draws one scale per row, with the bar colored by the verdict', async () => {
+  it("draws one scale per row, and leaves the verdict's color to its mark", async () => {
     open('#/experiments/draft-concise?phase=3');
     const bar = within(await metricRow('error_rate')).getByRole('img');
     expect(bar.getAttribute('width')).toBe('120');
     expect(bar.getAttribute('height')).toBe('16');
-    expect(bar.getAttribute('class')).toContain('exp-worse');
+    // The mark beside the bar is red; the bar says how large the change is, in grey.
+    expect(bar.getAttribute('class')).toBe('exp-bar');
+    expect(markOf(within(await metricRow('error_rate')).getByText('Worse'))).toBe('fail');
     // s = 0.37 * 1.1, so 0 sits at 60, the change at 60 + 60 * 0.25 / s and the bar from 0.13 to 0.37.
     const s = 0.37 * 1.1;
     const x = (v: number) => 60 + (60 * v) / s;
@@ -324,8 +332,7 @@ describe('experiment page', () => {
     const rect = bar.querySelector('rect')!;
     expect(Number(rect.getAttribute('x'))).toBeCloseTo(x(0.13), 3);
     expect(Number(rect.getAttribute('width'))).toBeCloseTo(x(0.37) - x(0.13), 3);
-    expect(within(await metricRow('cost_per_call')).getByRole('img').getAttribute('class')).toContain('exp-better');
-    expect(within(await metricRow('outcome:reply')).getByRole('img').getAttribute('class')).not.toMatch(/exp-(better|worse)/);
+    expect(markOf(within(await metricRow('cost_per_call')).getByText('Better'))).toBe('ok');
   });
 
   it('says how many units an undecided metric needs', async () => {
@@ -400,14 +407,15 @@ describe('experiment page', () => {
     const replay = await card('Replay');
     // The run is a link to its page, not only a name: the toast that said the replay started is long gone.
     const run = within(replay).getByRole('link', { name: 'run_7f3k2m9q' });
-    expect(run.className).toContain('mono');
+    expect(run.classList.contains('chip')).toBe(true);
     expect(run.getAttribute('href')).toBe('#/evals/runs/run_7f3k2m9q');
-    expect(within(replay).getByText('support-draft-phase-2')).toBeTruthy();
-    expect(within(replay).getByText('done')).toBeTruthy();
+    // So is the dataset it made.
+    expect(within(replay).getByRole('link', { name: 'support-draft-phase-2' }).getAttribute('href')).toBe('#/datasets/support-draft-phase-2');
+    expect(markOf(within(replay).getByText('Done'))).toBe('ok');
     const diff = within(replay).getByText('\u22121.0').closest('tr') as HTMLElement;
     expect(within(diff).getByText('concise')).toBeTruthy();
     expect(within(diff).getByText('[\u22121.4, \u22120.60]')).toBeTruthy();
-    expect(within(replay).getByText('Got worse').className.split(' ')).toContain('fail');
+    expect(markOf(within(replay).getByText('Got worse'))).toBe('fail');
     expect(within(replay).getByText('helpful: concise \u22121.0 [\u22121.4, \u22120.6] below default')).toBeTruthy();
     expect(within(replay).getByText("concise's settings changed since this phase; the replay ran its current settings.")).toBeTruthy();
   });
@@ -532,10 +540,10 @@ describe('experiment page', () => {
     open('#/experiments/draft-concise?phase=2', [leaked]);
     const b = await banner(/^Untrustworthy:/);
     expect(b.textContent).toBe('Untrustworthy: units reached an arm of weight 0, or more than one arm. Do not read the metrics until the cause is found.');
-    const chip = within(await card('Split check')).getByText('Units leaked');
-    expect(chip.className.split(' ')).toContain('fail');
-    expect(chip.getAttribute('title')).toBe('Units reached an arm of weight 0, or more than 1 in 100 units reached more than one arm');
-    expect(within(await card('Replay')).getByText('Passed').className).toBe('chip ok');
+    const mark = within(await card('Split check')).getByText('Units leaked');
+    expect(markOf(mark)).toBe('fail');
+    expect(mark.getAttribute('title')).toBe('Units reached an arm of weight 0, or more than 1 in 100 units reached more than one arm');
+    expect(markOf(within(await card('Replay')).getByText('Passed'))).toBe('ok');
     cleanup();
     const few = patched<ReportBody>('GET', '/admin/v1/experiments/draft-concise/report', (r) => ({
       ...r,
@@ -583,6 +591,8 @@ describe('experiment page', () => {
     const header = (await screen.findByRole('heading', { level: 1, name: 'reply-thinking' })).closest('header') as HTMLElement;
     await within(header).findByRole('button', { name: 'Edit' });
     expect(within(header).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit', 'Ramp', 'Stop', 'Conclude']);
+    // One filled button, the last: the move that ends the test.
+    expect([...header.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Conclude']);
     cleanup();
 
     open('#/experiments/classify-small', [signedInAs('change')]);
@@ -591,7 +601,7 @@ describe('experiment page', () => {
 
     // A concluded experiment is not edited.
     open('#/experiments/draft-concise', [signedInAs('change')]);
-    expect(await screen.findByText('shipped default')).toBeTruthy();
+    expect(await screen.findByText('Shipped default')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
@@ -617,7 +627,7 @@ describe('experiment page', () => {
   it('leaves no empty actions box on a concluded experiment', async () => {
     open('#/experiments/draft-concise', [signedInAs('change')]);
     const header = (await screen.findByRole('heading', { level: 1, name: 'draft-concise' })).closest('header') as HTMLElement;
-    await screen.findByText('shipped default');
+    await screen.findByText('Shipped default');
     expect(header.querySelector('.acts')).toBeNull();
   });
 

@@ -1,12 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Settings > General, #/settings: the project's settings as one form on the page. Each section of the project
-// settings form (registry/ProjectForm.tsx) is a row, its title and hint at the left and its fields, with their
-// values, at the right. The header's Save changes is the page's one filled button: off until something changed,
-// it checks the change with the server's dry run, says it as sentences in a small dialog that takes a note, and
-// saves. Discard stands beside it while something is unsaved, and puts back what is stored. The members and what
-// only admins may change are on Members and roles, whose Edit opens those two sections in a sheet.
+// Settings > General, #/settings: the project's settings as one form on the page. A section of the project settings
+// form (registry/ProjectForm.tsx) is a title and its fields, each a row: the label and a line of help at the left,
+// the control at the right (PageForm in registry/SettingLine.tsx). The groups few projects set start folded, each
+// with a line that says what is inside and how much of it is set (FOLDED). The header's Save changes is the page's
+// one filled button: off until something changed, it checks the change with the server's dry run, says it as
+// sentences in a small dialog that takes a note, and saves. Discard stands beside it while something is unsaved, and
+// puts back what is stored. The members and what only admins may change are on Members and roles, whose Edit opens
+// those two sections in a sheet.
 //
 // The form keeps a draft. A problem of the form's own names its field and puts the focus there; a change someone
 // else saved meanwhile is read again and the person's edits are kept on top of it; leaving with unsaved changes
@@ -30,13 +32,27 @@ import { useBehalf } from '../../ui/ObjectEditor';
 import { toast } from '../../ui/Toast';
 import { PROJECT_SECTIONS, type ProjectContext, type ProjectSection } from '../registry/ProjectForm';
 import type { Registry } from '../registry/registry';
+import { PageForm } from '../registry/SettingLine';
+import { FoldSection } from '../registry/SettingsForm';
 import './settings.css';
 
 // GENERAL_SECTIONS are the sections the page draws, in the order it draws them: every section of the project
 // settings but the two the sheet of Members and roles holds (SHEET_SECTIONS in registry/ProjectForm.tsx). They are
 // written out, not read from the form's lists: this file and the form's load each other, so the form's lists are
 // read only while a page draws.
-export const GENERAL_SECTIONS: ProjectSection[] = ['defaults', 'retention', 'webhook', 'ab', 'tests', 'batch', 'catalog', 'prompts', 'cache'];
+export const GENERAL_SECTIONS: ProjectSection[] = ['defaults', 'retention', 'webhook', 'tests', 'ab', 'batch', 'catalog', 'prompts', 'cache'];
+
+// FOLDED are the sections that start closed: limits and rules most projects leave as they are. CACHE_KEY is what the
+// keys of the cache section, which has no block of its own in the settings, start with.
+const FOLDED = new Set<ProjectSection>(['ab', 'batch', 'catalog', 'prompts', 'cache']);
+const CACHE_KEY = 'cache_';
+const inSection = (s: ProjectSection, field: string) => (s === 'cache' ? field.startsWith(CACHE_KEY) : field.startsWith(`${s}.`));
+// setIn is how many fields of a folded section the draft sets.
+function setIn(s: ProjectSection, draft: SettingsSpec): number {
+  const all = draft as Record<string, unknown>;
+  const keys = s === 'cache' ? Object.keys(all).filter((k) => k.startsWith(CACHE_KEY)).map((k) => all[k]) : Object.values((all[s] ?? {}) as object);
+  return keys.filter((v) => v !== undefined && v !== null).length;
+}
 
 const READ_ONLY = 'You can read these settings. Changing them needs the admin role.';
 const NO_CHANGE = 'Nothing to change: this matches the stored project settings.';
@@ -188,7 +204,9 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
     const at = [...(fields.current?.querySelectorAll<HTMLElement>('[data-field]') ?? [])].find((el) => el.dataset.field === first.field);
     if (!at) return;
     at.scrollIntoView?.({ block: 'center' });
-    (at.querySelector<HTMLElement>(PENDING) ?? (at.matches(FOCUSABLE) ? at : at.querySelector<HTMLElement>(FOCUSABLE)))?.focus({ preventScroll: true });
+    // A row's control side: a help mark beside the label takes the focus too, and is not the field.
+    const box = at.querySelector<HTMLElement>('.stg-c') ?? at;
+    (at.querySelector<HTMLElement>(PENDING) ?? (at.matches(FOCUSABLE) ? at : box.querySelector<HTMLElement>(FOCUSABLE)))?.focus({ preventScroll: true });
   }, [fieldErrors]);
 
   // Leaving the page with unsaved changes asks first: a reload or a closed tab through the browser's own question,
@@ -380,13 +398,16 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
           ) : !admin && <p className="stg-note">{READ_ONLY}</p>}
           <fieldset ref={fields} className="stg-form pf" aria-label="Project settings" disabled={!admin || busy !== null}>
             <Holds.Provider value={hold}>
-              {GENERAL_SECTIONS.map((s) => (
-                <Section key={`${s}-${drawn}`} title={PROJECT_SECTIONS[s].title} hint={PROJECT_SECTIONS[s].hint}>
-                  <Guard reset={key}>
-                    <Draw form={() => PROJECT_SECTIONS[s].draw(draft, set, ctx)} />
-                  </Guard>
-                </Section>
-              ))}
+              <PageForm.Provider value={true}>
+                {GENERAL_SECTIONS.map((s) => {
+                  const { title, hint, draw } = PROJECT_SECTIONS[s];
+                  // Discard draws the fields anew, not the section: a fold a person opened stays open.
+                  const body = <Guard key={drawn} reset={key}><Draw form={() => draw(draft, set, ctx)} /></Guard>;
+                  return FOLDED.has(s)
+                    ? <FoldSection key={s} title={title} hint={hint} held={setIn(s, draft)} wrong={fieldErrors.some((e) => inSection(s, e.field))}>{body}</FoldSection>
+                    : <Section key={s} title={title} hint={hint}>{body}</Section>;
+                })}
+              </PageForm.Provider>
             </Holds.Provider>
           </fieldset>
           {written && (
