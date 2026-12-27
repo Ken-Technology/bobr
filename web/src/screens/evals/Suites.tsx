@@ -11,6 +11,7 @@ import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count, dateShort, NONE } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useObjects, useSharedGet } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
@@ -284,7 +285,7 @@ export function SuitesPage(): ReactElement {
     { key: 'judges', header: 'Judges', phone: 'line', phoneLabel: true,
       cell: (o) => {
         const names = judgesOf(specOf(o));
-        return names.length ? <span className="ev-sj">{names.map((j) => <JudgeChip key={j} name={j} read={judges[j]} />)}</span> : null;
+        return names.length ? <span className="ev-sj">{names.map((j) => <JudgeChip key={j} name={j} read={lookup(judges, j)} />)}</span> : null;
       } },
     { key: 'actions', header: '', label: 'Actions', hideable: false, align: 'right',
       cell: (o) => (
@@ -313,7 +314,7 @@ export function SuitesPage(): ReactElement {
     };
   return (
     <div className="ev-page">
-      <SectionHeader tab="suites" actions={none ? undefined : <NewSuiteButton onSaved={suites.reload} />} />
+      <SectionHeader tab="suites" counts={{ suites: all?.length }} actions={none ? undefined : <NewSuiteButton onSaved={suites.reload} />} />
       {!none && (
         <Toolbar label="Suites" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search suites" help />

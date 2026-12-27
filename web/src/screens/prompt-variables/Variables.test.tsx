@@ -65,7 +65,8 @@ describe('Prompts > Variables', () => {
     expect(document.querySelector('.tabs.subnav')).toBeNull();
     // The page lights Operations > Prompts.
     const tabs = screen.getByRole('navigation', { name: 'Operations' });
-    expect(within(tabs).getByRole('link', { name: 'Prompts' }).getAttribute('aria-current')).toBe('page');
+    // The tab's name is its label, then how many prompts there are once that is read ("Prompts 4").
+    expect(within(tabs).getByRole('link', { name: /^Prompts( \d+)?$/ }).getAttribute('aria-current')).toBe('page');
   });
 
   it("reads a label's versions", async () => {

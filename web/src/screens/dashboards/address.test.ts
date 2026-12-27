@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { parseHash } from '../../shell/route';
-import { addressOf, dashHref } from './address';
+import { addressOf, callsHref, dashHref } from './address';
 
 const read = (hash: string) => {
   const r = parseHash(hash);
@@ -50,5 +50,43 @@ describe('the address of a dashboard', () => {
     expect(read(dashHref(open))).toEqual(open);
     expect(dashHref({ ...open, chart: undefined })).toBe('#/dashboards/errors');
     expect(read('#/dashboards/errors?chart=errors&compare=previous&order=value')).toEqual({ name: 'errors', range: '7d', where: '', chart: 'errors' });
+  });
+});
+
+describe('a sheet in the address', () => {
+  it('reads Add chart and Edit chart, and writes them back', () => {
+    expect(read('#/dashboards/support-costs?add')).toEqual({ name: 'support-costs', range: '7d', where: '', add: true });
+    expect(read('#/dashboards/support-costs?range=24h&edit=c2')).toEqual({ name: 'support-costs', range: '24h', where: '', edit: 'c2' });
+    expect(dashHref({ name: 'support-costs', range: '7d', where: '', add: true })).toBe('#/dashboards/support-costs?add');
+    expect(dashHref({ name: 'support-costs', range: '24h', where: 'vendor:fake-a', edit: 'c2' })).toBe('#/dashboards/support-costs?range=24h&where=vendor%3Afake-a&edit=c2');
+  });
+
+  it('opens one sheet: a new chart wins over a chart to change', () => {
+    expect(read('#/dashboards/support-costs?edit=c2&add')).toEqual({ name: 'support-costs', range: '7d', where: '', add: true });
+    expect(dashHref({ name: 'support-costs', range: '7d', where: '', add: true, edit: 'c2' })).toBe('#/dashboards/support-costs?add');
+  });
+
+  it('has no sheet without the keys, and none for an edit that names nothing', () => {
+    expect(read('#/dashboards/support-costs?edit=')).toEqual({ name: 'support-costs', range: '7d', where: '' });
+    expect(dashHref({ name: 'support-costs', range: '7d', where: '' })).toBe('#/dashboards/support-costs');
+  });
+});
+
+describe('the call list behind a number', () => {
+  const window = { since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z' };
+  const tail = 'since=2026-11-18T00%3A00%3A00Z&until=2026-11-25T00%3A00%3A00Z';
+
+  it('carries the filter that narrows it', () => {
+    expect(callsHref({ q: 'operation:support.reply -status:ok', ...window })).toBe(`#/calls?q=operation%3Asupport.reply%20-status%3Aok&${tail}`);
+  });
+
+  it('has no q at all with nothing to narrow by', () => {
+    expect(callsHref({ q: '', ...window })).toBe(`#/calls?${tail}`);
+    expect(callsHref({ q: '  ', ...window })).toBe(`#/calls?${tail}`);
+  });
+
+  it('opens on the call list with that filter and window', () => {
+    const r = parseHash(callsHref({ q: 'vendor:fake-a', ...window }));
+    expect([r.path, r.query.get('q'), r.query.get('since'), r.query.get('until')]).toEqual(['calls', 'vendor:fake-a', window.since, window.until]);
   });
 });

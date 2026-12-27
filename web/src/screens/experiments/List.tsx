@@ -11,6 +11,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import type { components } from '../../api/schema';
 import { delta, sig4 } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
@@ -153,7 +154,7 @@ const COLUMNS: Column<Summary>[] = [
           {e.phase.arms.map((a, i) => (
             <Fragment key={a}>
               {i > 0 && ' / '}
-              <span className="exl-nw">{`${a} ${e.phase!.weights[a] ?? 0}`}</span>
+              <span className="exl-nw">{`${a} ${lookup(e.phase!.weights, a) ?? 0}`}</span>
             </Fragment>
           ))}
         </span>
@@ -194,7 +195,7 @@ export function List({ query }: { query: URLSearchParams }) {
 
   return (
     <div className="exl">
-      <SectionHeader tab="experiments"
+      <SectionHeader tab="experiments" counts={{ experiments: all?.length }}
         actions={creator && !none ? <Button variant="primary" size="sm" icon="plus" onClick={() => setCreating(true)}>New experiment</Button> : undefined} />
       {!none && (
         <Toolbar label="Experiments" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>

@@ -67,20 +67,6 @@ export function retryable(e: unknown): boolean {
   return !(e instanceof ApiError) || e.status >= 500 || e.status === 429;
 }
 
-// statusTone colors a catalog status: ga is ok, any other status a warning, none nothing.
-export function statusTone(status: string | undefined): 'ok' | 'warn' | 'none' {
-  if (!status) return 'none';
-  return status === 'ga' ? 'ok' : 'warn';
-}
-
-// STATUS_WORDS are the catalog's statuses in words.
-const STATUS_WORDS: Record<string, string> = { ga: 'Available', preview: 'Preview', deprecated: 'Deprecated', retired: 'Retired' };
-
-// statusWord is a catalog status in words, "Available" for ga; a status bobr does not know reads as given.
-export function statusWord(status: string): string {
-  return STATUS_WORDS[status] ?? status;
-}
-
 // FROM_WORDS name what wrote an identity (its source) or linked an offer to one (its linked_by), as the upstream
 // page names the sources.
 const FROM_WORDS: Record<string, string> = {

@@ -111,7 +111,8 @@ export function planFor(d: Pick<Dashboard, 'lead' | 'charts'>, scope: Scope): Pl
 
 // Shape is what one chart draws from its request's answer. lines are a line chart's, in rank order; rows a
 // bar list's or a table's, one per key over the window; total (and previous, with compare) the stat of its
-// first measure. by is the dimension of the keys when the chart is split by one. before is the window before,
+// first measure, or of every measure summed when a chart of several draws them as the parts of one whole (the
+// Tokens card: input plus output). by is the dimension of the keys when the chart is split by one. before is the window before,
 // one value per bucket, for a time chart of one measure that is not split, under compare: the comparison line.
 export interface Shape {
   unit: Unit;
@@ -157,9 +158,12 @@ export function shapeOf(c: ChartDef, scope: Scope, res: QueryResult, buckets: st
     // With no grouping the answer is one row with no key: the chart's own, named by its title.
     rows = tableFrom(res, col.additive, first).map(({ key, label, value }) => ({ key, label: by ? label : c.title, value }));
   }
-  const t = totalOf(res, first);
+  // Several measures that add up, in one unit, are the parts the chart stacks: its total is all of them, as drawn.
+  const whole = many && measures.every((m) => columnOf(res, m).additive && columnOf(res, m).unit === unit);
+  const parts = (whole ? measures : [first]).map((m) => totalOf(res, m));
+  const previous = parts.every((p) => p.previous !== undefined) ? parts.reduce((s, p) => s + p.previous!, 0) : undefined;
   return {
-    unit, additive: col.additive, ...(by ? { by } : {}), lines, rows, total: t.value,
-    ...(t.previous === undefined ? {} : { previous: t.previous }), ...(before ? { before } : {}),
+    unit, additive: col.additive, ...(by ? { by } : {}), lines, rows, total: parts.reduce((s, p) => s + p.value, 0),
+    ...(previous === undefined ? {} : { previous }), ...(before ? { before } : {}),
   };
 }

@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -142,7 +143,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
     return e.col.source === 'draft' && !specs[i] ? [`Column ${i + 1}: its draft has not loaded`] : [];
   })[0];
   const ready = held === undefined;
-  const empty = variables.filter((v) => v.required !== false && !(values[v.name] ?? '')).map((v) => v.name);
+  const empty = variables.filter((v) => v.required !== false && !(lookup(values, v.name) ?? '')).map((v) => v.name);
   const errors = Object.fromEntries(missing.filter((name) => empty.includes(name)).map((name) => [name, NEEDED]));
   // After a press on Run that found a required variable empty, the focus is in the first such field.
   useEffect(() => {
@@ -182,7 +183,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
     }
     const keys = entries.map((e) => e.key);
     // Only the values of the variables the form lists are sent.
-    const sent = Object.fromEntries(variables.flatMap((v) => (values[v.name] === undefined ? [] : [[v.name, values[v.name]]])));
+    const sent = Object.fromEntries(variables.flatMap((v) => (lookup(values, v.name) === undefined ? [] : [[v.name, values[v.name]]])));
     const body = runBody(entries.map((e, i) => (e.col.source === 'draft' ? { ...e.col, draft: specs[i] } : e.col)), sent, messages);
     setBusy(true);
     setRunError(undefined);

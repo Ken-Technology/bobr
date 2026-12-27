@@ -86,6 +86,44 @@ describe('Combobox', () => {
     }
   });
 
+  it('keeps a list wider than its field inside the window: no wider than its room, and slid back by what would leave it at the right', async () => {
+    const user = userEvent.setup();
+    // A 390px window. The field is in the right column, 220 to 376, and its list asks for 260px: 220 to 480.
+    const where = { left: 220, right: 480 };
+    const rect = (left: number, right: number) => ({ top: 100, bottom: 132, left, right, width: right - left, height: 32, x: left, y: 100, toJSON: () => ({}) });
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return (this.classList.contains('combo-pop') ? rect(where.left, where.right) : rect(220, 376)) as DOMRect;
+    });
+    const wide = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(390);
+    try {
+      const { unmount } = render(<One />);
+      await user.click(screen.getByRole('combobox', { name: 'Model' }));
+      const pop = document.querySelector('.combo-pop') as HTMLElement;
+      // 8px are kept to each side of the window.
+      expect(pop.style.maxWidth).toBe('374px');
+      expect(pop.style.translate).toBe('-98px');
+      unmount();
+      // A list that ends inside the window stays under its field's left edge.
+      Object.assign(where, { left: 16, right: 276 });
+      render(<One />);
+      await user.click(screen.getByRole('combobox', { name: 'Model' }));
+      expect((document.querySelector('.combo-pop') as HTMLElement).style.translate).toBe('');
+    } finally {
+      spy.mockRestore();
+      wide.mockRestore();
+    }
+  });
+
+  it('lets the list be wider than its field on a phone, as wide as its longest line, by its stylesheet', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/combobox.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // At every width it is under the field, edge to edge.
+    expect(css).toContain('.combo-pop{position:absolute;top:calc(100% + 4px);left:0;right:0;');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.combo-pop{right:auto;width:max-content;min-width:100%;max-width:calc(100vw - 16px)}');
+  });
+
   it('filters by value, label and hint as you type', async () => {
     const user = userEvent.setup();
     render(<One />);

@@ -165,7 +165,8 @@ const PATHS: Path[] = [
       await u.click(await screen.findByRole('menuitem', { name: 'Rotate key' }));
       return dialog(/^Rotate key/);
     } },
-  { screen: 'registry', name: 'the project settings', route: '#/settings', open: (u) => editor(u, 'Edit', /settings/i) },
+  // Settings > General is the project settings as a form on the page: what opens is the form itself.
+  { screen: 'settings', name: 'the project settings', route: '#/settings', open: () => screen.findByRole('group', { name: 'Project settings' }) },
   { screen: 'registry', name: 'who signs in, from Access', route: '#/access', open: (u) => editor(u, 'Edit', /settings/i) },
 
   // Families: web/src/screens/families (FamilyEditor). Register: the operation form, opened from Settings > Integrations > Ingest.
@@ -182,7 +183,12 @@ const PATHS: Path[] = [
   { screen: 'budgets', name: 'new budget', route: '#/budgets', open: (u) => start(u, 'New budget', 'Empty budget', /^New budget/) },
   { screen: 'budgets', name: 'new budget, from a template', route: '#/budgets',
     open: async (u) => filled(await start(u, 'New budget', 'Project cap, watch only', /^New budget/), 'project-monthly') },
-  { screen: 'budgets', name: 'edit a budget', route: '#/budgets', open: (u) => editor(u, 'Edit fake-a-monthly', /^budget fake-a-monthly/) },
+  // A row of the list opens the budget's page, and Edit is on the page.
+  { screen: 'budgets', name: 'edit a budget, from its row', route: '#/budgets',
+    open: async (u) => {
+      await u.click(await screen.findByRole('link', { name: 'fake-a-monthly' }));
+      return editor(u, 'Edit', /^budget fake-a-monthly/);
+    } },
   { screen: 'budget', name: 'edit a budget, from its page', route: '#/budget/fake-a-monthly', open: (u) => editor(u, 'Edit', /^budget fake-a-monthly/) },
 
   // The project's own dashboards: web/src/screens/dashboards. The chart sheet is a bare Sheet, the new dashboard a Dialog.

@@ -8,6 +8,7 @@
 // in it. The second, at the end of the file, is the server's term form (internal/analytics/where.go), which
 // the filter builder reads and writes: key:value, key:a,b, -key:value, key:prefix*, key:>=n.
 import type { components } from '../api/schema';
+import { lookup } from '../lib/lookup';
 
 export interface Facet {
   key: string; // the word before the colon, and the hash query parameter: "model"
@@ -56,7 +57,7 @@ function valueOf(f: Facet, typed: string): string {
 // refusal is why value cannot be facet's value, or undefined when it can. It names each value by its word.
 function refusal(f: Facet, value: string): string | undefined {
   if (value === '') return `${f.label} needs a value.`;
-  if (f.values?.length && !f.values.includes(value)) return `"${value}" is not a ${f.label}. Try: ${f.values.map((v) => f.words?.[v] ?? v).join(', ')}.`;
+  if (f.values?.length && !f.values.includes(value)) return `"${value}" is not a ${f.label}. Try: ${f.values.map((v) => lookup(f.words, v) ?? v).join(', ')}.`;
   return f.check?.(value);
 }
 

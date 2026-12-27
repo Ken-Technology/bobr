@@ -110,8 +110,13 @@ export const AGENT_DETAIL: TraceDetail = {
 // its start and stretched to its duration, its cost and tokens split between the two model calls (a
 // third on the first). A failed row keeps the failed refund; any other leaves the refund out. Its
 // gateway call is not in the calls fixtures, so it has no call node and its spans name no call.
+// The root span is named by its agent. A row named otherwise is a trace its app named, and the root says
+// so (trace_name). A row whose root failed (root_status) has a failed root span, after the refund in the
+// steps that failed.
 function runOf(t: TraceSummary): TraceDetail {
-  const agent = t.name.replace(/^invoke_agent /, '');
+  const agent = t.agents[0] ?? t.name.replace(/^invoke_agent /, '');
+  const rootName = `invoke_agent ${agent}`;
+  const rootFailed = t.root_status === 'error';
   const start = Date.parse(t.started_at);
   const time = (iso: string) => new Date(start + Math.round(((Date.parse(iso) - AGENT_START) * t.duration_ms) / RUN_MS)).toISOString();
   const failed = t.status === 'error';
@@ -120,9 +125,11 @@ function runOf(t: TraceSummary): TraceDetail {
   const [s1, s2, s3, s4, s5, s6] = AGENT_SPANS;
   const spans = [
     {
-      ...s1, span_id: root, name: t.name, agent, user_id: t.user_id, session_id: t.session_id, tags: t.tags,
+      ...s1, span_id: root, name: rootName, ...(t.name !== rootName && { trace_name: t.name }), agent, user_id: t.user_id,
+      session_id: t.session_id, tags: t.tags,
       attributes: { 'gen_ai.operation.name': 'invoke_agent', 'gen_ai.agent.name': agent }, cost_usd: t.cost_usd, input_tokens: t.input_tokens,
       cache_read_tokens: t.cache_read_tokens, reasoning_tokens: t.reasoning_tokens, output_tokens: t.output_tokens,
+      ...(rootFailed && { status: 'error' as const, level: 'error' as const, error_type: 'ToolError' }),
     },
     { ...s2, call_id: undefined, ...first },
     s3, s4, ...(failed ? [s5] : []),
@@ -135,7 +142,12 @@ function runOf(t: TraceSummary): TraceDetail {
     started_at: time(s.started_at), ended_at: time(s.ended_at), latency_ms: Date.parse(time(s.ended_at)) - Date.parse(time(s.started_at)),
     received_at: new Date(start + 600_000).toISOString(), events: s.events?.map((e) => ({ ...e, at: time(e.at) })),
   }));
-  return { trace: t, spans, calls: [], steps: stepsOf(spans), failing: failed ? AGENT_DETAIL.failing : [] };
+  // The steps that failed, the deepest first: the refund, then the root when it failed too.
+  const failing: TraceDetail['failing'] = failed ? [
+    ...AGENT_DETAIL.failing,
+    ...(rootFailed ? [{ id: root, kind: 'span' as const, type: 'agent', name: rootName, error_type: 'ToolError', depth: 0 }] : []),
+  ] : [];
+  return { trace: t, spans, calls: [], steps: stepsOf(spans), failing };
 }
 
 const hex16 = (uuid: string) => uuid.replace(/-/g, '').slice(-16);

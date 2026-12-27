@@ -18,6 +18,7 @@ import {
 } from 'react';
 import { count } from '../lib/format';
 import { Icon, IconButton } from './kit';
+import { roomOf } from './Popover';
 import '../styles/combobox.css';
 
 export interface Option { value: string; label?: string; hint?: string; group?: string; disabled?: boolean }
@@ -174,8 +175,10 @@ function toRow(o: Option, on: boolean, off: boolean): Row {
   return { value: o.value, label: o.label ?? o.value, hint: o.hint, group: o.group ?? '', on, off };
 }
 
-// GAP is the space between the field and its open list (.combo-pop's top in combobox.css).
+// GAP is the space between the field and its open list (.combo-pop's top in combobox.css), EDGE what a list
+// wider than its field keeps to a side of its room.
 const GAP = 4;
+const EDGE = 8;
 
 // viewOf is the part of the window el can be seen in: the window, cut by every box around el that clips
 // what overflows it (a drawer's scroll area ends above its footer).
@@ -240,6 +243,20 @@ function OptionList({ id, rows: all, at, first, query, loading, emptyText, note,
     const field = box.getBoundingClientRect();
     if (end() > view.bottom && field.top - view.top > view.bottom - field.bottom) setUp(true);
   }, []);
+  // On a phone the list is as wide as its longest option asks (combobox.css), so it may be wider than its field.
+  // It is never wider than its room, the window or the box that clips around it, and slides back by what would
+  // leave the room at the right, as a popover does. Measured after every draw: other rows ask another width.
+  useLayoutEffect(() => {
+    const el = pop.current;
+    const box = el?.parentElement;
+    if (!el || !box) return;
+    const room = roomOf(el);
+    el.style.maxWidth = `${Math.max(box.getBoundingClientRect().width, room.right - room.left - 2 * EDGE)}px`;
+    el.style.removeProperty('translate');
+    const r = el.getBoundingClientRect();
+    const over = Math.min(r.right - (room.right - EDGE), r.left - (room.left + EDGE));
+    if (r.width > 0 && over > 0) el.style.setProperty('translate', `${-Math.round(over)}px`);
+  });
   const parts: { group: string; rows: [Row, number][] }[] = [];
   rows.forEach((r, i) => {
     const last = parts[parts.length - 1];

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { renderWithApp } from '../../test/render';
 import { type ApiRequest, setTransport } from '../../api/client';
@@ -614,6 +614,20 @@ describe('calls: the toolbar', () => {
     expect(within(chips()).getByRole('button', { name: 'Remove filter: Status is Error' })).toBeTruthy();
   });
 
+  it('a second term of the search\'s shape is a chip: the field shows one term, and every other one can be seen and removed', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls?q=operation%3Asupp*%20operation%3Azzz*%20vendor%3Afake-a&job_id=j1' });
+    await screen.findByRole('toolbar', { name: 'Calls' });
+    expect(search().value).toBe('supp');
+    const labels = () => within(chips()).getAllByRole('button', { name: /^Remove filter/ }).map((b) => b.getAttribute('aria-label'));
+    expect(labels()).toEqual(['Remove filter: Operation starts with zzz', 'Remove filter: Vendor is fake-a', 'Remove filter: Batch job is j1']);
+    await user.click(within(chips()).getByRole('button', { name: 'Remove filter: Operation starts with zzz' }));
+    await waitFor(() => expect(hashQuery().get('q')).toBe('operation:supp* vendor:fake-a'));
+    expect(search().value).toBe('supp');
+    // Clear all leaves the field's own term, and nothing else.
+    await user.click(within(chips()).getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/calls?q=operation%3Asupp*'));
+  });
+
   it('reads old links: one parameter per facet, tier counted from 1, and the drill-through with dates', async () => {
     const { calls } = renderWithApp({ routes, hash: '#/calls?operation=support.reply&tier=2&since=2026-11-20&until=2026-11-21' });
     await rowOf(/support\.reply/);
@@ -622,6 +636,22 @@ describe('calls: the toolbar', () => {
     expect(lastList(calls).query.get('until')).toBe('2026-11-21T00:00:00Z');
     expect(within(chips()).getByRole('button', { name: 'Remove filter: Operation is support.reply' })).toBeTruthy();
     // The dates are the range chip's picked option.
+    expect(within(bar()).getByRole('button', { name: /^Time range: .*Nov 20.*Nov 21/ })).toBeTruthy();
+  });
+
+  it('takes a custom range from the range chip: From and To, in UTC, become the dates of the address', async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/calls?q=vendor%3Afake-a&range=7d' });
+    await rowOf(/support\.reply/);
+    await user.click(within(bar()).getByRole('button', { name: 'Time range: Last 7 days' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Custom range' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-20T08:00' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-21T08:00' } });
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    // The dates replace the range and keep the filter.
+    await waitFor(() => expect(lastList(calls).query.get('since')).toBe('2026-11-20T08:00:00Z'));
+    expect(lastList(calls).query.get('until')).toBe('2026-11-21T08:00:00Z');
+    const place = new URLSearchParams(window.location.hash.split('?')[1]);
+    expect([place.get('q'), place.get('since'), place.get('until'), place.get('range')]).toEqual(['vendor:fake-a', '2026-11-20T08:00:00Z', '2026-11-21T08:00:00Z', null]);
     expect(within(bar()).getByRole('button', { name: /^Time range: .*Nov 20.*Nov 21/ })).toBeTruthy();
   });
 
@@ -660,6 +690,36 @@ describe('calls: the toolbar', () => {
     // The default view opens every call.
     await user.click(within(await openViews(user, 'View: Slow, changed')).getByRole('button', { name: 'All calls' }));
     await waitFor(() => expect(window.location.hash).toBe('#/calls'));
+  });
+
+  it('a view in the address that no saved view has is not open: the picker shows the default and the address loses it, in place', async () => {
+    atEnd();
+    const views = [sv('slow', '', 'calls', { measures: ['calls'], where: 'latency:>5000', window: '7d' }), sv('costs', 'ana@example.com', 'dashboard', {})];
+    renderWithApp({ routes: [...routes, viewsRoute(views)], hash: `#/calls/${A}?q=status%3Aerror&view=gone` });
+    const before = history.length;
+    await screen.findByRole('toolbar', { name: 'Calls' });
+    // The rest of the address stays, the open call too, and Back does not return to the unknown name.
+    await waitFor(() => expect(window.location.hash).toBe(`#/calls/${A}?q=status%3Aerror`));
+    expect(history.length).toBe(before);
+    expect(within(bar()).getByRole('button', { name: 'View: All calls, changed' })).toBeTruthy();
+    expect(within(bar()).getByRole('button', { name: 'All calls · All time' })).toBeTruthy();
+    expect(screen.queryByText(/Gone/)).toBeNull();
+    // A name only another page's view has is not a view of this list either.
+    window.location.hash = '#/calls?view=costs';
+    await waitFor(() => expect(window.location.hash).toBe('#/calls'));
+    expect(within(bar()).getByRole('button', { name: 'View: All calls' })).toBeTruthy();
+    // A saved view's name stays.
+    window.location.hash = '#/calls?q=latency%3A%3E5000&range=7d&view=slow';
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow' })).toBeTruthy();
+    expect(hashQuery().get('view')).toBe('slow');
+  });
+
+  it('keeps the view the address names while the saved views cannot be read', async () => {
+    const down: FixtureRoute = { method: 'GET', path: '/admin/v1/views', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'The views did not load.' } } }) };
+    renderWithApp({ routes: [...routes, down], hash: '#/calls?view=slow' });
+    await rowOf(/support\.reply/);
+    expect(await within(bar()).findByRole('button', { name: 'View: Slow' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/calls?view=slow');
   });
 
   it('saves the list as a view with its filter and its range, and says so', async () => {
@@ -1208,6 +1268,26 @@ describe('call peek', () => {
     expect(peek()).toBe(panel);
   });
 
+  it("shows the row's name in the bar while the next call loads, not the word Call", async () => {
+    // Call B's read never answers: the bar has only what the list's row says about it.
+    const slow: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${B}`, reply: () => new Promise<never>(() => undefined) };
+    const { user } = renderWithApp({ routes: [slow, ...routes], hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    await rowOf(/support\.classify/);
+    await user.keyboard('j');
+    await waitFor(() => expect(location.hash).toBe(`#/calls/${B}`));
+    expect(peek().querySelector('.cp-t')!.textContent).toBe('support.classify');
+    expect(screen.getByRole('complementary', { name: 'support.classify' })).toBe(peek());
+    expect(screen.queryByRole('complementary', { name: 'Call' })).toBeNull();
+  });
+
+  it('names a call no row of the list has "Call" until it is read', async () => {
+    const slow: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}`, reply: () => new Promise<never>(() => undefined) };
+    renderWithApp({ routes: [slow, only([B1]), ...routes], hash: `#/calls/${A}` });
+    await rowOf(/support\.classify/);
+    expect(screen.getByRole('complementary', { name: 'Call' })).toBe(peek());
+  });
+
   it('opens a call that is not among the loaded rows with no Previous, Next or position', async () => {
     renderWithApp({ routes: [only([B1]), ...routes], hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
@@ -1291,6 +1371,29 @@ describe('call peek', () => {
     expect(within(within(peek()).getByRole('region', { name: 'Attributes' })).getByText('10').classList.contains('sd-n')).toBe(true);
   });
 
+  it("reads a call's scores once: the Feedback tab counts what its section read", async () => {
+    const scores: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/scores`, reply: () => ({ body: { scores: [{ id: 's1', name: 'helpful', value: 0.9, source: 'api' }, { id: 's2', name: 'tone', choice: 'warm', source: 'api' }] } }) };
+    const { calls } = renderWithApp({ routes: [scores, ...routes], hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    await waitFor(() => expect(within(peek()).getByRole('tab', { name: /^Feedback/ }).textContent).toBe('Feedback 2'));
+    expect(within(within(peek()).getByRole('region', { name: 'Feedback' })).getByText('tone')).toBeTruthy();
+    expect(calls.filter((c) => c.path === `/admin/v1/calls/${A}/scores`)).toHaveLength(1);
+  });
+
+  it('counts no score on a call that has none, and nothing while its scores cannot be read', async () => {
+    // The base fixtures have no scores for this call: its Feedback says 0, read once.
+    const none = renderWithApp({ routes, hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    await waitFor(() => expect(within(peek()).getByRole('tab', { name: /^Feedback/ }).textContent).toBe('Feedback 0'));
+    expect(none.calls.filter((c) => c.path === `/admin/v1/calls/${A}/scores`)).toHaveLength(1);
+    cleanup();
+    const down: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/scores`, reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'boom' } } }) };
+    renderWithApp({ routes: [down, ...routes], hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    expect(await within(peek()).findByText(/Scores could not be read\./)).toBeTruthy();
+    expect(within(peek()).getByRole('tab', { name: /^Feedback/ }).textContent).toBe('Feedback');   // the section says why
+  });
+
   it('prints the request as it was sent on the JSON side', async () => {
     const { user } = renderWithApp({ routes, hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
@@ -1366,9 +1469,12 @@ describe('call under a holder', () => {
   it("is a peek named as the holder names the step, with no moves, where a page draws it alone", async () => {
     answer(D1, D2);
     const onClose = vi.fn();
-    render(<SessionProvider><div className="calls-page"><StepHolder.Provider value={held}><CallPanel id={D} onClose={onClose} /></StepHolder.Provider></div></SessionProvider>);
+    render(<SessionProvider><StepHolder.Provider value={held}><CallPanel id={D} onClose={onClose} /></StepHolder.Provider></SessionProvider>);
     const panel = await screen.findByRole('complementary', { name: 'chat large-1' });
     expect(panel.classList.contains('cpanel')).toBe(true);
+    // The call's detail is styled by its own class: it puts no second calls page inside the page that draws it.
+    expect(panel.querySelector('.sd-call')).toBeTruthy();
+    expect(document.querySelector('.calls-page')).toBeNull();
     expect(panel.querySelector('.cp-t')!.textContent).toBe('chat large-1');
     await within(panel).findByRole('region', { name: 'Attributes' });
     expect(within(panel).getByRole('img', { name: 'Success' })).toBeTruthy();      // the last attempt's status

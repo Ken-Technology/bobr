@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ago, count, dateShort, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, units, utcStamp, utcTime, utcWhen,
+  ago, compact, count, dateShort, dateTime, decimal, delta, duration, money, NONE, percent, sig4, timeOfDay, tokens, twoDecimals, units, utcStamp, utcTime,
+  utcWhen,
 } from './format';
 
 // The tests run in Node, which reads TZ; the app's types leave Node's out.
@@ -64,6 +65,33 @@ describe('format', () => {
     expect(tokens(3_400_000)).toBe('3.4M');
   });
 
+  it('writes a count whole under a million and compact from there: one decimal and M, then B', () => {
+    expect(compact(0)).toBe('0');
+    expect(compact(1204)).toBe('1,204');
+    expect(compact(999_999)).toBe('999,999');
+    // A count that rounds to a million is one.
+    expect(compact(999_999.6)).toBe('1.0M');
+    expect(compact(1_000_000)).toBe('1.0M');
+    expect(compact(65_955_150)).toBe('66.0M');
+    expect(compact(724_912_345)).toBe('724.9M');
+    // What one decimal rounds to a thousand millions is a billion, never "1000.0M".
+    expect(compact(999_960_000)).toBe('1.0B');
+    expect(compact(1_340_000_000)).toBe('1.3B');
+    expect(compact(2_500_000_000_000)).toBe('2,500.0B');
+    expect(compact(-724_912_345)).toBe('-724.9M');
+    expect(compact(-1204)).toBe('-1,204');
+  });
+
+  it('writes a score with two decimals, as toFixed(2) did, and no sign on what rounds to nothing', () => {
+    expect(twoDecimals(0.8249)).toBe('0.82');
+    expect(twoDecimals(3)).toBe('3.00');
+    expect(twoDecimals(0.005)).toBe('0.01');
+    expect(twoDecimals(-0.25)).toBe('-0.25');
+    expect(twoDecimals(1234.5)).toBe('1,234.50');
+    expect(twoDecimals(0)).toBe('0.00');
+    expect(twoDecimals(-0.001)).toBe('0.00');
+  });
+
   it('writes fractions', () => {
     expect(delta(0.084)).toBe('+8.4%');
     expect(delta(0)).toBe('0.0%');
@@ -104,6 +132,7 @@ describe('format', () => {
     const at = new Date(2026, 10, 23, 14, 3, 12).toISOString();
     expect(timeOfDay(at)).toBe('14:03:12');
     expect(dateShort(at)).toBe('Nov 23');
+    expect(dateTime(at)).toBe('Nov 23, 14:03');
     const now = new Date(2026, 10, 23, 16, 30, 0);
     expect(ago(new Date(2026, 10, 23, 16, 29, 30).toISOString(), now)).toBe('just now');
     expect(ago(new Date(2026, 10, 23, 16, 27, 0).toISOString(), now)).toBe('3 min ago');

@@ -266,6 +266,37 @@ describe('evals list', () => {
     expect([last.get('status'), last.get('cursor')]).toEqual(['done', null]);
   });
 
+  it('drops an older page that answers after the filter was changed and put back', async () => {
+    // The third page waits for release, so the test changes the filter and puts it back while it is read.
+    const list = paged(many);
+    let release = () => {};
+    const slow: FixtureRoute = {
+      ...list,
+      reply: (req, m) => (req.query.get('cursor') === 'run-100' ? new Promise((ok) => { release = () => ok(list.reply(req, m)); }) : list.reply(req, m)),
+    };
+    const { calls, user } = at('#/evals', [slow]);
+    await runRow('run-050');
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await runRow('run-100');
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await waitFor(() => expect(listCalls(calls).at(-1)!.query.get('cursor')).toBe('run-100'));
+    await addFilter(user, 'status', 'done');
+    await waitFor(() => expect(window.location.hash).toBe('#/evals?status=done'));
+    await user.click(chip('Status is Done')!);
+    await waitFor(() => expect(window.location.hash).toBe('#/evals'));
+    await waitFor(() => expect(runIds()).toHaveLength(50));
+    await act(async () => {
+      release();
+      await new Promise((ok) => setTimeout(ok, 0));
+    });
+    // The list started over from the newest 50. The page that answers now followed the 100th run of the list
+    // before: appended here it would leave runs 51 to 100 out, with nothing to say so.
+    expect(runIds()).toEqual(many.slice(0, 50).map((r) => r.id));
+    await user.click(screen.getByRole('button', { name: 'Show older runs' }));
+    await runRow('run-100');
+    expect(runIds()).toEqual(many.slice(0, 100).map((r) => r.id));
+  });
+
   it('says when older runs cannot be read, and tries again', async () => {
     const list = paged(many);
     let fail = true;
@@ -337,7 +368,8 @@ describe('evals list', () => {
     await screen.findByRole('link', { name: 'run-q2' });
     expect(screen.queryByText('Suites', { selector: '.card-h h2' })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Suites' })).toBeNull();
-    expect(calls.some((c) => c.path === '/admin/v1/objects/suite')).toBe(false);
+    // The suites are read once, for the count on their tab, and by nothing on this page.
+    await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/objects/suite')).toHaveLength(1));
   });
 });
 
