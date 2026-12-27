@@ -12,6 +12,16 @@ async function sheet(file = 'list.css'): Promise<string> {
 }
 const phone = (css: string) => css.slice(css.lastIndexOf('@media (max-width:767px)'));
 
+describe('list.css: a link of the page takes the text colour, and the links of the kit keep theirs', () => {
+  it('leaves a button that is a link and the quiet link of an empty list to the kit, so a filled one keeps its label', async () => {
+    const css = await sheet();
+    // "Send a call" is a filled link: in the text colour its label would be the colour of its fill.
+    const rule = css.match(/\.tl a(?::not\([^)]*\))+\{color:inherit;text-decoration:none\}/)?.[0] ?? '';
+    expect(rule).toContain(':not(.btn)');
+    expect(rule).toContain(':not(.qlink)');
+  });
+});
+
 describe('list.css: what the trace list puts in a cell stays inside it', () => {
   it('cuts a long name with an ellipsis, so it cannot push the other columns off the screen', async () => {
     const css = await sheet();
