@@ -15,7 +15,8 @@ const NO_INBOX = get('/admin/v1/inbox', { items: [], counts: { open: 0, auto_app
 const signedInAs = (role: 'read' | 'admin'): FixtureRoute =>
   get('/admin/v1/me', { project: 'demo', name: 'bo@example.com', kind: 'user', role });
 
-// project answers the row's six reads: nothing by default, or what a test puts in.
+// project answers the row's six reads, nothing by default or what a test puts in, and then the summary's three
+// routes with nothing.
 const project = (has: { vendors?: unknown[]; models?: unknown[]; calls?: unknown[]; keys?: unknown[]; budgets?: unknown[]; runs?: unknown[] } = {}): FixtureRoute[] => [
   get('/admin/v1/objects/vendor', has.vendors ?? []),
   get('/admin/v1/objects/model', has.models ?? []),
@@ -23,16 +24,21 @@ const project = (has: { vendors?: unknown[]; models?: unknown[]; calls?: unknown
   get('/admin/v1/keys', has.keys ?? []),
   get('/admin/v1/budgets', { budgets: has.budgets ?? [] }),
   get('/admin/v1/eval/runs', { runs: has.runs ?? [] }),
+  { method: 'POST', path: '/admin/v1/query', reply: () => ({ body: { columns: [], rows: [], totals: { keys: [], values: [] } } }) },
+  get('/admin/v1/spend', { rows: [], total: {} }),
+  get('/admin/v1/traces', { traces: [] }),
 ];
 const VENDOR = { kind: 'vendor', name: 'fake-a', version: 1, spec: { adapter: 'openai', base_url: 'https://fake-a.example.com/v1', key_ref: 'fake-a-key' } };
 const MODEL = { kind: 'model', name: 'large-1', version: 1, spec: { route: [{ vendors: [{ vendor: 'fake-a', vendor_model: 'large-1' }] }] } };
 const CALL = { call_id: 'c1', started_at: new Date().toISOString() };
+// A whole budget row, as the API sends it: the Budgets table draws it.
+const QUOTA = { name: 'quota.caller.support-bot', spec: { limit: 5, hard: true, match: { caller: ['support-bot'] } }, state: 'ok', spent: 1, limit: 5, used: 0.2, bucket_counts: {} };
 const EVERYTHING = {
   vendors: [VENDOR],
   models: [MODEL],
   calls: [CALL],
   keys: [{ id: 'k1', project: 'demo', name: 'support-bot', role: 'change', client: 'claude-code', prefix: 'bobr_x', created_at: '2026-03-01T00:00:00Z', last_used_at: new Date().toISOString() }],
-  budgets: [{ name: 'quota.caller.support-bot' }],
+  budgets: [QUOTA],
   runs: [{ id: 'r1', created_at: new Date().toISOString() }],
 };
 const ROW = ['/admin/v1/objects/vendor', '/admin/v1/objects/model', '/admin/v1/calls', '/admin/v1/keys', '/admin/v1/budgets', '/admin/v1/eval/runs'];
@@ -88,7 +94,7 @@ describe('Home', () => {
   });
 
   it("counts an agent's quota as a budget", async () => {
-    await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ budgets: [{ name: 'quota.caller.support-bot' }] })] });
+    await renderSettled({ hash: '#/home', routes: [NO_INBOX, ...project({ budgets: [QUOTA] })] });
     const budget = cards()[4];
     expect([budget.className, budget.querySelector('b')!.textContent]).toEqual(['stepc done', 'Set a budget']);
     expect(budget.textContent).toContain('1 budget');
@@ -103,7 +109,9 @@ describe('Home', () => {
     const here = calls.map((c) => `${c.method} ${c.path}`);
     cleanup();
     const shell = (await renderSettled({ hash: '#/nothing', routes: [NO_INBOX] })).calls.map((c) => `${c.method} ${c.path}`);
-    expect(here.filter((c) => !shell.includes(c))).toEqual(ROW.map((p) => `GET ${p}`));
+    expect(here.filter((c) => !shell.includes(c))).toEqual([
+      ...ROW.map((p) => `GET ${p}`), 'POST /admin/v1/query', 'GET /admin/v1/spend', 'POST /admin/v1/query', 'GET /admin/v1/traces',
+    ]);
   });
 
   it('leaves out Connect an agent, and the keys read, for a person who is no admin', async () => {
@@ -137,7 +145,7 @@ describe('Home', () => {
     expect(started()).toBeNull();
   });
 
-  it("sends none of the row's requests while the row is hidden", async () => {
+  it("sends only the keys and the budgets of the row's requests while the row is hidden: the tables list them", async () => {
     // renderSettled clears the storage first, so the answer that signs the person in hides the row before Home mounts.
     const me: FixtureRoute = {
       method: 'GET', path: '/admin/v1/me',
@@ -148,7 +156,7 @@ describe('Home', () => {
     };
     const { calls } = await renderSettled({ hash: '#/home', routes: [me, NO_INBOX, ...project()] });
     expect(started()).toBeNull();
-    expect(calls.filter((c) => ROW.includes(c.path))).toEqual([]);
+    expect(calls.filter((c) => ROW.includes(c.path)).map((c) => c.path)).toEqual(['/admin/v1/keys', '/admin/v1/budgets']);
   });
 
   describe('Needs you', () => {
