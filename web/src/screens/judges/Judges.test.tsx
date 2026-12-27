@@ -63,9 +63,17 @@ const runnerRoutes: FixtureRoute[] = [
 ];
 
 // row is the list row of a judge, found by its name's link.
+// judgeLinks are the links of the judges list that are a judge's own name: its row's link. A rubric is often named as
+// its judge, and its tag in the row, the kit's link to the rubric, then has that name too.
+const judgeLinks = (name: string) => screen.queryAllByRole('link', { name }).filter((a) => a.classList.contains('dtbl-link'));
+const judgeLink = (name: string) => waitFor(() => {
+  const [a] = judgeLinks(name);
+  expect(a, name).toBeTruthy();
+  return a;
+});
+
 async function row(name: string): Promise<HTMLElement> {
-  const link = await screen.findByRole('link', { name });
-  return link.closest('tr') as HTMLElement;
+  return (await judgeLink(name)).closest('tr') as HTMLElement;
 }
 
 // card is the card under a section's heading.
@@ -128,7 +136,7 @@ describe('judges list', () => {
 
   it('links each judge to its page', async () => {
     renderWithApp({ routes: fixtures, hash: '#/judges' });
-    expect((await screen.findByRole('link', { name: 'tone' })).getAttribute('href')).toBe('#/judges/tone');
+    expect((await judgeLink('tone')).getAttribute('href')).toBe('#/judges/tone');
   });
 
   it('keeps the list when one calibration read fails', async () => {
@@ -185,7 +193,7 @@ describe('judges list', () => {
       hash: '#/judges',
     });
     // A panel is one tag per model; the row's first link is the judge's own name.
-    expect(within(await row('helpful-panel')).getAllByRole('link').map((a) => a.textContent)).toEqual(['helpful-panel', 'm1', 'm2']);
+    expect(within(await row('helpful-panel')).getAllByRole('link').map((a) => a.textContent)).toEqual(['helpful-panel', 'm1', 'm2', 'helpful']);
     const runnerRow = await row('helpful-runner');
     expect(within(runnerRow).getByText('runner claude/sonnet').getAttribute('title')).toBe('runner claude/sonnet');
     expect(within(runnerRow).getByText('not run').getAttribute('title')).toBe('This version runs no runner judge');
@@ -315,7 +323,8 @@ describe('judges list on the toolbar', () => {
     expect(m.getAttribute('data-tone')).toBe('warn');
     expect(m.closest('td')!.className).toContain('dtbl-ic');
     // The name is the row's own link (rowHref), so a click anywhere on the row opens the judge's page.
-    const name = within(helpful).getByRole('link', { name: 'helpful' });
+    const name = helpful.querySelector<HTMLAnchorElement>('th.dtbl-title a.dtbl-link')!;
+    expect(name.textContent).toBe('helpful');
     expect(name.className).toContain('dtbl-link');
     expect(name.closest('th')!.className).toContain('dtbl-title');
     expect(helpful.className).toContain('click');
@@ -326,8 +335,15 @@ describe('judges list on the toolbar', () => {
     expect(name.getAttribute('href')).toBe('#/judges/helpful');
     // The status mark's cell comes before the name's.
     expect(m.closest('td')!.compareDocumentPosition(name.closest('th')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The rubric is text, so a row has one link with the judge's name.
-    expect(within(helpful).getAllByRole('link').map((a) => a.textContent)).toEqual(['helpful', 'small-2']);
+    // The rubric is the kit's tag, as every other reference is: a link to the rubric's page, in its own column. It
+    // may have the judge's name, and its page is another: the tag's icon and its column tell the two apart. (This
+    // line pinned the rubric as plain text before; the tag replaced it on purpose.)
+    expect(within(helpful).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['helpful', '#/judges/helpful'], ['small-2', '#/models/small-2'], ['helpful', '#/labels/helpful'],
+    ]);
+    const rubric = within(helpful).getAllByRole('link')[2];
+    expect(rubric.className.split(' ')).toEqual(['chip', 'ol']);
+    expect([...helpful.querySelectorAll('td')].find((td) => td.contains(rubric))!.querySelector('.dtbl-lbl')!.textContent).toBe('Rubric');
     expect((await mark(await row('helpful-pair'), /^Not calibrated/)).getAttribute('data-tone')).toBe('none');
     // No card around the table, no status word as text, and the header of the mark's column is the kit's hidden text.
     const table = screen.getByRole('table', { name: 'Judges' });

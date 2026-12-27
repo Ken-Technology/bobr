@@ -165,8 +165,9 @@ function judgeColumns(order: Map<string, number>, details?: Details): Column<Jud
     // A judge that names no model, panel or runner has nothing here: null, so the table draws its dash.
     // The column holds what the judge runs on (a model, a panel's models or a runner), as its page's "Runs on" says.
     { key: 'runs', header: 'Runs on', phone: 'line', phoneLabel: false, cell: (j) => (j.spec.runner || j.spec.model || j.spec.panel?.length ? <span className="jg-runs"><Runs spec={j.spec} /></span> : null) },
-    // Plain text: the one link that carries a judge's name is its own, and a rubric is often named as its judge.
-    { key: 'rubric', header: 'Rubric', phone: 'hide', cell: (j) => j.spec.rubric },
+    // The kit's tag, as every reference to another object is drawn: a link to the rubric's page. A rubric is often
+    // named as its judge; the tag's icon and its column say which of the two a name is.
+    { key: 'rubric', header: 'Rubric', phone: 'hide', cell: (j) => <EntityLink kind="label" name={j.spec.rubric} variant="tag" /> },
     { key: 'dist', header: 'Against the bar', phone: 'line', phoneLabel: false, cell: (j) => distance(read(j), details?.rubrics.get(j.spec.rubric)) },
   ];
 }
