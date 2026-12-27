@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { count } from '../../lib/format';
+import { ChartCard } from '../ChartCard';
 import { LineChart, type LineSeries, seriesClass } from './LineChart';
 
 const DAYS = ['Nov 18', 'Nov 19', 'Nov 20', 'Nov 21', 'Nov 22', 'Nov 23', 'Nov 24'];
@@ -44,7 +45,7 @@ describe('LineChart', () => {
     const legend = screen.getByRole('list', { name: 'Legend' });
     expect(within(legend).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['support.reply', 'support.classify', 'Others']);
     expect([...legend.querySelectorAll('i')].map((i) => i.className)).toEqual(['ch-s1', 'ch-s2', 'ch-other']);
-    expect([seriesClass({}, 0), seriesClass({}, 8), seriesClass({ tone: 'fail' }, 3), seriesClass({ tone: 'ok' }, 0)]).toEqual(['ch-s1', 'ch-s1', 'ch-fail', 'ch-ok']);
+    expect([seriesClass({}, 0), seriesClass({}, 7), seriesClass({ tone: 'fail' }, 3), seriesClass({ tone: 'ok' }, 0), seriesClass({ tone: 'compare' }, 1)]).toEqual(['ch-s1', 'ch-s8', 'ch-fail', 'ch-ok', 'ch-compare']);
   });
 
   it('scales to a round top over the largest value, and words its axes as told', () => {
@@ -160,7 +161,7 @@ describe('LineChart', () => {
     expect(onPoint).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the bucket on a first tap and clicks it on a second tap there', () => {
+  it('pins the reading under the plot on a touch screen: a first tap shows the bucket, a second tap there clicks it', () => {
     place();
     const onPoint = vi.fn();
     const { container } = draw({ onPoint });
@@ -169,24 +170,62 @@ describe('LineChart', () => {
       fireEvent.click(hit(), { clientX, clientY: 205 });
     };
     tap(300);
-    expect(container.querySelector('.ch-tip.on .d')!.textContent).toBe('Nov 21');
+    // No tooltip floats over the line a finger just touched: the reading is its own block after the plot.
+    expect(container.querySelector('.ch-tip.on')).toBeNull();
+    const pin = container.querySelector('.ch-pin')!;
+    expect(pin.querySelector('.d')!.textContent).toBe('Nov 21');
+    expect([...pin.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['support.reply1,000', 'support.classify320', 'Others20']);
+    expect(container.querySelector('.ch-plot')!.compareDocumentPosition(pin) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pin.compareDocumentPosition(screen.getByRole('list', { name: 'Legend' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(plot().querySelector('line.ch-hair')).toBeTruthy();
     expect(onPoint).not.toHaveBeenCalled();
     tap(600);
-    expect(container.querySelector('.ch-tip.on .d')!.textContent).toBe('Nov 24');
+    expect(container.querySelector('.ch-pin .d')!.textContent).toBe('Nov 24');
     expect(onPoint).not.toHaveBeenCalled();
     tap(600);
     expect(onPoint).toHaveBeenCalledExactlyOnceWith('_other', 'Nov 24');
     // A finger that leaves does not hide what the tap showed.
     fireEvent.pointerLeave(hit(), { pointerType: 'touch' });
-    expect(container.querySelector('.ch-tip.on')).toBeTruthy();
+    expect(container.querySelector('.ch-pin')).toBeTruthy();
+    // A mouse over the same plot takes the reading back into the tooltip.
+    fireEvent.pointerMove(hit(), { clientX: 300, pointerType: 'mouse' });
+    expect(container.querySelector('.ch-pin')).toBeNull();
+    expect(container.querySelector('.ch-tip.on .d')!.textContent).toBe('Nov 21');
   });
 
-  it('is as wide as its box: under 520px it is 190 high with three x labels', () => {
+  it('clears a pinned reading when another chart is touched, or anything else is tapped', () => {
+    place();
+    render(
+      <>
+        <LineChart series={SERIES} buckets={DAYS} format={count} label="First" />
+        <LineChart series={SERIES} buckets={DAYS} format={count} label="Second" />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    const [first, second] = ['First', 'Second'].map((name) => screen.getByRole('img', { name }).closest('.ch')!);
+    const tap = (chart: Element) => {
+      fireEvent.pointerDown(chart.querySelector('rect.ch-hit')!, { clientX: 300, pointerType: 'touch' });
+      fireEvent.click(chart.querySelector('rect.ch-hit')!, { clientX: 300 });
+    };
+    tap(first);
+    expect(first.querySelector('.ch-pin')).toBeTruthy();
+    tap(second);
+    expect(first.querySelector('.ch-pin')).toBeNull();
+    expect(first.querySelector('line.ch-hair')).toBeNull();
+    expect(second.querySelector('.ch-pin')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Elsewhere' }));
+    expect(second.querySelector('.ch-pin')).toBeNull();
+  });
+
+  it('is as wide as its box: under 520px it is 190 high, with the x labels that fit', () => {
     sized(358);
     const { rerender } = draw();
     expect(plot().getAttribute('width')).toBe('358');
     expect(plot().getAttribute('height')).toBe('190');
-    expect(texts('text.ch-x')).toEqual(['Nov 18', 'Nov 21', 'Nov 24']);
+    // 308px of plot holds four labels of six characters, as a card on a phone shows.
+    expect(texts('text.ch-x')).toEqual(['Nov 18', 'Nov 20', 'Nov 22', 'Nov 24']);
+    rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" tick={(b) => `${b}, 2026`} />);
+    expect(texts('text.ch-x')).toEqual(['Nov 18, 2026', 'Nov 21, 2026', 'Nov 24, 2026']);
     rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" height={168} />);
     expect(plot().getAttribute('height')).toBe('168');
   });
@@ -195,8 +234,9 @@ describe('LineChart', () => {
     place();
     // Where the tooltip starts, or ends when it is drawn back from that point, and the most it may be wide.
     const at = (c: HTMLElement) => {
-      const { left, maxWidth, transform } = (c.querySelector('.ch-tip.on') as HTMLElement).style;
-      return [transform === 'translateX(-100%)' ? 'ends' : 'starts', left, maxWidth];
+      const { left, right, maxWidth } = (c.querySelector('.ch-tip.on') as HTMLElement).style;
+      // Drawn back from a point, it is placed from the plot's right edge, so its width is its lines' own.
+      return right ? ['ends', `${Number(plot().getAttribute('width')) - parseFloat(right)}px`, maxWidth] : ['starts', left, maxWidth];
     };
     // 720 wide, the plot from 44 to 714: Nov 18 is at 44, Nov 24 at 714.
     const wide = draw();
@@ -216,12 +256,325 @@ describe('LineChart', () => {
     expect(at(phone.container)).toEqual(['ends', '310px', '280px']);
   });
 
+  it('takes the height its chart card has left, never less than it was told, and only its own height outside a card', () => {
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() {
+        this.cb([{ contentRect: { width: 480, height: 214 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    });
+    const chart = (height: number) => <LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" height={height} />;
+    const { rerender, container } = render(<ChartCard title="Calls">{chart(186)}</ChartCard>);
+    expect(plot().getAttribute('height')).toBe('214');
+    // The box is as high as the chart asks at least; the plot is drawn over it.
+    expect((container.querySelector('.ch-plot') as HTMLElement).style.minHeight).toBe('186px');
+    rerender(<ChartCard title="Calls">{chart(240)}</ChartCard>);
+    expect(plot().getAttribute('height')).toBe('240');
+    rerender(chart(186));
+    expect(plot().getAttribute('height')).toBe('186');
+    expect((container.querySelector('.ch-plot') as HTMLElement).style.minHeight).toBe('');
+  });
+
   it('is as high as told, 236 otherwise, and leaves the legend out when told', () => {
     const { rerender } = draw();
     expect(plot().getAttribute('height')).toBe('236');
     rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" height={168} legend={false} />);
     expect(plot().getAttribute('height')).toBe('168');
     expect(screen.queryByRole('list', { name: 'Legend' })).toBeNull();
+  });
+
+  it('links the tooltip to what is behind it: the bucket on the first line, and each series that has an address', () => {
+    place();
+    const linked: LineSeries[] = [
+      { ...SERIES[0], href: (p) => `#/calls?q=operation:${p.key}&day=${p.bucket}&v=${p.value}` },
+      { ...SERIES[1], href: () => undefined },
+      SERIES[2],
+    ];
+    const { container } = draw({ series: linked, tooltipHref: (p) => `#/calls?day=${p.bucket}&i=${p.index}`, tooltipLabel: (p) => `View ${count(1000 + p.index)} calls` });
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    const tip = container.querySelector('.ch-tip.on')!;
+    // The day and the way to its calls share the first line.
+    expect(tip.firstElementChild!.className).toBe('d');
+    const all = tip.querySelector('a.ch-tip-a')!;
+    expect(tip.children[1]).toBe(all);
+    expect(all.textContent).toBe('View 1,003 calls');
+    expect(all.getAttribute('href')).toBe('#/calls?day=Nov 21&i=3');
+    const rows = [...tip.querySelectorAll('.r')];
+    expect(rows.map((r) => [r.tagName, r.getAttribute('href'), r.textContent])).toEqual([
+      ['A', '#/calls?q=operation:support.reply&day=Nov 21&v=1000', 'support.reply1,000'],
+      ['DIV', null, 'support.classify320'],
+      ['DIV', null, 'Others20'],
+    ]);
+    // A tooltip with a link takes the pointer and is read out; one without is only looked at.
+    expect(tip.classList.contains('act')).toBe(true);
+    expect(tip.hasAttribute('aria-hidden')).toBe(false);
+  });
+
+  it('words the link to a bucket "View calls" when not told, and draws none without an address', () => {
+    place();
+    const { container, rerender } = draw({ tooltipHref: (p) => (p.index === 3 ? '#/calls' : undefined) });
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect(container.querySelector('.ch-tip.on a.ch-tip-a')!.textContent).toBe('View calls');
+    fireEvent.pointerMove(hit(), { clientX: 0 });
+    expect(container.querySelector('.ch-tip.on a')).toBeNull();
+    rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" />);
+    const plain = container.querySelector('.ch-tip.on')!;
+    expect(plain.classList.contains('act')).toBe(false);
+    expect(plain.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('keeps a tooltip with links while the pointer travels to it, and holds the reading still on the way', () => {
+    vi.useFakeTimers();
+    try {
+      place();
+      const { container } = draw({ tooltipHref: () => '#/calls' });
+      const heading = () => container.querySelector('.ch-tip.on .d')?.textContent;
+      fireEvent.pointerMove(hit(), { clientX: 300 });
+      expect(heading()).toBe('Nov 21');
+      // The tooltip is right of the hairline: a move that way would take it along, so the reading waits.
+      fireEvent.pointerMove(hit(), { clientX: 400 });
+      expect(heading()).toBe('Nov 21');
+      fireEvent.pointerLeave(hit(), { pointerType: 'mouse' });
+      expect(heading()).toBe('Nov 21');
+      fireEvent.pointerEnter(container.querySelector('.ch-tip.on')!);
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(heading()).toBe('Nov 21');
+      // Off the tooltip and not back on the plot: it goes.
+      fireEvent.pointerLeave(container.querySelector('.ch-tip.on')!);
+      expect(heading()).toBe('Nov 21');
+      act(() => void vi.advanceTimersByTime(200));
+      expect(heading()).toBeUndefined();
+      // A pointer that stays on the plot gets the bucket it moved to, a moment later; away from the tooltip, at once.
+      fireEvent.pointerMove(hit(), { clientX: 300 });
+      fireEvent.pointerMove(hit(), { clientX: 400 });
+      act(() => void vi.advanceTimersByTime(200));
+      expect(heading()).toBe('Nov 22');
+      fireEvent.pointerMove(hit(), { clientX: 200 });
+      expect(heading()).toBe('Nov 20');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends the tooltip inside the plot: with more series than it has room for, the largest and how many more', () => {
+    place();
+    const twelve: LineSeries[] = Array.from({ length: 12 }, (_, i) => ({ key: `k${i + 1}`, label: `series ${i + 1}`, points: DAYS.map(() => 120 - i * 10) }));
+    const { container, rerender } = draw({ series: twelve, height: 190 });
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    const tip = container.querySelector('.ch-tip.on') as HTMLElement;
+    // 190 high: the plot ends at 164, the tooltip starts at 16 and has room for five lines.
+    expect(tip.style.top).toBe('16px');
+    expect([...tip.querySelectorAll('.r')].map((r) => r.textContent)).toEqual(['series 1120', 'series 2110', 'series 3100', 'series 490']);
+    expect(tip.querySelector('.ch-more')!.textContent).toBe('8 more');
+    // The selected series keeps its line.
+    rerender(<LineChart series={twelve} buckets={DAYS} format={count} label="Calls per day" height={190} selected="k9" />);
+    expect([...container.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['series 1120', 'series 2110', 'series 3100', 'series 940']);
+    // The folded rest keeps its line too, the last one.
+    rerender(<LineChart series={[...twelve, { key: '_other', label: 'Others', points: DAYS.map(() => 500), tone: 'other' }]} buckets={DAYS} format={count} label="Calls per day" height={190} selected="k9" />);
+    expect([...container.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['series 1120', 'series 2110', 'series 940', 'Others500']);
+    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('9 more');
+    // At 236 high there is room for seven lines; nine series or fewer than the room are all listed.
+    rerender(<LineChart series={twelve} buckets={DAYS} format={count} label="Calls per day" />);
+    expect(container.querySelectorAll('.ch-tip.on .r')).toHaveLength(6);
+    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('6 more');
+    rerender(<LineChart series={twelve.slice(0, 7)} buckets={DAYS} format={count} label="Calls per day" />);
+    expect(container.querySelectorAll('.ch-tip.on .r')).toHaveLength(7);
+    expect(container.querySelector('.ch-tip.on .ch-more')).toBeNull();
+  });
+
+  it('lists the folded rest last and a comparison after the series it is compared with, whatever their values', () => {
+    place();
+    const { container } = draw({ series: [
+      { key: 'a', label: 'support.reply', points: DAYS.map(() => 10) },
+      { key: '_other', label: '10 others', points: DAYS.map(() => 90), tone: 'other' },
+      { key: 'before', label: 'Previous 7 days', points: DAYS.map(() => 50), tone: 'compare' },
+      { key: 'b', label: 'agents.plan', points: DAYS.map(() => 20) },
+    ] });
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect([...container.querySelectorAll('.ch-tip.on .r')].map((r) => r.textContent)).toEqual(['agents.plan20', 'support.reply10', 'Previous 7 days50', '10 others90']);
+  });
+
+  it('marks each listed series on the hairline with a dot in its color', () => {
+    place();
+    draw({ series: [...SERIES, { key: 'gap', label: 'gap', points: [null, null, null, null, null, null, null] }] });
+    expect(plot().querySelector('circle.ch-mark')).toBeNull();
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    const marks = [...plot().querySelectorAll('circle.ch-mark')];
+    expect(marks.map((m) => m.getAttribute('class'))).toEqual(['ch-mark ch-s1', 'ch-mark ch-s2', 'ch-mark ch-other']);
+    expect(new Set(marks.map((m) => m.getAttribute('cx')))).toEqual(new Set([plot().querySelector('line.ch-hair')!.getAttribute('x1')]));
+  });
+
+  it('is reached by keyboard: left and right move the reading, Home and End jump, Escape clears it', () => {
+    const { container } = draw();
+    const heading = () => container.querySelector('.ch-tip.on .d')?.textContent;
+    expect(plot().getAttribute('tabindex')).toBe('0');
+    plot().focus();
+    expect(heading()).toBeUndefined();
+    fireEvent.keyDown(plot(), { key: 'ArrowRight' });
+    expect(heading()).toBe('Nov 18');
+    fireEvent.keyDown(plot(), { key: 'ArrowRight' });
+    expect(heading()).toBe('Nov 19');
+    fireEvent.keyDown(plot(), { key: 'ArrowLeft' });
+    fireEvent.keyDown(plot(), { key: 'ArrowLeft' });
+    expect(heading()).toBe('Nov 18');
+    fireEvent.keyDown(plot(), { key: 'End' });
+    expect(heading()).toBe('Nov 24');
+    fireEvent.keyDown(plot(), { key: 'ArrowRight' });
+    expect(heading()).toBe('Nov 24');
+    fireEvent.keyDown(plot(), { key: 'Home' });
+    expect(heading()).toBe('Nov 18');
+    // What a screen reader hears of each move.
+    expect(container.querySelector('[aria-live="polite"]')!.textContent).toBe('Nov 18: support.reply 900, support.classify 300, Others 40');
+    fireEvent.keyDown(plot(), { key: 'Escape' });
+    expect(heading()).toBeUndefined();
+    expect(container.querySelector('[aria-live="polite"]')!.textContent).toBe('');
+    // A pointer reads the plot without taking focus, so a touched plot has no focus ring.
+    expect(fireEvent.mouseDown(plot())).toBe(false);
+    // From nothing, left starts at the newest bucket.
+    fireEvent.keyDown(plot(), { key: 'ArrowLeft' });
+    expect(heading()).toBe('Nov 24');
+    // Leaving the chart takes the reading along.
+    fireEvent.blur(plot());
+    expect(heading()).toBeUndefined();
+  });
+
+  it('says nothing to a screen reader while a pointer moves, and clicks the point from the keyboard with Enter', () => {
+    place();
+    const onPoint = vi.fn();
+    const { container, rerender } = draw({ onPoint });
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect(container.querySelector('[aria-live="polite"]')!.textContent).toBe('');
+    fireEvent.keyDown(plot(), { key: 'ArrowRight' });
+    fireEvent.keyDown(plot(), { key: 'Enter' });
+    // The largest series at the bucket, the tooltip's first line; or the selected one.
+    expect(onPoint).toHaveBeenLastCalledWith('support.reply', 'Nov 22');
+    rerender(<LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" onPoint={onPoint} selected="_other" />);
+    fireEvent.keyDown(plot(), { key: ' ' });
+    expect(onPoint).toHaveBeenLastCalledWith('_other', 'Nov 22');
+  });
+
+  it('keeps a keyboard reading while focus is on one of its links', () => {
+    const { container } = draw({ tooltipHref: () => '#/calls' });
+    plot().focus();
+    fireEvent.keyDown(plot(), { key: 'ArrowRight' });
+    const link = container.querySelector('.ch-tip.on a.ch-tip-a') as HTMLElement;
+    fireEvent.blur(plot(), { relatedTarget: link });
+    expect(container.querySelector('.ch-tip.on .d')!.textContent).toBe('Nov 18');
+    fireEvent.blur(link, { relatedTarget: document.body });
+    expect(container.querySelector('.ch-tip.on')).toBeNull();
+    // Escape on the link clears the reading too, and goes no further: a sheet around the chart stays open.
+    fireEvent.keyDown(plot(), { key: 'End' });
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    fireEvent.keyDown(container.querySelector('.ch-tip.on a.ch-tip-a')!, { key: 'Escape' });
+    document.removeEventListener('keydown', outer);
+    expect(container.querySelector('.ch-tip.on')).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it('has a table of its values for a screen reader: a row per bucket, a column per series', () => {
+    draw({ table: true, open: true, when: (b) => `${b}, 2026`, threshold: { value: 2000, label: 'Threshold 2,000' }, series: [SERIES[0], { key: 'p95', label: 'p95', points: [5, null, 7, 8, 9, 10, 11] }] });
+    const table = screen.getByRole('table', { name: 'Calls per day, Threshold 2,000' });
+    // Hidden from the eye by the box around it: a table does not clip what it holds.
+    expect(table.parentElement!.className).toBe('ch-sr');
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Time', 'support.reply', 'p95']);
+    const rows = within(table).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent));
+    expect(rows).toHaveLength(7);
+    expect(rows[0]).toEqual(['Nov 18, 2026', '900', '5']);
+    expect(rows[1]).toEqual(['Nov 19, 2026', '950', '']);
+    expect(rows[6]).toEqual(['Nov 24, 2026, so far', '400', '11']);
+    expect(within(table).getAllByRole('rowheader')).toHaveLength(7);
+  });
+
+  it('has the table without being asked in a chart card, and not on its own, where a screen may draw one itself', () => {
+    const { rerender } = draw();
+    expect(screen.queryByRole('table')).toBeNull();
+    const chart = (table?: boolean) => <LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" table={table} />;
+    rerender(<ChartCard title="Calls">{chart()}</ChartCard>);
+    expect(screen.getByRole('table', { name: 'Calls per day' })).toBeTruthy();
+    rerender(<ChartCard title="Calls">{chart(false)}</ChartCard>);
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('draws a comparison dashed in the muted gray, an area under a line that asks for one, and line swatches for both', () => {
+    draw({ series: [
+      { key: 'now', label: 'Last 7 days', points: [5, 6, 7, 8, 9, 10, 11], fill: true },
+      { key: 'before', label: 'Previous 7 days', points: [4, 5, 6, 7, 8, 9, 10], tone: 'compare', value: '49' },
+    ] });
+    expect(line('before').getAttribute('class')).toBe('ch-line ch-compare');
+    expect(line('now').getAttribute('class')).toBe('ch-line ch-s1');
+    const area = plot().querySelector('path.ch-area')!;
+    expect(area.getAttribute('class')).toBe('ch-area ch-s1');
+    expect(area.getAttribute('d')).toMatch(/^M[\d.,]+(L[\d.,]+){8}Z$/);
+    const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['Last 7 days', 'Previous 7 days, 49']);
+    expect(items.map((li) => li.querySelector('i')!.className)).toEqual(['ch-s1 ch-ln', 'ch-compare ch-ln']);
+    expect(items[1].querySelector('.ch-lv')!.textContent).toBe(', 49');
+  });
+
+  it('draws one series with a line swatch, and links a legend name that has a page', () => {
+    draw({ series: [{ ...SERIES[0], link: '#/operations/support.reply' }] });
+    const legend = screen.getByRole('list', { name: 'Legend' });
+    expect(legend.querySelector('i')!.className).toBe('ch-s1 ch-ln');
+    expect(within(legend).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
+  });
+
+  it('tells a ninth series from the first: the same color, dashed, with a ring in the legend', () => {
+    const twelve: LineSeries[] = Array.from({ length: 12 }, (_, i) => ({ key: `k${i + 1}`, label: `series ${i + 1}`, points: DAYS.map(() => 120 - i * 10) }));
+    draw({ series: twelve });
+    expect(line('k1').getAttribute('class')).toBe('ch-line ch-s1');
+    expect(line('k9').getAttribute('class')).toBe('ch-line ch-s1 ch-rep');
+    expect(line('k12').getAttribute('class')).toBe('ch-line ch-s4 ch-rep');
+    expect([...screen.getByRole('list', { name: 'Legend' }).querySelectorAll('i')].map((i) => i.className).slice(7, 10)).toEqual(['ch-s8', 'ch-s1 ch-rep', 'ch-s2 ch-rep']);
+    expect([seriesClass({}, 8), seriesClass({}, 16)]).toEqual(['ch-s1 ch-rep', 'ch-s1 ch-rep']);
+  });
+
+  it('draws a value under zero inside the plot, on an axis that reaches it in the same round steps', () => {
+    draw({ series: [{ key: 'delta', label: 'Change', points: [-5, 10, 4, -2, 0, 3, 8] }] });
+    expect(texts('g > text')).toEqual(['-8', '-4', '0', '4', '8', '12']);
+    const ys = line('delta').getAttribute('d')!.split(/[ML]/).filter(Boolean).map((p) => Number(p.split(',')[1]));
+    // 236 high: the plot runs from 10 to 210.
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(10);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(210);
+    // The hairline spans the plot, under zero too.
+    place();
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect(plot().querySelector('line.ch-hair')!.getAttribute('y2')).toBe('210');
+  });
+
+  it('draws a value that is no number as a gap, and no point past the last bucket', () => {
+    const error = vi.spyOn(console, 'error');
+    draw({ axis: String, series: [{ key: 'odd', label: 'odd', points: [1, NaN, 3, Infinity, 5, 6, 7, 8, 9, 10] }] });
+    const d = line('odd').getAttribute('d')!;
+    expect(d).not.toMatch(/NaN|Infinity/);
+    // 1, then a gap; 5, 6 and 7 joined; nothing for the three points past the seventh bucket.
+    expect(segments(line('odd'))).toBe('MMMLL');
+    expect(Math.max(...d.split(/[ML]/).filter(Boolean).map((p) => Number(p.split(',')[0])))).toBe(714);
+    // The axis reaches 7, the largest value drawn, not the 10 past the last bucket.
+    expect(texts('g > text')).toEqual(['0', '2.5', '5', '7.5']);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('centers the one point of a chart with one bucket', () => {
+    draw({ buckets: ['Nov 18'], series: [{ key: 'a', label: 'a', points: [5] }] });
+    const dot = plot().querySelector('circle')!;
+    // The plot runs from 44 to 714.
+    expect(dot.getAttribute('cx')).toBe('379');
+    expect(plot().querySelector('text.ch-x')!.getAttribute('text-anchor')).toBe('middle');
+  });
+
+  it('thins the x labels until they fit, and cuts a threshold label at the plot', () => {
+    const long = (b: string) => `${b}, 2026 at 14:00 in the afternoon`;
+    draw({ tick: long, threshold: { value: 500, label: `Threshold ${'9'.repeat(300)}` } });
+    // 670px of plot holds two labels of 37 characters, the first and the last.
+    expect(texts('text.ch-x')).toEqual([long('Nov 18'), long('Nov 24')]);
+    const thr = plot().querySelector('.ch-thr text')!.textContent!;
+    expect(thr.length).toBeLessThan(110);
+    expect(thr.endsWith('…')).toBe(true);
+    // The whole label stays for a screen reader.
+    expect(screen.getByLabelText(`Threshold ${'9'.repeat(300)}`)).toBeTruthy();
   });
 
   it('draws nothing without a series or a bucket', () => {

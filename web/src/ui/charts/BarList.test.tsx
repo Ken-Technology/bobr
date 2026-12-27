@@ -26,10 +26,26 @@ describe('BarList', () => {
     expect(bars).toEqual(['100%', '50%', undefined]);
   });
 
-  it('links a name that has an address', () => {
+  it('makes a row with an address one link, name, bar and value, with a chevron; a row without is no link', () => {
     render(<BarList label="Spend by vendor" rows={ROWS} format={money} />);
-    expect(screen.getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
-    expect(screen.queryByRole('link', { name: 'fake-b' })).toBeNull();
+    const link = screen.getByRole('link', { name: 'fake-a, $1,902.40' });
+    expect(link.getAttribute('href')).toBe('#/vendors/fake-a');
+    expect(link.className).toBe('hb-row');
+    expect([...link.children].map((c) => c.getAttribute('class'))).toEqual(['hb-l', 'hb-t', 'hb-v', 'i s12 go']);
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    const plain = screen.getByText('fake-b').parentElement!;
+    expect([plain.tagName, plain.className]).toEqual(['DIV', 'hb-row']);
+    expect(plain.querySelector('svg')).toBeNull();
+  });
+
+  it('draws a failing row\'s bar in the failing color, a name in the code face when told, and taller rows when told', () => {
+    const { rerender } = render(<BarList label="Errors by model" format={money} rows={[{ key: 'large-1', label: 'large-1', value: 2, tone: 'fail', mono: true }, { key: 'rest', label: '2 others', value: 1 }]} />);
+    const list = screen.getByRole('list', { name: 'Errors by model' });
+    expect([...list.querySelectorAll('.hb-t')].map((t) => t.className)).toEqual(['hb-t fail', 'hb-t']);
+    expect([...list.querySelectorAll('.hb-l')].map((t) => t.className)).toEqual(['hb-l mono', 'hb-l']);
+    expect(list.className).toBe('hbars');
+    rerender(<BarList label="Errors by model" format={money} rows={[]} tall />);
+    expect(screen.getByRole('list', { name: 'Errors by model' }).className).toBe('hbars tall');
   });
 
   it('draws an empty list for no rows', () => {

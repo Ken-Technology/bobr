@@ -3,10 +3,11 @@
 
 // The one y scale of the app's charts: from 0 to a round top, in equal round steps.
 
-const STEPS = [1, 2, 2.5, 4, 5, 10];
+const STEPS = [1, 2, 2.5, 3, 4, 5, 6, 10];
 
-// niceMax is the top of a y axis for values up to v: three round steps (1, 2, 2.5, 4 or 5 times a power of
-// ten), the smallest that reach v. 951 gives 1200 (steps of 400) and 7 gives 7.5. Nothing to reach gives 3.
+// niceMax is the top of a y axis for values up to v: three round steps (1, 2, 2.5, 3, 4, 5 or 6 times a power
+// of ten), the smallest that reach v, so the lines fill the plot. 951 gives 1200 (steps of 400), 176 gives 180
+// and 7 gives 7.5. Nothing to reach gives 3.
 export function niceMax(v: number): number {
   if (!(v > 0)) return 3;
   const raw = v / 3;
