@@ -1,0 +1,161 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+// The call list's columns: one row per call (a CallGroup), drawn as the trace list draws a trace. The status mark
+// first, the operation as a plain link, one call's measures as the kit's chips, the model as a tag, and a call's
+// attempts for the row under it. Another page that lists calls (a chart's peek) draws the same cells from here.
+import type { ReactElement } from 'react';
+import type { CallRow } from '../../api/types';
+import { duration, utcStamp, utcTime } from '../../lib/format';
+import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
+import type { Column } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
+import { Icon, IconButton } from '../../ui/kit';
+import { statusOf } from '../../ui/status';
+import { StatusMark } from '../../ui/StatusIcon';
+import { dayOf } from '../traces/list';
+import { type CallGroup, errorWords, outcomeOf, pickOf, span, zeroRetention } from './calls';
+
+// A call slower than this draws its duration as slow.
+export const SLOW_MS = 5000;
+// The heads that are not plain words say what they mean on hover.
+const TIER_NOTE = 'The route tier that answered: 0 is the first choice, 1 the first fallback. Filters, the CLI and the API count it the same way.';
+const ATTEMPT_NOTE = 'How many tries the call took. More than 1 means a try failed and bobr tried again or moved on to the next vendor.';
+const TTFT_NOTE = 'Time to first token: how long until the first part of the answer arrived. Only a streamed call has one.';
+const staleTitle = (r: CallRow) => `Picked ${r.picked}; ${r.model} ran`;
+
+export const callId = (g: CallGroup): string => g.latest.call_id || g.latest.id || '';
+// The tier counted from 0, as the ledger, a filter, the CLI and the API count it; the response cache's word, off
+// as "-"; the time to the first chunk, "-" without one.
+export const tierOf = (r: CallRow): number => r.tier ?? 0;
+export const cacheOf = (r: CallRow): string => (!r.cache_status || r.cache_status === 'off' ? '-' : r.cache_status);
+export const ttftOf = (r: CallRow): string => (r.ttft_ms ? duration(r.ttft_ms) : '-');
+// callTokens is an attempt's tokens, its six counts summed, as the tokens filter key counts them.
+export function callTokens(r: CallRow): number {
+  const u = r.usage;
+  if (!u) return 0;
+  return (u.input_tokens ?? 0) + (u.cache_read_tokens ?? 0) + (u.cache_write_tokens ?? 0) + (u.cache_write_long_tokens ?? 0)
+    + (u.reasoning_tokens ?? 0) + (u.output_tokens ?? 0);
+}
+
+// whyOf is why an attempt did not answer, for the chip beside its vendor: the error kind in words, red for an
+// error and amber for a refusal, as the status mark is. Undefined for an answer. The status itself is the mark's.
+export function whyOf(r: CallRow): { tone: 'fail' | 'warn'; text: string } | undefined {
+  const st = statusOf(r.status);
+  if (st.tone === 'ok') return undefined;
+  return { tone: st.tone === 'warn' ? 'warn' : 'fail', text: r.error_kind ? errorWords(r.error_kind) : st.word };
+}
+
+// callDay is the day a call sits under in the list, for DataTable's groupBy: "Today, Nov 23".
+export const callDay = (g: CallGroup, now: Date): string => (g.latest.started_at ? dayOf(g.latest.started_at, now) : '');
+
+export interface CallColumnsOptions {
+  now: Date;                       // today, for callDay and a dated cell
+  href(id: string): string;        // the address that opens a call
+  days?: boolean;                  // the rows sit under their day (groupBy={callDay}): Started is the time alone. Without it, the date and the time
+  open?: ReadonlySet<string>;      // the calls whose attempts show, by callId
+  onToggle?(id: string): void;     // with it a call with more than one loaded row has the Show attempts button, and Attempt cannot be hidden
+}
+
+export function callColumns({ href, days, open, onToggle }: CallColumnsOptions): Column<CallGroup>[] {
+  return [
+    // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
+    { key: 'status', header: <span className="calls-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
+      cell: (g) => <StatusMark value={g.latest.status} /> },
+    { key: 'operation', header: 'Operation', keep: true, hideable: false,
+      cell: (g) => {
+        const r = g.latest;
+        const id = callId(g);
+        const name = r.operation || id;
+        return (
+          <span className="calls-name">
+            {id ? <a className="ent" href={href(id)} title={name}>{name}</a> : <span title={name}>{name}</span>}
+            {r.sensitive && (
+              <span className="calls-lk" title={zeroRetention(r) ? 'Text not stored: the call required zero retention' : 'Text not stored: its operation is sensitive'}>
+                <Icon name="lock" size={12} />
+              </span>
+            )}
+          </span>
+        );
+      } },
+    { key: 'started', header: 'Started (UTC)', label: 'Started', keep: true, phone: 'end',
+      cell: (g) => {
+        const at = g.latest.started_at;
+        return at ? <span className="calls-muted" title={`${utcStamp(at, true)} UTC`}>{days ? utcTime(at) : utcStamp(at, true)}</span> : null;
+      } },
+    { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, cell: (g) => <DurationChip ms={span(g.first, g.latest)} slowMs={SLOW_MS} /> },
+    { key: 'tokens', header: 'Tokens', phone: 'hide', phoneLabel: false, cell: (g) => (callTokens(g.latest) ? <TokensChip n={callTokens(g.latest)} /> : null) },
+    // A call that did not answer and cost nothing has no cost to show; one that answered for free shows its zero.
+    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (g) => (g.cost || outcomeOf(g.latest) === 'ok' ? <CostChip usd={g.cost} /> : null) },
+    { key: 'model', header: 'Model', phone: 'hide', phoneLabel: false,
+      cell: (g) => (g.latest.model ? (
+        <span className="calls-cell">
+          <EntityLink kind="model" name={g.latest.model} variant="tag" />
+          {pickOf(g.latest)?.stale && <Chip size="sm" tone="warn" title={staleTitle(g.latest)}>stale</Chip>}
+        </span>
+      ) : null) },
+    // The vendor is a plain link, not a tag: the cell holds up to three chips beside it. On a phone its label
+    // shows ("Vendor fake-b"), as a name alone does not say what it is.
+    { key: 'vendor', header: 'Vendor', phone: 'line',
+      cell: (g) => {
+        const r = g.latest;
+        const why = whyOf(r);
+        const tries = r.attempt ?? 1;
+        if (!r.vendor && !why && tries < 2 && r.payer !== 'tenant') return null;
+        return (
+          <span className="calls-cell">
+            {r.vendor && <EntityLink kind="vendor" name={r.vendor} mono={false} />}
+            {why && <Chip size="sm" tone={why.tone}>{why.text}</Chip>}
+            {tries > 1 && <Chip size="sm" outline icon="fallback" title={`Fell back after ${tries} attempts`}>fallback</Chip>}
+            {r.payer === 'tenant' && <Chip size="sm" outline title="Paid by the tenant's own key">tenant key</Chip>}
+          </span>
+        );
+      } },
+    { key: 'caller', header: 'Caller', phone: 'hide', cell: (g) => g.latest.caller || null },
+    { key: 'tier', header: <span title={TIER_NOTE}>Tier</span>, label: 'Tier', align: 'right', phone: 'hide', cell: (g) => tierOf(g.latest) },
+    // The button that shows a call's attempts sits here and not in the title, which holds a link: so with it the
+    // column cannot be hidden.
+    { key: 'attempt', header: <span title={ATTEMPT_NOTE}>Attempt</span>, label: 'Attempt', align: 'right', phone: 'hide', ...(onToggle ? { hideable: false } : {}),
+      cell: (g) => {
+        const id = callId(g);
+        const shown = !!open?.has(id);
+        return (
+          <span className="calls-tries">
+            {g.latest.attempt ?? 1}
+            {onToggle && g.rows.length > 1 && (
+              <IconButton icon={shown ? 'chev' : 'chevr'} label={shown ? 'Hide attempts' : 'Show attempts'} aria-expanded={shown} onClick={() => onToggle(id)} />
+            )}
+          </span>
+        );
+      } },
+    { key: 'cache', header: 'Cache', phone: 'hide', cell: (g) => cacheOf(g.latest) },
+    { key: 'ttft', header: <span title={TTFT_NOTE}>TTFT</span>, label: 'TTFT', align: 'right', phone: 'hide', cell: (g) => ttftOf(g.latest) },
+  ];
+}
+
+// CallAttempts are a call's loaded attempts, in attempt order, for the row under the call: each line opens the call.
+export function CallAttempts({ g, href }: { g: CallGroup; href: string }): ReactElement {
+  return (
+    <ul className="calls-atts" aria-label="Attempts">
+      {g.rows.map((a, i) => {
+        const why = whyOf(a);
+        return (
+          <li key={a.id || i}>
+            <a className="calls-att" href={href}>
+              <StatusMark value={a.status} size={14} />
+              <span className="calls-att-n">Attempt {a.attempt ?? 1}</span>
+              <Chip size="sm" outline icon="model" mono>{a.model}</Chip>
+              <span>{a.vendor}</span>
+              <span>Tier {tierOf(a)}</span>
+              {cacheOf(a) !== '-' && <span>Cache {cacheOf(a)}</span>}
+              {a.ttft_ms ? <span>TTFT {ttftOf(a)}</span> : null}
+              <DurationChip size="sm" ms={a.latency_ms ?? 0} slowMs={SLOW_MS} />
+              <CostChip size="sm" usd={a.cost_usd ?? 0} />
+              {why && <Chip size="sm" tone={why.tone}>{why.text}</Chip>}
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
