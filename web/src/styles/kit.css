@@ -36,7 +36,8 @@
 .hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .hdr-crumbs a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 .hdr .sep{flex:none;color:var(--faint)}
-.crumb-here{font-weight:500;color:var(--text-2)}
+/* the page's own name is in the title below, so in a line too long for its box it is cut before a crumb is */
+.crumb-here{flex-shrink:999;font-weight:500;color:var(--text-2)}
 .crumb-here::after{content:attr(data-label)}
 .hdr-bar{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px 0 20px;min-width:0}
 .hdr-crumbs + .hdr-bar{height:46px}

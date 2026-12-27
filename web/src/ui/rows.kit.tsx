@@ -80,8 +80,8 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'IdChip',
     render: () => (
       <div className="kit-row">
-        <It note="copies on a click, then shows a check for a moment"><IdChip value="tr_8f3a61c2" /></It>
-        <It note="label names the id for the tooltip"><IdChip value="key_4c1e9a02" label="key id" /></It>
+        <It note="copies on a click, then shows a check for a moment"><span className="chips"><IdChip value="tr_8f3a61c2" /></span></It>
+        <It note="label names the id for the tooltip"><span className="chips"><IdChip value="key_4c1e9a02" label="key id" /></span></It>
       </div>
     ),
   },

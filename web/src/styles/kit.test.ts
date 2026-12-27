@@ -56,6 +56,9 @@ describe('kit.css: one look on every screen', () => {
     expect(rules).not.toContain('.crumb.back');
     const css = await sheet('kit.css');
     expect(css).toContain('.crumb-here::after{content:attr(data-label)}');
+    // The name is in the title below, so a line too long for its box cuts the name before it cuts a crumb.
+    expect(css).toContain('.crumb-here{flex-shrink:999;font-weight:500;color:var(--text-2)}');
+    expect(css).toContain('.hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}');
   });
 
   it("keeps a disabled button's fill and ring and fades its label, grey for a red one too", async () => {
