@@ -27,14 +27,14 @@
 // The suites have a tab of their own (Suites.tsx).
 import { type ReactElement, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { count, money, utcStamp, utcTime } from '../../lib/format';
+import { count, utcStamp, utcTime } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Chip, CostChip, DurationChip } from '../../ui/Chip';
+import { DurationChip } from '../../ui/Chip';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { useColumns, useDensity } from '../../ui/columns';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -53,9 +53,9 @@ import { Toolbar } from '../../ui/Toolbar';
 import { dayOf } from '../traces/list';
 import { importOf, recorded, type RunList, type SuiteSpec } from './evals';
 import { ResultWord } from './ResultWord';
-import { failedCases, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf, spendStopped } from './runs';
+import { failedCases, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf } from './runs';
 import { ResultMark } from './RunResult';
-import { RunState, RunWhy, runHref } from './RunState';
+import { RunCost, RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
 import { RESULT_WORDS } from './verdicts';
 import './runs.css';
@@ -175,15 +175,11 @@ function RunMark({ run }: { run: RunListItem }) {
   return run.verdict ? <ResultMark result={run.verdict.result} /> : <StatusIcon tone="none" label="Done: no result" />;
 }
 
-// costCell is what a run cost as the kit's measure chip. It is neutral, and takes a tone only when the run's own
-// state is about its spend: a run that failed on its spend cap is red, one that stopped or waits on it amber.
-// Nothing for a run with no recorded cost: the table draws its dash. (A function and no component, here and
-// below: the table reads an empty cell from what the cell answers.)
+// costCell is what a run cost, and nothing for a run with no recorded cost: the table draws its dash. (A function
+// and no component, here and below: the table reads an empty cell from what the cell answers.)
 function costCell(run: RunListItem): ReactElement | null {
   const usd = costOf(run);
-  if (usd === undefined) return null;
-  if (!spendStopped(run)) return <CostChip usd={usd} />;
-  return <Chip tone={run.status === 'failed' ? 'fail' : 'warn'} title="The run stopped on its spend cap">{money(usd)}</Chip>;
+  return usd === undefined ? null : <RunCost run={run} usd={usd} />;
 }
 
 // resultCell is a run's verdict in words: Passed or Failed, then how many of its cases failed where the run

@@ -37,7 +37,7 @@ describe('a run: what was tested', () => {
     expect(within(c).getByText(casesWords(runTested['run-q3'], true))).toBeTruthy();
     expect(within(c).getByText(/^by ana@example\.com, /)).toBeTruthy();
     const r = runs['run-q3'];
-    expect(within(c).getByText(`${money(r.spent_usd)} of ${money(r.cap_usd)}`)).toBeTruthy();
+    expect(within(c).getByText('Cost').nextElementSibling!.textContent).toBe(`${money(r.spent_usd)} of ${money(r.cap_usd)}`);
   });
 
   it('shows what each side ran, marks the rows that differ and says the level sent', async () => {
@@ -114,14 +114,38 @@ describe('a run: what was tested', () => {
       + 'and a lowest likely agreement with people of 0.60 or more. Only held-out labels count toward the bar.');
   });
 
-  it('keeps the facts on one line at 1280: only the dataset line wraps', async () => {
+  // The strip is two groups, what was tested and the run's own facts: where both do not fit on a line the second
+  // moves down whole, so the dataset's sentence never wraps under its own label.
+  it('breaks the facts between their two groups, never inside a fact', async () => {
     at('#/evals/runs/run-q3');
+    const groups = [...(await card()).querySelectorAll('.rt-props > dl')].map((g) => [...g.querySelectorAll('dt')].map((d) => d.textContent));
+    expect(groups).toEqual([['Operation', 'Dataset'], ['Started', 'Cost']]);
     expect((await card()).querySelector('.rt-props .rt-grow dt')!.textContent).toBe('Dataset');
     const css = await cssOf('run-tested.css');
     const wide = css.slice(css.lastIndexOf('@media (min-width:768px)'));
-    expect(wide).toMatch(/\.rt-props\{flex-wrap:nowrap\}/);
-    expect(wide).toMatch(/\.rt-props > div\{flex:none\}/);
-    expect(wide).toMatch(/\.rt-props > \.rt-grow\{flex:0 1 auto\}/);
+    expect(css).toMatch(/\.rt-props\{display:flex;flex-wrap:wrap;/);
+    expect(wide).toMatch(/\.rt-props > dl\{flex-wrap:nowrap\}/);
+    expect(wide).toMatch(/\.rt-props > dl > div\{flex:none\}/);
+    expect(wide).toMatch(/\.rt-props > dl > \.rt-grow\{flex:0 1 auto\}/);
+  });
+
+  it("shows what the run cost as a measure chip, of its cap, red when the cap is what failed it", async () => {
+    const cost = async () => [...(await card()).querySelectorAll('.rt-props dt')].find((d) => d.textContent === 'Cost')!.nextElementSibling as HTMLElement;
+    at('#/evals/runs/run-q2');
+    expect((await cost()).textContent).toBe(`${money(runs['run-q2'].spent_usd)} of ${money(runs['run-q2'].cap_usd)}`);
+    expect((await cost()).querySelector('.chip')!.className).toBe('chip sm');
+    cleanup();
+    const capped = { ...runs['run-q2'], tested: runTested['run-q2'], status: 'failed', stop_reason: 'budget' };
+    at('#/evals/runs/run-q2', [{ method: 'GET', path: '/admin/v1/eval/runs/run-q2', reply: () => ({ body: capped }) }]);
+    expect((await cost()).querySelector('.chip')!.className).toBe('chip fail sm');
+  });
+
+  // With no fact to compare there is no column of row labels, so no empty cell pushes the sides off the card's edge.
+  it('starts the sides at the card\'s left edge when nothing was recorded', async () => {
+    at('#/evals/runs/run-q2');
+    const t = within(await card()).getByRole('table', { name: 'What each side ran' });
+    expect([...t.querySelectorAll('tr')].map((r) => r.children.length)).toEqual([2, 2]);
+    expect(await cssOf('run-tested.css')).toMatch(/\.rt-cmp tr > :first-child\{padding-left:0\}/);
   });
 
   it('shows what was tested on every demo run, and no facts line', async () => {

@@ -4,8 +4,12 @@
 /* What a run tested (RunTested.tsx): the facts, what each side ran, the checks and the bar to pass. Not under
    .ev-page: the start form's preview draws the same card. */
 .rt-card{overflow:hidden}
-.rt-props{display:flex;flex-wrap:wrap;gap:6px 26px;margin:0;padding:14px 16px;font-size:13px}
-.rt-props > div{display:flex;gap:8px;align-items:baseline;min-width:0}
+/* the facts are two groups, what was tested and the run's own (who started it, its cost): the strip breaks
+   between the groups, never inside a fact's sentence */
+.rt-props{display:flex;flex-wrap:wrap;gap:6px 26px;padding:14px 16px;font-size:13px}
+.rt-props > dl{display:flex;flex-wrap:wrap;gap:6px 26px;margin:0;min-width:0}
+.rt-props > dl > div{display:flex;gap:8px;align-items:baseline;min-width:0}
+.rt-props dd > .chip{vertical-align:baseline}
 .rt-props dt{color:var(--muted)}
 .rt-props dd{margin:0;font-weight:500}
 .rt-props dd small{font-weight:400;font-size:12.5px;color:var(--muted)}
@@ -16,7 +20,9 @@
 .rt-none{margin:0;font-size:13px;color:var(--muted)}
 .rt-cmp{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .rt-cmp th,.rt-cmp td{padding:7px 10px;text-align:left;vertical-align:top;font-weight:400}
-.rt-cmp thead th{padding-top:0;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
+.rt-cmp tr > :first-child{padding-left:0}
+.rt-cmp thead > tr > *{border-bottom:1px solid var(--line)}
+.rt-cmp thead th{padding-top:0;font-size:12px;color:var(--muted)}
 .rt-cmp thead th b{display:block;font-size:12.5px;font-weight:500;color:var(--text);overflow-wrap:anywhere}
 .rt-cmp tbody th{width:132px;color:var(--muted);white-space:nowrap}
 .rt-cmp tbody th,.rt-cmp tbody td{border-bottom:1px solid var(--line)}
@@ -52,10 +58,10 @@
   .rt-cmp .rt-val .mono{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 }
 
-/* one line of facts from a tablet up: the dataset's words wrap, the other facts keep their width, so Cost never
-   drops alone to a second line at 1280 */
+/* from a tablet up each group is one line: the run's own facts keep their width and stay together, so Cost
+   never drops alone to a second line, and the dataset's words wrap only where their group alone is too wide */
 @media (min-width:768px){
-  .rt-props{flex-wrap:nowrap}
-  .rt-props > div{flex:none}
-  .rt-props > .rt-grow{flex:0 1 auto}
+  .rt-props > dl{flex-wrap:nowrap}
+  .rt-props > dl > div{flex:none}
+  .rt-props > dl > .rt-grow{flex:0 1 auto}
 }
