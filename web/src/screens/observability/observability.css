@@ -53,7 +53,7 @@
 .obs .obs-funnel li:first-child{border-top:0}
 .obs .obs-funnel li.zero{color:var(--muted)}
 .obs .obs-ops{list-style:none;margin:0;padding:0 16px 8px}
-.obs .obs-ops li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.obs .obs-ops li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
 .obs .obs-ops li:first-child{border-top:0}
 .obs .obs-ops a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .obs .obs-ops .muted{flex:none;margin-left:auto;font-size:12.5px}
