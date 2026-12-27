@@ -7,9 +7,11 @@
 // condition without one.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import { count, duration, money, percent, timeOfDay, tokens } from '../../lib/format';
+import { timeOfDay } from '../../lib/format';
+import { axisText } from '../../ui/charts/axis';
+import { LineChart } from '../../ui/charts/LineChart';
 import {
-  type AlertSpec, buckets, chartQuery, lastHourOpen, type Line, measureWords, niceMax, type QueryResult, seriesFrom, unitOf, valueText,
+  type AlertSpec, buckets, chartQuery, formatValue, lastHourOpen, type Line, measureWords, type QueryResult, seriesFrom, unitOf, valueText,
 } from './alerts';
 
 interface ChartAnswer { hours: string[]; open: boolean; lines?: Line[]; error?: unknown }
@@ -43,95 +45,34 @@ export function Chart({ name, spec, errorText = (m) => m }: { name: string; spec
   return <Plot spec={spec} hours={answer.hours} open={answer.open} lines={lines} />;
 }
 
-const W = 400;
-const H = 168;
-const L = 48;
-const R = 8;
-const T = 12;
-const B = 22;
-
-// axis is a y label in the measure's unit, short: "$1.2k", "40%", "820 ms", "1.2k".
-function axis(v: number, measure: string): string {
-  switch (unitOf(measure)) {
-    case 'ratio':
-      return percent(v);
-    case 'ms':
-      return duration(v);
-    case 'usd':
-      return v >= 1000 ? `$${tokens(v)}` : Number.isInteger(v) ? `$${count(v)}` : money(v);
-    default:
-      return v >= 1000 ? tokens(v) : count(v);
-  }
-}
-
-// path draws values as one line, broken where a value is missing; a lone point is a dot.
-function path(values: (number | null)[], x: (i: number) => number, y: (v: number) => number): string {
-  let out = '';
-  let pen = false;
-  values.forEach((v, i) => {
-    if (v === null) {
-      pen = false;
-      return;
-    }
-    const p = `${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-    out += pen ? `L${p}` : `M${p}${(values[i + 1] ?? null) === null ? 'h0' : ''}`;
-    pen = true;
-  });
-  return out;
-}
-
-// Plot is the hand-drawn chart: a line per series and the threshold dashed across. With compare
-// the threshold is a percent change, so there is no line to draw. While the last hour still runs
-// (open), each line's step into it is drawn dashed: that hour holds only part of its calls.
+// Plot is the kit's line chart with the alert's words: a line per series by hour and the threshold dashed
+// across. With compare the threshold is a percent change, so there is no line to draw. While the last hour
+// still runs (open), each line's step into it is drawn dashed: that hour holds only part of its calls. The
+// legend shows only when the alert splits by a key; without one the single line is named by the measure. A
+// point's value in the tooltip is the measure's own, also with compare: a point on the line is not a
+// percent change.
 function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; open: boolean; lines: Line[] }) {
   const threshold = spec.compare ? undefined : spec.condition.value;
-  const values = lines.flatMap((l) => l.values).filter((v): v is number => v !== null);
-  const { top, step } = niceMax(Math.max(0, ...values, threshold ?? 0));
-  const n = hours.length;
-  const x = (i: number) => L + (i * (W - L - R)) / Math.max(1, n - 1);
-  const y = (v: number) => T + (1 - v / top) * (H - T - B);
-  const ticks = [...new Set([0, Math.floor((n - 1) / 2), n - 1])];
-  const label = threshold === undefined ? '' : `Threshold ${valueText(threshold, spec)}`;
+  const unit = unitOf(spec.measure);
   return (
     <div className="al-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${measureWords(spec.measure)} over the last 24 hours`}>
-        {[0, step, 2 * step, top].map((v) => (
-          <g key={v}>
-            <line className="al-grid" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
-            <text x={L - 8} y={y(v) + 3.5} textAnchor="end">{axis(v, spec.measure)}</text>
-          </g>
-        ))}
-        {ticks.map((i) => (
-          <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}>{timeOfDay(hours[i]).slice(0, 5)}</text>
-        ))}
-        {threshold !== undefined && (
-          <g className="al-thr">
-            <line x1={L} x2={W - R} y1={y(threshold)} y2={y(threshold)} strokeDasharray="5 4" aria-label={label} />
-            {/* At the left end: the live lines end on the right, where they would cross the label. */}
-            <text x={L} y={y(threshold) - 4} textAnchor="start">{label}</text>
-          </g>
-        )}
-        {lines.map((l, i) => {
-          const cls = `al-line al-s${i + 1}`;
-          if (!open || l.values[n - 1] === null) return <path key={l.key} className={cls} data-series={l.key} d={path(l.values, x, y)} />;
-          return (
-            <g key={l.key}>
-              <path className={cls} data-series={l.key} d={path(l.values.map((v, j) => (j < n - 1 ? v : null)), x, y)} />
-              <path className={`${cls} al-open`} d={path(l.values.map((v, j) => (j >= n - 2 ? v : null)), x, y)}><title>This hour so far</title></path>
-            </g>
-          );
-        })}
-      </svg>
+      <LineChart
+        label={`${measureWords(spec.measure)} over the last 24 hours`}
+        series={lines.map((l) => ({ key: l.key, label: l.key || (spec.by ? '(none)' : measureWords(spec.measure)), points: l.values }))}
+        buckets={hours}
+        format={(v) => formatValue(v, spec.measure)}
+        axis={(v) => axisText(v, unit)}
+        tick={(b) => timeOfDay(b).slice(0, 5)}
+        threshold={threshold === undefined ? undefined : { value: threshold, label: `Threshold ${valueText(threshold, spec)}` }}
+        height={168}
+        open={open}
+        legend={Boolean(spec.by)}
+      />
       {spec.compare && (
         <p className="al-note">
           The threshold is a percent change against {spec.compare === 'week' ? 'the same window last week' : 'the previous window'}, so the
           chart has no threshold line.
         </p>
-      )}
-      {spec.by && (
-        <ul className="al-legend" aria-label="Legend">
-          {lines.map((l, i) => <li key={l.key}><i className={`al-s${i + 1}`} />{l.key || '(none)'}</li>)}
-        </ul>
       )}
     </div>
   );
