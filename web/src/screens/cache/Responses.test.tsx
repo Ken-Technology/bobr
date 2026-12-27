@@ -547,12 +547,43 @@ describe('cache: responses', () => {
     await user.type(await within(panel).findByLabelText('Note (optional)'), 'clean up');
     await user.click(within(panel).getByRole('button', { name: 'Check' }));
     expect(await within(panel).findByText('the reason is too long')).toBeTruthy();
-    // The kit's note, as an alert: no red line of the page's own.
+    // The kit's failing note, as an alert: red, with the failing icon and its word, which names the step that
+    // failed (the dry run here), and no red line of the page's own.
     const failed = within(panel).getByRole('alert');
-    expect(failed.textContent).toBe('the reason is too long');
-    expect(failed.className).toBe('note warn');
+    expect(failed.textContent).toBe('Check failed: the reason is too long');
+    expect(failed.className).toBe('note fail');
+    expect(failed.querySelector('b')!.textContent).toBe('Check failed:');
+    expect(failed.querySelector('svg')).toBeTruthy();
     expect(document.querySelector('.toast')).toBeNull();          // a failure stays in the form
     expect(within(panel).queryByRole('button', { name: /^Purge/ })).toBeNull();
+  });
+
+  it('names the purge itself when it is the step that failed', async () => {
+    const writes: ApiRequest[] = [];
+    // The dry run counts; the purge after it is refused.
+    const refuses: FixtureRoute = {
+      method: 'POST',
+      path: '/admin/v1/cache/purge',
+      reply: (req) => {
+        writes.push(req);
+        return req.query.get('dry_run') === 'true'
+          ? { body: { deleted: 3, change_id: 0 } satisfies CachePurgeResult }
+          : { status: 503, body: { error: { code: 'unavailable', message: 'the store is down' } } };
+      },
+    };
+    const { user } = renderWithApp({ routes: [signedInAs('admin'), stats(), resolve('tenant'), refuses], hash: '#/cache/support.reply?window=7d' });
+    const panel = await peekOf('support.reply');
+    await user.click(await within(panel).findByRole('button', { name: 'Check' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Purge 3 entries' }));
+    const failed = await within(panel).findByRole('alert');
+    expect(failed.textContent).toBe('Purge failed: the store is down');
+    expect(failed.className).toBe('note fail');
+    expect(writes).toHaveLength(2);
+    expect(document.querySelector('.toast')).toBeNull();
+    // A new try takes the old failure away while it runs.
+    await user.click(within(panel).getByRole('button', { name: 'Check' }));
+    expect(await within(panel).findByText('3 entries would be deleted')).toBeTruthy();
+    expect(within(panel).queryByRole('alert')).toBeNull();
   });
 
   it('hides Purge from a reader', async () => {

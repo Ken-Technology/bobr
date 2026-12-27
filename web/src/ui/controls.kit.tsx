@@ -149,7 +149,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
-    title: 'Note line: one sentence beside a step\'s fields, and a warning',
+    title: 'Note line: one sentence beside a step\'s fields, a warning and a failure',
     render: () => (
       <div className="kit-row">
         <div className="kit-it grow">
@@ -163,6 +163,10 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-it" style={{ width: 240, maxWidth: '100%' }}>
           <p className="note warn"><Icon name="warn" size={14} /><span>Summary not built yet; numbers may still change while the last steps arrive.</span></p>
           <small>a sentence that wraps: the icon stays on its first line</small>
+        </div>
+        <div className="kit-it grow">
+          <p className="note fail" role="alert"><Icon name="x-circle" size={14} /><span><b>Purge failed:</b> the store is down</span></p>
+          <small>.note.fail: what did not happen. The red tint, the failing icon and the note&apos;s word in red; the reason stays in the text color</small>
         </div>
       </div>
     ),

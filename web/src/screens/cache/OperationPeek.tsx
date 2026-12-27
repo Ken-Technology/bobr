@@ -143,12 +143,13 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [would, setWould] = useState<number>();
-  const [error, setError] = useState('');
+  // What failed, and at which step: the dry run ("Check") or the purge itself.
+  const [error, setError] = useState<{ step: 'Check' | 'Purge'; message: string }>();
   const ok = !busy;
 
   const run = async (dryRun: boolean) => {
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       const body: CachePurgeRequest = { operation };
       const r = await api.send<CachePurgeResult>('POST', '/admin/v1/cache/purge', body, { reason: reason.trim() || undefined, dryRun });
@@ -161,7 +162,7 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
         toast(`Purged ${entries(r.deleted)} of ${operation} (change ${r.change_id}).`);
       }
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong.');
+      setError({ step: dryRun ? 'Check' : 'Purge', message: e instanceof ApiError ? e.message : 'Something went wrong.' });
     } finally {
       setBusy(false);
     }
@@ -183,7 +184,7 @@ function Purge({ operation, onPurged }: { operation: string; onPurged(): void })
         )}
       </div>
       {would !== undefined && <p className="cr-msg">{entries(would)} would be deleted</p>}
-      {error && <p className="note warn" role="alert"><Icon name="warn" size={14} /><span>{error}</span></p>}
+      {error && <p className="note fail" role="alert"><Icon name="x-circle" size={14} /><span><b>{error.step} failed:</b> {error.message}</span></p>}
     </form>
   );
 }

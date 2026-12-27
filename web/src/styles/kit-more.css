@@ -21,6 +21,12 @@ div.seg.seg-sm.ic button{width:24px;padding:0}
 .note > svg{flex:none;margin-top:2px;color:var(--muted)}
 .note.warn{background:var(--amber-bg);box-shadow:none;color:var(--text)}
 .note.warn > svg{color:var(--amber)}
+/* fail is what did not happen (a purge, a download): the red tint, the failing icon in red, and the note's word
+   in red before its sentence, <b>Purge failed:</b>, so the color is not the one thing that says it. The reason
+   after the word reads in the text's color, as a warning's does. */
+.note.fail{background:var(--red-bg);box-shadow:none;color:var(--text)}
+.note.fail > svg{color:var(--red)}
+.note.fail b{font-weight:600;color:var(--red)}
 /* Progress (ui/Progress.tsx): how far something has come, a 6px track with its fill. Neutral: the bar says how
    much, and a status beside it says how it goes. It takes the room its row leaves, never under 60px. */
 .prog{display:block;flex:1 1 60px;min-width:60px;height:6px;border-radius:6px;background:var(--track);overflow:hidden}
