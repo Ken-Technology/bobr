@@ -71,8 +71,8 @@ const PATHS: Path[] = [
   // Operations, groups, overrides, models, routes, vendors and the project settings: web/src/screens/registry.
   { screen: 'registry', name: 'new operation', route: '#/operations', open: (u) => editor(u, 'New operation', /^New operation/) },
   { screen: 'registry', name: 'new group', route: '#/operations', open: (u) => editor(u, 'New group', /^New group/) },
-  { screen: 'registry', name: 'edit a group, from its card menu', route: '#/operations',
-    open: (u) => fromMenu(u, /^More for group/, 'Edit group', /group /) },
+  { screen: 'registry', name: 'edit a group, from its line on the list', route: '#/operations?group=support',
+    open: (u) => editor(u, 'Edit group', /group /) },
   { screen: 'registry', name: 'edit an operation', route: '#/operations/support.reply', open: (u) => editor(u, 'Edit', OP) },
   { screen: 'registry', name: "change an operation's model", route: '#/operations/support.reply', open: (u) => editor(u, 'Change model', OP) },
   { screen: 'registry', name: "change an operation's thinking", route: '#/operations/support.reply', open: (u) => editor(u, 'Change thinking', OP) },

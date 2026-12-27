@@ -150,15 +150,14 @@ describe('registry', () => {
     expect(screen.getByText('Own capabilities').getAttribute('title')).toContain('low, high');
   });
 
-  it('labels the columns of each group, so a thinking level reads as one', async () => {
+  it('labels the columns of the list, so a thinking level reads as one', async () => {
     renderWithApp({ routes: routes([]), hash: '#/operations' });
-    const table = await screen.findByRole('table', { name: 'Operations in support' });
+    const table = await screen.findByRole('table', { name: 'Operations' });
     const heads = within(table).getAllByRole('columnheader').map((c) => c.textContent);
-    expect(heads.slice(-6)).toEqual(['Operation', 'Type', 'Model', 'Vendors', 'Thinking', '']);
-    expect(within(table).getAllByRole('row')[1].textContent).toContain('support.classify');
-    // Operation and Vendors take the room the others leave; Thinking keeps "Max sent as High" on one line.
-    expect([...table.querySelectorAll('col:not(.dtbl-ckcol)')].map((c) => (c as HTMLElement).style.width))
-      .toEqual(['', '100px', '170px', '', '160px', '110px']);
+    expect(heads.slice(-11)).toEqual(['Status', 'Name', '', 'Model', 'Vendors', 'Thinking', 'Type', 'Calls, 24 h', 'p95', 'Error rate', 'Cost, 7 d']);
+    // A muted row heads each group, then its operations by name.
+    expect(table.querySelector('tr.dtbl-band')?.textContent).toMatch(/^support · \d+ operations?$/);
+    expect(table.querySelector('tbody th.dtbl-title')?.textContent).toBe('support.classify');
   });
 
   it('gives each operation its type, its model with where it comes from, and its thinking level', async () => {
@@ -177,7 +176,7 @@ describe('registry', () => {
     const reply = (await screen.findByRole('link', { name: 'support.reply' })).closest('tr') as HTMLElement;
     const model = within(reply).getByRole('link', { name: 'large-1' });
     expect(model.getAttribute('href')).toBe('#/models/large-1');
-    expect(model.className).toBe('ent mono');
+    expect(model.className).toBe('chip ol');
     const classify = screen.getByRole('link', { name: 'support.classify' }).closest('tr') as HTMLElement;
     expect(within(classify).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect(classify.querySelector('.rg-src a')).toBeNull();
@@ -241,11 +240,13 @@ describe('registry', () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/operations?model=small-1' });
     expect(await screen.findByRole('link', { name: 'support.classify' })).toBeTruthy(); // small-1 from its group
     expect(screen.queryByRole('link', { name: 'support.reply' })).toBeNull();
-    await user.clear(screen.getByLabelText('Filter operations'));
-    await user.type(screen.getByLabelText('Filter operations'), 'reply{Enter}');
+    // The model is a chip of the toolbar's filter: a search keeps it, its own button takes it away.
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Model is small-1' }));
     expect(await screen.findByRole('link', { name: 'support.reply' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'support.classify' })).toBeNull();
-    expect(window.location.hash).toContain('q=reply');
+    await user.type(screen.getByRole('textbox', { name: 'Search operations' }), 'reply{Enter}');
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'support.classify' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'support.reply' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/operations?q=reply');
   });
 });
 
@@ -856,25 +857,26 @@ describe('registry: screens', () => {
     expect(screen.queryByText('No overrides.')).toBeNull();
   });
 
-  it('shows a card for a group that has no group object, and a way to clear a filter that matches nothing', async () => {
+  it('shows the line of a group that has no group object, and a way to clear a filter that matches nothing', async () => {
     const searchOps: Objects = {
       ...OBJECTS,
       operation: [...OBJECTS.operation, obj('operation', 'search.embed', { group: 'search', type: 'embedding', settings: { model: 'small-1' } })],
     };
-    const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations' });
-    const card = (await screen.findByRole('link', { name: 'search.embed' })).closest('.card') as HTMLElement;
-    expect(within(card).getByText('No group object')).toBeTruthy();
-    const support = screen.getByRole('link', { name: 'support.reply' }).closest('.card') as HTMLElement;
-    expect(within(support).queryByText('No group object')).toBeNull();
-    await user.click(within(card).getByRole('button', { name: 'More for group search' }));
-    await user.click(within(card).getByRole('menuitem', { name: 'Edit group' }));
+    const { user } = renderWithApp({ routes: routes([], searchOps), hash: '#/operations?group=search' });
+    await screen.findByRole('link', { name: 'search.embed' });
+    const line = screen.getByRole('group', { name: 'Group search' });
+    expect(within(line).getByText('No group object')).toBeTruthy();
+    await user.click(within(line).getByRole('button', { name: 'Edit group' }));
     expect(await screen.findByRole('dialog', { name: 'New group search' })).toBeTruthy();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New group search' })).toBeNull());
+    window.location.hash = '#/operations?group=support';
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Group support' })).queryByText('No group object')).toBeNull());
 
     window.location.hash = '#/operations?q=nothing';
-    expect(await screen.findByText('No operations match.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Clear the filter' }).getAttribute('href')).toBe('#/operations');
+    expect(await screen.findByText('No operations match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/operations'));
   });
 
   it('moves operations only to a group that has a group object, as the server refuses any other', async () => {
