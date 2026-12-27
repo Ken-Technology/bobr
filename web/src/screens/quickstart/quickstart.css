@@ -57,8 +57,9 @@
 
 /* the snippet's code keeps its lines: a line longer than the box (the curl line that ends in a backslash, on a
    phone) scrolls sideways inside the box, which the kit's code block allows, and never wraps its backslash onto a
-   line of its own, where a shell would read it as the end of the command */
-.qs-steps .snip-code{white-space:pre;overflow-wrap:normal}
+   line of its own, where a shell would read it as the end of the command. The rule names the element, not the
+   kit's class for it (src/styles/classClash.test.ts). */
+.qs-steps pre{white-space:pre;overflow-wrap:normal}
 
 /* the warning over the snippet of a project with no chat model: the kit's warning note (.note.warn), with the
    way to a model, an outline button, at its right end. The sentence takes the room and wraps; the button keeps its width, and

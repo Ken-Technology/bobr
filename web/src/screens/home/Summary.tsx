@@ -139,9 +139,10 @@ const TRACES: Column<TraceSummary>[] = [
         {t.name || t.trace_id}
       </EntityLink>
     ) },
+  // A trace's time and its cost are the kit's measure chips, at the right of their columns as every measure is.
   // A chip says what it is, so its header is left to a screen reader on a phone.
-  { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={5000} /> },
-  { key: 'cost', header: 'Cost', phone: 'hide', cell: (t) => <CostChip usd={t.cost_usd} /> },
+  { key: 'duration', header: 'Duration', align: 'right', phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={5000} /> },
+  { key: 'cost', header: 'Cost', align: 'right', phone: 'hide', cell: (t) => <CostChip usd={t.cost_usd} /> },
   { key: 'started', header: 'Started', align: 'right', phone: 'end',
     cell: (t) => <time dateTime={t.started_at} title={`${utcStamp(t.started_at, true)} UTC`}>{ago(t.started_at)}</time> },
 ];
@@ -151,11 +152,13 @@ const stateOf = (b: BudgetStatus) => shownState(b.spec, b.state);
 // it is not ok: "103% used: $5.17 of $5.00, blocking". The cell itself says the state once, in the row's mark.
 const usedWhole = (b: BudgetStatus) => `${percent(b.used)} used: ${usedText(b)}${stateOf(b) === 'ok' ? '' : `, ${STATE_WORDS[stateOf(b)]}`}`;
 
+// A budget's name is one line, cut where its cell ends: a quota's name holds its caller's and is often longer than
+// the cell. The link's tooltip holds it whole; the card's title is cut as the cell is.
 const BUDGETS: Column<BudgetStatus>[] = [
   { key: 'status', header: status, label: 'Status', icon: true, cell: (b) => <StatusMark value={stateOf(b)} of="budget" /> },
   { key: 'name', header: 'Budget',
     cell: (b) => (
-      <EntityLink kind="budget" name={b.name} className="hm-long" card={(
+      <EntityLink kind="budget" name={b.name} className="hm-long" title={b.name} card={(
         <HoverCard title={b.name} icon="budget" aside={<StatusMark value={stateOf(b)} of="budget" word />}
           chips={<Chip size="sm">{usedText(b)}</Chip>} note={STATE_SENTENCE[stateOf(b)]}
           rows={b.resets_at ? [['Resets', dateShort(b.resets_at)]] : []}

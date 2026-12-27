@@ -444,9 +444,10 @@ describe('the quickstart sheet', () => {
   });
 
   it("keeps the code's lines whole: a line longer than its box scrolls sideways there, and its backslash never wraps away", () => {
-    expect(css).toContain('.qs-steps .snip-code{white-space:pre;overflow-wrap:normal}');
+    expect(css).toContain('.qs-steps pre{white-space:pre;overflow-wrap:normal}');
     // On every width: no rule under a width takes it back.
-    expect(css.slice(css.indexOf('.qs-steps .snip-code{')).match(/snip-code/g)).toHaveLength(1);
+    expect(css.match(/\bpre\{/g)).toHaveLength(1);
+    expect(css).not.toContain('pre-wrap');
   });
 
   it('keeps Copy as the filled button in a project that has a chat model, with no warning', async () => {

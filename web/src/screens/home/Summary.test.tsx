@@ -148,6 +148,11 @@ describe("Home's summary on the demo", () => {
     expect(traces).toHaveLength(5);
     const name = TABLES[2];
     expect(headers(name)).toEqual(['Status', 'Trace', 'Duration', 'Cost', 'Started']);
+    // A trace's time and cost are the kit's measure chips, at the right of their columns, as its start is.
+    for (const r of rowsOf(name)) {
+      expect([2, 3, 4].map((i) => r.children[i].classList.contains('r'))).toEqual([true, true, true]);
+      expect([2, 3].map((i) => r.children[i].querySelector('.dtbl-v > .chip') !== null)).toEqual([true, true]);
+    }
     // The name's address is the trace's own page, the one a new tab opens.
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), link(r).getAttribute('href')])).toEqual(traces.map((t) => [
       MARK[summaryStatus(t)], t.name || t.trace_id,
@@ -180,8 +185,8 @@ describe("Home's summary on the demo", () => {
     expect(within(screen.getByRole('region', { name: 'Budgets' })).getByRole('link', { name: 'See all Budgets' }).getAttribute('href')).toBe('#/budgets');
     // A row is the bar across the cell and, under it, one line of text: the percent, then the amounts.
     for (const r of rowsOf(name)) {
-      // the name is one line, cut where its cell ends: its card holds it whole, and a phone lets it wrap
-      expect(link(r).className).toBe('ent hm-long');
+      // the name is one line, cut where its cell ends: its tooltip holds it whole, and a phone lets it wrap
+      expect([link(r).className, link(r).title]).toEqual(['ent hm-long', nameOf(r)]);
       const used = r.querySelector('.hm-used')!;
       expect([...used.children].map((c) => c.className)).toEqual(['mtr sm hm-mtr', 'hm-used-t']);
       expect([...used.children[1].children].map((c) => c.tagName)).toEqual(['B', 'SMALL']);
