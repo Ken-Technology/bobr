@@ -40,8 +40,9 @@ function error(status: number, code: string, message: string) {
 
 const daysAgo = (d: number) => new Date(Date.now() - d * DAY).toISOString();
 
-// SEEDS are the keys of the demo's project (src/fixtures/demo.ts), oldest first, as the server lists keys. Their
-// names stay clear of the ones the Agents tests create.
+// SEEDS are the keys of the demo's project (src/fixtures/demo.ts). A key's id is its place in the table, and the
+// list answers them oldest first, as the server lists keys. Their names stay clear of the ones the Agents tests
+// create.
 const SEEDS = DEMO_KEYS;
 
 // The observability fixture's change list: it answers settings and passes the rest to the registry's.
@@ -82,7 +83,7 @@ export function keyFixtures(ledger = false): FixtureRoute[] {
   };
   const changes: Change[] = []; // oldest first
   const former = new Map<string, string>(); // a former key name, to the key's name now
-  const quotas = newQuotaStore();
+  const quotas = newQuotaStore(true, ledger);
   let nextId = 1;
   let nextSet = 700; // the demo's key change sets, clear of the change-set fixture's own ids
   // keyChange is one key change row as the server writes it: its version follows the key's earlier rows.
@@ -153,7 +154,7 @@ export function keyFixtures(ledger = false): FixtureRoute[] {
 
   return [
     ...quotaRoutes(quotas, ledger),
-    { method: 'GET', path: '/admin/v1/keys', reply: () => ({ body: keys.map(listed) }) },
+    { method: 'GET', path: '/admin/v1/keys', reply: () => ({ body: keys.map(listed).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)) }) },
     {
       method: 'POST',
       path: '/admin/v1/keys',

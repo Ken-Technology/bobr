@@ -87,7 +87,9 @@ const lane = (rows: number, cost: number, sync: number, superseded = 0) =>
 
 // batchData is the three jobs, newest first, each with its explain, at now. With ledger they are the demo's own:
 // made by the key that calls support.reply, the escalated job on that operation's model, and the running job's
-// cost what its finished rows cost so far, so the calls jobCalls makes of them add up to what each job says.
+// cost what its finished rows cost so far, so the calls jobCalls makes of them add up to what each job says. The
+// demo's running job started 25 minutes ago, not 10 (still after the escalated one), so its 38 calls are not all
+// that the newest page of the call list shows.
 export function batchData(now: Date, ledger = false): { jobs: Job[]; running: Explain; escalated: Explain; completed: Explain } {
   const n = now.getTime();
   const ago = (minutes: number) => new Date(n - minutes * 60_000).toISOString();
@@ -97,14 +99,15 @@ export function batchData(now: Date, ledger = false): { jobs: Job[]; running: Ex
 
   // Running: 38 of 100 rows done after 10 minutes, 70 rows in a vendor batch and 30 on sync.
   const runningId = '019ab7c4-1f00-7a3c-9d41-6e2b8c0f5a17';
+  const began = ledger ? 25 : 10; // minutes ago
   const running = job({
     id: runningId,
     operation: 'catalog.tag',
     state: 'running',
     spec: { operation: 'catalog.tag', within: '3h' },
-    created_at: ago(11),
-    started_at: ago(10),
-    deadline_at: ago(10 - 180),
+    created_at: ago(began + 1),
+    started_at: ago(began),
+    deadline_at: ago(began - 180),
     counts: { total: 100, queued: 0, running: 62, succeeded: 36, failed: 2, canceled: 0 },
     bytes: 48_200,
     by_lane: { batch: lane(70, 0.21, 0.42), sync: lane(30, 0.18, 0.18) },
@@ -124,20 +127,20 @@ export function batchData(now: Date, ledger = false): { jobs: Job[]; running: Ex
   const runSync = '019ab7c4-2000-7000-8000-0000000a0002';
   const runningChunks = [
     chunk({ id: runBatch, job_id: runningId, lane: 'batch', vendor: 'fake-a', state: 'running', rows: 70,
-      counts: { total: 70, queued: 0, running: 62, succeeded: 8, failed: 0, canceled: 0 }, est_usd: 0.42, created_at: ago(10), submitted_at: ago(10) }),
+      counts: { total: 70, queued: 0, running: 62, succeeded: 8, failed: 0, canceled: 0 }, est_usd: 0.42, created_at: ago(began), submitted_at: ago(began) }),
     chunk({ id: runSync, job_id: runningId, lane: 'sync', vendor: 'fake-b', state: 'ended', rows: 30,
-      counts: { total: 30, queued: 0, running: 0, succeeded: 28, failed: 2, canceled: 0 }, est_usd: 0.18, created_at: ago(10), submitted_at: ago(10), ended_at: ago(6) }),
+      counts: { total: 30, queued: 0, running: 0, succeeded: 28, failed: 2, canceled: 0 }, est_usd: 0.18, created_at: ago(began), submitted_at: ago(began), ended_at: ago(began - 4) }),
   ];
 
   // The running job's events, as the server writes them: the plan, then the vendor batch made for the
   // batch chunk. The sync chunk sends its rows itself, so it has no vendor batch.
   const run = (kind: string, at: string, over: Partial<JobEvent> = {}) => event({ job_id: runningId, kind, at, ...over });
   const runningEvents = [
-    run('created', ago(11), { rows: 100, detail: detail({ rows: 100, source: 'native' }) }),
-    run('started', ago(10), { detail: detail({ deadline_at: ago(10 - 180) }) }),
-    run('planned', ago(10), { rows: 100, detail: detail({ chunks: [
+    run('created', ago(began + 1), { rows: 100, detail: detail({ rows: 100, source: 'native' }) }),
+    run('started', ago(began), { detail: detail({ deadline_at: ago(began - 180) }) }),
+    run('planned', ago(began), { rows: 100, detail: detail({ chunks: [
       { chunk_id: runBatch, target: 'fake-a@batch', rows: 70 }, { chunk_id: runSync, target: 'fake-b@sync', rows: 30 }], est_usd: 0.6 }) }),
-    run('submitted', ago(10), { chunk_id: runBatch, rows: 70, detail: detail({ vendor_batch_id: 'batch_demo_0002' }) }),
+    run('submitted', ago(began), { chunk_id: runBatch, rows: 70, detail: detail({ vendor_batch_id: 'batch_demo_0002' }) }),
   ];
 
   // Escalated: the batch on fake-a was cancelled ahead at minute 3, its 50 rows ran on sync from minute 3

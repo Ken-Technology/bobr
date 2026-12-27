@@ -5,17 +5,17 @@
 // answers a row. The call list lists these rows, the spend report and the analytics query add them up, a trace
 // holds the rows with its id, and a batch job the rows with its job id, so no two pages can disagree.
 //
-// The ledger has two parts. The history is made from the table for any minute of any day: about 20 calls an hour
-// through the gateway, more by day than by night and fewer on a weekend, each by a caller the table names for its
-// operation while that caller's key lives, and a few rows ingested from the spans of apps that call their vendor
-// themselves. The same minute always holds the same calls. The fixed rows are the ones a screen's fixtures wrote by
-// hand and registered here: the newest two hours of calls (src/screens/calls/fixtures.ts), the model calls of the
+// The ledger has two parts. The history is made from the table for any slot of any day, three slots a minute:
+// about 70 calls an hour through the gateway, more by day than by night and fewer on a weekend, each by a caller
+// the table names for its operation while that caller's key lives, and a few rows ingested from the spans of apps
+// that call their vendor themselves. The same slot always holds the same calls. The fixed rows are the ones a
+// screen's fixtures wrote by hand and registered here: the newest two hours of calls (src/screens/calls/fixtures.ts), the model calls of the
 // demo's traces, the calls of its batch jobs. Where fixed rows replace a stretch of time, the history leaves it out.
 //
 // The ledger stops at ledgerNow(): the moment the page loaded, so two pages opened minutes apart count the same
 // calls. Only fixtures mode and tests import this file.
 import type { CallRow, Usage } from '../api/types';
-import { blockLimit, DEMO_OPS, type DemoOp, livesFrom, livesUntil, PRICES, TENANT_KEYS, TENANTS } from './demo';
+import { blockLimit, contextOf, DEMO_OPS, type DemoOp, ENTRY_PRICES, livesFrom, livesUntil, PRICES, TENANT_KEYS, TENANTS } from './demo';
 
 type ErrorKind = NonNullable<CallRow['error_kind']>;
 
@@ -44,6 +44,9 @@ export const RATE_LIMIT: Failure = { kind: 'rate_limit', http: 429, ms: 180, mes
 export const SERVER_ERROR: Failure = { kind: 'server_error', http: 503, ms: 420, message: 'The service is overloaded.' };
 export const EMPTY: Failure = { kind: 'empty_output', http: 200, ms: 900, message: '' };
 export const TIMEOUT: Failure = { kind: 'timeout', ms: 30000, message: '' };
+// Two failures no other vendor would answer differently: the route stops at them.
+export const BAD_REQUEST: Failure = { kind: 'bad_request', http: 400, ms: 60, message: 'The request names a tool the model does not have.' };
+export const TOO_LONG: Failure = { kind: 'context_length', http: 400, ms: 90, message: 'The prompt is longer than the model takes.' };
 export const FALLBACKS = [RATE_LIMIT, SERVER_ERROR, EMPTY];
 
 export const NONE: Usage = { input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0 };
@@ -53,6 +56,12 @@ const iso = (ms: number) => new Date(ms).toISOString();
 // usage is the tokens of call i of an operation.
 export function usage(op: string, i: number): Usage {
   switch (op) {
+    case 'support.draft':
+      return { ...NONE, input_tokens: 900 + ((i * 43) % 500), output_tokens: 140 + ((i * 31) % 120) };
+    case 'billing.note':
+      return { ...NONE, input_tokens: 1300 + ((i * 71) % 800), cache_read_tokens: i % 2 ? 900 : 0, output_tokens: 90 + ((i * 23) % 80) };
+    case 'lead.fit':
+      return { ...NONE, input_tokens: 620 + ((i * 19) % 240), output_tokens: 24 };
     case 'support.reply':
       return { ...NONE, input_tokens: 1400 + ((i * 53) % 700), cache_read_tokens: i % 2 ? 1920 : 0, output_tokens: 180 + ((i * 29) % 160), reasoning_tokens: 300 + ((i * 41) % 500) };
     case 'support.classify':
@@ -67,9 +76,10 @@ export function usage(op: string, i: number): Usage {
 }
 
 // priced is an attempt's cost as bobr bills it: a cache price of 0 bills at input, and is then an estimate;
-// reasoning at 0 bills at output; no usage, or a model with no price, costs 0 with source none.
-export function priced(model: string, u: Usage): Pick<CallRow, 'cost_usd' | 'cost_source'> {
-  const p = PRICES[model];
+// reasoning at 0 bills at output; no usage, or a model with no price, costs 0 with source none. With vendor, the
+// price is the one that vendor's route entry carries, where it has its own.
+export function priced(model: string, u: Usage, vendor?: string): Pick<CallRow, 'cost_usd' | 'cost_source'> {
+  const p = (vendor && ENTRY_PRICES[`${model}@${vendor}`]) || PRICES[model];
   const read = u.cache_read_tokens ?? 0;
   const write = u.cache_write_tokens ?? 0;
   const long = u.cache_write_long_tokens ?? 0;
@@ -105,7 +115,9 @@ export interface Plan {
   t: number;
   caller: string;
   traceId: string;
-  failures: Failure[]; // in route order: as many as route entries, and the call failed
+  failures: Failure[]; // in attempt order: as many as the call has attempts, and the call failed
+  retried?: boolean; // the first route entry was tried again after its failure, before any other
+  stopped?: boolean; // the route stopped at the last failure: no other vendor was tried
   cache: NonNullable<CallRow['cache_status']>;
   low?: boolean; // on the low-thinking arm of the experiment
   tenant?: string;
@@ -117,16 +129,19 @@ export interface Plan {
   longWrite?: number; // tokens written to the long cache
 }
 
-// buildCall is a planned call's rows in attempt order. Each attempt takes the next entry of the operation's route;
-// a call whose route runs out ends on its last failure. support.reply runs the experiment reply-thinking and its
+// buildCall is a planned call's rows in attempt order. Each attempt takes the next entry of the operation's route,
+// after a second try of the first entry when the call retried; a call whose route runs out, or stops, ends on its
+// last failure. support.reply runs the experiment reply-thinking and its
 // prompt's production version, names its tenant and requires zero retention, which makes the call sensitive. The
 // chat calls of support.reply ask large-1 for its registry level, medium (low on the low-thinking arm), and
-// agents.plan's ask for high.
+// agents.plan's ask for high. A coding agent's call carries its context: that many times the operation's usual
+// tokens, and it takes twice as long.
 export function buildCall(p: Plan): CallRow[] {
   const o = p.op;
   const id = p.id(0);
   const reply = o.op === 'support.reply';
-  const plain = usage(o.op, p.n);
+  const times = contextOf(o, p.caller);
+  const plain = times === 1 ? usage(o.op, p.n) : Object.fromEntries(Object.entries(usage(o.op, p.n)).map(([k, v]) => [k, (v as number) * times])) as Usage;
   const u = { ...plain, ...(p.low && { reasoning_tokens: 120 + ((p.n * 41) % 200) }), ...(p.longWrite && { cache_write_long_tokens: p.longWrite }) };
   const thinking = reply ? (p.low ? 'low' : 'medium') : o.op === 'agents.plan' ? 'high' : undefined;
   const base: CallRow = {
@@ -145,10 +160,11 @@ export function buildCall(p: Plan): CallRow[] {
   };
   let t = p.t;
   const rows: CallRow[] = [];
-  const attempts = Math.min(p.failures.length + 1, o.route.length);
+  const again = p.retried ? 1 : 0;
+  const attempts = p.stopped ? p.failures.length : Math.min(p.failures.length + 1, o.route.length + again);
 
   for (let n = 0; n < attempts; n++) {
-    const [vendor, vendorModel, tier] = o.route[n];
+    const [vendor, vendorModel, tier] = o.route[Math.max(0, n - again)];
     const attempt: CallRow = {
       ...base, id: p.id(n), attempt: n + 1, started_at: iso(t), vendor, vendor_model: vendorModel, tier, cache_status: p.cache,
       ...(n > 0 && { fell_back: true }),
@@ -159,7 +175,7 @@ export function buildCall(p: Plan): CallRow[] {
       const billed = f.kind === 'empty_output' ? { ...NONE, input_tokens: u.input_tokens } : NONE;
       rows.push({
         ...attempt, status: 'error', error_kind: f.kind, ...(f.http && { http_status: f.http }), ...(f.message && { error_message: f.message }),
-        usage: withRaw(vendor, billed), ...priced(o.model, billed), latency_ms: f.ms,
+        usage: withRaw(vendor, billed), ...priced(o.model, billed, vendor), latency_ms: f.ms,
       });
       t += f.ms + 40;
       continue;
@@ -167,12 +183,12 @@ export function buildCall(p: Plan): CallRow[] {
     // A cache hit asked no vendor: no tokens, no cost, a few milliseconds.
     const hit = p.cache === 'hit';
     const done = hit ? NONE : p.cutOff ? { ...u, output_tokens: 512 } : u;
-    const ms = hit ? 4 + (p.n % 5) : o.ms + ((p.n * 97) % Math.ceil(o.ms * 0.6));
+    const ms = hit ? 4 + (p.n % 5) : (o.ms + ((p.n * 97) % Math.ceil(o.ms * 0.6))) * (times > 1 ? 2 : 1);
     rows.push({
-      ...attempt, status: 'ok', usage: withRaw(vendor, done), ...priced(o.model, done), latency_ms: ms,
+      ...attempt, status: 'ok', usage: withRaw(vendor, done), ...priced(o.model, done, vendor), latency_ms: ms,
       ...(o.stream && { ttft_ms: Math.min(ms, 240 + ((p.n * 67) % 520)) }),
       ...(o.type === 'chat' && { finish_reason: p.cutOff ? 'length' : 'stop' }),
-      ...(o.group === 'support' && !base.sensitive && { has_capture: true }),
+      ...(o.op === 'support.classify' && { has_capture: true }),
     });
   }
   return rows;
@@ -190,7 +206,7 @@ export function ingestedRow(o: { id: string; op: string; type: 'chat' | 'embeddi
     id: o.id, call_id: o.id, project: 'demo', operation: o.op, group: 'unsorted', type, model, model_version: 0,
     variant: 'default', vendor, vendor_model: `${vendor}/${model}`, tier: 0, attempt: 1, started_at: iso(o.t),
     source: 'otel', trusted: false, cache_status: 'off', payer: 'operator', trace_id: o.traceId,
-    usage: u, ...priced(model, u), latency_ms: ms,
+    usage: u, ...priced(model, u, vendor), latency_ms: ms,
     ...(failure
       ? { status: 'error', error_kind: failure.kind, http_status: failure.http }
       : { status: 'ok', ...(type === 'chat' && { finish_reason: 'stop', stream: true, ttft_ms: 310 + n * 40 }) }),
@@ -251,7 +267,7 @@ function fixedIn(h: number): Entry[] {
 
 const inGap = (t: number) => [...gaps.values()].some(([from, to]) => t >= from && t <= to);
 
-// rnd is a number from 0 up to 1 that minute k always draws for salt.
+// rnd is a number from 0 up to 1 that slot k always draws for salt.
 function rnd(k: number, salt: number): number {
   let x = (k ^ Math.imul(salt, 0x9e3779b1)) >>> 0;
   x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
@@ -259,21 +275,23 @@ function rnd(k: number, salt: number): number {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
-const SLOT = 60_000;
+// A slot is a third of a minute: it holds at most one gateway call, and at most one app request's ingested rows.
+const SLOT = 20_000;
+const SLOTS = HOUR / SLOT; // the slots of an hour
 const hex12 = (n: number) => n.toString(16).padStart(12, '0');
-// The ids of the history's rows and traces hold their minute, so a row or a trace is found by its id alone. They
+// The ids of the history's rows and traces hold their slot, so a row or a trace is found by its id alone. They
 // stay clear of the hand-written rows' ids.
 const GATEWAY_ID = '0194a3c1-5e1d-7a00-8000-';
 const OTEL_ID = '0194a3c2-5e1d-7a00-8000-';
 const GATEWAY_TRACE = '4bf92f3577b34da6a3ce';
 const OTEL_TRACE = '0af7651916cd43dd8448';
-const FAR = 0x100000000; // added to a minute in a trace id, past any hand-written trace's number
+const FAR = 0x100000000; // added to a slot in a trace id, past any hand-written trace's number
 
-// busy is the share of an hour's minutes that hold a call at t: more by day, fewer on a weekend.
+// busy is the share of an hour's slots that hold a call at t: more by day, fewer on a weekend.
 function busy(t: number): number {
   const d = new Date(t);
   const weekend = d.getUTCDay() === 0 || d.getUTCDay() === 6;
-  return 0.36 * (1 + 0.6 * Math.sin((2 * Math.PI * (d.getUTCHours() - 9)) / 24)) * (weekend ? 0.62 : 1);
+  return 0.42 * (1 + 0.6 * Math.sin((2 * Math.PI * (d.getUTCHours() - 9)) / 24)) * (weekend ? 0.62 : 1);
 }
 
 // among picks one of the weighted choices by a number from 0 up to 1.
@@ -288,48 +306,59 @@ function among<T>(choices: readonly (readonly [T, number])[], at: number): T {
 
 const OP_WEIGHTS = DEMO_OPS.map((o) => [o, o.weight] as const);
 
-// pick is who calls what in minute k, or undefined for a minute with no gateway call.
+// pick is who calls what in slot k, or undefined for a slot with no gateway call.
 function pick(k: number): { op: DemoOp; caller: string; t: number } | undefined {
-  const t = k * SLOT + Math.floor(rnd(k, 10) * 50_000);
+  const t = k * SLOT + Math.floor(rnd(k, 10) * (SLOT - 3000));
   if (rnd(k, 1) >= busy(t)) return undefined;
   const op = among(OP_WEIGHTS, rnd(k, 2));
-  return { op, caller: among(op.callers, rnd(k, 3)), t };
+  return { op, caller: among(op.callers.map(([name, share]) => [name, share] as const), rnd(k, 3)), t };
 }
 
-// planOf is the gateway call of minute k, at now: none when the minute holds no call or its caller's key does not
-// live then. One call in twenty falls back after a failed first attempt and a few fail for good; a third of the
-// calls an operation caches are hits; a few answers are cut at the token limit. A tenant's key pays its share of
-// the tenant's calls on its vendor from the day after it was stored.
+// The failures of a call no vendor answered, in attempt order: as many of them as the call has attempts.
+const FAILED_OUT: Failure[][] = [[TIMEOUT, RATE_LIMIT, SERVER_ERROR], [SERVER_ERROR, TIMEOUT, RATE_LIMIT], [RATE_LIMIT, SERVER_ERROR, SERVER_ERROR]];
+
+// planOf is the gateway call of slot k, at now: none when the slot holds no call or its caller's key does not live
+// then. About one call in forty fails for good: most at a request its vendor refuses as it is, where the route
+// stops, the rest on every vendor of its route. One in thirty more is answered on its second attempt, after a
+// failed first: by the same vendor tried again, when the route has no other or, two times in five, after a rate
+// limit or an overload; else by the next vendor of the route, and one time in four by the one after that, in the
+// next tier, where the route has three. A third of the calls an operation caches are hits; a few short answers are
+// cut at the token limit. A tenant's key pays its share of the tenant's calls on its vendor
+// from the day after it was stored.
 function planOf(k: number, now: number): Plan | undefined {
   const who = pick(k);
   if (!who) return undefined;
   const { op, caller, t } = who;
   if (t < livesFrom(caller, now) || t >= livesUntil(caller, now)) return undefined;
   const fails = rnd(k, 6);
-  const failures = fails < 0.05 ? [FALLBACKS[Math.floor(rnd(k, 7) * FALLBACKS.length)]]
-    : fails < 0.057 ? (rnd(k, 7) < 0.5 ? [TIMEOUT, RATE_LIMIT] : [SERVER_ERROR, TIMEOUT]) : [];
-  const answered = op.route[Math.min(failures.length, op.route.length - 1)][0];
+  const stopped = fails < 0.017;
+  const first = FALLBACKS[Math.floor(rnd(k, 7) * FALLBACKS.length)];
+  const retried = fails >= 0.024 && fails < 0.057 && (op.route.length === 1 || (first !== EMPTY && rnd(k, 12) < 0.4));
+  const failures = stopped ? [op.type === 'chat' && rnd(k, 7) < 0.5 ? TOO_LONG : BAD_REQUEST]
+    : fails < 0.024 ? FAILED_OUT[Math.floor(rnd(k, 7) * FAILED_OUT.length)].slice(0, op.route.length)
+      : fails >= 0.057 ? [] : !retried && op.route.length > 2 && rnd(k, 13) < 0.25 ? [first, SERVER_ERROR] : [first];
+  const answered = op.route[Math.min(Math.max(0, failures.length - (retried ? 1 : 0)), op.route.length - 1)][0];
   const reply = op.op === 'support.reply';
   const tenant = reply ? among(TENANTS, rnd(k, 4)) : undefined;
   const key = TENANT_KEYS.find((x) => x.tenant === tenant && x.vendor === answered);
   const paid = key && t >= (Math.floor((now - key.days * DAY) / DAY) + 1) * DAY && rnd(k, 11) < key.share;
   return {
     n: k % 100_000, op, t, caller, id: (n) => `${GATEWAY_ID}${hex12(k * 16 + 1 + n)}`, traceId: `${GATEWAY_TRACE}${hex12(FAR + k)}`,
-    failures: failures.slice(0, op.route.length),
+    failures, ...(retried && { retried }), ...(stopped && { stopped }),
     cache: !op.cached ? 'off' : !failures.length && rnd(k, 8) < 0.3 ? 'hit' : 'miss',
     low: reply && rnd(k, 5) < 0.2, tenant, ...(reply && { entity: `ticket-${5200 + (k % 9000)}` }),
     ...(paid && { tenantKey: key.id }),
-    cutOff: op.type === 'chat' && rnd(k, 9) < 0.015,
+    cutOff: op.type === 'chat' && contextOf(op, caller) === 1 && rnd(k, 9) < 0.015,
     ...(op.op === 'agents.plan' && k % 5 === 0 && { longWrite: 600 }),
   };
 }
 
-// otelOf is the rows ingested in minute k: mostly none. shop-api's chat calls, one in ten of them on a model the
+// otelOf is the rows ingested in slot k: mostly none. shop-api's chat calls, one in ten of them on a model the
 // registry has no price for, a few of them refused, its searches' embeddings, and docs-bot's titles and its
 // embedding and answer of one question, which share a trace, the embedding a second first.
 function otelOf(k: number): CallRow[] {
-  const t = k * SLOT + Math.floor(rnd(k, 22) * 50_000);
-  if (rnd(k, 20) >= busy(t) * 0.22) return [];
+  const t = k * SLOT + Math.floor(rnd(k, 22) * (SLOT - 3000));
+  if (rnd(k, 20) >= busy(t) * 0.12) return [];
   const kind = rnd(k, 21);
   const row = (n: number, op: string, type: 'chat' | 'embedding', model: string, at: number, failure?: Failure) =>
     ingestedRow({ id: `${OTEL_ID}${hex12(k * 16 + n)}`, op, type, model, t: at, traceId: `${OTEL_TRACE}${hex12(FAR + k)}`, n: k % 6, failure });
@@ -381,7 +410,7 @@ function historyOf(h: number, now: number): Entry[] {
   let out = hours.get(h);
   if (out) return out;
   const rows: CallRow[] = [];
-  for (let k = h * 60; k < (h + 1) * 60; k++) {
+  for (let k = h * SLOTS; k < (h + 1) * SLOTS; k++) {
     const p = planOf(k, now);
     if (p && p.t <= blockedAt(p.caller, monthOf(p.t), now)) rows.push(...buildCall(p));
     rows.push(...otelOf(k));
@@ -439,8 +468,8 @@ export function page(o: { since?: number; until?: number; now: number; limit: nu
   return { rows, next: '' };
 }
 
-// minuteOf is the minute a history id or trace id holds, or undefined for any other id.
-function minuteOf(id: string): { k: number; otel: boolean } | undefined {
+// slotOf is the slot a history id or trace id holds, or undefined for any other id.
+function slotOf(id: string): { k: number; otel: boolean } | undefined {
   for (const [prefix, otel, shift] of [[GATEWAY_ID, false, 0], [OTEL_ID, true, 0], [GATEWAY_TRACE, false, FAR], [OTEL_TRACE, true, FAR]] as const) {
     if (!id.startsWith(prefix) || id.length !== prefix.length + 12) continue;
     const n = parseInt(id.slice(prefix.length), 16) - shift;
@@ -450,16 +479,17 @@ function minuteOf(id: string): { k: number; otel: boolean } | undefined {
   return undefined;
 }
 
-// historyRows is the history's rows of minute k that exist at now.
+// historyRows is the history's rows of slot k that exist at now. A later attempt of its call may start after the
+// slot ends, so a row is the slot's by its id.
 function historyRows(k: number, now: number): CallRow[] {
   if (k * SLOT >= now) return [];
-  return historyOf(Math.floor(k / 60), now).filter((e) => e.t < now && !inGap(e.t) && Math.floor(e.t / SLOT) === k).map((e) => e.row);
+  return historyOf(Math.floor(k / SLOTS), now).filter((e) => e.t < now && !inGap(e.t) && slotOf(e.row.id!)?.k === k).map((e) => e.row);
 }
 
 // rowsOfCall is a call's rows in attempt order, or none when no call has the id.
 export function rowsOfCall(callId: string, now = ledgerNow()): CallRow[] {
   const own = fixedEntries().filter((e) => e.t < now && e.row.call_id === callId).map((e) => e.row);
-  const at = own.length ? undefined : minuteOf(callId);
+  const at = own.length ? undefined : slotOf(callId);
   const rows = at ? historyRows(at.k, now).filter((r) => r.call_id === callId) : own;
   return rows.sort((a, b) => (a.attempt ?? 0) - (b.attempt ?? 0));
 }
@@ -467,7 +497,7 @@ export function rowsOfCall(callId: string, now = ledgerNow()): CallRow[] {
 // rowsOfTrace is every row with the trace id, newest first.
 export function rowsOfTrace(traceId: string, now = ledgerNow()): CallRow[] {
   const own = fixedEntries().filter((e) => e.t < now && e.row.trace_id === traceId).map((e) => e.row);
-  const at = own.length ? undefined : minuteOf(traceId);
+  const at = own.length ? undefined : slotOf(traceId);
   const rows = at ? historyRows(at.k, now).filter((r) => r.trace_id === traceId) : own;
   return rows.sort((a, b) => Date.parse(b.started_at!) - Date.parse(a.started_at!));
 }

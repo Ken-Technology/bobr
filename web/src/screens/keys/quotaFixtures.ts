@@ -4,7 +4,8 @@
 // The demo's quotas: GET and PUT /admin/v1/quotas as the server answers them. A quota is a budget limited to
 // one caller or one tenant, kept here by budget name; what each has spent comes from the demo's spend in the
 // demo (ledger), and in a test of a screen from a pace invented here, so a test can set a quota its caller is
-// already past. The
+// already past. In the demo a quota the table gives a share takes its limit from that spend too (ownLimits), so
+// one agent is near its quota and one over it on any day. The
 // keys fixture shares its store, so a key rename moves the key's quota. A change set of quotas is undone
 // through the store too, as the server reverts budgets. The Budgets screen keeps its own store and lists these
 // beside its own (quotaBudgets). Only fixtures mode and tests import this file.
@@ -82,13 +83,15 @@ function quotaOf(budget: string, spec: BudgetSpec): Quota {
 }
 
 // SEEDS are the demo's quotas (src/fixtures/demo.ts): two keys the demo spend names, a person past a small quota,
-// bobr's own eval caller and a tenant with no calls yet, and a tenant.
-const SEEDS: [Field, string, QuotaRequest][] = QUOTAS;
+// bobr's own eval caller and a tenant with no calls yet, a tenant, and two agents whose limit follows their spend
+// in the demo.
+const SEEDS = QUOTAS;
 
-// newQuotaStore is a store of quotas, the seeds in it unless seed is false.
-export function newQuotaStore(seed = true): QuotaStore {
+// newQuotaStore is a store of quotas, the seeds in it unless seed is false. A seed with a share takes its limit
+// from the ledger, so only the demo's store (ledger) has it.
+export function newQuotaStore(seed = true, ledger = false): QuotaStore {
   const store: QuotaStore = new Map();
-  if (seed) for (const [f, v, r] of SEEDS) store.set(quotaBudgetName(f, v), { version: 1, spec: specOf(f, v, r) });
+  if (seed) for (const [f, v, r] of SEEDS) if (ledger || !r.share) store.set(quotaBudgetName(f, v), { version: 1, spec: specOf(f, v, r) });
   return store;
 }
 
@@ -139,6 +142,24 @@ let nextChange = 9500;
 let live: QuotaStore = new Map();
 // liveLedger is whether those routes count what a quota has spent from the demo's ledger.
 let liveLedger = false;
+// unset is whether the demo's limits that follow its spend are still to be set.
+let unset = false;
+
+// ownLimits sets, once, the limit of each quota the table gives a share: the limit its caller's spend so far in
+// the demo's ledger is that share of, to two digits as a person would write it. So pr-reviewer is past its alert
+// line and ide-assist over its limit on any day of the month, not only late in it. It waits for the first read,
+// when every fixture has put its calls in the ledger. A caller that has spent nothing keeps the limit written in
+// the table.
+function ownLimits(): void {
+  if (!unset) return;
+  unset = false;
+  for (const [field, value, r] of SEEDS) {
+    const q = live.get(quotaBudgetName(field, value));
+    if (!r.share || !q) continue;
+    const limit = Number((operatorSpend(field, value, windowStart(r.window, new Date())) / r.share).toPrecision(2));
+    if (limit > 0) q.spec.limit = limit;
+  }
+}
 // budgets is the store the budget kind had before the quotas took it: the Budgets screen's.
 let budgets: SetKindStore | undefined;
 
@@ -150,6 +171,7 @@ const isQuota = (name: string) => name.startsWith('quota.');
 const QUOTA_SETS: SetKindStore = {
   get: (name) => {
     if (!isQuota(name)) return budgets?.get(name);
+    ownLimits();
     const b = live.get(name);
     return b && { version: b.version, spec: JSON.parse(JSON.stringify(b.spec)) as BudgetSpec };
   },
@@ -190,6 +212,7 @@ export function quotaShaped(name: string, spec: BudgetSpec): boolean {
 // quotaBudgets is each quota the latest quota routes hold, as the budgets it is, in name order, with what it has
 // spent in its window and the share of its limit: the rows the Budgets list shows beside its own.
 export function quotaBudgets(): { name: string; version: number; spec: BudgetSpec; spent: number; share: number }[] {
+  ownLimits();
   return [...live].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, b]) => {
     const q = quotaOf(name, b.spec);
     return { name, version: b.version, spec: b.spec, spent: q.spent_usd, share: q.share };
@@ -202,9 +225,11 @@ export function quotaBudgets(): { name: string; version: number; spec: BudgetSpe
 export function quotaRoutes(store: QuotaStore, ledger = false): FixtureRoute[] {
   live = store;
   liveLedger = ledger;
+  unset = ledger;
   const was = registerSetKind('budget', QUOTA_SETS);
   if (was && was !== QUOTA_SETS) budgets = was;
   const put = (req: ApiRequest) => {
+    ownLimits();
     let r: QuotaRequest;
     try {
       r = JSON.parse(req.body ?? '') as QuotaRequest;
@@ -243,7 +268,10 @@ export function quotaRoutes(store: QuotaStore, ledger = false): FixtureRoute[] {
   return [
     {
       method: 'GET', path: '/admin/v1/quotas',
-      reply: () => ({ body: { quotas: [...store].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, s]) => quotaOf(name, s.spec)) } }),
+      reply: () => {
+        ownLimits();
+        return { body: { quotas: [...store].sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, s]) => quotaOf(name, s.spec)) } };
+      },
     },
     { method: 'PUT', path: '/admin/v1/quotas', reply: put },
   ];
@@ -251,5 +279,5 @@ export function quotaRoutes(store: QuotaStore, ledger = false): FixtureRoute[] {
 
 // quotaFixtures is the quota routes on a store of their own, for tests without the keys fixture.
 export function quotaFixtures(seed = true, ledger = false): FixtureRoute[] {
-  return quotaRoutes(newQuotaStore(seed), ledger);
+  return quotaRoutes(newQuotaStore(seed, ledger), ledger);
 }

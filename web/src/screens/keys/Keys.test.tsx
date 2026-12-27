@@ -98,7 +98,7 @@ describe('keys', () => {
   it('lists live keys, and revoked keys under Revoked, with who made and revoked each, never a whole key', async () => {
     const { calls, user } = renderWithApp({ routes: keyFixtures(), hash: '#/agents' });
     await shown();
-    expect([...names()].sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']);
+    expect([...names()].sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'ide-assist', 'ops-agent', 'pr-reviewer', 'shop-search', 'support-bot']);
     const ci = row('ci-deploy');
     // The key's first 12 characters are on the name's hover.
     expect(within(ci).getByText('ci-deploy').getAttribute('title')).toBe('ci-deploy, bobr_Zp81mKr…');
@@ -213,7 +213,7 @@ describe('keys', () => {
     };
     renderWithApp({ routes: [broken, ...keyFixtures()], hash: '#/agents' });
     await shown();
-    expect(names()).toHaveLength(4);
+    expect(names()).toHaveLength(8);
     // No author on any key's date.
     withCreated();
     const dates = names().map((n) => cell(n!, 'Created').querySelector('.ky-nw')!.getAttribute('title'));
@@ -236,9 +236,9 @@ describe('the three tabs', () => {
     await renderSettled({ routes: all(), hash: '#/agents' });
     const tabs = within(screen.getByRole('navigation', { name: 'Agents' })).getAllByRole('link');
     // Each tab says how many rows it lists.
-    expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Agents 4', '#/agents'], ['API keys 1', '#/keys'], ['People 2', '#/people']]);
-    expect([...names()].sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'support-bot']);
-    expect(counted()).toBe('4 agents');
+    expect(tabs.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([['Agents 8', '#/agents'], ['API keys 1', '#/keys'], ['People 4', '#/people']]);
+    expect([...names()].sort()).toEqual(['admin', 'ci-deploy', 'dashboard-reader', 'ide-assist', 'ops-agent', 'pr-reviewer', 'shop-search', 'support-bot']);
+    expect(counted()).toBe('8 agents');
     cleanup();
     await renderSettled({ routes: all(), hash: '#/keys' });
     expect(names('API keys')).toEqual(['checkout-web']);
@@ -247,7 +247,7 @@ describe('the three tabs', () => {
     await renderSettled({ routes: all(), hash: '#/people' });
     expect(names('People')).toContain('ana@example.com');
     expect(names('People')).not.toContain('support-bot');
-    expect(counted()).toBe('2 people');
+    expect(counted()).toBe('4 people');
   });
 
   it('fills one button a tab, last: Connect an agent on Agents, New key on API keys, none on People', async () => {
@@ -337,7 +337,7 @@ describe('the three tabs', () => {
     expect(screen.queryByRole('link', { name: /revoked$/ })).toBeNull();
     await scope(user, 'Live');
     expect(location.hash).toBe('#/agents?role=change');
-    expect([...names()].sort()).toEqual(['ci-deploy', 'support-bot']);
+    expect([...names()].sort()).toEqual(['ci-deploy', 'ops-agent', 'pr-reviewer', 'support-bot']);
   });
 
   it('searches as you type, without a history entry per letter', async () => {
@@ -347,22 +347,22 @@ describe('the three tabs', () => {
     expect(names()).toEqual(['support-bot']);
     expect(location.hash).toBe('#/agents?q=bot');
     expect(history.length).toBe(entries);
-    expect(counted()).toBe('1 of 4 agents');
+    expect(counted()).toBe('1 of 8 agents');
     // The plain words look in the client's words too.
     await user.clear(screen.getByPlaceholderText('Search agents'));
     await user.type(screen.getByPlaceholderText('Search agents'), 'codex');
-    expect(names()).toEqual(['ci-deploy']);
+    expect(names()).toEqual(['pr-reviewer', 'ci-deploy']);
   });
 
   it('filters by a field from the address, keeps the scope, and clears', async () => {
     await renderSettled({ routes: all(), hash: '#/agents?client=codex' });
-    expect(names()).toEqual(['ci-deploy']);
+    expect(names()).toEqual(['pr-reviewer', 'ci-deploy']);
     cleanup();
     await renderSettled({ routes: all(), hash: '#/agents?status=stale' });
     expect(names()).toEqual(['dashboard-reader']);
     cleanup();
     await renderSettled({ routes: all(), hash: '#/agents?q=calls%3A%3E0' });
-    expect(names()).toEqual(['support-bot']);
+    expect(names()).toEqual(['pr-reviewer', 'ide-assist', 'support-bot', 'shop-search', 'ops-agent']);
     cleanup();
     const { user } = await renderSettled({ routes: all(), hash: '#/agents?show=revoked&role=call' });
     expect(screen.getByText('No agents match')).toBeTruthy();
@@ -405,7 +405,7 @@ describe('the three tabs', () => {
     expect(value('odd-runner', 'Client')).toBe('constructor');
     // Sorted by Client, by the words each cell shows; a key with no client comes first.
     await user.click(within(within(table()).getByRole('columnheader', { name: /Client/ })).getByRole('button'));
-    expect(names().map((n) => value(n!, 'Client'))).toEqual(['–', '–', 'Claude Code', 'Codex', 'constructor']);
+    expect(names().map((n) => value(n!, 'Client'))).toEqual(['–', '–', '–', 'Claude Code', 'Codex', 'Codex', 'constructor', 'Cursor', 'OpenAI SDK']);
     // The search reads a client's words.
     await user.type(screen.getByPlaceholderText('Search agents'), 'constr');
     expect(names()).toEqual(['odd-runner']);
@@ -414,7 +414,7 @@ describe('the three tabs', () => {
     await user.click(screen.getByRole('button', { name: 'Add filter' }));
     await user.selectOptions(screen.getByLabelText('Field'), 'Client');
     const values = screen.getByRole('combobox', { name: 'Value' }) as HTMLSelectElement;
-    expect([...values.options].map((o) => o.textContent)).toEqual(['Claude Code', 'Codex', 'constructor']);
+    expect([...values.options].map((o) => o.textContent)).toEqual(['Claude Code', 'Codex', 'constructor', 'Cursor', 'OpenAI SDK']);
     await user.selectOptions(values, 'constructor');
     await user.click(screen.getByRole('button', { name: 'Add' }));
     expect(names()).toEqual(['odd-runner']);

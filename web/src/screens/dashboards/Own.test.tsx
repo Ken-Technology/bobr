@@ -102,11 +102,12 @@ describe("the project's own dashboards", () => {
     ]);
     // The support operations' models route to two vendors.
     expect(within(screen.getByRole('list', { name: 'Calls by vendor' })).getAllByRole('listitem')).toHaveLength(2);
-    // support.classify streams nothing: its row says it has no time to first token, and draws a dash, not 0 ms.
+    // support.classify and support.draft stream nothing: each row says it has no time to first token, and draws a
+    // dash, not 0 ms.
     const ttft = within(screen.getByRole('list', { name: 'TTFT p95 by operation' }));
-    expect(ttft.getAllByRole('link').map((a) => a.getAttribute('aria-label'))).toEqual([
-      expect.stringMatching(/^support\.reply, \d+ ms$/), 'support.classify, no value',
-    ]);
+    const labels = ttft.getAllByRole('link').map((a) => a.getAttribute('aria-label'));
+    expect(labels.filter((l) => /^support\.reply, \d+ ms$/.test(l ?? ''))).toHaveLength(1);
+    expect(labels.filter((l) => !l?.startsWith('support.reply')).sort()).toEqual(['support.classify, no value', 'support.draft, no value']);
     expect(ttft.getByRole('link', { name: 'support.classify, no value' }).textContent).toContain('\u2013');
     expect(ttft.getByRole('link', { name: 'support.classify, no value' }).textContent).not.toMatch(/\d/);
     // The one filled button is Add chart, last in the header's actions, after the dashboard's own menu.
