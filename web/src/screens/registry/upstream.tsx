@@ -9,7 +9,8 @@ import { dateShort } from '../../lib/format';
 import { useSharedGet } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { ChangeLine } from '../../ui/ChangeLine';
-import { Icon, Pill } from '../../ui/kit';
+import { Icon } from '../../ui/kit';
+import { StatusMark } from '../../ui/StatusIcon';
 import { inboxHref } from '../inbox/links';
 import { replaceHref } from '../replace/replace';
 
@@ -53,15 +54,29 @@ export function stateTitle(s: ModelState, now = new Date()): string {
   }
 }
 
-// needsLook: a state other than up to date, which the list draws as a pill and the page links to the inbox.
+// needsLook: a state other than up to date, which the list says in plain words and the page links to the inbox.
 export const needsLook = (s: ModelState | undefined): s is ModelState => !!s && s.state !== 'up_to_date';
 
-// UpstreamState is a model's upstream state on the Models list. Every state that needs a look is amber: it waits on a
-// person, and the model's page says it in an amber line. Violet is only for selection, focus and the active tab.
-export function UpstreamState({ s }: { s?: ModelState }): ReactElement | null {
-  if (!s) return null;
-  if (!needsLook(s)) return <span className="faint">{stateText(s)}</span>;
-  return <Pill tone="amber" title={stateTitle(s)}>{stateText(s)}</Pill>;
+// UpstreamStatus is a model's upstream state as the app's one status mark (ui/StatusIcon.tsx), for its row on the
+// Models list and, with word, beside its page's title. The tone is statusOf's reading of the state as the API sends
+// it (ui/status.ts): this file keeps no tone of its own. Its name is the state in words; its tooltip says more. A
+// model the upstream pass has no state for is the empty ring.
+export function UpstreamStatus({ s, word }: { s?: ModelState; word?: boolean }): ReactElement {
+  if (!s) return <StatusMark value={undefined} label="Not checked upstream" word={word} />;
+  return <StatusMark value={s.state} label={stateText(s)} title={stateTitle(s)} word={word} />;
+}
+
+// UpstreamState is a model's upstream state in words, in the Upstream column of the Models list: plain for a state
+// that needs a look, faint for up to date. The row's mark carries the tone; the tooltip says more.
+export function UpstreamState({ s }: { s: ModelState }): ReactElement {
+  return <span className={needsLook(s) ? undefined : 'faint'} title={stateTitle(s)}>{stateText(s)}</span>;
+}
+
+// UpstreamHeader is the model page's state beside its title: the mark with its word, once the states are read. A
+// model the pass has no state for, and a read that failed, draw nothing.
+export function UpstreamHeader({ name }: { name: string }): ReactElement | null {
+  const s = useUpstreamStates()?.get(name);
+  return s ? <UpstreamStatus s={s} word /> : null;
 }
 
 // INBOX_KIND is the inbox kind behind each state that needs a look.
@@ -100,8 +115,8 @@ export function UpstreamNotice({ name }: { name: string }): ReactElement | null 
       <Icon name="info" size={16} />
       <p className="rg-unmet-h">
         <ChangeLine text={noticeText(name, s)} />
-        {review && <a className="link rg-upn-a" href={switchHref(name, s)}>Review switch</a>}
-        {inbox && <a className="link rg-upn-a" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
+        {review && <a className="qlink rg-upn-a" href={switchHref(name, s)}>Review switch</a>}
+        {inbox && <a className="qlink rg-upn-a" href={inboxHref({ group: 'models', kind: INBOX_KIND[s.state] })}>Open in inbox</a>}
       </p>
     </div>
   );

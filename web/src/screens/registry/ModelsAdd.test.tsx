@@ -17,22 +17,33 @@ const noModels: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/model',
 const header = () => document.querySelector('header.hdr') as HTMLElement;
 
 describe('adding a model from the Models list', () => {
-  it('links the header to the Catalog for a role that may add models', async () => {
+  it('has one filled button, last in the header, that goes where a model is added: the Catalog', async () => {
     await renderSettled({ routes: [signedInAs('change'), ...registry, ...spend], hash: '#/models' });
-    expect(within(header()).getByRole('link', { name: 'Add from the Catalog' }).getAttribute('href')).toBe('#/catalog');
+    const add = within(header()).getByRole('link', { name: 'Add a model' });
+    expect([add.getAttribute('href'), add.className]).toEqual(['#/catalog', 'btn pri sm']);
+    expect(header().querySelector('.acts')!.lastElementChild).toBe(add);
+    // The screen (the header included) is drawn inside div.rg: it holds one filled button.
+    expect([...document.querySelectorAll('.rg .btn.pri')]).toEqual([add]);
   });
 
-  it('says where models come from when there are none', async () => {
+  it('says where models come from when there are none, with the one filled button in the empty state', async () => {
     await renderSettled({ routes: [signedInAs('change'), noModels, ...registry, ...spend], hash: '#/models' });
-    expect(screen.getByText('No models yet.')).toBeTruthy();
-    expect(screen.getByText('Open a model in the Catalog and pick Add to project.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Add one from the Catalog' }).getAttribute('href')).toBe('#/catalog');
+    const empty = screen.getByText('No models yet').closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('Open a model in the Catalog and pick Add to project.');
+    const add = within(empty).getByRole('link', { name: 'Add a model' });
+    expect([add.getAttribute('href'), add.className]).toEqual(['#/catalog', 'btn pri']);
+    // The header leaves its own button out, so the page has one filled button. No toolbar over an empty project.
+    expect(within(header()).queryByRole('link', { name: 'Add a model' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Models' })).toBeNull();
   });
 
-  it('offers the read role no way to add', async () => {
+  it('tells the read role who may add, and offers it no button', async () => {
     await renderSettled({ routes: [signedInAs('read'), noModels, ...registry, ...spend], hash: '#/models' });
-    expect(screen.getByText('No models yet.')).toBeTruthy();
+    const empty = screen.getByText('No models yet').closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('A person with the change role adds models from the Catalog.');
     expect(screen.queryByText('Open a model in the Catalog and pick Add to project.')).toBeNull();
-    expect(screen.queryByRole('link', { name: /from the Catalog/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add a model' })).toBeNull();
+    expect(empty.querySelector('.empty-a')).toBeNull();
   });
 });

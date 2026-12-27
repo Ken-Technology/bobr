@@ -117,13 +117,15 @@ describe('models list', () => {
   it('is a table with a filter: the type chips and the filter field narrow it', async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/models?type=embedding' });
     const table = await screen.findByRole('table', { name: 'Models' });
-    expect([...table.querySelectorAll('a.rg-name')].map((a) => a.textContent)).toEqual(['embed-1']);
+    expect([...table.querySelectorAll('.dtbl-title a')].map((a) => a.textContent)).toEqual(['embed-1']);
     const chips = screen.getByRole('group', { name: 'Types' });
     expect(chips.classList.contains('seg')).toBe(true);
     expect(within(chips).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
       ['All 3', 'false'], ['Chat 2', 'false'], ['Embedding 1', 'true'],
     ]);
-    expect((screen.getByRole('textbox', { name: 'Filter models' }) as HTMLInputElement).value).toBe('type:embedding');
+    // The type is the switch's: the search field holds only words, and no chip repeats the type.
+    expect((screen.getByRole('textbox', { name: 'Search models' }) as HTMLInputElement).value).toBe('');
+    expect(document.querySelector('.fchip')).toBeNull();
     await user.click(within(chips).getByRole('button', { name: 'Chat 2' }));
     await waitFor(() => expect(location.hash).toBe('#/models?type=chat'));
   });
@@ -268,7 +270,7 @@ describe('models list: what the filter shows and ticks', () => {
     method: 'GET', path: '/admin/v1/objects/model',
     reply: () => ({ body: [...MODELS, model('small-9', 1, { types: ['chat'], aliases: ['acme-fast'], route: [{ vendors: [{ vendor: 'fake-b', vendor_model: 'b-small' }] }] })] }),
   };
-  const shown = () => [...screen.getByRole('table', { name: 'Models' }).querySelectorAll('a.rg-name')].map((a) => a.textContent);
+  const shown = () => [...screen.getByRole('table', { name: 'Models' }).querySelectorAll('.dtbl-title a')].map((a) => a.textContent);
 
   it('matches free text against the name, the catalog id and the aliases, and the vendor facet against the route', async () => {
     renderWithApp({ routes: [ALIASED, ...routes([])], hash: '#/models?q=swift' });
@@ -316,5 +318,157 @@ describe('models list: what the filter shows and ticks', () => {
     const done = await screen.findByText(/Set 1 model to follow vendor prices\./);
     expect(done.closest('[role="status"]')!.textContent).not.toContain('One entry in history.');
     expect(JSON.parse(posts[1].body!).writes).toHaveLength(1);
+  });
+});
+
+describe('models list: built as every list is', () => {
+  const toolbar = () => screen.getByRole('toolbar', { name: 'Models' });
+  const table = () => screen.getByRole('table', { name: 'Models' });
+  const shown = () => [...table().querySelectorAll('.dtbl-title a')].map((a) => a.textContent);
+  const search = () => screen.getByRole('textbox', { name: 'Search models' }) as HTMLInputElement;
+  const foot = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
+
+  it('puts the toolbar under the header and the table edge to edge in the list body, with the count under it', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    const tb = toolbar();
+    expect(tb.parentElement?.className).toBe('rg');
+    const body = tb.nextElementSibling as HTMLElement;
+    expect(body.classList.contains('lbody')).toBe(true);
+    expect(body.contains(table())).toBe(true);
+    expect(table().closest('.card, .content')).toBeNull();
+    expect(table().classList.contains('sticky')).toBe(true);
+    expect(tb.firstElementChild).toBe(screen.getByRole('group', { name: 'Types' }));
+    expect(within(tb).getByRole('textbox', { name: 'Search models' })).toBeTruthy();
+    expect(within(tb).getByRole('button', { name: 'Add filter' })).toBeTruthy();
+    expect(within(tb).getByRole('button', { name: 'Columns' })).toBeTruthy();
+    expect(within(tb).getByRole('button', { name: 'Row height: Comfortable' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Filter models' })).toBeNull();
+    expect(foot()).toBe('3 models');
+  });
+
+  it('draws a name as a plain link to its page and each vendor of the route as a tag', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models' });
+    const name = await screen.findByRole('link', { name: 'mid-1' });
+    expect([name.getAttribute('href'), name.className, name.closest('th')?.className]).toEqual(['#/models/mid-1', 'dtbl-link', 'dtbl-title dtbl-cut']);
+    const row = name.closest('tr') as HTMLElement;
+    expect(row.querySelector('.mono')).toBeNull();
+    expect([...row.querySelectorAll('.mb-tier')].map((t) => [...t.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])))
+      .toEqual([[['fake-a', '#/vendors/fake-a', 'chip ol']], [['fake-c', '#/vendors/fake-c', 'chip ol']]]);
+  });
+
+  it('says where each cell goes in a phone row: the types end the first line, the prices carry their labels, the tags and the state need none', async () => {
+    renderWithApp({ routes: routes([]), hash: '#/models' });
+    const row = (await screen.findByRole('link', { name: 'large-1' })).closest('tr') as HTMLElement;
+    const cells = [...row.querySelectorAll('td:not(.dtbl-ck):not(.dtbl-ic)')];
+    expect(cells.map((c) => [c.querySelector('.dtbl-lbl')?.textContent, c.classList.contains('dtbl-aside'), c.classList.contains('dtbl-named')])).toEqual([
+      ['Types', true, false], ['In, per 1M', false, true], ['Out, per 1M', false, true], ['Route', false, false], ['Upstream', false, false],
+    ]);
+    expect(row.querySelector('.hide-phone')).toBeNull();
+  });
+
+  it('adds a vendor with Add filter, beside the type of the switch, and takes it away with its chip', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models?type=chat' });
+    await screen.findByRole('table', { name: 'Models' });
+    expect(shown()).toEqual(['large-1', 'mid-1']);
+    expect(foot()).toBe('2 of 3 models');
+    await user.click(within(toolbar()).getByRole('button', { name: 'Add filter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add filter' });
+    // The builder offers the vendor only: the type is the switch's.
+    expect([...within(dialog).getByRole('combobox', { name: 'Field' }).querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Vendor']);
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Value' }), 'fake-c');
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(location.hash).toBe('#/models?type=chat&vendor=fake-c'));
+    await waitFor(() => expect(shown()).toEqual(['mid-1']));
+    // One chip, the vendor's: the type is the switch's.
+    expect([...document.querySelectorAll('.fchip')].map((c) => c.textContent)).toEqual(['Vendor is fake-c']);
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Vendor is fake-c' }));
+    await waitFor(() => expect(location.hash).toBe('#/models?type=chat'));
+    await waitFor(() => expect(shown()).toEqual(['large-1', 'mid-1']));
+  });
+
+  it('takes a typed type:embedding on Enter, as the old filter box did: the switch moves and the field empties', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    await user.type(search(), 'type:embedding{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/models?type=embedding'));
+    await waitFor(() => expect(shown()).toEqual(['embed-1']));
+    expect(within(screen.getByRole('group', { name: 'Types' })).getByRole('button', { name: 'Embedding 1' }).getAttribute('aria-pressed')).toBe('true');
+    expect(search().value).toBe('');
+    expect(document.querySelector('.fchip')).toBeNull();
+  });
+
+  it('keeps the vendor when the switch changes the type, and writes the type first in the address', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models?vendor=fake-a' });
+    await screen.findByRole('table', { name: 'Models' });
+    await user.click(within(screen.getByRole('group', { name: 'Types' })).getByRole('button', { name: 'Chat 2' }));
+    await waitFor(() => expect(location.hash).toBe('#/models?type=chat&vendor=fake-a'));
+    await waitFor(() => expect(shown()).toEqual(['large-1', 'mid-1']));
+    await user.click(within(screen.getByRole('group', { name: 'Types' })).getByRole('button', { name: 'All 3' }));
+    await waitFor(() => expect(location.hash).toBe('#/models?vendor=fake-a'));
+  });
+
+  it('searches by plain words as they are typed', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    await user.type(search(), 'swift');
+    await waitFor(() => expect(location.hash).toBe('#/models?q=swift'));
+    await waitFor(() => expect(shown()).toEqual(['large-1']));
+  });
+
+  it('hides a column from the columns menu and keeps the choice; the status and the name cannot be hidden', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    expect(((await screen.findByRole('checkbox', { name: 'Status' })) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'Model' }) as HTMLInputElement).disabled).toBe(true);
+    await user.click(screen.getByRole('checkbox', { name: 'Route' }));
+    await waitFor(() => expect(within(table()).queryByRole('columnheader', { name: 'Route' })).toBeNull());
+    expect(localStorage.getItem('bobr-cols:models')).toContain('route');
+    expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
+  });
+
+  it('draws compact rows when the row height says so', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await screen.findByRole('table', { name: 'Models' });
+    await user.click(screen.getByRole('button', { name: 'Row height: Comfortable' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Compact' }));
+    await waitFor(() => expect(table().classList.contains('compact')).toBe(true));
+  });
+
+  it('says when nothing matches, under the toolbar, with the way back to the whole list', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models?type=chat&q=zzz' });
+    const empty = (await screen.findByText('No models match')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('Nothing matches these filters.');
+    expect(search().value).toBe('zzz');
+    await user.click(within(empty).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(location.hash).toBe('#/models'));
+    await waitFor(() => expect(shown()).toEqual(['embed-1', 'large-1', 'mid-1']));
+  });
+
+  it('docks the bar of ticked rows under the list', async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await tick(user, 'large-1');
+    const dock = bar().parentElement as HTMLElement;
+    expect(dock.className).toBe('mb-dock');
+    expect(dock.previousElementSibling?.classList.contains('lbody')).toBe(true);
+  });
+
+  it("takes the last apply's toast away when the next action starts: the list is on useBulk", async () => {
+    const { user } = renderWithApp({ routes: routes([]), hash: '#/models' });
+    await tick(user, 'large-1', 'mid-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Follow vendor prices' }));
+    const dialog = screen.getByRole('dialog', { name: 'Follow vendor prices · 2 models' });
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 2 changes' }));
+    const said = await screen.findByText(/Set 2 models to follow vendor prices\./);
+    expect(within(said.closest('.toast') as HTMLElement).getByRole('button', { name: 'Undo all 2' })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // An apply clears the ticks; the toast stays until the next action's drawer opens.
+    await tick(user, 'embed-1');
+    await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('dialog', { name: 'Delete · 1 model' })).toBeTruthy();
+    expect(screen.queryByText(/Set 2 models to follow vendor prices\./)).toBeNull();
   });
 });

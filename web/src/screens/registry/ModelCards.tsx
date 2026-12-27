@@ -140,7 +140,7 @@ export function CatalogFactsCard({ id, detail }: { id: string | undefined; detai
   if (!detail.data) return frame(null);
   return (
     <Facts m={detail.data.model} title="Catalog facts">
-      <p className="rg-facts-foot"><a className="link" href={identityHref(id)}>Open in the catalog</a></p>
+      <p className="rg-facts-foot"><a className="qlink" href={identityHref(id)}>Open in the catalog</a></p>
     </Facts>
   );
 }

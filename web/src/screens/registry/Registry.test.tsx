@@ -503,19 +503,23 @@ describe('registry: screens', () => {
     expect(JSON.parse(writes[0].body!)).toEqual({ spec: { capture_days: 14 }, expected_version: 0 });
   });
 
-  // cellsOf is what a models list row says in each column, the checkbox and the labels a phone shows left out;
-  // listPrice is the price it shows.
+  // cellsOf is what a models list row says in each column, the checkbox, the status mark and the labels a phone
+  // shows left out; listPrice is the price it shows; routeOf is its route, the vendor tags of each tier.
   const cellsOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('th, td')]
-    .filter((c) => !c.classList.contains('dtbl-ck')).map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
+    .filter((c) => !c.classList.contains('dtbl-ck') && !c.classList.contains('dtbl-ic')).map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
   const listPrice = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-price > span')!;
+  const routeOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('.mb-tier')]
+    .map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent));
 
   it('lists the models with every tier of their route and prices in cents', async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     await screen.findByRole('link', { name: 'large-1' });
-    expect([cellsOf('large-1')[0], cellsOf('large-1')[1], cellsOf('large-1')[4]]).toEqual(['large-1', 'chat', 'fake-a, fake-b → fake-c']);
+    expect([cellsOf('large-1')[0], cellsOf('large-1')[1]]).toEqual(['large-1', 'chat']);
+    expect(routeOf('large-1')).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
     expect(listPrice('large-1').textContent).toBe('$3.00');
     expect(cellsOf('large-1')[3]).toBe('$15.00');
-    expect([cellsOf('small-1')[0], cellsOf('small-1')[1], cellsOf('small-1')[4]]).toEqual(['small-1', 'chat', 'fake-b']);
+    expect([cellsOf('small-1')[0], cellsOf('small-1')[1]]).toEqual(['small-1', 'chat']);
+    expect(routeOf('small-1')).toEqual([['fake-b']]);
     expect(listPrice('small-1').textContent).toBe('$0.20');
     expect(cellsOf('small-1')[3]).toBe('$0.80');
     expect(screen.getByRole('columnheader', { name: 'In, per 1M' })).toBeTruthy();
@@ -525,10 +529,10 @@ describe('registry: screens', () => {
   it("links each vendor of a model's route on the Models list, by tier", async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     const row = (await screen.findByRole('link', { name: 'large-1' })).closest('tr') as HTMLElement;
-    expect([...row.querySelectorAll('.rg-route a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
-      ['fake-a', '#/vendors/fake-a'], ['fake-b', '#/vendors/fake-b'], ['fake-c', '#/vendors/fake-c'],
+    expect([...row.querySelectorAll('.mb-route a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+      ['fake-a', '#/vendors/fake-a', 'chip ol'], ['fake-b', '#/vendors/fake-b', 'chip ol'], ['fake-c', '#/vendors/fake-c', 'chip ol'],
     ]);
-    expect(row.querySelector('.rg-route')?.textContent).toBe('fake-a, fake-b → fake-c');
+    expect(routeOf('large-1')).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
     expect(row.querySelector('td .rg-types')).not.toBeNull();
   });
 
@@ -766,7 +770,7 @@ describe('registry: screens', () => {
     expect(listPrice('mix-1').textContent).toBe('$1.00');
     expect(cellsOf('mix-1')[3]).toBe('$2.00');
     expect(listPrice('mix-1').parentElement!.querySelector('small')?.textContent).toBe('Included at some vendors');
-    expect(cellsOf('mix-1')[4]).toBe('fake-a → fake-b');
+    expect(routeOf('mix-1')).toEqual([['fake-a'], ['fake-b']]);
   });
 
   it('keeps a unit price the In and Out columns leave out in the title of In', async () => {
@@ -1052,7 +1056,7 @@ describe('registry: changes', () => {
       method: 'GET', path: '/admin/v1/objects/model', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }),
     };
     renderWithApp({ routes: [failing, ...routes([])], hash: '#/models' });
-    expect(await screen.findByText('the store is down')).toBeTruthy();
+    expect(await screen.findByText(/the store is down/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 

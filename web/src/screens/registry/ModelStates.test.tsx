@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
+import { statusOf } from '../../ui/status';
 import { inboxItems, upstreamModelRoutes, upstreamModels } from '../inbox/fixtures';
 import { fixtures as registry } from './fixtures';
-import { type ModelState, stateText, stateTitle } from './upstream';
+import { type ModelState, stateText, stateTitle, UpstreamStatus } from './upstream';
 
 const s = (over: Partial<ModelState>): ModelState => ({
   model: 'small-1', state: 'up_to_date', item_id: '', retires_at: '', newer: '', price: 'follows', price_vendor: 'fake-b', vendor: '', new_model: '',
@@ -20,6 +21,11 @@ const NOW = new Date('2026-12-16T10:00:00Z');
 const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
 // upstreamOf is the Upstream cell of a model's row.
 const upstreamOf = (name: string) => [...rowOf(name).querySelectorAll('td')].pop() as HTMLElement;
+// markOf is the status mark of a model's row: its tone, its name and its tooltip.
+const markOf = (name: string) => {
+  const i = rowOf(name).querySelector('.dtbl-ic [data-tone]');
+  return [i?.getAttribute('data-tone'), i?.getAttribute('aria-label'), i?.getAttribute('title')];
+};
 // notice is the model page's amber upstream line, once the states are read.
 const notice = async () => {
   await waitFor(() => expect(document.querySelector('.rg-upn')).not.toBeNull());
@@ -49,7 +55,7 @@ describe('model upstream states', () => {
     expect(stateTitle(s({ state: 'retiring', retires_at: '2026-12-16' }), NOW)).toBe('Retires on 2026-12-16');
   });
 
-  it('shows a state per model on the list', async () => {
+  it('shows a state per model on the list: the status mark first in the row, and the state in words', async () => {
     renderWithApp({ hash: '#/models', routes: [...upstreamModelRoutes(), ...registry] });
     await screen.findByText('Newer version');
     expect(screen.getByRole('columnheader', { name: 'Upstream' })).toBeTruthy();
@@ -57,6 +63,14 @@ describe('model upstream states', () => {
     expect(within(upstreamOf('large-1')).getByText('Price changed')).toBeTruthy();
     expect(within(upstreamOf('mid-1')).getByText(/^Retiring /)).toBeTruthy();
     expect(within(upstreamOf('small-2')).getByText('Up to date')).toBeTruthy();
+    // The mark is the app's one status mark: its tone is statusOf's reading of the state as the API sends it, its
+    // name the state in words, its tooltip the long form. The screen keeps no tone map of its own.
+    expect(markOf('small-2')).toEqual([statusOf('up_to_date').tone, 'Up to date', 'Nothing new upstream']);
+    expect(markOf('small-1')).toEqual([statusOf('newer_version').tone, 'Newer version', 'A newer version is out: small-1-1214']);
+    expect(markOf('large-1').slice(0, 2)).toEqual([statusOf('price_changed').tone, 'Price changed']);
+    // The mark's column is just before the name, under a header that is read and not drawn.
+    expect(rowOf('small-1').querySelector('.dtbl-ic')?.nextElementSibling?.classList.contains('dtbl-title')).toBe(true);
+    expect(screen.getByRole('columnheader', { name: 'Status' }).classList.contains('dtbl-ic')).toBe(true);
   });
 
   it.each([
@@ -103,6 +117,17 @@ describe('model upstream states', () => {
     expect(within(row).queryByRole('link', { name: 'Review switch' })).toBeNull();
   });
 
+  it("says the state beside the model page's title, the mark and its word", async () => {
+    renderWithApp({ hash: '#/models/small-1', routes: [...upstreamModelRoutes(), ...registry] });
+    await notice();
+    const mark = document.querySelector('header.hdr .hdr-bar .si-w') as HTMLElement;
+    expect([mark.getAttribute('data-tone'), mark.textContent, mark.getAttribute('title')])
+      .toEqual([statusOf('newer_version').tone, 'Newer version', 'A newer version is out: small-1-1214']);
+    expect(mark.previousElementSibling?.tagName).toBe('H1');
+    // The line's links are quiet ones: a link in a sentence is not violet.
+    expect([...(await notice()).querySelectorAll('a')].map((a) => a.classList.contains('link'))).not.toContain(true);
+  });
+
   it('leaves the column empty when the route fails', async () => {
     let answered = false;
     const down: FixtureRoute = {
@@ -119,16 +144,23 @@ describe('model upstream states', () => {
     expect(screen.getByRole('columnheader', { name: 'Upstream' })).toBeTruthy();
     expect(screen.queryByText('Up to date')).toBeNull();
     expect(upstreamOf('small-1').querySelector('.dtbl-v')!.textContent).toBe('–');
+    expect(rowOf('small-1').querySelector('.dtbl-ic')!.childElementCount).toBe(0);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('marks a newer version, a price change and a retirement amber, and leaves up to date plain', async () => {
+  it('says a state that needs a look in plain words and up to date faint: the mark carries the tone, not a pill', async () => {
     renderWithApp({ hash: '#/models', routes: [...upstreamModelRoutes(), ...registry] });
     await screen.findByText('Newer version');
-    expect(within(rowOf('small-1')).getByText('Newer version').className).toBe('pill am');
-    expect(within(rowOf('large-1')).getByText('Price changed').className).toBe('pill am');
-    expect(within(rowOf('mid-1')).getByText(/^Retiring /).className).toBe('pill am');
-    expect(within(rowOf('small-2')).getByText('Up to date').className).toBe('faint');
+    expect(within(upstreamOf('small-1')).getByText('Newer version').className).toBe('');
+    expect(within(upstreamOf('large-1')).getByText('Price changed').className).toBe('');
+    expect(within(upstreamOf('small-2')).getByText('Up to date').className).toBe('faint');
+    expect(upstreamOf('small-1').querySelector('.pill')).toBeNull();
+  });
+
+  it('draws the empty ring for a model the upstream pass has no state for', () => {
+    const { container } = render(<UpstreamStatus />);
+    const i = container.querySelector('[data-tone]')!;
+    expect([i.getAttribute('data-tone'), i.getAttribute('aria-label')]).toEqual(['none', 'Not checked upstream']);
   });
 
   it('reads the states once for the whole list', async () => {
@@ -144,6 +176,7 @@ describe('model upstream states', () => {
     await act(async () => {}); // the answer reaches the page
     expect(document.querySelector('.rg-upn')).toBeNull();
     expect(screen.queryByText('Upstream')).toBeNull();
+    expect(document.querySelector('header.hdr .si-w')?.textContent).toBe('Up to date');
   });
 
   it('keeps the model page whole when the route fails', async () => {
@@ -165,6 +198,7 @@ describe('model upstream states', () => {
     expect(document.querySelector('.rg-upn')).toBeNull();
     // the registry's test routes answer no live load, which says so on its own; nothing says the upstream read failed
     expect(screen.queryAllByRole('alert').filter((a) => a.textContent?.includes('no such route'))).toEqual([]);
+    expect(document.querySelector('header.hdr .si-w')).toBeNull();
   });
 
   // The demo's answer names the open inbox items it stands for, so the list and the inbox tell one story.

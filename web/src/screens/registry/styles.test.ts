@@ -136,11 +136,12 @@ describe('registry stylesheets', () => {
     expect(phone(await sheet('registry.css'))).toContain('.rg .hdr .acts > .more:first-child .more-list{right:auto;left:0}');
   });
 
-  it("keeps the Models list's toolbar inside a phone's page, with the type chips in the kit's scrolling row", async () => {
+  it("draws the Models list's toolbar with the kit, docks the bar of ticked rows under the list and hides the status header", async () => {
     const css = await sheet('models-bulk.css');
-    expect(phone(css)).toContain('.rg .mb-tb > *{min-width:0;max-width:100%}');
-    expect(phone(css)).toContain('.rg .mb-tb .filter{flex:none;width:100%}');
+    expect(css).not.toContain('.mb-tb');
     expect(css).not.toContain('.mb-chip');
+    expect(css).toContain('.rg .mb-dock > .bulk-bar{border-bottom:0;box-shadow:0 -1px 0 var(--line)}');
+    expect(css).toContain('.rg .mb-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
   });
 
   it('draws the A/B split, the variant tags and the thinking track in greys, and the chosen level in text weight 600', async () => {
