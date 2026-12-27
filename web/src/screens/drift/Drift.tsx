@@ -6,21 +6,24 @@
 // reads GET /admin/v1/verdicts/drift and writes nothing, so every role sees all of it.
 import { type ReactNode, useEffect, useState } from 'react';
 import type { OperationSpec } from '../../api/types';
+import { NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
-import { Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Pill } from '../../ui/kit';
+import { ChartCard } from '../../ui/ChartCard';
+import { Chip } from '../../ui/Chip';
+import { Select } from '../../ui/form';
+import { Button, EmptyState, ErrorState, Field, PageHeader } from '../../ui/kit';
 import { specOf, useRegistry } from '../registry/registry';
 import { dayNumber, DriftChart, short } from './DriftChart';
 import { type DriftAnswer, type DriftGroup, type DriftPoint, type DriftSeries, driftQuery, flagDays, groupDrift, valid } from './drift';
 
 const DAYS = [7, 14, 30, 90];
 const FLAGS = ['shift', 'abstain', 'disagree'];
-const TONE: Record<string, 'amber' | 'neutral' | 'violet'> = { shift: 'amber', abstain: 'neutral', disagree: 'violet' };
 const SHOWN_DAYS = 6;
 const DAY = 86_400_000;
 
 const byFlag = (a: string, b: string) => (FLAGS.indexOf(a) + 1 || 99) - (FLAGS.indexOf(b) + 1 || 99) || a.localeCompare(b);
-const num = (v: number | null) => (v === null ? '-' : v.toFixed(2));
+const num = (v: number | null) => (v === null ? NONE : v.toFixed(2));
 const sorted = (s: Iterable<string>) => [...new Set(s)].sort();
 const wait = <div className="dr-wait" aria-busy="true" aria-label="Loading" />;
 
@@ -59,10 +62,27 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
   let body: ReactNode;
   if (r.error) body = <ErrorState error={r.error} onRetry={r.reload} />;
   else if (r.loading) body = wait;
-  else if (!ops.length) body = <EmptyState title="No evaluation operations yet." />;
+  else if (!ops.length) {
+    body = (
+      <EmptyState icon="eval" title="No evaluation operations yet" action={<Button href={href('operations')}>Open Operations</Button>}>
+        Verdict drift follows the answers of operations of the type evaluation, day by day.
+      </EmptyState>
+    );
+  }
   else if (drift.error) body = <ErrorState error={drift.error} onRetry={drift.reload} />;
   else if (!drift.data) body = wait;
-  else if (!drift.data.rows.length) body = <EmptyState title="No verdicts in these days." />;
+  else if (!drift.data.rows.length) {
+    // One way on: every question again, else a longer look back, else the operation itself.
+    let action;
+    if (f.question) action = <Button onClick={() => go({ question: undefined })}>Show all questions</Button>;
+    else if (f.days < 90) action = <Button onClick={() => go({ days: '90' })}>Look at 90 days</Button>;
+    else action = <Button href={href('operations', operation)}>Open {operation}</Button>;
+    body = (
+      <EmptyState icon="chart" title="No verdicts in these days" action={action}>
+        <span className="mono">{operation}</span> recorded no verdict{f.question ? ' on this question' : ''} in the last {f.days} {f.days === 1 ? 'day' : 'days'}.
+      </EmptyState>
+    );
+  }
   else {
     // Every card spans the days asked for, ending today (UTC), and any day the answer holds outside them; every
     // card colors a vendor the same.
@@ -86,20 +106,17 @@ export function DriftPage({ query }: { query: URLSearchParams }) {
             <>
               <div className="dr-filters">
                 <Field label="Operation">
-                  <select className="input mono" value={operation} onChange={(e) => go({ operation: e.target.value, question: undefined })}>
-                    {(ops.includes(operation) ? ops : [...ops, operation]).map((o) => <option key={o} value={o}>{o}</option>)}
-                  </select>
+                  <Select className="mono" value={operation} options={(ops.includes(operation) ? ops : [...ops, operation]).map((o) => ({ value: o, label: o }))}
+                    onChange={(v) => go({ operation: v, question: undefined })} />
                 </Field>
                 <Field label="Question">
-                  <select className="input" value={f.question} onChange={(e) => go({ question: e.target.value })}>
-                    <option value="">All questions</option>
-                    {questions.map((q) => <option key={q} value={q}>{q}</option>)}
-                  </select>
+                  <Select value={f.question} options={[{ value: '', label: 'All questions' }, ...questions.map((q) => ({ value: q, label: q }))]}
+                    onChange={(v) => go({ question: v })} />
                 </Field>
                 <Field label="Days">
-                  <select className="input" value={f.days} onChange={(e) => go({ days: e.target.value })}>
-                    {[...new Set([...DAYS, f.days])].sort((a, b) => a - b).map((d) => <option key={d} value={d}>{d} {d === 1 ? 'day' : 'days'}</option>)}
-                  </select>
+                  <Select value={String(f.days)}
+                    options={[...new Set([...DAYS, f.days])].sort((a, b) => a - b).map((d) => ({ value: String(d), label: `${d} ${d === 1 ? 'day' : 'days'}` }))}
+                    onChange={(v) => go({ days: v })} />
                 </Field>
                 <NumberField label="Min answers" value={f.min} step="1" inputMode="numeric" ok={(n) => valid('min', n)} onCommit={(n) => go({ min: String(n) })} />
                 <NumberField label="Threshold" value={f.threshold} step="0.01" inputMode="decimal" ok={(n) => valid('threshold', n)} onCommit={(n) => go({ threshold: String(n) })} />
@@ -156,10 +173,7 @@ function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; th
     .flatMap((s) => s.points.map((p) => ({ vendor: s.vendor, ...p })))
     .sort((a, b) => b.day.localeCompare(a.day) || a.vendor.localeCompare(b.vendor));
   return (
-    <Card className="dr-card">
-      <CardHeader title={<span className="mono">{`${group.operation} / ${group.question}`}</span>}>
-        <Pill tone="neutral">{group.kind}</Pill>
-      </CardHeader>
+    <ChartCard className="dr-card" title={`${group.operation} / ${group.question}`} actions={<Chip size="sm">{group.kind}</Chip>}>
       <div className="dr-body">
         <DriftChart group={group} threshold={threshold} range={range} vendors={vendors} />
         <ul className="dr-flags" aria-label={`Flags of ${group.question}`}>
@@ -170,7 +184,7 @@ function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; th
       <details className="dr-daily">
         <summary>Daily numbers, {rows.length} {rows.length === 1 ? 'row' : 'rows'}</summary>
         <div className="dr-tbl-wrap">
-          <table className="dr-tbl">
+          <table className="dr-tbl" aria-label="Daily numbers">
             <thead>
               <tr><th>Vendor</th><th>Day</th><th>Value</th><th>Baseline</th><th>Flags</th></tr>
             </thead>
@@ -188,7 +202,7 @@ function GroupCard({ group, threshold, range, vendors }: { group: DriftGroup; th
           </table>
         </div>
       </details>
-    </Card>
+    </ChartCard>
   );
 }
 
@@ -197,7 +211,8 @@ function flagText(p: DriftPoint): string {
   return [...p.flags].sort(byFlag).map((f) => (f === 'disagree' && p.disagreeWith.length ? `disagree with ${p.disagreeWith.join(', ')}` : f)).join(', ');
 }
 
-// VendorFlags is one vendor's flags as pills, each with its latest days.
+// VendorFlags is one vendor's flags as chips, each with its latest days: amber for shift (the value moved: a
+// warning), neutral for abstain and disagree, outlined for a flag the screen does not know.
 function VendorFlags({ series }: { series: DriftSeries }) {
   const days = flagDays(series);
   const flags = Object.keys(days).sort(byFlag);
@@ -210,7 +225,7 @@ function VendorFlags({ series }: { series: DriftSeries }) {
         const more = all.length - SHOWN_DAYS;
         return (
           <span key={f} className="dr-flag">
-            <Pill tone={TONE[f] ?? 'outline'}>{f}</Pill>
+            <Chip size="sm" tone={f === 'shift' ? 'warn' : 'neutral'} outline={!FLAGS.includes(f)}>{f}</Chip>
             <span className="dr-days">
               {all.slice(-SHOWN_DAYS).map((d) => short(d).replace(' ', '\u00a0')).join(', ')}
               {more > 0 && ` and ${more} earlier`}

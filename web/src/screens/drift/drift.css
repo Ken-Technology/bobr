@@ -8,12 +8,15 @@
 .dr .dr-wait{height:236px;border-radius:10px;background:var(--well)}
 .dr .dr-card + .dr-card{margin-top:16px}
 
-/* vendor colors, by the vendor's place among every vendor of the answer */
-.dr .dr-c0{--dr-c:var(--violet)}
-.dr .dr-c1{--dr-c:var(--amber-dot)}
-.dr .dr-c2{--dr-c:var(--green-dot)}
-.dr .dr-c3{--dr-c:var(--red-dot)}
-.dr .dr-c4{--dr-c:var(--faint)}
+/* vendor colors: the kit's series colors, by the vendor's place among every vendor of the answer */
+.dr .dr-c0{--dr-c:var(--series-1)}
+.dr .dr-c1{--dr-c:var(--series-2)}
+.dr .dr-c2{--dr-c:var(--series-3)}
+.dr .dr-c3{--dr-c:var(--series-4)}
+.dr .dr-c4{--dr-c:var(--series-5)}
+.dr .dr-c5{--dr-c:var(--series-6)}
+.dr .dr-c6{--dr-c:var(--series-7)}
+.dr .dr-c7{--dr-c:var(--series-8)}
 
 /* chart and flags */
 .dr .dr-body{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:8px}
@@ -24,7 +27,7 @@
 .dr .dr-band{fill:var(--dr-c);opacity:.12}
 .dr .dr-line{fill:none;stroke:var(--dr-c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .dr .dr-dot{fill:var(--dr-c)}
-.dr .dr-shift{fill:var(--surface);stroke:var(--dr-c);stroke-width:2.5}
+.dr .dr-shift{fill:var(--well);stroke:var(--dr-c);stroke-width:2.5}
 .dr .dr-legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:0 8px 0 36px;font-size:12px;color:var(--muted)}
 .dr .dr-legend span{display:inline-flex;align-items:center;gap:6px}
 .dr .dr-legend i{display:inline-block;width:14px;height:2px;border-radius:2px;background:var(--dr-c,var(--faint))}
@@ -32,31 +35,31 @@
 .dr .dr-legend i.dr-key-band{display:inline-flex;height:10px;background:none;overflow:hidden}
 .dr .dr-legend i.dr-key-band b{flex:1;background:var(--dr-c);opacity:.3}
 .dr .dr-legend i.dr-key-shift{width:10px;height:10px;border-radius:50%;background:none;box-shadow:inset 0 0 0 2px var(--text-2)}
-.dr .dr-flags{list-style:none;margin:0;padding:8px 16px 8px 0;display:flex;flex-direction:column;gap:12px;font-size:12.5px}
+.dr .dr-flags{list-style:none;margin:0;padding:8px 0;display:flex;flex-direction:column;gap:12px;font-size:12.5px}
 .dr .dr-flags li{display:flex;flex-direction:column;gap:4px}
 .dr .dr-v{font-weight:500}
 .dr .dr-flag{display:flex;align-items:baseline;gap:6px}
 .dr .dr-days{color:var(--muted)}
 
-/* table, closed under a summary */
-.dr .dr-daily{border-top:1px solid var(--line)}
-.dr .dr-daily > summary{padding:10px 16px;font-size:12.5px;color:var(--muted);cursor:pointer}
+/* table, closed under a summary; the chart card pads its body, so nothing here pads the sides */
+.dr .dr-daily{margin-top:12px;border-top:1px solid var(--line)}
+.dr .dr-daily > summary{padding:10px 0 0;font-size:12.5px;color:var(--muted);cursor:pointer}
 .dr .dr-daily > summary:hover{color:var(--text)}
-.dr .dr-tbl-wrap{max-height:320px;overflow:auto;border-top:1px solid var(--line)}
+.dr .dr-tbl-wrap{max-height:320px;margin-top:10px;overflow:auto;border-top:1px solid var(--line)}
 .dr .dr-tbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
 .dr .dr-tbl th:nth-child(1){width:24%}
 .dr .dr-tbl th:nth-child(2){width:14%}
 .dr .dr-tbl th:nth-child(3),.dr .dr-tbl th:nth-child(4){width:12%}
-.dr .dr-tbl th{position:sticky;top:0;background:var(--surface);font-size:12px;font-weight:400;color:var(--muted);text-align:left;padding:8px 16px}
-.dr .dr-tbl td{padding:7px 16px;border-top:1px solid var(--line)}
+.dr .dr-tbl th{position:sticky;top:0;background:var(--well);font-size:12px;font-weight:400;color:var(--muted);text-align:left;padding:8px 16px 8px 0}
+.dr .dr-tbl td{padding:7px 16px 7px 0;border-top:1px solid var(--line)}
 .dr .dr-tbl td:nth-child(-n+4){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dr .dr-tbl :is(th,td):nth-child(3),.dr .dr-tbl :is(th,td):nth-child(4){text-align:right}
 
 @media (max-width:767px){
   .dr .dr-filters{grid-template-columns:1fr 1fr}
   .dr .dr-body{grid-template-columns:minmax(0,1fr)}
-  .dr .dr-flags{padding:0 14px 12px}
+  .dr .dr-flags{padding:0 0 4px}
   .dr .dr-tbl{table-layout:auto}
   .dr .dr-tbl th:nth-child(n){width:auto}
-  .dr .dr-tbl :is(th,td){padding-left:10px;padding-right:10px}
+  .dr .dr-tbl :is(th,td){padding-left:0;padding-right:10px}
 }
