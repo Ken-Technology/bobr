@@ -180,10 +180,12 @@ describe('registry stylesheets', () => {
     expect(phone(css)).toBe('');
   });
 
-  it('puts the Vendors list in the shared page, says Needs you in amber, and lets a row menu open past the table', async () => {
+  // Needs you is the kit's amber chip (VendorList.test.tsx pins it), so the sheet colours nothing amber of its own.
+  it('puts the Vendors list in the shared page, leaves the amber of Needs you to the kit, and lets a row menu open past the table', async () => {
     const css = await sheet('vendors-bulk.css');
     expect(css).not.toContain('.vb-page');
-    expect(css).toContain('.rg .vb-needs{color:var(--amber)}');
+    expect(css).not.toContain('.vb-needs');
+    expect(css).not.toContain('var(--amber)');
     expect(css).toContain('.rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}');
   });
 

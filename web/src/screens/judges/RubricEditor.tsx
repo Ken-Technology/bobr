@@ -18,9 +18,10 @@ import { Button, ErrorState, Field, Panel, Segmented } from '../../ui/kit';
 import { type FormContext, ObjectEditor } from '../../ui/ObjectEditor';
 import type { JudgeObject, RubricSpec } from './judges';
 import {
-  type Bar, type Choice, type Code, type Criterion, describeRubric, noText, percentOf, rubricNotice, rubricProblem, rubricWarnings, type Subject,
-  SUBJECTS, usedBy,
+  type Bar, type Choice, type Code, type Criterion, describeRubric, noText, percentOf, rubricMissing, rubricNotice, rubricProblem, rubricWarnings,
+  type Subject, SUBJECTS, usedBy,
 } from './rubric';
+import { Missing } from './Missing';
 import './rubric-form.css';
 
 const NAME_HINT = 'Lowercase letters, digits, dots, dashes and underscores. It cannot change later.';
@@ -34,7 +35,8 @@ const path = (name: string) => `/admin/v1/objects/rubric/${encodeURIComponent(na
 const distinct = (messages: (string | undefined)[]) => [...new Set(messages.filter((m): m is string => !!m))];
 
 // rubricReady says a new rubric's required fields are filled: it asks a question, and each question has its name.
-const rubricReady = (d: RubricSpec) => !!d.criteria?.length && d.criteria.every((c) => !!c.name);
+// rubricMissing (rubric.ts) names what is not, which the form says in words while the button is held.
+const rubricReady = (d: RubricSpec) => rubricMissing(d).length === 0;
 
 // RubricEditor edits the rubric called name, or creates one when name is absent. Delete is offered when
 // onDeleted is given.
@@ -88,6 +90,8 @@ function RubricForm({ draft, set, ctx }: FormProps) {
 
   return (
     <div className="rb-form">
+      {/* A new rubric says what Review and create still waits for, where a person reads it. */}
+      {ctx.isNew && <Missing parts={[...(ctx.name.trim() ? [] : ['a name']), ...rubricMissing(draft)]} />}
       <Section title="What it grades">
         <div className="field" data-field="subject">
           <span className="rb-l" aria-hidden="true">It grades</span>
