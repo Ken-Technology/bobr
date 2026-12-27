@@ -62,6 +62,8 @@ describe('datasets bulk actions', () => {
 
     const status = await said();
     expect(status.textContent).toContain('Deleted the dataset from-prod.');
+    // The name is plain, as in "Created the dataset from-prod."
+    expect(status.querySelector('code')).toBeNull();
     expect(status.textContent).not.toContain('One entry in history');
     const deletes = calls.filter((c) => c.method === 'DELETE' && c.path === '/admin/v1/eval/datasets/from-prod');
     expect(deletes.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
@@ -91,6 +93,31 @@ describe('datasets bulk actions', () => {
     const dialog = screen.getByRole('dialog', { name: 'Delete dataset · support-gold' });
     expect(await within(dialog).findByText(/Suites that name it/)).toBeTruthy();
     expect(dialog.textContent).toContain('Suites that name it: support-pairwise, support-quality, support-smoke. Their runs fail until each names another dataset.');
+  });
+
+  it("edits a dataset's description on its own page, where Add from a file stays the one filled button", async () => {
+    const { user, calls } = renderWithApp({ routes, hash: '#/datasets/from-prod' });
+    const edit = await screen.findByRole('button', { name: 'Edit description' });
+    expect(edit.classList.contains('pri')).toBe(false);
+    expect([...document.querySelectorAll('.hdr .btn.pri')].map((b) => b.textContent)).toEqual(['Add from a file']);
+    await user.click(edit);
+    const dialog = screen.getByRole('dialog', { name: 'Edit description · from-prod' });
+    const field = within(dialog).getByLabelText('Description') as HTMLInputElement;
+    expect(field.value).toBe('Replies taken from production calls');
+    await user.clear(field);
+    await user.type(field, 'Hard refund questions');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    const list = await within(dialog).findByRole('list', { name: 'What changes' });
+    expect(list.textContent).toContain('Changed the description to "Hard refund questions" (was "Replies taken from production calls").');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
+
+    expect((await said()).textContent).toContain('Set the description of 1 dataset.');
+    expect(screen.queryByRole('dialog', { name: 'Edit description · from-prod' })).toBeNull();
+    // The page reads the dataset again and shows the new line.
+    expect(await screen.findByText('Hard refund questions', { selector: 'dd' })).toBeTruthy();
+    const sent = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/eval/datasets/update');
+    expect(sent.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
+    expect(JSON.parse(sent[1].body ?? '{}')).toEqual({ names: ['from-prod'], description: 'Hard refund questions' });
   });
 
   it('takes many datasets for Edit description and Delete, one for Rename', async () => {

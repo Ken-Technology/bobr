@@ -297,6 +297,27 @@ describe('SearchField', () => {
     expect(screen.getByRole('dialog', { name: 'Search help' }).querySelector('.srch-more')).toBeNull();
   });
 
+  it("names the list's own keys in the help, so key:value is not a riddle", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<SearchField value="" onChange={() => undefined} placeholder="Search operations" help keys={['group', 'model', 'calls']} />);
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const panel = screen.getByRole('dialog', { name: 'Search help' });
+    const keys = panel.querySelector('.srch-keys')!;
+    expect(keys.textContent).toBe('Keys: group model calls');
+    expect([...keys.querySelectorAll('code')].map((c) => c.textContent)).toEqual(['group', 'model', 'calls']);
+    // The keys come after the forms and before what the screen adds itself.
+    expect(keys.previousElementSibling!.className).toBe('srch-gram');
+    await user.keyboard('{Escape}');
+    // No keys, or none given: no line. Keys alone ask for no help button.
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search operations" help keys={[]} />);
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    expect(screen.getByRole('dialog', { name: 'Search help' }).querySelector('.srch-keys')).toBeNull();
+    await user.keyboard('{Escape}');
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search operations" keys={['group']} />);
+    expect(screen.queryByRole('button', { name: 'Search help' })).toBeNull();
+    expect(screen.getByRole('textbox').getAttribute('keys')).toBeNull();
+  });
+
   it('lists only the forms the list takes when help is a list of them, and has no help button when help is false', async () => {
     const user = userEvent.setup();
     // a server that takes one exact value per key: no "-key:value", no "key:val*"

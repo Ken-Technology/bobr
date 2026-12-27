@@ -88,6 +88,20 @@ describe('UndoSetDialog', () => {
     expect(onUndone).toHaveBeenCalledWith(expect.objectContaining({ change_set: expect.objectContaining({ id: 15 }) }));
   });
 
+  it('is a sheet, as the bulk drawer is: Cancel and the filled button are in its title bar, the line about history at its foot', async () => {
+    open();
+    const dialog = screen.getByRole('dialog', { name: 'Undo · Move 2 operations to search' });
+    const panel = dialog.closest('.panel')!;
+    expect(panel.classList.contains('sht')).toBe(true);
+    const undo = await within(dialog).findByRole('button', { name: 'Undo 2 changes' });
+    const bar = panel.querySelector('.ph-acts')!;
+    expect(bar.contains(undo)).toBe(true);
+    expect(bar.contains(within(dialog).getByRole('button', { name: 'Cancel' }))).toBe(true);
+    expect(panel.querySelector('.sht-foot')!.textContent).toBe('One entry in history');
+    // No row of buttons under the step.
+    expect(panel.querySelector('.bulk-ft')).toBeNull();
+  });
+
   it('names what changed after the set, and Undo anyway asks again with force', async () => {
     serve([revert((req) => (req.query.get('force') === 'true'
       ? { body: undo(req.query.get('dry_run') === 'true') }

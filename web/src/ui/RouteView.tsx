@@ -42,18 +42,23 @@ function laneRoute(route: Tier[], lane: Lane, vendors?: string[]): { tiers: Tier
 }
 
 // RouteNames is a route as routeText words it ("fake-a, fake-b → fake-c"), each vendor a link to its page: the Models
-// list's Route column and the Operations list's Vendors column.
+// list's Route column and the Operations list's Vendors column. A vendor's name is a name, so it is in the text's
+// font (only an id is in the code font), and the arrow stays with the name after it, so no line ends on an arrow.
 export function RouteNames({ route }: { route: Tier[] | undefined }) {
   const tiers = (route ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
   if (!tiers.length) return <span className="faint">No route</span>;
   return (
     <span className="rg-route">
-      {tiers.map((t, i) => (
-        <Fragment key={i}>
-          {i > 0 && ' → '}
-          {t.map((v, j) => <Fragment key={v}>{j > 0 && ', '}<a className="ent mono" href={href('vendors', v)}>{v}</a></Fragment>)}
-        </Fragment>
-      ))}
+      {tiers.map((t, i) => {
+        const link = (v: string) => <a className="ent" href={href('vendors', v)}>{v}</a>;
+        return (
+          <Fragment key={i}>
+            {i > 0 && ' '}
+            {i > 0 ? <span className="rv-keep">→ {link(t[0])}</span> : link(t[0])}
+            {t.slice(1).map((v) => <Fragment key={v}>, {link(v)}</Fragment>)}
+          </Fragment>
+        );
+      })}
     </span>
   );
 }
@@ -258,7 +263,7 @@ function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane
   const notes = lane === 'batch' ? [] : entryNotes(v);
   return (
     <div className="vrow">
-      <span className="n"><a className="ent mono" href={href('vendors', v.vendor)}>{v.vendor}</a></span>
+      <span className="n"><a className="ent" href={href('vendors', v.vendor)}>{v.vendor}</a></span>
       <span className="vm">
         <span className="mono">{v.vendor_model}</span>
         {v.capabilities && <Pill tone="neutral" title={capabilitiesText(v.capabilities)}>Own capabilities</Pill>}

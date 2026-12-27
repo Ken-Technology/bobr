@@ -3,7 +3,8 @@
 
 // TemplateGrid is how a new thing starts: starting points under their heading (a card each: an icon, a
 // title, one line that says what it sets up) and, when the caller offers it, "from scratch" as an outlined
-// card in a column of its own. A pick fills the form the caller opens next; the grid itself keeps nothing.
+// card in a column of its own (on a phone, where there is one column, it is drawn first: after the templates it
+// would be a screen or more down). A pick fills the form the caller opens next; the grid itself keeps nothing.
 // A template the project cannot use now is disabled: its card is faint, takes no press, and says why (reason) in
 // place of its hint. It still takes the focus, so the reason is heard. A card that is on is the picked one, ringed:
 // the one whose sheet is open over the grid.
