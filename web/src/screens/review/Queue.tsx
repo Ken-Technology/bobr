@@ -389,8 +389,11 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
     setSeen((was) => ({ ...(was.source === source ? was : { source }), open, ...(status === 'all' ? { all: items.length } : {}) }));
   }, [items, status, source]);
   const counts: QueueCounts = seen.source === source ? { open: seen.open, all: seen.all } : {};
-  // The Review tab says how many items are open, on every tab of Models: one source's items are not the queue's.
-  useTabCount('review', source ? undefined : counts.open);
+  // The Review tab says how many items are open, on every tab of Models. One source's items are not the queue's:
+  // while the list shows one source the tab's number is read apart, the open items of every source as the shell
+  // counts them, and read again after each decision made here.
+  const whole = useApi<ReviewList>(source ? '/admin/v1/catalog/review' : null, { status: 'open' });
+  useTabCount('review', source ? whole.data && (whole.data.items ?? []).length : counts.open);
 
   // One form is open at a time: opening another row's, or the row's other action, closes it.
   const [form, setForm] = useState<{ id: number; action: Action } | null>(null);
@@ -416,13 +419,13 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
           const reject = i.status === 'open' && editor;
           const reopen = reopens(i) && editor;
           if (!accept && !reject && !reopen) return null;
-          // The second choice is the quiet one, unless accepting would move a price more than ten times: then
-          // the choice that keeps the guard is the outlined one, and skipping it the quiet one.
-          const careful = !!accept && !!reject && guarded(i);
+          // The same action has the same place and style in every row: the one that takes what came from upstream
+          // first, outlined, and the one that keeps what is there second, quiet. A price that would move more than
+          // ten times does not swap them: the form that skips its guard warns before the button.
           return (
             <div className="rv-acts">
-              {accept && press(i, 'accept', labelOf(i, 'accept'), careful)}
-              {reject && press(i, 'reject', labelOf(i, 'reject'), !careful)}
+              {accept && press(i, 'accept', labelOf(i, 'accept'))}
+              {reject && press(i, 'reject', labelOf(i, 'reject'), true)}
               {reopen && press(i, 'reopen', labelOf(i, 'reopen'))}
             </div>
           );
@@ -474,6 +477,7 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
                 toast(`${DONE[form.action]} the review item about ${aboutOf(i)}.`);
                 close();
                 list.reload();
+                whole.reload();
               }}
             />
           ) : undefined)} />

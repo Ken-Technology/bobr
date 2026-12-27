@@ -482,16 +482,19 @@ describe('review screen', () => {
     expect(buttons[0].classList.contains('gh')).toBe(false);
   });
 
-  it('highlights the guarded choice on a price that would change more than 10x, and warns in the form that skips the guard', async () => {
+  it('keeps each action in its place and its style in every row, also on a price that would change more than 10x, and warns in the form that skips the guard', async () => {
     const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
-    // $3.00 to $3,000.00: keeping the current price is the outlined button, running without the guards the quiet one.
+    // $3.00 to $3,000.00. The action that applies the change is still first and outlined, and the one that keeps
+    // what is there second and quiet, as in the row over it: a row never swaps the two. The warning is in the form.
     const row = await findItem('demo:offer:fake-a/swift-3 price.input');
     const [run, keep] = within(row).getAllByRole('button');
-    expect([run.textContent, run.classList.contains('gh')]).toEqual(['Run without guards', true]);
-    expect([keep.textContent, keep.classList.contains('gh')]).toEqual(['Keep the current price', false]);
-    // The other guard, about the source's size, keeps the row's usual emphasis.
+    expect([run.textContent, run.classList.contains('gh')]).toEqual(['Run without guards', false]);
+    expect([keep.textContent, keep.classList.contains('gh')]).toEqual(['Keep the current price', true]);
     const [again, reject] = within(itemOf('demo:size')).getAllByRole('button');
-    expect([again.classList.contains('gh'), reject.classList.contains('gh')]).toEqual([false, true]);
+    expect([again.textContent, again.classList.contains('gh'), reject.classList.contains('gh')]).toEqual(['Run without guards', false, true]);
+    // Every open row that offers two: the first outlined, the second quiet.
+    const pairs = [...document.querySelectorAll('.rv-acts')].map((a) => [...a.querySelectorAll('button')].map((b) => b.classList.contains('gh')));
+    expect(pairs.filter((x) => x.length === 2).every(([first, second]) => !first && second)).toBe(true);
     // The form that would skip the guard says how large the change is, as a warning, before its button.
     await user.click(run);
     const warn = formOf().querySelector('.note.warn') as HTMLElement;
@@ -500,19 +503,23 @@ describe('review screen', () => {
     expect(formOf().querySelector('.note.warn')).toBeNull();
   });
 
-  it('keeps the usual emphasis on a held price that changes 10x or less', async () => {
+  it('keeps the same emphasis on a held price whatever it changes by, and warns only in the form of one that moves more than 10x', async () => {
     const held = { id: 34, project: '', kind: 'guard', subject: 'demo:offer:demo-a/swift-3 price', status: 'open', opened_at: '2026-11-24T09:00:00Z',
       details: { run_id: 7, source: 'demo', guard: 'price', scope: 'price', offer: 'demo-a/swift-3', stored: { input: 2.4, output: 12 }, price: { input: 24, output: 12 },
         text: 'offer demo-a/swift-3 price.input would change from 2.4 to 24: more than 3x' } };
     const big = { ...held, id: 35, subject: 'demo:offer:demo-a/swift-4 price',
       details: { ...held.details, offer: 'demo-a/swift-4', stored: { input: 2.4, output: 12 }, price: { input: 0.02, output: 12 }, text: 'offer demo-a/swift-4 price.input would change from 2.4 to 0.02: more than 3x' } };
-    renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [held, big] as unknown as ReviewItem[] }) });
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [held, big] as unknown as ReviewItem[] }) });
     const row = await findItem('demo:offer:demo-a/swift-3 price');
     const buttons = within(row).getAllByRole('button');
     expect(buttons.map((b) => [b.textContent, b.classList.contains('gh')])).toEqual([['Write this price', false], ['Keep the current price', true]]);
-    // A fall counts as a rise does: 2.4 to 0.02 is 120x.
-    expect(within(itemOf('demo:offer:demo-a/swift-4 price')).getAllByRole('button').map((b) => [b.textContent, b.classList.contains('gh')]))
-      .toEqual([['Write this price', true], ['Keep the current price', false]]);
+    // A fall counts as a rise does: 2.4 to 0.02 is 120x. Its row is drawn as the other is, and its form warns.
+    const far = within(itemOf('demo:offer:demo-a/swift-4 price')).getAllByRole('button');
+    expect(far.map((b) => [b.textContent, b.classList.contains('gh')])).toEqual([['Write this price', false], ['Keep the current price', true]]);
+    await user.click(buttons[0]);
+    expect(formOf().querySelector('.note.warn')).toBeNull();
+    await user.click(far[0]);
+    expect(formOf().querySelector('.note.warn')?.textContent).toBe('This price would change 120x. Check the source before you write it.');
   });
 
   it('says in the form what the second choice does', async () => {
@@ -934,12 +941,30 @@ describe('review screen', () => {
   it("shows only one source's guard items with a line that says so, between the toolbar and the list", async () => {
     const { calls } = renderWithApp({ hash: '#/review?source=demo', routes: reviewRoutes() });
     await findItem('demo:size');
-    expect(listAsks(calls).map((c) => c.query.get('source'))).toEqual(['demo']);
+    // The list asks for the source's items; the Review tab's number is every source's, read apart (below).
+    expect(listAsks(calls).map((c) => c.query.get('source')).filter(Boolean)).toEqual(['demo']);
     const line = screen.getByText(/Showing only the guard items of source/);
     expect(line.textContent).toBe('Showing only the guard items of source demo. Show all');
     expect(line.previousElementSibling).toBe(screen.getByRole('toolbar', { name: 'Review' }));
     expect(line.nextElementSibling?.className).toContain('lbody');
     expect(within(line).getByRole('link', { name: 'Show all' }).getAttribute('href')).toBe('#/review');
+  });
+
+  it('counts every open item on the Review tab while the queue shows one source, and again after a decision there', async () => {
+    const all = reviewRoutes();
+    const { user, calls } = renderWithApp({ hash: '#/review?source=demo', routes: all });
+    await findItem('demo:size');
+    const tab = () => within(screen.getByRole('navigation', { name: 'Models' })).getByRole('link', { current: 'page' }).textContent;
+    // The tab's number is asked for with no source: the open items of the whole queue, more than this list shows.
+    const whole = listAsks(calls).find((c) => !c.query.get('source'));
+    expect(whole?.query.get('status')).toBe('open');
+    const shown = document.querySelectorAll('.rv-item').length;
+    await waitFor(() => expect(tab()).toMatch(/^Review \d+$/));
+    const open = Number(tab()!.replace('Review ', ''));
+    expect(open).toBeGreaterThan(shown);
+    await user.click(within(itemOf('demo:size')).getByRole('button', { name: 'Reject the change' }));
+    await user.click(submitOf('Reject the change'));
+    await waitFor(() => expect(tab()).toBe(`Review ${open - 1}`));
   });
 
   it('filters the retirement map by the days left, and keeps the view and the window', async () => {
