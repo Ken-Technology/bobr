@@ -140,7 +140,9 @@ describe('Sheet', () => {
     expect(1280 - 8 - 1040).toBeGreaterThanOrEqual(228);
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.panel.sht .fsec,.panel.sht.split .fsec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:3px;padding:18px 0}');
-    expect(phone).toContain('.sht-body{flex-direction:column;overflow:auto}');
+    // The body is the one scroll box at every width (below); a phone stacks what is in it.
+    expect(phone).toContain('.sht-body{flex-direction:column;align-items:stretch}');
+    expect(phone).toMatch(/\.sht-aside\{position:static;flex:none;height:auto;overflow:visible;/);
   });
 
   it('ends its fields where the dividers end, and keeps them to 560px only beside a preview', async () => {
@@ -213,6 +215,64 @@ describe('Sheet', () => {
     expect([onCancel.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 2]);
   });
 
+  it('draws one filled button and no outline one when done is set: a last step that only closes', async () => {
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Sheet title="Connect an agent" done="Done" onClose={onClose} cancelLabel="Close" primary={<Button variant="primary">Copy the key</Button>}>
+        <input aria-label="Name" />
+      </Sheet>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Connect an agent' });
+    const bar = [...dialog.querySelectorAll<HTMLElement>('.ph-acts > .btn')];
+    // The one filled button of the sheet: not Cancel beside it, and not the caller's own filled button either.
+    expect(bar.map((b) => [b.textContent, b.className])).toEqual([['Done', 'btn pri']]);
+    expect(screen.queryByRole('button', { name: 'Copy the key' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // The chevron and Escape close it as they always do.
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the more menu before the done button, and is tabbed through the same way', async () => {
+    const user = userEvent.setup();
+    render(
+      <Sheet title="Connect an agent" done="Done" onClose={nothing} more={<button type="button">More</button>}>
+        <input aria-label="Name" />
+      </Sheet>,
+    );
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const el = document.activeElement as HTMLElement;
+      seen.push(el.getAttribute('aria-label') ?? el.textContent ?? '');
+      await user.tab();
+    }
+    expect(seen).toEqual(['Name', 'More', 'Done', 'Close']);
+  });
+
+  it('draws Cancel and the filled button as before when done is not set, or is empty', () => {
+    render(<Sheet title="New alert" done="" onClose={nothing} primary={<Button variant="primary">Create alert</Button>}>x</Sheet>);
+    expect([...document.querySelectorAll('.ph-acts > .btn')].map((b) => b.textContent)).toEqual(['Cancel', 'Create alert']);
+  });
+
+  it('scrolls the whole body, the preview\'s side too, so a layer a field opens is cut only at the sheet\'s own edge', async () => {
+    const css = await sheet('sheet.css');
+    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
+    // One scroll box: the body. The form inside it is no scroll box, so a filter's panel or a date range wider
+    // than the form's column draws over the preview and is not cut at the form's edge.
+    expect(wide).toContain('.sht-body{display:flex;flex:1;align-items:flex-start;min-height:0;overflow:auto}');
+    expect(wide).toMatch(/\.sht-scroll\{[^}]*\}/);
+    expect(wide.match(/\.sht-scroll\{[^}]*\}/g)!.join('')).not.toContain('overflow');
+    // The form is at least as tall as the body, so its padding ends where the sheet does.
+    expect(wide).toContain('.sht-scroll{flex:1;min-width:0;min-height:100%;padding:4px 28px 40px}');
+    // The preview stays in view while the form scrolls, as tall as the body, and scrolls by itself when taller.
+    expect(wide).toMatch(/\.sht-aside\{position:sticky;top:0;flex:0 0 min\(400px,40%\);height:100%;overflow:auto;/);
+    // Nothing in the sheet's own rules gives a layer a new box to be cut by.
+    expect(wide).not.toMatch(/\.sht-(scroll|body)[^{}]*\{[^}]*(overflow:hidden|overflow:clip|contain:)/);
+  });
+
   it('does not split for a preview that is nothing', () => {
     for (const preview of [undefined, null, false, '']) {
       const view = render(<Sheet title="New alert" onClose={nothing} preview={preview}>x</Sheet>);
@@ -222,9 +282,11 @@ describe('Sheet', () => {
     }
   });
 
-  it('beside a preview keeps the mock\'s slimmer label column and preview', async () => {
+  it('beside a preview keeps the mock\'s slimmer label column, and gives the preview 400px', async () => {
     const css = await sheet('sheet.css');
-    expect(css).toContain('.sht-aside{flex:0 0 360px;');
+    // 400px in the 1040px sheet; in a sheet a narrow window makes narrower, two fifths, so the form keeps the rest.
+    expect(css).toMatch(/\.sht-aside\{[^}]*flex:0 0 min\(400px,40%\);/);
+    expect(css).not.toContain('360px');
     expect(css).toContain('.panel.sht.split .fsec{grid-template-columns:176px minmax(0,1fr);column-gap:24px}');
     expect(css).toContain('.panel.sht.split .sht-scroll{padding:4px 24px 40px}');
   });
@@ -234,7 +296,14 @@ describe('Sheet', () => {
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     // The buttons keep their column whole; the title has what they leave, and two lines of it.
     expect(phone).toContain('.panel.sht{grid-template-columns:auto minmax(0,1fr) auto}');
-    expect(phone).toContain('.sht-t{max-height:2.5em;font-size:15px;line-height:1.25;white-space:normal}');
+    expect(phone).toContain('.sht-t{max-height:2.5em;line-height:1.25;white-space:normal}');
+    // The bar's measures are the design's at 390px: the title keeps its 16px, the buttons are 36px tall with
+    // 12px inside, 8px apart (the bar's own gap) and 10px from the edge.
+    expect(phone).not.toMatch(/\.sht-t\{[^}]*font-size/);
+    expect(css).toMatch(/\.sht-t\{[^}]*font-size:16px/);
+    expect(phone).toContain('.sht > .ph-acts{margin:0 10px 0 8px}');
+    expect(phone).toContain('.sht > .ph-acts > .btn{height:36px;padding:0 12px}');
+    expect(css).toContain('.sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;margin:0 14px 0 8px}');
     expect(phone).not.toContain('max-width:120px');
     expect(phone).not.toContain('line-clamp');
     expect(phone).toContain('.sht-sub{display:none}');

@@ -11,7 +11,7 @@ describe('the kit page', () => {
     expect(slugs).toContain('rows');
     expect(slugs).toEqual([...slugs].sort((a, b) => a.localeCompare(b)));
     expect(kitGroups.find((g) => g.slug === 'rows')!.entries.map((e) => e.title)).toEqual([
-      'PageHeader', 'IdChip', 'EmptyState', 'StatusIcon', 'Chip', 'Linked names', 'Icons',
+      'PageHeader', 'IdChip', 'EmptyState', 'StatusIcon', 'Chip', 'Linked names', 'A link in a sentence, and hidden text', 'Tabs with counts', 'Icons',
     ]);
   });
 
@@ -19,7 +19,8 @@ describe('the kit page', () => {
     const { container } = render(<KitPage slug="rows" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Kit' })).toBeTruthy();
     expect([...container.querySelectorAll('section.kit-sec')].map((s) => [s.getAttribute('data-kit'), s.querySelector('h2')!.textContent])).toEqual([
-      ['rows', 'PageHeader'], ['rows', 'IdChip'], ['rows', 'EmptyState'], ['rows', 'StatusIcon'], ['rows', 'Chip'], ['rows', 'Linked names'], ['rows', 'Icons'],
+      ['rows', 'PageHeader'], ['rows', 'IdChip'], ['rows', 'EmptyState'], ['rows', 'StatusIcon'], ['rows', 'Chip'], ['rows', 'Linked names'],
+      ['rows', 'A link in a sentence, and hidden text'], ['rows', 'Tabs with counts'], ['rows', 'Icons'],
     ]);
     const nav = screen.getByRole('navigation', { name: 'Kit groups' });
     expect([...nav.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#/kit', ...kitGroups.map((g) => `#/kit/${g.slug}`)]);

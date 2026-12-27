@@ -22,6 +22,19 @@ const KEPT_NUMBERS: readonly string[] = ['days'];
 const SETTINGS = '/admin/v1/objects/settings/project';
 const SETTINGS_LISTS: readonly string[] = ['channels', 'exporters'];
 
+// The ledger is the one list nobody writes: a call lands when a key sends one. So under the ledger's path (the
+// list, and one call with its attempts) a row stays when a key made in this emptied demo sent it: the row is kept
+// by its caller, against what was written under KEYS. Without this the quickstart's wait for the first call of the
+// key it just made would never end here.
+const CALLS = '/admin/v1/calls';
+const KEYS = '/admin/v1/keys';
+const inLedger = (path: string) => path === CALLS || path.startsWith(`${CALLS}/`) || path.startsWith(`${CALLS}?`);
+
+// writtenAt is the collection whose writes say which rows a GET of path keeps: its own, or the keys for the ledger.
+export function writtenAt(path: string): string {
+  return inLedger(path) ? KEYS : path;
+}
+
 // emptyDemo reports whether the page's query holds fixture=empty.
 export function emptyDemo(): boolean {
   return new URLSearchParams(location.search).get('fixture') === 'empty';
@@ -41,6 +54,9 @@ export function namesOf(row: unknown): string[] {
   if (!isObject(row)) return [];
   return [row.name, row.id].filter((v) => typeof v === 'string' || typeof v === 'number').map(String);
 }
+
+// callerOf is what a row of the ledger is kept by: the key that sent the call.
+const callerOf = (row: unknown): string[] => (isObject(row) && typeof row.caller === 'string' ? [row.caller] : []);
 
 // zeroed is what stands beside an empty list: every list in v emptied and every number 0, at any depth.
 function zeroed(v: unknown): unknown {
@@ -66,11 +82,13 @@ function withoutLists(body: unknown): unknown {
 // every path of KEPT. The project settings are one thing whose channels and exporters are emptied.
 //
 // written, when given, are the names and ids a person wrote in this list's collection: a list then holds its
-// rows that go by one of them, and the settings answer as written.
+// rows that go by one of them, and the settings answer as written. For a path of the ledger they are the names
+// and ids written under the keys (writtenAt), and a row goes by its caller.
 export function emptied(path: string, body: unknown, written?: ReadonlySet<string>): unknown {
   if (KEPT.includes(path)) return body;
   if (path === SETTINGS) return written ? body : withoutLists(body);
-  const list = (rows: unknown[]) => (written ? rows.filter((row) => namesOf(row).some((name) => written.has(name))) : []);
+  const goesBy = inLedger(path) ? callerOf : namesOf;
+  const list = (rows: unknown[]) => (written ? rows.filter((row) => goesBy(row).some((name) => written.has(name))) : []);
   const answer = (o: Record<string, unknown>, top: boolean): Record<string, unknown> => Object.fromEntries(Object.entries(o).map(([k, v]) => {
     if (Array.isArray(v)) return [k, list(v)];
     if (typeof v === 'number') return [k, KEPT_NUMBERS.includes(k) ? v : 0];

@@ -49,6 +49,8 @@
 .oe-foot[hidden]{display:none}
 /* The version line sits beside the title, in the bar's own muted line, at that line's size. */
 .oe-sheet .ph-t .oe-meta{margin:0;font-size:inherit}
+/* The caller's own line (where a template came from) follows the version line, a little apart from it. */
+.oe-sheet .ph-t .oe-meta + .oe-sub{margin-left:6px}
 /* Everything on the form is a row of the sheet's label-left grid: the summary (the draft in words) in the fields'
    column, then Name, then the form's own sections. The rows carry their own space, so the form adds none. The
    rows the editor draws carry the dividing line under them, as the form's first section has none above it

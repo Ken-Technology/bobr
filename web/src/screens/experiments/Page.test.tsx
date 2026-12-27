@@ -164,7 +164,7 @@ describe('experiment page', () => {
     expect(within(row).getByText('$0.00036')).toBeTruthy();
     expect(within(row).getByText('n=1,194')).toBeTruthy();
     expect(within(row).getByText('-$0.00386')).toBeTruthy();
-    expect(within(row).getByText('-91.5%')).toBeTruthy();
+    expect(within(row).getByText('\u221291.5%')).toBeTruthy();
     expect(within(row).getByRole('img').getAttribute('aria-label')).toBe('change -$0.00386, interval -$0.00396 to -$0.00376');
     expect(within(row).getByText('better').className).toContain('gr');
     expect(within(await metricRow('latency_ms')).queryByText('primary')).toBeNull();
@@ -314,7 +314,7 @@ describe('experiment page', () => {
     const row = within(guards).getByText('error_rate').closest('tr') as HTMLElement;
     expect(within(row).getByText('+25.0%')).toBeTruthy();
     expect(within(row).getByText('+4.0%')).toBeTruthy();
-    expect(within(row).getByText('[-30.0%, +38.0%]')).toBeTruthy();
+    expect(within(row).getByText('[\u221230.0%, +38.0%]')).toBeTruthy();
     expect(within(row).getByText('holding').className).toContain('gr');
   });
 
