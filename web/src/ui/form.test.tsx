@@ -471,11 +471,96 @@ describe('Section', () => {
     const css = await sheetCss('sheet.css');
     expect(css).toContain('.panel.sht .fsec{display:grid;grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto 1fr;gap:3px 32px;padding:22px 0}');
     // One row, so no gap is kept for the hint's; the title's button is not pulled up, so the line is 44px.
-    expect(css).toContain('.panel.sht .fsec.fold.closed{grid-template-rows:auto;padding:8px 0}');
+    expect(css).toMatch(/\.panel\.sht \.fsec\.fold\.closed\{[^}]*grid-template-rows:auto;padding:8px 0\}/);
     expect(css).toContain('.panel.sht .fsec.fold.closed .fsec-tg{margin-top:0}');
     // On a phone too: the rule outranks the phone's 18px.
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).not.toMatch(/\.fsec\.fold\.closed\{[^}]*padding:18px/);
+  });
+
+  it('gives a closed fold in a sheet the whole width, so a long title stays on one line, with its chip on the title\'s centre line', async () => {
+    const css = await sheetCss('sheet.css');
+    // A closed fold is its title row alone: it has no fields to keep the 200px title column for. Beside a preview
+    // too, where the column is 176px: the rule is a class heavier than that one.
+    expect(css).toContain('.panel.sht .fsec.fold.closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding:8px 0}');
+    expect(css).toContain('.panel.sht.split .fsec{grid-template-columns:176px minmax(0,1fr);column-gap:24px}');
+    // A sheet's title line starts at the top, for a title that wraps over its hint. A closed fold has one line,
+    // and the 20px chip after the 28px title is centred on it, as it is outside a sheet.
+    expect(css).toContain('.panel.sht .fsec-h{grid-column:1;grid-row:1;align-items:flex-start;flex-wrap:wrap;gap:4px 10px;min-height:0}');
+    expect(css).toContain('.panel.sht .fsec.fold.closed .fsec-h{align-items:center}');
+    expect(css.indexOf('.panel.sht .fsec.fold.closed .fsec-h{align-items:center}')).toBeGreaterThan(css.indexOf('.panel.sht .fsec-h{grid-column:1'));
+    expect(await sheetCss('form.css')).toMatch(/\.fsec-h\{display:flex;align-items:center;/);
+  });
+
+  it('draws no line over the first section of a form, and keeps the line of a first section whose wrapper follows a section', async () => {
+    const css = await sheetCss('form.css');
+    expect(css).toContain('.fsec{display:flex;flex-direction:column;min-width:0;padding:20px 0;border-top:1px solid var(--line)}');
+    // The first section of a form has nothing above it to be divided from. A section that is first only inside a
+    // wrapper (a fieldset of settings after the form's own first section) is not the form's first: it keeps its
+    // line and its space. The :where keeps the rule as light as it was, so a sheet's own padding still wins.
+    expect(css).toContain('.fsec:first-child:not(:where(.fsec ~ * > .fsec)){padding-top:4px;border-top:0}');
+    expect(css).not.toContain('.fsec:first-child{');
+  });
+
+  it('opens a fold on a problem, in the same draw, and keeps it open while the problem is set', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Section fold defaultOpen={false} title="Cache"><input aria-label="Keep for" /></Section>);
+    const toggle = screen.getByRole('button', { name: 'Cache' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByLabelText('Keep for').closest('[hidden]')).toBeTruthy();
+    // A problem in one of its fields: the fold opens by itself, so the field can be seen and take the focus.
+    rerender(<Section fold defaultOpen={false} problem title="Cache"><input aria-label="Keep for" /></Section>);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByLabelText('Keep for').closest('[hidden]')).toBeNull();
+    // A press does not close it over the problem.
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    // Once the problem is gone it stays open, and closes on a press again.
+    rerender(<Section fold defaultOpen={false} title="Cache"><input aria-label="Keep for" /></Section>);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    await user.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('opens on a problem from its first draw, and draws no chip over it', () => {
+    render(<Section fold defaultOpen={false} problem foldNote="2 set" title="Cache"><input aria-label="Keep for" /></Section>);
+    expect(screen.getByRole('button', { name: 'Cache' }).getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('.fsec-note')).toBeNull();
+  });
+
+  it('says a problem that is text over its fields, as an alert, and nothing for one that is only true', () => {
+    const { rerender } = render(<Section fold defaultOpen={false} problem="Two variants share the name default." title="Variants"><p>rows</p></Section>);
+    const said = screen.getByRole('alert');
+    expect(said.textContent).toBe('Two variants share the name default.');
+    expect(said.className).toBe('field-err fsec-err');
+    // Inside the fold's body, before the fields.
+    expect(said.parentElement!.className).toBe('fsec-body');
+    expect(said.nextElementSibling!.textContent).toBe('rows');
+    rerender(<Section fold defaultOpen={false} problem title="Variants"><p>rows</p></Section>);
+    expect(screen.queryByRole('alert')).toBeNull();
+    // A section that does not fold says the text too, and has nothing to open.
+    rerender(<Section problem="Two variants share the name default." title="Variants"><p>rows</p></Section>);
+    expect(screen.getByRole('alert').textContent).toBe('Two variants share the name default.');
+    expect(screen.queryByRole('button', { name: 'Variants' })).toBeNull();
+  });
+
+  it('opens a fold its caller keeps on a problem, and tells the caller', () => {
+    const onOpenChange = vi.fn();
+    const { rerender } = render(<Section fold open={false} onOpenChange={onOpenChange} title="Cache"><p>fields</p></Section>);
+    const toggle = screen.getByRole('button', { name: 'Cache' });
+    rerender(<Section fold open={false} onOpenChange={onOpenChange} problem title="Cache"><p>fields</p></Section>);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a Segmented in a field', () => {
+  it('keeps its own width: the field does not stretch it', async () => {
+    const css = await sheetCss('kit.css');
+    expect(css).toContain('.field{display:flex;flex-direction:column;gap:6px;min-width:0}');
+    // A column stretches its children: a switch of two choices would be drawn as wide as the inputs under it.
+    expect(css).toContain('.field > .seg{align-self:flex-start;max-width:100%}');
   });
 });
 
