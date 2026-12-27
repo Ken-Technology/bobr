@@ -5,6 +5,7 @@
 // recorded. Fact values come from vendors and callers: they are only ever React text.
 import type { CallRow } from '../../api/types';
 import { units as unitCount } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import './verdicts.css';
 
 const WORDS: Record<string, [string, string]> = {
@@ -21,7 +22,7 @@ const WORDS: Record<string, [string, string]> = {
 // kind is "units". Units can be fractional (seconds of audio), so they keep up to two decimals.
 export function unitWords(n: number, kind?: string): string {
   const text = unitCount(n);
-  const w = kind ? WORDS[kind] : undefined;
+  const w = lookup(WORDS, kind);
   const word = w ? w[text === '1' ? 0 : 1] : kind || 'units';
   return `${text} ${word}`;
 }

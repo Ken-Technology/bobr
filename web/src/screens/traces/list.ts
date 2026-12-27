@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Query } from '../../api/client';
 import type { components } from '../../api/schema';
 import { utcStamp, utcWhen } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { href } from '../../shell/route';
 import type { Sort } from '../../ui/DataTable';
 import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
@@ -290,7 +291,7 @@ export function traceDrillHref(o: {
     if (Object.hasOwn(STEP, dim)) narrow(key, dim);
     else if (key !== OTHER) terms.push(term({ key: dim, op: 'eq', values: [key] }, traceKey(grain, dim)));
   });
-  terms.push(MEASURE_TERMS[o.measure] ?? '');
+  terms.push(lookup(MEASURE_TERMS, o.measure) ?? '');
   if (o.bucket) narrow(o.bucket.start, o.bucket.interval);
   return listHref({ q: [...new Set(terms.filter(Boolean))].join(' '), since, until });
 }

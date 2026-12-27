@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { ago, count } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { editRole } from '../../lib/objects';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
@@ -180,7 +181,7 @@ export function List() {
     {
       key: 'calls', header: 'Calls, 7 days', align: 'right', phone: 'end', phoneLabel: false,
       cell: (p) => {
-        const c = calls[p.name];
+        const c = lookup(calls, p.name);
         if (c === null) return ''; // the stats did not load: the table draws its dash
         return <span title={`Calls of ${p.name} in the last 7 days`}>{c === undefined ? '' : count(c)}</span>;
       },

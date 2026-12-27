@@ -6,6 +6,7 @@
 // no other share moves to keep the total, so what they type stays, and the total line says when it is off. Styled by
 // page.css (.ts-*).
 import { type ReactElement, useId, useState } from 'react';
+import { lookup } from '../../lib/lookup';
 import { NumberField } from '../../ui/form';
 import { Chip } from '../../ui/Chip';
 import { Button } from '../../ui/kit';
@@ -47,9 +48,9 @@ export function TrafficShares(p: { variants: string[]; control: string; value: R
   const rows = ordered(p.variants, p.control);
   // blank holds the variants whose number the person cleared: the share counts as 0 and the field stays empty.
   const [blank, setBlank] = useState<ReadonlySet<string>>(new Set());
-  const share = (v: string) => p.value[v] ?? 0;
+  const share = (v: string) => lookup(p.value, v) ?? 0;
   const total = rows.reduce((n, v) => n + share(v), 0);
-  const all = (next: Record<string, number>) => Object.fromEntries(rows.map((v) => [v, next[v] ?? 0]));
+  const all = (next: Record<string, number>) => Object.fromEntries(rows.map((v) => [v, lookup(next, v) ?? 0]));
 
   const set = (v: string, n: number | null) => {
     setBlank((b) => {

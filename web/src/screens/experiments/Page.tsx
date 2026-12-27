@@ -13,6 +13,7 @@ import { useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import { ago, count, dateShort, delta } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
@@ -329,9 +330,9 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
           {arms.map((a) => (
             <tr key={a}>
               <td className="mono" data-label="Arm">{a}</td>
-              <td data-label="Units">{count(sc.units[a] ?? 0)}</td>
-              <td data-label="Observed">{total ? share((sc.units[a] ?? 0) / total) : '-'}</td>
-              <td data-label="Expected">{fin(sc.expected[a]) ? share(sc.expected[a]) : '-'}</td>
+              <td data-label="Units">{count(lookup(sc.units, a) ?? 0)}</td>
+              <td data-label="Observed">{total ? share((lookup(sc.units, a) ?? 0) / total) : '-'}</td>
+              <td data-label="Expected">{fin(lookup(sc.expected, a)) ? share(lookup(sc.expected, a)!) : '-'}</td>
             </tr>
           ))}
         </tbody>
