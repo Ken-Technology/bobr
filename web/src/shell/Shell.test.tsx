@@ -387,22 +387,24 @@ describe('shell', () => {
 
   it('sends an old address to its new place', async () => {
     renderWithApp({ hash: '#/observability/channels?from=mail' });
-    await screen.findByRole('navigation', { name: 'Sections' });
+    const menu = await screen.findByRole('navigation', { name: 'Settings' });
     await waitFor(() => expect(window.location.hash).toBe('#/channels?from=mail'));
-    const side = screen.getByRole('complementary');
-    await waitFor(() => expect(within(side).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page'));
+    await waitFor(() => expect(within(menu).getByRole('link', { name: 'Channels' }).getAttribute('aria-current')).toBe('page'));
   });
 
   it('puts the new address in place of the old one, so Back goes to the page before', async () => {
     renderWithApp({ hash: '#/models' });
-    const nav = await screen.findByRole('navigation', { name: 'Sections' });
+    await screen.findByRole('navigation', { name: 'Sections' });
     act(() => {
       location.hash = '#/observability/channels';
     });
     await waitFor(() => expect(location.hash).toBe('#/channels'));
-    await waitFor(() => expect(within(screen.getByRole('complementary')).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page'));
+    // Settings opens with its own menu in place of the sidebar.
+    const menu = await screen.findByRole('navigation', { name: 'Settings' });
+    await waitFor(() => expect(within(menu).getByRole('link', { name: 'Channels' }).getAttribute('aria-current')).toBe('page'));
     act(() => history.back());
     await waitFor(() => expect(location.hash).toBe('#/models'));
+    const nav = await screen.findByRole('navigation', { name: 'Sections' });
     await waitFor(() => expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page'));
     // Forward comes back to the new address, never to the old one.
     act(() => history.forward());
