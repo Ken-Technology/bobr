@@ -998,7 +998,8 @@ describe('DataTable, the refreshed row', () => {
     expect(container.querySelector('tr.dtbl-dim')!.className).toBe('dtbl-row click dtbl-dim');
     expect(container.querySelector('tr.dtbl-row:not(.dtbl-dim)')!.className).toBe('dtbl-row click');
     const css = await sheet();
-    expect(css).toContain('.dtbl .dtbl-row.dtbl-dim > *,.dtbl .dtbl-row.dtbl-dim .dtbl-link,.dtbl .dtbl-row.dtbl-dim .chip,.dtbl .dtbl-row.dtbl-dim .i{color:var(--muted)}');
+    // every cell and all that is drawn in it in the text's color: the link, a chip, an icon. A status mark is a fill.
+    expect(css).toContain('.dtbl .dtbl-row.dtbl-dim > *,.dtbl .dtbl-row.dtbl-dim > * *{color:var(--muted)}');
   });
 
   it('sorts highest first on the first press of a column that says sortFirst desc, then lowest first', async () => {

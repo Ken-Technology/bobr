@@ -36,6 +36,21 @@ describe('Toolbar', () => {
     expect(tb.lastElementChild).toBe(end);
   });
 
+  it('on a phone puts the search on the first line, alone, and folds the controls after it, each 36px high', async () => {
+    const css = await look();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // the search and its error come before every control, whatever the toolbar's own order
+    expect(phone).toContain('.tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}');
+    expect(phone).toContain('.tb > .srch-err{order:-1}');
+    // the scope switch is as high as the buttons beside it: 32px segments in its 2px rim
+    expect(phone).toContain('.tb .seg button{height:32px}');
+    expect(phone).toContain('.tb > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}');
+    // the controls keep the toolbar's one order: nothing but the search is moved
+    expect(phone.replace('.tb > .srch{order:-2', '').replace('.tb > .srch-err{order:-1', '')).not.toMatch(/\.tb[^{]*\{[^}]*order:/);
+    // a wide screen is as it was
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).toContain('.tb .seg button{height:26px}');
+  });
+
   it('draws no end box without end controls, and keeps a class of its own', () => {
     render(<Toolbar label="Calls" className="wide"><span>x</span></Toolbar>);
     const tb = screen.getByRole('toolbar', { name: 'Calls' });

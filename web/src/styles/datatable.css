@@ -69,9 +69,10 @@
 .dtbl .dtbl-name{display:flex;align-items:center;gap:6px;min-width:0;max-width:var(--cut,320px)}
 .dtbl .dtbl-n{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dtbl .dtbl-after{display:inline-flex;align-items:center;gap:6px;flex:none}
-/* a row that is off (rowClass answers dtbl-dim: a paused alert, a revoked key): its text, its link, its chips and
-   its icons are muted. The status mark keeps its color: it is what says why. */
-.dtbl .dtbl-row.dtbl-dim > *,.dtbl .dtbl-row.dtbl-dim .dtbl-link,.dtbl .dtbl-row.dtbl-dim .chip,.dtbl .dtbl-row.dtbl-dim .i{color:var(--muted)}
+/* a row that is off (rowClass answers dtbl-dim: a paused alert, a revoked key): its text and everything drawn in
+   the text's color (its link, its chips, its icons) are muted. The status mark keeps its color, which is a fill
+   and no text color: it is what says why. */
+.dtbl .dtbl-row.dtbl-dim > *,.dtbl .dtbl-row.dtbl-dim > * *{color:var(--muted)}
 /* a sub-row (subRows): what the caller draws under a row, edge to edge */
 .dtbl tbody .dtbl-sub > td{height:auto;padding:0}
 /* a group row (groupBy): the day or the prefix of the rows under it, muted, on the header's tint */

@@ -10,6 +10,16 @@
    the card it takes the card's rounded corners: a card does not clip what it holds. */
 .bulk-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:48px;padding:7px 10px 7px 16px;background:var(--violet-tint);border-bottom:1px solid var(--line)}
 .bulk-bar:first-child{border-top-left-radius:inherit;border-top-right-radius:inherit}
+/* Docked (BulkBar dock "foot"): under the list in place of above it. It sticks to the bottom of the box that
+   scrolls, with its border on top, and lines up with the table's first cell. It is one line, 48px high whatever
+   it holds, and more actions than fit scroll sideways: a toast is lifted over exactly that (toast.css). The rows
+   scroll under it, so the tint is drawn over the surface: alone it is see-through in the dark theme. */
+.bulk-bar.foot{position:sticky;bottom:0;z-index:3;flex:none;flex-wrap:nowrap;height:48px;overflow-x:auto;scrollbar-width:none;padding-left:20px;background:linear-gradient(var(--violet-tint),var(--violet-tint)),var(--surface);border-top:1px solid var(--line);border-bottom:0}
+.bulk-bar.foot::-webkit-scrollbar{display:none}
+.bulk-bar.foot > *{flex:none}
+.bulk-bar.foot:first-child{border-top-left-radius:0;border-top-right-radius:0}
+.bulk-bar.foot:last-child{border-bottom-left-radius:inherit;border-bottom-right-radius:inherit}
+@media (max-width:767px){.bulk-bar.foot{padding-left:16px}}
 .bulk-n{font-size:13px;font-weight:500;margin-right:8px;white-space:nowrap}
 .bulk-div{width:1px;height:18px;margin:0 4px;background:var(--line)}
 /* On a phone the actions wrap, and a divider would be left at the end of a line. */

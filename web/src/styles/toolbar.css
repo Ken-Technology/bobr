@@ -49,16 +49,18 @@
 .srch-gram code,.srch-more code{padding:1px 5px;white-space:nowrap;border-radius:5px;background:var(--well);font-family:var(--mono);font-size:12px;color:var(--text)}
 .srch-more{margin:2px 0 0;padding:8px 10px 2px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5;color:var(--muted)}
 
+/* A phone: the search is the first line, alone. The controls follow it in the toolbar's one order (view, range,
+   scope, filter, then columns and row height at the right) and fold onto as few lines as they need, each 36px
+   high: the scope switch too, with 32px segments in its 2px rim, and Add filter as its icon and its count
+   (filterbuilder.css). A scope switch wider than the line scrolls sideways inside itself. */
 @media (max-width:767px){
   .tb{padding:10px 12px 10px 16px}
-  .tb > .seg{order:1;max-width:100%;overflow-x:auto;scrollbar-width:none}
-  .tb > .srch{order:2;flex:1 1 100%;max-width:none;height:36px}
+  .tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}
+  .tb > .srch-err{order:-1}
+  .tb .seg button{height:32px}
+  .tb > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
   /* a finger needs more than 22px: the picker and the help take presses around them */
   .srch-field select{inset:-8px -4px;width:calc(100% + 8px);height:calc(100% + 16px)}
   .srch-q{position:relative}
   .srch-q::after{content:"";position:absolute;inset:-8px -4px}
-  .tb > .srch-err{order:2}
-  /* the scope and the search come first on a phone; the view and the range share the next line */
-  .tb > .pop-wrap:has(> .btn.pick){order:3}
-  .tb > .btn.gh,.tb-r{order:3}
 }

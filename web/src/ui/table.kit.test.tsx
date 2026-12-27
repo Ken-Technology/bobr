@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { kit } from './table.kit';
 
 const draw = (title: string) => render(<>{kit.find((k) => k.title === title)!.render()}</>);
@@ -72,17 +72,43 @@ describe('the kit page\'s table group', () => {
     expect(screen.getByText('No traces yet')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Send a call' })).toBeTruthy();
     expect(screen.getByText('Nothing matches these filters.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy();
+    // and once more in a list's own words
+    expect(screen.getByText('No runs in this suite')).toBeTruthy();
+    expect(screen.getByText('Pick another suite, or clear the filters.')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Clear filters' })).toHaveLength(2);
     expect(screen.getByText('Traces did not load')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it('shows the footer with a known total, with what is loaded, and after a page that failed', () => {
+  it('shows the footer with a known total, with what is loaded, with every row and the page\'s own part, and after a page that failed', () => {
     const { container } = draw('ListBody: the footer');
-    expect([...container.querySelectorAll('.lbody-foot [role="status"]')].map((s) => s.textContent)).toEqual(['4 of 12 traces in the last 24 hours', '30 loaded', '30 loaded']);
+    expect([...container.querySelectorAll('.lbody-foot [role="status"]')].map((s) => s.textContent)).toEqual(['4 of 12 traces in the last 24 hours', '30 loaded', '4 traces', '30 loaded']);
+    expect(container.querySelector('.lbody-more')!.textContent).toBe('1 failed, 1 recovered');
     expect(screen.getByRole('button', { name: 'Load 4 more' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
     expect(container.querySelector('.lbody-foot [role="alert"]')!.textContent).toBe('The server answered 503.');
+  });
+
+  it('shows a name with a pill after it, a dimmed row, a brief table, a group row with a count and a docked bulk bar', () => {
+    const named = draw('DataTable: a name with a pill after it, a dimmed row, highest first on the first press');
+    const blocked = within(screen.getByRole('row', { name: /ci-deploy/ })).getByRole('rowheader');
+    expect(within(blocked).getByRole('link').textContent).toBe('ci-deploy-for-the-monorepo-of-every-service');
+    expect(blocked.querySelector('.dtbl-after')!.textContent).toBe('quota blocked');
+    expect(named.container.querySelectorAll('tr.dtbl-dim')).toHaveLength(1);
+    cleanup();
+    const brief = draw('DataTable: brief, a short table in a card');
+    expect(brief.container.querySelector('.card table.dtbl.brief')).not.toBeNull();
+    cleanup();
+    const grouped = draw('DataTable: group rows with a count and an action');
+    expect([...grouped.container.querySelectorAll('.dtbl-band-in')].map((b) => b.textContent)).toEqual(['large-12', 'small-11']);
+    expect(screen.getByRole('button', { name: 'Actions for large-1' })).toBeTruthy();
+    cleanup();
+    const docked = draw('BulkBar docked at the foot of its list');
+    const bar = screen.getByRole('group', { name: 'Selected traces' });
+    expect(bar.className).toBe('bulk-bar foot');
+    // the bar comes after the list, not inside it
+    expect(bar.previousElementSibling!.className).toBe('lbody');
+    void docked;
   });
 
   it('says how a screen keeps the header in view, on a table that has it on inside a list that scrolls', () => {

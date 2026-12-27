@@ -158,7 +158,7 @@ Each kind has its own editor, which any page can open: `OperationEditor`, `Priva
 ### The parts
 
 - `web/src/ui/form.tsx`: `Switch`, `Select`, `NumberField`, `TextArea`, `Section`, `ButtonTabs`, `Dialog`, `ConfirmDialog` (with `note`, an optional note field), `KeyValueRows`, `RowList` and `Term`.
-- `web/src/ui/Combobox.tsx`: `Combobox` and `MultiSelect`, for a long list typed into. `web/src/ui/DateField.tsx` and `web/src/ui/DateRange.tsx` for days.
+- `web/src/ui/Combobox.tsx`: `Combobox` and `MultiSelect`, for a long list typed into. The open list draws 50 matches at first and the next 50 each time it is scrolled to its end, so every option can be reached. `web/src/ui/DateField.tsx` and `web/src/ui/DateRange.tsx` for days.
 - `web/src/ui/pickers.tsx`: a picker for each thing a form names (a model, a vendor, a group, an operation, a prompt, a tenant, a channel), and `SecretField` for a stored secret.
 - `web/src/ui/ThinkingSelect.tsx`: the one way a form picks a thinking level.
 - `web/src/ui/CodeField.tsx`: a labelled, checked code field, for the three values that are JSON by nature and nothing else: a mapped vendor's sample request and response, the JSON Schema of a schema check, and a privacy rule's request body. `jsonProblem(text)` says what is wrong with the text.
