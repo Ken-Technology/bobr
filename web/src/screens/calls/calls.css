@@ -28,6 +28,9 @@
 @media (max-width:767px){
   .calls-page .calls-name > :first-child{max-width:100%}
   .calls-page .calls-atts{padding:6px 16px 8px}
+  /* a chip's cell shows no label on a phone, so one with no value would be a dash that says nothing: a failed
+     call's line is its duration and its vendor */
+  .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-named):not(.dtbl-aside):has(> .dtbl-v > .none){display:none}
 }
 
 /* the trace line of the call panel */

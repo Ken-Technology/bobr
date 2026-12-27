@@ -253,6 +253,23 @@ describe('calls', () => {
     expect(lastList(calls).query.get('cursor')).toBe('p2');
     expect(lastList(calls).query.get('limit')).toBe('100');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    // The button the focus was on is gone: the focus is on the first call the page brought.
+    await waitFor(() => expect(document.activeElement).toBe(rows()[3]));
+    expect(within(rows()[3]).getByRole('link', { name: 'search.embed' })).toBeTruthy();
+  });
+
+  it('opens a call from anywhere on its row, by a press or by Enter, and keeps the filter', async () => {
+    const { user } = renderWithApp({ routes, hash: '#/calls?q=vendor%3Afake-a' });
+    const b = await rowOf(/support\.classify/);
+    await user.click(cell(b, 'Tier'));
+    expect(window.location.hash).toBe(`#/calls/${B}?q=vendor%3Afake-a`);
+    expect(b.getAttribute('aria-current')).toBe('true');
+    const c = await rowOf(/agents\.plan/);
+    c.focus();
+    await user.keyboard('{Enter}');
+    expect(window.location.hash).toBe(`#/calls/${C}?q=vendor%3Afake-a`);
+    // A link in a cell is its own: the model's tag opens the model, not the call.
+    expect(within(cell(c, 'Model')).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
   });
 
   it('shows the failed calls on Failed, not a failed attempt a later vendor recovered, and all again on All', async () => {

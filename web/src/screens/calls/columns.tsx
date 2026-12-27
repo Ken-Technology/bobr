@@ -111,7 +111,8 @@ export function callColumns({ href, days, open, onToggle }: CallColumnsOptions):
           </span>
         );
       } },
-    { key: 'caller', header: 'Caller', phone: 'hide', cell: (g) => g.latest.caller || null },
+    // A caller can be a person's address: it is cut at 160px, with all of it in its tooltip.
+    { key: 'caller', header: 'Caller', phone: 'hide', maxWidth: '160px', cell: (g) => g.latest.caller || null },
     { key: 'tier', header: <span title={TIER_NOTE}>Tier</span>, label: 'Tier', align: 'right', phone: 'hide', cell: (g) => tierOf(g.latest) },
     // The button that shows a call's attempts sits here and not in the title, which holds a link: so with it the
     // column cannot be hidden.
@@ -121,10 +122,11 @@ export function callColumns({ href, days, open, onToggle }: CallColumnsOptions):
         const shown = !!open?.has(id);
         return (
           <span className="calls-tries">
-            {g.latest.attempt ?? 1}
+            {/* The button comes first, so the counts stay in one line down the column's right edge. */}
             {onToggle && g.rows.length > 1 && (
               <IconButton icon={shown ? 'chev' : 'chevr'} label={shown ? 'Hide attempts' : 'Show attempts'} aria-expanded={shown} onClick={() => onToggle(id)} />
             )}
+            {g.latest.attempt ?? 1}
           </span>
         );
       } },
