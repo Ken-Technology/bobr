@@ -96,8 +96,11 @@ export function FamilyList() {
   const columns = useMemo<Column<FamilyRow>[]>(() => [
     {
       key: 'state', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      // The mark states a state only once the status is read: a newer member may wait, whatever the family's own
+      // record says. Until then, and when the read failed, it is the empty ring.
       cell: (r) => {
-        const s = familyState(r.spec, r.stat?.data);
+        if (!r.stat?.data) return <StatusIcon tone="none" label={r.stat?.error ? 'Status not read' : 'Reading the status'} />;
+        const s = familyState(r.spec, r.stat.data);
         return <StatusIcon tone={s.tone} label={s.label} />;
       },
     },

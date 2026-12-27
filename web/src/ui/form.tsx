@@ -251,10 +251,16 @@ export function TextArea({ value, onChange, rows = 3, mono, placeholder, disable
 // foldNote says what a closed fold holds ("2 set"), in a small chip after its title. It is drawn only while
 // the fold is closed, and it describes the title's button without being part of its name.
 //
+// problem says something is wrong in the section: true, or the problem's own text. A fold with a problem is
+// open, from the draw that sets it (so its field can be seen and take the focus in that same draw), and stays
+// open while the problem is set: a press does not close it over one. Once the problem is gone it stays open
+// until a press. A problem that is text is said in a red line over the fields, in a section that does not fold
+// too. A caller that keeps the state (open) is told through onOpenChange that the fold opened.
+//
 // A fold opens inside a read-only form too. A disabled fieldset (the object editor's, for a reader who may
 // not edit) turns every button inside it off, so there the title is a button by role, which no fieldset
 // reaches: what the fold holds can always be read.
-export function Section({ title, hint, aside, fold, defaultOpen = true, open, onOpenChange, number, foldNote, children, className, ...rest }: {
+export function Section({ title, hint, aside, fold, defaultOpen = true, open, onOpenChange, number, foldNote, problem, children, className, ...rest }: {
   title: ReactNode;
   hint?: ReactNode;
   aside?: ReactNode;
@@ -264,11 +270,26 @@ export function Section({ title, hint, aside, fold, defaultOpen = true, open, on
   onOpenChange?(open: boolean): void;
   number?: boolean;
   foldNote?: ReactNode;
+  problem?: boolean | string;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const id = useId();
   const root = useRef<HTMLElement>(null);
   const [own, setOwn] = useState(defaultOpen);
+  const wrong = problem !== undefined && problem !== false && problem !== '';
+  // Opened while drawing, not in an effect: an editor puts the focus in the field in a layout effect of this draw.
+  if (fold && wrong && !own) setOwn(true);
+  // A caller that keeps the state hears of it once per problem, after the draw.
+  const told = useRef(false);
+  const tell = useRef(onOpenChange);
+  tell.current = onOpenChange;
+  useEffect(() => {
+    if (!fold || !wrong) told.current = false;
+    else if (!told.current && open === false) {
+      told.current = true;
+      tell.current?.(true);
+    }
+  }, [fold, wrong, open]);
   // held: a disabled fieldset around the section holds its buttons off. Read after each draw, before the
   // browser paints, as the editor turns its fieldset off and on (while a check runs).
   const [held, setHeld] = useState(false);
@@ -277,8 +298,9 @@ export function Section({ title, hint, aside, fold, defaultOpen = true, open, on
     const off = !!root.current?.closest('fieldset:disabled');
     if (off !== held) setHeld(off);
   });
-  const shown = !fold || (open ?? own);
+  const shown = !fold || wrong || (open ?? own);
   const toggle = () => {
+    if (wrong) return;
     if (open === undefined) setOwn(!shown);
     onOpenChange?.(!shown);
   };
@@ -311,7 +333,10 @@ export function Section({ title, hint, aside, fold, defaultOpen = true, open, on
         {aside}
       </div>
       {hint && <div className="fsec-d" hidden={!shown}>{hint}</div>}
-      <div id={`${id}-body`} className="fsec-body" hidden={!shown}>{children}</div>
+      <div id={`${id}-body`} className="fsec-body" hidden={!shown}>
+        {typeof problem === 'string' && problem !== '' && <div className="field-err fsec-err" role="alert">{problem}</div>}
+        {children}
+      </div>
     </section>
   );
 }
