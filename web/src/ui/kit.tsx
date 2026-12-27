@@ -386,17 +386,23 @@ function above(el: Element | null): Element[] {
 let panelSeq = 0;
 const openPanels: number[] = [];
 
-// landing is where the focus goes on a page when nothing else can take it back: the first row of its list (the
-// row itself when it takes the focus, else its link), or the page's heading, which takes the focus from a script
-// only. A table that is not the kit's counts by its first row that is a stop for Tab, as Toast's landFocus
-// counts it, so the two never disagree about a page.
-function landing(page: ParentNode): HTMLElement | null {
-  const row = page.querySelector<HTMLElement>('.dtbl-row') ?? page.querySelector<HTMLElement>('tbody tr[tabindex="0"]');
+// landing is where a lost focus lands: the one place a closing panel (here) and a toast or a bulk drawer (Toast's
+// landFocus) put a focus that nothing else can take back, so the two never disagree about a page. With a sheet
+// or a drawer open (a modal panel: the page behind it is inert and takes no focus) it is the title of the one on
+// top. Else it is the first row of page's list (the row itself when it takes the focus, else its link or
+// button): a kit table's first row, or a plain table's first row that is a stop for Tab. Else page's heading,
+// which takes the focus from a script only. A row or a panel that is inert or hidden is passed over. page is
+// the app's main when none is named.
+export function landing(page: ParentNode = document.querySelector('main') ?? document): HTMLElement | null {
+  const live = (el: Element) => !el.closest('[inert], [hidden]');
+  const first = (selector: string) => Array.from(page.querySelectorAll<HTMLElement>(selector)).find(live);
+  const open = Array.from(document.querySelectorAll<HTMLElement>('.panel.modal')).filter(live).pop();
+  const row = open ? undefined : first('.dtbl-row') ?? first('tbody tr[tabindex="0"]');
   const inRow = row?.matches('[tabindex]:not([tabindex="-1"])') ? row : row?.querySelector<HTMLElement>('a[href], button:not(:disabled)');
   if (inRow) return inRow;
-  const heading = page.querySelector<HTMLElement>('.hdr .title, h1');
-  if (heading && !heading.hasAttribute('tabindex')) heading.tabIndex = -1;
-  return heading;
+  const to = open ? open.querySelector<HTMLElement>('.ph-t') : page.querySelector<HTMLElement>('.hdr .title, h1');
+  if (to && !to.hasAttribute('tabindex')) to.tabIndex = -1;
+  return to;
 }
 
 // STOP is what takes the focus by itself: a link, a button, a row that is a stop for Tab.
@@ -405,15 +411,14 @@ const STOP = 'a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])';
 // stand is where the focus goes when a modal panel closes and what opened it cannot take it back: it left
 // the page (a row deleted from the panel, a button the page no longer draws), or there was none (a panel
 // opened from its address). The nearest thing still in the page that the opener sat in and that takes the
-// focus is first: the row whose button left (path is above(opener) from when the panel opened). Then the
-// title of a modal panel still open, because the page behind one is inert and nothing on it can take the
-// focus. Then the page's landing: its first row, or its heading.
+// focus is first: the row whose button left (path is above(opener) from when the panel opened). Then where
+// every lost focus lands (landing): the title of a modal panel still open, else the page's first row, or its
+// heading.
 function stand(path: Element[], page: ParentNode): HTMLElement | null {
   for (let n = path.find((x) => x.isConnected) ?? null; n && n !== document.body; n = n.parentElement) {
     if (n instanceof HTMLElement && n.matches(STOP) && !n.closest('[inert]')) return n;
   }
-  const open = Array.from(document.querySelectorAll<HTMLElement>('.panel.modal')).filter((x) => !x.closest('[inert]')).pop();
-  return open ? open.querySelector<HTMLElement>('.ph-t') : landing(page);
+  return landing(page);
 }
 
 // Panel floats over the page; Escape and its close button call onClose. Full screen on a phone.
