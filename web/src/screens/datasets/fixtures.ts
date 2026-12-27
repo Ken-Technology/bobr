@@ -7,7 +7,9 @@
 // that rule.
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
+import type { Change } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { NAME } from '../../lib/objects';
 import { suiteObjects } from '../evals/fixtures.data';
 import { datasetBulkFixtures } from './fixtures.bulk';
 
@@ -15,6 +17,7 @@ type Dataset = components['schemas']['Dataset'];
 type Case = components['schemas']['Case'];
 type CaseList = components['schemas']['CaseList'];
 type CaseCounts = components['schemas']['CaseCounts'];
+type PutDatasetRequest = components['schemas']['PutDatasetRequest'];
 
 export const datasets: Dataset[] = [
   {
@@ -190,6 +193,46 @@ async function putCases(req: ApiRequest, d: Dataset) {
   return { body: counts };
 }
 
+// made numbers the changes of the datasets the demo created (the bulk routes count theirs from 7400).
+let made = 7600;
+// fieldsOf is what the server compares when a name is taken.
+const fieldsOf = (d: Partial<Dataset>) => JSON.stringify([d.kind, d.subject || 'call', d.operation ?? '', d.rubric ?? '', d.description ?? '']);
+
+// putDataset creates a cases dataset as the server answers it (internal/api/eval_datasets.go and
+// internal/store/eval_datasets.go), refusing in its words and its order. It never writes over a live dataset:
+// the same fields again are answered with no change, other fields are a conflict. It does not check that the
+// operation exists: the registry's objects are another screen's fixtures.
+function putDataset(req: ApiRequest, name: string) {
+  const b = JSON.parse(req.body || '{}') as Partial<PutDatasetRequest>;
+  const subject = b.subject || 'call';
+  if (b.kind && b.kind !== 'cases') return invalid('a labels dataset is written only by the label queue and label import');
+  if (!['call', 'trace', 'session'].includes(subject)) return invalid('subject must be call, trace or session');
+  if (subject !== 'call' && b.operation) return invalid(`a ${subject} dataset names no operation`);
+  if (!NAME.test(name)) return invalid(`dataset name ${JSON.stringify(name)} must be 1-128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit`);
+  if (subject === 'call' && !b.operation) return invalid('a cases dataset needs an operation');
+  if (name.startsWith('labels.')) return invalid("dataset names starting with labels. are kept for rubrics' labelled examples");
+  const next: Dataset = {
+    name, kind: 'cases', ...(subject !== 'call' && { subject }), ...(b.operation ? { operation: b.operation } : {}),
+    ...(b.description ? { description: b.description } : {}), created_at: new Date().toISOString(), cases: 0, dev: 0, holdout: 0,
+  };
+  const have = datasets.find((d) => d.name === name);
+  if (have) {
+    if (fieldsOf(have) === fieldsOf(next)) return { body: { dataset: info(have), change: null } };
+    return { status: 409, body: { error: { code: 'conflict', message: `dataset ${name} already exists with another kind, operation, rubric or description` } } };
+  }
+  const dry = req.query.get('dry_run') === 'true';
+  const after: unknown = { kind: next.kind, subject, operation: next.operation, description: next.description };
+  const change: Change = {
+    id: dry ? 0 : made++, project: 'demo', kind: 'dataset', name, version: 1, before: null, after: after as Change['after'],
+    reason: req.headers['X-Bobr-Reason'] ?? '', actor: 'ana@example.com', actor_kind: 'user', created_at: next.created_at,
+  };
+  if (!dry) {
+    datasets.push(next);
+    cases.set(name, []);
+  }
+  return { body: { dataset: next, change } };
+}
+
 const named = (m: RegExpMatchArray | null) => datasets.find((d) => d.name === decodeURIComponent(m![1]));
 
 export const fixtures: FixtureRoute[] = [
@@ -219,4 +262,5 @@ export const fixtures: FixtureRoute[] = [
       return d ? putCases(req, d) : notFound(decodeURIComponent(m![1]));
     },
   },
+  { method: 'PUT', path: /^\/admin\/v1\/eval\/datasets\/([^/]+)$/, reply: (req, m) => putDataset(req, decodeURIComponent(m![1])) },
 ];
