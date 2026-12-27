@@ -164,7 +164,7 @@ describe('alert form', () => {
     // The preview draws the draft: one query, and the threshold at 5.0%.
     expect(await d.findByText('Threshold 5.0%')).toBeTruthy();
     expect(queries(calls)).toHaveLength(1);
-    expect(JSON.parse(queries(calls)[0].body!)).toMatchObject({ measures: ['error_rate'], by: [], interval: 'hour', grain: 'calls' });
+    expect(JSON.parse(queries(calls)[0].body!)).toMatchObject({ measures: ['error_rate', 'calls'], by: [], interval: 'hour', grain: 'calls', limit: 50 });
   });
 
   it('creates demo-errors that tells ops', async () => {
@@ -180,7 +180,7 @@ describe('alert form', () => {
     await review(user, drawer);
     expect(linesOf(drawer)).toEqual(wordsFor(null, specOf(dryRuns(calls).at(-1)!)));
     // The review names the measure as the form does, not by its identifier.
-    expect(linesOf(drawer)).toContain('Set the measure to Error rate.');
+    expect(linesOf(drawer)).toContain('Sets the measure to Error rate.');
     expect(linesOf(drawer).join(' ')).not.toContain('error_rate');
     await user.type(d.getByLabelText('Note (optional)'), 'page on checkout errors');
     await user.click(d.getByRole('button', { name: 'Create alert' }));
@@ -334,8 +334,8 @@ describe('alert form', () => {
     const hm = (at: string) => timeOfDay(at).slice(0, 5);
     expect(d.getByText(/^In the last 24 hours/).textContent)
       .toBe(`In the last 24 hours, read by the hour. The last time was from ${dateTime(from)} to ${hm(until)}, with error rate at 3.0% at its peak.`);
-    // The link is to the failed calls of those hours, in a new tab: the draft stays as it is.
-    const link = d.getByRole('link', { name: `View the calls from ${hm(from)} to ${hm(until)}` });
+    // The link is to the calls of those hours with an attempt that failed, and says so, in a new tab: the draft stays as it is.
+    const link = d.getByRole('link', { name: `View the calls with a failed attempt from ${hm(from)} to ${hm(until)}` });
     expect(link.getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&since=${encodeURIComponent(from)}&until=${encodeURIComponent(until)}`);
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.className).toBe('qlink');
@@ -350,6 +350,59 @@ describe('alert form', () => {
     await user.selectOptions(select(drawer, 'Compare'), 'Change from the window before');
     await waitFor(() => expect(d.queryByRole('heading', { name: /^Would/ })).toBeNull());
     expect(d.queryByRole('list', { name: 'Legend' })).toBeNull();
+  });
+
+  // counted answers the chart's query as the server does: a column for each measure asked, so the calls of an
+  // hour only when the query asks for them. rows are [key, hour, value, calls].
+  const counted = (rows: [string, string, number, number][], by?: string): FixtureRoute => ({
+    method: 'POST',
+    path: '/admin/v1/query',
+    reply: (req) => {
+      const q = JSON.parse(req.body!) as { measures: string[]; limit?: number };
+      const keys = [...new Set(rows.map((r) => r[0]))].slice(0, q.limit || 10);
+      return { body: {
+        ...QUERY,
+        columns: [...(by ? [{ name: by, kind: 'key' }] : []), { name: 'hour', kind: 'time' }, ...q.measures.map((name) => ({ name, kind: 'measure', ...(name === 'calls' ? { additive: true } : { unit: 'ratio' }) }))],
+        rows: rows.filter((r) => keys.includes(r[0])).map(([key, hour, value, calls]) => ({ keys: [...(by ? [key] : []), hour], values: q.measures.map((m) => (m === 'calls' ? calls : value)) })),
+      } };
+    },
+  });
+
+  it('the preview applies the minimum of calls, as the rule does: an hour with fewer decides nothing', async () => {
+    // One call at night, and it failed: 100% of an hour the rule never decides on.
+    const night = counted([['', '2026-11-25T03:00:00Z', 1, 1], ['', '2026-11-25T10:00:00Z', 0.02, 40], ['', '2026-11-25T11:00:00Z', 0.03, 40]]);
+    const { user, calls } = renderWithApp({ routes: [night, ...routes()], hash: '#/alerts' });
+    const drawer = await openNew(user);
+    const d = within(drawer);
+    await d.findByText('Threshold 5.0%');
+    expect(spin(drawer, 'Only with at least').placeholder).toBe('20 (default)');
+    expect(d.getByRole('heading', { name: 'Would not have fired' })).toBeTruthy();
+    expect(d.getByText('No hour of the last 24 with at least 20 calls was over 5.0%.')).toBeTruthy();
+    expect(JSON.parse(queries(calls)[0].body!)).toMatchObject({ measures: ['error_rate', 'calls'] });
+    // The minimum is the draft's: with 1 call enough, that hour fires. No query is asked for it.
+    await setNumber(user, spin(drawer, 'Only with at least'), '1');
+    expect(await d.findByRole('heading', { name: 'Would have fired once' })).toBeTruthy();
+    expect(d.getByText(/^In the last 24 hours/).textContent).toContain(`from ${dateTime('2026-11-25T03:00:00Z')} to ${timeOfDay('2026-11-25T04:00:00Z').slice(0, 5)}, with error rate at 100% at its peak.`);
+    expect(queries(calls)).toHaveLength(1);
+    // With no minimum the line under the heading names none.
+    await setNumber(user, spin(drawer, 'Only with at least'), '0');
+    await setNumber(user, spin(drawer, 'Value'), '100');
+    expect(await d.findByText('No hour of the last 24 was over 100%.')).toBeTruthy();
+  });
+
+  it('the preview reads every series the rule watches, and the chart draws the first 8', async () => {
+    // Twelve vendors, in the order of their rank: only the tenth was ever over the threshold.
+    const vendors = Array.from({ length: 12 }, (_, i) => `fake-${String.fromCharCode(97 + i)}`);
+    const twelve = counted(vendors.map((v, i) => [v, '2026-11-25T10:00:00Z', i === 9 ? 0.4 : 0.01, 100]), 'vendor');
+    const { user, calls } = renderWithApp({ routes: [twelve, ...routes()], hash: '#/alerts' });
+    const drawer = await openNew(user);
+    const d = within(drawer);
+    await user.type(d.getByRole('combobox', { name: 'One line per' }), 'vendor');
+    await user.keyboard('{Enter}');
+    expect(await d.findByRole('heading', { name: 'Would have fired once' })).toBeTruthy();
+    expect(JSON.parse(queries(calls).at(-1)!.body!)).toMatchObject({ by: ['vendor'], limit: 50 });
+    expect(d.getByText(/^In the last 24 hours/).textContent).toContain('for fake-j, with error rate at 40% at its peak.');
+    expect([...d.getByRole('list', { name: 'Legend' }).querySelectorAll('li')].map((l) => l.textContent)).toEqual([...vendors.slice(0, 8), 'Threshold 5.0%']);
   });
 
   it('a filter typed and not left yet is a change: Escape asks before it is lost', async () => {
@@ -655,11 +708,11 @@ describe('alert form', () => {
 describe('alert form helpers', () => {
   it('says a change with the measure by the name the form gives it', () => {
     const cost: AlertSpec = { measure: 'cost_usd', window: '60m', condition: { op: '>', value: 5 } };
-    expect(reviewLines(undefined, cost).slice(0, 2)).toEqual(['Created the alert.', 'Set the measure to Cost.']);
-    expect(reviewLines(cost, { ...cost, measure: 'latency_p95_ms' })).toEqual(['Changed the measure to Latency p95 (was Cost).']);
+    expect(reviewLines(undefined, cost).slice(0, 2)).toEqual(['Creates the alert.', 'Sets the measure to Cost.']);
+    expect(reviewLines(cost, { ...cost, measure: 'latency_p95_ms' })).toEqual(['Changes the measure to Latency p95 (was Cost).']);
     // A measure the form has no name for stays as it is written, and a line about another field is not touched.
-    expect(reviewLines(cost, { ...cost, measure: 'made_up' })).toEqual(['Changed the measure to `made_up` (was Cost).']);
-    expect(reviewLines(cost, { ...cost, where: 'operation:cost_usd' })).toEqual(['Set the filter to `operation:cost_usd`.']);
+    expect(reviewLines(cost, { ...cost, measure: 'made_up' })).toEqual(['Changes the measure to `made_up` (was Cost).']);
+    expect(reviewLines(cost, { ...cost, where: 'operation:cost_usd' })).toEqual(['Sets the filter to `operation:cost_usd`.']);
   });
 
   it('reads a Go duration in seconds, and words it in its largest whole unit', () => {

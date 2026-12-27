@@ -3,9 +3,9 @@
 
 // The users page, #/traces/users: the users of a time range, a table row each (two lines on a phone) that
 // opens the user. Built as the sessions page is (Sessions.tsx): the header keeps "Send a call", the Toolbar
-// holds the scope, the trace list's saved views, the range, the search and Add filter, then columns and row
-// height, above the ListBody. The users route reads no filter, so the search and every key of Add filter are
-// read off the rows in the browser (useScopeList, Sessions.tsx). A row's status is the worst of the user's
+// holds the switch between the pages, the trace list's saved views, the range, the search and Add filter, then
+// columns and row height, above the ListBody. The users route reads no filter, so the search and every key of Add
+// filter are read off the rows in the browser (useScopeList, Sessions.tsx). A row's status is the worst of the user's
 // traces, as the trace list marks them (scopeStatus.tsx).
 import type { ReactElement } from 'react';
 import { ago, count, money } from '../../lib/format';
@@ -54,7 +54,7 @@ export function Users({ query }: { query: URLSearchParams }): ReactElement {
   const cols = useColumns('traces-users', columns);
   return (
     <div className="tl">
-      <SectionHeader tab="traces" actions={<SendCall header />} />
+      <SectionHeader tab="traces" actions={l.send ? <SendCall header /> : undefined} />
       <Toolbar label="Users" pageSwitch end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <TraceViews />
         <RangeChip label="Time range" {...l.chip} />

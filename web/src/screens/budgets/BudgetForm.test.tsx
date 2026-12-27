@@ -8,7 +8,7 @@ import { type ApiRequest, setTransport } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { baseFixtures } from '../../fixtures/base';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { SessionProvider } from '../../session/session';
 import { renderWithApp } from '../../test/render';
@@ -52,7 +52,7 @@ const scopeOf = (name: string) => [...screen.getByRole('link', { name }).closest
 const linesOf = (drawer: HTMLElement) => [...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent);
 // wordsFor is what the review says for a change from before (null for a new budget) to after: the shared
 // sentences, with the backticks the drawer draws as code gone.
-const wordsFor = (before: unknown, after: unknown) => describeChange('budget', before, after).map((l) => l.replaceAll('`', ''));
+const wordsFor = (before: unknown, after: unknown) => asReview(describeChange('budget', before, after)).map((l) => l.replaceAll('`', ''));
 const storedSpec = (name: string) => storedBudgets(NOW)[name].spec;
 
 // openNew opens New budget on the empty form. New budget opens on its templates: this presses the scratch card when

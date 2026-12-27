@@ -9,19 +9,21 @@
 // 24 hours, read from the hours the chart draws, with a link to the calls of the last time.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import { dateTime, timeOfDay } from '../../lib/format';
+import { count, dateTime, timeOfDay } from '../../lib/format';
 import { axisText } from '../../ui/charts/axis';
 import { LineChart, seriesClass } from '../../ui/charts/LineChart';
 import { ChartCard } from '../../ui/ChartCard';
 import { Icon } from '../../ui/kit';
-import { drillHref } from '../analytics/analytics';
+import { drillHref, FAILED_CALLS, listsFailed } from '../analytics/analytics';
 import {
-  type AlertSpec, buckets, chartQuery, firedRuns, firedWords, formatValue, iso, lastHourOpen, lastWords, type Line, measureTitle, measureWords, minutesOf,
-  OVER, type QueryResult, seriesFrom, unitOf, valueText,
+  type AlertSpec, buckets, chartQuery, firedRuns, firedWords, formatValue, iso, lastHourOpen, lastWords, type Line, MAX_LINES, MAX_SERIES, measureTitle, measureWords,
+  MIN_CALLS, minutesOf, OVER, type QueryResult, seriesFrom, unitOf, valueText,
 } from './alerts';
 
 const HOUR = 3_600_000;
 
+// lines are every series the rule watches, MAX_SERIES at most: the plot draws the first MAX_LINES of them, and the
+// preview reads the rule against them all.
 interface ChartAnswer { hours: string[]; open: boolean; lines?: Line[]; additive?: boolean; error?: unknown }
 
 // useChart sends one query when it is drawn, and again only when the measure, filter or by change. null is the
@@ -38,7 +40,7 @@ function useChart(name: string, spec: AlertSpec): ChartAnswer | null {
     const hours = buckets(q.since!, q.until!);
     const open = lastHourOpen(hours, q.until!);
     api.send<QueryResult>('POST', '/admin/v1/query', q).then(
-      (res) => live && setAnswer({ hours, open, lines: seriesFrom(res, hours), additive: Boolean(res.columns.find((c) => c.kind === 'measure')?.additive) }),
+      (res) => live && setAnswer({ hours, open, lines: seriesFrom(res, hours, MAX_SERIES), additive: Boolean(res.columns.find((c) => c.kind === 'measure')?.additive) }),
       (error: unknown) => live && setAnswer({ hours, open, error }),
     );
     return () => {
@@ -75,7 +77,7 @@ function Body({ spec, answer, errorText, links }: { spec: AlertSpec; answer: Cha
   if (answer.error) return <p className="al-chart al-msg">{answer.error instanceof ApiError ? errorText(answer.error.message) : 'The chart could not load.'}</p>;
   const lines = answer.lines ?? [];
   if (!lines.length) return <p className="al-chart al-msg">No calls in the last 24 hours.</p>;
-  return <Plot spec={spec} hours={answer.hours} open={answer.open} lines={lines} additive={answer.additive ?? false} links={links} />;
+  return <Plot spec={spec} hours={answer.hours} open={answer.open} lines={lines.slice(0, MAX_LINES)} additive={answer.additive ?? false} links={links} />;
 }
 
 // Plot is the kit's line chart with the alert's words: a line per series by hour and the threshold dashed
@@ -160,13 +162,17 @@ function Plot({ spec, hours, open, lines, additive, links }: {
 // run of hours over the threshold is one time. It names the last time, with its peak, and links to the calls of
 // those hours, in a new tab so the draft stays as it is. It says nothing while the chart has no threshold to
 // read against (a percent change, or a sum against a window that is not an hour), or no calls. While the last hour
-// still runs it is left out for a measure that adds up: it holds only part of its sum.
+// still runs it is left out for a measure that adds up: it holds only part of its sum. It reads every series the
+// rule watches, not only the ones the chart draws, and applies the rule's minimum of calls as the server does: an
+// hour with fewer decides nothing, and the line under "Would not have fired" names the minimum.
 function Fired({ spec, answer }: { spec: AlertSpec; answer: ChartAnswer }): ReactElement | null {
   const lines = answer.lines ?? [];
   const threshold = thresholdOf(spec, answer.additive ?? false);
   if (answer.error || !lines.length || threshold === undefined) return null;
   const { hours } = answer;
-  const runs = firedRuns(lines, hours, spec.condition, answer.additive && answer.open ? hours.length - 1 : hours.length);
+  const min = spec.min_calls ?? MIN_CALLS;
+  const runs = firedRuns(lines, hours, spec.condition, answer.additive && answer.open ? hours.length - 1 : hours.length, min);
+  const enough = min > 0 && lines.some((l) => l.calls) ? ` with at least ${count(min)} ${min === 1 ? 'call' : 'calls'}` : '';
   const than = `${OVER[spec.condition.op] ?? spec.condition.op} ${valueText(threshold, spec)}`;
   // The last time is the run that ended last; of two that ended together, the one that started first.
   const last = runs.reduce<(typeof runs)[number] | undefined>((l, r) => (!l || r.to > l.to || (r.to === l.to && r.from < l.from) ? r : l), undefined);
@@ -184,11 +190,11 @@ function Fired({ spec, answer }: { spec: AlertSpec; answer: ChartAnswer }): Reac
           <p className="al-fired-l">
             <a className="qlink" target="_blank" rel="noreferrer"
               href={drillHref({ where: spec.where, by: spec.by && last.key ? [spec.by] : [], keys: spec.by && last.key ? [last.key] : [], measure: spec.measure, since: hours[last.from], until })}>
-              View the calls from {hm(hours[last.from])} to {hm(until)}<Icon name="arrow" size={12} />
+              View the {listsFailed(spec.measure) ? FAILED_CALLS : 'calls'} from {hm(hours[last.from])} to {hm(until)}<Icon name="arrow" size={12} />
             </a>
           </p>
         </>
-      ) : <p>No hour of the last 24 was {than}.</p>}
+      ) : <p>No hour of the last 24{enough} was {than}.</p>}
     </>
   );
 }

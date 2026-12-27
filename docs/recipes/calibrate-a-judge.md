@@ -93,7 +93,7 @@ The gate exits 0, but only the code check decided it: every answer on both sides
 
 ## 4. The labels: a person's step
 
-This step is a person's, never an agent's. In real use, an agent puts outputs in the rubric's label queue (`bobr label enqueue`, step 8), and people label them in the app's Labels screen, blind: the judge's choice shows only after they submit. Or an admin imports the labels a team already has, with `bobr label import`. Labelling is optional: with no labels the judge stays advisory, and the gate goes on without its scores.
+This step is a person's, never an agent's. In real use, an agent puts outputs in the rubric's label queue (`bobr label enqueue`, step 8), and people label them in the app under Evals > Label queues, blind: the judge's choice shows only after they submit. Or an admin imports the labels a team already has, with `bobr label import`. Labelling is optional: with no labels the judge stays advisory, and the gate goes on without its scores.
 
 `examples/demo/triage-labels.csv` stands for a person's labels. For each of the 60 tickets it holds the label `small-1` at thinking `low` gave (`output`) and whether that label is right (`correct`: `yes` or `no`). It was made once from a demo run of the suite `triage` with candidate `stable`: `yes` where the exact match passed. Its columns are the ones label import reads: `subject` (a case id), `dataset` (the dataset that holds that case, whose input the label copies), `rubric`, `labeler`, one column per criterion, and `output`.
 

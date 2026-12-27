@@ -176,7 +176,7 @@ describe("the project's own dashboards", () => {
     const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
     // Nothing is picked yet: the filled button waits for a metric, and the preview says so.
     expect(sheet.getByRole('button', { name: 'Add chart' })).toHaveProperty('disabled', true);
-    expect(preview.getByText('Pick a metric to see the chart here.')).toBeTruthy();
+    expect(preview.getByText('The chart shows here once it has one.')).toBeTruthy();
     await pick(user, sheet, 'Metric', 'Error rate');
     expect(shown(sheet, 'Group by')).toBe('Nothing');
     expect(await preview.findByRole('heading', { level: 3, name: 'Error rate' })).toBeTruthy();
@@ -552,6 +552,33 @@ describe("the project's own dashboards", () => {
     await user.click(within(box('Bars')).getByRole('link', { name: 'Expand Bars' }));
     const peek = within(await screen.findByRole('complementary', { name: 'Bars' }));
     expect(read(await peek.findByRole('table', { name: 'Series' }))).toEqual([['large-1', '420 ms'], ['embed-1', '–'], ['All calls', '420 ms']]);
+  });
+
+  it('fold a chart over time to its top 4 and a count of the others, whatever the other charts of the dashboard are titled', async () => {
+    // A line chart and a bar list of one metric and grouping get the same title when they are added, and a title is
+    // any text a person types: the name of something every object has is one too.
+    const by: DashboardChart['query'] = { measures: ['latency_p95_ms'], by: ['model'] };
+    const line = (title: string): DashboardChart => ({ title, type: 'line', span: 1, query: by });
+    const legends = () => screen.getAllByRole('list', { name: 'Legend' }).map((ul) => within(ul).getAllByRole('listitem').map((li) => li.textContent!.split(',')[0]));
+    await renderSettled({ routes: withViews(shared('team', [line('P95 latency by model')])), hash: '#/dashboards/team' });
+    const [alone] = legends();
+    expect(alone).toHaveLength(5);
+    expect(alone[4]).toMatch(/^\d+ others$/);
+    cleanup();
+    await renderSettled({
+      routes: withViews(shared('team', [
+        line('P95 latency by model'), { ...line('P95 latency by model'), type: 'bar' },
+        // The same title over another filter: each chart keeps its own rest.
+        { ...line('P95 latency by model'), query: { ...by, where: 'operation:support.*' } }, line('constructor'),
+      ])),
+      hash: '#/dashboards/team',
+    });
+    expect(cards()).toEqual(['P95 latency by model', 'P95 latency by model', 'P95 latency by model', 'constructor']);
+    const [first, filtered, last] = legends();
+    expect(first).toEqual(alone);
+    expect(last).toEqual(alone);
+    // The support operations call two models: that chart has no rest to count, and takes none from the charts beside it.
+    expect(filtered).toEqual(['small-1', 'large-1']);
   });
 
   it("keep the other person's chart when two people change the project's dashboard at once", async () => {

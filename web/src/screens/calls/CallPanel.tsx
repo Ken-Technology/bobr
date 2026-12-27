@@ -9,7 +9,7 @@
 import { type ReactElement, type ReactNode, useContext, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { CallDetail, CallRow, CaptureText, ModelThinking, ThinkingLevels } from '../../api/types';
-import { count, duration, money, utcStamp, utcWhen } from '../../lib/format';
+import { count, duration, money, NONE, utcStamp, utcWhen } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
@@ -21,6 +21,7 @@ import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues, ValueRows } from '../../ui/ValueRows';
 import type { TenantKeyList } from '../registry/registry';
 import { CallerLink } from './CallerLink';
+import { CallCost, hasCost } from './CallCost';
 import { errorWords, finishNote, pickOf, span, thinkingLine, traceLink, traceTool, zeroRetention } from './calls';
 import { StepFrame, StepHolder, StepSection, type StepTab, TextSection } from './CallParts';
 import { CallRoute } from './CallRoute';
@@ -252,7 +253,7 @@ function factRows(id: string, attempts: CallRow[], traceUrl?: string): [string, 
     ['Call id', <span className="mono">{first.call_id || id}</span>],
     trace && ['Trace', <TraceValue id={trace} template={traceUrl} />],
     ['Duration', duration(span(first, last))],
-    ['Cost', money(cost)],
+    ['Cost', hasCost(cost, last.status) ? money(cost) : NONE],
     ['Variant', last.variant || 'default'],
     last.prompt_name && ['Prompt', <><EntityLink kind="prompt" name={last.prompt_name} />{last.prompt_version ? ` v${last.prompt_version}` : ''}</>],
     last.tenant && ['Tenant', <EntityLink kind="tenant" name={last.tenant} />],
@@ -354,7 +355,7 @@ function CallBody({ id, attempts, traceUrl, tab, onTab, header = true }: { id: s
           {header && <StatusMark className="sd-st" value={last.status} word />}
           <DurationChip ms={span(first, last)} />
           {used > 0 && <TokensChip n={used} />}
-          <CostChip usd={cost} />
+          <CallCost usd={cost} status={last.status} />
         </>}
         tags={<>
           {last.operation && <EntityLink kind="operation" name={last.operation} variant="tag" />}

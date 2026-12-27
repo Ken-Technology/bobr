@@ -12,7 +12,6 @@ import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { ChartRest } from '../../ui/charts/frame';
 import type { Rest } from '../../ui/charts/fold';
 import { termOf } from '../../ui/filter';
 import { Button, EmptyState } from '../../ui/kit';
@@ -49,13 +48,13 @@ const VS: Record<string, string> = { '24h': 'vs the 24 hours before', '7d': 'vs 
 const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
 
 // DashTile is one tile over the grid, a link to the calls behind its number (drill). Under an error rate it also
-// says how many calls that list holds, since those are more than the rate counts: "+0.3% vs the 7 days before · 96
-// calls with a failed attempt", one line of text, so it wraps as one. The count is asked with the dashboard's own
-// questions and the tile waits for it, so the row does not grow after it is drawn.
+// says how many calls that list holds, since those are more than the rate counts: "96 calls with a failed
+// attempt", a line of its own under the comparison, whose change stays bold as in the tiles beside it. The count is
+// asked with the dashboard's own questions and the tile waits for it, so the row does not grow after it is drawn.
 function DashTile({ measure, drill, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href'> & { measure: string; drill: { q: string; since: string; until: string } }) {
   const listed = useFailedAttempts(ENDED_FAILED.has(measure) ? drill : null);
   if (!listed.n || tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
-  return <StatTile {...tile} delta={undefined} hint={[tile.delta?.text, tile.hint].filter(Boolean).join(' ') + (tile.delta || tile.hint ? ' · ' : '') + listed.words} href={callsHref(drill)} />;
+  return <StatTile {...tile} note={listed.words} href={callsHref(drill)} />;
 }
 // How a comparison names the range and the window before it in a chart's legend. A fixed window has no such words.
 const WORDS: Record<string, [string, string]> = {
@@ -64,21 +63,21 @@ const WORDS: Record<string, [string, string]> = {
 
 // useCards sends what a dashboard's cards draw and gives each card its own answer, by the chart's key: its request's,
 // with the keys the card does not name added up where they can be (cardOf). restOf is what each chart then says of
-// its rest, by its title, as ChartRest reads it; two charts of one title whose rests differ say nothing.
+// its rest, by the chart's key too: a title is any text, and two charts of a dashboard may have the same one.
 export function useCards(charts: ChartDef[], plan: Plan, waiting = false): {
-  answerOf(id: string): Answer; reload(): void; cards: { plan: Plan; answerOf(key: string): Answer }; restOf(title: string): Rest | undefined;
+  answerOf(id: string): Answer; reload(): void; cards: { plan: Plan; answerOf(key: string): Answer }; restOf(key: string): Rest | undefined;
 } {
   const { answerOf, reload } = useDashboard(waiting ? [] : everyKey(plan.requests));
   const answers: Record<string, Answer> = {};
-  const rests: Record<string, Rest | undefined> = {};
+  const rests = new Map<string, Rest | undefined>();
   for (const c of charts) {
     const a = answerOf(plan.of[c.key]);
     const card = a.data && cardOf(c, a.data);
     answers[c.key] = card ? { ...a, data: card.data } : a;
-    rests[c.title] = c.title in rests && JSON.stringify(rests[c.title]) !== JSON.stringify(card?.rest) ? undefined : card?.rest;
+    rests.set(c.key, card?.rest);
   }
   return {
-    answerOf, reload, restOf: (title) => rests[title],
+    answerOf, reload, restOf: (key) => rests.get(key),
     cards: { plan: { ...plan, of: Object.fromEntries(charts.map((c) => [c.key, c.key])) }, answerOf: (key) => answers[key] ?? { loading: true } },
   };
 }
@@ -196,11 +195,9 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                   })}
                 </div>
               )}
-              <ChartRest.Provider value={restOf}>
-                <DashGrid charts={d.charts} scope={scope} plan={cards.plan} answerOf={cards.answerOf} reload={reload} now={clock.now}
-                  expandFor={expandFor} byLabel={byLabel} cardActions={cardActions}
-                  words={words} />
-              </ChartRest.Provider>
+              <DashGrid charts={d.charts} scope={scope} plan={cards.plan} answerOf={cards.answerOf} restOf={restOf} reload={reload} now={clock.now}
+                expandFor={expandFor} byLabel={byLabel} cardActions={cardActions}
+                words={words} />
               {again && (
                 <p className="dash-again">
                   <span>Calls made through bobr show up here within a minute.</span>

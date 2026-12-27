@@ -122,7 +122,7 @@ describe('agents, API keys and people in bulk', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
 
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(within(list).getAllByText('Revoked.')).toHaveLength(2);
+    expect(within(list).getAllByText('Revokes it.')).toHaveLength(2);
     expect(within(dialog).getByText('Revoking cannot be undone.')).toBeTruthy();
     const apply = within(dialog).getByRole('button', { name: 'Revoke 2 agents' });
     expect(apply.className).toContain('danger');

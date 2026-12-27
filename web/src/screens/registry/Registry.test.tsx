@@ -9,7 +9,7 @@ import { renderWithApp } from '../../test/render';
 import { unfold } from '../../test/unfold';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { fixtures } from './fixtures';
 import { SettingsRows } from './Settings';
 
@@ -78,8 +78,6 @@ function routes(writes: ApiRequest[], objects: Objects = OBJECTS): FixtureRoute[
   ];
 }
 
-// said is what the review and the history say for a change, as describeChange words it, with the backticks
-// ChangeLine draws as mono taken out.
 // showColumns ticks columns of the operations list that start hidden (Thinking, Type) in its columns menu.
 async function showColumns(user: UserEvent, ...columns: string[]): Promise<void> {
   await user.click(screen.getByRole('button', { name: /^Columns/ }));
@@ -88,8 +86,11 @@ async function showColumns(user: UserEvent, ...columns: string[]): Promise<void>
   await user.keyboard('{Escape}');
 }
 
+// said is what the history says for a change, as describeChange words it, with the backticks ChangeLine draws
+// as mono taken out; reviewed is what the review says for it before it is saved.
 const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
   describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
+const reviewed = (...change: Parameters<typeof said>) => asReview(said(...change));
 
 describe('registry', () => {
   it('shows what an operation runs, inherited values named by their source', async () => {
@@ -479,7 +480,7 @@ describe('registry: screens', () => {
     await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
     await within(drawer).findByText(/dry run/);
     const after = { members: { 'ana@example.com': 'admin', 'bo@example.com': 'change' } };
-    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(said('settings', { members: { 'ana@example.com': 'admin' } }, after));
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(reviewed('settings', { members: { 'ana@example.com': 'admin' } }, after));
     await user.type(within(drawer).getByLabelText('Note (optional)'), 'add bo');
     await user.click(within(drawer).getByRole('button', { name: 'Save project settings' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -505,7 +506,10 @@ describe('registry: screens', () => {
     // With no members, the card does not say that no one can sign in: a key signs in.
     ({ user } = renderWithApp({ routes: routes([]), hash: '#/access', search: '?fixture=key' }));
     await signIn(user);
-    expect(await screen.findByText('No members yet')).toBeTruthy();
+    const none = (await screen.findByText('No members yet')).closest('.empty') as HTMLElement;
+    // It links the docs on roles and offers nothing that adds a member.
+    expect(within(none).getByRole('link', { name: 'How roles work' }).getAttribute('target')).toBe('_blank');
+    expect(within(none).queryByRole('button')).toBeNull();
     expect(screen.getByText(SSO_LATER)).toBeTruthy();
     expect(screen.queryByText('No one can sign in to this project yet')).toBeNull();
   });
@@ -1149,7 +1153,7 @@ describe('registry: changes', () => {
     // The newest change: reverting it writes back 512, and undoes nothing else.
     await user.click(within(newest).getByRole('button', { name: 'Revert' }));
     expect(within(newest).getByText('Reverting makes these changes:')).toBeTruthy();
-    expect([...newest.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Raised the max tokens to 512 (was 256).']);
+    expect([...newest.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Raises the max tokens to 512 (was 256).']);
     expect(within(newest).queryByText(/not the newest change/)).toBeNull();
 
     // Change 12: the object already holds 256, its before, and the revert above it would be undone too.
@@ -1176,7 +1180,7 @@ describe('registry: changes', () => {
     const edit = (await screen.findByText('Raised the max tokens to 512 (was 256).', { selector: '.what' })).closest('.chg') as HTMLElement;
     await user.click(within(edit).getByRole('button', { name: 'Revert' }));
     expect(within(edit).getByText('This is not the newest change: reverting it also undoes the 2 later changes above.')).toBeTruthy();
-    expect([...edit.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Cleared the temperature (was 0.2).']);
+    expect([...edit.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Clears the temperature (was 0.2).']);
 
     // The change that created the object has no Revert here: Settings > History reverts it, which deletes the object.
     const created = screen.getByText('Created the operation.').closest('.chg') as HTMLElement;
@@ -1226,7 +1230,7 @@ describe('registry: editing', () => {
     await within(drawer).findByText(/dry run/);
     const before = OBJECTS.operation[1].spec as { settings: Record<string, unknown> };
     const after = { ...before, settings: { ...before.settings, max_tokens: 1024 } };
-    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(said('operation', before, after));
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(reviewed('operation', before, after));
     expect(writes[0].query.get('dry_run')).toBe('true');
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(writes).toHaveLength(2));
@@ -1370,7 +1374,7 @@ describe('registry: demo fixtures', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     await within(drawer).findByText(/dry run/);
     expect((within(drawer).getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('');
-    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(['Set the max tokens to 777.']);
+    expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(['Sets the max tokens to 777.']);
     const puts = () => calls.filter((c) => c.method === 'PUT' && c.path === '/admin/v1/objects/operation/support.classify');
     expect(puts()).toHaveLength(1);
     expect(puts()[0].query.get('dry_run')).toBe('true');
@@ -1399,13 +1403,13 @@ describe('registry: demo fixtures', () => {
     await within(drawer).findByText(/dry run/);
     const after = JSON.parse(calls.filter((c) => c.method === 'PUT').at(-1)!.body!).spec;
     const before = { ...after, settings: { ...after.settings, max_tokens: 1024 } };
-    const lines = said('operation', before, after);
+    const lines = reviewed('operation', before, after);
     expect([...drawer.querySelectorAll('.oe-lines li')].map((li) => li.textContent)).toEqual(lines);
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));
     const entry = document.querySelector('.chg') as HTMLElement;
-    for (const l of lines) expect(entry.textContent).toContain(l);
+    for (const l of said('operation', before, after)) expect(entry.textContent).toContain(l);
 
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));
     await user.click(within(entry).getByRole('button', { name: 'Revert' }));

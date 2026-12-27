@@ -40,7 +40,7 @@ operation support.triage  model  operation/support.triage#/settings/model
 
 Replace is a page of its own (`#/replace`), and it needs the role `change`. Three ways lead there:
 
-- `Replace everywhere` in the header of a model's page;
+- `Replace everywhere`, under More in the header of a model's page;
 - Models: tick one or more models, then `Replace with...` in the bar;
 - the inbox's `Review switch`, on a model that is retiring, gone from its vendor or has a newer version. A newer version comes chosen as the new model, and so does a retiring model's successor when the project has it ([The inbox](../inbox.md)).
 
@@ -56,9 +56,9 @@ Where a place's thinking level does not exist on the new model, its row says wha
 
 ## 5. Apply and undo
 
-The third card, Apply, sums up the move: the model it adds, if any, the places it points at the new model, and that the old model stays. Under it come the server's warnings, under Thinking levels the model lacks and bobr warns, and `Show what each object becomes` opens the server's dry run object by object. Add a note if you like, then apply (the button counts the changes, as in `Apply 3 changes`): every place moves, or none does. Apply writes what the preview showed: when a place changed since the preview, it writes nothing and the page reads the places again. When the server would refuse the move, a red line under the note starts `Cannot apply:` and says why, and Apply stays off. One such case is an operation left out that takes its model from a default you move, when its own vendor order names a vendor the new model is not routed to: its row says so, and you tick it too, so it keeps only the vendors that fit, or untick its default.
+The third card, Apply, sums up the move: the model it adds, if any, the places it points at the new model, and that the old model stays. Under it come the server's warnings, under Thinking levels the model lacks and bobr warns, and `What each object becomes` unfolds the server's dry run object by object. Add a note if you like, then apply (the button counts the changes, as in `Apply 3 changes`): every place moves, or none does. Apply writes what the preview showed: when a place changed since the preview, it writes nothing and the page reads the places again. When the server would refuse the move, a red line under the note starts `Cannot apply:` and says why, and Apply stays off. One such case is an operation left out that takes its model from a default you move, when its own vendor order names a vendor the new model is not routed to: its row says so, and you tick it too, so it keeps only the vendors that fit, or untick its default.
 
-The page then says how many changes were applied, with `See calls on the new model`. A move that changed two or more objects is one change set: the page offers `Undo` and links to its one entry in Settings > History, and `Undo` first lists what it puts back, as in History, then moves every place back in one step. A move that changed only one object, as on the demo, is a plain change, not a change set: the page names the object whose history holds it and offers no Undo, and `bobr audit revert <change id>` puts it back.
+The page then says how many changes were applied, with `See calls on the new model`. A move that changed two or more objects is one change set: the page offers `Undo all N`, as in `Undo all 2`, and links to its one entry in Settings > History, and the undo first lists what it puts back, as in History, then moves every place back in one step. A move that changed only one object, as on the demo, is a plain change, not a change set: the page names the object whose history holds it and offers no Undo, and `bobr audit revert <change id>` puts it back.
 
 Replace never deletes the old model: it stays in the project, unused, so you can switch back. Delete it from Models once nothing needs it.
 

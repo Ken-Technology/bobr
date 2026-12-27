@@ -6,7 +6,7 @@
 // caller as plain links, and a call's attempts for the row under it. A call that fell back or tried again says so in
 // a small chip beside its vendor, so the tier and the attempt start hidden: on most rows they say 0 and 1. Another
 // page that lists calls (a chart's peek) draws the same cells from here.
-import { type ReactElement, useLayoutEffect, useRef } from 'react';
+import type { ReactElement } from 'react';
 import type { CallRow } from '../../api/types';
 import { duration, utcStamp, utcTime } from '../../lib/format';
 import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
@@ -19,7 +19,8 @@ import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { dayOf } from '../traces/list';
 import { CallerLink } from './CallerLink';
-import { type CallGroup, compareCalls, errorWords, outcomeOf, pickOf, span, zeroRetention } from './calls';
+import { CallCost, hasCost } from './CallCost';
+import { type CallGroup, compareCalls, errorWords, pickOf, span, zeroRetention } from './calls';
 
 // A call slower than this draws its duration as slow.
 export const SLOW_MS = 5000;
@@ -117,8 +118,7 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap }: Ca
       } },
     { key: 'duration', header: 'Duration', phone: 'line', phoneLabel: false, ...sorts('duration'), cell: (g) => <DurationChip ms={span(g.first, g.latest)} slowMs={SLOW_MS} /> },
     { key: 'tokens', header: 'Tokens', phone: 'hide', phoneLabel: false, cell: (g) => (callTokens(g.latest) ? <TokensChip n={callTokens(g.latest)} /> : null) },
-    // A call that did not answer and cost nothing has no cost to show; one that answered for free shows its zero.
-    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, ...sorts('cost'), cell: (g) => (g.cost || outcomeOf(g.latest) === 'ok' ? <CostChip usd={g.cost} /> : null) },
+    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, ...sorts('cost'), cell: (g) => (hasCost(g.cost, g.latest.status) ? <CostChip usd={g.cost} /> : null) },
     { key: 'model', header: 'Model', phone: 'line', phoneLabel: false,
       cell: (g) => (g.latest.model ? (
         <span className="calls-cell">
@@ -166,30 +166,11 @@ export function callColumns({ href, days, sortable, open, onToggle, nowrap }: Ca
 
 // CallAttempts are a call's loaded attempts, in attempt order, for the row under the call: each line opens the call.
 // A line starts where the call's row starts, its mark under the row's status icon and its words under the row's
-// name. The kit puts those two in one place on a page, in another beside an open call and in a third on a phone,
-// and has no variable that says where: so the list reads them from the row above it, by the kit's own classes, and
-// hands them to its sheet (calls.css) as --row-icon and --row-name, again whenever its own width changes.
+// name: the list the call is in says where those two are (--row-icon and --row-name, styles/listbody.css), on a page,
+// beside an open call and on a phone, and calls.css reads them.
 export function CallAttempts({ g, href }: { g: CallGroup; href: string }): ReactElement {
-  const list = useRef<HTMLUListElement>(null);
-  useLayoutEffect(() => {
-    const ul = list.current;
-    const row = ul?.closest('tr')?.previousElementSibling;
-    if (!ul || !row) return;
-    const place = () => {
-      const edge = ul.getBoundingClientRect().left;
-      for (const [name, cell] of [['--row-icon', '.dtbl-ic > *'], ['--row-name', '.dtbl-title > *']]) {
-        const el = row.querySelector(cell);
-        if (el) ul.style.setProperty(name, `${Math.round(el.getBoundingClientRect().left - edge)}px`);
-      }
-    };
-    place();
-    // jsdom has no ResizeObserver.
-    const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place);
-    sized?.observe(ul);
-    return () => sized?.disconnect();
-  }, []);
   return (
-    <ul ref={list} className="calls-atts" aria-label="Attempts">
+    <ul className="calls-atts" aria-label="Attempts">
       {g.rows.map((a, i) => {
         const why = whyOf(a);
         return (
@@ -203,7 +184,7 @@ export function CallAttempts({ g, href }: { g: CallGroup; href: string }): React
               {cacheOf(a) !== '-' && <span>Cache {cacheOf(a)}</span>}
               {a.ttft_ms ? <span>TTFT {ttftOf(a)}</span> : null}
               <DurationChip size="sm" ms={a.latency_ms ?? 0} slowMs={SLOW_MS} />
-              <CostChip size="sm" usd={a.cost_usd ?? 0} />
+              <CallCost size="sm" usd={a.cost_usd} status={a.status} />
               {why && <Chip size="sm" tone={why.tone}>{why.text}</Chip>}
             </a>
           </li>
