@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // NearLimit is the card on Spend > Overview under the month's figures: the budgets that block, are spent or are past
-// an alert mark, worst first, at most three, each with its state and its bar as the Budgets list draws them, then a
-// link to that list. It reads GET /admin/v1/budgets once, the read the Budgets list makes. It draws nothing while that
-// loads, when it fails, or when every budget is under its first alert mark.
+// an alert mark, worst first, at most three, each with its state (the Budgets list's mark, with its words) and its bar
+// as that list draws them, then a link to that list. It reads GET /admin/v1/budgets once, the read the Budgets list
+// makes. It draws nothing while that loads, when it fails, or when every budget is under its first alert mark.
 import type { ReactElement } from 'react';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { Card, CardHeader } from '../../ui/kit';
 import { type BudgetList, shownState, type ShownState, sortBudgets, usedText } from '../budgets/budgets';
-import { BudgetState, Meter } from '../budgets/Budgets';
+import { BudgetMark, Meter } from '../budgets/Budgets';
 import '../budgets/budgets.css';
 
 const NEAR: ShownState[] = ['blocking', 'over', 'alert'];
@@ -29,8 +29,8 @@ export function NearLimit(): ReactElement | null {
       <div className="bud sp-near-list">
         {near.map((b) => (
           <div key={b.name} className="sp-near-row">
-            <a className="ent mono sp-near-name" href={href('budget', b.name)}>{b.name}</a>
-            <BudgetState spec={b.spec} state={b.state} />
+            <a className="ent sp-near-name" href={href('budget', b.name)}>{b.name}</a>
+            <BudgetMark spec={b.spec} state={b.state} word />
             <span className="sp-near-used">
               <Meter b={b} />
               <span className="bud-amt">{usedText(b)}</span>
@@ -39,7 +39,7 @@ export function NearLimit(): ReactElement | null {
         ))}
       </div>
       <div className="sp-near-foot">
-        <a className="link" href={href('budgets')}>{all.length === 1 ? 'Open Budgets' : `See all ${count(all.length)} budgets`}</a>
+        <a className="qlink" href={href('budgets')}>{all.length === 1 ? 'Open Budgets' : `See all ${count(all.length)} budgets`}</a>
       </div>
     </Card>
   );

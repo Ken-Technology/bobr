@@ -32,6 +32,7 @@ import { Chip, CostChip, DurationChip, TokensChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { splitTerms } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Segmented } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
@@ -44,7 +45,7 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { FIRST_CALL, SendCall } from '../calls/SendCall';
-import { hasTextSearch, isSearchTerm, SEARCH_FIELDS, searchFieldOf, searchOf, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
+import { hasTextSearch, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, TEXT_SEARCH, TRACE_FIELDS, withSearch } from './filterKeys';
 import { at, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, RANGE_OPTIONS, sortOf, summaryStatus,
   type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import { TracePeek } from './TracePeek';
@@ -79,9 +80,10 @@ export function IdLink({ kind, id }: { kind: 'users' | 'sessions'; id?: string }
 // Search is the toolbar's search field over the filter text. The field it searches follows the filter: field
 // is the one whose term q holds, else the person's pick. What is typed applies 300 ms after the last keystroke
 // in place of the address (onApply with commit false), and Enter or leaving the field settles it (commit
-// true): the screen then adds the one step to the history. Words that are terms (status:error) join the
-// filter and leave the field, which settles them at once; the other words are the field's own term. Picking
-// another field moves the term to it.
+// true): the screen then adds the one step to the history. Text that holds a term or the start of one
+// (status:error, status:) waits for the commit, as the call list's does: a term half typed (status:e) is no
+// filter yet, and a pause must not take it out of the field. On the commit the terms join the filter and
+// leave the field; the other words are the field's own term. Picking another field moves the term to it.
 function Search({ q, field, fields, error, onField, onApply }: {
   q: string; field: string; fields: { value: string; label: string }[]; error?: string;
   onField(field: string): void; onApply(q: string, commit: boolean): void;
@@ -103,11 +105,12 @@ function Search({ q, field, fields, error, onField, onApply }: {
       if (commit) onApply(q, true);
       return;
     }
+    if (!commit && splitTerms(text.trim()).some(startsTerm)) return;
     const next = withSearch(q, field, text);
     const kept = searchOf(next, field);
-    // Typed terms are filters now, not the search: they leave the field, and that is settled.
+    // Typed terms are filters now, not the search: they leave the field.
     if (kept !== text.trim()) setText(kept);
-    onApply(next, commit || kept !== text.trim());
+    onApply(next, commit);
   };
   useEffect(() => {
     const t = setTimeout(() => apply.current(false), 300);
@@ -366,7 +369,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         // page's view has would replace that view, or open in its place there.
         taken={(name) => {
           const other = everyPage.find((v) => v.name === name && v.page !== 'traces');
-          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : `a view of the ${other.page} page`}. Pick another name.`;
+          return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : other.page === 'analytics' ? 'a saved chart view' : `a view of the ${other.page} page`}. Pick another name.`;
         }}
         onPick={(name, shared) => {
           const v = saved.find((x) => x.name === name && (shared ? x.owner === '' : x.owner === me));
@@ -391,7 +394,8 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <ScopeSwitch value="traces" />
       <Search q={p.q ?? ''} field={field} fields={fields} error={refused} onField={setPicked} onApply={search} />
-      <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(term) => isSearchTerm(term, field)}
+      {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. */}
+      <FilterBuilder label="Add filter" fields={TRACE_FIELDS} value={p.q ?? ''} inSearch={(_term, at) => at === searchPlace(p.q ?? '', field)}
         onChange={(q) => go({ q: q.trim() || undefined })} />
     </Toolbar>
   );

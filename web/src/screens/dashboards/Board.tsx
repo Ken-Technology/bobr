@@ -144,7 +144,7 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
       </div>
       {waiting ? null : adhoc ? (
         // A chart of its own ranks its keys by its own measure, not by the dashboard's.
-        <ChartPeek dashboard={{ lead: adhoc.chart.query.measures?.[0] ?? d.lead }} chart={adhoc.chart} scope={scope} now={clock.now} byLabel={byLabel} words={words}
+        <ChartPeek dashboard={{ lead: adhoc.chart.query.measures?.[0] ?? d.lead }} chart={adhoc.chart} scope={scope} now={clock.now} byLabel={adhoc.chart.query.by?.[0] === 'caller' ? byLabel : undefined} words={words}
           open={adhoc.open} onOpen={adhoc.onOpen} onClose={adhoc.onClose} controls={adhoc.controls} actions={<>{adhoc.actions}{range}</>} />
       ) : opened && (
         <ChartPeek key={opened.key} dashboard={d} chart={opened} scope={scope} now={clock.now} byLabel={byLabel} words={words}

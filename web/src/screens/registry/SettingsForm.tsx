@@ -136,11 +136,12 @@ function heldIn(key: SettingsSection, s: Settings | undefined): number {
   ].filter(Boolean).length;
 }
 
-// FoldSection is a Section for fields most objects leave alone. It starts closed, unless it holds a value (held,
-// how many of its fields are set) or startOpen says so, and it opens by itself when a problem names one of its
-// fields (fields, each a data-field), so the editor can show that field and put the focus in it. Closed, its
+// FoldSection is the kit's folding Section for fields most objects leave alone, in this form's words. It starts
+// closed, unless it holds a value (held, how many of its fields are set) or startOpen says so. A problem that names
+// one of its fields (fields, each a data-field) is the Section's problem: the kit opens the fold on it, so the
+// editor can show that field and put the focus in it, and keeps it open while the problem stands. Closed, its
 // title row says what it holds: "2 set", or with noun "2 variants". A person can close and open it, in a form
-// nobody can change too (the kit's Section sees to that); while a problem names one of its fields it stays open.
+// nobody can change too.
 export function FoldSection({ title, hint, held, noun, fields, errorFor, startOpen, className, children }: {
   title: string;
   hint?: ReactNode;
@@ -152,13 +153,10 @@ export function FoldSection({ title, hint, held, noun, fields, errorFor, startOp
   className?: string;
   children: ReactNode;
 }): ReactElement {
-  const [open, setOpen] = useState(held > 0 || !!startOpen);
   const named = !!errorFor && fields.some((f) => errorFor(f) !== undefined);
-  // Opened while drawing, not in an effect: the editor focuses the field in a layout effect of this same draw.
-  if (named && !open) setOpen(true);
   const holds = noun ? `${count(held)} ${held === 1 ? noun[0] : noun[1]}` : `${count(held)} set`;
   return (
-    <Section fold title={title} hint={hint} className={className ? `sf-fold ${className}` : 'sf-fold'} open={open || named} onOpenChange={setOpen}
+    <Section fold title={title} hint={hint} className={className} defaultOpen={held > 0 || !!startOpen} problem={named}
       foldNote={held > 0 ? holds : undefined}>
       {children}
     </Section>

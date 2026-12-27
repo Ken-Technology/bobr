@@ -250,6 +250,28 @@ describe('sessions', () => {
     expect(await screen.findByRole('table', { name: 'Sessions' })).toBeTruthy();
   });
 
+  it('another range whose first page fails takes the rows of the range before away', async () => {
+    let fail = false;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/sessions',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'The trace store is not reachable.' } } } : { body: { sessions: [S42, S99] } }),
+    };
+    const { user } = renderWithApp({ routes: [flaky, detail], hash: '#/traces/sessions' });
+    await screen.findByRole('table', { name: 'Sessions' });
+    fail = true;
+    await user.click(screen.getByRole('button', { name: 'Time range: Last 24 hours' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Last hour' }));
+    const down = await screen.findByRole('alert');
+    expect(down.querySelector('.empty-t')?.textContent).toBe('Sessions did not load');
+    expect(down.textContent).toContain('The trace store is not reachable.');
+    // The rows answered the last 24 hours: under "Last hour" they would be a lie.
+    expect(screen.queryByRole('table', { name: 'Sessions' })).toBeNull();
+    expect(document.querySelector('.lbody-foot')).toBeNull();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('table', { name: 'Sessions' })).toBeTruthy();
+  });
+
   it('counts the rows it has loaded and loads more; after the last page it counts sessions and the focus is on the first new one', async () => {
     const { calls, user } = renderWithApp({ routes: [paged, detail], hash: '#/traces/sessions' });
     const table = await screen.findByRole('table', { name: 'Sessions' });
