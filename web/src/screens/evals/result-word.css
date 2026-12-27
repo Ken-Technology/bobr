@@ -1,0 +1,15 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A list's result in words and the mark of an undecided one (ResultWord.tsx). Not under a page's root: the runs,
+   the suites and the experiments lists draw the same part. */
+/* the word, then its detail in the secondary tone, on one line */
+.resw{display:inline-flex;align-items:baseline;gap:6px;min-width:0;white-space:nowrap}
+.resw-d{color:var(--muted);font-variant-numeric:tabular-nums}
+/* a result that decides nothing stands back */
+.resw.quiet .resw-w{color:var(--muted)}
+/* the dash in a circle: the icon's circle is 15px of its 20px box, so the box is cut to the 16px of a status mark */
+.resw-und{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;vertical-align:-3px;color:var(--muted)}
+.resw-und > svg{flex:none;stroke-width:1.5}
+.resw-und.s14{width:14px;height:14px;vertical-align:-2px}
+.resw-und.in-w{vertical-align:0}

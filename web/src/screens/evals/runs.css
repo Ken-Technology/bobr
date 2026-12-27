@@ -8,5 +8,10 @@
 .ev-page .rl-why.whole{max-width:100%;overflow:visible;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
 /* a run's start: the list's times are muted, as the Traces list's are */
 .ev-page .rl-at{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-/* a phone row's second line: the status in words, then the result */
-.ev-page .rl-how{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+/* A phone card's values are labelled pairs that flow in lines, in one order for every run, as the mock's
+   operations list draws a card: "Suite support-quality  Result Passed", then "Cost $0.14  Duration 6 min". The
+   kit's own line per value made a card five lines tall. A long reason takes the line and wraps. */
+@media (max-width:767px){
+  .ev-page .rl-list .dtbl:not(.brief) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:inline-flex;flex:0 1 auto;align-items:baseline;column-gap:6px;margin-right:6px}
+  .ev-page .rl-list .dtbl:not(.brief) .dtbl-row > .dtbl-named:has(.chip){align-items:center}
+}

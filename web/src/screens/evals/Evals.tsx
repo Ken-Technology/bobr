@@ -19,7 +19,11 @@
 // run's state said once: a finished run's is its verdict, as a suite's row draws it (the green check passed, the
 // red cross failed, the empty ring undecided), and a run that is not done has its status's (the spinning ring
 // while it runs). A run that is not done also says so in plain words after its id, with why it stopped; on a
-// phone the words are the row's second line. Result, Kind and Cost are plain text: the mark holds the color.
+// phone the words are the card's Status. Result answers "did it pass" in plain words, the part the suites and the
+// experiments lists draw too (ResultWord): Passed or Failed with how many cases failed, and Undecided in the
+// secondary tone; the mark holds the color. What a run cost and how long it took are the kit's measure chips, at
+// the right of their columns, neutral unless the run stopped on its spend. A phone's card has one shape: the id
+// and the start, then Status, Suite, Result, Cost and Duration, each after its label, in that order.
 // The suites have a tab of their own (Suites.tsx).
 import { type ReactElement, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
@@ -30,6 +34,7 @@ import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { Chip, CostChip, DurationChip } from '../../ui/Chip';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { useColumns, useDensity } from '../../ui/columns';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -47,7 +52,8 @@ import { StatusIcon } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
 import { dayOf } from '../traces/list';
 import { importOf, recorded, type RunList, type SuiteSpec } from './evals';
-import { kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runText, sinceOf, sortOf } from './runs';
+import { ResultWord } from './ResultWord';
+import { failedCases, kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runMs, runText, sinceOf, sortOf, spendStopped } from './runs';
 import { ResultMark } from './RunResult';
 import { RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
@@ -169,10 +175,36 @@ function RunMark({ run }: { run: RunListItem }) {
   return run.verdict ? <ResultMark result={run.verdict.result} /> : <StatusIcon tone="none" label="Done: no result" />;
 }
 
-// columnsOf are the table's columns. A run that is not done says so in words: on a wide screen after its id, on a
-// phone before its result in the row's second line, where a long stop reason has the room to wrap (phone). A tag
-// says what it is, so none shows its column's label there. dated is false while the rows sit under their day:
-// Started is then the time alone. desc says the list is ordered highest first, which Cost's order reads.
+// costCell is what a run cost as the kit's measure chip. It is neutral, and takes a tone only when the run's own
+// state is about its spend: a run that failed on its spend cap is red, one that stopped or waits on it amber.
+// Nothing for a run with no recorded cost: the table draws its dash. (A function and no component, here and
+// below: the table reads an empty cell from what the cell answers.)
+function costCell(run: RunListItem): ReactElement | null {
+  const usd = costOf(run);
+  if (usd === undefined) return null;
+  if (!spendStopped(run)) return <CostChip usd={usd} />;
+  return <Chip tone={run.status === 'failed' ? 'fail' : 'warn'} title="The run stopped on its spend cap">{money(usd)}</Chip>;
+}
+
+// resultCell is a run's verdict in words: Passed or Failed, then how many of its cases failed where the run
+// counts them, and Undecided in the secondary tone. The verdict's sentence is its title. A run with no verdict
+// answers nothing, and the table draws its dash.
+function resultCell(run: RunListItem): ReactElement | null {
+  const v = run.verdict;
+  if (!v) return null;
+  // The count goes with a result that is decided: an undecided run stands back, and says only that.
+  const failed = v.result === 'undecided' ? undefined : failedCases(run);
+  return (
+    <ResultWord word={RESULT_WORDS[v.result]} quiet={v.result === 'undecided'} title={v.sentence}>
+      {failed !== undefined && `${count(failed)} ${failed === 1 ? 'case' : 'cases'} failed`}
+    </ResultWord>
+  );
+}
+
+// columnsOf are the table's columns. A run that is not done says so in words after its id. Every cell of a phone
+// card's second line shows its column's name before it, so the card reads the same for every run. dated is false
+// while the rows sit under their day: Started is then the time alone. desc says the list is ordered highest
+// first, which Cost's order reads.
 function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunListItem>[] {
   return [
     {
@@ -184,7 +216,7 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
       key: 'suite',
       header: 'Suite',
       phone: 'line',
-      phoneLabel: false,
+      phoneLabel: true,
       cell: (r) => {
         const imp = importOf(r);
         if (imp) return imp.source ? <span className="mono muted">{imp.source}</span> : null;
@@ -197,26 +229,19 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
       cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
     },
     { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => <span className="muted">{kindWords(r)}</span> },
-    {
-      key: 'result',
-      header: 'Result',
-      phone: 'line',
-      phoneLabel: false,
-      cell: (r) => {
-        // The word alone: the row's mark holds the verdict's color, and the sentence is the word's title.
-        const result = r.verdict && <span className="rl-res" title={r.verdict.sentence}>{RESULT_WORDS[r.verdict.result]}</span>;
-        if (!phone || (r.status === 'done' && !r.stop_reason)) return result ?? null;
-        return <span className="rl-how"><RunWhy run={r} whole />{result}</span>;
-      },
-    },
+    { key: 'result', header: 'Result', phone: 'line', phoneLabel: true, cell: resultCell },
     {
       // phone is said here, not left to the default: a table that places any column with phone leaves one past
       // the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
-      // A plain number at the right, as every list but the calls' shows a cost; a phone names it.
       key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, sort: byCost(desc), sortFirst: 'desc',
+      cell: costCell,
+    },
+    {
+      // How long the run took, from its start to its end: a run that has not ended, and an imported one, has none.
+      key: 'duration', header: 'Duration', align: 'right', phone: 'line', phoneLabel: true,
       cell: (r) => {
-        const usd = costOf(r);
-        return usd === undefined ? null : money(usd);
+        const ms = runMs(r);
+        return ms === undefined ? null : <DurationChip ms={ms} />;
       },
     },
     {
@@ -225,6 +250,14 @@ function columnsOf(phone: boolean, dated: boolean, desc: boolean): Column<RunLis
     },
   ];
 }
+
+// WHY is a run's status in words on a phone, the first of its card's labelled values: a phone has no tooltip to
+// read the status mark with, and the card's first line has no room for a sentence. A done run's mark and its
+// result say it all, so it has none. It is no column of the wide table and not in the columns menu.
+const WHY: Column<RunListItem> = {
+  key: 'why', header: 'Status', phone: 'line', phoneLabel: true, hideable: false,
+  cell: (r) => (r.status === 'done' && !r.stop_reason ? null : <RunWhy run={r} whole />),
+};
 
 export function Evals(): ReactElement {
   // The address is the state: the four filters under their keys, sent to the server as they are, the search
@@ -294,6 +327,12 @@ export function Evals(): ReactElement {
   const sorted = sort.key === 'started';
   const desc = sort.dir === 'desc';
   const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted, desc), [phone, sorted, desc]));
+  // A phone's card says the status in words first, after the id's line.
+  const shown = useMemo(() => {
+    if (!phone) return cols.columns;
+    const at = cols.columns.findIndex((c) => c.key === 'run') + 1;
+    return [...cols.columns.slice(0, at), WHY, ...cols.columns.slice(at)];
+  }, [phone, cols.columns]);
   const filtered = Object.keys(address.filters).length > 0;
   // narrowed: a filter, a search or a range could be why the list is empty, so the toolbar stays to change it.
   const narrowed = filtered || q !== '' || range.value !== 'all';
@@ -319,6 +358,7 @@ export function Evals(): ReactElement {
         </Toolbar>
       )}
       <ListBody
+        className="rl-list"
         label="Runs"
         density={density}
         loading={pages.runs === undefined && !pages.first.error}
@@ -342,7 +382,7 @@ export function Evals(): ReactElement {
         onMore={more}
         busy={pages.busy}
       >
-        <DataTable rows={rows} columns={cols.columns} rowKey={(r) => r.id} label="Runs" rowHref={(r) => runHref(r.id)}
+        <DataTable rows={rows} columns={shown} rowKey={(r) => r.id} label="Runs" rowHref={(r) => runHref(r.id)}
           stickyHeader density={density} groupBy={sorted ? (r) => dayOf(r.created_at, now) : undefined}
           sort={sort} onSort={(s) => go({ order: orderOf(s) })} />
       </ListBody>
