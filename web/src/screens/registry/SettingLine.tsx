@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What the settings form's cache and privacy blocks (CacheFields.tsx, PrivacyFields.tsx) share: their props,
-// one field drawn as SettingsForm draws its own (label, what it is for, the control, notes, then where the
-// value in force comes from), and that last line's words. Styled by settings-form.css.
+// one field drawn as SettingsForm draws its own (label, its control, then what it is, then where the value
+// in force comes from), and that last line's words. Styled by settings-form.css.
 import type { ReactElement, ReactNode } from 'react';
 import type { Settings } from '../../api/types';
 import { specKey } from '../../lib/objects';
@@ -33,10 +33,10 @@ export function describedBy(id: string, what: boolean, source: boolean, ...extra
   return [what && `${id}-what`, source && `${id}-src`, ...extra].filter(Boolean).join(' ') || undefined;
 }
 
-// SettingLine is one field: its label (for the control id, or naming a group of controls), one line of what
-// it is, the control, its error, notes under it, and where its value comes from. field is the wrapper's
-// data-field, the full dot path a problem names: "settings.picks", "settings.cache.buckets". A control
-// that shows the error points aria-describedby at `${id}-err`.
+// SettingLine is one field: its label (for the control id, or naming a group of controls), the control, its
+// error, one line of what it is, notes, and where its value comes from. field is the wrapper's data-field, the
+// full dot path a problem names: "settings.picks", "settings.cache.buckets". A control that shows the error
+// points aria-describedby at `${id}-err`.
 export function SettingLine({ field, id, label, what, group, source, error, notes, children }: {
   field: string;
   id: string;
@@ -51,9 +51,9 @@ export function SettingLine({ field, id, label, what, group, source, error, note
   return (
     <div className="field sf-f" data-field={field}>
       {group ? <span className="sf-l" id={`${id}-l`}>{label}</span> : <label htmlFor={id} id={`${id}-l`}>{label}</label>}
-      {what && <div className="sf-what" id={`${id}-what`}>{what}</div>}
       {children}
       {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
+      {what && <div className="sf-what" id={`${id}-what`}>{what}</div>}
       {notes}
       {source !== undefined && <div className="sf-src" id={`${id}-src`}><span>{source}</span></div>}
     </div>

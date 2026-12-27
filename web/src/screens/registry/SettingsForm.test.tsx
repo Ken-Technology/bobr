@@ -527,3 +527,30 @@ describe('SettingsForm: a level the model lacks', () => {
     expect(await within(fieldOf('thinking')).findByText('fake-c gets High, fake-a gets Medium')).toBeTruthy();
   });
 });
+
+describe('SettingsForm: help under its field, and one word for unset', () => {
+  it('draws a field as its label, its control, what it is, then where its value comes from', () => {
+    render(<Harness level="operation" inherited={{}} admin />);
+    const parts = [...fieldOf('max_tokens').children].map((el) => (el.tagName === 'LABEL' ? 'label' : el.className.split(' ')[0]));
+    expect(parts).toEqual(['label', 'numf', 'sf-what', 'sf-src']);
+  });
+
+  it('says Not set for a value nobody set: as a choice, as a placeholder, and before the colon under the field', () => {
+    render(<Harness level="operation" inherited={{}} admin />);
+    const first = (name: string) => (screen.getByRole('combobox', { name }) as HTMLSelectElement).options[0].textContent;
+    expect(['Thinking', 'Capture', 'Eval gate', 'Models callers may pick', 'Tenant keys', 'Flex lane first', 'Cache settings'].map(first))
+      .toEqual(['Not set', 'Not set', 'Not set', 'Not set', 'Not set', 'Not set', 'Not set']);
+    expect((screen.getByRole('combobox', { name: 'Model' }) as HTMLInputElement).placeholder).toBe('Not set');
+    expect((screen.getByRole('combobox', { name: 'Allowed regions' }) as HTMLInputElement).placeholder).toBe('Not set');
+    expect((screen.getByLabelText('Max tokens') as HTMLInputElement).placeholder).toBe('Not set');
+    expect((screen.getByLabelText('Temperature') as HTMLInputElement).placeholder).toBe('Not set');
+    expect(sourceOf('max_tokens')).toBe("Not set: the model's default");
+    expect(document.body.textContent).not.toMatch(/\bInherit\b/);
+  });
+
+  it('keeps a value from the level above as the placeholder, and says where it comes from under the field', () => {
+    render(<Harness level="operation" admin inherited={{ max_tokens: { value: 1024, from: 'group support' } }} />);
+    expect((screen.getByLabelText('Max tokens') as HTMLInputElement).placeholder).toBe('1,024');
+    expect(sourceOf('max_tokens')).toBe('Inherited: 1,024, from group support');
+  });
+});

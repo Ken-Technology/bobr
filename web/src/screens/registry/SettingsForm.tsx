@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The one settings form every level of the registry uses: the project defaults, a group, an operation, a
-// variant and a tenant override each set the same fields. Under each field a line says where the value in
-// force comes from: set here, inherited from a level above, or not set anywhere. Every change goes through
-// patch, so a field the form does not draw is written back as it was. Styled by settings-form.css.
+// variant and a tenant override each set the same fields. A field reads its label, its control, then what it
+// is, then where the value in force comes from: set here, inherited from a level above, or not set anywhere.
+// Every change goes through patch, so a field the form does not draw is written back as it was. Styled by
+// settings-form.css.
 import './settings-form.css';
 import { Fragment, type HTMLAttributes, type ReactElement, type ReactNode, useId, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -184,9 +185,10 @@ export function inheritedFor(r: Registry, at:
   return out;
 }
 
-// Line is one field of the form: its label, one line of what it is, its control, the form's problem with it,
-// and under it where the value in force comes from, with Clear when this level sets it. field is its
-// data-field, the full dot path ("settings.model"). The control gets id and aria-describedby.
+// Line is one field of the form, in the order every form field has: its label, its control, the form's problem
+// with it, one line of what it is, notes, and last where the value in force comes from, with Clear when this
+// level sets it. field is its data-field, the full dot path ("settings.model"). The control gets id and
+// aria-describedby.
 function Line({ k, field, id, group, source, error, onClear, children, notes }: {
   k: Drawn;
   field: string;
@@ -207,9 +209,9 @@ function Line({ k, field, id, group, source, error, onClear, children, notes }: 
   return (
     <div ref={root} className="field sf-f" data-field={field}>
       {group ? <span className="sf-l" id={`${id}-l`}>{LABEL[k]}</span> : <label htmlFor={id} id={`${id}-l`}>{LABEL[k]}</label>}
-      <div className="sf-what" id={`${id}-what`}>{WHAT[k]}</div>
       {children}
       {error && <div className="field-err" id={`${id}-err`}>{error}</div>}
+      <div className="sf-what" id={`${id}-what`}>{WHAT[k]}</div>
       {notes}
       <div className="sf-src" id={`${id}-src`}>
         <span>{source}</span>
@@ -307,7 +309,7 @@ function PromptField({ value, onChange, disabled, id, describedBy, field }: {
 }
 
 // SettingsForm draws the fields of one Settings object at one level. value undefined: the level sets nothing.
-// Each field shows one line of what it is, its control, and under it where the value in force comes from.
+// Each field shows its control, then what it is, then where the value in force comes from.
 // sections limits the blocks drawn (default: all). A field the form does not draw is kept as it is.
 // onChange gets undefined once no field is left set, so a spec does not gain an empty settings: {}.
 // path is where this Settings object sits in the spec ("settings", "defaults", "variants.0.settings"):
