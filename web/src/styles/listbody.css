@@ -52,6 +52,23 @@
   .lbody-foot{position:sticky;bottom:0;left:0}
   .lbody:has(> .lbody-foot){scroll-padding-bottom:48px}
   .lbody > .dtbl-wrap > .dtbl > tbody > tr:last-child > *{border-bottom:1px solid var(--line)}
+  /* The table of a list on the page (not one in a card or a panel) starts its name at one x on every list, 76px
+     in: the checkbox 20px in, in a column of 36px, the status icon in one of 30px, the name 10px after it. A list
+     with no checkbox, no icon or neither keeps their room, so the names of two lists line up whatever each has.
+     The widths are the list's own: !important outranks the tighter gutters a screen sets between its columns,
+     which would move the name by their difference. */
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck{width:36px;min-width:36px;padding-left:20px !important;padding-right:0 !important}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + .dtbl-ic{width:30px;min-width:30px;padding-left:8px !important;padding-right:6px !important}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic + *{padding-left:10px !important}
+  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ck + :not(.dtbl-ic){padding-left:40px !important}
+  /* Without a checkbox the icon stands where it stands beside one, and a name with neither where every name
+     does. Not beside an open peek: the narrowed list has no room to keep empty, and starts at its edge. */
+  .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr > .dtbl-ic:first-child{width:66px;min-width:66px;padding-left:44px !important;padding-right:6px !important}
+  .lbody:not(.panel *,.card *,[data-peek] .peek-list *) > .dtbl-wrap > .dtbl:not(.brief) > * > tr:is(.dtbl-hd,.dtbl-row) > :first-child:not(.dtbl-ck,.dtbl-ic){padding-left:76px !important}
+  /* a loading list on the page has the mark where a row's status icon is and the name where a row's name is
+     (above: 44px and 76px in), so nothing moves sideways when the rows come */
+  .lbody:not(.panel *,.card *) > .lbody-sk > .lbody-skr{padding-left:44px}
+  .lbody:not(.panel *,.card *) > .lbody-sk .lbody-b.dot{margin-right:6px}
 }
 
 /* a phone: the footer ends the list, and a skeleton row is a table row's two lines, as tall as a row with chips

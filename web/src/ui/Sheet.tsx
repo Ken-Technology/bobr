@@ -42,9 +42,11 @@ function cx(...names: (string | false | undefined)[]): string {
 // therefore cut only where the sheet ends, and draws over the preview.
 //
 // On a phone the bar has room for the buttons and little else, and the title stays on one line. The outline
-// button that only closes (Cancel, Close) is not drawn there: the chevron in the corner closes the sheet the
-// same way, and it is then the one button named Close. An outline button that does something else (Back,
-// with onCancel) stays. The sheet measures the title beside what is left. A title that fits beside the
+// button that only closes (Cancel, Close) is not drawn there: the button in the corner closes the sheet the
+// same way, and it is then the one button named Close. On a phone it is drawn as the word Close in an outline
+// button, not as the chevron, which alone did not read as the way out. A sheet with done keeps the chevron
+// (it carries data-done for the styles): its filled button already says the way out in a word. An outline
+// button that does something else (Back, with onCancel) stays. The sheet measures the title beside what is left. A title that fits beside the
 // buttons as they are is left there. One that does not gets the room the buttons can give: Back is drawn as
 // its icon in a square (the arrow back; its name stays), and a button drops the words it marked with
 // SheetExtra ("Review and create" reads "Review"): the panel then carries data-bar="short". A title that does
@@ -136,6 +138,7 @@ export function Sheet({ title, onClose, primary, cancelLabel = 'Cancel', onCance
       aria-labelledby={rest['aria-labelledby'] ?? titleId}
       data-title={bar === 'under' ? 'under' : undefined}
       data-bar={bar === 'short' ? 'short' : undefined}
+      data-done={done ? '' : undefined}
       modal
       actionsLast
       closeNamed={closeNamed}

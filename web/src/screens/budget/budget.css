@@ -43,13 +43,12 @@
 .bdt .bdt-ev-k{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:500}
 .bdt .bdt-ev-m{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:3px;color:var(--text-2);overflow-wrap:anywhere}
 .bdt .bdt-ev-d{margin-top:3px;font-size:12.5px;overflow-wrap:anywhere}
-.bdt .bdt-ev-d.ok{color:var(--green)}
+.bdt .bdt-ev-d.ok{color:var(--text-2)}
 .bdt .bdt-ev-d.warn{color:var(--amber)}
 .bdt .bdt-ev-d.muted{color:var(--muted)}
 .bdt .bdt-explain{display:flex;flex-direction:column;gap:12px;padding:0 16px 16px}
 .bdt .bdt-explain .bdt-quiet{padding:0}
 .bdt .bdt-drift{margin:0;font-size:13px}
-.bdt .bdt-drift.ok{color:var(--green)}
 .bdt .bdt-drift.warn{padding:8px 10px;border-radius:8px;background:var(--amber-bg);color:var(--amber)}
 /* the query behind the sum, folded away in the kit's fold; the card's own gap spaces it */
 .bdt .bdt-sqlbox{padding:0;border-top:0}

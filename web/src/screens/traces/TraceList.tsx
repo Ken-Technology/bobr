@@ -10,12 +10,16 @@
 //                  beside an open trace it folds to the search and one line (Toolbar summary).
 //   Toolbar        the saved view, the range, the scope, the search, Add filter, then columns and row height.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
-//   DataTable      the rows: the status mark first, the name, then chips for one trace's measures. Columns say
-//                  what stays beside a peek (keep) and where a cell goes on a phone (phone). Beside a peek the
-//                  list is the status, the name over the step it failed in, and the time. The mark is the
-//                  status the opened trace has (summaryStatus): amber "Recovered" when a step under the trace
-//                  failed and the trace went on, red "Error" when it failed itself. The count of failed steps
-//                  is a column that starts hidden; its header orders the list by errors.
+//   DataTable      the rows: the status mark first, in a column of its own, the name, then chips for one
+//                  trace's measures and plain numbers for its counts. Nine named columns show from the start;
+//                  Calls, Tags and Environment start hidden and wait in the columns menu, so at 1280px every
+//                  cell keeps the table's own room around it. Columns say what stays beside a peek (keep) and
+//                  where a cell goes on a phone (phone). Beside a peek the list is the status, the name and the
+//                  time: the name is whole, and the step the trace failed in, which follows the name in the
+//                  full list, is left to the open trace, which says it in a sentence. The mark is the status
+//                  the opened trace has (summaryStatus): amber "Recovered" when a step under the trace failed
+//                  and the trace went on, red "Error" when it failed itself. The count of failed steps is a
+//                  plain number, a dash for none; its header orders the list by errors.
 // The address is the state. A change of the list adds a step to the history (go); moving through the open
 // trace's neighbours and its steps and typing in the search replace the address, so one Back leaves the peek
 // and one Back undoes one search. A search leaves the open trace open; another change of the list closes it.
@@ -49,6 +53,7 @@ import { hasTextSearch, keyNeedsValue, SEARCH_FIELD, searchOf, searchPlace, star
 import { ALL_TIME, counted, dayOf, failedIn, listHref, listKey, listParams, listQuery, type ListParams, matchHref, orderOf, PAGE, rangeView, sortOf,
   summaryStatus, type TraceSummary, traceTokens, usePaged, viewParams, viewPath, viewQuery } from './list';
 import type { TraceLayout } from './TraceBody';
+import { SessionLink, UserLink } from './scopeLinks';
 import { TracePeek } from './TracePeek';
 import './list.css';
 
@@ -74,8 +79,10 @@ export function useNow(key: string): Date {
   return clock.current.now;
 }
 
+// IdLink names a user or a session by its id: the kit's entity link with its card (scopeLinks.tsx).
 export function IdLink({ kind, id }: { kind: 'users' | 'sessions'; id?: string }) {
-  return id ? <a className="ent mono" href={href('traces', kind, id)}>{id}</a> : null;
+  if (!id) return null;
+  return kind === 'users' ? <UserLink id={id} /> : <SessionLink id={id} />;
 }
 
 // Search is the toolbar's search field over the filter text. Its plain words are the start of a trace's name
@@ -186,18 +193,25 @@ function Matches({ t }: { t: TraceSummary }) {
   );
 }
 
-// Failed is the step a trace failed in, as a red chip after its name, and under it beside an open trace; "+N"
-// when more than one step failed. A trace that recovered keeps it: it is why the trace is not a plain success.
-// Its tooltip says the step and, when more failed, how many and their names.
+// failedTitle says the step a trace failed in and, when more failed, how many and their names.
+function failedTitle(t: TraceSummary): string | undefined {
+  const failed = failedIn(t);
+  if (!failed) return undefined;
+  const names = t.failed_steps.join(', ');
+  // A server that names the step counts the steps; an older one sends only their names.
+  if (!t.first_failed_step) return `Failed ${t.failed_steps.length === 1 ? 'step' : 'steps'}: ${names}`;
+  return failed.more ? `Failed in ${failed.step}. ${count(failed.more + 1)} steps failed: ${names}` : `Failed in ${failed.step}`;
+}
+
+// Failed is the step a trace failed in, as a red chip after its name in the full list; "+N" when more than one
+// step failed. A trace that recovered keeps it: it is why the trace is not a plain success. Its tooltip says all
+// of it (failedTitle). Beside an open trace the list does not draw it: the column is the name's there, the
+// name's tooltip says the step, and so does the open trace.
 function Failed({ t }: { t: TraceSummary }) {
   const failed = failedIn(t);
   if (!failed) return null;
-  const names = t.failed_steps.join(', ');
-  // A server that names the step counts the steps; an older one sends only their names.
-  const title = !t.first_failed_step ? `Failed ${t.failed_steps.length === 1 ? 'step' : 'steps'}: ${names}`
-    : failed.more ? `Failed in ${failed.step}. ${count(failed.more + 1)} steps failed: ${names}` : `Failed in ${failed.step}`;
   return (
-    <Chip size="sm" tone="fail" className="tl-why" title={title}>
+    <Chip size="sm" tone="fail" className="tl-why" title={failedTitle(t)}>
       {failed.more ? `${failed.step} +${count(failed.more)}` : failed.step}
     </Chip>
   );
@@ -335,8 +349,8 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
       cell: (t) => (
         <>
           <span className="tl-name">
-            <a className="ent" href={peekHref(t.trace_id)} title={t.name || t.trace_id}>{t.name || t.trace_id}</a>
-            <Failed t={t} />
+            <a className="ent" href={peekHref(t.trace_id)} title={[t.name || t.trace_id, p.peek && failedTitle(t)].filter(Boolean).join('. ')}>{t.name || t.trace_id}</a>
+            {!p.peek && <Failed t={t} />}
           </span>
           <Matches t={t} />
         </>
@@ -348,19 +362,22 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
     { key: 'duration', header: 'Duration', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <DurationChip ms={t.duration_ms} slowMs={SLOW_MS} /> },
     { key: 'tokens', header: 'Tokens', phone: 'line', phoneLabel: false, cell: (t) => <TokensChip n={traceTokens(t)} /> },
     { key: 'cost', header: 'Cost', sort: noSort, phone: 'line', phoneLabel: false, cell: (t) => <CostChip usd={t.cost_usd} /> },
-    // How many steps of the trace failed, as the chip the sessions and users lists draw: red above zero. Its header
-    // orders the list by it: the column is shown from the start, so the traces with the most failed steps are one
-    // press away. A phone row holds it by name ("Errors 2"), and the phone's sort row offers it.
-    { key: 'errors', header: 'Errors', sort: noSort, phone: 'line', phoneLabel: true,
-      cell: (t) => <Chip tone={t.errors > 0 ? 'fail' : 'neutral'}>{count(t.errors)}</Chip> },
+    // How many steps of the trace failed: a plain number, as the sessions and users lists write it, and nothing
+    // for none, which the table draws as its dash. The row's mark says that it failed and the chip after its name
+    // where; a red count would say it a third time. Its header orders the list by it: the column is shown from
+    // the start, so the traces with the most failed steps are one press away. A phone row holds it by name
+    // ("Errors 2") and leaves it out for none, and the phone's sort row offers it.
+    { key: 'errors', header: 'Errors', align: 'right', sort: noSort, phone: 'line', phoneLabel: true, cell: (t) => (t.errors > 0 ? count(t.errors) : null) },
     { key: 'steps', header: 'Steps', align: 'right', phone: 'line', phoneLabel: true, cell: (t) => count(t.spans) },
-    { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', cell: (t) => count(t.calls) },
+    // Calls, Tags and Environment start hidden: nine named columns fit a 1280px window with the table's own room
+    // between them, and these three wait in the columns menu.
+    { key: 'calls', header: 'Calls', align: 'right', phone: 'hide', hidden: true, cell: (t) => count(t.calls) },
     // A trace with no user, session or tag gives the table nothing, so the cell reads as no value.
     { key: 'user', header: 'User', phone: 'hide', cell: (t) => (t.user_id ? <IdLink kind="users" id={t.user_id} /> : null) },
     { key: 'session', header: 'Session', phone: 'hide', cell: (t) => (t.session_id ? <IdLink kind="sessions" id={t.session_id} /> : null) },
-    { key: 'tags', header: 'Tags', phone: 'hide',
+    { key: 'tags', header: 'Tags', phone: 'hide', hidden: true,
       cell: (t) => (t.tags.length ? <span className="tl-tags">{t.tags.map((g) => <Chip key={g} size="sm" outline>{g}</Chip>)}</span> : null) },
-    { key: 'environment', header: 'Environment', phone: 'hide', cell: (t) => <span className="tl-muted">{t.environment || 'default'}</span> },
+    { key: 'environment', header: 'Environment', phone: 'hide', hidden: true, cell: (t) => <span className="tl-muted">{t.environment || 'default'}</span> },
   ];
   // Every cell stays on one line on a wide screen, as the sessions' and users' do: the column says so (the
   // kit's nowrap), and a list wider than its box scrolls sideways.

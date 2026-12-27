@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
 import { AGENT_TRACE, fixtures } from './fixtures';
 import {
   AGENT_REFUND, AGENT_ROOT, gnode, graphAgentRun, graphAgentRunExpanded, graphFixtures, graphWide, LOOP_CHAT, LOOP_LOOKUP, LOOP_TRACE,
 } from './fixtures_graph';
-import { layoutGraph } from './graphLayout';
+import { layoutGraph, NODE_H, NODE_W } from './graphLayout';
 
 const routes = [...graphFixtures, ...fixtures];
 const hashOf = (trace: string) => `#/traces/t/${trace}?tab=graph`;
@@ -30,13 +30,22 @@ const own = (g: Parameters<typeof layoutGraph>[0]) => {
 const size = (svg: HTMLElement) => [Number(svg.getAttribute('width')), Number(svg.getAttribute('height'))];
 // canvas is the box the drawing scrolls in.
 const canvas = (svg: HTMLElement) => svg.parentElement as HTMLElement;
+// roomFor gives every graph's box a size before it is drawn, as a laid out page has one: jsdom lays nothing out.
+function roomFor(width: number, height: number) {
+  for (const [prop, value] of [['clientWidth', width], ['clientHeight', height]] as const) {
+    vi.spyOn(HTMLElement.prototype, prop, 'get').mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('graph-canvas') ? value : 0;
+    });
+  }
+}
 
 describe('trace view: graph', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("$T draws six nodes, the refund and its edge in the error color", async () => {
+  it("$T draws six nodes, the edge to the refund in the error color, and says the refund failed by its mark alone", async () => {
     const { calls } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
     expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Graph' }).getAttribute('aria-pressed')).toBe('true');
@@ -52,13 +61,14 @@ describe('trace view: graph', () => {
     expect(graphCalls.map((c) => c.query.get('mode'))).toEqual(['aggregated']);
 
     const refund = nodeNamed(svg, 'execute_tool refund');
-    expect(refund.querySelector('rect')!.classList.contains('graph-fail')).toBe(true);
+    // One state, said once: the mark is red, and the box and its numbers are as every node's.
+    expect(within(refund).getByRole('img', { name: 'Error' }).getAttribute('data-tone')).toBe('fail');
+    expect(refund.querySelector('rect')!.getAttribute('class')).toBeNull();
     expect(within(refund).getByText('1 err', { exact: false })).toBeTruthy();
     const failing = svg.querySelectorAll('path.graph-fail');
     expect(failing).toHaveLength(1);
     expect(failing[0].getAttribute('data-from')).toBe(AGENT_ROOT);
     expect(failing[0].getAttribute('data-to')).toBe(AGENT_REFUND);
-    expect(nodesOf(svg).filter((g) => g.querySelector('rect.graph-fail'))).toEqual([refund]);
     expect(edgesOf(svg)).toHaveLength(9);
     expect(svg.querySelectorAll('path.graph-edge-next')).toHaveLength(4);
     expect(svg.querySelectorAll('.graph-loop')).toHaveLength(0);
@@ -87,6 +97,66 @@ describe('trace view: graph', () => {
       return `${name}${cost ? `, ${cost}` : ''}`;
     });
     expect(nodes).toEqual(said);
+  });
+
+  it("a node starts with its step's status mark, then its kind's icon, both as the tree's row of that step has them", async () => {
+    const { user } = renderWithApp({ routes, hash: `#/traces/t/${AGENT_TRACE}` });
+    const tree = await screen.findByRole('list', { name: 'Steps' });
+    const drawn = (svg: Element | null) => svg!.innerHTML;
+    const said = [...tree.querySelectorAll('.tv-row')].map((li) => [li.querySelector('.tv-si')!.getAttribute('aria-label'), drawn(li.querySelector('.tv-kind svg'))]);
+    // The root went on after the refund failed: it recovered, in the graph as in the tree.
+    expect(said.map(([mark]) => mark)).toEqual(['Recovered: 1 step under it failed', 'Success', 'Success', 'Success', 'Error', 'Success']);
+    await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Graph' }));
+    const nodes = nodesOf(await drawing());
+    expect(nodes.map((g) => [within(g).getByRole('img').getAttribute('aria-label'), drawn(g.querySelector(':scope > svg.i'))])).toEqual(said);
+    // The mark is the first thing in the node after its box.
+    for (const g of nodes) expect([...g.children].slice(0, 3).map((c) => c.tagName.toLowerCase())).toEqual(['rect', 'foreignobject', 'svg']);
+  });
+
+  it('opens fitted to its box when it is larger than it, so the whole graph shows; Reset zoom is still its own size', async () => {
+    const [, , w, h] = own(graphAgentRun);
+    roomFor(w * 2, h * 0.75);
+    const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    expect(size(svg)).toEqual([w * 0.75, h * 0.75]);
+    // The wheel goes back out to the size it opened at and no further.
+    fireEvent.wheel(canvas(svg), { deltaY: -100, ctrlKey: true });
+    for (let i = 0; i < 40; i++) fireEvent.wheel(canvas(svg), { deltaY: 100, ctrlKey: true });
+    expect(size(svg)).toEqual([w * 0.75, h * 0.75]);
+    await user.click(screen.getByRole('button', { name: 'Reset zoom' }));
+    expect(size(svg)).toEqual([w, h]);
+    // It is fitted once: what a person does with it after that stands.
+    await user.click(nodesOf(svg)[0]);
+    expect(size(svg)).toEqual([w, h]);
+  });
+
+  it('opens at its own size in a box with room for it, never over it', async () => {
+    const [, , w, h] = own(graphAgentRun);
+    roomFor(w * 3, h * 3);
+    renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    expect(size(await drawing())).toEqual([w, h]);
+  });
+
+  it('a graph too large to fit at half its size opens at half, with the step that failed in the middle, or else the first step', async () => {
+    const [, , w, h] = own(graphAgentRun);
+    const [boxW, boxH] = [w / 8, h / 8];
+    roomFor(boxW, boxH);
+    // The middle of a node, on the page at half size, from the drawing's corner.
+    const middle = (id: string) => {
+      const at = layoutGraph(graphAgentRun).nodes.find((n) => n.id === id)!;
+      return [(at.x + NODE_W / 2 + 24) / 2 - boxW / 2, (at.y + NODE_H / 2 + 24) / 2 - boxH / 2];
+    };
+    renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    let svg = await drawing();
+    expect(size(svg)).toEqual([w / 2, h / 2]);
+    expect([canvas(svg).scrollLeft, canvas(svg).scrollTop]).toEqual(middle(AGENT_REFUND));
+    cleanup();
+
+    const passed = { ...graphAgentRun, nodes: graphAgentRun.nodes.map((n) => ({ ...n, errors: 0 })), edges: graphAgentRun.edges.map((e) => ({ ...e, failing: false })) };
+    renderWithApp({ routes: [graphRoute(() => ({ body: passed })), ...routes], hash: hashOf(AGENT_TRACE) });
+    svg = await drawing();
+    expect(size(svg)).toEqual([w / 2, h / 2]);
+    expect([canvas(svg).scrollLeft, canvas(svg).scrollTop]).toEqual(middle(AGENT_ROOT));
   });
 
   it('a node whose steps the trace does not hold keeps the name and the cost the graph gives', async () => {
@@ -190,12 +260,12 @@ describe('trace view: graph', () => {
     expect(screen.queryByRole('complementary', { name: 'chat small-1' })).toBeNull();
   });
 
-  it("the drawing is its own size, so a node's text is the page's size; Ctrl and the wheel zoom in and Reset zoom goes back", async () => {
+  it("at its own size the drawing is a pixel a unit, so a node's text is the page's size; Ctrl and the wheel zoom in and Reset zoom goes back", async () => {
     const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
     const [, , w, h] = box(svg);
     expect(box(svg)).toEqual(own(graphAgentRun));
-    expect(size(svg)).toEqual([w, h]); // one unit of the layout is one pixel: nothing is scaled down to fit
+    expect(size(svg)).toEqual([w, h]); // one unit of the layout is one pixel
     fireEvent.wheel(canvas(svg), { deltaY: -100, ctrlKey: true });
     expect(size(svg)[0]).toBeCloseTo(w * 1.1);
     expect(size(svg)[1]).toBeCloseTo(h * 1.1);
@@ -224,7 +294,7 @@ describe('trace view: graph', () => {
     const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
     const [, , w, h] = box(svg);
-    expect(size(svg)).toEqual([w, h]); // it opens at its own size, and scrolls
+    expect(size(svg)).toEqual([w, h]); // a box with no size yet fits nothing, so it opened at its own size
     // The box the drawing scrolls in is half as wide as the drawing, and a quarter over its height.
     Object.defineProperty(canvas(svg), 'clientWidth', { value: w / 2, configurable: true });
     Object.defineProperty(canvas(svg), 'clientHeight', { value: h * 1.25, configurable: true });
@@ -270,7 +340,7 @@ describe('trace view: graph', () => {
     expect(size(svg)[0]).toBeCloseTo(w / 20);
   });
 
-  it('a mode change starts the new layout at its own size', async () => {
+  it('a mode change opens the new layout as a first one: at its own size where it fits', async () => {
     const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
     expect(box(svg)).toEqual(own(graphAgentRun));
@@ -334,12 +404,14 @@ describe('trace view: graph', () => {
     expect([...text.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('')).toBe(`${'x'.repeat(22)}\u{1F600}...`);
   });
 
-  it('at 390 px the drawing keeps its size and scrolls in its box, and the toolbar stays above it', async () => {
+  it('at 390 px the drawing is fitted to its box too, down to half its size, and the toolbar stays above it', async () => {
     vi.stubGlobal('innerWidth', 390);
     window.dispatchEvent(new Event('resize'));
+    const [, , w, h] = own(graphAgentRun);
+    roomFor(w * 0.9, h * 0.6);
     renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();
-    expect(size(svg)).toEqual(own(graphAgentRun).slice(2)); // wider than the phone: the box scrolls, the text stays readable
+    expect(size(svg)).toEqual([w * 0.6, h * 0.6]);
     expect(canvas(svg).classList.contains('graph-canvas')).toBe(true); // overflow: auto and touch-action: none
     const bar = screen.getByRole('button', { name: 'Reset zoom' }).closest('.graph-bar')!;
     expect(bar.contains(modes())).toBe(true);

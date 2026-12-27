@@ -1,9 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The kit page's group "toolbar": a list's toolbar with every part the real one (saved view, range, scope,
+// The kit page's group "toolbar": a list's toolbar with every part the real one (scope, saved view, range,
 // search, Add filter, columns and row height), the same toolbar beside an open peek, the search field alone, and
-// the toolbar over a list the browser filters itself (useListTools). A screenshot cannot click, so the address
+// the toolbar over a list the browser filters itself (useListTools). The parts are written here in another order
+// than the toolbar's own, which it puts right; on a phone each toolbar with a search is the search and one
+// Filters button, and the filtered list's sort is in that button's sheet. A screenshot cannot click, so the address
 // names what to open: #/kit/toolbar?open=toolbar. The filtered list keeps its filter in the kit page's own
 // address: #/kit/toolbar?status=failing, or ?q=no-such-thing for the list with nothing left.
 import { type ReactNode, useState } from 'react';
@@ -173,7 +175,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-row">
           <div className="kit-it grow">
             <Bar filters="status:error cost:>0.01" />
-            <small>One order on every list: saved view, time range, scope, search, Add filter, then columns and row height at the right; the chips take the next line</small>
+            <small>One order on every list, whatever order the page wrote: scope, saved view, time range, search, Add filter, then columns and row height at the right; the chips take the next line. On a phone: the search and Filters, which opens the rest in a sheet</small>
           </div>
         </div>
         <div className="kit-row">

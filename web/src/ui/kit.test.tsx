@@ -4,12 +4,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Section } from './form';
 import { Chip } from './Chip';
 import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, landing, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
+import { MoreMenu } from './MoreMenu';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -820,6 +821,123 @@ describe('kit', () => {
     // A title that is more than text counts the text it draws, and a new title is counted again.
     rerender(<PageHeader title={<><span className="mono">support.reply</span> <Pill>v3</Pill></>} label="support.reply" />);
     expect(h1.style.getPropertyValue('--title-ch')).toBe('16');
+  });
+
+  describe("a page header's actions on a phone", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+    const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: () => {}, removeEventListener: () => {} }));
+    type Level = 'full' | 'more' | 'icons';
+    // jsdom lays nothing out. The title is 24px high, 10px down. beside names the drawings of the actions (as
+    // they are, with More, with the filled button as its icon) that share the title's line; drawn another way
+    // they are on a line of their own under it. whole names the drawings that leave the title uncut: all of
+    // them unless said.
+    const lay = (beside: Level[], whole: Level[] = ['full', 'more', 'icons']) => {
+      const level = (el: Element) => (el.closest('.hdr-bar')?.getAttribute('data-acts') ?? 'full') as Level;
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('title')) return new DOMRect(44, 10, 90, 24);
+        if (this.classList.contains('acts')) return new DOMRect(150, beside.includes(level(this)) ? 6 : 42, 200, 32);
+        return new DOMRect(0, 0, 0, 0);
+      });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('title') ? 90 : 0; });
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) {
+        return this.classList.contains('title') && !whole.includes(level(this)) ? 140 : this.classList.contains('title') ? 90 : 0;
+      });
+    };
+    const ACTIONS = (press: () => void = () => {}) => (
+      <>
+        <Button onClick={press}>New group</Button>
+        <Button disabled title="Only an admin imports.">Import</Button>
+        <Button variant="primary" icon="plus">New operation</Button>
+      </>
+    );
+    const barOf = (container: HTMLElement) => container.querySelector<HTMLElement>('.hdr-bar')!;
+
+    it('leaves the actions as they are when they fit beside the whole title', () => {
+      onPhone();
+      lay(['full', 'more', 'icons']);
+      const { container } = render(<PageHeader icon="ops" title="Operations" actions={ACTIONS()} />);
+      expect(barOf(container).hasAttribute('data-acts')).toBe(false);
+      // More is in the page for the next measure, and the sheet draws it only in a folded bar.
+      expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['More', 'New group', 'Import', 'New operation']);
+    });
+
+    it('folds the plain buttons into More, before the filled one, when the actions would take a line of their own', async () => {
+      onPhone();
+      lay(['more', 'icons']);
+      const press = vi.fn();
+      const user = userEvent.setup();
+      const { container } = render(<PageHeader icon="ops" title="Operations" actions={ACTIONS(press)} />);
+      const bar = barOf(container);
+      expect(bar.getAttribute('data-acts')).toBe('more');
+      const acts = bar.querySelector<HTMLElement>(':scope > .acts')!;
+      expect([...acts.children].map((c) => c.className)).toEqual(['hdr-more', 'btn out', 'btn out', 'btn pri']);
+      await user.click(within(acts).getByRole('button', { name: 'More' }));
+      // A row a button: its words, and off when the button is, with the button's reason.
+      const rows = screen.getAllByRole('menuitem');
+      expect(rows.map((r) => [r.getAttribute('aria-disabled'), r.title])).toEqual([[null, ''], ['true', 'Only an admin imports.']]);
+      expect(screen.getByRole('menuitem', { name: 'Import' })).toBe(rows[1]);
+      // A row presses the button it stands for.
+      await user.click(screen.getByRole('menuitem', { name: 'New group' }));
+      expect(press).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('draws the filled button as its icon when More alone does not make the room', () => {
+      onPhone();
+      lay(['icons']);
+      const { container, unmount } = render(<PageHeader icon="ops" title="Operations" actions={ACTIONS()} />);
+      expect(barOf(container).getAttribute('data-acts')).toBe('icons');
+      // It keeps its words for a screen reader: the sheet hides them, the page holds them.
+      expect(screen.getByRole('button', { name: 'New operation' })).toBeTruthy();
+      unmount();
+      // With no plain button to fold, the icon is the one step; a filled button with no icon has none.
+      const one = render(<PageHeader icon="model" title="Models" actions={<Button variant="primary" icon="plus">Add a model</Button>} />);
+      expect(barOf(one.container).getAttribute('data-acts')).toBe('icons');
+      expect(one.container.querySelector('.hdr-more')).toBeNull();
+      one.unmount();
+      const none = render(<PageHeader icon="model" title="Models" actions={<Button variant="primary">Add a model</Button>} />);
+      expect(barOf(none.container).hasAttribute('data-acts')).toBe(false);
+    });
+
+    it('keeps the actions whole when no drawing brings them to the title\'s line, and the shortest when the title is still cut', () => {
+      onPhone();
+      // An id chip and a status fill the line: the actions are under the title however they are drawn.
+      lay([]);
+      const under = render(<PageHeader icon="ops" title="Operations" idChip="op_7c1e" actions={ACTIONS()} />);
+      expect(barOf(under.container).hasAttribute('data-acts')).toBe(false);
+      under.unmount();
+      vi.restoreAllMocks();
+      // A long name is cut beside the actions however they are drawn: the shortest drawing leaves it the most room.
+      lay(['full', 'more', 'icons'], []);
+      const cut = render(<PageHeader icon="ops" title="support.reply-with-a-long-name" actions={ACTIONS()} />);
+      expect(barOf(cut.container).getAttribute('data-acts')).toBe('icons');
+    });
+
+    it("leaves a page's own menu, a button that opens a layer and a wrapped button out of More", () => {
+      onPhone();
+      lay(['more', 'icons']);
+      const own = render(<PageHeader icon="ops" title="support.reply" actions={<><Button>Rename</Button><MoreMenu items={[{ key: 'del', label: 'Delete', run: () => {} }]} /><Button variant="primary">Edit</Button></>} />);
+      // Two More buttons side by side would read as one thing twice: a bar with a menu of its own folds nothing.
+      expect(barOf(own.container).hasAttribute('data-acts')).toBe(false);
+      expect(own.container.querySelector('.hdr-more')).toBeNull();
+      own.unmount();
+      const { container } = render(<PageHeader icon="ops" title="Operations"
+        actions={<><Button aria-haspopup="dialog">Views</Button><span className="pop-wrap"><Button>Columns</Button></span><Button>New group</Button><Button variant="primary">New operation</Button></>} />);
+      expect(barOf(container).getAttribute('data-acts')).toBe('more');
+      fireEvent.click(within(container.querySelector<HTMLElement>('.hdr-more')!).getByRole('button', { name: 'More' }));
+      expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['New group']);
+    });
+
+    it('measures nothing on a wide screen', () => {
+      lay([]);
+      const { container } = render(<PageHeader icon="ops" title="Operations" actions={ACTIONS()} />);
+      expect(barOf(container).hasAttribute('data-acts')).toBe(false);
+      expect(container.querySelector('.hdr-more')).toBeNull();
+      expect([...barOf(container).querySelector('.acts')!.children].map((c) => c.className)).toEqual(['btn out', 'btn out', 'btn pri']);
+    });
   });
 
   it("draws the shell's root first, unless the page's first crumb or its own title already names it", () => {

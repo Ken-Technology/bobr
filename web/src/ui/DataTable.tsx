@@ -28,6 +28,7 @@ import { navigate } from '../shell/route';
 import { allColumns, useFolds } from './columns';
 import { Flag } from './Flag';
 import { Button, EmptyState, Icon } from './kit';
+import { saySort } from './listSort';
 import '../styles/datatable.css';
 
 // cellOrNone is a cell as drawn: an empty cell (nothing, '', or a lone '-') is the faint en dash every list
@@ -150,6 +151,24 @@ function reveal(row: HTMLElement, table: HTMLTableElement) {
   else if (at.bottom > bottom) box.scrollTop += at.bottom - bottom;
 }
 
+// byKeys says the last thing a person did was press a key, not the pointer. A row that takes the focus then was
+// sent it by the keyboard (Tab, an arrow, J or K, Escape in the row's panel) and shows the focus ring. Any other
+// focus on a row is a script's: the row's panel opened from its address or closed under the pointer, and the row
+// is marked data-quiet, which the styles draw with no ring, so an open row shows its tint and its left bar alone.
+// A key pressed while such a row has the focus takes the mark off: the person is on the keyboard now.
+let byKeys = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', () => {
+    byKeys = true;
+    document.activeElement?.removeAttribute('data-quiet');
+  }, true);
+  const pointer = () => {
+    byKeys = false;
+  };
+  window.addEventListener('pointerdown', pointer, true);
+  window.addEventListener('mousedown', pointer, true);
+}
+
 // A click on these inside a row is theirs, not the row's.
 const OWN_CLICK = 'a,button,input,select,textarea,label,.dtbl-ck';
 
@@ -251,10 +270,14 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // opened. A table whose rows do not open is left as it is: every control in it is a stop.
 // When another row opens while the focus is in the list (J, K or the peek's arrows moved the open row), the focus
 // goes to the open row, so one row is marked and not two. A focus outside the list (in the peek) stays there.
-// On a phone each row is two lines: the status icon, the title and one end cell, then the other cells as they draw
-// on a wide screen, each after its column's header: "Steps 6" (Column.phone says where a cell goes, phoneLabel
-// false leaves the header to a screen reader). A title that is text is one line, cut with an ellipsis, with all
-// of it in its tooltip; text in another column wraps unless the column sets cut or maxWidth.
+// On a phone each row is a card: the status icon, the title and one end cell, then the other cells as they draw
+// on a wide screen, each on a line of two columns, its column's header at the left in the secondary tone and the
+// value in the rest (Column.phone says where a cell goes, phoneLabel false leaves the header to a screen reader
+// and the cell in a line with such cells). A cell that draws a bar (the kit's Meter) has a line as wide as the
+// card, the bar under its label and over its caption. A title that is text is one line, cut with an ellipsis,
+// with all of it in its tooltip; text in another column wraps unless the column sets cut or maxWidth. Over the
+// rows a phone has a bar with the select-all box and a button for each column that sorts, unless the list's
+// toolbar offers the sort in its Filters sheet (ui/Toolbar.tsx): then the bar is the box alone, or is not drawn.
 //
 // density "compact" draws 36px rows in place of 44px ones. groupBy draws a muted row with the value it gives above
 // each run of rows that share it (a day, a prefix), in the order drawn; '' draws none. It may answer a RowGroup
@@ -513,6 +536,25 @@ export function DataTable<R>(p: {
       for (const el of controlsOf(tr)) if (el !== stop && el.tabIndex >= 0) el.tabIndex = -1;
     }
   });
+  // What the table sorts by is said to the toolbar's Filters sheet (ui/listSort.ts): on a phone the list's toolbar
+  // offers the sort there, and marks this table data-sort-in, so the bar of sort buttons over the rows is not
+  // drawn twice. The columns are the ones the phone's bar holds: those that sort and that a phone row shows. A
+  // brief table has no bar, and says nothing.
+  const sorts = p.brief ? [] : columns.filter((c, j) => c.sort && place[j] !== 'hide');
+  const sortsSame = `${p.label}\n${sorts.map((c) => `${c.key} ${typeof c.header === 'string' ? c.header : c.label ?? ''}`).join('\n')}\n${sortCol?.key ?? ''} ${desc}`;
+  useLayoutEffect(() => {
+    if (!table.current || !sorts.length) return saySort(id, undefined);
+    saySort(id, {
+      label: p.label,
+      table: table.current,
+      columns: sorts.map((c) => ({ key: c.key, header: headed(c.header) && typeof c.header !== 'object' ? c.header : c.label ?? c.header, on: sortCol?.key === c.key, desc })),
+      sortBy: (key) => {
+        const c = columns.find((x) => x.key === key && x.sort);
+        if (c) sortBy(c);
+      },
+    }, sortsSame);
+  });
+  useEffect(() => () => saySort(id, undefined), [id]);
   // A brief table is short and sits in a card: nothing scrolls under a header there.
   const sticky = p.stickyHeader && !p.brief;
 
@@ -531,6 +573,12 @@ export function DataTable<R>(p: {
           tabIndex={onRowClick ? 0 : undefined}
           onClick={(onRowClick || rowHref) && ((e) => rowClick(e, row))}
           onKeyDown={onRowClick || to !== undefined ? (e) => rowKeyDown(e, row) : undefined}
+          onFocus={(e) => {
+            if (e.target === e.currentTarget && !byKeys) e.currentTarget.setAttribute('data-quiet', '');
+          }}
+          onBlur={(e) => {
+            if (e.target === e.currentTarget) e.currentTarget.removeAttribute('data-quiet');
+          }}
         >
           {selectable && (
             <td className="dtbl-ck" data-keep={whole} onClick={(e) => e.target === e.currentTarget && toggle(key, e.shiftKey)}>

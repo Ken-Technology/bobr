@@ -40,21 +40,22 @@ describe('list.css: what the trace list puts in a cell stays inside it', () => {
     expect(phone(css)).toContain('.tl .tl-matches{max-width:100%}');
   });
 
-  it('keeps the failed step beside an open trace, on the name\'s line and cut with an ellipsis', async () => {
+  it('beside an open trace the column is the name\'s: whole, with no rule for a failed step the list does not draw there', async () => {
     const css = await sheet();
-    // Where it is drawn, a long step name is cut: the chip never takes the name's room.
+    // In the full list, where it is drawn, a long step name is cut: the chip never takes the name's room.
     expect(css).toMatch(/\.tl \.tl-why\{[^}]*flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis/);
-    // Beside an open trace it is the one fact that made the row worth opening: no rule there takes it away.
-    expect(css).not.toMatch(/\[data-peek\][^{}]*\.tl-why[^{}]*\{[^}]*display:none/);
-    // It stays on the row's line: the name's cell is a row there too, never a column, and the name and the chip
-    // both give way, so neither pushes the other out.
-    expect(css).not.toMatch(/\[data-peek\][^{}]*\.tl-name[^{}]*\{[^}]*flex-direction:column/);
+    expect(css).not.toMatch(/\[data-peek\][^{}]*\.tl-why/);
     expect(css).toContain('.tl .peek-layout[data-peek] .tl-name > a{flex:0 1 auto;max-width:100%}');
-    expect(css).toContain('.tl .peek-layout[data-peek] .tl-why{flex:0 1 auto;min-width:56px;max-width:100%}');
     // So a failed row is one line, as high as any other: only a row with text matches is two.
     expect(css).not.toMatch(/\.dtbl-row:has\([^)]*\.tl-why[^)]*\) > td\{vertical-align:top/);
     expect(css).toContain('.tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] .dtbl-row:has(.tl-matches) > td{vertical-align:top;line-height:20px}');
     expect(css).toContain('.tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] .dtbl-row:has(.tl-matches) > .dtbl-ic > *{margin-top:2px}');
+  });
+
+  it('narrows no cell of the full list: two cells keep the table\'s own 10px at each side', async () => {
+    const css = await sheet();
+    expect(css.replace(/[^{}]*\[data-peek\][^{}]*\{[^}]*\}/g, '')).not.toMatch(/dtbl[^{}]*(th|td)[^{}]*\{[^}]*padding/);
+    expect(await sheet('../../styles/datatable.css')).toMatch(/padding:[^;}]* 10px/);
   });
 
   it('a phone row keeps the failed step: it starts the second line, before the measures', async () => {

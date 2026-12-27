@@ -6,12 +6,14 @@
 // (span) and the step's tab; the peek only says what was pressed. Its header keeps what the list's row
 // said about the trace (its id to copy, when it started, its user and session), moves through the list's
 // rows, copies a link to the trace and links to its full page. Its status is the trace's one status, the
-// root step's (traceStatus). When it started, the user and the session are three facts of the bar: a full
-// bar drops the session first, then the user, and the time last (traces.css). The user and the session are
-// also rows of the bar's More menu, so the one the bar dropped is a press away. A phone draws the facts on
-// lines of their own, all of them, and its More menu is the kit's.
-// Under the bar the peek says, as the trace's page does, when the trace is cut at the most steps the project keeps
-// or its summary is not built yet (TraceNotes): the row that opened it said neither.
+// root step's (traceStatus). The session, the user and when it started are three facts of the bar, in that
+// order: a full bar drops the last first, so the time goes before the user and the session. The row beside the
+// peek says the time; nothing else on screen names the session. The user and the session are links with their
+// cards (scopeLinks.tsx), and also rows of the bar's More menu, so one the bar dropped is a press away. A phone
+// draws the facts on lines of their own, all of them, and its More menu is the kit's.
+// After the steps' title the peek says, as the trace's page does in its line of totals, when the trace is cut at
+// the most steps the project keeps or its summary is not built yet (TraceNotes, as chips): the row that opened
+// it said neither, and neither takes a line from the steps.
 // A step is a place in the trace, not a page: picking one replaces the address, so Back closes the trace
 // and never replays every step a person looked at.
 // How the steps are drawn (the tree, the timeline, the graph) is the list's to keep, in its address: view says
@@ -33,6 +35,7 @@ import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { type StepTab, stepTabOf } from '../calls/CallParts';
 import { listHref, listParams } from './list';
+import { SessionLink, UserLink } from './scopeLinks';
 import { NO_STEPS, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
@@ -111,6 +114,7 @@ export function TracePeek({ traceId, span, tab, view: asked, position, onPrev, o
   else {
     body = (
       <TraceBody key={traceId} traceId={traceId} detail={detail} view={view} focus={span ?? ''} onView={setView} tab={stepTabOf(tab)} onTab={onTab} onStep={pick}
+        notes={(detail.trace.stale || detail.trace.truncated) && <TraceNotes t={detail.trace} />}
         onOpenStep={(id) => {
           // A run of the graph is a step of the tree.
           if (onOpenStep) return onOpenStep(id);
@@ -139,18 +143,14 @@ export function TracePeek({ traceId, span, tab, view: asked, position, onPrev, o
       idChip={<IdChip className="trp-id" value={traceId} label="trace id" />}
       meta={t && (
         <>
+          {t.session_id && <SessionLink id={t.session_id} className="trp-fact" onBlur={firstLine} />}
+          {t.user_id && <UserLink id={t.user_id} className="trp-fact" onBlur={firstLine} />}
           <span className="trp-fact" title="Started, UTC">{utcWhen(t.started_at, new Date())}</span>
-          {user && <a className="ent trp-fact" href={user} onBlur={firstLine}>{t.user_id}</a>}
-          {session && <a className="ent trp-fact" href={session} onBlur={firstLine}>{t.session_id}</a>}
         </>
       )}
       actions={!phone && more.length > 0 && <MoreMenu items={more} />}
       link={!missing}>
-      {/* The body is one column: what to know before trusting the trace's numbers, then its steps and the step. */}
-      <div className="trp-col">
-        {t && <TraceNotes t={t} />}
-        {body}
-      </div>
+      <div className="trp-col">{body}</div>
     </Peek>
   );
 }

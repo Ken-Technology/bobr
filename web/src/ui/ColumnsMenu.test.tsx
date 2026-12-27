@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ColumnsMenu, LayoutMenu } from './ColumnsMenu';
-import { Toolbar } from './Toolbar';
+import { InFilters, Toolbar } from './Toolbar';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -130,5 +130,24 @@ describe('LayoutMenu', () => {
     const bar = screen.getByRole('toolbar', { name: 'Calls' });
     expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual(['Add filter']);
     expect(bar.querySelector('.tb-r')!.childElementCount).toBe(0);
+  });
+
+  it('draws the row height whole in a phone toolbar\'s Filters sheet: its name over a switch of the two heights', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    const user = userEvent.setup();
+    const onDensity = vi.fn();
+    render(
+      <InFilters.Provider value>
+        <ColumnsMenu columns={COLS} hidden={new Set()} onToggle={() => undefined} onReset={() => undefined} />
+        <LayoutMenu density="compact" onDensity={onDensity} />
+      </InFilters.Provider>,
+    );
+    // The columns menu has nothing to pick on a phone, in the sheet as in the row.
+    expect(screen.queryByRole('button', { name: /Columns/ })).toBeNull();
+    const heights = screen.getByRole('group', { name: 'Row height' });
+    expect(heights.previousElementSibling?.textContent).toBe('Row height');
+    expect(within(heights).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['Comfortable', 'false'], ['Compact', 'true']]);
+    await user.click(within(heights).getByRole('button', { name: 'Comfortable' }));
+    expect(onDensity).toHaveBeenCalledWith('comfortable');
   });
 });

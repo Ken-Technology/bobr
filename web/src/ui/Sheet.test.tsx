@@ -425,6 +425,37 @@ describe('Sheet', () => {
       vi.restoreAllMocks();
     });
     const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: nothing, removeEventListener: nothing }));
+
+    it('closes with a button that says Close, the word and not the chevron alone', async () => {
+      onPhone();
+      const onClose = vi.fn();
+      const user = userEvent.setup();
+      const { rerender } = render(<Sheet title="New alert" onClose={onClose} primary={<Button variant="primary">Create alert</Button>}>x</Sheet>);
+      const dialog = screen.getByRole('dialog', { name: 'New alert' });
+      const close = within(dialog).getByRole('button', { name: 'Close' });
+      // The word is in the button, for the eye; sheet.css draws it on a phone and the chevron on a wide screen.
+      expect(close.querySelector('.ph-xw')?.textContent).toBe('Close');
+      expect(close).toBe(dialog.querySelector('.ph-x'));
+      await user.click(close);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      const css = await sheet('sheet.css');
+      const at = css.indexOf('@media (max-width:767px)');
+      expect(css.slice(0, at)).toContain('.ph-xw{display:none}');
+      const phone = css.slice(at);
+      expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden]){width:auto;height:36px;padding:0 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);color:var(--text);font-size:13px;font-weight:500}');
+      expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden])::before{display:none}');
+      expect(phone).toContain('.sht:not([data-done]) > .ph-x:not([aria-hidden]) > .ph-xw{display:inline}');
+      expect(dialog.hasAttribute('data-done')).toBe(false);
+      // A sheet whose last step is one filled button that closes says the way out there: its corner keeps the chevron.
+      rerender(<Sheet title="New alert" done="Done" onClose={onClose}>x</Sheet>);
+      expect(dialog.getAttribute('data-done')).toBe('');
+      expect(within(dialog).getByRole('button', { name: 'Close' })).toBe(dialog.querySelector('.ph-x'));
+      // A sheet whose own button already says Close keeps the chevron for the pointer: one word Close, not two.
+      rerender(<Sheet title="New alert" done="Close" onClose={onClose}>x</Sheet>);
+      expect(dialog.querySelector('.ph-x')!.getAttribute('aria-hidden')).toBe('true');
+      expect(dialog.querySelector('.ph-x .ph-xw')).toBeNull();
+      expect(within(dialog).getAllByRole('button', { name: 'Close' }).map((b) => b.className)).toEqual(['btn pri']);
+    });
     // jsdom lays nothing out: sizes says how wide the title's text is, and how wide its box is beside the buttons
     // as they are (full), beside the short ones, and under the bar.
     const sizes = (text: number, box: { full: number; short: number; under?: number }) => {

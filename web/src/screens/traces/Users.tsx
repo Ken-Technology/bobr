@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The users page, #/traces/users: the users of a time range, a table row each (two lines on a phone) that
-// opens the user. Built as the sessions page is (Sessions.tsx): the Toolbar holds the range, the scope, the
-// search and Add filter, then columns and row height, above the ListBody. The users route reads no filter, so
-// the search and every key of Add filter are read off the rows in the browser (useScopeList, Sessions.tsx).
+// opens the user. Built as the sessions page is (Sessions.tsx): the header keeps "Send a call", the Toolbar
+// holds the trace list's saved views, the range, the scope, the search and Add filter, then columns and row
+// height, above the ListBody. The users route reads no filter, so the search and every key of Add filter are
+// read off the rows in the browser (useScopeList, Sessions.tsx). A row's status is the worst of the user's
+// traces, as the trace list marks them (scopeStatus.tsx).
 import type { ReactElement } from 'react';
 import { ago, count, money } from '../../lib/format';
 import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { CostChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -20,8 +21,9 @@ import type { ListField } from '../../ui/listTools';
 import { RangeChip } from '../../ui/RangeChip';
 import { SearchField } from '../../ui/SearchField';
 import { Toolbar } from '../../ui/Toolbar';
+import { SendCall } from '../calls/SendCall';
 import { at, type UserSummary } from './list';
-import { errorsCell, ErrorsMark, SCOPE_HELP, useScopeList } from './Sessions';
+import { errorsCell, ErrorsMark, SCOPE_HELP, TraceViews, useScopeList } from './Sessions';
 import { ScopeSwitch } from './TraceList';
 
 const NUMBER: ListField<UserSummary>['ops'] = ['gt', 'gte', 'lt', 'lte', 'eq'];
@@ -36,24 +38,25 @@ export const USER_FIELDS: ListField<UserSummary>[] = [
 const userText = (u: UserSummary) => [u.user_id];
 
 export function Users({ query }: { query: URLSearchParams }): ReactElement {
-  const l = useScopeList<UserSummary>('users', query, { path: '/admin/v1/users', fields: USER_FIELDS, local: USER_FIELDS, text: userText });
+  const l = useScopeList<UserSummary>('users', query, { path: '/admin/v1/users', fields: USER_FIELDS, local: USER_FIELDS, text: userText, id: (u) => u.user_id });
   const [density, setDensity] = useDensity('traces-users');
   const columns: Column<UserSummary>[] = [
     { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
-      cell: (u) => <ErrorsMark errors={u.errors} /> },
+      cell: (u) => <ErrorsMark errors={u.errors} {...l.failing(u)} /> },
     { key: 'user', header: 'User', mono: true, hideable: false, cell: (u) => u.user_id },
     { key: 'traces', header: 'Traces', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => count(u.traces) },
     { key: 'sessions', header: 'Sessions', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => count(u.sessions) },
-    // The cost and the errors are chips, as the trace and call lists draw a row's measures.
-    { key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, cell: (u) => <CostChip usd={u.cost_usd} /> },
-    { key: 'errors', header: 'Errors', phone: 'line', phoneLabel: true, cell: (u) => errorsCell(u.errors) },
+    // The cost and the errors are plain numbers too: a measure is a chip only in a list of calls and of traces.
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => money(u.cost_usd) },
+    { key: 'errors', header: 'Errors', align: 'right', phone: 'line', phoneLabel: true, cell: (u) => errorsCell(u.errors) },
     { key: 'seen', header: 'Last seen', phone: 'end', cell: (u) => <span className="tl-muted" title={at(u.last_at)}>{ago(u.last_at, l.now)}</span> },
   ];
   const cols = useColumns('traces-users', columns);
   return (
     <div className="tl">
-      <SectionHeader tab="traces" />
+      <SectionHeader tab="traces" actions={<SendCall header />} />
       <Toolbar label="Users" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <TraceViews />
         <RangeChip label="Time range" {...l.chip} />
         <ScopeSwitch value="users" />
         <SearchField {...l.search} placeholder="Search users" help={SCOPE_HELP} />

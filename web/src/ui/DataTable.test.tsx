@@ -859,7 +859,7 @@ describe('DataTable, the refreshed row', () => {
   const v = (k: string, more: Partial<Column<Op>> = {}): Column<Op> => ({ key: k, header: k[0].toUpperCase() + k.slice(1), cell: (r) => `${k} of ${r.name}`, ...more });
   const classes = (row: Element) => [...row.children].map((c) => c.className);
 
-  it('lays a phone row out in two lines: the icon, the title and one end cell, then the other cells, each after its column\'s name', async () => {
+  it('lays a phone row out as a card: the icon, the title and one end cell, then the other cells, each on a line after its column\'s name', async () => {
     const act: Column<Op> = { key: 'act', header: '', cell: () => <button type="button">Edit</button> };
     const cols: Column<Op>[] = [ICON, COLUMNS[0], { ...COLUMNS[1], phone: 'end' }, v('model'), v('steps', { phoneLabel: false }), act];
     const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" />);
@@ -896,8 +896,9 @@ describe('DataTable, the refreshed row', () => {
     expect(css).toContain('.dtbl .dtbl-lbl{display:none}');
     expect(phone).toContain('.dtbl .dtbl-lbl{display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
     expect(phone).toContain('.dtbl .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none;');
-    // no card of label and value lines any more
-    expect(phone).not.toContain('grid-template-columns');
+    // A cell that shows its name is a line of two columns, the name at the left and the value in the rest: the
+    // values of a card start at one x.
+    expect(phone).toContain('.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,124px) minmax(0,1fr);column-gap:12px;align-items:baseline;flex:0 0 100%}');
   });
 
   it('draws a phone label in the text font on the first line of its value, also in a mono column and beside a value of several lines', async () => {
@@ -921,8 +922,9 @@ describe('DataTable, the refreshed row', () => {
     expect((await tokens()).replace(/\/\*[\s\S]*?\*\//g, '')).toContain('.mono{font-family:var(--mono);font-size:.93em;letter-spacing:-.01em;font-variant-numeric:normal}');
     // "Quota" sat between the bar and its text, "Created" between "Dec 5" and "by ana@...": a cell that shows its
     // label lines the label up with the value's first line of text, where every other cell centres.
-    expect(phone).toContain('.dtbl .dtbl-row > .dtbl-named{align-items:baseline}');
-    expect(phone.indexOf('.dtbl .dtbl-row > .dtbl-named{align-items:baseline}')).toBeGreaterThan(phone.indexOf('.dtbl .dtbl-row > th,.dtbl .dtbl-row > td{display:inline-flex;align-items:center;'));
+    const line = '.dtbl:is(:not(.brief),.two) .dtbl-row > .dtbl-named:not(.dtbl-nil){display:grid;grid-template-columns:minmax(0,124px) minmax(0,1fr);column-gap:12px;align-items:baseline;flex:0 0 100%}';
+    expect(phone).toContain(line);
+    expect(phone.indexOf(line)).toBeGreaterThan(phone.indexOf('.dtbl .dtbl-row > th,.dtbl .dtbl-row > td{display:inline-flex;align-items:center;'));
     // brief hides the label again, so its one line stays centred.
     expect(phone).toContain('.dtbl.brief .dtbl-row > .dtbl-named{align-items:center}');
   });
