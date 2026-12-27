@@ -37,9 +37,10 @@
   .rg .vb-list .vb-host,.rg .vb-list .vb-where{display:none}
 }
 
-/* The New vendor sheet (VendorPreset.tsx): a sentence over the cards, then the picked preset's fields in the width of a form. */
+/* The New vendor sheet (VendorPreset.tsx): a sentence over the cards. The picked preset's fields are the kit's
+   sections, as the vendor form's are; what stopped Continue is said above them. */
 .rg .vb-presets{display:flex;flex-direction:column;gap:16px;padding-top:20px}
-.rg .vb-pform{max-width:560px;padding-top:20px}
+.rg .vb-pproblem{margin-top:16px}
 
 /* A vendor's page (VendorPage.tsx): its More menu is wrapped, so it opens from the button's right edge on a phone
    too, where Edit vendor sits beside it. */
