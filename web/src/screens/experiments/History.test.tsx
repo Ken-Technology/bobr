@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { screen, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -199,22 +199,6 @@ function routes(detail: S['ExperimentDetail'] = DETAIL, history?: FixtureRoute):
   ];
 }
 
-// sized stands in for ResizeObserver, which jsdom lacks: it reports width() as soon as it observes a box.
-function sized(width: () => number) {
-  class Sized {
-    cb: ResizeObserverCallback;
-    constructor(cb: ResizeObserverCallback) {
-      this.cb = cb;
-    }
-    observe() {
-      this.cb([{ contentRect: { width: width() } } as ResizeObserverEntry], this as unknown as ResizeObserver);
-    }
-    unobserve() {}
-    disconnect() {}
-  }
-  vi.stubGlobal('ResizeObserver', Sized);
-}
-
 const historyCalls = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/experiments/draft-concise/history');
 
 async function shown(hash: string, detail?: S['ExperimentDetail'], history?: FixtureRoute) {
@@ -223,11 +207,16 @@ async function shown(hash: string, detail?: S['ExperimentDetail'], history?: Fix
   return { ...out, root };
 }
 
-// The table's body rows, each as its cells' text.
+// The by-hour table's body rows, each as its cells' text: the hour, which is the row's name, then each value
+// without the column name a phone row shows before it.
 function tableRows(root: HTMLElement): string[][] {
   const table = within(root).getByRole('table');
-  return within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent ?? ''));
+  return [...table.querySelectorAll('tbody tr')].map((r) => [...r.querySelectorAll('th, td')].map((c) => (c.querySelector('.dtbl-v') ?? c).textContent ?? ''));
 }
+
+// series are the chart's lines by their key, and runs how many unbroken stretches a line has and how many points.
+const lineOf = (chart: HTMLElement, key: string) => chart.querySelector(`path[data-series="${key}"]`)!.getAttribute('d') ?? '';
+const runsOf = (d: string) => ({ runs: (d.match(/M/g) ?? []).length, points: (d.match(/[ML]/g) ?? []).length });
 
 // An hour is written without its seconds: "Nov 13 09:00".
 const hourText = (iso: string) => `${dateShort(iso)} ${timeOfDay(iso).slice(0, 5)}`;
@@ -255,24 +244,33 @@ describe('experiment history', () => {
     expect(within(root).getByRole('img').getAttribute('aria-label')).toBe('cost_per_call change against default by hour, phase 3');
   });
 
-  it('draws a band and a line per treatment arm', async () => {
+  it("draws the change as the kit's line chart in a chart card: a line per treatment arm, the ends of its interval dashed beside it", async () => {
     const { root } = await shown('#/experiments/draft-concise/history?phase=2');
     const chart = await within(root).findByRole('img', { name: 'cost_per_call change against default by hour, phase 2' });
-    expect(chart.getAttribute('viewBox')).toBe('0 0 640 220');
-    const arms = chart.querySelectorAll('[data-arm]');
-    expect(arms).toHaveLength(1);
-    const concise = chart.querySelector('[data-arm="concise"]')!;
-    expect(chart.querySelector('[data-arm="default"]')).toBeNull();
-    expect(concise.querySelectorAll('polygon')).toHaveLength(1);       // eight hours, each with an interval
-    expect(concise.querySelectorAll('path')).toHaveLength(1);          // the line through the changes
-    expect(concise.querySelectorAll('circle')).toHaveLength(8);        // a dot per hour
-    expect(chart.querySelector('.exh-zero')).not.toBeNull();
-    const labels = [...chart.querySelectorAll('text')].map((t) => t.textContent);
-    expect(labels).toContain('0');
-    // The scale runs from -s to +s, s 1.1 times the largest bound: 0.0058 * 1.1.
-    expect(labels).toContain('+$0.00638');
-    expect(labels).toContain('-$0.00638');
-    expect(within(root).getByRole('list', { name: 'Arms' }).textContent).toContain('concise');
+    expect(chart.closest('.ch-plot')).not.toBeNull();
+    const card = chart.closest('section.cc') as HTMLElement;
+    expect(within(card).getByRole('heading', { name: 'Primary metric cost_per_call' })).toBeTruthy();
+    expect(within(card).getByText('Phase 2')).toBeTruthy();
+    // The control has no line; the treatment has its change and the two ends of its interval.
+    expect([...chart.querySelectorAll('path[data-series]')].map((p) => p.getAttribute('data-series')).sort()).toEqual(['concise', 'concise high', 'concise low']);
+    // Eight hours, each with a change and an interval: every line runs unbroken through them.
+    for (const key of ['concise', 'concise low', 'concise high']) expect(runsOf(lineOf(chart, key))).toEqual({ runs: 1, points: 8 });
+    expect(chart.querySelector('.ch-zero')).not.toBeNull();
+    const legend = within(card).getByRole('list', { name: 'Legend' });
+    expect(within(legend).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['concise', 'Low end of the interval', 'High end of the interval']);
+    // Nothing of the hand-drawn chart is left, and the table under it is the chart's table: no hidden second one.
+    expect(root.querySelector('.exh-chart, .exh-legend, polygon')).toBeNull();
+    expect(root.querySelector('.ch-sr table')).toBeNull();
+    expect(within(root).getAllByRole('table')).toHaveLength(1);
+  });
+
+  it("lists the hours in the kit's table, in a card of its own under the chart", async () => {
+    const { root } = await shown('#/experiments/draft-concise/history?phase=2');
+    const table = await within(root).findByRole('table', { name: 'cost_per_call by hour, phase 2' });
+    expect(table.classList.contains('dtbl')).toBe(true);
+    expect(within(table.closest('.card') as HTMLElement).getByRole('heading', { name: 'By hour' })).toBeTruthy();
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Hour', 'Arm', 'Change', 'Interval']);
+    expect(root.querySelector('.exh-table')).toBeNull();
   });
 
   it('lists each point in the table', async () => {
@@ -284,8 +282,8 @@ describe('experiment history', () => {
     expect(rows[0][0]).toBe(hourText('2026-11-13T09:00:00Z'));
     expect(rows[0][0]).toMatch(/^[A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}$/);
     expect(rows[7][0]).toBe(hourText('2026-11-13T16:00:00Z'));
-    expect(rows[7][2]).toBe('-$0.00385');
-    expect(rows[7][3]).toBe('[-$0.00390, -$0.00380]');
+    expect(rows[7][2]).toBe('\u2212$0.00385');
+    expect(rows[7][3]).toBe('[\u2212$0.00390, \u2212$0.00380]');
   });
 
   it('writes every number of the table with the same decimals', async () => {
@@ -293,72 +291,27 @@ describe('experiment history', () => {
     await within(root).findByRole('table');
     // The largest, 0.0049, has three significant digits at five decimals, so every number has five.
     expect(tableRows(root).map((r) => r.slice(2))).toEqual([
-      ['-$0.00210', '[-$0.00490, +$0.00070]'],
-      ['-$0.00240', '[-$0.00380, -$0.00100]'],
+      ['\u2212$0.00210', '[\u2212$0.00490, +$0.00070]'],
+      ['\u2212$0.00240', '[\u2212$0.00380, \u2212$0.00100]'],
     ]);
   });
 
-  it('writes the axis with three significant digits and its hours without seconds', async () => {
+  it('writes the axis in the unit of the metric with its sign, zero as 0, and its hours without seconds', async () => {
     const point = { hour: PHASES[1].start, computed_at: PHASES[1].start, phase: 2, metric: 'cost_per_call',
       arms: [{ variant: 'default', n: 40 }, { variant: 'concise', n: 40 }],
       comparisons: [{ variant: 'concise', change: -0.003405, low: -0.005048, high: -0.001762, verdict: 'better', alpha: 0.05 }] } satisfies S['ReportPoint'];
     const history: FixtureRoute = { method: 'GET', path: '/admin/v1/experiments/draft-concise/history',
       reply: () => ({ body: { points: [point] } satisfies S['ReportHistory'] }) };
     const { root } = await shown('#/experiments/draft-concise/history?phase=2', DETAIL, history);
-    const labels = [...(await within(root).findByRole('img')).querySelectorAll('text')].map((t) => t.textContent);
-    // s = 0.005048 * 1.1 = 0.0055528.
-    expect(labels).toEqual(['+$0.00555', '0', '-$0.00555', timeOfDay(PHASES[1].start).slice(0, 5), dateShort(PHASES[1].start)]);
-    expect(tableRows(root)[0].slice(2)).toEqual(['-$0.00341', '[-$0.00505, -$0.00176]']);
-  });
-
-  it('draws the chart at the width it gets, so a phone keeps its text size', async () => {
-    let width = 912;
-    sized(() => width);
-    try {
-      const ticks = (chart: HTMLElement) => chart.querySelectorAll('.exh-tick').length;
-      const wide = await within((await shown('#/experiments/draft-concise/history?phase=2')).root).findByRole('img');
-      expect(wide.getAttribute('viewBox')).toBe('0 0 912 314');
-      expect(wide.getAttribute('width')).toBe('912');
-      expect(ticks(wide)).toBe(8);
-
-      cleanup();
-      width = 326;
-      const phone = await within((await shown('#/experiments/draft-concise/history?phase=2')).root).findByRole('img');
-      // One unit of the drawing is one pixel on the phone too, not a 640-wide drawing shrunk to half.
-      expect(phone.getAttribute('viewBox')).toBe('0 0 326 200');
-      expect(phone.getAttribute('width')).toBe('326');
-      // Fewer hours on the x axis, so their labels do not run into each other.
-      expect(ticks(phone)).toBe(2);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('leaves out the filled dots where the hours run together', async () => {
-    // Sixty hours, the first with no interval.
-    const at = (h: number) => new Date(Date.parse(PHASES[1].start) + h * 3600_000).toISOString();
-    const points = Array.from({ length: 60 }, (_, h) => ({
-      hour: at(h), computed_at: at(h), phase: 2, metric: 'cost_per_call',
-      arms: [{ variant: 'default', n: 10 + h }, { variant: 'concise', n: 10 + h }],
-      comparisons: [h ? { variant: 'concise', change: -1, low: -2, high: 0, verdict: 'undecided', alpha: 0.05 }
-        : { variant: 'concise', change: -1, verdict: 'undecided', alpha: 0.05 }],
-    }) satisfies S['ReportPoint']);
-    const history: FixtureRoute = { method: 'GET', path: '/admin/v1/experiments/draft-concise/history',
-      reply: () => ({ body: { points } satisfies S['ReportHistory'] }) };
-    let width = 912;
-    sized(() => width);
-    try {
-      const dots = async () => [...(await within((await shown('#/experiments/draft-concise/history?phase=2', DETAIL, history)).root)
-        .findByRole('img')).querySelectorAll('circle')].map((c) => c.getAttribute('class'));
-      // About 14px apart: a dot per hour.
-      expect(await dots()).toHaveLength(60);
-      cleanup();
-      // About 4px apart: the line alone, and the open dot of the hour with no interval.
-      width = 326;
-      expect(await dots()).toEqual(['exh-dot exh-open']);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    const chart = await within(root).findByRole('img');
+    const y = [...chart.querySelectorAll('text:not(.ch-x)')].map((t) => t.textContent ?? '');
+    expect(y).toContain('0');
+    // Every other gridline is a cost with the sign of a change and the decimals the table has, the minus a minus sign.
+    expect(y.filter((t) => t !== '0').length).toBeGreaterThan(0);
+    for (const t of y.filter((v) => v !== '0')) expect(t).toMatch(/^[+\u2212]\$0\.\d{5}$/);
+    // One hour of one day: the axis names the hour alone.
+    expect([...chart.querySelectorAll('text.ch-x')].map((t) => t.textContent)).toEqual([timeOfDay(PHASES[1].start).slice(0, 5)]);
+    expect(tableRows(root)[0].slice(2)).toEqual(['\u2212$0.00341', '[\u2212$0.00505, \u2212$0.00176]']);
   });
 
   it('formats a duration metric by its name', async () => {
@@ -368,7 +321,7 @@ describe('experiment history', () => {
     await within(root).findByRole('table');
     const rows = tableRows(root);
     expect(rows).toHaveLength(10);
-    expect(rows[9].slice(1)).toEqual(['low-thinking', '-150 ms', '[-300 ms, +10 ms]']);
+    expect(rows[9].slice(1)).toEqual(['low-thinking', '\u2212150 ms', '[\u2212300 ms, +10 ms]']);
   });
 
   it('writes a value that rounds to zero with no sign', async () => {
@@ -380,7 +333,7 @@ describe('experiment history', () => {
     const detail = { ...DETAIL, spec: { ...SPEC, primary: { metric: 'latency_ms' } } } satisfies S['ExperimentDetail'];
     const { root } = await shown('#/experiments/draft-concise/history?phase=2', detail, history);
     await within(root).findByRole('table');
-    expect(tableRows(root)[0].slice(2)).toEqual(['-150 ms', '[-300 ms, 0 ms]']);
+    expect(tableRows(root)[0].slice(2)).toEqual(['\u2212150 ms', '[\u2212300 ms, 0 ms]']);
   });
 
   it('says when a phase has no comparison against the control', async () => {
@@ -394,20 +347,20 @@ describe('experiment history', () => {
     expect(within(root).queryByRole('table')).toBeNull();
   });
 
-  it('breaks the band where an hour has no interval', async () => {
+  it("breaks the interval's lines where an hour has no interval", async () => {
     const { root } = await shown('#/experiments/draft-concise/history?phase=1');
     const chart = await within(root).findByRole('img');
     const rows = tableRows(root);
     expect(rows).toHaveLength(6);
     expect(rows[0][3]).toBe('no interval');
-    expect(rows[1][3]).toBe('[-$0.00600, -$0.00160]');
-    const band = chart.querySelectorAll('[data-arm="concise"] polygon');
-    expect(band).toHaveLength(1);
-    // The band runs over the five hours after the first: five points along its low side, five along its high side.
-    expect(band[0].getAttribute('points')!.trim().split(/\s+/)).toHaveLength(10);
+    expect(rows[1][3]).toBe('[\u2212$0.00600, \u2212$0.00160]');
+    // The change runs through all six hours; the interval's ends run over the five after the first.
+    expect(runsOf(lineOf(chart, 'concise'))).toEqual({ runs: 1, points: 6 });
+    expect(runsOf(lineOf(chart, 'concise low'))).toEqual({ runs: 1, points: 5 });
+    expect(runsOf(lineOf(chart, 'concise high'))).toEqual({ runs: 1, points: 5 });
   });
 
-  it('draws a band per run of hours with an interval, never across an hour without one', async () => {
+  it('draws the interval per run of hours that have one, never across an hour without one', async () => {
     const at = (h: number) => `2026-11-13T${String(9 + h).padStart(2, '0')}:00:00Z`;
     const cmp = (change: number, low?: number, high?: number) =>
       ({ variant: 'concise', change, low, high, verdict: 'undecided', alpha: 0.05 }) satisfies S['Comparison'];
@@ -419,9 +372,27 @@ describe('experiment history', () => {
       reply: () => ({ body: { points } satisfies S['ReportHistory'] }) };
     const { root } = await shown('#/experiments/draft-concise/history?phase=2', DETAIL, history);
     const chart = await within(root).findByRole('img');
-    const bands = [...chart.querySelectorAll('[data-arm="concise"] polygon')].map((p) => p.getAttribute('points')!.trim().split(/\s+/).length);
-    expect(bands).toEqual([4, 4, 4]); // hours 0-1, hour 3 alone, hours 5-6
+    // Hours 0-1 and 5-6 are stretches of line; hour 3, alone between two hours with no interval, is a dot.
+    for (const end of ['concise low', 'concise high']) {
+      expect((lineOf(chart, end).match(/M/g) ?? []).length).toBe(3);
+      expect(chart.querySelectorAll(`circle[data-dot="${end}"]`)).toHaveLength(1);
+    }
+    expect(runsOf(lineOf(chart, 'concise'))).toEqual({ runs: 1, points: 7 });
     expect(tableRows(root).map((r) => r[3] === 'no interval')).toEqual([false, false, true, false, true, false, false]);
+  });
+
+  it('keeps time on the x axis: an hour the server skipped is a gap in the line, not two hours side by side', async () => {
+    const at = (h: number) => `2026-11-13T${String(9 + h).padStart(2, '0')}:00:00Z`;
+    const point = (h: number) => ({ hour: at(h), computed_at: at(h), phase: 2, metric: 'cost_per_call',
+      arms: [{ variant: 'default', n: 10 }, { variant: 'concise', n: 10 }],
+      comparisons: [{ variant: 'concise', change: -1, low: -2, high: 0, verdict: 'undecided', alpha: 0.05 }] }) satisfies S['ReportPoint'];
+    const history: FixtureRoute = { method: 'GET', path: '/admin/v1/experiments/draft-concise/history',
+      reply: () => ({ body: { points: [point(0), point(1), point(3), point(4)] } satisfies S['ReportHistory'] }) };
+    const { root } = await shown('#/experiments/draft-concise/history?phase=2', DETAIL, history);
+    const chart = await within(root).findByRole('img');
+    expect(runsOf(lineOf(chart, 'concise'))).toEqual({ runs: 2, points: 4 });
+    // The table lists the hours that have a report, no row for the one without.
+    expect(tableRows(root)).toHaveLength(4);
   });
 
   it('says when there are no points', async () => {
