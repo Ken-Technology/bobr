@@ -5,6 +5,11 @@
    kit.css's). It is fixed to the window, 8px in. It has two widths: 880px, and 1040px with a preview, which at
    1280px ends at the sidebar's edge (228px) and never covers it. A caller's size "wide" draws as the first: one
    column of fields needs no more. */
+/* It starts its text over. A sheet is drawn in place, inside whatever holds its button (a table's cell, a page
+   header, a card's head), and would inherit that place's text: a cell's right alignment, its nowrap and its tabular
+   figures, a header's weight, a small label's size and color. These are the page's own values (tokens.css, body);
+   font also puts the figures back to proportional, so the page's letter forms are named again. */
+.panel.sht{font:400 14px/1.5 var(--sans);font-feature-settings:"cv11" 1;letter-spacing:normal;text-align:left;text-transform:none;white-space:normal;color:var(--text)}
 .panel.sht{position:fixed;top:8px;right:8px;bottom:8px;width:min(880px,calc(100vw - 96px));max-width:none}
 .panel.sht.wide{width:min(880px,calc(100vw - 96px))}
 .panel.sht.split{width:min(1040px,calc(100vw - 96px))}
@@ -40,11 +45,12 @@
    field opens (a filter's panel, a date range, a menu) is then cut only where the sheet itself ends: beside a
    preview it draws over the preview, where a scroll box as wide as the form would cut it or scroll sideways. The
    form is at least as tall as the body. The preview stays in view while the form scrolls: it sticks to the top, as
-   tall as the body, and scrolls by itself when it is taller. It is 400px in the 1040px sheet, and two fifths of a
-   sheet that a narrow window makes narrower, so the form keeps the rest. */
+   tall as the body, and scrolls by itself when it is taller. It is 360px in the 1040px sheet, as the design draws
+   it, which leaves the form 680px; and two fifths of a sheet that a narrow window makes narrower, so the form keeps
+   the rest. */
 .sht-body{display:flex;flex:1;align-items:flex-start;min-height:0;overflow:auto}
 .sht-scroll{flex:1;min-width:0;min-height:100%;padding:4px 28px 40px}
-.sht-aside{position:sticky;top:0;flex:0 0 min(400px,40%);height:100%;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line)}
+.sht-aside{position:sticky;top:0;flex:0 0 min(360px,40%);height:100%;overflow:auto;padding:22px 24px 32px;border-left:1px solid var(--line)}
 .sht-aside > h3{margin:0;font-size:14px;font-weight:600}
 .sht-aside > p{margin:2px 0 16px;font-size:13px;color:var(--muted)}
 .sht-foot{display:flex;flex:none;align-items:center;gap:8px;padding:12px 28px;border-top:1px solid var(--line)}
@@ -65,9 +71,13 @@
 /* one that folds keeps its title on the line of the others; a long title wraps and pushes the hint down */
 .panel.sht .fsec-tg{margin-top:-4px;font-size:14px}
 /* A closed fold is its title line only: 8px above and below it, the design's 44px row, not the 22px a section
-   with fields has. It is one row of the grid, so no gap is kept for the hint's, and its button is not pulled up. */
-.panel.sht .fsec.fold.closed{grid-template-rows:auto;padding:8px 0}
+   with fields has. It is one row of the grid, so no gap is kept for the hint's, and its button is not pulled up.
+   It is one column too, the sheet's whole width: it has no fields to keep the title column for, so a long title
+   ("Storage, batch and budget") stays on one line. The chip that says what it holds is centred on that line, as
+   outside a sheet: the title line of an open section starts at the top, for a title that wraps over its hint. */
+.panel.sht .fsec.fold.closed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;padding:8px 0}
 .panel.sht .fsec.fold.closed .fsec-tg{margin-top:0}
+.panel.sht .fsec.fold.closed .fsec-h{align-items:center}
 /* a section inside a section's fields has the right column only: it stacks as it does in a drawer */
 .panel.sht .fsec .fsec{display:flex;padding:16px 0}
 .panel.sht .fsec .fsec .fsec-body{max-width:none;margin-top:14px}

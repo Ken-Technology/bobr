@@ -284,7 +284,8 @@ describe('group form', () => {
     unfold(drawer);
     await user.type(within(drawer).getByLabelText('Name'), 'billing');
     await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
-    const review = await screen.findByRole('dialog', { name: 'Review changes' });
+    // A new group's review reviews the group: nothing of it changes yet.
+    const review = await screen.findByRole('dialog', { name: 'Review the group' });
     await within(review).findByText(/dry run/);
     await user.click(within(review).getByRole('button', { name: 'Create group' }));
     expect(await screen.findByRole('group', { name: 'Group billing' })).toBeTruthy();

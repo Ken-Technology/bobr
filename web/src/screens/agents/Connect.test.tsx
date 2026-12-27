@@ -86,6 +86,29 @@ describe('connect an agent: the grid', () => {
     expect(await screen.findByRole('dialog', { name: 'Connect Cursor' })).toBeTruthy();
   });
 
+  it('rings the card whose sheet is open, and none while only the grid shows', async () => {
+    const cards = () => [...document.querySelectorAll<HTMLElement>('.tcard')];
+    const on = () => cards().filter((c) => c.classList.contains('on')).map((c) => [c.querySelector('b')!.textContent, c.getAttribute('aria-current')]);
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
+    await screen.findByRole('group', { name: 'Start from a client' });
+    expect(on()).toEqual([]);
+    act(() => navigate('#/agents?connect=cursor'));
+    await screen.findByRole('dialog', { name: 'Connect Cursor' });
+    expect(on()).toEqual([['Cursor', 'true']]);
+    // "Just a key" is the outlined card: picked the same way.
+    act(() => navigate('#/agents?connect=key'));
+    await screen.findByRole('dialog', { name: 'Create a key' });
+    expect(on()).toEqual([['Just a key', 'true']]);
+  });
+
+  it('puts the first focus on the picked role, not on the first role card', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: /^Connect / });
+    const picked = within(within(sheet).getByRole('radiogroup', { name: 'Role' })).getAllByRole<HTMLInputElement>('radio').find((r) => r.checked)!;
+    expect(picked.value).not.toBe('call');
+    expect(document.activeElement).toBe(picked);
+  });
+
   it('opens "Just a key" from the scratch card', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
     await user.click(screen.getByRole('button', { name: 'Just a key' }));
@@ -188,9 +211,10 @@ describe('connect an agent: the sheet', () => {
     expect(within(sheet).getByRole('tabpanel').textContent).not.toContain(secret);
     expect(within(sheet).getByRole('tabpanel').textContent).toContain('Bearer ${BOBR_KEY}');
     expect(within(sheet).queryByText('Shown once')).toBeNull();
-    // Once the key exists the outline button closes: the chevron is named Close too. Done is the one filled button.
+    // Once the key exists the outline button closes. It is the one button named Close: the chevron is for the
+    // pointer. Done is the one filled button.
     expect(within(sheet).queryByRole('button', { name: 'Cancel' })).toBeNull();
-    expect(within(sheet).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
+    expect(within(sheet).getAllByRole('button', { name: 'Close' }).map((b) => b.className)).toEqual(['btn out']);
     expect([...sheet.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Done']);
     // The key lives in the sheet only: not in a storage, not in the address.
     const stored = [localStorage, sessionStorage].flatMap((s) => Object.keys(s).map((k) => s.getItem(k) ?? ''));
@@ -321,8 +345,8 @@ describe('connect an agent: the sheet', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Connect Cursor' });
     await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
     await within(sheet).findByRole('textbox', { name: 'Key' });
-    // The outline button, the second of the two named Close.
-    await user.click(within(sheet).getAllByRole('button', { name: 'Close' }).find((b) => b.classList.contains('btn'))!);
+    // The outline button, the one named Close.
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(location.hash).toBe('#/agents'));
     expect(await within(await screen.findByRole('table', { name: 'Agents' })).findByText('cursor-ana')).toBeTruthy();
     expect(screen.queryByText(/^Saved the key/)).toBeNull();

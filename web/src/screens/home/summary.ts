@@ -40,6 +40,11 @@ function measuresOf(r: QueryResult | undefined): (list: (number | null)[] | unde
   return (list, measure) => list?.[names.indexOf(measure)] ?? undefined;
 }
 
+// callsOf is the calls of the tiles' window, 0 before the answer.
+export function callsOf(r: QueryResult | undefined): number {
+  return measuresOf(r)(r?.totals.values, 'calls') ?? 0;
+}
+
 export interface Tile { key: string; label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string; href?: string }
 
 // tilesOf writes the tiles. No answer yet, or a window with no call, is four blank tiles. A tile shows its value

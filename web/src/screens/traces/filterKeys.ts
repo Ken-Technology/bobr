@@ -57,20 +57,45 @@ export const SEARCH_FIELDS = [
 
 const opOf = (field: string): Filter['op'] => (field === 'name' ? 'prefix' : 'eq');
 
-// isSearchTerm says f is the search's own term on field: one value on the field's key, with the field's
-// operator, not left out. The search field shows it, so the filter chips do not.
+// isSearchTerm says f has the shape of the search's own term on field: one value on the field's key, with the
+// field's operator, not left out. The search field shows the first such term of the filter (searchPlace), so
+// the filter chips do not.
 export function isSearchTerm(f: Filter | undefined, field: string): boolean {
   return !!f && !f.negate && f.key === field && f.op === opOf(field) && f.values.length === 1;
 }
 
-const placeOf = (q: string, field: string) => splitTerms(q).findIndex((t) => isSearchTerm(parseTerm(t), field));
-// A word that is itself a term: key:value, with an optional leading -. An address (http://shop.example) is not.
-const TERM = /^-?[A-Za-z][\w.]*:(?!\/\/)./;
-const isTerm = (word: string) => TERM.test(word) && parseTerm(word) !== undefined;
+// searchPlace is the place in q of the one term the search field shows for a field: the first of the search's
+// shape, -1 when q has none. A second term of that shape is a filter like any other, with a chip of its own.
+export function searchPlace(q: string, field: string): number {
+  return splitTerms(q).findIndex((t) => isSearchTerm(parseTerm(t), field));
+}
+
+// The keys a typed word may start with: the ones the page names, the server's short key for the environment
+// (internal/core/traces.go, TraceFilterAliases), and a metadata key, meta.<key>.
+const ALIASES = ['env'];
+const META = 'meta.';
+const knownKey = (key: string) =>
+  TRACE_FIELDS.some((f) => f.key === key) || ALIASES.includes(key) || (key.startsWith(META) && key.length > META.length);
+
+// isTerm says a typed word is itself a term: key:value on a key the trace filter has, with an optional leading -.
+// Any other word with a colon in it is text to search for: a trace named chat:completion, an address
+// (http://shop.example).
+export function isTerm(word: string): boolean {
+  const f = parseTerm(word);
+  return f !== undefined && knownKey(f.key);
+}
+
+// startsTerm says a typed word is a term or the start of one: a key of the filter and its colon, with a value
+// or none yet (status:). The search field waits on such a word, as it may be half typed.
+export function startsTerm(word: string): boolean {
+  const body = word.startsWith('-') ? word.slice(1) : word;
+  const colon = body.indexOf(':');
+  return colon > 0 && knownKey(body.slice(0, colon));
+}
 
 // searchOf is the text the search field shows for a field: the value of the term it wrote into q.
 export function searchOf(q: string, field: string): string {
-  const i = placeOf(q, field);
+  const i = searchPlace(q, field);
   return i < 0 ? '' : parseTerm(splitTerms(q)[i])!.values[0];
 }
 
@@ -87,11 +112,11 @@ export function hasTextSearch(q: string): boolean {
   return splitTerms(q).some((t) => TEXT_SEARCH.includes(parseTerm(t)?.key ?? ''));
 }
 
-// withSearch is q after text was typed in the search field. The words that are terms (status:error) are
-// filters typed by hand: they join q as they are. The other words are the search: the field's term is set
+// withSearch is q after text was typed in the search field. The words that are terms (status:error, isTerm)
+// are filters typed by hand: they join q as they are. The other words are the search: the field's term is set
 // to them, or removed when there are none.
 export function withSearch(q: string, field: string, typed: string): string {
-  const i = placeOf(q, field);
+  const i = searchPlace(q, field);
   const rest = i < 0 ? splitTerms(q).join(' ') : withoutTerm(q, i);
   const words = splitTerms(typed.trim());
   const terms = words.filter(isTerm);
