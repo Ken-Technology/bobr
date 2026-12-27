@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Graph is the trace view's Graph tab: the trace's agent graph from GET .../graph, laid out by
-// graphLayout and drawn in one SVG. The drawing is never smaller than its own size: a unit of the layout is a
-// pixel or more, so a node's text is the page's size, and a graph larger than its box scrolls in it. Dragging
-// pans by scrolling the box; a pinch, or the wheel with Ctrl or Cmd held, zooms in, up to four times, and
-// "Reset zoom" goes back to the drawing's own size. A plain wheel scrolls, as it does over any box.
+// graphLayout and drawn in one SVG. The drawing opens at its own size: a unit of the layout is a pixel, so a
+// node's text is the page's size, and a graph larger than its box scrolls in it. Dragging pans by scrolling the
+// box; a pinch, or the wheel with Ctrl or Cmd held, zooms in, up to four times, and never under the drawing's own
+// size. "Fit" is the overview: it scales a graph larger than its box down until the whole of it shows, to a
+// twentieth of its size at most, and the wheel then zooms between that and four times. "Reset zoom" goes back to
+// the drawing's own size. A plain wheel scrolls, as it does over any box.
 // A node says what the tree's row of its step says: with the trace's detail at hand (detail), its name and its
 // cost are read by the tree's own rowOf, so a step that went through bobr is named by its span and its model,
 // and a step's cost holds the steps under it, in both views. A click, or Enter or Space on a focused node, opens
@@ -31,7 +33,8 @@ type Box = { x: number; y: number; w: number; h: number };
 const MODES = [{ value: 'aggregated' as const, label: 'Aggregated' }, { value: 'expanded' as const, label: 'Expanded' }];
 const PAD = 24; // the room left round the graph
 const ZOOM = 1.1; // one wheel step
-const ZOOM_IN = 4; // the drawing is from its own size up to this many times it, never smaller
+const ZOOM_IN = 4; // the wheel takes the drawing from its own size up to this many times it
+const FIT_MIN = 0.05; // the smallest Fit draws a graph: a twentieth of its own size
 const NAME_X = 30, CHAR = 7.2; // where a node's name starts, and the width of a character at its size
 
 const fitOf = (l: Layout): Box => ({ x: -PAD, y: -PAD, w: l.width + 2 * PAD, h: l.height + 2 * PAD });
@@ -141,30 +144,40 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
   const layout = useMemo(() => data && layoutGraph(data), [data]);
   const rows = useMemo(() => detail && rowsOf(detail), [detail]);
   const [sel, setSel] = useState<string | null>(null);
-  // The zoom belongs to one layout: a new one (a mode change) starts at its own size.
-  const [zoomed, setZoomed] = useState<{ layout: Layout; k: number }>();
-  const k = layout && zoomed?.layout === layout ? zoomed.k : 1;
+  // The zoom belongs to one layout: a new one (a mode change) starts at its own size. min is how small the wheel
+  // may make the drawing: its own size, or the scale Fit gave it.
+  const [zoomed, setZoomed] = useState<{ layout: Layout; k: number; min: number }>();
+  const { k, min } = layout && zoomed?.layout === layout ? zoomed : { k: 1, min: 1 };
   const box = layout && fitOf(layout);
   const arrow = 'ga' + useId().replace(/[^A-Za-z0-9_-]/g, '');
 
   const canvas = useRef<HTMLDivElement | null>(null);
-  const current = useRef({ layout, k });
-  current.current = { layout, k };
+  const current = useRef({ layout, k, min });
+  current.current = { layout, k, min };
   // A zoom keeps the point under the pointer where it is: anchor is that point in the box and how much the
   // drawing grew, for the scroll to follow once the drawing has its new size.
   const anchor = useRef<{ x: number; y: number; by: number } | null>(null);
-  // zoom scales the drawing by f about a screen point, kept between its own size and ZOOM_IN times it. It reads
-  // only refs and setZoomed, so the wheel listener added once keeps working.
+  // zoom scales the drawing by f about a screen point, kept between its own size (or the fit, after Fit) and
+  // ZOOM_IN times its own size. It reads only refs and setZoomed, so the wheel listener added once keeps working.
   const zoom = useCallback((cx: number, cy: number, f: number) => {
-    const { layout: l, k: was } = current.current;
+    const { layout: l, k: was, min: floor } = current.current;
     const el = canvas.current;
     if (!l || !el) return;
-    const next = Math.min(Math.max(was * f, 1), ZOOM_IN);
+    const next = Math.min(Math.max(was * f, floor), ZOOM_IN);
     if (next === was) return;
     const r = el.getBoundingClientRect();
     anchor.current = { x: cx - r.left, y: cy - r.top, by: next / was };
-    setZoomed({ layout: l, k: next });
+    setZoomed({ layout: l, k: next, min: floor });
   }, []);
+  // fit scales the drawing so the whole of it shows in its box, at one scale both ways: under its own size for a
+  // graph larger than the box, and never over it. A box with no size (not laid out yet) fits nothing.
+  const fit = () => {
+    const el = canvas.current;
+    if (!layout || !box || !el) return;
+    const room = el.clientWidth > 0 && el.clientHeight > 0 ? Math.min(el.clientWidth / box.w, el.clientHeight / box.h) : 1;
+    const to = Math.max(FIT_MIN, Math.min(1, room));
+    setZoomed({ layout, k: to, min: to });
+  };
   useLayoutEffect(() => {
     const a = anchor.current;
     const el = canvas.current;
@@ -269,7 +282,8 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
     <div className="graph">
       <div className="graph-bar">
         <Segmented label="Graph mode" value={mode} options={MODES} onChange={pick} />
-        <Button size="sm" onClick={() => layout && setZoomed({ layout, k: 1 })}>Reset zoom</Button>
+        <Button size="sm" onClick={fit}>Fit</Button>
+        <Button size="sm" onClick={() => layout && setZoomed({ layout, k: 1, min: 1 })}>Reset zoom</Button>
       </div>
       {notes && notes.length > 0 && <div className="graph-notes"><p className="note"><Icon name="info" size={14} /><span className="tv-notes-t">{notes}</span></p></div>}
       {body}

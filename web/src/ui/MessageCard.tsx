@@ -9,6 +9,7 @@
 // and the message's other keys are rows of keys and values (ValueRows).
 import { type HTMLAttributes, type ReactElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lookup } from '../lib/lookup';
+import { copyText } from './copyByField';
 import { Icon, IconButton, type IconName } from './kit';
 import { ValueRows } from './ValueRows';
 import '../styles/message.css';
@@ -109,8 +110,9 @@ const DEEP = 8;
 // fold starts the card as one line, the role and the start of its text, with a button that opens it: a
 // long system prompt above a conversation. Opened or folded with the focus on the button pressed, the
 // button drawn in its place has the focus.
-// The copy button copies what is shown (the text, or the JSON on the JSON side), says "Copied" to a screen
-// reader too, and is left out where the browser gives the page no clipboard.
+// The copy button copies what is shown (the text, or the JSON on the JSON side) and says "Copied" to a screen
+// reader too. Where the browser gives the page no clipboard (plain http) it copies by a field nobody sees, as
+// the id chip does (copyByField.ts).
 export function MessageCard({ role, name, text, format = 'text', meta, raw, extra, fold, className, ...rest }: {
   role: string;
   name?: string;
@@ -143,15 +145,15 @@ export function MessageCard({ role, name, text, format = 'text', meta, raw, extr
   const said = text ?? '';
   const json = raw !== undefined ? rawJson(raw) : messageJson(role, name, said);
   const shown = format === 'json' ? json : said.trim() || raw === undefined ? said : json;
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
   const copy = () => {
-    void clipboard?.writeText(shown).then(() => {
+    void copyText(shown).then((ok) => {
+      if (!ok) return;
       setCopied(true);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 2000);
-    }, () => undefined);
+    });
   };
-  const copyButton = clipboard?.writeText && (
+  const copyButton = (
     <>
       <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy message'} className="msg-copy" onClick={copy} />
       <span className="msg-said" aria-live="polite">{copied ? 'Copied' : ''}</span>

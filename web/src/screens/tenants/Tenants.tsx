@@ -157,7 +157,7 @@ export function Tenants() {
 
   return (
     <>
-      <SectionHeader tab="tenants" counts={{ tenants: rows?.length }} />
+      <SectionHeader tab="tenants" />
       {notes.length > 0 && <div className="tn-notes">{notes.map((n) => <p key={n} className="tn-note">{n}</p>)}</div>}
       {!none && (
         <Toolbar label="Tenants" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
