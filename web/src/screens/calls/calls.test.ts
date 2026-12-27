@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { CallRow, ModelThinking } from '../../api/types';
 import { parseFilter } from '../../ui/filter';
 import { fixtureTransport } from '../../fixtures/transport';
-import { CALL_FACETS, errorWords, finishNote, groupCalls, outcomeOf, placeFromUrl, placeKey, placeOfView, placeQuery, queryFromText, readText, span, terms, textFromUrl,
+import { CALL_FACETS, errorWords, finishNote, groupCalls, outcomeOf, placeFromUrl, placeKey, placeOfView, placeQuery, queryFromText, RANGES, rangeOf, rangeWords, readText, sortCalls, sortOf, sortParam, span, terms, textFromUrl,
   thinkingLine, traceLink, viewPath, viewSpec } from './calls';
 import { fixtures } from './fixtures';
 
@@ -214,6 +214,32 @@ describe('the demo data', () => {
     expect(await list('support.reply')).toBe('support.reply is not key:value');
     expect(await list('cost:>x')).toBe('cost takes a number');
   });
+
+  it('answers no row for a batch job, which no demo call has', async () => {
+    const ask = async (query: Record<string, string>) => {
+      const r = await answer({ method: 'GET', path: '/admin/v1/calls', query: new URLSearchParams({ limit: '500', ...query }), headers: {} });
+      return [r.status, (JSON.parse(r.body) as { calls: CallRow[] }).calls.length];
+    };
+    expect(await ask({ job_id: 'j1' })).toEqual([200, 0]);
+    expect(await ask({ job_id: 'j1', q: 'vendor:fake-a' })).toEqual([200, 0]);
+    expect((await ask({}))[1]).toBeGreaterThan(40);   // the same request without it lists the calls
+  });
+
+  it('names the caller of every gateway call, one of the two keys of the demo, and of no ingested call', async () => {
+    const all = (await list('')) as CallRow[];
+    const gateway = all.filter((r) => r.source === 'gateway');
+    const ingested = all.filter((r) => r.source !== 'gateway');
+    expect(gateway.length).toBeGreaterThan(40);
+    expect(ingested.length).toBeGreaterThan(0);
+    // The shop's support calls come from its web checkout, the rest from the support bot.
+    expect(gateway.filter((r) => r.caller !== (r.operation!.startsWith('support.') ? 'checkout-web' : 'support-bot'))).toEqual([]);
+    expect([...new Set(gateway.map((r) => r.caller))].sort()).toEqual(['checkout-web', 'support-bot']);
+    expect(ingested.filter((r) => r.caller !== undefined)).toEqual([]);
+    // The caller is a key of the filter: it lists that key's calls and no other.
+    const web = (await list('caller:checkout-web')) as CallRow[];
+    expect(web.length).toBe(gateway.filter((r) => r.caller === 'checkout-web').length);
+    expect(web.every((r) => r.caller === 'checkout-web')).toBe(true);
+  });
 });
 
 const send = (level: string, sent: string, word: string, wire: string) => ({ level, sent, word, wire });
@@ -295,45 +321,104 @@ describe('the list address', () => {
   const NOW = new Date('2026-11-23T12:00:00Z');
   const url = (s: string) => new URLSearchParams(s);
 
-  it('reads the range and the open view beside the view', () => {
-    expect(placeFromUrl(url('q=vendor%3Afake-a&range=7d&view=slow'))).toEqual({ q: 'vendor:fake-a', range: '7d', view: 'slow' });
-    // All time is the default, and a range it does not know is all time.
-    expect(placeFromUrl(url('range=all')).range).toBeUndefined();
+  it('offers the last hour, 24 hours, 7 days, 30 days and all time, as the trace list does, and starts on 24 hours', () => {
+    expect(RANGES.map((r) => [r.value, r.label])).toEqual([
+      ['1h', 'Last hour'], ['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['all', 'All time'],
+    ]);
+    expect(rangeOf({ q: '' }).value).toBe('24h');
+    expect(rangeOf({ q: '', range: 'all' }).label).toBe('All time');
+  });
+
+  it('reads the range, the sort and the open view beside the view', () => {
+    expect(placeFromUrl(url('q=vendor%3Afake-a&range=7d&view=slow'))).toEqual({ q: 'vendor:fake-a', range: '7d', sort: undefined, view: 'slow' });
+    // The last 24 hours is the default and is written as nothing; a range it does not know is the default too.
+    expect(placeFromUrl(url('range=24h')).range).toBeUndefined();
     expect(placeFromUrl(url('range=90m')).range).toBeUndefined();
-    expect(placeFromUrl(url('operation=support.reply&tier=2'))).toEqual({ q: 'operation:support.reply tier:1', range: undefined, view: undefined });
+    expect(placeFromUrl(url('range=all')).range).toBe('all');
+    expect(placeFromUrl(url('operation=support.reply&tier=2'))).toEqual({ q: 'operation:support.reply tier:1', range: undefined, sort: undefined, view: undefined });
+    // Newest first is the default and is written as nothing; a sort it does not know is the default too.
+    expect(placeFromUrl(url('sort=-cost')).sort).toBe('-cost');
+    expect(placeFromUrl(url('sort=-started')).sort).toBeUndefined();
+    expect(placeFromUrl(url('sort=tokens')).sort).toBeUndefined();
   });
 
-  it('asks for the range from now, and for no start in all time', () => {
-    expect(placeQuery({ q: '' }, NOW)).toEqual({});
-    expect(placeQuery({ q: 'vendor:fake-a', range: '24h' }, NOW)).toEqual({ q: 'vendor:fake-a', since: '2026-11-22T12:00:00Z' });
+  it('asks for the range from now: 24 hours with none named, and no start in all time', () => {
+    expect(placeQuery({ q: '' }, NOW)).toEqual({ since: '2026-11-22T12:00:00Z' });
+    expect(placeQuery({ q: '', range: 'all' }, NOW)).toEqual({});
+    expect(placeQuery({ q: 'vendor:fake-a', range: '7d' }, NOW)).toEqual({ q: 'vendor:fake-a', since: '2026-11-16T12:00:00Z' });
     expect(placeQuery({ q: '', range: '1h', job_id: 'j1' }, NOW)).toEqual({ since: '2026-11-23T11:00:00Z', job_id: 'j1' });
-    // Dates win over a range.
+    // Dates win over a range, and the sort is the page's own: the API orders a page by time only.
     expect(placeQuery({ q: '', range: '7d', since: '2026-11-20' }, NOW)).toEqual({ since: '2026-11-20T00:00:00Z' });
-    expect(placeQuery({ q: '', range: '7d', until: '2026-11-21' }, NOW)).toEqual({ until: '2026-11-21T00:00:00Z' });
+    expect(placeQuery({ q: '', range: '7d', until: '2026-11-21', sort: '-cost' }, NOW)).toEqual({ until: '2026-11-21T00:00:00Z' });
   });
 
-  it('keeps the filter and the range or dates in a saved view, and nothing else', () => {
-    expect(viewSpec({ q: '' })).toEqual({ measures: ['calls'] });
+  it('keeps the filter, the range or dates and a sort that is not the default in a saved view, and nothing else', () => {
+    expect(viewSpec({ q: '' })).toEqual({ measures: ['calls'], window: '24h' });
+    expect(viewSpec({ q: '', range: 'all' })).toEqual({ measures: ['calls'] });
     expect(viewSpec({ q: 'status:error', range: '7d', outcome: 'failed', job_id: 'j1' })).toEqual({ measures: ['calls'], where: 'status:error', window: '7d' });
     expect(viewSpec({ q: '', range: '7d', since: '2026-11-20', until: '2026-11-21T10:00:00Z' }))
       .toEqual({ measures: ['calls'], since: '2026-11-20T00:00:00Z', until: '2026-11-21T10:00:00Z' });
+    expect(viewSpec({ q: '', sort: '-cost' })).toEqual({ measures: ['calls'], window: '24h', order: '-cost' });
   });
 
-  it('opens a saved view at its filter and its range or dates', () => {
+  it('opens a saved view at its filter, its range or dates and its sort', () => {
     expect(placeOfView({ name: 'slow', query: { measures: ['calls'], where: 'latency:>5000', window: '7d' } }))
-      .toEqual({ q: 'latency:>5000', since: undefined, until: undefined, range: '7d', view: 'slow' });
+      .toEqual({ q: 'latency:>5000', since: undefined, until: undefined, range: '7d', sort: undefined, view: 'slow' });
     expect(placeOfView({ name: 'day', query: { measures: ['calls'], since: '2026-11-20T00:00:00Z' } }))
-      .toEqual({ q: '', since: '2026-11-20T00:00:00Z', until: undefined, range: undefined, view: 'day' });
-    // A window that is not one of the ranges opens all time.
+      .toEqual({ q: '', since: '2026-11-20T00:00:00Z', until: undefined, range: undefined, sort: undefined, view: 'day' });
+    // A view saved before the list had a default range named none: it still lists every call.
+    expect(placeOfView({ name: 'errors', query: { measures: ['calls'], where: 'status:error' } }).range).toBe('all');
+    expect(placeOfView({ name: 'today', query: { measures: ['calls'], window: '24h' } }).range).toBeUndefined();
+    // A window that is not one of the ranges opens the default one.
     expect(placeOfView({ name: 'odd', query: { measures: ['calls'], window: '90m' } }).range).toBeUndefined();
+    expect(placeOfView({ name: 'dear', query: { measures: ['calls'], window: '7d', order: '-cost' } }).sort).toBe('-cost');
   });
 
   it('says whether two places are the same view', () => {
     expect(placeKey({ q: '' })).toBe(placeKey({ q: '', outcome: 'failed', job_id: 'j1' }));   // neither is part of a view
     expect(placeKey({ q: 'status:error' })).not.toBe(placeKey({ q: '' }));
     expect(placeKey({ q: '', range: '7d' })).not.toBe(placeKey({ q: '' }));
+    expect(placeKey({ q: '', range: 'all' })).not.toBe(placeKey({ q: '' }));
+    expect(placeKey({ q: '', sort: '-cost' })).not.toBe(placeKey({ q: '' }));
     // A date in the address and its midnight in a stored view are the same day.
     expect(placeKey({ q: '', since: '2026-11-20' })).toBe(placeKey(placeOfView({ name: 'day', query: { measures: ['calls'], since: '2026-11-20T00:00:00Z' } })));
+  });
+
+  it('reads a sort as the table shows it and writes a header press back', () => {
+    expect(sortOf(undefined)).toEqual({ key: 'started', dir: 'desc' });
+    expect(sortOf('started')).toEqual({ key: 'started', dir: 'asc' });
+    expect(sortOf('-cost')).toEqual({ key: 'cost', dir: 'desc' });
+    expect(sortOf('duration')).toEqual({ key: 'duration', dir: 'asc' });
+    expect(sortParam({ key: 'started', dir: 'desc' })).toBeUndefined();
+    expect(sortParam({ key: 'started', dir: 'asc' })).toBe('started');
+    expect(sortParam({ key: 'cost', dir: 'desc' })).toBe('-cost');
+    expect(sortParam({ key: 'duration', dir: 'asc' })).toBe('duration');
+    expect(sortParam({ key: 'tokens', dir: 'desc' })).toBeUndefined();
+  });
+
+  it('orders the loaded calls by start, duration or cost', () => {
+    const call = (id: string, started_at: string, latency_ms: number, cost_usd: number): CallRow => ({ id, call_id: id, started_at, latency_ms, cost_usd } as CallRow);
+    const groups = groupCalls([call('a', '2026-11-23T11:00:00Z', 900, 0.02), call('b', '2026-11-23T10:00:00Z', 300, 0.05), call('c', '2026-11-23T09:00:00Z', 4000, 0.01)]);
+    const ids = (sort?: string) => sortCalls(groups, sort).map((g) => g.latest.call_id).join('');
+    expect(ids()).toBe('abc');             // newest first, as the API answers
+    expect(ids('started')).toBe('cba');
+    expect(ids('-cost')).toBe('bac');
+    expect(ids('cost')).toBe('cab');
+    expect(ids('-duration')).toBe('cab');
+    expect(ids('duration')).toBe('bac');
+    expect(groups.map((g) => g.latest.call_id).join('')).toBe('abc');   // the loaded list is left as it came
+  });
+
+  it('says the range in the footer sentence', () => {
+    expect(rangeWords({ q: '' })).toBe('in the last 24 hours');
+    expect(rangeWords({ q: '', range: '1h' })).toBe('in the last hour');
+    expect(rangeWords({ q: '', range: '30d' })).toBe('in the last 30 days');
+    expect(rangeWords({ q: '', range: 'all' })).toBe('');
+    const now = new Date('2026-11-23T12:00:00Z');
+    expect(rangeWords({ q: '', since: '2026-11-20', until: '2026-11-22' }, now)).toBe('from Nov 20 to 21');
+    expect(rangeWords({ q: '', since: '2026-11-20T00:00:00Z' }, now)).toBe('since Nov 20');
+    expect(rangeWords({ q: '', until: '2026-11-21T08:00:00Z' }, now)).toBe('until Nov 21, 08:00');
+    expect(rangeWords({ q: '', since: '2026-11-20', until: '2026-11-21' }, now)).toBe('on Nov 20');
   });
 
   it('names a view in the API, a shared one with ?shared=true', () => {

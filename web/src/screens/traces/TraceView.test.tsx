@@ -391,7 +391,7 @@ describe('trace view: the picked step', () => {
     const err = s5.querySelector('.tv-err')!;
     expect(err.textContent).toContain('PermissionDenied');
     expect(err.textContent).toContain('refund not allowed for order 1234');
-    expect(err.compareDocumentPosition(within(s5).getByRole('tablist', { name: 'Step' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(err.compareDocumentPosition(within(s5).getByRole('navigation', { name: 'Step sections' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(s5).getByText('exception')).toBeTruthy(); // the event
   });
 
@@ -562,11 +562,14 @@ describe('trace view: the picked step', () => {
     expect(calls.some((c) => c.path === settings.path)).toBe(false); // read only once a call opens
     await user.click(pick(row(list, 5)));
     const s6 = await panel('chat large-1');
+    // "Open trace" stays bobr's own trace; the project's tool is the link beside it, in a new tab.
     const link = await waitFor(() => {
-      const a = s6.querySelector<HTMLAnchorElement>('.ptrace a');
+      const a = s6.querySelector<HTMLAnchorElement>('.ptrace a[target]');
       expect(a?.getAttribute('target')).toBe('_blank');
       return a!;
     });
+    expect(link.textContent).toBe('Open in traces.example.com');
+    expect(within(s6).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toMatch(/^#\/traces\/t\/[0-9a-f]{32}$/);
     expect(link.getAttribute('href')).toMatch(/^https:\/\/traces\.example\.com\/t\/[0-9a-f]{32}$/);
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(within(s6).getByRole('region', { name: 'Attributes' }).contains(link)).toBe(true);
@@ -585,7 +588,7 @@ describe('trace view: the view, the step and its tab are the address', () => {
     await user.click(pick(row(list, 2)));
     await waitFor(() => expect(location.hash).toBe(`${HASH}?span=${S3.span_id}`));
     const s3 = await stepNamed('execute_tool lookup_order');
-    await user.click(within(s3).getByRole('tab', { name: /^Attributes/ }));
+    await user.click(within(within(s3).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Attributes/ }));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
 
     await user.click(within(view()).getByRole('button', { name: 'Timeline' }));
@@ -618,7 +621,7 @@ describe('trace view: the view, the step and its tab are the address', () => {
     renderWithApp({ routes: fixtures, hash: `${HASH}?view=timeline&span=${S3.span_id}&tab=feedback` });
     await screen.findByRole('list', { name: 'Timeline' });
     const s3 = await stepNamed('execute_tool lookup_order');
-    expect(within(s3).getByRole('tab', { name: /^Feedback/ }).getAttribute('aria-selected')).toBe('true');
+    expect(within(within(s3).getByRole('navigation', { name: 'Step sections' })).getByRole('button', { name: /^Feedback/ }).getAttribute('aria-current')).toBe('true');
   });
 
   it('an address from before the split still opens its view', async () => {
@@ -636,7 +639,8 @@ describe('trace view: the view, the step and its tab are the address', () => {
     renderWithApp({ routes: fixtures, hash: `${HASH}?span=${S3.span_id}` });
     const s3 = await stepNamed('execute_tool lookup_order');
     for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) {
-      expect(within(s3).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
+      // The section's own fold: the strip's jump link is a button too, with the same name where it counts nothing.
+      expect(within(within(s3).getByRole('region', { name })).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
     }
   });
 });

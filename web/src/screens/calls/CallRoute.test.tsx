@@ -20,6 +20,13 @@ const LARGE = {
 };
 const row = (r: Partial<CallRow>): CallRow => ({ model: 'large-1', status: 'ok', ...r }) as CallRow;
 
+// hint is the sentence under the Route section's title: the kit's Section draws it as the section's hint.
+const hint = () => {
+  const route = screen.getByRole('region', { name: 'Route' });
+  expect(route.querySelectorAll('.fsec-d')).toHaveLength(1);
+  return route.querySelector('.fsec-h + .fsec-d')?.textContent;
+};
+
 describe('CallRoute', () => {
   it("draws the model's route as it is now, with what the call's tries there came to", async () => {
     setTransport(fixtureTransport([{ method: 'GET', path: '/admin/v1/objects/model/large-1', reply: () => ({ body: LARGE }) }]));
@@ -32,7 +39,7 @@ describe('CallRoute', () => {
       />,
     );
     expect(await screen.findByRole('heading', { name: 'Route' })).toBeTruthy();
-    expect(document.querySelector('.cr-now')?.textContent).toBe('The route of large-1 as it is now: it may have changed since this call ran.');
+    expect(hint()).toBe('The route of large-1 as it is now: it may have changed since this call ran.');
     const rows = [...document.querySelectorAll('.vrow')];
     expect(rows.map((r) => r.querySelector('.n')?.textContent)).toEqual(['fake-a', 'fake-b', 'fake-c']);
     expect(rows[0].querySelector('.st')?.textContent).toBe('Failed: Timeout');
@@ -51,7 +58,7 @@ describe('CallRoute', () => {
       />,
     );
     await screen.findByRole('heading', { name: 'Route' });
-    expect(document.querySelector('.cr-now')?.textContent).toBe(
+    expect(hint()).toBe(
       'This call went to fake-c, then fake-a. That is not the route of large-1 as it is now: a vendor order sent it there, '
       + 'or the route has changed since. Those vendors are drawn as large-1 has them now.',
     );
@@ -74,7 +81,7 @@ describe('CallRoute', () => {
       />,
     );
     await screen.findByRole('heading', { name: 'Route' });
-    expect(document.querySelector('.cr-now')?.textContent).toBe('The route of large-1 as it is now: it may have changed since this call ran.');
+    expect(hint()).toBe('The route of large-1 as it is now: it may have changed since this call ran.');
     const tiers = [...document.querySelectorAll('.tier')];
     expect(tiers.map((t) => [...t.querySelectorAll('.vrow .n')].map((n) => n.textContent))).toEqual([['fake-a', 'fake-b'], ['fake-c']]);
     expect(document.querySelector('.rv-gone')?.textContent).toBe('This call also tried fake-d, which is not in this route now.');

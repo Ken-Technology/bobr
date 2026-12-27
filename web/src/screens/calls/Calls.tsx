@@ -1,9 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The call list, #/calls: every call through the gateway, newest first, a table row per call (two lines on a
-// phone) under its day, with its attempts in a row under it. The filter is one text, q, in the server's grammar;
-// it, the dates or the range, the outcome, the batch job and the open saved view live in the address.
+// The call list, #/calls: the calls through the gateway in a time range (the last 24 hours unless the address
+// says another), newest first, a table row per call (two lines on a phone) under its day, with its attempts in a
+// row under it. The filter is one text, q, in the server's grammar; it, the dates or the range, the sort, the
+// outcome, the batch job and the open saved view live in the address.
 //
 // It is built as the trace list is (screens/traces/TraceList.tsx), from the kit's parts and nothing of its own:
 //   PeekLayout     holds the toolbar and the list. The toolbar goes in its toolbar slot.
@@ -23,7 +24,7 @@ import { navigate, replaceHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
-import { DataTable } from '../../ui/DataTable';
+import { DataTable, type Sort } from '../../ui/DataTable';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { splitTerms } from '../../ui/filter';
 import { Button, Segmented } from '../../ui/kit';
@@ -36,9 +37,10 @@ import { Toolbar } from '../../ui/Toolbar';
 import { ViewPicker, viewWords } from '../../ui/ViewPicker';
 import { isPreset, type ViewList } from '../analytics/analytics';
 import { CallPanel } from './CallPanel';
-import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, RANGES, readText, terms, textOf, viewPath, viewSpec } from './calls';
+import { groupCalls, outcomeOf, type Place, placeFromUrl, placeKey, placeOfView, placeQuery, rangeOf, RANGES, rangeWords, readText, sortCalls, sortOf, sortParam, terms, textOf,
+  viewPath, viewSpec } from './calls';
 import { CallAttempts, callColumns, callDay, callId } from './columns';
-import { CALL_FIELDS, isTerm, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, withSearch } from './filterKeys';
+import { CALL_FIELDS, refusedLine, SEARCH_FIELDS, searchFieldOf, searchOf, searchPlace, startsTerm, withSearch } from './filterKeys';
 import { FIRST_CALL, SendCall } from './SendCall';
 import './calls.css';
 
@@ -49,6 +51,8 @@ const SETTINGS = '/admin/v1/objects/settings/project';
 const ALL = 'All calls';
 
 type Show = 'all' | 'failed' | 'other';
+// The longest range the chip has before all time: what a range with no call in it offers.
+const LONG = '30d';
 type Params = [string, string | undefined][];
 
 // callHref is the list, with the call id's panel open when id is set, and params, each encoded, as
@@ -59,9 +63,10 @@ function callHref(id: string | undefined, params: Params): string {
   return `#/calls${id ? `/${e(id)}` : ''}${s ? `?${s}` : ''}`;
 }
 
-// placeParams is a place as the hash writes it: q, the dates, the screen's own keys, the range, then the open view.
+// placeParams is a place as the hash writes it: q, the dates, the screen's own keys, the range, the sort, then the
+// open view.
 const placeParams = (p: Place): Params =>
-  [['q', p.q], ['since', p.since], ['until', p.until], ['outcome', p.outcome], ['job_id', p.job_id], ['range', p.range], ['view', p.view]];
+  [['q', p.q], ['since', p.since], ['until', p.until], ['outcome', p.outcome], ['job_id', p.job_id], ['range', p.range], ['sort', p.sort], ['view', p.view]];
 
 // refused is the list's 400: the filter the server would not read, with its message.
 interface List { key: string; rows: CallRow[]; next: string; loading: boolean; error?: unknown; failed?: string; refused?: string }
@@ -125,9 +130,10 @@ const SEARCH_HELP = (
 // Search is the toolbar's search field over the filter text, as the trace list's is. What is typed applies 300 ms
 // after the last keystroke in place of the address (onApply with commit false), and Enter or leaving the field
 // settles it (commit true): the screen then adds the one step to the history. Two things are this list's own.
-// Text that holds a term (status:error, since:2026-11-20) or is a call id waits for the commit: a term half typed
-// is no filter yet. And onApply answers what is wrong with the text (a date that is none): it shows under the
-// field, and nothing is applied.
+// Text that holds a term or the start of one (status:error, since:2026-11-20, status:) or is a call id waits for
+// the commit: a term half typed is no filter yet. A word with a colon whose key is no filter key (llama3:8b) is
+// text to search for, as on the trace list. And onApply answers what is wrong with the text (a date that is
+// none): it shows under the field, and nothing is applied.
 function Search({ q, field, error, onField, onApply, onOpen }: {
   q: string; field: string; error?: string;
   onField(field: string): void; onApply(q: string, commit: boolean): string[]; onOpen(id: string): void;
@@ -151,7 +157,7 @@ function Search({ q, field, error, onField, onApply, onOpen }: {
       return;
     }
     const id = UUID.test(typed);
-    if (!commit && (id || splitTerms(typed).some(isTerm))) return;
+    if (!commit && (id || splitTerms(typed).some(startsTerm))) return;
     if (id) {
       setText(shown); // the id does not stay in the field
       onOpen(typed.toLowerCase());
@@ -172,7 +178,7 @@ function Search({ q, field, error, onField, onApply, onOpen }: {
     onField(to);
     const typed = text.trim();
     // Nothing to move: the field shows what the filter holds for the new pick. Text with a term waits, as above.
-    if ((!typed && !shown) || UUID.test(typed) || splitTerms(typed).some(isTerm)) return;
+    if ((!typed && !shown) || UUID.test(typed) || splitTerms(typed).some(startsTerm)) return;
     const cleared = withSearch(q, field, '');
     const next = typed ? withSearch(cleared, to, typed) : cleared;
     const kept = searchOf(next, to);
@@ -201,8 +207,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   // another call open or none: opening and closing a call keeps the hash query as it is.
   const hrefOf = (p: Place) => callHref(openId, placeParams(p));
   const here = (id: string | undefined) => callHref(id, [...query]);
-  // The clock moves with the list's own address, not with the open call.
-  const now = useNow(callHref(undefined, placeParams(place)));
+  // The clock moves with the list's own address, not with the open call or the sort, which asks nothing new.
+  const now = useNow(callHref(undefined, placeParams({ ...place, sort: undefined })));
   const list = useCallList(placeQuery(place, now));
   const [density, setDensity] = useDensity('calls');
   // go changes the list, as a new step of the history. The open call stays open, and so does the open view:
@@ -230,11 +236,18 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     if (unknown) replaceHash(callHref(openId, [...query].filter(([k]) => k !== 'view')));
   }, [unknown, openId, query]);
   // Changed since its view was opened: the filter or the range is not the view's. With no view open the view is
-  // the default one, every call. All / Failed and a batch job are not part of a view, so they change nothing here.
+  // the default one, every call. All / Errors and a batch job are not part of a view, so they change nothing here.
   const dirty = view === undefined ? placeKey(place) !== placeKey({ q: '' }) : !!open && placeKey(place) !== placeKey(placeOfView(open));
 
-  // outcome is read from the rows here, as the API filters rows; see callQuery.
-  const groups = groupCalls(list.rows).filter((g) => !place.outcome || outcomeOf(g.latest) === place.outcome);
+  // outcome is read from the rows here, as the API filters rows; see callQuery. The API answers newest first and
+  // takes no order, so a sort orders the calls loaded so far (sortCalls): the peek's neighbours and its position
+  // follow the order on screen.
+  const loaded = groupCalls(list.rows);
+  const sort = sortOf(place.sort);
+  const groups = sortCalls(loaded.filter((g) => !place.outcome || outcomeOf(g.latest) === place.outcome), place.sort);
+  // In the order of time the rows sit under their day, so Started is the time alone; in another order the days
+  // are mixed, and every row has its date.
+  const byDay = sort.key === 'started';
   // The calls whose attempts show under them.
   const [attempts, setAttempts] = useState<ReadonlySet<string>>(new Set());
   const toggle = (id: string) => setAttempts((s) => {
@@ -242,7 +255,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     if (!next.delete(id)) next.add(id);
     return next;
   });
-  const cols = useColumns('calls', callColumns({ now, href: here, days: true, open: attempts, onToggle: toggle }));
+  const cols = useColumns('calls', callColumns({ now, href: here, days: byDay, sortable: true, open: attempts, onToggle: toggle }));
 
   // The search. The field it searches follows the filter: the one whose term q holds, else the person's pick.
   const [picked, setPicked] = useState('operation');
@@ -288,11 +301,12 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     navigate(callHref(id, placeParams(from ?? place)));
   };
 
-  // Failed is the failed calls, outcome:failed. It drops the status terms, which are an attempt's.
+  // Errors is the calls that ended in an error, outcome:failed in the address. It drops the status terms, which
+  // are an attempt's. The word is the status mark's and the Status filter's: one state, one word.
   const show: Show = place.outcome === 'failed' ? 'failed' : place.outcome || terms(place.q).some(statusTerm) ? 'other' : 'all';
   const setShow = (v: Show) => go({ q: terms(place.q).filter((t) => !statusTerm(t)).join(' '), outcome: v === 'failed' ? 'failed' : undefined });
 
-  // The range: all time or one of the four, or the dates of a drill-through, which are one more option of the chip.
+  // The range: one of the four or all time, or the dates of a drill-through, which are one more option of the chip.
   const dates = place.since && place.until ? `${dateWords(place.since)} - ${dateWords(place.until)} UTC`
     : place.since ? `Since ${dateWords(place.since)} UTC` : place.until ? `Until ${dateWords(place.until)} UTC` : '';
   const options = RANGES.map(({ value, label }) => ({ value, label }));
@@ -316,23 +330,43 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   );
   // What the toolbar says in one line beside the open call: the view and the range.
   const viewName = view === undefined ? ALL : viewWords(view);
-  const rangeName = dates ? shortRange(place.since, place.until) || dates : (RANGES.find((r) => r.value === place.range) ?? RANGES[0]).label;
+  const range = rangeOf(place);
+  const rangeName = dates ? shortRange(place.since, place.until) || dates : range.label;
 
-  // What the list says with no row. ListBody words a filter that matches nothing; the three below are the page's
-  // own: nothing was ever called, nothing failed, or the outcome kept none of the calls loaded so far.
-  const narrowed = !!(place.q || place.since || place.until || place.job_id || place.range);
-  const onlyFailed = !narrowed && place.outcome === 'failed';
+  // What the list says with no row. Two things narrow it: the filter (the search, the chips, the scope), which
+  // ListBody words itself with "Clear filters", and the range or the dates. "Clear filters" clears the filter
+  // and leaves the view, the range and the sort.
+  const searched = !!(place.q || place.job_id);
+  const ranged = !!(place.since || place.until) || range.value !== 'all';
+  const onlyFailed = !searched && place.outcome === 'failed';
+  const none = !groups.length && !list.next && !list.loading && !list.error && !list.refused;
+  // A range with no call in it is not a project with no call: before the page says "No calls yet", it asks for
+  // one call of any time. Only an empty list with a range and no filter asks. An answer with a call, or no
+  // answer, is the narrowed state; the first-run state is said only when the ledger is known to be empty.
+  const probing = none && ranged && !searched && !place.outcome;
+  const any = useApi<CallList>(probing ? '/admin/v1/calls' : null, { limit: 1 });
+  const outside = probing && !any.loading && (any.error !== undefined || (any.data?.calls ?? []).length > 0);
+  const where = rangeWords(place, now);
+  const moreLabel = `Load ${count(PAGE)} more`;
   let empty: ListEmpty;
   if (list.next) {
-    const loaded = groupCalls(list.rows).length;
+    const n = loaded.length;
     empty = {
-      icon: 'filter', title: `None of the latest ${count(loaded)} ${loaded === 1 ? 'call' : 'calls'} ${onlyFailed ? 'failed' : 'match these filters'}`,
-      body: 'Older calls are not loaded yet.', action: <Button held={list.loading} onClick={list.more}>Load more</Button>,
+      icon: 'filter', title: `None of the latest ${count(n)} ${n === 1 ? 'call' : 'calls'} ${onlyFailed ? 'ended in an error' : 'match these filters'}`,
+      body: 'Older calls are not loaded yet.', action: <Button held={list.loading} onClick={list.more}>{moreLabel}</Button>,
     };
   } else if (onlyFailed) {
     empty = {
-      icon: 'check-circle', title: 'No failed calls', body: "None of this project's calls failed.",
+      icon: 'check-circle', title: 'No errors', body: `None of the calls ${where || 'of this project'} ended in an error.`,
       action: <Button onClick={() => go({ outcome: undefined })}>Show all calls</Button>,
+    };
+  } else if (outside) {
+    // The way on is the longest range, and from there all time.
+    const wider = !place.since && !place.until && range.value === LONG ? { range: 'all', label: 'Show all time' } : { range: LONG, label: 'Show the last 30 days' };
+    empty = {
+      icon: 'cal', title: place.since || place.until ? 'No calls in this range' : `No calls ${where}`,
+      body: 'This project has calls outside this range.',
+      action: <Button onClick={() => go({ range: wider.range, since: undefined, until: undefined })}>{wider.label}</Button>,
     };
   } else {
     empty = {
@@ -340,11 +374,11 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
       ...FIRST_CALL,
     };
   }
-  const filtered = !list.next && !onlyFailed && (narrowed || !!place.outcome);
+  const filtered = !list.next && !onlyFailed && (searched || !!place.outcome);
   // first is the page before any call: no row, nothing that narrows the list and nothing more to load. Its
   // empty state offers "Send a call" itself, so the header does not offer it a second time; and while the first
   // page loads, or when it failed, the header waits too. The button comes with the rows.
-  const first = !groups.length && !list.next && !onlyFailed && !filtered;
+  const first = !groups.length && !list.next && !onlyFailed && !filtered && !outside;
 
   const toolbar = (
     <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
@@ -376,12 +410,12 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           // A name in both groups is open as the person's own.
           if (name === place.view && shared === !saved.some((v) => v.name === name && v.owner === me)) go({ view: undefined });
         }} />
-      <RangeChip label="Time range" value={dates ? 'dates' : (place.range ?? 'all')} options={ranges} hour
+      <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges}
         onCustom={(since, until) => go({ range: undefined, since, until })}
-        onChange={(r) => r !== 'dates' && go({ range: r === 'all' ? undefined : r, since: undefined, until: undefined })} />
+        onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
       <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
-        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />
-      <Search q={place.q} field={field} error={list.refused} onField={setPicked} onApply={search} onOpen={openTyped} />
+        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
+      <Search q={place.q} field={field} error={refusedLine(list.refused)} onField={setPicked} onApply={search} onOpen={openTyped} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. The
           builder's text starts with q, so a term has the place there it has in q. */}
       <FilterBuilder label="Add filter" fields={CALL_FIELDS} value={textOf({ q: place.q, job_id: place.job_id })}
@@ -393,21 +427,32 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
     </Toolbar>
   );
 
+  // The footer is one sentence with the range: "46 calls in the last 24 hours". The API counts no total, so
+  // while older calls can be loaded ListBody says how many are loaded, and the range follows it.
+  const noun = place.outcome === 'failed' ? ['call with an error', 'calls with an error'] : ['call', 'calls'];
+  const nouns: [string, string] = [[noun[0], where].filter(Boolean).join(' '), [noun[1], where].filter(Boolean).join(' ')];
+  // The day row says the zone, at every width: a phone row has no column head to say it.
+  const dayRow = (day: string) => (day ? { key: day, label: `${day} · UTC` } : '');
+
   return (
     <div className="calls-page">
       <SectionHeader tab="calls" actions={first ? undefined : <SendCall header />} />
       <PeekLayout toolbar={toolbar} peek={peek || undefined}>
-        <ListBody label="Calls" noun={['call', 'calls']} density={density}
+        <ListBody label="Calls" noun={nouns} density={density}
           // The skeleton stands in while a page loads and no call shows: the first page, or a new filter over
           // rows the outcome kept none of. "Load more" from the empty list keeps its place and holds its button.
-          loading={list.loading && !groups.length && !list.next}
+          // It stays while an empty range asks whether the project has a call at all.
+          loading={(list.loading && !groups.length && !list.next) || (probing && any.loading)}
           // A refused filter is said under the search field, not in the list's place.
           error={list.error} onRetry={list.retry}
-          count={groups.length} filtered={filtered} onClear={() => navigate(callHref(openId, []))} empty={empty}
+          count={groups.length} filtered={filtered} onClear={() => go({ q: '', outcome: undefined, job_id: undefined })} empty={empty}
           // After "Load more" ListBody puts the focus on the first call the page brought.
-          onMore={list.next ? list.more : undefined} busy={list.loading}>
+          onMore={list.next ? list.more : undefined} moreLabel={moreLabel} busy={list.loading}
+          footer={list.next && where ? where[0].toUpperCase() + where.slice(1) : undefined}>
           <DataTable label="Calls" rows={groups} columns={cols.columns} rowKey={(g) => callId(g) || String(groups.indexOf(g))} stickyHeader density={density}
-            groupBy={(g) => callDay(g, now)}
+            groupBy={byDay ? (g) => dayRow(callDay(g, now)) : undefined}
+            // The rows come ordered (sortCalls): the table shows the sort and hands a header press to the address.
+            serverSort sort={sort} onSort={(next: Sort) => go({ sort: sortParam(next) })}
             onRowClick={(g) => { if (callId(g)) navigate(here(callId(g))); }} activeKey={openId}
             subRows={(g) => (g.rows.length > 1 && attempts.has(callId(g)) ? <CallAttempts g={g} href={here(callId(g))} /> : undefined)} />
         </ListBody>

@@ -111,8 +111,10 @@ describe('call panel verdicts', () => {
 
   it('never asks for a sensitive call\'s verdicts', async () => {
     const { calls } = renderWithApp({ routes: routes([row({ sensitive: true })]), hash: `#/calls/${E}` });
-    const heading = await screen.findByRole('heading', { name: 'Verdicts' });
-    const note = heading.nextElementSibling as HTMLElement;
+    // Verdicts is a section of the call's attributes (the kit's Section), and what it says is the kit's note.
+    const section = await screen.findByRole('region', { name: 'Verdicts' });
+    expect(within(section).getByRole('heading', { name: 'Verdicts' })).toBeTruthy();
+    const note = section.querySelector<HTMLElement>('.fsec-body > .note')!;
     expect(within(note).getByText('Not stored')).toBeTruthy();
     expect(within(note).getByText('lead.fit is marked sensitive. bobr keeps no verdicts for it.')).toBeTruthy();
     expect(screen.queryByRole('table', VERDICTS)).toBeNull();

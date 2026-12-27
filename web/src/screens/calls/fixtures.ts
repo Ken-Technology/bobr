@@ -10,7 +10,10 @@
 // their answers have a time to first chunk; support.classify and search.embed use the response cache,
 // and a few of their calls were cache hits. Every call has a trace id, and calls of one app request
 // share one. Six more rows were ingested from the OTLP spans of apps that call their vendors directly.
-// GET /admin/v1/calls answers q, the filter grammar, with a small parser of its own.
+// Every gateway call names its caller, a key of the demo's Agents list (src/screens/keys/fixtures.ts): the shop's
+// checkout-web sends the support calls, and support-bot the agent's planning and its searches.
+// GET /admin/v1/calls answers q, the filter grammar, with a small parser of its own, and job_id: no demo call
+// belongs to a batch job, so a job's "Calls of this job" lists none, not every call.
 // The quickstart's wait asks for the first call of a key it just made; its third such read answers one (firstCallOf).
 // Only fixtures mode loads this file.
 import type { ApiRequest } from '../../api/client';
@@ -79,6 +82,9 @@ const COUNT = 40;
 const NOW = Date.now();
 
 const NONE: Usage = { input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cache_write_long_tokens: 0, reasoning_tokens: 0, output_tokens: 0 };
+
+// callerOf is the key that sent an operation's calls, as the analytics demo names them (src/screens/analytics/fixtures.ts).
+const callerOf = (o: Op): string => (o.group === 'support' ? 'checkout-web' : 'support-bot');
 
 const uuid = (n: number) => `0194a3c0-5e1d-7a00-8000-${n.toString(16).padStart(12, '0')}`;
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -160,7 +166,7 @@ function makeCall(i: number): CallRow[] {
   const thinking = reply ? (low ? 'low' : 'medium') : o.op === 'agents.plan' ? 'high' : undefined;
   const base: CallRow = {
     call_id: id, project: 'demo', operation: o.op, group: o.group, type: o.type, model: o.model, model_version: 3,
-    variant: low ? 'low-thinking' : 'default', cache_status: 'off', trusted: true, source: 'gateway', trace_id: traceOf(i),
+    variant: low ? 'low-thinking' : 'default', cache_status: 'off', trusted: true, source: 'gateway', trace_id: traceOf(i), caller: callerOf(o),
     ...(o.stream && { stream: true }),
     // Its prompt's production version, and its zero retention requirement, which makes the call sensitive.
     ...(reply && {
@@ -265,7 +271,7 @@ const ROWS = [...CALLS.flat(), ...INGESTED].sort((a, b) => Date.parse(b.started_
 // reads from the ledger. The traces fixtures build the traces no stored span answers from them.
 export const callRowsOf = (traceId: string): CallRow[] => ROWS.filter((r) => r.trace_id === traceId);
 
-const EXACT = ['operation', 'group', 'model', 'vendor', 'status', 'tenant', 'payer', 'source'] as const;
+const EXACT = ['operation', 'group', 'model', 'vendor', 'status', 'tenant', 'payer', 'source', 'job_id'] as const;
 
 // The filter grammar's keys, as the server's 400 lists them: the dimensions, the filter-only keys,
 // and the aliases.

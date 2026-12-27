@@ -10,7 +10,7 @@
    320px (its tooltip holds all of it), so one long operation cannot push the other columns off the screen. */
 .dtbl .calls-name{display:flex;align-items:center;gap:8px;min-width:0}
 .dtbl .calls-name > :first-child{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dtbl .calls-lk{display:inline-flex;flex:none;color:var(--muted)}
+.dtbl .calls-lk{flex:none}
 .dtbl .calls-muted{color:var(--muted)}
 /* a cell's chips wrap under each other where its column is short of room: a call that failed and also fell back
    has two after its vendor, and a narrow card's table must not scroll sideways for the second */
@@ -38,10 +38,11 @@
   .calls-page .dtbl[aria-label="Calls"] .dtbl-row > td:not(.dtbl-named):not(.dtbl-aside):has(> .dtbl-v > .none){display:none}
 }
 
-/* the trace line of the call panel */
+/* the trace line of the call panel: the word, the id to copy (the kit's chip, cut where the line is short), then
+   the links */
 .sd-call .ptrace{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:-6px 0 16px;font-size:12.5px;color:var(--muted)}
-.sd-call .ptrace .mono{color:var(--text-2);overflow-wrap:anywhere}
-.sd-call .ptrace .link{font-size:inherit}
+.sd-call .ptrace .idchip{flex:0 1 auto;min-width:0}
+.sd-call .ptrace .link{display:inline-flex;align-items:center;gap:4px;font-size:inherit;white-space:nowrap}
 
 /* the open call's id in the peek's bar is its first letters, so its name and when it started stay in view; the
    whole id is what a press copies. On a phone the id has a line of its own, and is whole. */
@@ -51,24 +52,20 @@
 
 /* the call's attributes */
 .sd-call .pmeta{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12.5px;color:var(--muted);margin-bottom:14px}
-.sd-call .pstats{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);margin-bottom:22px}
-.sd-call .pstats > div{padding:10px 12px;min-width:0}
-.sd-call .pstats > div + div{border-left:1px solid var(--line)}
-.sd-call .pstats small{display:block;font-size:12px;color:var(--muted)}
-.sd-call .pstats b{font-size:15px;font-weight:500}
-.sd-call .pstats .pv{display:block;font-size:12px;color:var(--muted)}
+/* the stats and the tokens are the kit's tiles (ui/StatTile.tsx in the kit's grid), close together in the column
+   a call is read in. The rules name this sheet's own classes, which sit beside the kit's: three stats across at
+   every width, and the tokens as the kit lays tiles out, four across and two under 1024px */
+.sd-call .pstats,.sd-call .ptoks{gap:8px}
+.sd-call .pstats{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sd-call .pstats > *,.sd-call .ptoks > *{padding:10px 12px 11px}
+/* the head over a call's scores, which the datasets screen draws in the call's Feedback section */
 .sd-call .ps-h{font-size:12.5px;font-weight:600;margin:0 0 8px;color:var(--text)}
-.sd-call .cr-now{margin:0 0 4px;font-size:12.5px}
-.sd-call .rv{margin:0 -14px 18px}
-.sd-call .tk{margin-bottom:22px}
-.sd-call .toks{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.sd-call .toks div{padding:8px 10px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
-.sd-call .toks small{display:block;font-size:12px;color:var(--muted)}
-.sd-call .toks b{font-weight:500}
-.sd-call details > summary{font-size:12.5px;color:var(--muted);cursor:pointer;width:max-content}
-.sd-call details > summary:hover{color:var(--text)}
-.sd-call .vusage{margin-top:10px}
-.sd-call .vusage .vrows{margin:8px 0 0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;max-height:260px;overflow:auto}
+/* a section of the call's attributes (the kit's Section): the route, the tokens, the units, the verdicts */
+.sd-call .sd-sec .fsec-body > .fsec{padding:6px 0 0;border-top:0}
+.sd-call .sd-sec .fsec-body > .fsec > .fsec-h h3{font-size:12.5px}
+.sd-call .rv{margin:0 -14px}
+.sd-call .vusage{padding:0}
+.sd-call .vusage .vrows{margin:0;padding:10px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;max-height:260px;overflow:auto}
 /* a step's detail (CallParts.tsx): a call here, a trace's span in the traces screen. Its root .sd has no side
    padding: the panel or the peek column that holds it pads it. */
 .sd{display:flex;flex-direction:column;min-width:0}
@@ -103,11 +100,11 @@
 /* the call's peek floats over another page on the sheet's color, and sits beside the call list on the page's */
 .cpanel .sd{--sd-bg:var(--sheet)}
 .calls-page .peek-layout > .cpanel .sd{--sd-bg:var(--surface)}
-/* a note that leads a call (no text is kept) sits between the chips and the tabs, and is small there, its title
-   on the line of its sentence: the tabs and the text under them are what the step is opened for */
-.sd .sd-top > .ns{margin:4px 0 8px;padding:8px 12px;font-size:12.5px;line-height:1.45}
-.sd .sd-top > .ns b{display:inline;margin-right:6px}
-/* a tab is an anchor of the one box that scrolls the sections, and says how much its section holds */
+/* a note that leads a call (no text is kept) is the kit's note with this sheet's class beside it, between the
+   chips and the jump links: the links and the text under them are what the step is opened for */
+.sd .sd-top > .pnote{margin:4px 0 8px;font-size:12.5px}
+.sd-call .pnote b{font-weight:500;color:var(--text)}
+/* a jump link is an anchor of the one box that scrolls the sections, and says how much its section holds */
 .sd-tabs .tab{gap:6px}
 .sd-tabs .n{font-size:12.5px;font-weight:400;color:var(--faint)}
 .sd-tabs .tab.on .n{color:inherit;opacity:.75}
@@ -121,7 +118,6 @@
 .sd-fmt{flex:none}
 .sd .sd-fmt button{height:22px;padding:0 8px;font-size:12px}
 .sd-copy,.sd-add{flex:none}
-.sd-said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* the attempts of a call a step went through, over its tabs: a row an attempt */
 .sd .sd-atts{padding:4px 0 6px;border-top:0}
 .sd .sd-at-rows{grid-template-columns:minmax(0,132px) minmax(0,1fr)}
@@ -136,21 +132,17 @@
 .sd-rows{padding:10px 12px;max-height:420px;overflow:auto;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
 /* as rows of worded keys, the keys take what they need and at most two fifths, so a nested value keeps its width */
 .sd dl.sd-rows{grid-template-columns:fit-content(40%) minmax(0,1fr)}
-.sd-think{padding:8px 12px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
-.sd-think > summary{font-size:12.5px;color:var(--muted);cursor:pointer;width:max-content}
-.sd-think > div{margin-top:6px;color:var(--muted);line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+/* a turn's thinking, folded away (the kit's Section fold) in a box of its own among the message cards */
+.sd .sd-think.fsec{padding:4px 12px;border-top:0;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
+.sd .sd-think .fsec-h h3{font-size:12.5px;font-weight:400}
+.sd .sd-think .fsec-tg{color:var(--muted)}
+.sd .sd-think .fsec-body > div{color:var(--muted);line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .sd-sub{margin:16px 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
 /* a call's detail has a root of its own, so its rules reach it on any screen that draws a call; the root is no
    box: the step's frame is laid out by what holds it */
 .sd-call{display:contents}
-.sd-call .ns{display:flex;gap:10px;align-items:flex-start;padding:14px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);margin-bottom:16px}
-.sd-call .ns svg{color:var(--muted);margin-top:2px}
-.sd-call .ns b{display:block;font-weight:500;color:var(--text)}
 
 @media (max-width:767px){
-  .sd-call .pstats{grid-template-columns:1fr 1fr 1.4fr}
-  .sd-call .pstats b{font-size:14px}
-  .sd-call .toks{grid-template-columns:repeat(2,1fr)}
   .sd-h{flex-wrap:wrap}
   .sd-h h2{flex:1 1 150px}
   .sd-h .idchip{order:5;max-width:100%}

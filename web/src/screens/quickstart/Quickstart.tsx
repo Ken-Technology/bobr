@@ -6,7 +6,9 @@
 // reads and copies from, not an editor: its one filled button copies the snippet, then opens the call. The key
 // lives in this component's state only, so closing the sheet forgets it.
 import { type ReactElement, useState } from 'react';
+import type { CallList } from '../../api/types';
 import { useObjects } from '../../lib/objects';
+import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { Section } from '../../ui/form';
 import { Button, Icon } from '../../ui/kit';
@@ -61,7 +63,7 @@ function useQuick(): Quick {
   };
 }
 
-function Steps({ q }: { q: Quick }): ReactElement {
+function Steps({ q, first }: { q: Quick; first: boolean }): ReactElement {
   return (
     <div className="qs-steps">
       <Section title="How you call" hint="Pick what you have at hand. Each one sends the same call.">
@@ -83,8 +85,8 @@ function Steps({ q }: { q: Quick }): ReactElement {
           </p>
         )}
       </Section>
-      <Section title="First call" hint="Stay on this sheet. The call shows here when it lands.">
-        <FirstCall wait={q.wait} />
+      <Section title={first ? 'First call' : 'The call'} hint="Stay on this sheet. The call shows here when it lands.">
+        <FirstCall wait={q.wait} first={first} />
       </Section>
     </div>
   );
@@ -104,16 +106,21 @@ async function copySnippet(code: string): Promise<void> {
 
 // QuickstartSheet is the sheet. Its one filled button copies the snippet until a call arrived, then opens the call.
 // The outline button reads "Close", as on every sheet that saves nothing; the sheet's chevron is named Close too.
+// Its title fits the project: "Send your first call" where the ledger is known to hold no call, and "Send a
+// call", the words of the button that opens it, in a project that has calls. The ledger is read once, when the
+// sheet opens, so the call this sheet waits for does not rename it.
 export function QuickstartSheet({ onClose }: { onClose(): void }): ReactElement {
   const q = useQuick();
+  const ledger = useApi<CallList>('/admin/v1/calls', { limit: 1 });
+  const first = !!ledger.data && !(ledger.data.calls ?? []).length;
   const call = q.wait.call;
   const id = call ? call.call_id || call.id : undefined;
   const primary = id
     ? <Button variant="primary" onClick={() => navigate(href('calls', id))}>Open the call</Button>
     : <Button variant="primary" icon="copy" onClick={() => void copySnippet(q.code)}>Copy snippet</Button>;
   return (
-    <Sheet title="Send your first call" onClose={onClose} cancelLabel="Close" primary={primary}>
-      <Steps q={q} />
+    <Sheet title={first ? 'Send your first call' : 'Send a call'} onClose={onClose} cancelLabel="Close" primary={primary}>
+      <Steps q={q} first={first} />
     </Sheet>
   );
 }
