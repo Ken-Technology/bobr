@@ -3,7 +3,8 @@
 
 // One session's page, #/traces/sessions/<session_id>: its totals as tiles, its facts, its traces in start
 // order with the root's input and output text as message cards (no text when the trace is sensitive or has
-// none), and its calls outside any trace as a table in a card.
+// none), and its calls outside any trace as a table in a card. The Errors tile opens what it counts: the
+// session's failed traces, or its failed calls when no trace failed.
 import type { CallRow } from '../../api/types';
 import { count, money, NONE, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -18,11 +19,25 @@ import { StatTile } from '../../ui/StatTile';
 import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
 import { EvalActions } from './evalActions';
-import { at, listHref, type SessionDetail } from './list';
+import { at, listHref, type SessionDetail, summaryStatus } from './list';
 import { ErrorsMark } from './Sessions';
 
 const CRUMBS = [{ label: 'Sessions', href: '#/traces/sessions' }];
 const callHref = (c: CallRow) => href('calls', c.call_id || c.id || '');
+
+// failedCalls counts the calls whose last attempt did not end well, as the server counts a session's errors
+// among its calls outside traces: rows are attempts, and a call's last one (the highest attempt, then the latest
+// start) says how it ended.
+function failedCalls(rows: CallRow[]): number {
+  const last = new Map<string, CallRow>();
+  for (const r of rows) {
+    const id = r.call_id || r.id || '';
+    const l = last.get(id);
+    const [n, m] = [r.attempt ?? 0, l?.attempt ?? 0];
+    if (!l || n > m || (n === m && (r.started_at ?? '') >= (l.started_at ?? ''))) last.set(id, r);
+  }
+  return [...last.values()].filter((r) => r.status !== 'ok').length;
+}
 
 // A call outside any trace, as the calls list draws one: the status mark, the operation (the row's title
 // and its link), when it started, the model as a tag, and the cost of this one call as a chip.
@@ -48,6 +63,14 @@ export function Session({ id }: { id: string }) {
     const s = data.session;
     // The session's traces in the trace list, from its first time on: the list's own range is 24 hours.
     const traces = (more = '') => listHref({ q: termOf({ key: 'session', op: 'eq', values: [s.session_id] }) + more, since: s.first_at });
+    // A session's errors are the failed steps of its traces and its failed calls outside any trace. The tile
+    // leads to what it counts: the failed traces when a trace failed, and when only calls outside traces did
+    // (the trace list would be empty) the session's calls that did not end well. With both, the tile says how
+    // many of its errors are calls: those are the table on this page.
+    const outside = failedCalls(data.calls);
+    const inTraces = data.traces.some((t) => t.status === 'error');
+    const failedHref = `${href('calls')}?q=${encodeURIComponent(`${termOf({ key: 'session_id', op: 'eq', values: [s.session_id] })} -status:ok`)}`;
+    const errorsHref = s.errors === 0 ? undefined : outside > 0 && !inTraces ? failedHref : traces(' status:error');
     body = (
       <div className="scroll">
         <div className="content">
@@ -55,7 +78,8 @@ export function Session({ id }: { id: string }) {
             <StatTile label="Traces" value={count(s.traces)} href={s.traces > 0 ? traces() : undefined} />
             <StatTile label="Calls" value={count(s.calls)} />
             <StatTile label="Cost" value={money(s.cost_usd)} />
-            <StatTile label="Errors" value={count(s.errors)} href={s.errors > 0 ? traces(' status:error') : undefined} />
+            <StatTile label="Errors" value={count(s.errors)} href={errorsHref}
+              hint={outside > 0 && inTraces ? `${count(outside)} in calls outside traces` : undefined} />
           </div>
           <KeyValues plain className="tl-facts" rows={[
             ['User', s.user_id ? <EntityLink kind="user" name={s.user_id} mono /> : NONE], ['First', at(s.first_at)], ['Last', at(s.last_at)],
@@ -69,7 +93,8 @@ export function Session({ id }: { id: string }) {
               {byStart.map((t) => (
                 <li key={t.trace_id} className="tl-trace">
                   <div className="tl-trace-h">
-                    <StatusMark value={t.status} />
+                    {/* The status the trace's row has in the trace list and the trace has when opened. */}
+                    <StatusMark value={summaryStatus(t)} />
                     <a className="ent" href={href('traces', 't', t.trace_id)}>{t.name || t.trace_id}</a>
                     <DurationChip ms={t.duration_ms} />
                     <CostChip usd={t.cost_usd} />

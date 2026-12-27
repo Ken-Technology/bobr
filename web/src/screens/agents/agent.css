@@ -26,7 +26,6 @@
 .agp .agp-quota .agp-bar{max-width:none;height:6px}
 .agp .agp-wait{display:block;height:64px;border-radius:6px;background:var(--hover)}
 .agp .agp-foot{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 16px}
-.agp .agp-note{margin:0;align-self:center;color:var(--muted);font-size:13px}
 @media (max-width:1023px){
   .agp .agp-three{grid-template-columns:minmax(0,1fr)}
 }

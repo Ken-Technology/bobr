@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { navigate } from '../../shell/route';
 import { renderSettled } from '../../test/render';
 import { analyticsFixtures } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
@@ -285,17 +286,33 @@ describe("an agent's page", () => {
     await waitFor(() => expect(location.hash).toBe('#/agents/support-bot'));
   });
 
-  it('shows someone who is not an admin the usage and the quota only', async () => {
-    const { user, calls } = await renderSettled({ routes: [me('read'), ...traced([]), ...all()], hash: '#/agents/support-bot' });
-    expect(screen.getByText('Spend, 7 days')).toBeTruthy();
-    expect(screen.getByText("Only an admin sees an agent's key and role.")).toBeTruthy();
-    expect(card('Quota')).toBeTruthy();
-    expect(within(card('Quota')).queryByRole('button')).toBeNull();
+  it("tells someone who is not an admin that the page is an admin's, in one state with the way back, and reads nothing for it", async () => {
+    const { calls } = await renderSettled({ routes: [me('read'), ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    const state = document.querySelector('.agp .empty') as HTMLElement;
+    expect(state.querySelector('.empty-t')!.textContent).toBe("Only an admin can open an agent's page");
+    expect(within(state).getByText('Agents lists every caller and what it spent.')).toBeTruthy();
+    // The way back, and the calls of the caller the address names, which this role can read.
+    expect(within(state).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')?.replace(/\?.*/, '')])).toEqual([
+      ['Open Agents', '#/agents'], ['Open its calls', '#/calls'],
+    ]);
+    expect(within(state).getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toContain('support-bot');
+    // One state, not a page of dashes: no tile, no chart, no card and no menu, and nothing asked for them.
+    expect(document.querySelectorAll('.agp > *')).toHaveLength(1);
+    expect(screen.queryByText('Spend, 7 days')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Quota' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Key' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'What it may do' })).toBeNull();
-    expect(calls.some((c) => c.path === '/admin/v1/keys')).toBe(false);
+    expect(within(header()).getByRole('heading', { level: 1, name: 'support-bot' })).toBeTruthy();
+    expect(within(header()).queryByRole('button', { name: 'More' })).toBeNull();
     expect(within(header()).queryByRole('button', { name: /^Copy the id/ })).toBeNull();
-    expect(await menu(user)).toEqual(['Open its calls']);
+    for (const path of ['/admin/v1/keys', '/admin/v1/query', '/admin/v1/spend', '/admin/v1/calls', '/admin/v1/traces']) {
+      expect(calls.filter((c) => c.path === path).map((c) => c.path)).toEqual([]);
+    }
+  });
+
+  it('says the same to a non-admin whatever the address names, since it cannot tell a key from a typo', async () => {
+    await renderSettled({ routes: [me('change'), ...traced([]), ...all()], hash: '#/agents/no-such-agent' });
+    expect(document.querySelector('.agp .empty-t')!.textContent).toBe("Only an admin can open an agent's page");
+    expect(screen.queryByText(/^No agent named/)).toBeNull();
   });
 
   it('opens from a name in the list, which shows its card on keyboard focus', async () => {
@@ -344,11 +361,41 @@ describe("an agent's page", () => {
     // The key is the same one: the page never says the new name is nobody's, and its cards stay.
     expect(screen.queryByText('No agent named helper-bot')).toBeNull();
     await waitFor(() => expect(within(card('Key')).getByText(/^bobr_Tf6pAa2/)).toBeTruthy());
-    // Its week is asked again under the new name.
-    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/admin/v1/query' && JSON.parse(c.body ?? '{}').where === 'caller:helper-bot')).toBe(true));
+    // Its week is asked again under the new name, with the name it had: the calls from before the rename are its own.
+    const wheres = () => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}') as { where: string; compare?: string });
+    await waitFor(() => expect(wheres().some((q) => q.compare === 'previous' && q.where === 'caller:helper-bot,support-bot')).toBe(true));
+    await waitFor(() => expect(wheres().some((q) => q.where === 'caller:helper-bot,support-bot -status:ok')).toBe(true));
+    await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:helper-bot,support-bot')).toBe(true));
     // The next action starts from the new name.
     await user.click(within(card('Key')).getByRole('button', { name: 'Rename' }));
     expect(await screen.findByRole('dialog', { name: 'Rename · key helper-bot' })).toBeTruthy();
+  });
+
+  it("lands the old address of a renamed key on its page and says so, and still says when no key had the name", async () => {
+    const store = all();
+    const { user } = await renderSettled({ routes: [...traced([]), ...store], hash: '#/agents/support-bot' });
+    await user.click(within(card('Key')).getByRole('button', { name: 'Rename' }));
+    const dialog = screen.getByRole('dialog', { name: 'Rename · key support-bot' });
+    const field = within(dialog).getByLabelText('New name');
+    await user.clear(field);
+    await user.type(field, 'helper-bot');
+    await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Apply 1 change' }));
+    await waitFor(() => expect(location.hash).toBe('#/agents/helper-bot'));
+    await user.click(within(await toast()).getByRole('button', { name: 'Dismiss' }));
+
+    // The address a bookmark or Recently viewed still holds.
+    act(() => navigate('#/agents/support-bot'));
+    await waitFor(() => expect(location.hash).toBe('#/agents/helper-bot'));
+    expect((await toast()).textContent).toContain('Opened helper-bot, the new name of the key support-bot.');
+    expect(screen.getByRole('heading', { level: 1, name: 'helper-bot' })).toBeTruthy();
+    expect(screen.queryByText(/^No agent named/)).toBeNull();
+    await waitFor(() => expect(within(card('Key')).getByText(/^bobr_Tf6pAa2/)).toBeTruthy());
+
+    // A name no key ever had is still nobody's.
+    act(() => navigate('#/agents/never-was'));
+    expect(await screen.findByText('No agent named never-was')).toBeTruthy();
+    expect(location.hash).toBe('#/agents/never-was');
   });
 
   it('draws Revoke as the kit\'s danger button and each card\'s icon before its title, with no class of the page for either', async () => {
@@ -374,12 +421,12 @@ describe("an agent's page", () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     await user.click(within(card('Key')).getByRole('button', { name: 'Revoke' }));
     // The list's own drawer, for the one key.
-    const dialog = screen.getByRole('dialog', { name: 'Revoke · 1 key' });
+    const dialog = screen.getByRole('dialog', { name: 'Revoke · support-bot' });
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
-    await user.click(await within(dialog).findByRole('button', { name: 'Revoke 1 key' }));
+    await user.click(await within(dialog).findByRole('button', { name: 'Revoke support-bot' }));
 
     const done = await toast();
-    expect(done.textContent).toContain('Revoked');
+    expect(done.textContent).toContain('Revoked the key support-bot.');
     expect(location.hash).toBe('#/agents/support-bot');
     await waitFor(() => expect(within(header()).getByText(/^Revoked /)).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Revoke' })).toBeNull();
@@ -390,11 +437,11 @@ describe("an agent's page", () => {
   it("opens the same drawer from a card's button", async () => {
     const { user } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
     await user.click(within(card('What it may do')).getByRole('button', { name: 'Change role' }));
-    const fromCard = screen.getByRole('dialog', { name: 'Change role · 1 key' });
+    const fromCard = screen.getByRole('dialog', { name: 'Change role · support-bot' });
     await user.click(within(fromCard).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await user.click(within(header()).getByRole('button', { name: 'More' }));
     await user.click(screen.getByRole('menuitem', { name: 'Change role' }));
-    expect(screen.getByRole('dialog', { name: 'Change role · 1 key' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Change role · support-bot' })).toBeTruthy();
   });
 });

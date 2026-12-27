@@ -31,8 +31,8 @@ export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchPa
   const own = preset ? undefined : stored.find((s) => s.name === a.name);
   // A chart the address describes itself (measure=, by=, view=) opens large over whichever dashboard this is.
   const adhoc = useAdHoc({ address: a, query, list });
-  // Another dashboard opens with the same range and filter, its own grouping, and no chart open.
-  const link = (name: string) => dashHref({ ...a, name, group: undefined, chart: undefined });
+  // Another dashboard opens with the same range and filter, its own grouping, and no chart or sheet open.
+  const link = (name: string) => dashHref({ ...a, name, group: undefined, chart: undefined, add: undefined, edit: undefined });
   const tabs = (
     <DashTabs current={a.name}
       tabs={[

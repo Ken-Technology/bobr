@@ -261,6 +261,34 @@ describe('connect an agent', () => {
     expect(await screen.findByRole('group', { name: 'Start from a client' })).toBeTruthy();
   });
 
+  it('lists an agent key the server made after the panel was closed while it was creating', async () => {
+    // answer is set when the request reaches the route, which can be after the click returns; it lets the
+    // demo store make the key.
+    let answer: (() => void) | undefined;
+    const store = routes();
+    const create = store.find((r) => r.method === 'POST' && r.path === '/admin/v1/keys')!;
+    const held: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(create.reply(req, m)); }),
+    };
+    const { user } = await renderSettled({ routes: [held, ...store], hash: '#/agents?connect=cursor' });
+    // The panel is a client's sheet now, over the grid of clients.
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Cursor' });
+    const name = await within(sheet).findByLabelText('Key name');
+    await user.clear(name);
+    await user.type(name, 'late-agent');
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Connect Cursor' })).toBeNull());
+    // Closing lands on Agents, which has read its keys before the server made this one.
+    await waitFor(() => expect(within(table('Agents')).getAllByRole('row').length).toBeGreaterThan(1));
+    expect(within(table('Agents')).queryByText('late-agent')).toBeNull();
+    answer!();
+    // A change key made for a client is an agent's: Agents lists it at once, with no reload by hand.
+    await waitFor(() => expect(within(table('Agents')).getByText('late-agent')).toBeTruthy());
+    expect(document.body.textContent).not.toContain(DEMO_KEY);
+  });
+
   it('shows no New key to someone who is not an admin', async () => {
     await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
     expect(screen.queryByRole('button', { name: 'New key' })).toBeNull();
