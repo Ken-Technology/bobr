@@ -1,8 +1,9 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Creating and editing a suite from the app. NewSuiteButton sits in the Suites tab's header and EditSuiteButton in
-// each suite's row; both need the role a suite write needs and draw nothing without it. A new suite starts on a
+// Creating and editing a suite from the app. NewSuiteButton sits in the Suites tab's header; a suite's row opens
+// SuiteEditor on it from its More menu (Suites.tsx), and EditSuiteButton is the same as a button for another
+// place. Each needs the role a suite write needs and draws nothing without it. A new suite starts on a
 // step of templates (suiteTemplates.ts). SuiteEditor is the suite's form in ObjectEditor's wide drawer: what it
 // tests (calls, agent traces or sessions; the operation, the dataset, the trace filter, the cases the gate counts
 // and how many times each case runs), then its checks as cards (SuiteChecks.tsx), where a case passes, the gate,
@@ -14,6 +15,7 @@ import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
+import { andList } from '../../lib/describeChange';
 import { count } from '../../lib/format';
 import { editRole, patch, unlessDefault, useSharedGet } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -101,6 +103,19 @@ export function EditSuiteButton({ suite, onSaved }: EditSuiteButtonProps): React
 // Its checks are a list, not a field: the review says when there is none.
 const suiteReady = (draft: SuiteSpec) => subjectOf(draft) !== 'call' || (!!draft.operation && !!draft.dataset);
 
+// waitsFor says what Review and create waits for on a new suite, each required field still empty by its name:
+// "Review and create waits for a name, the operation it tests and a dataset." Nothing once all are filled. The
+// button's own tooltip says only that fields are missing, and a tooltip is not read on a phone or without a
+// hover, so the form says which ones in a line of its own.
+export function waitsFor(draft: SuiteSpec, name: string): string | undefined {
+  const missing = [
+    !name.trim() && 'a name',
+    subjectOf(draft) === 'call' && !draft.operation && 'the operation it tests',
+    subjectOf(draft) === 'call' && !draft.dataset && 'a dataset',
+  ].filter((m): m is string => !!m);
+  return missing.length ? `Review and create waits for ${andList(missing)}.` : undefined;
+}
+
 // SuiteEditor creates a suite (object absent) or edits a stored one. A new suite starts on the template step: a
 // card picks the template the form opens filled from (it says which beside its title), and Empty suite opens it
 // empty; Review and create waits for what the suite tests. onSaved gets the saved suite; Delete is offered when
@@ -155,8 +170,10 @@ function SuiteForm({ draft, set, ctx }: { draft: SuiteSpec; set(next: SuiteSpec)
           online: draft.online && patch(draft.online, { settle: undefined }),
         }
       : { subject: s, operation: undefined, dataset: keptDataset(s, undefined), default: undefined, promotes: undefined, floor: undefined }));
+  const waits = ctx.isNew && !ctx.readOnly ? waitsFor(draft, ctx.name) : undefined;
   return (
     <div className="se-form">
+      {waits && <p className="se-waits" role="status">{waits}</p>}
       <Section title="What it tests" hint="The operation whose answers this suite scores, and the cases it runs.">
         <div className="field" data-field="subject">
           <span className="se-lbl">It scores</span>

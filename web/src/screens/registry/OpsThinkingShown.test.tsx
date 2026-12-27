@@ -30,7 +30,7 @@ describe('operations: set thinking shows its column', () => {
     const heads = () => within(screen.getByRole('table', { name: 'Operations' })).getAllByRole('columnheader').map((h) => h.textContent);
     const row = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
     const setTo = async (level: string, word: string) => {
-      const dialog = await open(user, ['agents.plan'], 'Set thinking', 'Set thinking · 1 operation');
+      const dialog = await open(user, ['agents.plan'], 'Set thinking', 'Set thinking · agents.plan');
       await waitFor(() => expect(within(dialog).getByRole('option', { name: word })).toBeTruthy());
       await user.selectOptions(within(dialog).getByLabelText('Level'), level);
       await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));

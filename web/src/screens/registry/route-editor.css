@@ -17,7 +17,6 @@
 .re-then{font-size:12.5px;color:var(--muted)}
 .re-note{margin:0;font-size:12.5px;color:var(--muted)}
 .re-note a{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:3px}
-.re-warn{padding:8px 10px;border-radius:8px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}
 /* A question an entry asks when its vendor changed: keep or remove what it held for the old vendor. */
 .re-ask{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0}
 .re-ask .seg{flex-wrap:wrap;max-width:100%}

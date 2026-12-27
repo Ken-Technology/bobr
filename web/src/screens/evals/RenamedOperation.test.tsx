@@ -63,7 +63,7 @@ describe('a run of a renamed operation', () => {
 
   it('offers the datasets of the operation under its name now', async () => {
     const { user } = at([DATASETS]);
-    for (const id of ['c01', 'c02']) await user.click(await screen.findByRole('checkbox', { name: `Select case ${id}` }));
+    for (const id of ['c01', 'c02']) await user.click(await screen.findByRole('checkbox', { name: `Select ${id}` }));
     await user.click(within(screen.getByRole('group', { name: 'Selected cases' })).getByRole('button', { name: 'Add to a dataset' }));
     const panel = await screen.findByRole('dialog', { name: 'Add to a dataset · 2 cases' });
     const pick = await within(panel).findByLabelText<HTMLSelectElement>('Dataset');

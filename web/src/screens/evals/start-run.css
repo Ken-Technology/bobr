@@ -4,20 +4,20 @@
 /* Start a run in a sheet (StartRun.tsx) and the Rescore dialog (RunActions.tsx), which shares the rules. Every rule
    sits under .ev-run, so nothing reaches the other screens. */
 /* the Rescore dialog's column */
-.ev-run .sr-form{display:flex;flex-direction:column;gap:18px}
+.ev-run .srun-form{display:flex;flex-direction:column;gap:18px}
 /* the sheet's form: the lede over the sections, a refusal and the preview under them */
-.ev-run .sr-sheet{display:flex;flex-direction:column}
-.ev-run .sr-sheet > .sr-lede{padding:18px 0 2px}
-.ev-run .sr-sheet > .dlg-err{margin:4px 0 16px}
-.ev-run .sr-sheet > .sr-pv{margin-top:8px}
-.ev-run .sr-lede{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
-.ev-run .sr-lbl{font-size:13px;font-weight:500;color:var(--text-2)}
+.ev-run .srun-sheet{display:flex;flex-direction:column}
+.ev-run .srun-sheet > .srun-lede{padding:18px 0 2px}
+.ev-run .srun-sheet > .dlg-err{margin:4px 0 16px}
+.ev-run .srun-sheet > .srun-pv{margin-top:8px}
+.ev-run .srun-lede{margin:0;font-size:13px;color:var(--muted);line-height:1.45}
+.ev-run .srun-lbl{font-size:13px;font-weight:500;color:var(--text-2)}
 .ev-run .field > .seg{align-self:flex-start;max-width:100%}
-.ev-run .sr-n{color:var(--muted);font-variant-numeric:tabular-nums}
-.ev-run .seg .on .sr-n{color:inherit}
-.ev-run .sr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.ev-run .srun-n{color:var(--muted);font-variant-numeric:tabular-nums}
+.ev-run .seg .on .srun-n{color:inherit}
+.ev-run .srun-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 /* the suite a suite's row or Run again fixed: its name, then its line */
-.ev-run .sr-fixed{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:13px}
+.ev-run .srun-fixed{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:13px}
 
 /* a candidate: its kind and that kind's fields, then the string it sends */
 .ev-run .rowlist{display:flex;flex-direction:column;gap:8px}
@@ -25,28 +25,28 @@
 /* a candidate's remove sits inside its box, at the top right, so every box spans the form's width */
 .ev-run .rowlist-row{position:relative}
 .ev-run .rowlist-acts{position:absolute;top:6px;right:6px}
-.ev-run [data-field="baseline"] .sr-cand{padding-right:12px}
-.ev-run .sr-cand{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 44px 10px 12px;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
-.ev-run .sr-cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;align-items:start}
-.ev-run .sr-cgrid > .field{min-width:0}
-.ev-run .sr-sent{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.ev-run .sr-sent .mono{color:var(--text-2)}
+.ev-run [data-field="baseline"] .srun-cand{padding-right:12px}
+.ev-run .srun-cand{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 44px 10px 12px;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line)}
+.ev-run .srun-cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;align-items:start}
+.ev-run .srun-cgrid > .field{min-width:0}
+.ev-run .srun-sent{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.ev-run .srun-sent .mono{color:var(--text-2)}
 /* what a trace or session suite tests: its recorded traces */
-.ev-run .sr-rec{margin:0;padding:10px 12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);line-height:1.45}
+.ev-run .srun-rec{margin:0;padding:10px 12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2);line-height:1.45}
 
 /* the Rescore dialog is wider than a short form's, so the preview's card fits */
 .dlg.ev-run{width:600px}
 /* the preview, under the form */
-.ev-run .sr-pv{display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--line)}
-.ev-run .sr-h{margin:0;font-size:14px;font-weight:600;color:var(--text)}
-.ev-run .sr-pvl p{margin:0;font-size:13px;line-height:1.5;color:var(--text-2)}
+.ev-run .srun-pv{display:flex;flex-direction:column;gap:10px;padding-top:16px;border-top:1px solid var(--line)}
+.ev-run .srun-h{margin:0;font-size:14px;font-weight:600;color:var(--text)}
+.ev-run .srun-pvl p{margin:0;font-size:13px;line-height:1.5;color:var(--text-2)}
 /* in the 600px dialog the preview's card stacks what each side ran over the checks; the sheet has room for both */
 .dlg.ev-run .rt-two{grid-template-columns:minmax(0,1fr)}
 .dlg.ev-run .rt-two > div + div{border-left:0;border-top:1px solid var(--line)}
 
 @media (max-width:767px){
   .dlg.ev-run{width:100%}
-  .ev-run .sr-grid,.ev-run .sr-cgrid{grid-template-columns:minmax(0,1fr)}
+  .ev-run .srun-grid,.ev-run .srun-cgrid{grid-template-columns:minmax(0,1fr)}
 }
 /* the one candidate a run needs cannot go: its Remove is left out until there are two */
 .ev-run .rowlist-rm:disabled{visibility:hidden}

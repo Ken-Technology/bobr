@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { ThinkingLevel } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
+import { navigate } from '../../shell/route';
 import { renderSettled } from '../../test/render';
 import { fixtures as registry } from '../registry/fixtures';
 import type { ModelFacts, ReplaceRef, ReplaceRequest } from './replace';
@@ -118,7 +119,10 @@ const changeKey: FixtureRoute = {
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'ci-bot', kind: 'key', role: 'change' } }),
 };
 
-const table = (name: string) => screen.getByRole('table', { name });
+// table is the one table step 2 lists every place in; its argument names the group row the test's rows sit under.
+const table = (_group: string) => screen.getByRole('table', { name: 'Places' });
+// bands is the table's group rows as they read: "Operations2".
+const bands = () => [...table('').querySelectorAll('.dtbl-band')].map((b) => b.textContent);
 const box = (t: HTMLElement, row: string) => within(t).getByRole('checkbox', { name: `Select ${row}` }) as HTMLInputElement;
 
 describe('Replace page', () => {
@@ -136,11 +140,19 @@ describe('Replace page', () => {
 
     const compare = screen.getByRole('table', { name: 'Old and new model' });
     // Neither side knows its context: two unknowns are not the same fact.
-    expect(within(compare).getByRole('row', { name: /Context/ }).textContent).toBe('ContextUnknownUnknown');
+    // The comparison is the kit's table: a column a model, each value after its model's name for a phone row.
+    expect(compare.classList.contains('dtbl')).toBe(true);
+    expect(within(compare).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Fact', 'large-1', 'small-2']);
+    expect(within(compare).getByRole('row', { name: /Context/ }).textContent).toBe('Contextlarge-1Unknownsmall-2Unknown');
+    // Where every model agrees, a chip says so after the new model's value; no column of its own.
+    expect(within(compare).getByRole('row', { name: /Vendors/ }).querySelector('td:last-child .chip')).toBeNull();
     expect(within(compare).getByRole('row', { name: /Thinking/ }).textContent).toContain('None, Low');
     expect(screen.getByText(/change their thinking level or vendor order/)).toBeTruthy();
 
     expect(screen.getByText('4 of 4 places ticked')).toBeTruthy();
+    // One table for every place, its header drawn once and a group row over each kind of place.
+    expect(screen.getAllByRole('table').map((t) => t.getAttribute('aria-label'))).toEqual(['Old and new model', 'Places']);
+    expect(bands()).toEqual(['Operations2', 'Budgets1', 'Judges1']);
     const ops = table('Operations');
     expect(box(ops, 'support.reply').checked).toBe(true);
     expect(within(ops).getByText('Medium is not a level of small-2: it will use low')).toBeTruthy();
@@ -179,7 +191,7 @@ describe('Replace page', () => {
     expect([...li.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['swift', 'acme/swift']);
   });
 
-  it('starts over on another new model, and leaves the address as it is', async () => {
+  it('starts over on another new model, and writes the pick in the address in place', async () => {
     const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Thinking for support.reply (model)' }), 'none');
     await waitFor(() => expect(last().body.thinking).toEqual({ [REPLY.id]: 'none' }));
@@ -188,7 +200,8 @@ describe('Replace page', () => {
     await user.click(screen.getByRole('option', { name: /mid-1/ }));
     await waitFor(() => expect(sent[before]?.body).toEqual({ from: ['large-1'], to: 'mid-1', refs: [] }));
     await waitFor(() => expect(last().body).toEqual({ from: ['large-1'], to: 'mid-1', refs: [PLAN.id, REPLY.id] }));
-    expect(location.hash).toBe('#/replace?from=large-1&to=small-2');
+    // The picked model is in the address, as every switch a person sets is: a reload opens on it.
+    expect(location.hash).toBe('#/replace?from=large-1&to=mid-1');
   });
 
   it('starts a place the new model cannot take unticked, says why, and holds Apply while it is ticked', async () => {
@@ -230,7 +243,7 @@ describe('Replace page', () => {
   it('counts a ticked follower with a problem as a place the new model cannot take', async () => {
     const stuck = { ...FOLLOWER, whenTicked: { problem: 'small-2 is routed to none of the vendors this setting orders: fake-c' } };
     const { last, user } = await open('#/replace?from=large-1&to=small-2', [AGENTS, stuck]);
-    await screen.findByRole('table', { name: 'Operations' });
+    await screen.findByRole('table', { name: 'Places' });
     expect(screen.queryByText(/cannot take/)).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: /agents\.plan/ }));
     await waitFor(() => expect(last().body.refs).toEqual([AGENTS.id, FOLLOWER.id]));
@@ -303,21 +316,27 @@ describe('Replace page', () => {
     const { sent } = await open('#/replace?from=small-1', []);
     const field = screen.getByText('New model', { selector: 'label' }).closest('.field') as HTMLElement;
     expect(field.querySelector('.field-hint')?.textContent).toBe('Pick the model that takes its place, or type a new name.');
-    expect([...document.querySelectorAll('.rp-sh h2')].map((h) => h.textContent)).toEqual(['Replace with', 'What changes', 'Apply']);
-    const two = screen.getByRole('heading', { name: 'What changes' }).closest('.card') as HTMLElement;
+    // The steps are the kit's numbered sections, which count themselves inside the page's fsec-steps.
+    expect([...document.querySelectorAll('.fsec-steps > .fsec.numbered > .fsec-h h3')].map((h) => h.textContent)).toEqual(['Replace with', 'What changes', 'Apply']);
+    const two = screen.getByRole('heading', { name: 'What changes' }).closest('.fsec') as HTMLElement;
     expect(two.classList.contains('rp-later')).toBe(true);
     expect(within(two).getByText('Pick the new model to see what each of these places becomes, and choose which ones move.')).toBeTruthy();
-    const groups = await within(two).findByRole('list', { name: 'Group defaults' });
-    const support = within(groups).getByRole('link', { name: 'support' }).closest('li') as HTMLElement;
-    expect(support.querySelector('.rp-where')?.textContent).toBe('Default for its operations');
-    expect(support.querySelector('.rp-fol')?.textContent).toBe('lead.fit, support.classify and support.draft take their model from here.');
+    // The places are in the table step 2 keeps after the pick, with no checkbox yet.
+    const places = await within(two).findByRole('table', { name: 'Places' });
+    expect(within(places).queryByRole('checkbox')).toBeNull();
+    expect([...places.querySelectorAll('.dtbl-band')].map((b) => b.textContent)).toContain('Group defaults1');
+    const support = within(places).getByRole('link', { name: 'support' }).closest('tr') as HTMLElement;
+    expect(within(support).getByText('Default for its operations')).toBeTruthy();
+    expect(support.nextElementSibling?.querySelector('.rp-fol')?.textContent).toBe('lead.fit, support.classify and support.draft take their model from here.');
     // No row ends in a bare field ("Model", "Switch to"): each says what the place is.
-    expect([...two.querySelectorAll('.rp-where')].map((w) => w.textContent)).not.toContain('Model');
-    const three = screen.getByRole('heading', { name: 'Apply' }).closest('.card') as HTMLElement;
+    expect(within(places).queryByText('Model', { selector: 'td *' })).toBeNull();
+    const three = screen.getByRole('heading', { name: 'Apply' }).closest('.fsec') as HTMLElement;
     expect(three.classList.contains('rp-later')).toBe(true);
     expect((within(three).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(true);
     expect(within(three).getByText('Pick a model first.').className).toBe('rp-hold');
-    expect(within(three).getByRole('link', { name: 'Cancel' }).getAttribute('href')).toBe('#/models/small-1');
+    // Cancel is the kit's button as a link.
+    const cancel = within(three).getByRole('link', { name: 'Cancel' });
+    expect([cancel.getAttribute('href'), cancel.className]).toEqual(['#/models/small-1', 'btn gh']);
     expect(screen.queryByRole('heading', { name: 'Used by' })).toBeNull();
     expect(sent).toHaveLength(0);
   });
@@ -348,7 +367,7 @@ describe('Replace page', () => {
       }] } }),
     };
     await open('#/replace?from=small-1', [], {}, [refs]);
-    const fol = (await screen.findByRole('list', { name: 'Group defaults' })).querySelector('.rp-fol') as HTMLElement;
+    const fol = (await screen.findByRole('table', { name: 'Places' })).querySelector('.rp-fol') as HTMLElement;
     expect(fol.textContent).toBe('support.a, support.b, support.c and 2 more take their model from here.');
     expect([...fol.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['#/operations/support.a', '#/operations/support.b', '#/operations/support.c']);
   });
@@ -363,7 +382,7 @@ describe('Replace page', () => {
       },
     };
     const { user } = await open('#/replace?from=small-1', [], {}, [refs]);
-    const two = screen.getByRole('heading', { name: 'What changes' }).closest('.card') as HTMLElement;
+    const two = screen.getByRole('heading', { name: 'What changes' }).closest('.fsec') as HTMLElement;
     const alert = await within(two).findByRole('alert');
     expect(alert.textContent).toBe('Could not read where small-1 is used. Try again');
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
@@ -376,7 +395,7 @@ describe('Replace page', () => {
     expect(sent).toHaveLength(0);
     // Small/1 is no model name, so the field starts empty, with its hint under it and the places below.
     expect(screen.getByText('Pick the model that takes its place, or type a new name.').classList.contains('field-hint')).toBe(true);
-    expect(await screen.findByRole('list', { name: 'Group defaults' })).toBeTruthy();
+    expect(await screen.findByRole('table', { name: 'Places' })).toBeTruthy();
     await user.click(screen.getByRole('combobox', { name: 'New model' }));
     await user.click(screen.getByRole('option', { name: /large-1/ }));
     await waitFor(() => expect(sent[0]?.body).toEqual({ from: ['small-1'], to: 'large-1', refs: [] }));
@@ -389,11 +408,15 @@ describe('Replace page', () => {
     expect(last()).toEqual({ body: { from: ['large-1'], to: 'small-2', refs: [PLAN.id, REPLY.id], expect: 'digest-1' }, dry: false, reason: 'cheaper model' });
     const done = await screen.findByRole('status', { name: '2 changes applied' });
     expect(done.textContent).toContain('small-2 takes the place of large-1 in 2 operations. large-1 stays in the project');
-    expect(within(done).getByRole('link', { name: 'See calls on the new model' }).getAttribute('href')).toBe('#/calls?model=small-2');
-    expect(within(done).getByRole('link', { name: 'Back to models' }).getAttribute('href')).toBe('#/models');
+    // The card's links that look like buttons are the kit's Button, and its mark the app's status mark.
+    const calls = within(done).getByRole('link', { name: 'See calls on the new model' });
+    expect([calls.getAttribute('href'), calls.className]).toEqual(['#/calls?model=small-2', 'btn out']);
+    const back = within(done).getByRole('link', { name: 'Back to models' });
+    expect([back.getAttribute('href'), back.className]).toEqual(['#/models', 'btn gh']);
+    expect(done.querySelector('h2 .si')?.getAttribute('data-tone')).toBe('ok');
     expect(within(done).getByRole('link', { name: 'One entry in history' }).getAttribute('href')).toBe('#/history?set=12');
     const before = sent.length;
-    await user.click(within(done).getByRole('button', { name: 'Undo' }));
+    await user.click(within(done).getByRole('button', { name: 'Undo all 2' }));
     await user.click(within(screen.getByRole('dialog', { name: 'Undo set 12' })).getByRole('button', { name: 'Confirm undo' }));
     expect(await screen.findByText('Undone: 2 changes reverted.')).toBeTruthy();
     await waitFor(() => expect(sent.slice(before).map((s) => s.body.refs)).toContainEqual([]));
@@ -421,7 +444,7 @@ describe('Replace page', () => {
     expect(await screen.findByText("One change, in that object's history.")).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Apply 1 change' }));
     const done = await screen.findByRole('status', { name: '1 change applied' });
-    expect(within(done).queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(done).queryByRole('button', { name: /^Undo/ })).toBeNull();
     expect(done.textContent).toContain('One change, in the history of operation support.reply');
   });
 
@@ -456,7 +479,7 @@ describe('Replace page', () => {
     const { sent, last, user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN, JUDGE], {
       refuse: (s) => (s.dry ? undefined : { status: 409, code: 'conflict', message: 'operation support.reply is at version 6, not 5' }),
     });
-    await user.click(box(await screen.findByRole('table', { name: 'Judges' }), 'tone'));
+    await user.click(box(await screen.findByRole('table', { name: 'Places' }), 'tone'));
     await waitFor(() => expect(last().body.refs).toEqual([PLAN.id, REPLY.id]));
     await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
@@ -489,15 +512,76 @@ describe('Replace page', () => {
     const { sent } = await open('#/replace?from=large-1&to=small-2', [REPLY], {}, [{
       method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }),
     }]);
-    expect(screen.getByText('Replacing a model needs the change role.')).toBeTruthy();
+    expect(screen.getByText('Replacing a model needs the change role')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
     expect(sent).toHaveLength(0);
   });
 
   it('says when the model to replace does not exist', async () => {
     const { sent } = await open('#/replace?from=nope-9&to=large-1', []);
-    expect(screen.getByText('No model named nope-9.')).toBeTruthy();
+    expect(screen.getByText('No model named nope-9')).toBeTruthy();
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe('Replace page: built from the kit', () => {
+  it('says a warning in the kit\'s note and folds what each object becomes, closed, behind its count', async () => {
+    const { user } = await open('#/replace?from=large-1&to=small-2', [REPLY, PLAN]);
+    await screen.findByRole('button', { name: 'Apply 2 changes' });
+    const warns = screen.getByRole('heading', { name: 'bobr warns' }).closest('section') as HTMLElement;
+    expect(warns.className).toBe('note warn rp-warns');
+    expect(warns.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    // The summary says what kind of line it is with the app's status mark: amber for a level or an order that moves.
+    expect(screen.getByText(/change their thinking level or vendor order/).closest('.rp-sum')?.querySelector('.si')?.getAttribute('data-tone')).toBe('warn');
+    // A level that moves is said after the same mark in its row, in the text's color: no amber sentence.
+    const moved = within(table('Operations')).getByText('Medium is not a level of small-2: it will use low');
+    expect(moved.previousElementSibling?.getAttribute('data-tone')).toBe('warn');
+    const fold = screen.getByRole('button', { name: 'What each object becomes' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(fold.closest('.fsec')?.querySelector('.fsec-note')?.textContent).toBe('2 changes');
+    expect(document.querySelector('details')).toBeNull();
+    await user.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    expect(fold.closest('.fsec')?.querySelector('.bulk-rv')).toBeTruthy();
+  });
+
+  it('marks a place the new model cannot take in red, and a refusal in the kit\'s error box', async () => {
+    const stuck = { ...PLAN, problem: 'small-2 is routed to none of the vendors this setting orders: fake-c' };
+    const refuse = (sent: Sent): Refusal | undefined => (sent.dry && sent.body.refs?.length ? { status: 422, code: 'invalid', message: 'the plan cannot be made' } : undefined);
+    await open('#/replace?from=large-1&to=small-2', [REPLY, stuck], { refuse });
+    const why = await within(table('Operations')).findByText(stuck.problem);
+    expect(why.previousElementSibling?.getAttribute('data-tone')).toBe('fail');
+    expect((await screen.findByText('the plan cannot be made')).className).toBe('dlg-err');
+    expect(document.querySelector('.rp-err')).toBeNull();
+  });
+
+  it('tells two places of one name apart for a screen reader: an operation and its variant', async () => {
+    const variant = at('operation/support.reply#/variants/1/settings/model', { field: 'variant low-thinking model' });
+    await open('#/replace?from=large-1&to=small-2', [REPLY, variant]);
+    await screen.findByRole('button', { name: 'Apply 1 change' });
+    expect(bands()).toEqual(['Operations1', 'Variants1']);
+    expect(within(table('')).getAllByRole('checkbox').slice(1).map((c) => c.getAttribute('aria-labelledby')!.split(' ')
+      .map((id) => document.getElementById(id)?.textContent).join(' '))).toEqual(['Select support.reply, Its model', 'Select support.reply, Variant low-thinking']);
+  });
+
+  it('marks a fact every model agrees on with a chip after the new model\'s value', async () => {
+    await open('#/replace?from=large-1&to=small-2', [REPLY], { to: facts('small-2') });
+    const compare = await screen.findByRole('table', { name: 'Old and new model' });
+    const price = within(compare).getByRole('row', { name: /Price per 1M tokens/ });
+    expect([...price.querySelectorAll('td')].map((td) => td.querySelector('.chip')?.textContent)).toEqual([undefined, 'Same']);
+    // Two unknown contexts are not the same fact.
+    expect(within(compare).getByRole('row', { name: /Context/ }).querySelector('.chip')).toBeNull();
+  });
+
+  it('reads the picked model from an address that changes under it', async () => {
+    const { sent } = await open('#/replace?from=large-1&to=small-2', [REPLY]);
+    await waitFor(() => expect(sent[0]?.body.to).toBe('small-2'));
+    const before = sent.length;
+    await act(async () => {
+      window.location.hash = '#/replace?from=large-1&to=mid-1';
+    });
+    await waitFor(() => expect(sent[before]?.body).toEqual({ from: ['large-1'], to: 'mid-1', refs: [] }));
+    expect((screen.getByRole('combobox', { name: 'New model' }) as HTMLInputElement).value).toBe('mid-1');
   });
 });
 
@@ -525,25 +609,27 @@ describe('Replace page: the header, the empty states and the toast', () => {
 
   it('says how to pick a model when the address names none', async () => {
     await open('#/replace', []);
-    const empty = emptyOf('Pick the model to replace.');
+    const empty = emptyOf('Pick the model to replace');
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent)
-      .toBe('Open a model and press Replace everywhere, or tick models on the Models list and press Replace with...');
+      .toBe('Open a model and pick Replace everywhere, or tick models on the Models list and press Replace with...');
     const link = within(empty).getByRole('link', { name: 'Open Models' });
     expect([link.getAttribute('href'), link.className]).toEqual(['#/models', 'btn out']);
   });
 
   it('says a model that does not exist with a sentence and the way to Models', async () => {
     await open('#/replace?from=nope-9&to=large-1', []);
-    const empty = emptyOf('No model named nope-9.');
+    const empty = emptyOf('No model named nope-9');
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
-    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted.');
-    expect(within(empty).getByRole('link', { name: 'Open Models' }).className).toBe('btn out');
+    expect(empty.querySelector('.empty-b')?.textContent).toBe('It may have been renamed or deleted, or the address is mistyped.');
+    // The same way out as the model page's own missing state.
+    const all = within(empty).getByRole('link', { name: 'All models' });
+    expect([all.getAttribute('href'), all.className]).toEqual(['#/models', 'btn out']);
   });
 
   it('tells a reader who may replace the model', async () => {
     await open('#/replace?from=large-1&to=small-2', [REPLY], {}, [reader]);
-    const empty = emptyOf('Replacing a model needs the change role.');
+    const empty = emptyOf('Replacing a model needs the change role');
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     expect(empty.querySelector('.empty-b')?.textContent).toBe('A person with the change role can replace large-1.');
     expect(within(empty).getByRole('link', { name: 'Open Models' }).getAttribute('href')).toBe('#/models');
@@ -567,7 +653,8 @@ describe('Replace page: the header, the empty states and the toast', () => {
     expect(toasts()).toEqual(['Replaced large-1 with small-2.']);
     // The address stays: the result card is this page.
     expect(location.hash).toBe('#/replace?from=large-1&to=small-2');
-    expect(within(done).getByRole('button', { name: 'Undo' })).toBeTruthy();
+    // One action has one label: the card's button says what the toast's does.
+    expect(within(done).getByRole('button', { name: 'Undo all 2' })).toBeTruthy();
     expect(within(done).getByRole('link', { name: 'One entry in history' }).className).toBe('link');
     await user.click(within(toastHost()).getByRole('button', { name: 'Undo all 2' }));
     expect(screen.getAllByRole('dialog', { name: 'Undo set 12' })).toHaveLength(1);
@@ -581,13 +668,53 @@ describe('Replace page: the header, the empty states and the toast', () => {
     await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
     const done = await screen.findByRole('status', { name: '2 changes applied' });
     expect(toasts()).toHaveLength(1);
-    await user.click(within(done).getByRole('button', { name: 'Undo' }));
+    await user.click(within(done).getByRole('button', { name: 'Undo all 2' }));
     await user.click(screen.getByRole('button', { name: 'Confirm undo' }));
     expect(await screen.findByText('Undone: 2 changes reverted.')).toBeTruthy();
     expect(toasts()).toEqual([]);
     await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
     await screen.findByRole('status', { name: '2 changes applied' });
     expect(toasts()).toEqual(['Replaced large-1 with small-2.']);
+  });
+
+  // An apply the server answers only once the test lets it: the person has time to leave first.
+  // left is true once the address leaveTo is drawn: the flow that applied is gone by then.
+  async function slowApply(leaveTo: string, left: () => boolean) {
+    const s = server([REPLY, PLAN]);
+    let answer = () => {};
+    const waited = new Promise<void>((done) => { answer = done; });
+    const held: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/models/replace',
+      reply: async (req, match) => {
+        if (req.query.get('dry_run') !== 'true') await waited;
+        return s.route.reply(req, match);
+      },
+    };
+    const { user } = await renderSettled({ hash: '#/replace?from=large-1&to=small-2', routes: [held, SPEND, ...registry] });
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    act(() => navigate(leaveTo));
+    // The address is read on its own event, so the answer waits for the new one to be drawn.
+    await waitFor(() => expect(left()).toBe(true));
+    await act(async () => {
+      answer();
+      await waited;
+    });
+    await waitFor(() => expect(s.sent.filter((x) => !x.dry)).toHaveLength(1));
+  }
+
+  it('says a replacement that was answered after the person left, with no Undo that would open nothing', async () => {
+    // Another screen: the flow is gone, so nothing could draw the undo dialog.
+    await slowApply('#/models', () => screen.queryByRole('heading', { level: 1, name: 'Models' }) !== null);
+    await waitFor(() => expect(toasts()).toEqual(['Replaced large-1 with small-2.']));
+    expect(within(toastHost()).queryByRole('button', { name: /^Undo/ })).toBeNull();
+  });
+
+  it('gives no Undo either when the person moved on to another new model before the answer', async () => {
+    // The same screen to the toast host, but another flow: the one that applied is gone.
+    await slowApply('#/replace?from=large-1&to=small-3', () => (screen.getByRole('combobox', { name: 'New model' }) as HTMLInputElement).value === 'small-3');
+    await waitFor(() => expect(toasts()).toEqual(['Replaced large-1 with small-2.']));
+    expect(within(toastHost()).queryByRole('button', { name: /^Undo/ })).toBeNull();
+    expect(screen.queryByRole('status', { name: '2 changes applied' })).toBeNull();
   });
 
   it('says a single change in a plain toast, with no Undo', async () => {

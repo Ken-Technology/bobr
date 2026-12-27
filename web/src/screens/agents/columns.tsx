@@ -4,7 +4,7 @@
 // What the Agents, API keys and People tabs add to the keys table: a key's state for its status icon, each
 // caller's error rate over the last 7 days, and the role and the quota as cells of one line.
 import type { ReactElement } from 'react';
-import type { APIKey } from '../../api/types';
+import type { APIKey, Change } from '../../api/types';
 import { ago, count, money, percent } from '../../lib/format';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
@@ -16,7 +16,7 @@ import { grantWords } from '../keys/grants';
 import { ROLES } from '../keys/NewKey';
 import { atLimitWords, limitText, perWindow, type Quota } from '../keys/quota';
 import type { Spender } from '../keys/spenders';
-import { callerLink } from '../spend/data';
+import { callsHref, formerByKey } from './agent';
 import { clientLabel } from './clients';
 
 export type KeyStateName = 'active' | 'idle' | 'stale' | 'blocked' | 'unused' | 'revoked';
@@ -76,6 +76,28 @@ export function errorRates(r: QueryResult | undefined): Map<string, ErrorRate> {
     const rate = row.values[rateAt];
     if (row.keys[0] === '_other' || !calls || rate === null || rate === undefined) continue;
     out.set(row.keys[0], { calls, rate });
+  }
+  return out;
+}
+
+// ratesByKey gives a renamed key the calls it made under its former names: the query counts a caller as its calls
+// name it, and a call keeps the name its key had when it was made. changes are the key change rows. The rate of
+// the sum is the failed calls of every name over the calls of every name.
+export function ratesByKey(rates: Map<string, ErrorRate>, changes: Change[]): Map<string, ErrorRate> {
+  const former = formerByKey(changes);
+  if (!former.size) return rates;
+  const out = new Map(rates);
+  for (const [name, had] of former) {
+    let calls = 0;
+    let failed = 0;
+    for (const n of [name, ...had]) {
+      const r = rates.get(n);
+      if (!r) continue;
+      calls += r.calls;
+      failed += r.calls * r.rate;
+      out.delete(n);
+    }
+    if (calls > 0) out.set(name, { calls, rate: failed / calls });
   }
   return out;
 }
@@ -140,8 +162,9 @@ export function QuotaLine({ q }: { q: Quota }): ReactElement {
 }
 
 // AgentLink is a key's name in a list: the link to its page, and on hover or keyboard focus a card with what the
-// reader wants next: how much it did, its state, and the ways on.
-export function AgentLink({ row, state, rate, now }: { row: Spender; state: KeyState; rate?: ErrorRate; now: Date }): ReactElement {
+// reader wants next: how much it did, its state, and the ways on. former are the names a renamed key had: its
+// calls open under them too.
+export function AgentLink({ row, state, rate, now, former = [] }: { row: Spender; state: KeyState; rate?: ErrorRate; now: Date; former?: string[] }): ReactElement {
   const to = href('agents', row.name);
   const k = row.key;
   const rows: HoverCardRow[] = [];
@@ -156,7 +179,7 @@ export function AgentLink({ row, state, rate, now }: { row: Spender; state: KeyS
           {rate && <Chip size="sm">{percent(rate.rate)} errors</Chip>}
         </>
       )}
-      links={[{ label: 'Open agent', href: to }, { label: 'Open its calls', href: callerLink(row.name, now) }]}>
+      links={[{ label: 'Open agent', href: to }, { label: 'Open its calls', href: callsHref(row.name, former, now) }]}>
       <a className="ent ky-ell" href={to} title={k ? `${row.name}, ${k.prefix}…` : row.name}>{row.name}</a>
     </HoverCard>
   );

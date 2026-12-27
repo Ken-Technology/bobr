@@ -3,9 +3,10 @@
 
 // What an agent's page asks the server, and how it reads the answers.
 import type { Change, SpendRow } from '../../api/types';
-import { count, delta, duration, money, NONE, percent } from '../../lib/format';
+import { count, dateShort, delta, duration, money, NONE, percent } from '../../lib/format';
 import { termOf } from '../../ui/filter';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
+import { callerLink, callsLink, monthOf } from '../spend/data';
 
 const DAY = 86_400_000;
 
@@ -24,6 +25,26 @@ export function formerNames(changes: Change[], name: string): string[] {
     if (c.kind === 'key' && c.name === name && c.renamed_from && c.renamed_from !== name && !out.includes(c.renamed_from)) out.push(c.renamed_from);
   }
   return out;
+}
+
+// formerByKey is formerNames for every renamed key at once, by the name the key has now: a list reads it per row.
+export function formerByKey(changes: Change[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const c of changes) {
+    if (c.kind !== 'key' || !c.renamed_from || c.renamed_from === c.name) continue;
+    const had = out.get(c.name) ?? [];
+    if (!had.includes(c.renamed_from)) out.set(c.name, [...had, c.renamed_from]);
+  }
+  return out;
+}
+
+// callsHref is the caller's calls this month on the Calls page, as callerLink is, under every name a renamed key
+// had (former, as formerNames reads them): the Calls page matches a caller as written too. A key that was never
+// renamed keeps callerLink's address.
+export function callsHref(name: string, former: string[], now: Date): string {
+  if (!former.length) return callerLink(name, now);
+  const m = monthOf(null, now);
+  return callsLink(m.start, m.end, { q: callerTerm(name, former) });
 }
 
 // renamedTo is the name the key once called former has now, or undefined when no key was renamed from it.
@@ -92,6 +113,32 @@ export function dailySpend(rows: SpendRow[], now: Date): { buckets: string[]; we
     week: days.map((t) => cost.get(dayOf(t)) ?? 0),
     before: days.map((t) => cost.get(dayOf(t - 7 * DAY)) ?? 0),
   };
+}
+
+// OPS_LIMIT is the most keys one spend read keeps. The read of an agent's operations asks for them all: the
+// server keeps the costliest, and the card ranks by calls, so a cut there could drop the busiest operation.
+export const OPS_LIMIT = 1000;
+
+// OperationBar is one line of Calls by operation: an operation, or with no key the sum of the rest.
+export interface OperationBar { key?: string; calls: number }
+
+// callsByOperation ranks a caller's operations by calls and keeps the top busiest. The rest is one last bar
+// with no key: the operations past the top, the server's own others row, and the calls that name no
+// operation. total is every call, so it is the same count as the page's Calls tile.
+export function callsByOperation(rows: SpendRow[], top = 10): { bars: OperationBar[]; total: number } {
+  const named = rows.filter((r) => !r.others && r.key && r.calls > 0).sort((a, b) => b.calls - a.calls || (a.key! < b.key! ? -1 : 1));
+  const bars: OperationBar[] = named.slice(0, top).map((r) => ({ key: r.key!, calls: r.calls }));
+  const total = rows.reduce((n, r) => n + Math.max(0, r.calls), 0);
+  const rest = total - bars.reduce((n, b) => n + b.calls, 0);
+  if (rest > 0) bars.push({ calls: rest });
+  return { bars, total };
+}
+
+// dayLabel is one of dailySpend's buckets, a UTC day, as "Dec 15". dateShort reads local time, so it gets the
+// local midnight of that date: west of UTC the day's own midnight is the evening before.
+export function dayLabel(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  return dateShort(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toISOString());
 }
 
 // recentTraceIds is the first n distinct trace ids of a caller's calls, newest first as the calls come.

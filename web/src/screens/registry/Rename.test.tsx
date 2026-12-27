@@ -117,7 +117,8 @@ describe('Rename from an object page', () => {
   it('puts Rename first in the More menu on a model page', async () => {
     const { user } = await renderSettled({ routes: demo, hash: '#/models/embed-1' });
     await user.click(screen.getByRole('button', { name: 'More for model embed-1' }));
-    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate']);
+    // Replace everywhere is the header's third rare action: the page keeps one filled button, Edit.
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Rename', 'Duplicate', 'Replace everywhere']);
   });
 
   it('says the change was a rename, on the page and in the history', async () => {
@@ -132,7 +133,8 @@ describe('Rename from an object page', () => {
     await act(async () => {
       location.hash = '#/history';
     });
-    expect(await screen.findAllByText((_, el) => el?.className === 'what' && el.textContent === 'Renamed from lead.fit.')).toHaveLength(1);
+    // History's row leads with the same sentence, on its one line.
+    expect(await screen.findAllByText((_, el) => el?.className === 'hs-line' && el.textContent === 'Renamed from lead.fit.')).toHaveLength(1);
   });
 
   it('shows the refusal when the new name is taken', async () => {

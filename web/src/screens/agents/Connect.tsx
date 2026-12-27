@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Connect an agent: #/agents?connect= is a grid of clients, and #/agents?connect=<client> that client's sheet
-// over it: its role, a key made in place and shown once, the client's config with the address and the key
-// filled in, the skills, and a wait until the agent is seen.
+// over it: its role, a key made in place under a name and an optional note and shown once, the client's config
+// with the address and the key filled in, the skills, and a wait until the agent is seen.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import type { APIKey, Role4Key } from '../../api/types';
@@ -93,8 +93,9 @@ function ConnectSheet({ client: c, onClose }: { client: ConnectClient; onClose()
       )}
       <Section number title="Name and key" hint={agent ? 'Made here, for this agent. bobr keeps only its hash.' : 'Made here. bobr keeps only its hash.'}>
         {/* The line for a key the person has names the section that reads it, and a sheet with no Config has none.
-            A key whose create outlives the sheet is in the list at once: the list reads again (keyMade). */}
-        <KeyStep made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client}
+            A key whose create outlives the sheet is in the list at once: the list reads again (keyMade). The note
+            typed under the name is the reason the key's history keeps. */}
+        <KeyStep made={made} defaultName={suggestName(c.slug, session.principal?.name ?? '')} role={role} client={client} note
           ownKeyLine={c.where ? OWN_KEY : null} onCreated={keyMade} onMade={(key) => setMade({ ...key, role })} />
       </Section>
       {c.where && (

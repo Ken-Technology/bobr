@@ -102,10 +102,12 @@ describe("an object's Changes card and its change set", () => {
     const page: FixtureRoute = {
       method: 'GET', path: '/admin/v1/changes', reply: () => ({ body: { changes: [created], next_cursor: '', change_sets: [] } }),
     };
-    await renderSettled({ routes: [page, ...demo], hash: '#/history' });
-    const entry = (await screen.findByText('Created the model.')).closest('.chg') as HTMLElement;
-    expect(entry.querySelectorAll('.what')).toHaveLength(entryWords(created).length);
-    expect(entry.querySelectorAll('.what').length).toBeGreaterThanOrEqual(4);
-    expect(within(entry).queryByRole('button', { name: /more changes$/ })).toBeNull();
+    // History's row says the first sentence and how many follow; the change opened beside the list draws them all.
+    await renderSettled({ routes: [page, ...demo], hash: '#/history?change=9' });
+    const said = within(await screen.findByRole('complementary', { name: 'model small-1' })).getByRole('list', { name: 'What changed' });
+    expect(within(said).getAllByRole('listitem')).toHaveLength(entryWords(created).length);
+    expect(within(said).getAllByRole('listitem').length).toBeGreaterThanOrEqual(4);
+    expect(within(said).getByText('Created the model.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /more changes$/ })).toBeNull();
   });
 });
