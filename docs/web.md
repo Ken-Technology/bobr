@@ -71,7 +71,7 @@ An object's page draws `PageHeader` (`web/src/ui/kit.tsx`) itself: `crumbs` back
 <PageHeader icon="bot" title={name} crumbs={[{ label: 'Agents', href: href('agents') }]} idChip={key.id} actions={menu} />
 ```
 
-A tab can carry a count, how many things its page lists. One rule decides which tabs do, in `TAB_COUNTS` of `web/src/shell/counts.tsx`: a tab whose page is a list of things people set up (operations, budgets, judges) has a count, and a tab over a stream (calls, runs, a dashboard, an overview) has none. A new tab adds its line there, a count or `STREAM`; a test fails until it does. The count is drawn muted after the label and is part of the tab's name ("Vendors 3"). A number that is not known yet is not drawn, and neither is 0.
+A tab can carry a count, how many things its page lists. One rule decides which tabs do, in `TAB_COUNTS` of `web/src/shell/counts.tsx`: a tab whose page is a list of things people set up (operations, budgets, judges) has a count, and a tab over a stream (calls, runs, a dashboard, an overview) has none. Tenants has none either: its list is put together from every tenant key and every pick, which the server sends a page at a time, so no single bounded request holds the number, and the list says how many at its foot. A new tab adds its line there, a count or `STREAM`; a test fails until it does. The count is drawn muted after the label and is part of the tab's name ("Vendors 3"). A number that is not known yet is not drawn, and neither is 0.
 
 Every tab of a section shows its count on every tab of that section. A page passes the header the number of each tab whose list it reads, by tab path, `undefined` while it reads. The shell reads the tabs no page names, with the request their list makes:
 

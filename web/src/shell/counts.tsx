@@ -3,7 +3,7 @@
 
 // The count on a section's tabs, one rule for every section. A tab whose page lists things people set up
 // (operations, budgets, judges) says how many there are; a tab over a stream (calls, runs, a dashboard, an
-// overview) says none. TAB_COUNTS names every tab of the sidebar's sections with one or the other, and
+// overview) says none, and neither does Tenants, whose number no one bounded request holds. TAB_COUNTS names every tab of the sidebar's sections with one or the other, and
 // counts.test.tsx fails for a tab it leaves out, so a new section cannot skip the rule.
 //
 // Every tab of a section shows its count on every tab of that section. A page that reads a tab's list tells the
@@ -18,7 +18,6 @@ import type { Query } from '../api/client';
 import type { components } from '../api/schema';
 import type { ApiObject, ObjectKind } from '../api/types';
 import { useSharedGet } from '../lib/objects';
-import { isNotBuilt, since30, summarize, useAll } from '../screens/tenants/tenants';
 import { type Session, useSession } from '../session/session';
 import { type Section, SECTIONS, visibleTabs } from './sections';
 
@@ -40,40 +39,11 @@ const size = (rows: unknown): number | undefined => (Array.isArray(rows) ? rows.
 // objects counts a kind's objects, the list every picker of the kind shares.
 const objects = (kind: ObjectKind): UseCount => listed<ApiObject[]>(`/admin/v1/objects/${kind}`, size);
 
-// useTenants counts the tenants as their list does (screens/tenants summarize): each tenant with spend in the last
-// 30 days, a live key, a pick or a quota. A list its page shows as not built yet counts as empty; one that failed
-// leaves the number unknown.
-const useTenants: UseCount = () => {
-  const [since] = useState(() => since30());
-  const spend = useSharedGet<S['SpendReport']>('/admin/v1/spend', { by: 'tenant', since, limit: 1000 });
-  const quotas = useSharedGet<S['QuotaList']>('/admin/v1/quotas');
-  const keys = useAll<Parameters<typeof summarize>[0]['keys'][number]>('/admin/v1/tenant-keys', 'keys');
-  const picks = useAll<Parameters<typeof summarize>[0]['picks'][number]>('/admin/v1/picks', 'picks');
-  const reload = useCallback(() => {
-    spend.reload();
-    quotas.reload();
-    keys.reload();
-    picks.reload();
-  }, [spend.reload, quotas.reload, keys.reload, picks.reload]);
-  const stub = (e: unknown) => e === undefined || isNotBuilt(e);
-  const read = !keys.loading && !picks.loading && stub(keys.error) && stub(picks.error)
-    && (spend.data !== undefined || spend.error !== undefined) && (quotas.data !== undefined || quotas.error !== undefined);
-  const n = useMemo(() => (read ? summarize({
-    spend: spend.data?.rows ?? undefined,
-    keys: keys.items,
-    picks: picks.items,
-    overrides: [],
-    stale: NO_STALE,
-    quotaTenants: quotas.data?.quotas.flatMap((q) => (q.tenant !== undefined ? [q.tenant] : [])),
-  }).length : undefined), [read, spend.data, keys.items, picks.items, quotas.data]);
-  return { n, reload };
-};
-const NO_STALE = new Map<string, boolean | undefined>();
-
 // PAGE says the tab's own page counts it, on every tab of its section: Agents, API keys and People are one list
 // (screens/keys), which splits its rows by kind and tells the header all three.
 export const PAGE = 'page';
-// STREAM is a tab over a stream, or a page that lists nothing: it has no count.
+// STREAM is a tab over a stream, or a page that lists nothing: it has no count. Neither has a tab whose list no
+// one bounded request counts (Tenants).
 export const STREAM = null;
 
 // TAB_COUNTS is every tab of the sidebar's sections, by its path, in the sections' order: how its count is read,
@@ -108,7 +78,11 @@ export const TAB_COUNTS: Record<string, UseCount | typeof PAGE | typeof STREAM> 
   datasets: listed<S['DatasetList']>('/admin/v1/eval/datasets', (a) => size(a.datasets)),
   spend: STREAM,
   budgets: listed<S['BudgetList']>('/admin/v1/budgets', (a) => size(a.budgets)),
-  tenants: useTenants,
+  // A list of things, with no number: the tenants are every tenant with spend, a live key, a pick or a quota, and
+  // no request the server bounds holds that. The spend report and the quotas leave out a tenant with only a key
+  // or a pick, and the keys and the picks come a page at a time (screens/tenants readAll: up to 20 pages of 500
+  // each), which is too much to read on every tab of Spend for one figure. Its list says how many at its foot.
+  tenants: STREAM,
 };
 
 // Counts is what a header gets from the shell: the last number each tab of the open section had, a way to tell
