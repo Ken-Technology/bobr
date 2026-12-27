@@ -1250,6 +1250,33 @@ describe('DataTable, the refreshed row', () => {
     expect(css).toContain('.dtbl.brief th:not(:first-child):not(:last-child),.dtbl.brief td:not(:first-child):not(:last-child){padding-left:6px;padding-right:6px}');
   });
 
+  it('keeps the second line of a brief table\'s phone row when asked (twoLine)', async () => {
+    const cols: Column<Op>[] = [ICON, { ...COLUMNS[0], phone: 'title' }, { ...COLUMNS[2], phone: 'line' }, { ...COLUMNS[1], phone: 'end' }];
+    const { rerender } = render(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" brief twoLine />);
+    expect(screen.getByRole('table', { name: 'Operations' }).className).toBe('dtbl brief two has-sort');
+    // Only a brief table has the one-line row to take back: another table is left as it is.
+    rerender(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" twoLine />);
+    expect(screen.getByRole('table', { name: 'Operations' }).className).toBe('dtbl has-sort');
+    const css = await sheet();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // A row whose cells have no other page to be read on (a tenant's keys): the row wraps again, as every other
+    // table's phone row does, its cells come back after the break, also in a row with something after its name,
+    // and each says its label. The header stays off, as in any brief table.
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row{flex-wrap:wrap;min-height:0;padding:11px 16px 12px;gap:6px 8px}');
+    expect(phone).toContain('.dtbl.brief.two.can-sel .dtbl-row,.dtbl.brief.two .dtbl-row:has(> .dtbl-ic){padding-left:44px}');
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row::before{display:block}');
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row > .dtbl-ic{top:11px;bottom:auto;left:16px;height:21px}');
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row > td:not(.dtbl-ic){order:4}');
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row > .dtbl-aside{order:2;color:var(--muted);font-size:12.5px}');
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside):not(.dtbl-nil){display:inline-flex}');
+    expect(phone).toContain('.dtbl.brief.two .dtbl-named > .dtbl-lbl{position:static;width:auto;height:auto;overflow:visible;clip-path:none}');
+    expect(phone).toContain('.dtbl.brief.two .dtbl-row > .dtbl-named{align-items:baseline}');
+    // After the one-line rules they take back, and only on a phone: a wide brief table is the same with it.
+    expect(phone.indexOf('.dtbl.brief.two .dtbl-row{')).toBeGreaterThan(phone.indexOf('.dtbl.brief .dtbl-row:has(.dtbl-after) > td:not(.dtbl-ic):not(.dtbl-aside){display:none}'));
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('.dtbl.brief.two');
+    expect(phone).toContain('.dtbl.brief thead{display:none}');
+  });
+
   it('leaves a cell with no value out of a phone row, with its label; the wide table keeps the dash', async () => {
     // "Chunk –" said nothing: on a phone the row holds only what has a value.
     const cols: Column<Op>[] = [
