@@ -78,8 +78,10 @@ describe('review screen', () => {
     renderWithApp({ hash: '#/review', routes: reviewRoutes() });
     await findItem('fake-a/swift-latest');
     const tabs = screen.getByRole('navigation', { name: 'Models' });
-    expect(within(tabs).getAllByRole('link').map((a) => a.textContent)).toEqual(['Models', 'Vendors', 'Catalog', 'Families', 'Review']);
-    expect(within(tabs).getByRole('link', { name: 'Review' }).getAttribute('aria-current')).toBe('page');
+    expect(within(tabs).getAllByRole('link').map((a) => (a.firstChild?.textContent ?? '').trim())).toEqual(['Models', 'Vendors', 'Catalog', 'Families', 'Review']);
+    // Its tab says how many items are open, the number the Show switch has.
+    const open = within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { pressed: true }).textContent!.replace('Open ', '');
+    await waitFor(() => expect(within(tabs).getByRole('link', { current: 'page' }).textContent).toBe(`Review ${open}`));
     expect(within(tabs).getByRole('link', { name: 'Families' }).getAttribute('href')).toBe('#/families');
     expect(screen.queryByRole('group', { name: 'Catalog' })).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' }).textContent).toBe('demo/Models/Review');
