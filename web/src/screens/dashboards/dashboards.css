@@ -29,6 +29,8 @@
 .dash-tiles{flex:none;margin-bottom:14px}
 .dash-grid{flex:none}
 .dash-num{margin:auto 0;padding:18px 0;color:var(--text);font-size:30px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+/* a range with no value: the faint dash of an empty cell, so it does not read as a minus sign */
+.dash-num.dash-none{color:var(--faint)}
 
 @media (max-width:767px){
   /* the strip starts where the header does; the kit fades the end that has more to scroll to ([data-more]) */

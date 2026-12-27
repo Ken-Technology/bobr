@@ -19,7 +19,7 @@ import { bysOf, TRACE_MEASURES, traceMeasure } from '../traces/list';
 import type { DashAddress } from './address';
 import { DASH_FIELDS } from './DashBar';
 import { DashChart } from './DashChart';
-import { subtitleOf } from './DashGrid';
+import { emptyOf, subtitleOf } from './DashGrid';
 import { planFor, type Scope, shapeOf, windowOf } from './plan';
 import type { ChartDef, DashboardChart } from './presets';
 import { headTotal } from './total';
@@ -70,15 +70,26 @@ export function problemOf(d: Draft): string {
   return '';
 }
 
-// chartOf is the chart the draft stores. A number is not split, so it keeps no grouping.
-export function chartOf(d: Draft): DashboardChart {
+// alsoOf are the measures a stored chart draws after its first: the form has no control for them.
+const alsoOf = (c?: DashboardChart): string[] => c?.query.measures?.slice(1) ?? [];
+
+// chartOf is the chart the draft stores. A number is not split, so it keeps no grouping. from is the stored
+// chart being changed: the draft starts from its query and overwrites only what the form holds, the first
+// measure, the first grouping and the filter. So a chart made through the API keeps its other measures, its
+// grain, its second grouping and its window. Another metric makes a chart of that metric alone: the measures
+// and the grain that went with the old one go, and a second grouping stays when the new metric's grain has it.
+export function chartOf(d: Draft, from?: DashboardChart): DashboardChart {
   const split = d.by !== NONE && d.type !== 'number';
-  return {
-    title: d.title.trim() || titleOf(split ? d : { ...d, by: NONE }),
-    type: d.type,
-    span: d.span,
-    query: { measures: [d.measure], ...(split ? { by: [d.by] } : {}), ...(d.where.trim() ? { where: d.where.trim() } : {}) },
-  };
+  const was = from?.query ?? {};
+  const kept = was.measures?.[0] === d.measure;
+  const query: DashboardChart['query'] = { ...was, measures: kept ? [d.measure, ...alsoOf(from)] : [d.measure] };
+  if (!kept) delete query.grain;
+  const second = (was.by ?? []).slice(1).filter((b) => b !== d.by && dimsOf(d.measure).some((x) => x.name === b));
+  if (split) query.by = [d.by, ...second];
+  else delete query.by;
+  if (d.where.trim()) query.where = d.where.trim();
+  else delete query.where;
+  return { ...from, title: d.title.trim() || titleOf(split ? d : { ...d, by: NONE }), type: d.type, span: d.span, query };
 }
 
 // Preview draws the draft as its card will be: its own request over the dashboard's range and filter, with
@@ -99,8 +110,8 @@ function Preview({ chart, address }: { chart?: DashboardChart; address: DashAddr
       <p>{c ? `Over the dashboard's range${address.where.trim() ? ' and filter' : ''}, grouped as the chart is saved.` : 'Pick a metric to see the chart here.'}</p>
       {c && a && (
         <ChartCard title={c.title} subtitle={subtitleOf(c, scope)} loading={a.loading} error={a.error}
-          empty={none ? (ofTraces(c.query.measures?.[0] ?? '') ? 'No traces in this range' : 'No calls in this range') : undefined}
-          total={shape && c.type !== 'number' ? headTotal(shape.total, shape.unit) : undefined}>
+          empty={none ? emptyOf(c, scope) : undefined}
+          total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined}>
           {shape && <DashChart chart={c} shape={shape} scope={scope} buckets={plan.buckets} now={clock.now} height={220} links={false} />}
         </ChartCard>
       )}
@@ -128,11 +139,16 @@ export function AddChart({ editing, address, views, onSave, onClose }: {
   const unchanged = editing !== undefined && same(d, draftOf(editing));
   const waits = problem !== '' || unchanged;
   const things = ofTraces(d.measure) ? 'traces' : 'calls';
+  // A chart stored with more measures than the form's one: the sheet says so, and what another metric does to them.
+  const also = alsoOf(editing).map(measureLabel).join(', ');
+  const alsoHint = !also ? undefined
+    : editing?.query.measures?.[0] === d.measure ? `This chart also draws ${also}. Another metric makes it a chart of that metric alone.`
+      : `Saving makes this a chart of ${measureLabel(d.measure)} alone: it no longer draws ${also}.`;
   const save = () => {
     if (waits || busy) return;
     setBusy(true);
     setError('');
-    onSave(chartOf(d)).then(onClose, (e: unknown) => {
+    onSave(chartOf(d, editing)).then(onClose, (e: unknown) => {
       setBusy(false);
       setError(e instanceof Error ? e.message : 'The chart was not saved.');
     });
@@ -154,7 +170,7 @@ export function AddChart({ editing, address, views, onSave, onClose }: {
 
   return (
     <Sheet title={editing ? 'Edit chart' : 'Add chart'} onClose={onClose}
-      preview={<Preview chart={d.measure ? chartOf(d) : undefined} address={address} />}
+      preview={<Preview chart={d.measure ? chartOf(d, editing) : undefined} address={address} />}
       // A save the server refused: its message stays in view under the form.
       footer={error ? <span className="dash-err" role="alert">{error}</span> : undefined}
       primary={(
@@ -168,7 +184,7 @@ export function AddChart({ editing, address, views, onSave, onClose }: {
             <Combobox value={from} placeholder="Pick a view to copy" options={saved.map((v) => ({ value: v.name, label: viewWords(v.name) }))} onChange={copy} />
           </Field>
         )}
-        <Field label="Metric">
+        <Field label="Metric" hint={alsoHint}>
           <Combobox value={d.measure || null} placeholder="Pick a metric" options={METRICS} onChange={(m) => m && pick(m)} />
         </Field>
         <Field label="Group by" error={needsBy(d) ? 'A bar list and a table need a grouping.' : undefined}
