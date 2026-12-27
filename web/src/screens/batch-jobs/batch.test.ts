@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { doneOf, etaOf, eventWords, type Job, type JobEvent, lanesOf, shortId, timelineOf, when } from './batch';
+import { doneOf, etaOf, eventWords, type Job, type JobEvent, kindWords, lanesOf, shortId, timelineOf, when } from './batch';
 import { batchData, chunk, detail, event, explain, job, T0 } from './fixtures';
 
 const min = (n: number) => T0 + n * 60_000;
@@ -69,7 +69,10 @@ describe('timelineOf', () => {
     expect(t.deadline).toBe(min(6));
     expect(t.to).toBe(min(6));
     const [batch, sync] = t.bars;
-    expect(batch).toMatchObject({ lane: 'batch', rows: 50, start: min(0), end: min(3), open: false, label: 'fake-a, 50 rows' });
+    expect(batch).toMatchObject({ lane: 'batch', rows: 50, start: min(0), end: min(3), open: false, label: 'fake-a@batch, 50 rows' });
+    // The lane is in the bar's words: no colour tells it.
+    expect(sync.label).toBe('fake-a@sync, 50 rows');
+    expect(timelineOf(escalated.job, { ...escalated, chunks: [{ ...escalated.chunks[0], rows: 1 }] }, new Date(min(30))).bars[0].label).toBe('fake-a@batch, 1 row');
     expect(sync).toMatchObject({ lane: 'sync', rows: 50, start: min(3), end: min(4), open: false });
     expect(t.marks).toEqual([
       { kind: 'cancel_point', at: min(3), bar: batch.id },
@@ -120,12 +123,15 @@ describe('eventWords', () => {
       .toBe('2 chunks · Lanes sync, flex · Cost $0.11');
   });
 
-  it('writes a date in the app\'s format: the time today, else the day and the time', () => {
+  it('writes a date as the lists do, in UTC: the time today, else the day and the time', () => {
     const now = new Date(min(30));
-    expect(eventWords(event({ detail: detail({ deadline_at: iso(60) }) }), now)).toBe(`Deadline ${when(iso(60), now)}`);
-    expect(when(iso(60), now)).toMatch(/^\d\d:\d\d$/);
+    expect(eventWords(event({ detail: detail({ deadline_at: iso(60) }) }), now)).toBe('Deadline 11:00 UTC');
+    expect(when(iso(60), now)).toBe('11:00');
     const later = new Date(min(3 * 24 * 60)).toISOString();
-    expect(eventWords(event({ detail: detail({ deadline_at: later }) }), now)).toMatch(/^Deadline [A-Z][a-z]{2} \d+, \d\d:\d\d$/);
+    expect(eventWords(event({ detail: detail({ deadline_at: later }) }), now)).toBe('Deadline Nov 28, 10:00 UTC');
+    // The day is the UTC day, whatever zone the browser is in: 23:30 UTC is still today at 10:30 UTC.
+    expect(when('2026-11-25T23:30:00Z', now)).toBe('23:30');
+    expect(when('2026-11-26T00:10:00Z', now)).toBe('Nov 26, 00:10');
   });
 
   it('leaves out the rows and the chunk the event\'s own columns show', () => {
@@ -157,6 +163,15 @@ describe('eventWords', () => {
 
   it('is empty with no detail', () => {
     expect(eventWords(event({ detail: undefined }))).toBe('');
+  });
+});
+
+describe('kindWords', () => {
+  it('says an event kind in words, as a sentence starts', () => {
+    expect(kindWords('created')).toBe('Created');
+    expect(kindWords('cancel_ahead')).toBe('Cancel ahead');
+    expect(kindWords('budget_exceeded')).toBe('Budget exceeded');
+    expect(kindWords('')).toBe('');
   });
 });
 

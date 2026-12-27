@@ -20,7 +20,8 @@ const open = (hash: string, routes: FixtureRoute[] = []) => renderWithApp({ rout
 const result = () => screen.findByRole('region', { name: 'Result' });
 const arm = (variant: string) => screen.getByRole('region', { name: `Variant ${variant}` });
 // rows are an arm's sent groups, each as its cells' text.
-const rows = (variant: string) => [...arm(variant).querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent));
+// rows are a variant's rows as its table's cells say them, without the column name a phone row shows before a value.
+const rows = (variant: string) => [...arm(variant).querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => (c.querySelector('.dtbl-v') ?? c).textContent));
 
 // patchedReport answers an experiment's report as the page fixtures do, with the body changed by edit.
 function patchedReport(name: string, edit: (r: ReportBody) => ReportBody): FixtureRoute {
@@ -40,7 +41,10 @@ describe('experiment result', () => {
     open('#/experiments/reply-thinking');
     const res = await result();
     await screen.findByRole('heading', { name: 'Split check' });
-    expect(res.querySelector('h2')!.textContent).toBe(REPLY);
+    // The server's sentence, its negative numbers with the minus sign the numbers under it have, not a hyphen;
+    // a name's hyphen stays.
+    expect(res.querySelector('h2')!.textContent).toBe(REPLY.replace('is -2.7%', 'is \u22122.7%').replace('interval -8.1%', 'interval \u22128.1%'));
+    expect(res.querySelector('h2')!.textContent).toContain('low-thinking');
     const cards = [...document.querySelectorAll('.exp-page .content .card')];
     expect(cards[0]).toBe(res);
     expect(within(cards[1] as HTMLElement).getByRole('heading', { level: 2 }).textContent).toBe('What each variant ran');
@@ -57,7 +61,7 @@ describe('experiment result', () => {
   it('shows the numbers the sentence reads', async () => {
     open('#/experiments/reply-thinking');
     const res = await result();
-    for (const t of ['-60 ms', 'interval -180 ms to +60 ms', '\u22122.7%', 'interval \u22128.1% to +2.7%', 'About 3,100', 'units per arm']) {
+    for (const t of ['\u221260 ms', 'interval \u2212180 ms to +60 ms', '\u22122.7%', 'interval \u22128.1% to +2.7%', 'About 3,100', 'units per arm']) {
       expect(within(res).getByText(t)).toBeTruthy();
     }
     expect(within(res).queryByText('Winner')).toBeNull();
@@ -82,11 +86,17 @@ describe('experiment result', () => {
     expect(within(arm('low-thinking')).getByRole('link', { name: 'support/reply-system' }).className.split(' ')).toContain('chip');
   });
 
-  it("names each cell's column, for the phone, where the rows stack", async () => {
+  it("draws what a variant ran in the kit's table, which names each cell's column for a phone row", async () => {
     open('#/experiments/reply-thinking');
     await result();
-    const labels = [...arm('low-thinking').querySelectorAll('tbody td')].map((td) => td.getAttribute('data-label'));
-    expect(labels).toEqual(['Model', 'Thinking', 'Prompt', 'Share']);
+    const table = within(arm('low-thinking')).getByRole('table', { name: 'What low-thinking ran' });
+    expect(table.classList.contains('dtbl')).toBe(true);
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Model', 'Thinking', 'Prompt', 'Share']);
+    // The model is the row's name; the cells after it carry their column's name for the phone.
+    const row = table.querySelector('tbody tr') as HTMLElement;
+    expect(within(row.querySelector('th.dtbl-title') as HTMLElement).getByRole('link', { name: 'large-1' })).toBeTruthy();
+    expect([...row.querySelectorAll('td .dtbl-lbl')].map((l) => l.textContent)).toEqual(['Thinking', 'Prompt', 'Share']);
+    expect(document.querySelector('.exp-table')).toBeNull();
   });
 
   it("adds each variant's shares up to 100", async () => {
@@ -214,8 +224,12 @@ describe('experiment result', () => {
     const sent = screen.getByRole('heading', { name: 'What each variant ran' });
     expect(b.compareDocumentPosition(sent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/^Phase 2, /).textContent).toContain('Verdict: untrustworthy');
-    expect(within(arm('default')).getByText('Not recorded')).toBeTruthy();
-    expect(within(arm('concise')).getByText('Not recorded')).toBeTruthy();
+    // Why nothing is recorded is text a person reads, on a phone too, not a tooltip.
+    const why = 'Not recorded. This report was stored before what each call sent was recorded.';
+    for (const name of ['default', 'concise']) {
+      const line = within(arm(name)).getByText(why);
+      expect(line.getAttribute('title')).toBeNull();
+    }
   });
 });
 

@@ -14,6 +14,8 @@
 .toast.err > svg{color:var(--red-dot)}
 .dark .toast.err > svg{color:var(--red-dot);background:none}
 .toast-m{flex:1;min-width:0;padding-right:6px}
+/* the link a toast's sentence leads on with, before its button: the toast's own color, underlined */
+.toast-l{flex:none;color:inherit;font-weight:500;text-decoration:underline;text-underline-offset:3px;border-radius:4px}
 .toast .btn.out{height:28px;background:transparent;color:var(--on-fill);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--on-fill) 28%,transparent)}
 .toast .btn.out:hover{background:color-mix(in srgb,var(--on-fill) 14%,transparent)}
 .toast .ibtn{width:28px;height:28px;color:color-mix(in srgb,var(--on-fill) 70%,transparent)}

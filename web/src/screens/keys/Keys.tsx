@@ -4,16 +4,16 @@
 // Agents, API keys and People, the three tabs of the Agents section: each is one list of what can spend
 // (KeysTable.tsx, and its bulk actions, KeysBulk.tsx). The header holds the two ways to add a caller: Connect an
 // agent, a flow of its own at #/agents?connect= (screens/agents/Connect.tsx), and New key, a sheet for an admin
-// (NewKey.tsx) that the address holds as ?new=, over the list as it was. The outline button comes first and the
+// (NewKey.tsx) that the address holds as ?new, over the list as it was. The outline button comes first and the
 // tab's filled one last, with its plus: Connect an agent on Agents, New key on API keys, none on People, where
 // nobody is made. A tab with no rows at all fills that action in its empty state, and the header's is an outline one.
 import { type ReactElement, useEffect, useState } from 'react';
 import { can, useSession } from '../../session/session';
-import { href, navigate, replaceHash } from '../../shell/route';
+import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Button } from '../../ui/kit';
 import { KeysTable, type TabCounts } from './KeysTable';
-import { NewKeyDialog } from './NewKey';
+import { NewKeyDialog, useNewKey } from './NewKey';
 
 export type KeysTab = 'agents' | 'keys' | 'people';
 
@@ -38,26 +38,12 @@ export function keyMade(): void {
   heard.forEach((read) => read());
 }
 
-// newKeyHref is a tab's address with the New key sheet open over it, the list's scope, filter and sort kept:
-// "#/keys?new=", "#/agents?sort=name&new=".
-export function newKeyHref(tab: KeysTab, query?: URLSearchParams): string {
-  const next = new URLSearchParams(query);
-  next.set('new', '');
-  return `${href(tab)}?${next.toString()}`;
-}
-
 export function Keys({ tab, query }: { tab: KeysTab; query: URLSearchParams }): ReactElement {
   const admin = can(useSession(), 'admin');
-  // The sheet is open while the address says so, for the one who can make a key. Closing it replaces its entry
-  // in the history with the list's, so Back never reopens it.
-  const newKey = admin && query.has('new');
-  const openNewKey = () => navigate(newKeyHref(tab, query));
-  const closeNewKey = () => {
-    const next = new URLSearchParams(query);
-    next.delete('new');
-    const rest = next.toString();
-    replaceHash(href(tab) + (rest ? `?${rest}` : ''));
-  };
+  // The sheet is open while the address holds ?new, for the one who can make a key (useNewKey): opening it is a
+  // step of the history, and closing it puts the list's address in its place, so Back never reopens it.
+  const [newKey, setNewKey] = useNewKey(query);
+  const openNewKey = () => setNewKey(true);
   // round counts the keys made here; each one reads the table again.
   const [round, setRound] = useState(0);
   const made = () => setRound((n) => n + 1);
@@ -79,7 +65,7 @@ export function Keys({ tab, query }: { tab: KeysTab; query: URLSearchParams }): 
     <div className="ky">
       <SectionHeader tab={tab} counts={counts} actions={tab === 'agents' ? <>{newKeyButton}{connectLink}</> : <>{connectLink}{newKeyButton}</>} />
       <KeysTable tab={tab} query={query} round={round} onNewKey={admin ? openNewKey : undefined} onCounts={setCounts} onEmpty={setEmpty} />
-      {newKey && <NewKeyDialog onClose={closeNewKey} onCreated={made} />}
+      {newKey && <NewKeyDialog onClose={() => setNewKey(false)} onCreated={made} />}
     </div>
   );
 }

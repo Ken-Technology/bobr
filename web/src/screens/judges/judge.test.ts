@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ApiObject, ModelThinking } from '../../api/types';
-import { canGrade, describeJudge, gradeProblem, judgeNotice, judgeProblem, kindText, panelLevels, rubricLine, runsWith, templateVars } from './judge';
+import { canGrade, describeJudge, gradeProblem, judgeMissing, judgeNotice, judgeProblem, kindText, panelLevels, rubricLine, runsWith, templateVars } from './judge';
+import { missingLine } from './Missing';
 import type { JudgeSpec } from './judges';
 
 const judge = (s: Partial<JudgeSpec> & Record<string, unknown> = {}): JudgeSpec => ({ rubric: 'helpful', kind: 'classify', model: 'large-1', ...s }) as JudgeSpec;
@@ -94,6 +95,24 @@ describe('judgeProblem', () => {
       { field: 'max_tokens', message: 'Longest reply: use a whole number, 0 or more.' },
       { field: 'template', message: 'Write the template, or pick Built-in.' },
     ]);
+  });
+});
+
+describe('judgeMissing', () => {
+  it("names what a new judge still needs, in the form's order", () => {
+    expect(judgeMissing({ kind: 'classify' } as JudgeSpec)).toEqual(['a rubric', 'a model']);
+    expect(judgeMissing({ kind: 'classify', rubric: 'helpful' } as JudgeSpec)).toEqual(['a model']);
+    expect(judgeMissing({ kind: 'classify', rubric: 'helpful', panel: [] } as JudgeSpec)).toEqual(["the panel's models"]);
+    expect(judgeMissing(judge())).toEqual([]);
+    expect(judgeMissing(judge({ model: undefined, panel: ['large-1'] }))).toEqual([]);
+    // A runner judge needs no model.
+    expect(judgeMissing(judge({ model: undefined, runner: 'cli/large-1' }))).toEqual([]);
+  });
+
+  it('says them in one sentence', () => {
+    expect(missingLine(['a name'])).toBe('Review and create waits for a name.');
+    expect(missingLine(['a name', 'a rubric'])).toBe('Review and create waits for a name and a rubric.');
+    expect(missingLine(['a name', 'a rubric', 'a model'])).toBe('Review and create waits for a name, a rubric and a model.');
   });
 });
 

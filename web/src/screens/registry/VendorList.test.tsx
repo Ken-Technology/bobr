@@ -34,12 +34,12 @@ const foot = () => document.querySelector('.lbody-foot [role="status"]')?.textCo
 const emptyOf = (title: string) => screen.getByText(title).closest('.empty') as HTMLElement;
 
 describe('vendor list: the header, the toolbar and the table', () => {
-  it('has one button in the header, New vendor, filled and with no icon', async () => {
+  it('has one button in the header, New vendor, filled and with the plus every create button has', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     const buttons = [...document.querySelectorAll('header.hdr .acts button')];
     expect(buttons.map((b) => b.textContent)).toEqual(['New vendor']);
     expect(buttons[0].classList.contains('pri')).toBe(true);
-    expect(buttons[0].querySelector('svg')).toBeNull();
+    expect(buttons[0].querySelector('svg')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add from preset' })).toBeNull();
     expect(page().querySelectorAll('.btn.pri')).toHaveLength(1);
   });
@@ -89,16 +89,94 @@ describe('vendor list: the header, the toolbar and the table', () => {
     expect(names()).toEqual(['fake-a', 'fake-b', 'fake-c', 'fake-j']);
   });
 
-  it('says where each column goes on a phone: three are left off, two show their label, the menu ends the row', async () => {
+  it('says where each column goes on a phone: a row is its name and one line, the adapter and the last change', async () => {
     await renderSettled({ routes: all, hash: '#/vendors' });
     const hidden = [...table().querySelectorAll('tr.dtbl-hd > th.hide-phone')].map((h) => h.textContent);
-    expect(hidden).toEqual(['Key and headers', 'Privacy', 'Price changes']);
+    expect(hidden).toEqual(['Key and headers', 'Privacy', 'Price changes', 'Your models']);
     const cells = [...rowOf('fake-a').children];
     const at = (header: string) => cells[heads().indexOf(header)];
-    expect(at('Last change').classList.contains('dtbl-named')).toBe(true);
-    expect(at('Your models').classList.contains('dtbl-named')).toBe(true);
+    // Neither shows its header: a tag and "New model, 2 h ago" say what they are, and the line stays one line.
+    expect(at('Last change').classList.contains('dtbl-named')).toBe(false);
     expect(at('Adapter and host').classList.contains('dtbl-named')).toBe(false);
     expect(cells[cells.length - 1].classList.contains('dtbl-aside')).toBe(true);
+  });
+
+  it('keeps each cell to one line: the host beside the adapter, one privacy pill and how many more, Needs you beside its change', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    const row = rowOf('fake-b');
+    // Nothing is stacked under another value.
+    expect(row.querySelector('.vb-sub')).toBeNull();
+    const host = within(row).getByText('fake-b.example.com');
+    expect(host.closest('.vb-one')?.querySelector('.chip')?.textContent).toBe('openai');
+    expect(host.getAttribute('title')).toBe('https://fake-b.example.com/v1');
+    expect(host.closest('.vb-one')?.getAttribute('title')).toBe('openai · https://fake-b.example.com/v1');
+    // The first claim is a pill, the rest a count whose tooltip and name say them.
+    const pills = [...row.querySelectorAll('.rg-badges .pill')].map((x) => x.textContent);
+    expect(pills).toEqual(['Zero retention on request', '+2']);
+    const more = within(row).getByText('+2');
+    expect(more.getAttribute('title')).toBe('No training on request, Region us');
+    expect(more.getAttribute('aria-label')).toBe('and No training on request, Region us');
+    // The key is the secret's name; how many headers go with it follows on the same line, said in words to a
+    // screen reader and in the cell's tooltip.
+    const key = within(row).getByText('fake-b-key').closest('.vb-one') as HTMLElement;
+    expect(key.textContent).toBe('fake-b-key+1');
+    expect(within(key).getByText('+1').getAttribute('aria-label')).toBe('1 extra header');
+    expect(key.getAttribute('title')).toBe('Key from secret fake-b-key. 1 extra header.');
+    // Needs you is the kit's amber chip, a link to the inbox, after the change on its line.
+    const needs = within(row).getByRole('link', { name: 'Needs you' });
+    expect(['chip', 'warn', 'sm'].every((c) => needs.classList.contains(c))).toBe(true);
+    expect(needs.classList.contains('pill')).toBe(false);
+    expect(needs.getAttribute('href')).toMatch(/^#\/inbox\?/);
+    expect(needs.closest('.vb-one')?.textContent).toBe('New version, 42 min agoNeeds you');
+  });
+
+  it('says a vendor with nothing declared, no key and no change in one muted line each', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    const row = rowOf('fake-j');
+    for (const text of ['None declared', 'No key', 'Nothing seen yet']) expect(within(row).getByText(text).classList.contains('muted')).toBe(true);
+  });
+});
+
+describe('vendor list: the order is in the address', () => {
+  it('writes a header press to the address, and the first order as no parameter', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.click(within(table()).getByRole('button', { name: /^Vendor/ }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors?order=-name'));
+    expect(names()).toEqual(['fake-j', 'fake-c', 'fake-b', 'fake-a']);
+    await user.click(within(table()).getByRole('button', { name: /^Vendor/ }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors'));
+    expect(names()).toEqual(['fake-a', 'fake-b', 'fake-c', 'fake-j']);
+  });
+
+  it('reads the order from the address, so a reload and a copied link keep it', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors?order=models' });
+    expect(names()).toEqual(['fake-j', 'fake-c', 'fake-a', 'fake-b']);
+    expect(within(table()).getByRole('columnheader', { name: /^Your models/ }).getAttribute('aria-sort')).toBe('ascending');
+  });
+
+  it('sorts the models and the last change highest and newest first on the first press', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.click(within(table()).getByRole('button', { name: /^Your models/ }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors?order=-models'));
+    expect(names().slice(2)).toEqual(['fake-c', 'fake-j']);
+    await user.click(within(table()).getByRole('button', { name: /^Last change/ }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors?order=-seen'));
+    // Newest first, and the vendors bobr saw nothing at last, by name.
+    expect(names()).toEqual(['fake-b', 'fake-a', 'fake-c', 'fake-j']);
+  });
+
+  it('keeps the order through a filter, and the filter through a new order', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors?order=-name' });
+    await user.type(search(), 'adapter:openai{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/vendors?order=-name&adapter=openai'));
+    expect(names()).toEqual(['fake-b', 'fake-a']);
+    await user.click(within(table()).getByRole('button', { name: /^Vendor/ }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors?adapter=openai'));
+  });
+
+  it('reads an order that names no column as the list starts', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors?order=-nope' });
+    expect(names()).toEqual(['fake-a', 'fake-b', 'fake-c', 'fake-j']);
   });
 });
 

@@ -1,53 +1,20 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The parts Connect an agent (Connect.tsx) and New key (screens/keys/NewKey.tsx) share: a line of code with a
-// Copy button, a key just made and shown once, and the skills the server carries with the command that installs
-// them.
-import { useEffect, useState } from 'react';
+// The parts the ways to make a key share (Connect an agent, New key and the quickstart's key step): a key just
+// made and shown once, and the skills the server carries with the command that installs them.
+import { useState } from 'react';
 import type { components } from '../../api/schema';
 import { useApi } from '../../lib/useApi';
 import { Chip } from '../../ui/Chip';
 import { copyByField } from '../../ui/copyByField';
-import { Button, EmptyState, ErrorState, Segmented } from '../../ui/kit';
+import { EmptyState, ErrorState, Field, Icon, IconButton, Segmented } from '../../ui/kit';
+import { Snippet } from '../../ui/Snippet';
+import { toast } from '../../ui/Toast';
 import { type Preset, PRESETS } from './clients';
+import './agents.css';
 
 type SkillList = components['schemas']['SkillList'];
-
-// useCopy copies text when asked: "copied" for 2 seconds after it worked, "failed" when neither the clipboard
-// nor the kit's hidden field (a page on plain http, a browser that refused) took the text.
-function useCopy(text: string): ['idle' | 'copied' | 'failed', () => void] {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
-  useEffect(() => {
-    if (state !== 'copied') return;
-    const t = setTimeout(() => setState('idle'), 2000);
-    return () => clearTimeout(t);
-  }, [state]);
-  const copy = () => {
-    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-    const byField = () => setState(copyByField(text) ? 'copied' : 'failed');
-    // With no clipboard the field copies now, inside the click, which is when a browser allows it.
-    if (!clipboard?.writeText) byField();
-    else clipboard.writeText(text).then(() => setState('copied'), byField);
-  };
-  return [state, copy];
-}
-
-// Copyable is text in a code element with a Copy button; block keeps its lines.
-function Copyable({ text, label, block }: { text: string; label: string; block?: boolean }) {
-  const [state, copy] = useCopy(text);
-  return (
-    <div className="ag-copy">
-      <div className={block ? 'ag-code block' : 'ag-code'}>
-        {block ? <pre className="mono">{text}</pre> : <code className="mono">{text}</code>}
-        <Button size="xs" variant="ghost" icon={state === 'copied' ? 'check' : 'copy'} aria-label={`${state === 'copied' ? 'Copied' : 'Copy'} ${label}`} onClick={copy}>
-          {state === 'copied' ? 'Copied' : 'Copy'}
-        </Button>
-      </div>
-      {state === 'failed' && <p className="ag-hint">Select the text and copy it.</p>}
-    </div>
-  );
-}
 
 // Skills is the skills the server carries and the command that installs them, starting on the client's preset.
 // It draws no box of its own: the section it sits in gives it its place and its gaps.
@@ -82,7 +49,8 @@ export function Skills({ preset: first = 'claude' }: { preset?: Preset }) {
           <h4>Install them</h4>
           <Segmented<Preset> label="Agent" value={preset} options={PRESETS.map((p) => ({ value: p, label: p }))} onChange={setPreset} />
         </div>
-        <Copyable key={command} text={command} label="the install command" />
+        {/* One tab, so the snippet draws no strip: "Shell" is the line over the command, as in the config. */}
+        <Snippet label="Install command" tabs={[{ value: preset, label: 'Shell', code: command }]} />
         <p className="ag-hint">
           Run it in the project the agent works in, or add <span className="mono">--global</span> for every project.
         </p>
@@ -95,13 +63,32 @@ export function Skills({ preset: first = 'claude' }: { preset?: Preset }) {
   );
 }
 
-// ShownOnce is a key just made, with a Copy button and the warning that it is not shown again. The
-// caller holds the key in its own state only, and drops it on Done.
+// ShownOnce is a key just made: a read-only field that selects itself, a Copy button and the warning that it is
+// not shown again. It is the one way the app shows a new key. The caller holds the key in its own state only,
+// and drops it when its surface closes.
 export function ShownOnce({ value }: { value: string }) {
+  // Where the page has no clipboard (plain http) or the browser refused it, the kit's hidden field copies.
+  const copy = async () => {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(value);
+      ok = true;
+    } catch {
+      ok = copyByField(value);
+    }
+    // One toast call per sentence, each a literal: Toast.wording.test.ts reads them.
+    if (ok) toast('Copied the key.');
+    else toast({ message: 'Could not copy the key. Select it in the field and copy it.', tone: 'fail' });
+  };
   return (
     <div className="ag-shown">
-      <Copyable text={value} label="the new key" />
-      <p className="ag-plain ag-once">bobr shows a key once. Copy it now.</p>
+      <div className="ag-shown-row">
+        <Field label="Key">
+          <input className="input mono" readOnly value={value} spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
+        </Field>
+        <IconButton icon="copy" label="Copy key" onClick={() => void copy()} />
+      </div>
+      <p className="note warn"><Icon name="warn" size={14} /><span>This key is shown once. Copy it now.</span></p>
     </div>
   );
 }

@@ -151,6 +151,34 @@ describe('new judge', () => {
     expect(puts(calls)).toHaveLength(0);
   });
 
+  it('says in words what Review and create waits for, where a person reads it without hovering', async () => {
+    const { user } = renderWithApp({ hash: '#/judges', routes: routes() });
+    const drawer = await openNew(user);
+    const waits = () => within(drawer).queryByText(/^Review and create waits for/);
+    const go = within(drawer).getByRole('button', { name: 'Review and create' }) as HTMLButtonElement;
+    // The line is text in the form, and a status, so a screen reader hears what is left as the fields fill.
+    expect(waits()!.textContent).toBe('Review and create waits for a name, a rubric and a model.');
+    expect(waits()!.getAttribute('role')).toBe('status');
+    expect(waits()!.closest('fieldset.oe-fields')).toBeTruthy();
+    await user.type(within(drawer).getByLabelText('Name'), 'reply-check');
+    expect(waits()!.textContent).toBe('Review and create waits for a rubric and a model.');
+    await pick(user, drawer, 'Rubric', 'helpful');
+    expect(waits()!.textContent).toBe('Review and create waits for a model.');
+    await user.click(button(drawer, 'A panel of 2 to 5 models'));
+    expect(waits()!.textContent).toBe("Review and create waits for the panel's models.");
+    expect(go.disabled).toBe(true);
+    // With nothing missing the line goes, and the button is on.
+    await pick(user, drawer, 'Models in the panel', 'large-1');
+    expect(waits()).toBeNull();
+    expect(go.disabled).toBe(false);
+  });
+
+  it('says nothing is missing on a stored judge, which waits for a change', async () => {
+    const { user } = renderWithApp({ hash: '#/judges/helpful', routes: routes() });
+    const drawer = await openEdit(user, 'helpful');
+    expect(within(drawer).queryByText(/^Review and create waits for/)).toBeNull();
+  });
+
   it('lists only chat models, and says there are no rubrics when there are none', async () => {
     rubricObjects.splice(0, rubricObjects.length);
     const { user } = renderWithApp({ hash: '#/judges', routes: routes() });

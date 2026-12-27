@@ -567,7 +567,7 @@ describe('the header, the first action and the New key sheet', () => {
     const { user } = await renderSettled({ routes: all(), hash: '#/keys?sort=name' });
     expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
     await user.click(within(header()).getByRole('button', { name: 'New key' }));
-    expect(location.hash).toBe('#/keys?sort=name&new=');
+    expect(location.hash).toBe('#/keys?sort=name&new');
     const sheet = screen.getByRole('dialog', { name: 'New key' });
     // Closing replaces the sheet's entry: the history is no longer, and the address is the list's.
     const entries = history.length;
@@ -577,10 +577,10 @@ describe('the header, the first action and the New key sheet', () => {
     expect(history.length).toBe(entries);
     cleanup();
     // A link or a reload opens it; someone who is not an admin gets the list alone.
-    await renderSettled({ routes: all(), hash: '#/agents?new=' });
+    await renderSettled({ routes: all(), hash: '#/agents?new' });
     expect(screen.getByRole('dialog', { name: 'New key' })).toBeTruthy();
     cleanup();
-    await renderSettled({ routes: [me('read'), ...all()], hash: '#/agents?new=' });
+    await renderSettled({ routes: [me('read'), ...all()], hash: '#/agents?new' });
     expect(screen.queryByRole('dialog', { name: 'New key' })).toBeNull();
   });
 });
