@@ -42,7 +42,7 @@ describe('review stylesheet', () => {
   });
 
   it('starts the form under a row at the sentence\'s left edge, and ends it with its buttons at the right', () => {
-    expect(css).toMatch(/\.rv \.rv-form\{display:flex;flex-direction:column;gap:14px;padding:4px 20px 16px 48px\}/);
+    expect(css).toMatch(/\.rv \.rv-form\{display:flex;flex-direction:column;gap:14px;padding:4px 20px 16px 46px\}/);
     expect(css).toMatch(/\.rv \.rv-ends\{display:flex;justify-content:flex-end;gap:8px\}/);
     expect(phone()).toMatch(/\.rv \.rv-form\{padding:2px 16px 14px\}/);
     expect(phone()).toMatch(/\.rv \.rv-fields\{grid-template-columns:1fr\}/);

@@ -152,7 +152,7 @@ export function FamilyList() {
       <ListBody label="Families" density={density} loading={list.loading && !list.data} error={list.error} onRetry={list.reload}
         {...tools.body}
         empty={{
-          icon: 'layers',
+          icon: 'graph',
           title: 'No families yet',
           body: may ? WHAT : `${WHAT} A person with the change role adds one.`,
           action: newButton() || undefined,

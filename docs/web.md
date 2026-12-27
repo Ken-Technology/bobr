@@ -100,7 +100,7 @@ On a phone, the sections with `bar: true` sit on the bottom bar, in order, follo
 | Models | Vendors | `#/vendors`, `#/vendors/<name>` |
 | Models | Catalog | `#/catalog`, `#/catalog/<lab>/<model>` |
 | Models | Families | `#/families`, sorted `#/families?order=<column>`, `#/families/<name>` |
-| Models | Review | The queue at `#/review` and `#/review?status=all`, the retirement map at `#/review?view=retiring` |
+| Models | Review | The queue at `#/review` and `#/review?status=all`, the retirement map at `#/review?view=retiring` (its window `&within=30` or `365`, its order `&order=<column>`) |
 | Evals | Runs | `#/evals`, filtered `#/evals?suite=<s>&operation=<op>&kind=<k>&status=<st>`, `#/evals/runs/<id>`; verdict drift at `#/drift` |
 | Evals | Suites | `#/suites`, filtered `#/suites?operation=<op>&dataset=<d>&q=<text>`; a suite's name opens its runs at `#/evals?suite=<name>` |
 | Evals | Judges | `#/judges...`, filtered `#/judges?kind=<k>&status=<st>&rubric=<r>&q=<text>` |

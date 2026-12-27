@@ -84,7 +84,8 @@ function Named({ text, item }: { text: string; item: ReviewItem }) {
   );
 }
 
-// AcceptNote says what accepting an item does, from its details. A clause whose detail is missing is left out.
+// AcceptNote says what accepting an item does, from its details. A clause whose detail is missing is left out. As in
+// the sentence, an id is in the code font and the name of a vendor, a family or a source is a word.
 function AcceptNote({ item }: { item: ReviewItem }) {
   const d = detailsOf(item);
   const raw = (k: string) => (typeof d[k] === 'string' && d[k] ? (d[k] as string) : undefined);
@@ -95,7 +96,7 @@ function AcceptNote({ item }: { item: ReviewItem }) {
   const [vendor, id, source, current, model, date] = [v('vendor'), v('id'), v('source'), v('current'), v('model'), v('release_date')];
   const offer = v('offer');
   const family = raw('family');
-  const fam = family ? <>family <Mono text={cut(family)} /></> : 'the family';
+  const fam = family ? `family ${cut(family)}` : 'the family';
   const page = family && <a className="link" href={href('families', family)}>the family page</a>;
   const closes = 'Accepting closes this item and changes nothing else';
   let note: ReactNode;
@@ -103,8 +104,8 @@ function AcceptNote({ item }: { item: ReviewItem }) {
     case 'unmatched':
       note = (
         <>
-          Accepting maps {vendor ? <><Mono text={vendor} />'s id</> : 'the id'}{id && <> <Mono text={id} /></>} to the identity you pick
-          {vendor && <>, in vendor <Mono text={vendor} />'s catalog map</>} (one audited change), then closes the item.
+          Accepting maps {vendor ? `${vendor}'s id` : 'the id'}{id && <> <Mono text={id} /></>} to the identity you pick
+          {vendor && `, in vendor ${vendor}'s catalog map`} (one audited change), then closes the item.
         </>
       );
       break;
@@ -112,14 +113,14 @@ function AcceptNote({ item }: { item: ReviewItem }) {
       // A held price's item (scope price) writes that one price; any other guard item runs its source again.
       note = raw('scope') === 'price' ? (
         <>
-          Accepting writes the price {source ? <>source <Mono text={source} /></> : 'the source'} read to offer
+          Accepting writes the price {source ? `source ${source}` : 'the source'} read to offer
           {offer ? <> <Mono text={offer} /></> : ' this item names'}, as one catalog change. Nothing else changes. Models that follow the
           catalog's price take it after the next good catalog run. If the stored price changed since, nothing is written and the item
           stays open.
         </>
       ) : (
         <>
-          Accepting runs {source ? <>source <Mono text={source} /></> : 'its source'} again with its guards skipped. Every other open
+          Accepting runs {source ? `source ${source}` : 'its source'} again with its guards skipped. Every other open
           guard item of this source is accepted with it. If the run does not finish, the item stays open.
         </>
       );
@@ -147,8 +148,8 @@ function AcceptNote({ item }: { item: ReviewItem }) {
       const [kept, keptBy, refused, refusedBy] = [v('kept'), v('kept_by'), v('refused'), v('refused_by')];
       note = (
         <>
-          Accepting closes this item and keeps the link bobr kept{kept && <>: <Mono text={kept} />{keptBy && <> (linked by <Mono text={keptBy} />)</>}</>}
-          {refused && <>, not <Mono text={refused} />{refusedBy && <> (linked by <Mono text={refusedBy} />)</>}</>}. Nothing else changes. A later
+          Accepting closes this item and keeps the link bobr kept{kept && <>: <Mono text={kept} />{keptBy && ` (linked by ${keptBy})`}</>}
+          {refused && <>, not <Mono text={refused} />{refusedBy && ` (linked by ${refusedBy})`}</>}. Nothing else changes. A later
           catalog run that sees the two links disagree again opens a new item.
         </>
       );
@@ -158,7 +159,7 @@ function AcceptNote({ item }: { item: ReviewItem }) {
       note = (
         <>
           {closes}
-          {model && <>: {fam} does not move to <Mono text={model} /> until a probe{vendor && <> on <Mono text={vendor} /></>} passes</>}.
+          {model && <>: {fam} does not move to <Mono text={model} /> until a probe{vendor && ` on ${vendor}`} passes</>}.
           {' '}bobr probes again the next day (UTC), and the next failed probe opens a new item.
         </>
       );
@@ -430,7 +431,7 @@ export function Queue({ query, lead }: { query: URLSearchParams; lead: ReactNode
           it always has, so the page does not shift twice while it loads. */}
       {source && list.data && (
         <p className="muted rv-plain rv-hint rv-lead">
-          Showing only the guard items of source <Mono text={source} />. <a className="link" href={reviewHref(query, { source: undefined })}>Show all</a>
+          Showing only the guard items of source {cut(source)}. <a className="link" href={reviewHref(query, { source: undefined })}>Show all</a>
         </p>
       )}
       <ListBody className="rv-list" label="Review items" loading={list.loading && !list.data} error={list.error} onRetry={list.reload} {...tools.body}
