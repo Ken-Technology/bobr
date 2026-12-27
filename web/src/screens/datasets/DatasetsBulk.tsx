@@ -68,7 +68,7 @@ export function datasetLines(c: Change): string[] | undefined {
   const a = snapshotOf(c.after);
   if (!a) {
     const n = b.cases ?? 0;
-    if (!n) return ['Deleted the dataset.', 'It had no cases.'];
+    if (!n) return ['Deleted the dataset.', 'It has no cases.'];
     return ['Deleted the dataset.', `Its ${casesText({ cases: n, dev: b.dev ?? 0, holdout: b.holdout ?? 0 })} ${n === 1 ? 'closes' : 'close'} for good.`];
   }
   const [was, now] = [b.description ?? '', a.description ?? ''];

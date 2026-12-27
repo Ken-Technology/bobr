@@ -7,7 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import { api, type ApiRequest, ApiError } from '../../api/client';
 import { thinkingFixtures } from '../../fixtures/thinking';
 import type { FixtureReply, FixtureRoute } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { LADDER } from '../../lib/thinking';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderSettled, renderWithApp } from '../../test/render';
@@ -128,10 +128,11 @@ const nameOf = (drawer: HTMLElement, n: number) => within(drawer).getByLabelText
 const weightOf = (drawer: HTMLElement, n: number) => within(drawer).getByLabelText(`Weight of variant ${n}`) as HTMLInputElement;
 const rowOf = (drawer: HTMLElement, n: number) => nameOf(drawer, n).closest('tr') as HTMLElement;
 
-// said is what the review and the history say for a change, as describeChange words it, with the backticks
+// said is what the review says for a change, as describeChange words it, with the backticks
 // ChangeLine draws as mono taken out.
-const said = (kind: Parameters<typeof describeChange>[0], before: unknown, after: unknown) =>
-  describeChange(kind, before, after).map((l) => l.replace(/`/g, ''));
+const said = (...change: Parameters<typeof describeChange>) => asReview(savedAs(...change));
+// savedAs is what the history says for it once it is stored.
+const savedAs = (...change: Parameters<typeof describeChange>) => describeChange(...change).map((l) => l.replace(/`/g, ''));
 
 // noJson: what a person reads holds no JSON, no braces and no quoted keys.
 const noJson = (el: HTMLElement) => expect(el.textContent).not.toMatch(/[{}]|"\w+":/);
@@ -537,7 +538,7 @@ describe('operation form', () => {
     await user.click(screen.getAllByRole('link', { name: 'Changes' })[0]);
     await waitFor(() => expect(document.querySelector('.chg')?.textContent).toContain('v5'));
     const entry = document.querySelector('.chg') as HTMLElement;
-    for (const l of lines) expect(entry.textContent).toContain(l);
+    for (const l of savedAs('operation', before, after)) expect(entry.textContent).toContain(l);
     expect(entry.textContent).not.toContain('Note:');
     noJson(entry);
   });

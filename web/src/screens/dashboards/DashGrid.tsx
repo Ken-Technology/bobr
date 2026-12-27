@@ -8,7 +8,7 @@ import { ChartCard } from '../../ui/ChartCard';
 import type { Rest } from '../../ui/charts/fold';
 import { ChartRest } from '../../ui/charts/frame';
 import { traceMeasure } from '../traces/list';
-import { DashChart, drillFor } from './DashChart';
+import { DashChart, drillFor, opensFailed } from './DashChart';
 import { groupOf, type Plan, type Scope, shapeOf, whereOf } from './plan';
 import type { ChartDef } from './presets';
 import { headTotal } from './total';
@@ -59,7 +59,7 @@ export function DashGrid({ charts, scope, plan, answerOf, restOf, reload, now, e
             empty={none ? emptyOf(c, scope) : undefined}
             // The value of the range, in the card's own header slot, a link to the calls behind the chart. A number
             // card says its value once, large, in its body, and a range with no value has none to head the card.
-            total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit) : undefined}
+            total={shape && c.type !== 'number' && shape.total !== null ? headTotal(shape.total, shape.unit, opensFailed(c)) : undefined}
             totalHref={shape ? drillFor(c, shape, scope) : undefined}
             actions={cardActions?.(c)}>
             {shape && (

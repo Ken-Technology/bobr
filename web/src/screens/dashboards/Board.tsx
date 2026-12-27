@@ -48,13 +48,13 @@ const VS: Record<string, string> = { '24h': 'vs the 24 hours before', '7d': 'vs 
 const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
 
 // DashTile is one tile over the grid, a link to the calls behind its number (drill). Under an error rate it also
-// says how many calls that list holds, since those are more than the rate counts: "+0.3% vs the 7 days before · 96
-// calls with a failed attempt", one line of text, so it wraps as one. The count is asked with the dashboard's own
-// questions and the tile waits for it, so the row does not grow after it is drawn.
+// says how many calls that list holds, since those are more than the rate counts: "96 calls with a failed
+// attempt", a line of its own under the comparison, whose change stays bold as in the tiles beside it. The count is
+// asked with the dashboard's own questions and the tile waits for it, so the row does not grow after it is drawn.
 function DashTile({ measure, drill, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href'> & { measure: string; drill: { q: string; since: string; until: string } }) {
   const listed = useFailedAttempts(ENDED_FAILED.has(measure) ? drill : null);
   if (!listed.n || tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
-  return <StatTile {...tile} delta={undefined} hint={[tile.delta?.text, tile.hint].filter(Boolean).join(' ') + (tile.delta || tile.hint ? ' · ' : '') + listed.words} href={callsHref(drill)} />;
+  return <StatTile {...tile} note={listed.words} href={callsHref(drill)} />;
 }
 // How a comparison names the range and the window before it in a chart's legend. A fixed window has no such words.
 const WORDS: Record<string, [string, string]> = {

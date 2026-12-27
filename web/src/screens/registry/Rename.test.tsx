@@ -42,7 +42,7 @@ describe('Rename from an object page', () => {
     const d = await open(user, 'Rename · operation support.classify', 'support.triage');
     expect(d.textContent).toContain('Callers that still use support.classify keep working');
     const list = await within(d).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Renamed from support.classify.');
+    expect(list.textContent).toContain('Renames it from support.classify.');
     // The override tenant-a.support.classify names the operation, so the rename rewrites it too.
     expect(reviewed(list)).toEqual(['support.triage', 'tenant-a.support.classify']);
     await user.click(within(d).getByRole('button', { name: 'Apply 2 changes' }));

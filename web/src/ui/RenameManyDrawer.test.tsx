@@ -87,7 +87,7 @@ describe('RenameManyDrawer', () => {
     expect(rowsOf()).toEqual([['support-errors', 'shop-errors', ''], ['support-latency', 'shop-latency', '']]);
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     const list = await screen.findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Renamed from support-errors.');
+    expect(list.textContent).toContain('Renames it from support-errors.');
     expect(screen.getByText('One entry in history, undone in one step')).toBeTruthy();
     await user.type(screen.getByLabelText('Note (optional)'), 'shop names');
     await user.click(screen.getByRole('button', { name: 'Apply 2 changes' }));

@@ -20,7 +20,7 @@
 /* a call's attempts, in the row under it. A line starts where the call's row starts: its mark under the row's
    status icon and its words under the row's name, and a line that wraps goes on under the name. Those two places
    are the kit's, and not the same on a page, beside an open call and on a phone, so no number of them is written
-   here: CallAttempts (columns.tsx) reads both from the row and gives them as --row-icon and --row-name. The mark
+   here: the list says them as --row-icon and --row-name (styles/listbody.css). The mark
    is 14px to the icon's 16px, so it stands 1px in; with the line's 10px gap that is the 25px its margin leaves. */
 .dtbl .calls-atts{margin:0;padding:6px 20px 8px var(--row-name,0px);list-style:none;background:var(--well)}
 .dtbl .calls-att{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-height:32px;font-size:12.5px;color:var(--text-2)}

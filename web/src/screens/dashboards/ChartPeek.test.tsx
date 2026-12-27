@@ -103,6 +103,16 @@ describe('a chart opened large', () => {
     expect(peek().getByRole('table', { name: 'Cost' })).toBeTruthy();
   });
 
+  it('says what the list behind an error rate holds: the calls with a failed attempt, not the calls that failed', async () => {
+    const { calls: sent } = await renderSettled({ routes: routes(), hash: '#/dashboards/errors?chart=error_rate' });
+    expect(listed(sent)).toEqual([{ q: '-status:ok', ...WINDOW, limit: '20' }]);
+    const all = `#/calls?q=${e('-status:ok')}&since=${e(WINDOW.since)}&until=${e(WINDOW.until)}`;
+    expect(peek().getByRole('link', { name: 'See all calls with a failed attempt' }).getAttribute('href')).toBe(all);
+    expect(panel().querySelector('a.cc-v .dash-opens')!.getAttribute('title')).toBe('Opens the calls with a failed attempt');
+    // A row's link leads to the same list, narrowed to its key.
+    expect(within(lines()[0]).getByRole('link').getAttribute('title')).toBe('Opens the calls with a failed attempt');
+  });
+
   it('opens a call from its row', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
     const found = within(peek().getByRole('table', { name: 'Calls behind this chart' }));

@@ -9,10 +9,11 @@
 import type { ReactElement, ReactNode } from 'react';
 import { utcTime } from '../../lib/format';
 import { href } from '../../shell/route';
-import { CostChip, DurationChip } from '../../ui/Chip';
+import { DurationChip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { IdChip } from '../../ui/kit';
 import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
+import { CallCost } from '../calls/CallCost';
 import type { FirstCallWait } from './useFirstCall';
 import './quickstart.css';
 
@@ -60,7 +61,7 @@ export function FirstCall({ wait, hint = HINT, first = true, after, link = true 
             {call.model && <EntityLink kind="model" name={call.model} variant="tag" />}
             {call.vendor && <EntityLink kind="vendor" name={call.vendor} variant="tag" />}
             {call.latency_ms !== undefined && <DurationChip ms={call.latency_ms} />}
-            {call.cost_usd !== undefined && <CostChip usd={call.cost_usd} />}
+            {call.cost_usd !== undefined && <CallCost usd={call.cost_usd} status={call.status} />}
             {link && id && (
               <>
                 <span className="qs-sp" />

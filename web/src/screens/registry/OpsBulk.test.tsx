@@ -222,7 +222,7 @@ describe('operations: selecting rows', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).getByText('search.rerank')).toBeTruthy();
-    expect(list.textContent).toMatch(/Deleted/);
+    expect(list.textContent).toMatch(/Deletes/);
     const apply = within(dialog).getByRole('button', { name: 'Delete 1 operation' });
     expect(apply.className).toContain('danger');
     await user.click(apply);
@@ -247,8 +247,8 @@ describe('operations: selecting rows', () => {
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
     expect(within(list).getByText('support.classify')).toBeTruthy();
     expect(within(list).getByText('agents.plan')).toBeTruthy();
-    expect(list.textContent).toContain('Changed the group to search (was support).');
-    expect(list.textContent).toContain('Changed the group to search (was agents).');
+    expect(list.textContent).toContain('Changes the group to search (was support).');
+    expect(list.textContent).toContain('Changes the group to search (was agents).');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 2 changes' }));
     const done = (await screen.findByText(/^Moved 2 operations to/)).closest('[role="status"]') as HTMLElement;
     expect(done.textContent).toContain('Moved 2 operations to search. One entry in history.');
@@ -271,7 +271,7 @@ describe('operations: selecting rows', () => {
     await user.selectOptions(within(dialog).getByLabelText('Group'), 'No group');
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const list = await within(dialog).findByRole('list', { name: 'What changes' });
-    expect(list.textContent).toContain('Changed the group to unsorted (was support).');
+    expect(list.textContent).toContain('Changes the group to unsorted (was support).');
     await user.click(within(dialog).getByRole('button', { name: 'Apply 1 change' }));
     const done = (await screen.findByText(/Moved 1 operation to no group\./)).closest('[role="status"]') as HTMLElement;
     expect(done.textContent).not.toContain('One entry in history.');
