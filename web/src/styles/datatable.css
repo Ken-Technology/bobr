@@ -52,7 +52,11 @@
 /* a row that opens (onRowClick, or an address from rowHref) shows it; a row that does not is left plain */
 .dtbl .dtbl-row.click{cursor:pointer}
 .dtbl .dtbl-row.click:hover{background:var(--hover)}
-.dtbl .dtbl-row:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+/* The violet ring is for a focus the keyboard gave. A row a script focused with no key pressed (its panel opened
+   from an address, or closed under the pointer: DataTable marks it data-quiet) shows what it is and no ring: the
+   open row its tint and its left bar. */
+.dtbl .dtbl-row:focus-visible:not([data-quiet]){outline:2px solid var(--focus);outline-offset:-2px}
+.dtbl .dtbl-row[data-quiet]{outline:none}
 /* A ticked row is violet, under the pointer too: the pointer's rule above is one class heavier than a plain
    .sel, so a row ticked by a click, the pointer still on it, drew grey beside the violet row ticked before it. */
 .dtbl .dtbl-row.sel,.dtbl .dtbl-row.sel.click:hover{background:var(--violet-row)}
@@ -139,6 +143,10 @@ button.dtbl-fold:hover{background:var(--hover);color:var(--text)}
   /* a column that keeps its cells on one line (Column.nowrap): a time, a row of chips. A phone row wraps. */
   .dtbl .dtbl-nw{white-space:nowrap}
   .card .dtbl th:first-child,.card .dtbl td:first-child{padding-left:16px}
+  /* A right-aligned column's text ends where the text of a left-aligned one after it would start: the two keep
+     20px between them, header and cells, also in a table whose screen pulls its columns closer. */
+  .dtbl > * > tr > .r:has(+ :not(.r)){padding-right:10px !important}
+  .dtbl > * > tr > .r + :not(.r){padding-left:10px !important}
   /* brief (a short table in a card, Home's summaries): tighter gutters between the columns, so a reason pill
      fits beside a name */
   .dtbl.brief th:not(:first-child):not(:last-child),.dtbl.brief td:not(:first-child):not(:last-child){padding-left:6px;padding-right:6px}

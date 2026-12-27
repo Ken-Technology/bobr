@@ -150,6 +150,24 @@ function reveal(row: HTMLElement, table: HTMLTableElement) {
   else if (at.bottom > bottom) box.scrollTop += at.bottom - bottom;
 }
 
+// byKeys says the last thing a person did was press a key, not the pointer. A row that takes the focus then was
+// sent it by the keyboard (Tab, an arrow, J or K, Escape in the row's panel) and shows the focus ring. Any other
+// focus on a row is a script's: the row's panel opened from its address or closed under the pointer, and the row
+// is marked data-quiet, which the styles draw with no ring, so an open row shows its tint and its left bar alone.
+// A key pressed while such a row has the focus takes the mark off: the person is on the keyboard now.
+let byKeys = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', () => {
+    byKeys = true;
+    document.activeElement?.removeAttribute('data-quiet');
+  }, true);
+  const pointer = () => {
+    byKeys = false;
+  };
+  window.addEventListener('pointerdown', pointer, true);
+  window.addEventListener('mousedown', pointer, true);
+}
+
 // A click on these inside a row is theirs, not the row's.
 const OWN_CLICK = 'a,button,input,select,textarea,label,.dtbl-ck';
 
@@ -531,6 +549,12 @@ export function DataTable<R>(p: {
           tabIndex={onRowClick ? 0 : undefined}
           onClick={(onRowClick || rowHref) && ((e) => rowClick(e, row))}
           onKeyDown={onRowClick || to !== undefined ? (e) => rowKeyDown(e, row) : undefined}
+          onFocus={(e) => {
+            if (e.target === e.currentTarget && !byKeys) e.currentTarget.setAttribute('data-quiet', '');
+          }}
+          onBlur={(e) => {
+            if (e.target === e.currentTarget) e.currentTarget.removeAttribute('data-quiet');
+          }}
         >
           {selectable && (
             <td className="dtbl-ck" data-keep={whole} onClick={(e) => e.target === e.currentTarget && toggle(key, e.shiftKey)}>
