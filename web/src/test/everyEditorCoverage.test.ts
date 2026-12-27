@@ -1,18 +1,18 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The cheap guard behind everyEditor.test.tsx: every screen folder whose source draws an ObjectEditor
-// or a modal Panel (a create or edit drawer) must be named by a row of that test's table, so a new
-// editor cannot slip past the form-first guard. It reads the sources as text and the table's screen
+// The cheap guard behind everyEditor.test.tsx: every screen folder whose source draws an ObjectEditor,
+// a Sheet or a modal Panel (a create or edit drawer) must be named by a row of that test's table, so a
+// new editor cannot slip past the form-first guard. It reads the sources as text and the table's screen
 // names from the test file itself, so it runs no screen.
 import { describe, expect, it } from 'vitest';
 import table from './everyEditor.test.tsx?raw';
 
 const sources = import.meta.glob<string>('../screens/**/*.tsx', { query: '?raw', import: 'default', eager: true });
 
-// drawsEditor says a source draws a create or edit drawer: an ObjectEditor, or a Panel with modal.
+// drawsEditor says a source draws a create or edit drawer: an ObjectEditor, a Sheet, or a Panel with modal.
 function drawsEditor(source: string): boolean {
-  if (/<ObjectEditor\b/.test(source)) return true;
+  if (/<(ObjectEditor|Sheet)\b/.test(source)) return true;
   for (const m of source.matchAll(/<Panel\b/g)) {
     if (/(^|\s)modal(\s|=|\/|$)/.test(openingTag(source, m.index + m[0].length))) return true;
   }
@@ -68,6 +68,10 @@ describe('the editor table', () => {
 
   it('finds the editors it looks for', () => {
     expect(drawsEditor('<ObjectEditor<BudgetSpec> kind="budget">')).toBe(true);
+    expect(drawsEditor('<Sheet title="New alert" onClose={close} primary={save}>')).toBe(true);
+    expect(drawsEditor('<Sheet\n      title="New dataset"\n      onClose={close}>')).toBe(true);
+    expect(drawsEditor('<SheetList rows={rows} />')).toBe(false);
+    expect(drawsEditor('<MoreSheet open={more} />')).toBe(false);
     expect(drawsEditor('<Panel modal title="New dataset" onClose={close}>')).toBe(true);
     expect(drawsEditor('<Panel\n      size="wide"\n      modal\n      initialFocus="title">')).toBe(true);
     expect(drawsEditor('<Panel title={span.name} onClose={onClose}>')).toBe(false);
