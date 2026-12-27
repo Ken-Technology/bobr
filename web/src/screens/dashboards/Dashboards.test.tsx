@@ -51,7 +51,7 @@ describe('dashboards', () => {
     ]);
     const tiles = screen.getAllByRole('link').filter((a) => a.classList.contains('tile'));
     expect(tiles.map((t) => t.getAttribute('aria-label')!.split(',')[0])).toEqual(['Calls', 'Cost', 'Error rate', 'Latency p95']);
-    expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+-]?\d+\.\d%, vs the 7 days before$/);
+    expect(tiles[0].getAttribute('aria-label')).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before$/);
     expect(tiles[1].getAttribute('href')).toBe(`#/calls?q=&since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     expect(card('Cost').getByText('Per day')).toBeTruthy();
     // Under the tiles' comparison a chart that is not split draws the window before as a second, dashed line.
@@ -164,7 +164,7 @@ describe('dashboards', () => {
     await user.click(card('Calls').getByRole('button', { name: 'Try again' }));
     expect(await card('Calls').findByRole('list', { name: 'Legend' })).toBeTruthy();
     expect(queries(calls).length).toBe(asked + 2);
-    expect(tiles()[0]).toMatch(/^Calls, [\d,]+, [+-]?\d+\.\d%, vs the 7 days before$/);
+    expect(tiles()[0]).toMatch(/^Calls, [\d,]+, [+−]?\d+\.\d%, vs the 7 days before$/);
   });
 
   it('says once when the server refuses the filter, and clears it', async () => {

@@ -1,13 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
-import type { QuerySpec } from '../analytics/analytics';
-import { analyticsFixtures } from '../analytics/fixtures';
+import type { QuerySpec, SavedView } from '../analytics/analytics';
+import { analyticsFixtures, viewFixtures } from '../analytics/fixtures';
 import type { DashboardChart } from './presets';
 
 type User = Awaited<ReturnType<typeof renderSettled>>['user'];
@@ -38,6 +38,11 @@ const pick = async (user: User, sheet: Scope, field: string, option: string) => 
 const shown = (sheet: Scope, field: string) => (sheet.getByRole('combobox', { name: field }) as HTMLInputElement).value;
 const type = (sheet: Scope, name: string) => within(sheet.getByRole('radiogroup', { name: 'Chart type' })).getByRole('radio', { name });
 const SAVED = ['Cost by model', 'Error rate', 'Calls by vendor'];
+// A list of views of the test's own, in place of the demo's: the project's dashboards, with these charts.
+const calls1: DashboardChart = { title: 'Calls', type: 'line', span: 1, query: { measures: ['calls'] } };
+const shared = (name: string, charts: DashboardChart[]): SavedView =>
+  ({ project: 'demo', name, owner: '', page: 'dashboard', query: {}, ...(charts.length ? { charts } : {}), updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com' });
+const withViews = (...views: SavedView[]): FixtureRoute[] => [...viewFixtures(views), ...analyticsFixtures()];
 
 describe("the project's own dashboards", () => {
   beforeEach(() => {
@@ -254,6 +259,49 @@ describe("the project's own dashboards", () => {
     await user.type(dialog.getByRole('textbox', { name: 'Name' }), 'mine');
     await user.click(dialog.getByRole('button', { name: 'Create dashboard' }));
     await waitFor(() => expect(writes(calls)).toEqual([['PUT', '/admin/v1/views/mine', '', []]]));
+  });
+
+  it("leave the project's dashboard as it is for a reader: no Add chart, no card menu, no delete", async () => {
+    await renderSettled({ routes: [reader, ...withViews(shared('team', [calls1]), shared('ops', []))], hash: '#/dashboards/team' });
+    expect(cards()).toEqual(['Calls']);
+    expect(screen.queryByRole('button', { name: 'Add chart' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    // The expand control stays: it changes nothing.
+    expect(within(box('Calls')).getByRole('link', { name: 'Expand Calls' })).toBeTruthy();
+    await act(async () => {
+      location.hash = '#/dashboards/ops';
+    });
+    expect(await screen.findByText('No charts yet')).toBeTruthy();
+    expect(screen.getByText('Whoever owns this dashboard has not added a chart yet.')).toBeTruthy();
+    expect(filled()).toEqual([]);
+  });
+
+  it('ask before deleting a dashboard everyone sees, and hold Add chart at 24 charts', async () => {
+    const many = Array.from({ length: 24 }, (_, i): DashboardChart => ({ ...calls1, title: `Calls ${i + 1}` }));
+    const { user } = await renderSettled({ routes: withViews(shared('team', many)), hash: '#/dashboards/team' });
+    const add = screen.getByRole('button', { name: 'Add chart' });
+    expect([add.hasAttribute('disabled'), add.getAttribute('title')]).toEqual([true, 'A dashboard holds at most 24 charts.']);
+    await menu(user, 'More for Team', 'Delete dashboard');
+    const ask = within(await screen.findByRole('dialog', { name: 'Delete Team?' }));
+    expect(ask.getByText('Its 24 charts go with it, for everyone in the project. The calls they count stay.')).toBeTruthy();
+  });
+
+  it('wait quietly while the list of views loads, and say so with a retry when it cannot be read', async () => {
+    let answer: (r: { status?: number; body: unknown }) => void = () => undefined;
+    let asked = 0;
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/views',
+      reply: () => (++asked === 1 ? new Promise((r) => { answer = r; }) : { body: { views: [shared('team', [calls1])] } }),
+    };
+    const { user } = await renderSettled({ routes: [slow, ...analyticsFixtures()], hash: '#/dashboards/team' });
+    // Not read yet: a placeholder, never "No dashboard named".
+    expect(screen.getByRole('status', { name: 'Loading the dashboard' })).toBeTruthy();
+    expect(screen.queryByText('No dashboard named team')).toBeNull();
+    expect(strip().getAllByRole('link')).toHaveLength(7);
+    await act(async () => answer({ status: 500, body: { error: { code: 'internal', message: 'The views could not be read.' } } }));
+    expect(await screen.findByText('The views could not be read.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(cards()).toEqual(['Calls']));
   });
 
   it('say so when no dashboard has the name, once the list is read', async () => {
