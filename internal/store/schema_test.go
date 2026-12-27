@@ -35,6 +35,7 @@ var wantSchema = map[string][]string{
 		"created_at timestamp with time zone NO", "revoked_at timestamp with time zone YES",
 		"tenant text NO", "grants text NO", // tenancy: 1100
 		"last_used_at timestamp with time zone YES", // keys: 1180
+		"client text NO", // keys: 1190
 	},
 	"secrets": {
 		"project text NO", "name text NO", "ciphertext bytea NO", "updated_at timestamp with time zone NO",

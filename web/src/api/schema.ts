@@ -704,13 +704,13 @@ export interface paths {
         /**
          * Create an API key
          * @description Writes a change of kind `key` whose `after` holds the key's name and
-         *     role, and its `tenant` and `grants` when it has them, never the
-         *     secret. A key's name is never reused in the project, revoked keys
-         *     included: a taken name answers 409, and so does a former name of a
-         *     renamed key, whose budgets count the calls made under it. `evals` and
-         *     `catalog` are the callers of bobr's own eval runs and catalog probes:
-         *     a key with either name answers 400. With
-         *     `dry_run=true`, the request is
+         *     role, and its `client`, `tenant` and `grants` when it has them, never
+         *     the secret. A `client` out of its pattern answers 400. A key's name
+         *     is never reused in the project, revoked keys included: a taken name
+         *     answers 409, and so does a former name of a renamed key, whose budgets
+         *     count the calls made under it. `evals` and `catalog` are the callers
+         *     of bobr's own eval runs and catalog probes: a key with either name
+         *     answers 400. With `dry_run=true`, the request is
          *     checked the same way, no key is minted, nothing is stored, and the
          *     answer is 200 with the change the write would make, with `id` 0.
          */
@@ -736,9 +736,9 @@ export interface paths {
         /**
          * Revoke an API key
          * @description Writes a change of kind `key` whose `before` holds the key's name and
-         *     role, and its `tenant` and `grants` when it has them, never the
-         *     secret. Revoking a revoked key writes nothing and answers the key as
-         *     it is, with or without `dry_run`. With `dry_run=true`, nothing is
+         *     role, and its `client`, `tenant` and `grants` when it has them, never
+         *     the secret. Revoking a revoked key writes nothing and answers the key
+         *     as it is, with or without `dry_run`. With `dry_run=true`, nothing is
          *     written and the answer is the change the revoke would make, with `id`
          *     0.
          */
@@ -762,16 +762,16 @@ export interface paths {
         /**
          * Rename an API key
          * @description Renames a key in one transaction. The key keeps working: its secret,
-         *     id, role, tenant and grants stay as they are. A key's name is the
-         *     `caller` of every call it makes, so the rename also moves what
+         *     id, role, client, tenant and grants stay as they are. A key's name is
+         *     the `caller` of every call it makes, so the rename also moves what
          *     counts its calls:
          *
          *     - The key's change history moves to the new name, so its versions
          *       continue, and the old name is recorded as a former name of kind
          *       `key`.
          *     - One change of kind `key` under the new name holds the key's name
-         *       and role, and its `tenant` and `grants` when it has them, in
-         *       `before` and `after`, and the old name in `renamed_from`.
+         *       and role, and its `client`, `tenant` and `grants` when it has them,
+         *       in `before` and `after`, and the old name in `renamed_from`.
          *     - Every live budget whose `match.caller` or `exclude.caller` names
          *       the old name is rewritten to the new name and gets
          *       `former_names.caller` old -> new, so the calls made before the
@@ -813,8 +813,9 @@ export interface paths {
          * Revoke many API keys at once
          * @description Revokes every live key named, in one transaction: every key is
          *     revoked, or none is. Each revoke writes a change of kind `key` whose
-         *     `before` holds the key's name and role, and its `tenant` and `grants`
-         *     when it has them, and whose `after` is null, as a single revoke does.
+         *     `before` holds the key's name and role, and its `client`, `tenant` and
+         *     `grants` when it has them, and whose `after` is null, as a single
+         *     revoke does.
          *     When two or more keys change, the changes share one change set, titled
          *     like "Revoke 3 keys", whose note is the request's reason. A key
          *     already revoked is answered as it is, with no change. A batch that
@@ -843,10 +844,10 @@ export interface paths {
          * Give many API keys one role at once
          * @description Sets the role of every key named, in one transaction: every key
          *     changes, or none does. Each change writes a change of kind `key` whose
-         *     `before` and `after` hold the key's name and role, and its `tenant`
-         *     and `grants` when it has them. When two or more keys change, the
-         *     changes share one change set, titled like "Set the role of 3 keys to
-         *     read", whose note is the request's reason. A key already at the role
+         *     `before` and `after` hold the key's name and role, and its `client`,
+         *     `tenant` and `grants` when it has them. When two or more keys change,
+         *     the changes share one change set, titled like "Set the role of 3 keys
+         *     to read", whose note is the request's reason. A key already at the role
          *     is unchanged. A revoked key keeps its role, and a key with a `tenant`
          *     or `grants` takes only `call` or `change`: either refuses the batch
          *     with 400. A batch that would leave the project with no live admin key
@@ -10259,6 +10260,13 @@ export interface components {
              *     it out.
              */
             last_used_at?: string;
+            /**
+             * @description The client the key was made for, such as `claude-code`, as its
+             *     creator named it. Absent when none was given. It is set at
+             *     creation and never changes, and bobr checks nothing against it:
+             *     the app lists a key with a client as an agent, whatever its role.
+             */
+            client?: string;
             /** @description The tenant the key is bound to; absent when it is not bound. */
             tenant?: string;
             /** @description What the key may do beyond its role. */
@@ -11031,6 +11039,8 @@ export interface components {
         CreateKeyRequest: {
             name: string;
             role: components["schemas"]["Role4Key"];
+            /** @description The client the key is made for, such as `claude-code`. 1 to 64 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit. It is kept on the key and in its change rows. */
+            client?: string;
             /** @description Binds the key to this tenant, so it acts only for it. Absent leaves it unbound. */
             tenant?: string;
             /** @description What the key may do beyond its role; call and change keys only. */
