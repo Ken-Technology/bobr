@@ -15,8 +15,7 @@ type Wide<R> = Column<R> & { label?: string; hideable?: boolean; icon?: boolean 
 const NONE: string[] = [];
 
 export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: Column<R>[]; menu: ColumnsMenuProps } {
-  const key = `bobr-cols:${listId}`;
-  const [saved, save] = useStored<string[]>(key, NONE);
+  const [saved, save] = useStored<string[]>(`bobr-cols:${listId}`, NONE);
   return useMemo(() => {
     const wide: Wide<R>[] = columns;
     // The title is the first column that is not an icon; it and a column marked hideable: false always show.
@@ -34,9 +33,7 @@ export function useColumns<R>(listId: string, columns: Column<R>[]): { columns: 
           if (!next.delete(k)) next.add(k);
           save([...next]);
         },
-        onReset() {
-          save([]);
-        },
+        onReset: () => save([]),
       },
     };
   }, [columns, saved, save]);

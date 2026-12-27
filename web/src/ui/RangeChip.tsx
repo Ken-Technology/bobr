@@ -33,10 +33,7 @@ export function RangeChip({ value, options, onChange, custom, label = 'Time rang
             return (
               <button key={o.value} type="button" className={on ? 'menu-row on' : 'menu-row'} data-autofocus={on ? '' : undefined}
                 role={menu ? 'menuitemradio' : undefined} aria-checked={menu ? on : undefined} aria-pressed={menu ? undefined : on}
-                onClick={() => {
-                  close();
-                  onChange(o.value);
-                }}>
+                onClick={() => { close(); onChange(o.value); }}>
                 {o.label}
                 {on && <Icon name="check" size={14} className="tick" />}
               </button>

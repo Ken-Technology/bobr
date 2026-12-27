@@ -32,13 +32,8 @@ function tell(key: string | null): void {
   }
 }
 
-let listening = false;
-function listen(): void {
-  if (listening || typeof window === 'undefined') return;
-  listening = true;
-  // Another tab changed a key; its key is null when that tab cleared the storage.
-  window.addEventListener('storage', (e) => tell(e.key));
-}
+// Another tab changed a key; its key is null when that tab cleared the storage.
+if (typeof window !== 'undefined') window.addEventListener('storage', (e) => tell(e.key));
 
 export function stored<T>(key: string, fallback: T): Stored<T> {
   return {
@@ -69,13 +64,10 @@ export function stored<T>(key: string, fallback: T): Stored<T> {
       tell(key);
     },
     subscribe(fn) {
-      listen();
       const fns = subs.get(key) ?? new Set<() => void>();
       subs.set(key, fns);
       fns.add(fn);
-      return () => {
-        fns.delete(fn);
-      };
+      return () => void fns.delete(fn);
     },
   };
 }
