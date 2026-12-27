@@ -14,7 +14,7 @@ import { viewSlug, viewWords } from '../../ui/ViewPicker';
 import type { SavedView } from '../analytics/analytics';
 import { AddChart } from './AddChart';
 import { type DashAddress, dashHref } from './address';
-import { Board } from './Board';
+import { type AdHoc, Board } from './Board';
 import type { ChartDef, DashboardChart } from './presets';
 import {
   added, type Change, changeDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, nameProblem, Outdated, placeOf, putBack, removed, replaced, saveDashboard,
@@ -83,13 +83,14 @@ export function NewDashboard({ views, me, canShare, onMade }: {
   );
 }
 
-export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged }: {
+export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adhoc }: {
   stored: Stored;
   address: DashAddress;
   tabs: ReactNode;
   views: SavedView[];
   canEdit: boolean; // a shared dashboard is changed by who may change the project; one's own always
   onChanged(): void; // the dashboard was stored again: read the list again
+  adhoc?: AdHoc; // a chart the address describes itself, open large over this dashboard
 }): ReactElement {
   // adding is the sheet's chart: the one being changed with its place, as they were when the sheet opened, or
   // none for a new one. undefined is no sheet.
@@ -194,7 +195,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged }: {
 
   return (
     <>
-      <Board dashboard={dashboardOf(stored)} address={address} tabs={tabs}
+      <Board dashboard={dashboardOf(stored)} address={address} tabs={tabs} adhoc={adhoc}
         actions={canEdit && (
           <>
             <MoreMenu label={`More for ${label}`} items={[{ key: 'delete', label: 'Delete dashboard', icon: 'trash', danger: true, run: () => setDeleting(true) }]} />

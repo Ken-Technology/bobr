@@ -170,6 +170,16 @@ describe('countText', () => {
     expect(countText(1200, 3400, 'rows')).toBe('1,200 of 3,400 rows');
     expect(countText(0, 0, ['operation', 'operations'])).toBe('0 operations');
   });
+
+  it('reads a noun given as one word as the word for many, and says one of it as ListBody does', () => {
+    // "1 operations": the one word was passed for one and for many.
+    expect(countText(1, 1, 'operations')).toBe('1 operation');
+    expect(countText(0, 1, 'batch jobs')).toBe('0 of 1 batch job');
+    expect(countText(2, 2, 'operations')).toBe('2 operations');
+    expect(countText(1, 1, 'calls in the last 24 hours')).toBe('1 call in the last 24 hours');
+    // a pair is said as given
+    expect(countText(1, 1, ['entry', 'entries'])).toBe('1 entry');
+  });
 });
 
 const COLS: Column<Op>[] = [

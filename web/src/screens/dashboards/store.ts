@@ -38,10 +38,13 @@ export function dashboardOf(s: Stored): Dashboard {
 
 // takenElsewhere says why a page cannot save a view under name: a view of another page has it, the project's
 // or the person's own. A name is one view on every page, and one's own opens before a shared one, so the save
-// would replace that view or open in its place. The sentence is the Traces list's. undefined when the name is free.
+// would replace that view or open in its place. The sentence is the Traces list's, but for a chart's view. undefined when the name is free.
 export function takenElsewhere(name: string, page: SavedView['page'], views: SavedView[], me: string): string | undefined {
   const other = views.find((v) => v.name === name && v.page !== page && (v.owner === '' || v.owner === me));
-  return other && `${viewWords(name)} is ${other.page === 'dashboard' ? 'a dashboard' : `a view of the ${other.page} page`}. Pick another name.`;
+  if (!other) return undefined;
+  // The analytics page is gone: its views are the saved views of a chart open large over a dashboard.
+  const what = other.page === 'dashboard' ? 'a dashboard' : other.page === 'analytics' ? 'a saved chart view' : `a view of the ${other.page} page`;
+  return `${viewWords(name)} is ${what}. Pick another name.`;
 }
 
 // nameProblem says why a new dashboard cannot take a name, or ''. name is the name the store keeps (viewSlug).
