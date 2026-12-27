@@ -41,9 +41,11 @@ function show(routes: FixtureRoute[] = [], key = false) {
 
 // open presses the i-th row of the tree and waits for its span panel.
 async function open(user: ReturnType<typeof renderWithApp>['user'], i: number) {
-  const list = await screen.findByRole('list', { name: 'Spans' });
+  const list = await screen.findByRole('list', { name: 'Steps' });
   await user.click(within(list).getAllByRole('listitem')[i].querySelector<HTMLButtonElement>('button.tv-main')!);
-  return screen.findByRole('complementary', { name: AGENT_SPANS[i].name });
+  // The panel is named as the step's row is: a model step carries its model.
+  const s = AGENT_SPANS[i];
+  return screen.findByRole('complementary', { name: s.model ? `${s.name} ${s.model}` : s.name });
 }
 const region = (panel: HTMLElement, name: 'Scores' | 'Comments') => within(panel).findByRole('region', { name });
 const itemOf = (el: HTMLElement) => el.closest<HTMLElement>('.tv-fb-item')!;
@@ -382,7 +384,7 @@ describe('span panel: Add to dataset on a call node', () => {
     { method: 'GET', path: `/admin/v1/calls/${CALL}/capture`, reply: () => ({ body: capture }) },
   ];
   const s6 = async (user: ReturnType<typeof renderWithApp>['user']) => {
-    const list = await screen.findByRole('list', { name: 'Spans' });
+    const list = await screen.findByRole('list', { name: 'Steps' });
     await user.click(within(list).getAllByRole('listitem')[5].querySelector<HTMLButtonElement>('button.tv-main')!);
     await waitFor(() => expect(document.querySelector('.cpanel .cp-t')?.textContent).toContain('support.reply'));
   };

@@ -3,10 +3,13 @@
 
 // Timeline draws every row of the trace tree as a bar on one time axis, from the trace's first
 // start to its last end, in start order. A span merged with its call node ("through bobr") is one
-// bar, as in the tree; nothing folds. Pressing a bar selects its step, as a tree row does.
+// bar, as in the tree; nothing folds. Pressing a bar selects its step, as a tree row does. A row starts
+// with the step's status, the mark its tree row carries.
 import { type CSSProperties, useMemo } from 'react';
 import { duration } from '../../lib/format';
+import { StatusMark } from '../../ui/StatusIcon';
 import { buildTree, type TraceDetail, type TreeItem } from './traces';
+import { rowOf, stepStatus } from './TreeRow';
 
 // MIN_WIDTH is the narrowest bar, in percent of the axis, so a short step stays visible.
 export const MIN_WIDTH = 0.5;
@@ -33,10 +36,12 @@ function barOf(item: Row): Bar {
   };
 }
 
-export function Timeline({ detail, selected, onSelect }: {
+// below says how many steps under a row failed, for the mark of a step that went on after them.
+export function Timeline({ detail, selected, onSelect, below }: {
   detail: TraceDetail;
   selected(item: TreeItem): boolean;
   onSelect(item: TreeItem): void;
+  below?(item: Row): number;
 }) {
   const bars = useMemo(() => {
     const open = new Set(['', ...detail.spans.map((s) => s.span_id)]); // every node open: no "more" row
@@ -67,6 +72,7 @@ export function Timeline({ detail, selected, onSelect }: {
             <li key={b.key} className={`tv-tm-row${b.failed ? ' failed' : ''}${on ? ' sel' : ''}`}>
               <button type="button" aria-pressed={on} onClick={() => onSelect(b.item)}>
                 <span className="tv-tm-label">
+                  <StatusMark {...stepStatus(rowOf(b.item), below?.(b.item))} size={14} className="tv-tm-si" />
                   <span className="tv-tm-name">{b.name}</span>
                   <span className="tv-tm-ms">{duration(b.ms)}</span>
                 </span>
