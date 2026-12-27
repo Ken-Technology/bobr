@@ -109,6 +109,16 @@ describe('TemplateGrid', () => {
     expect(onPick).not.toHaveBeenCalled();
   });
 
+  it('draws "Start from scratch" first on a phone, where it would else come after every card', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // The one column of a phone holds the templates, a screen or more of them: the empty form leads.
+    expect(phone).toContain('.tpl > .tpl-col + .tpl-col{order:-1}');
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).not.toContain('order:-1');
+  });
+
   it('rings the card that is picked: the one whose sheet is open over the grid', async () => {
     const { rerender } = render(<TemplateGrid label="Start from a client" onPick={() => undefined}
       templates={[{ ...TEMPLATES[0], on: true }, TEMPLATES[1]]} scratch={{ label: 'Just a key', onPick: () => undefined }} />);

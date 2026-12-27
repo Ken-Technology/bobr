@@ -92,21 +92,33 @@ export const NOT_SET = 'Not set';
 // when the caller names none), unless an option has the value '' (an "All of them" choice): then it shows
 // that option. A value that is not among the options (one the server added later, or the CLI wrote) shows
 // as an extra option, "embedding (not in this list)", so the select never claims the first option is set.
+// An option may name a group: options that follow each other under one name are drawn under it, as the
+// browser draws a group of options, and one with no group stands alone.
 export function Select<T extends string>({ value, options, onChange, placeholder, disabled, className, ...rest }: {
   value: T | '';
-  options: { value: T; label: string; disabled?: boolean }[];
+  options: { value: T; label: string; disabled?: boolean; group?: string }[];
   // NoInfer: T comes from value and options, so a state setter passes as onChange.
   onChange(v: NoInfer<T>): void;
   placeholder?: string;
   disabled?: boolean;
 } & Omit<SelectHTMLAttributes<HTMLSelectElement>, 'value' | 'defaultValue' | 'onChange' | 'multiple'>): ReactElement {
   const empty = value === '' && !options.some((o) => o.value === '');
+  // runs are the options in order, those that follow each other under one group's name together.
+  const runs: { group?: string; options: typeof options }[] = [];
+  for (const o of options) {
+    const last = runs[runs.length - 1];
+    if (o.group && last?.group === o.group) last.options.push(o);
+    else runs.push({ group: o.group, options: [o] });
+  }
+  const option = (o: (typeof options)[number]) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>;
   return (
     <select {...rest} className={cx('input', 'sel-in', empty && 'sel-ph', className)} value={value} disabled={disabled}
       onChange={(e) => onChange(e.target.value as T)}>
       {empty && <option value="" disabled hidden>{placeholder ?? NOT_SET}</option>}
       {value !== '' && !options.some((o) => o.value === value) && <option value={value}>{value} (not in this list)</option>}
-      {options.map((o) => <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>)}
+      {runs.map((r) => (r.group
+        ? <optgroup key={`${r.group} ${r.options[0].value}`} label={r.group}>{r.options.map(option)}</optgroup>
+        : option(r.options[0])))}
     </select>
   );
 }

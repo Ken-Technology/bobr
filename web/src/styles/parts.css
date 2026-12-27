@@ -1,18 +1,8 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Three small parts the screens used to write themselves: a meter (ui/Meter.tsx), a block's heading
-   (ui/BlockHead.tsx) and a flag (ui/Flag.tsx). Each rule starts at a class of this sheet's own. */
-
-/* Meter: a track and its fill, as wide as its place. The fill is the neutral grey unless a tone says more: red is
-   failing only, amber a warning, green running or passing. A mark is a tick across the track. */
-.meter{position:relative;display:block;width:100%;height:6px;border-radius:99px;background:var(--track)}
-.meter.sm{height:4px}
-.meter-fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:color-mix(in srgb,var(--text) 40%,var(--track))}
-.meter[data-tone="fail"] > .meter-fill{background:var(--red-dot)}
-.meter[data-tone="warn"] > .meter-fill{background:var(--amber-dot)}
-.meter[data-tone="ok"] > .meter-fill,.meter[data-tone="run"] > .meter-fill{background:var(--green-dot)}
-.meter-mark{position:absolute;top:-3px;bottom:-3px;width:1.5px;margin-left:-.75px;border-radius:1px;background:var(--text);opacity:.45}
+/* Two small parts the screens used to write themselves: a block's heading (ui/BlockHead.tsx) and a flag
+   (ui/Flag.tsx). Each rule starts at a class of this sheet's own. */
 
 /* BlockHead: one row. The title is cut before anything beside it is; the count is faint and in tabular figures,
    the line beside it muted and cut when the row is short of room. What the caller adds and the link stand at the

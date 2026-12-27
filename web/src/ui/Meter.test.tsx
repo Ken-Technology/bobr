@@ -5,68 +5,74 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { Meter } from './Meter';
 
-// jsdom lays nothing out, so the look is read from the sheet as text, without its comments.
-async function sheet(name: string): Promise<string> {
+// sheet reads meter.css without its comments: jsdom applies no stylesheet, so a test of the look reads the rules.
+async function sheet(): Promise<string> {
   const fsName: string = 'node:fs';
   const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
   const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
-  return fs.readFileSync(`${dir}/../styles/${name}`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  return fs.readFileSync(`${dir}/../styles/meter.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-const fill = (el: HTMLElement) => el.querySelector<HTMLElement>('.meter-fill')!;
-
 describe('Meter', () => {
-  it('is a meter a screen reader reads by its label and its value, filled to its share', () => {
-    render(<Meter value={412} max={1000} label="support-bot quota used" />);
-    const meter = screen.getByRole('meter', { name: 'support-bot quota used' });
-    expect([meter.getAttribute('aria-valuenow'), meter.getAttribute('aria-valuemin'), meter.getAttribute('aria-valuemax')]).toEqual(['412', '0', '1000']);
-    expect(meter.className).toBe('meter');
-    expect(fill(meter).style.width).toBe('41.2%');
-    // The fill is drawn, not read: the meter's own name and value say it.
-    expect(fill(meter).getAttribute('aria-hidden')).toBe('true');
+  it('is a meter a screen reader reads: what is measured, and the share in words', () => {
+    render(<Meter value={0.82} label="quota.caller.ci-bot used" />);
+    const m = screen.getByRole('meter', { name: 'quota.caller.ci-bot used' });
+    expect([m.className, m.getAttribute('aria-valuemin'), m.getAttribute('aria-valuemax'), m.getAttribute('aria-valuenow'), m.getAttribute('aria-valuetext')])
+      .toEqual(['mtr', '0', '100', '82', '82%']);
+    expect((m.querySelector('.mtr-fill') as HTMLElement).style.width).toBe('82%');
   });
 
-  it('counts a share of 1 unless max says otherwise, and never draws past its ends', () => {
-    const { rerender } = render(<Meter value={0.25} label="Used" />);
-    const meter = screen.getByRole('meter', { name: 'Used' });
-    expect(meter.getAttribute('aria-valuemax')).toBe('1');
-    expect(fill(meter).style.width).toBe('25%');
-    rerender(<Meter value={1.4} label="Used" />);
-    expect(fill(meter).style.width).toBe('100%');
-    // Past the limit the reader still gets the true value.
-    expect(meter.getAttribute('aria-valuenow')).toBe('1.4');
-    rerender(<Meter value={-3} label="Used" />);
-    expect(fill(meter).style.width).toBe('0%');
-    rerender(<Meter value={5} max={0} label="Used" />);
-    expect(fill(meter).style.width).toBe('0%');
-    rerender(<Meter value={Number.NaN} label="Used" />);
-    expect(fill(meter).style.width).toBe('0%');
-    expect(meter.getAttribute('aria-valuenow')).toBe('0');
+  it('is full past its limit, and empty under nothing, and still says the real share', () => {
+    const { rerender } = render(<Meter value={63.1} label="Spend used" text="6,310% used" />);
+    const m = screen.getByRole('meter', { name: 'Spend used' });
+    expect((m.querySelector('.mtr-fill') as HTMLElement).style.width).toBe('100%');
+    expect([m.getAttribute('aria-valuenow'), m.getAttribute('aria-valuetext')]).toEqual(['6310', '6,310% used']);
+    rerender(<Meter value={-0.2} label="Spend used" />);
+    expect((m.querySelector('.mtr-fill') as HTMLElement).style.width).toBe('0%');
+    rerender(<Meter value={Number.NaN} label="Spend used" />);
+    expect([(m.querySelector('.mtr-fill') as HTMLElement).style.width, m.getAttribute('aria-valuenow'), m.getAttribute('aria-valuetext')]).toEqual(['0%', '0', '0%']);
   });
 
-  it('takes its tone from the kit\'s status tones, and is plain without one', async () => {
-    const { rerender } = render(<Meter value={0.9} label="Used" />);
-    const meter = screen.getByRole('meter', { name: 'Used' });
-    expect(meter.hasAttribute('data-tone')).toBe(false);
-    for (const tone of ['ok', 'warn', 'fail', 'run', 'off', 'none'] as const) {
-      rerender(<Meter value={0.9} tone={tone} label="Used" />);
-      expect(meter.getAttribute('data-tone')).toBe(tone);
-    }
-    const css = await sheet('parts.css');
-    // Red is failing, amber a warning, green running or passing; the rest is the neutral fill. Tokens only.
-    expect(css).toContain('.meter[data-tone="fail"] > .meter-fill{background:var(--red-dot)}');
-    expect(css).toContain('.meter[data-tone="warn"] > .meter-fill{background:var(--amber-dot)}');
-    expect(css).toContain('.meter[data-tone="ok"] > .meter-fill,.meter[data-tone="run"] > .meter-fill{background:var(--green-dot)}');
-    expect(css).toContain('.meter{position:relative;display:block;width:100%;height:6px;border-radius:99px;background:var(--track)}');
-    expect(css).not.toMatch(/\.meter[^{]*\{[^}]*#[0-9a-f]{3,6}/i);
+  it('takes a tone, a size and ticks with what each marks', () => {
+    render(<Meter value={0.9} label="Budget used" tone="warn" size="sm" className="mine"
+      ticks={[{ at: 0.8, title: 'Alerts at 80% of the limit' }, { at: 1.4 }]} />);
+    const m = screen.getByRole('meter', { name: 'Budget used' });
+    expect(m.className).toBe('mtr sm mine');
+    expect(m.querySelector('.mtr-fill')!.className).toBe('mtr-fill warn');
+    // A tick past the bar's end is not drawn.
+    const ticks = [...m.querySelectorAll<HTMLElement>('.mtr-tick')];
+    expect(ticks.map((t) => [t.style.left, t.title])).toEqual([['80%', 'Alerts at 80% of the limit']]);
   });
 
-  it('draws a thin bar when asked, a tick at each mark, and passes other props on', () => {
-    render(<Meter value={0.5} label="Budget used" size="sm" marks={[0.8, 0.95, 2]} className="mine" title="50% used" />);
-    const meter = screen.getByRole('meter', { name: 'Budget used' });
-    expect(meter.className).toBe('meter sm mine');
-    expect(meter.title).toBe('50% used');
-    // A mark past the end is not drawn.
-    expect([...meter.querySelectorAll<HTMLElement>('.meter-mark')].map((m) => [m.style.left, m.getAttribute('aria-hidden')])).toEqual([['80%', 'true'], ['95%', 'true']]);
+  it('counts a value against max when the caller holds a count and its limit', () => {
+    const { rerender } = render(<Meter value={412} max={1000} label="support-bot quota used" />);
+    const m = screen.getByRole('meter', { name: 'support-bot quota used' });
+    expect((m.querySelector('.mtr-fill') as HTMLElement).style.width).toBe('41.2%');
+    expect([m.getAttribute('aria-valuemax'), m.getAttribute('aria-valuenow'), m.getAttribute('aria-valuetext')]).toEqual(['100', '41', '41%']);
+    // A limit of nothing is an empty bar, not a division by zero.
+    rerender(<Meter value={5} max={0} label="support-bot quota used" />);
+    expect([(m.querySelector('.mtr-fill') as HTMLElement).style.width, m.getAttribute('aria-valuenow')]).toEqual(['0%', '0']);
+  });
+
+  it("takes its tone from the kit's status tones: green for passing and running, grey for off and none", async () => {
+    const { rerender } = render(<Meter value={0.5} label="Cases passed" />);
+    const fill = screen.getByRole('meter', { name: 'Cases passed' }).querySelector('.mtr-fill')!;
+    const drawn = (tone: 'ok' | 'run' | 'warn' | 'fail' | 'off' | 'none') => {
+      rerender(<Meter value={0.5} label="Cases passed" tone={tone} />);
+      return fill.className;
+    };
+    expect((['ok', 'run', 'warn', 'fail', 'off', 'none'] as const).map(drawn))
+      .toEqual(['mtr-fill ok', 'mtr-fill ok', 'mtr-fill warn', 'mtr-fill fail', 'mtr-fill', 'mtr-fill']);
+    expect(await sheet()).toContain('.mtr-fill.ok{background:var(--green-dot)}');
+  });
+
+  it('draws grey, amber for a warning and red for failing, from the tokens, 6px high or 4px small', async () => {
+    const css = await sheet();
+    expect(css).toContain('.mtr{position:relative;display:block;height:6px;border-radius:99px;background:var(--track)}');
+    expect(css).toContain('.mtr.sm{height:4px}');
+    expect(css).toContain('.mtr-fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--text-2)}');
+    expect(css).toContain('.mtr-fill.warn{background:var(--amber-dot)}');
+    expect(css).toContain('.mtr-fill.fail{background:var(--red-dot)}');
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
   });
 });

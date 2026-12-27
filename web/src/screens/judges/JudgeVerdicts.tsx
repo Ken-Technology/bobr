@@ -124,7 +124,7 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
   const path = `/admin/v1/eval/judges/${encodeURIComponent(overview.judge)}/verdicts`;
   const query = { version: overview.version, limit: LIMIT };
   const first = useApi<VerdictsAnswer>(path, query);
-  // older holds the pages "Show more" added, and the cursor after the last of them.
+  // older holds the pages "Load more" added, and the cursor after the last of them.
   const [older, setOlder] = useState<{ verdicts: Verdict[]; next?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [moreError, setMoreError] = useState<unknown>(null);
@@ -180,7 +180,7 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
   ];
   const listed = rows.filter((r) => shows(r.v, show));
   // A filter reads only the verdicts read so far: it says so while older ones can be read.
-  const readMore = next ? ' Show more reads older ones.' : '';
+  const readMore = next ? ' Load more reads older ones.' : '';
   const none = (rows.length === 1 ? 'The one verdict read so far is not one of these.' : `None of the ${count(rows.length)} verdicts read so far.`) + readMore;
   const some = `${count(listed.length)} of the ${count(rows.length)} verdicts read so far.${readMore}`;
   return (
@@ -199,7 +199,7 @@ function Verdicts({ overview }: { overview: JudgeOverview }): ReactElement | nul
         {hidden > 0 && <p className="jgv-p muted">{leftOutLine(hidden)}</p>}
         {next && (
           <div className="jgv-more">
-            <Button size="sm" held={busy} onClick={() => void more()}>{busy ? 'Loading' : 'Show more'}</Button>
+            <Button size="sm" held={busy} onClick={() => void more()}>{busy ? 'Loading' : 'Load more'}</Button>
             {moreError !== null && (
               <span className="jgv-err" role="alert">{moreError instanceof ApiError ? moreError.message : 'Something went wrong.'}</span>
             )}

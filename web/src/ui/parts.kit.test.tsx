@@ -42,8 +42,8 @@ describe('the kit page\'s parts', () => {
     expect(screen.getAllByRole('menuitem').map((r) => r.firstElementChild!.getAttribute('class'))).toEqual(['i s14', 'more-noi', 'more-noi', 'more-noi']);
     menus.unmount();
     const meters = render(<Entry start="Meter" />);
-    expect(screen.getAllByRole('meter').map((m) => m.getAttribute('data-tone'))).toEqual([null, 'warn', 'fail', null, null, 'ok', 'run']);
-    expect(screen.getByRole('meter', { name: 'ci-deploy quota used' }).querySelector<HTMLElement>('.meter-fill')!.style.width).toBe('100%');
+    expect(screen.getAllByRole('meter').map((m) => m.querySelector('.mtr-fill')!.className.replace(/^mtr-fill ?/, ''))).toEqual(['', 'warn', 'fail', '', '', 'ok', 'ok']);
+    expect(screen.getByRole('meter', { name: 'ci-deploy quota used' }).querySelector<HTMLElement>('.mtr-fill')!.style.width).toBe('100%');
     meters.unmount();
     render(<Entry start="BlockHead" />);
     expect(screen.getByRole('link', { name: 'See all Agents' }).getAttribute('href')).toBe('#/agents');

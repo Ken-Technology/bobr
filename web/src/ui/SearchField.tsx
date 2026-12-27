@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { type InputHTMLAttributes, isValidElement, type ReactNode, useEffect, useId, useRef } from 'react';
+import { Fragment, type InputHTMLAttributes, isValidElement, type ReactNode, useEffect, useId, useRef } from 'react';
 import { Icon } from './kit';
 import { Popover } from './Popover';
 import '../styles/toolbar.css';
@@ -40,7 +40,9 @@ function formsOf(help: unknown): SearchForm[] | undefined {
 // a prefix) and then shows help itself: the keys the screen takes only typed. help as true is the grammar alone.
 // help as a list of forms (SEARCH_FORMS.exact, or a form of the list's own) shows those and no other: a list whose
 // server takes one exact value per key does not offer "-key:value". help false, like no help, draws no button.
-// keys adds the picker of a filter key, for a list whose filter is typed as key:value: a small menu before the
+// keys are the keys the list's filter takes ("group", "model"): the help names them after the forms, so "key" is
+// no riddle. A list on ui/listTools.tsx gets them with the rest of its search props.
+// keyMenu adds the picker of a filter key, for a list whose filter is typed as key:value: a small menu before the
 // field ("Field") that lists the keys in words, each with what it writes. A pick writes the key and a colon at
 // the end of the text, a space after what is there, and puts the caret after them, so the next thing typed is
 // the value; a key the text already ends in is not written twice. The pick goes through onChange as a keystroke
@@ -49,7 +51,7 @@ function formsOf(help: unknown): SearchForm[] | undefined {
 // Beside a peek the pickers and the help are hidden. Extra props go to the input: an id replaces the field's own,
 // an aria-describedby is read before the error, and onKeyDown, onFocus and onBlur are called before the field's
 // own.
-export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, keys, error, help, id: given,
+export function SearchField({ value, onChange, onCommit, placeholder, fields, field, onField, keyMenu, error, help, keys, id: given,
   'aria-describedby': described, onKeyDown, onFocus, onBlur, ...rest }: {
   value: string;
   onChange(text: string): void;
@@ -58,9 +60,10 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
   fields?: { value: string; label: string }[];
   field?: string;
   onField?(v: string): void;
-  keys?: readonly { key: string; label: string }[];
+  keyMenu?: readonly { key: string; label: string }[];
   error?: string;
   help?: ReactNode | SearchForm[];
+  keys?: readonly string[];
 } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'placeholder'>) {
   const own = useId();
   const id = given ?? own;
@@ -117,13 +120,13 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
       }}>
         {/* The key menu is before the label in the page, so Tab meets it before the text, and outside the label,
             so a press in its panel does not land in the field; the sheet draws it after the magnifier. */}
-        {keys && keys.length > 0 && (
-          <Popover label="Filter by a field" className="srch-keys pk-hide" button={(b) => (
+        {keyMenu && keyMenu.length > 0 && (
+          <Popover label="Filter by a field" className="srch-km pk-hide" button={(b) => (
             <button type="button" className="srch-key" aria-label="Filter by a field" title="Filter by a field" {...b}>
               Field<Icon name="chev" size={12} />
             </button>
           )}>
-            {(close) => keys.map((k) => (
+            {(close) => keyMenu.map((k) => (
               <button key={k.key} type="button" role="menuitem" className="menu-row" onClick={() => {
                 close();
                 writeKey(k.key);
@@ -178,6 +181,9 @@ export function SearchField({ value, onChange, onCommit, placeholder, fields, fi
               <dl className="srch-gram">
                 {(forms ?? GRAMMAR).map(({ term, says }) => <div key={term}><dt><code>{term}</code></dt><dd>{says}</dd></div>)}
               </dl>
+              {keys && keys.length > 0 && (
+                <div className="srch-keys">Keys:{keys.map((k) => <Fragment key={k}>{' '}<code>{k}</code></Fragment>)}</div>
+              )}
               {help !== true && !forms && <div className="srch-more">{help as ReactNode}</div>}
             </div>
           </Popover>

@@ -11,6 +11,7 @@ import {
   type CSSProperties,
   Fragment,
   type HTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   isValidElement,
   type ReactElement,
   type ReactNode,
@@ -119,6 +120,9 @@ export function CardHeader({ title, icon, children, className, ...rest }: { titl
 // size sm is the small switch of a card's or a section's head (Rendered / JSON, a tree's views): 26px high where
 // the default is 28px. On a phone every switch is 36px high, as high as a button there, whatever its size and
 // wherever it stands (styles/kit-more.css, by the class seg-md or seg-sm every Segmented carries).
+// It is one tab stop, the option that is on (the first when none is): the left and right arrows, Home and End
+// move the focus between options and pick nothing, and Enter or Space picks. A switch of six options is then
+// one Tab on the way through a toolbar, not six.
 export function Segmented<T extends string>({ value, options, onChange, iconOnly, label, size = 'md', className, ...rest }: {
   value: T;
   options: { value: T; label: ReactNode; title?: string; count?: number }[];
@@ -129,14 +133,36 @@ export function Segmented<T extends string>({ value, options, onChange, iconOnly
 } & Omit<HTMLAttributes<HTMLDivElement>, 'onChange'>) {
   const row = useRef<HTMLDivElement>(null);
   const more = useSideScroll(row, 'button.on', value);
+  // The stop is the option with the focus while the focus is in the switch (an arrow moved it there), so Tab
+  // leaves the switch from any option; else the option that is on, or the first.
+  const [held, setHeld] = useState<T>();
+  const stop = held !== undefined && options.some((o) => o.value === held) ? held : options.some((o) => o.value === value) ? value : options[0]?.value;
+  const { onKeyDown, onBlur, ...box } = rest;
+  // The arrows, Home and End move the focus from the option that has it. With a modifier the key is the browser's.
+  function keys(e: ReactKeyboardEvent<HTMLDivElement>) {
+    onKeyDown?.(e);
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const all = [...(row.current?.querySelectorAll<HTMLButtonElement>(':scope > button') ?? [])];
+    const at = all.indexOf(e.target as HTMLButtonElement);
+    const to = e.key === 'ArrowRight' ? at + 1 : e.key === 'ArrowLeft' ? at - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : -1;
+    if (at < 0 || to < 0 || !['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    all[Math.min(to, all.length - 1)].focus();
+  }
   return (
-    <div {...rest} ref={row} className={cx('seg', iconOnly && 'ic', size === 'sm' ? 'seg-sm' : 'seg-md', className)} role="group" aria-label={label} data-more={more}>
+    <div {...box} ref={row} className={cx('seg', iconOnly && 'ic', size === 'sm' ? 'seg-sm' : 'seg-md', className)} role="group" aria-label={label} data-more={more} onKeyDown={keys}
+      onBlur={(e) => {
+        onBlur?.(e);
+        if (!e.currentTarget.contains(e.relatedTarget)) setHeld(undefined);
+      }}>
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           className={o.value === value ? 'on' : undefined}
           aria-pressed={o.value === value}
+          tabIndex={o.value === stop ? 0 : -1}
+          onFocus={() => setHeld(o.value)}
           title={o.title}
           aria-label={iconOnly ? o.title : undefined}
           onClick={() => onChange(o.value)}

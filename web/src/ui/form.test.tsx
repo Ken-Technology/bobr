@@ -67,6 +67,23 @@ describe('Switch', () => {
 });
 
 describe('Select', () => {
+  it('draws options that name a group under that group, in the order given', async () => {
+    const onChange = vi.fn();
+    render(<Select aria-label="Settings section" value="keys" onChange={onChange} options={[
+      { value: 'general', label: 'General' },
+      { value: 'keys', label: 'API keys', group: 'Access' },
+      { value: 'people', label: 'People', group: 'Access' },
+      { value: 'vendors', label: 'Vendors', group: 'Models' },
+    ]} />);
+    const select = screen.getByLabelText('Settings section') as HTMLSelectElement;
+    // An option with no group stands alone; the ones that follow each other under one name share its group.
+    expect([...select.children].map((c) => (c instanceof HTMLOptGroupElement ? `${c.label}: ${[...c.children].map((o) => o.textContent).join(', ')}` : c.textContent)))
+      .toEqual(['General', 'Access: API keys, People', 'Models: Vendors']);
+    expect(select.value).toBe('keys');
+    await userEvent.setup().selectOptions(select, 'vendors');
+    expect(onChange).toHaveBeenCalledWith('vendors');
+  });
+
   it('says Not set for an empty value when its caller names no placeholder', () => {
     render(<Field label="Lane"><Select value="" onChange={vi.fn()} options={[{ value: 'sync', label: 'Sync' }]} /></Field>);
     const select = screen.getByLabelText('Lane') as HTMLSelectElement;

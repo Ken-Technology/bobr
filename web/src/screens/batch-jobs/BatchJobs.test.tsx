@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
-import { money, timeOfDay } from '../../lib/format';
+import { money, utcTime, utcWhen } from '../../lib/format';
 import { PHONE } from '../../lib/usePhone';
 import { recent } from '../../shell/recent';
 import { statusOf } from '../../ui/status';
@@ -53,17 +53,30 @@ describe('batch jobs', () => {
     // The operation is a tag that opens the operation; the ETA is the short form.
     expect(within(running).getByRole('link', { name: 'catalog.tag' }).className).toContain('chip');
     expect(cellOf(running, 9)).toBe('16 min');
-    for (const text of ['sync 30', 'batch 70', money(run.cost_usd), money(run.savings_usd), timeOfDay(run.deadline_at!).slice(0, 5)]) {
+    for (const text of ['sync 30', 'batch 70', money(run.cost_usd), money(run.savings_usd), utcTime(run.deadline_at!, false)]) {
       expect(running.textContent).toContain(text);
     }
     expect(running.textContent!.indexOf('sync 30')).toBeLessThan(running.textContent!.indexOf('batch 70'));
+    // The deadline is 3 h after a start at 10:20 UTC, and reads in UTC in any browser's zone.
+    expect(cellOf(running, 8)).toBe('13:20');
+    // A lane is told by its word, in the kit's neutral chip: no class gives it a colour of its own.
+    for (const lane of ['sync 30', 'batch 70']) expect(within(running).getByText(lane).className).toMatch(/^chip\b/);
+    expect(document.querySelector('.bj [class*="lane-"]')).toBeNull();
     const escalated = screen.getByText('support.reply').closest('tr')!;
     expect(within(escalated).getByRole('img', { name: statusOf('completed').word }).getAttribute('data-tone')).toBe(statusOf('completed').tone);
     for (const text of ['50 of 50', money(esc.cost_usd), money(esc.savings_usd), money(esc.superseded_usd)]) {
       expect(escalated.textContent).toContain(text);
     }
-    for (const head of ['State', 'Job', 'Operation', 'Done', 'Lanes', 'Cost', 'Savings', 'Hedge tax', 'Deadline', 'ETA']) {
+    for (const head of ['State', 'Job', 'Operation', 'Done', 'Lanes', 'Cost', 'Savings', 'Hedge tax', 'Deadline (UTC)', 'ETA']) {
       expect(screen.getByRole('columnheader', { name: head })).toBeTruthy();
+    }
+    // A header's explanation is the kit's Term: it opens on focus too, not under a pointer only.
+    for (const [head, help] of [['Hedge tax', 'Paid for late answers that lost to a faster lane'], ['ETA', 'Time left, projected from the rows done so far']]) {
+      const th = screen.getByRole('columnheader', { name: head });
+      const term = within(th).getByText(head);
+      expect(term.className).toBe('term');
+      expect(document.getElementById(term.getAttribute('aria-describedby')!)!.textContent).toBe(help);
+      expect(th.querySelector('[title]')).toBeNull();
     }
     const bar = within(screen.getByRole('toolbar', { name: 'Batch jobs' }));
     expect(bar.getByRole('textbox', { name: 'Search jobs' })).toBeTruthy();
@@ -169,7 +182,14 @@ describe('batch jobs', () => {
     const box = (await screen.findByText('No job matches yet')).closest('.empty') as HTMLElement;
     expect(box.textContent).toContain('Only the newest 2 are loaded, so an older job may still match.');
     expect(within(box).getByRole('link', { name: 'Clear filters' }).getAttribute('href')).toBe('#/batch');
-    await user.click(within(box).getByRole('button', { name: 'Load more' }));
+    // It stands in the list's place, centred as every list's empty state is, not under the table's header.
+    expect(box.parentElement!.className).toBe('lbody');
+    expect(screen.queryByRole('table', { name: 'Batch jobs' })).toBeNull();
+    // One filled button: the next page.
+    const more = within(box).getByRole('button', { name: 'Load more' });
+    expect(more.className).toContain('pri');
+    expect(box.querySelectorAll('.btn')).toHaveLength(1);
+    await user.click(more);
     expect(await screen.findByText('docs.summarize')).toBeTruthy();
     expect(screen.queryByText('catalog.tag')).toBeNull();
     expect(screen.getByText('1 of 3 batch jobs')).toBeTruthy();
@@ -217,6 +237,10 @@ describe('batch jobs', () => {
     for (const [label, usd] of [['Cost', 0.95], ['Sync equivalent', 0.84], ['Savings', -0.11], ['Hedge tax', 0.11]] as const) {
       expect(within(line).getByText(label).parentElement!.textContent).toContain(money(usd));
     }
+    // The four tiles are even: each says under its number what the number is.
+    expect([...line.querySelectorAll('.tile')].map((t) => t.querySelector('.tile-d')?.textContent)).toEqual([
+      'What the rows cost on the lanes they ran', 'What every row would have cost on sync', 'Sync equivalent minus cost', 'Paid for late answers that lost to a faster lane',
+    ]);
     expect(screen.getByRole('heading', { name: '7d2e6b05' })).toBeTruthy();
     expect(document.querySelector('.hdr a.crumb')!.getAttribute('href')).toBe('#/batch');
     // The whole id is a chip that copies it. The state is said once, in the header, as the kit's mark and word.
@@ -228,13 +252,23 @@ describe('batch jobs', () => {
     expect(info.textContent).not.toContain(done.word);
     // The operation is a tag that opens the operation.
     expect(within(info).getByRole('link', { name: esc.job.operation }).className).toContain('chip');
+    // The lane and the deadline, in UTC and said so: the job started at 10:00 UTC and had 6 minutes.
+    expect(within(info).getByText('sync 50').className).toMatch(/^chip\b/);
+    expect(info.textContent).toContain('Deadline 10:06 UTC');
 
     const [batch, sync] = esc.chunks;
     const batchBar = `bar-${batch.id}`;
     const syncBar = `bar-${sync.id}`;
     await screen.findByTestId(batchBar);
-    expect(screen.getByTestId(batchBar).getAttribute('class')).toContain('lane-batch');
-    expect(screen.getByTestId(syncBar).getAttribute('class')).toContain('lane-sync');
+    // The chart sits in the kit's chart card. A bar is told by its words, "fake-a@batch": both lanes are one colour.
+    const card = screen.getByRole('region', { name: 'Timeline' });
+    expect(card.className).toContain('cc');
+    expect(card.contains(screen.getByTestId(batchBar))).toBe(true);
+    expect(screen.getByTestId(batchBar).getAttribute('data-lane')).toBe('batch');
+    expect(screen.getByTestId(syncBar).getAttribute('data-lane')).toBe('sync');
+    expect(screen.getByTestId(batchBar).getAttribute('class')).toBe(screen.getByTestId(syncBar).getAttribute('class'));
+    expect([...card.querySelectorAll('svg text.bj-label')].map((t) => t.textContent)).toEqual(['fake-a@batch, 50 rows', 'fake-a@sync, 50 rows']);
+    expect([...within(card).getByRole('list', { name: 'Legend' }).querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Cancel point', 'Last moment', 'Deadline']);
     expect(screen.getByTestId(batchBar).querySelector('title')!.textContent).toContain('fake-a@batch');
     expect(screen.getByTestId(batchBar).querySelector('title')!.textContent).toContain('50 rows');
 
@@ -250,15 +284,37 @@ describe('batch jobs', () => {
     expect(screen.getByTestId('mark-last_moment-0').getAttribute('class')).toContain('mark-last_moment');
 
     const counts = screen.getByTestId('counts');
+    // The rows done are said once, and each state by the kit's word for it.
     expect(counts.textContent).toContain('50 of 50 rows done');
-    expect(counts.textContent).toContain('50 succeeded');
+    expect(counts.textContent!.match(/50 of 50/g)).toHaveLength(1);
+    expect([...counts.querySelectorAll('.bj-state')].map((el) => el.textContent)).toEqual(['Queued 0', 'Running 0', 'Succeeded 50', 'Failed 0', 'Canceled 0']);
+    // No row failed, so nothing is red.
+    expect(counts.querySelector('.bad')).toBeNull();
 
     const events = within(screen.getByRole('table', { name: 'Events' }));
-    const escalated = events.getByText('escalated').closest('tr')!;
+    const escalated = events.getByText('Escalated').closest('tr')!;
     expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
     expect(escalated.textContent).toContain(shortId(batch.id));
+    // A kind is in words, as a sentence starts, not the event's own name in the code font.
     const kinds = events.getAllByRole('row').slice(1).map((r) => r.children[1].querySelector('.dtbl-v')!.textContent);
-    expect(kinds).toEqual(['created', 'started', 'planned', 'submitted', 'cancel_ahead', 'escalated', 'ingested', 'completed']);
+    expect(kinds).toEqual(['Created', 'Started', 'Planned', 'Submitted', 'Cancel ahead', 'Escalated', 'Ingested', 'Completed']);
+    expect(events.getByText('Cancel ahead').closest('td')!.className).not.toContain('mono');
+    // The times are UTC, as the lists write them, and the column says so.
+    expect(events.getByRole('columnheader', { name: 'Time (UTC)' })).toBeTruthy();
+    expect(escalated.children[0].textContent).toBe(utcWhen(esc.events[5].at, NOW));
+    expect(escalated.children[0].textContent).toBe('10:04:00');
+  });
+
+  it('a failed row count is red only above zero', async () => {
+    const d = data();
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.running.job.id}` });
+    const counts = await screen.findByTestId('counts');
+    expect(counts.textContent!.match(/38 of 100/g)).toHaveLength(1);
+    expect([...counts.querySelectorAll('.bad')].map((el) => el.textContent)).toEqual(['Failed 2']);
+    cleanup();
+
+    renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.escalated.job.id}` });
+    expect((await screen.findByTestId('counts')).querySelector('.bad')).toBeNull();
   });
 
   it('a phone keeps the one table, which the kit draws as two-line rows', async () => {
@@ -269,7 +325,15 @@ describe('batch jobs', () => {
     expect(screen.queryByRole('list', { name: 'Batch jobs' })).toBeNull();
     expect(within(table).getByRole('link', { name: '8c0f5a17' }).getAttribute('href')).toBe(`#/batch/${d.jobs[0].id}`);
     // The row keeps what the old phone card held; these four are left to a wider screen.
-    expect([...table.querySelectorAll('thead th.hide-phone')].map((h) => h.textContent)).toEqual(['Lanes', 'Savings', 'Hedge tax', 'ETA']);
+    // A header with an explanation holds it beside its word (the kit's Term), so the word is read by itself.
+    const word = (h: Element) => (h.querySelector('.term') ?? h).textContent;
+    expect([...table.querySelectorAll('thead th.hide-phone')].map(word)).toEqual(['Lanes', 'Savings', 'Hedge tax', 'ETA']);
+    // A row's second line is the operation, the rows done and the deadline: its label is the word alone, so the
+    // line does not wrap, and the list's footer says the zone.
+    const running = within(table).getByRole('link', { name: '8c0f5a17' }).closest('tr')!;
+    expect([...running.querySelectorAll('.dtbl-named > .dtbl-lbl')].map((l) => l.textContent)).toEqual(['Done', 'Deadline']);
+    expect(running.textContent).toContain('13:20');
+    expect(screen.getByText('Times in UTC')).toBeTruthy();
   });
 
   it('a phone keeps the events table, which the kit draws as two-line rows', async () => {
@@ -279,7 +343,7 @@ describe('batch jobs', () => {
     const events = within(await screen.findByRole('table', { name: 'Events' }));
     expect(screen.queryByRole('list', { name: 'Events' })).toBeNull();
     expect(events.getAllByRole('rowheader')).toHaveLength(8);
-    const escalated = events.getByText('escalated').closest('tr')!;
+    const escalated = events.getByText('Escalated').closest('tr')!;
     expect(escalated.textContent).toContain('50');
     expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
   });
@@ -294,11 +358,22 @@ describe('batch jobs', () => {
     expect(within(box).getByRole('button', { name: 'Refresh' })).toBeTruthy();
   });
 
+  it('a job that has sent no rows says so in the chart card', async () => {
+    const d = data();
+    const id = d.running.job.id;
+    const bare: FixtureRoute = { method: 'GET', path: `/admin/v1/batch/jobs/${id}/explain`, reply: () => ({ body: { ...d.running, chunks: [] } }) };
+    renderWithApp({ routes: [bare, ...batchRoutes(d)], hash: `#/batch/${id}` });
+    const card = await screen.findByRole('region', { name: 'Timeline' });
+    expect(card.textContent).toContain('No chunks yet: the job has not sent any rows.');
+    expect(card.querySelector('svg[role="img"]')).toBeNull();
+  });
+
   it('says why savings are below zero when the hedge tax was paid', async () => {
     const d = data();
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.escalated.job.id}` });
     await screen.findByTestId('money-line');
-    expect(screen.getByText(WHY)).toBeTruthy();
+    // The kit's note line, not a paragraph of the screen's own.
+    expect(screen.getByText(WHY).closest('p')!.classList.contains('note')).toBe(true);
     cleanup();
 
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.completed.job.id}` });
@@ -309,8 +384,15 @@ describe('batch jobs', () => {
   it('an unknown job says so and links to every job', async () => {
     const id = '00000000-0000-7000-8000-000000000000';
     renderWithApp({ routes: batchRoutes(data()), hash: `#/batch/${id}` });
-    expect(await screen.findByText('No batch job with this id')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'All jobs' }).getAttribute('href')).toBe('#/batch');
+    // The kit's missing state, as a missing call and trace have it: an icon, a title with no period, a sentence and
+    // the one filled button, back to the list.
+    const box = (await screen.findByText('No batch job with this id')).closest('.empty') as HTMLElement;
+    expect(box.hasAttribute('data-gone')).toBe(true);
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    const back = within(box).getByRole('link', { name: 'Back to Batch jobs' });
+    expect(back.getAttribute('href')).toBe('#/batch');
+    expect(back.className).toContain('pri');
+    expect(screen.queryByRole('link', { name: 'All jobs' })).toBeNull();
     expect(screen.getByText('The id in the address matches no job on this server.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Copy the id/ })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Batch job' })).toBeTruthy();
@@ -347,7 +429,10 @@ describe('batch jobs', () => {
       reply: () => ({ status: 404, body: { error: { code: 'not_found', message: 'batch explain is not built yet' } } }),
     };
     renderWithApp({ routes: [notBuilt, ...batchRoutes(d)], hash: `#/batch/${id}` });
-    expect(await screen.findByText('This server does not explain batch jobs yet.')).toBeTruthy();
+    // One wording for a part a server has not built, in the kit's note line.
+    const note = await screen.findByText('The timeline and the events are not on this server yet.');
+    expect(note.closest('p')!.classList.contains('note')).toBe(true);
+    expect(screen.queryByRole('region', { name: 'Timeline' })).toBeNull();
     expect(screen.getByTestId('money-line').textContent).toContain(money(0.95));
     expect(screen.getByTestId('counts').textContent).toContain('50 of 50 rows done');
     expect(screen.queryByText('batch explain is not built yet')).toBeNull();
@@ -362,7 +447,11 @@ describe('batch jobs', () => {
     const box = (await screen.findByText('No batch jobs yet')).closest('.empty') as HTMLElement;
     expect(box.textContent).toContain('Jobs are created with bobr batch submit, the API or an SDK.');
     expect(box.querySelector('.empty-i')).toBeTruthy();
-    expect(within(box).getByRole('link', { name: 'Read how to send a batch' }).getAttribute('href')).toMatch(/docs\/batch\.md$/);
+    // The one action of the state is the filled one.
+    const guide = within(box).getByRole('link', { name: 'Read how to send a batch' });
+    expect(guide.getAttribute('href')).toMatch(/docs\/batch\.md$/);
+    expect(guide.className).toContain('pri');
+    expect(box.querySelectorAll('.btn')).toHaveLength(1);
     expect(within(box).queryAllByRole('button')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });

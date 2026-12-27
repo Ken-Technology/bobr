@@ -5,13 +5,8 @@
 .bj{display:flex;flex-direction:column;flex:1;min-height:0}
 
 .bj .bj-card{margin:0 0 16px}
-.bj .bj-cb{padding:4px 16px 14px}
-.bj .bj-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
-.bj .bj-unbuilt{padding:12px 0 16px}
 
-/* the kit's tables: a header with a tooltip says so; above a phone's width a row stays on one line, but for an
-   event's detail, which wraps */
-.bj .dtbl[aria-label="Batch jobs"] thead [title]{cursor:help}
+/* the kit's tables: above a phone's width a row stays on one line, but for an event's detail, which wraps */
 @media (min-width:768px){
   .bj .dtbl[aria-label="Batch jobs"] .dtbl-row > *,.bj .dtbl[aria-label="Events"] .dtbl-row > :not(:last-child){white-space:nowrap}
   .bj .dtbl[aria-label="Events"] .dtbl-row > :last-child{min-width:240px;color:var(--text-2)}
@@ -28,35 +23,40 @@
   .bj .dtbl .bj-track{display:none}
 }
 
-/* rows per lane; the square takes the lane's colour, which the kit sets (.lane-* in kit.css) */
-.bj .bj-lanes{display:inline-flex;gap:10px}
-.bj .bj-lane{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
-.bj .bj-lane::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--lane,var(--faint))}
+/* rows per lane: the kit's neutral chips, side by side; a lane is told by its word and has no colour of its own */
+.bj .bj-lanes{display:inline-flex;gap:6px}
 
 /* the job page */
 .bj .bj-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
 .bj .bj-money{margin:0 0 16px}
-.bj .bj-why{margin:-6px 0 16px;padding:0 2px}
+/* the kit's note lines of the page: under the tiles, and in place of the timeline on a server without one */
+.bj .bj-says{margin:0 0 16px}
 .bj .bj-counts{padding:4px 16px 16px}
-.bj .bj-counts-h{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:13px}
-.bj .bj-counts-h .bj-done{flex:1;max-width:420px}
+.bj .bj-counts > .bj-done{max-width:560px;font-size:13px}
 .bj .bj-states{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:12px;font-size:13px;color:var(--muted)}
 .bj .bj-state b{font-weight:600;color:var(--text)}
-.bj .bj-s-failed b{color:var(--red)}
+/* red is for rows that failed: "Failed 0" stays plain */
+.bj .bj-state.bad,.bj .bj-state.bad b{color:var(--red)}
 
-/* the timeline */
+/* a phone's header: the id chip gives way in its middle, so the job's name, its state and Refresh stay on one line */
+@media (max-width:767px){
+  .bj .hdr-bar > .idchip.mid{flex:100 1 64px}
+}
+
+/* the timeline, in the kit's chart card. Every bar is one neutral colour: its label names the lane. Colour is for
+   what a mark means (amber, the last moment to escalate), and a cancel point is told by its shape. */
+.bj .bj-tl{min-width:0}
 .bj .bj-tl svg{display:block;width:100%;height:auto;overflow:visible}
 .bj .bj-tl text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
 .bj .bj-tl .bj-label{fill:var(--text-2);font-size:11.5px}
 .bj .bj-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
-.bj .bj-bar-r{fill:var(--lane,var(--faint))}
-.bj .bj-bar-r.bj-open{opacity:.55}
+.bj .bj-bar-r{fill:var(--text-2)}
+.bj .bj-bar-r.bj-open{opacity:.45}
 .bj .deadline{stroke:var(--text);stroke-width:1.5;stroke-dasharray:4 3}
-.bj .mark-cancel_point{fill:var(--red-dot)}
+.bj .mark-cancel_point{fill:var(--text)}
 .bj .mark-last_moment{fill:var(--amber)}
-.bj .bj-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12px;color:var(--muted)}
-.bj .bj-legend span{display:inline-flex;align-items:center;gap:6px}
-.bj .bj-legend i{display:inline-block;width:12px;height:8px;border-radius:2px;background:var(--lane,var(--faint))}
-.bj .bj-legend i.bj-k-cancel,.bj .bj-legend i.bj-k-last{width:0;height:0;border-radius:0;background:none;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid var(--red-dot)}
-.bj .bj-legend i.bj-k-last{border-bottom-color:var(--amber)}
-.bj .bj-legend i.bj-k-deadline{width:0;height:12px;border-radius:0;background:none;border-left:1.5px dashed var(--text)}
+/* the legend is the kit's own list; these are the swatches its dot, line and ring do not cover */
+.bj .bj-tl i.bj-k-open{width:12px;height:8px;margin-top:5px;border-radius:2px;background:var(--text-2);opacity:.45}
+.bj .bj-tl i.bj-k-cancel{width:7px;height:7px;margin:5px 1px 0;border-radius:0;background:var(--text);transform:rotate(45deg)}
+.bj .bj-tl i.bj-k-last{width:0;height:0;margin-top:5px;border-radius:0;background:none;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid var(--amber)}
+.bj .bj-tl i.bj-k-deadline{width:0;height:12px;margin-top:3px;border-radius:0;background:none;border-left:1.5px dashed var(--text)}

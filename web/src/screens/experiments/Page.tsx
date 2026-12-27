@@ -4,32 +4,34 @@
 // One experiment: its header (the name, the state as a status mark with its word, the Results and History tabs,
 // the actions), its result in one sentence and what each variant ran (Result.tsx), and a phase picker. Results
 // reads the report of one phase (the split check, the metrics with their intervals, the guardrails and the newest
-// replay); History is History.tsx. A person with the change role can edit a draft or a running experiment in the
-// experiment form (ExperimentForm.tsx), start a draft (Start.tsx) and replay a phase on an eval suite (Replay.tsx),
-// each on a sheet, and ramp, stop or conclude it in a small dialog, each time with a reason. Each write ends in a
-// toast.
+// replay), each a card that holds the kit's table; History is History.tsx. A person with the change role can edit
+// a draft or a running experiment in the experiment form (ExperimentForm.tsx), start a draft (Start.tsx) and replay
+// a phase on an eval suite (Replay.tsx), each on a sheet, and ramp, stop or conclude it in a small dialog, each time
+// with a reason. Each write ends in a toast.
 import './page.css';
 import { useId, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
-import { ago, count, dateShort, delta } from '../../lib/format';
+import { ago, count, dateShort, delta, NONE } from '../../lib/format';
 import { lookup } from '../../lib/lookup';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
 import { href, navigate, useRoute } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
+import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { Dialog } from '../../ui/form';
+import { Dialog, Select } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, Field, PageHeader, Segmented, Tabs } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
+import { runHref } from '../evals/RunState';
 import { headerProblem } from '../registry/registry';
 import { EditExperiment } from './ExperimentForm';
 import { History } from './History';
 import { places } from './places';
-import { change, value } from './units';
+import { change, minusSigns, MINUS, value } from './units';
 import { ReplayPanel } from './Replay';
 import { ArmsSentCard, ExperimentResultCard } from './Result';
 import { StartExperiment } from './Start';
@@ -80,11 +82,12 @@ const changePlaces = (m: Metric) => places((m.comparisons ?? []).flatMap((c) => 
 // guardNum writes a guardrail's number as the metrics table writes its metric: in the metric's unit, or in percent
 // of the control's value when the guardrail is relative. An error_rate change of 0.25 is "+25.0%", as in the table.
 const guardNum = (g: Guard, v?: number) =>
-  (!fin(v) ? '-' : g.relative ? delta(v) : change(g.metric, places([g.max_worse, g.change, g.low, g.high]), v));
+  (!fin(v) ? NONE : g.relative ? delta(v) : change(g.metric, places([g.max_worse, g.change, g.low, g.high]), v));
 
 // share is a fraction as a percent with one decimal, without a trailing ".0": "54.7%", "50%".
 const share = (f: number) => (f * 100).toFixed(1).replace(/\.0$/, '') + '%';
-const diffNum = (v: number | null | undefined) => (fin(v) ? diffFmt.format(v) : '-');
+// diffNum is a replay's paired difference with its sign, the minus sign for one under zero.
+const diffNum = (v: number) => diffFmt.format(v).replace(/^-/, MINUS);
 
 const VERB = { ramp: 'Ramp', stop: 'Stop', conclude: 'Conclude' } as const;
 type Action = keyof typeof VERB;
@@ -128,8 +131,8 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
       setReplaying(null);
       setAction(a);
     }}>{VERB[a]}</Button>),
-    ...(changer && draft ? [<Button key="start" size="sm" variant="primary" onClick={() => setStarting(true)}>Start</Button>] : []),
   ];
+  // A draft's page is its empty state, which holds Start: the page's one filled button, and the only Start.
   const actions = buttons.length ? buttons : null;
   const keep = asked ? `?phase=${asked}` : '';
   const at = (t: string) => (t === 'history' ? href('experiments', name, 'history') : href('experiments', name));
@@ -165,13 +168,13 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
           <Info d={d} />
           {draft ? (
             <EmptyState icon="flask" title="Not started yet"
-              action={changer ? <Button onClick={() => setStarting(true)}>Start</Button> : undefined}>
+              action={changer ? <Button variant="primary" onClick={() => setStarting(true)}>Start</Button> : undefined}>
               {changer ? (
                 <>Start sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares you pick. Until then nothing changes for users.</>
               ) : (
                 <>
                   Starting it sends <span className="mono">{d.spec.operation}</span>'s live calls to its variants at the shares picked then. Until then
-                  nothing changes for users. Someone with the change role starts it here.
+                  nothing changes for users. A person with the change role starts it here.
                 </>
               )}
             </EmptyState>
@@ -313,26 +316,19 @@ function SplitCard({ r, arms }: { r: Report; arms: string[] }) {
   const sc = r.split_check;
   const total = Object.values(sc.units).reduce((n, u) => n + u, 0);
   const split = statusOf(sc.status, { of: 'split' });
+  // An arm with no share to show answers nothing, and the table draws its dash.
+  const columns: Column<string>[] = [
+    { key: 'arm', header: 'Arm', mono: true, cell: (a) => a },
+    { key: 'units', header: 'Units', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => count(lookup(sc.units, a) ?? 0) },
+    { key: 'observed', header: 'Observed', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => (total ? share((lookup(sc.units, a) ?? 0) / total) : null) },
+    { key: 'expected', header: 'Expected', align: 'right', phone: 'line', phoneLabel: true, cell: (a) => (fin(lookup(sc.expected, a)) ? share(lookup(sc.expected, a)!) : null) },
+  ];
   return (
     <Card className="exp-card">
       <CardHeader title="Split check">
         <Chip tone={split.tone} title={SPLIT_TITLE[sc.status]}>{split.word}</Chip>
       </CardHeader>
-      <table className="exp-table">
-        <thead>
-          <tr><th>Arm</th><th>Units</th><th>Observed</th><th>Expected</th></tr>
-        </thead>
-        <tbody>
-          {arms.map((a) => (
-            <tr key={a}>
-              <td className="mono" data-label="Arm">{a}</td>
-              <td data-label="Units">{count(lookup(sc.units, a) ?? 0)}</td>
-              <td data-label="Observed">{total ? share((lookup(sc.units, a) ?? 0) / total) : '-'}</td>
-              <td data-label="Expected">{fin(lookup(sc.expected, a)) ? share(lookup(sc.expected, a)!) : '-'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <DataTable label="Split check" rows={arms} columns={columns} rowKey={(a) => a} />
       <div className="exp-cb">
         <dl className="exp-kv">
           <dt>Crossovers</dt><dd>{count(sc.crossovers)}</dd>
@@ -379,8 +375,7 @@ function IntervalBar({ m, c, scale, gray, dp }: { m: Metric; c: Comparison; scal
   );
 }
 
-function CompareCell({ m, c, scale, dp }: { m: Metric; c?: Comparison; scale: number; dp: number }) {
-  if (!c) return <span className="muted">-</span>;
+function CompareCell({ m, c, scale, dp }: { m: Metric; c: Comparison; scale: number; dp: number }) {
   const descriptive = m.role === 'descriptive';
   const advisory = m.role === 'advisory';
   const verdict = statusOf(c.verdict, { of: 'comparison' });
@@ -409,55 +404,47 @@ function CompareCell({ m, c, scale, dp }: { m: Metric; c?: Comparison; scale: nu
   );
 }
 
+// MetricsCard is the report's metrics in the kit's table: the metric with what it is for (primary, descriptive,
+// advisory) after its name, each arm's value over its units, then each treatment against the control. A metric
+// that does not decide is drawn quieter. A treatment the report did not compare answers nothing: the table's dash.
 function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
   const treatments = arms.filter((a) => a !== r.control);
+  const quiet = (m: Metric) => (m.role !== 'decides' ? 'exp-quiet' : undefined);
+  const columns: Column<Metric>[] = [
+    {
+      key: 'metric', header: 'Metric', cut: false, cell: (m) => <span className="mono">{m.metric}</span>,
+      after: (m) => (m === r.metrics[0] || m.role !== 'decides' ? (
+        <span className="exp-tags">
+          {m === r.metrics[0] && <Chip>primary</Chip>}
+          {m.role !== 'decides' && <Chip outline>{m.role}</Chip>}
+        </span>
+      ) : null),
+    },
+    ...arms.map((a): Column<Metric> => ({
+      key: `arm:${a}`, header: <span className="mono">{a}</span>, label: a, phone: 'line', phoneLabel: true,
+      cell: (m) => {
+        const v = m.arms.find((x) => x.variant === a);
+        return (
+          <span className="exp-val">
+            <span>{value(m.metric, valuePlaces(m), v?.value)}</span>
+            {v && <span className="exp-n">{`n=${count(v.n)}`}</span>}
+          </span>
+        );
+      },
+    })),
+    ...treatments.map((t): Column<Metric> => ({
+      key: `vs:${t}`, header: `${t} vs ${r.control}`, phone: 'line', phoneLabel: true,
+      cell: (m) => {
+        const c = m.comparisons?.find((x) => x.variant === t);
+        return c ? <CompareCell m={m} c={c} scale={scaleOf(m)} dp={changePlaces(m)} /> : null;
+      },
+    })),
+  ];
   return (
     <Card className="exp-card">
       <CardHeader title="Metrics" />
       {r.metrics.length ? (
-        <div className="exp-wrap">
-          <table className="exp-table exp-metrics">
-            <thead>
-              <tr>
-                <th>Metric</th>
-                {arms.map((a) => <th key={a} className="mono">{a}</th>)}
-                {treatments.map((t) => <th key={`vs-${t}`}>{`${t} vs ${r.control}`}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {r.metrics.map((m, i) => {
-                const scale = scaleOf(m);
-                const vdp = valuePlaces(m);
-                const cdp = changePlaces(m);
-                return (
-                  <tr key={m.metric} className={cx(m.role !== 'decides' && 'exp-quiet')}>
-                    <th scope="row">
-                      <span className="mono">{m.metric}</span>
-                      <span className="exp-tags">
-                        {i === 0 && <Chip>primary</Chip>}
-                        {m.role !== 'decides' && <Chip outline>{m.role}</Chip>}
-                      </span>
-                    </th>
-                    {arms.map((a) => {
-                      const v = m.arms.find((x) => x.variant === a);
-                      return (
-                        <td key={a} data-label={a}>
-                          <div>{value(m.metric, vdp, v?.value)}</div>
-                          {v && <div className="exp-n">{`n=${count(v.n)}`}</div>}
-                        </td>
-                      );
-                    })}
-                    {treatments.map((t) => (
-                      <td key={`vs-${t}`} data-label={`${t} vs ${r.control}`}>
-                        <CompareCell m={m} c={m.comparisons?.find((c) => c.variant === t)} scale={scale} dp={cdp} />
-                      </td>
-                    ))}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable label="Metrics" rows={r.metrics} columns={columns} rowKey={(m) => m.metric} rowClass={quiet} />
       ) : (
         <p className="exp-note">No metrics in this report.</p>
       )}
@@ -465,41 +452,57 @@ function MetricsCard({ r, arms }: { r: Report; arms: string[] }) {
   );
 }
 
+const GUARD_COLUMNS: Column<Guard>[] = [
+  { key: 'metric', header: 'Metric', mono: true, cut: false, cell: (g) => g.metric },
+  { key: 'arm', header: 'Arm', mono: true, phone: 'line', phoneLabel: true, cell: (g) => g.variant },
+  { key: 'limit', header: 'Limit', align: 'right', phone: 'line', phoneLabel: true, cell: (g) => guardNum(g, g.max_worse) },
+  {
+    key: 'change', header: 'Change', align: 'right', phone: 'line', phoneLabel: true,
+    cell: (g) => {
+      const n = (v?: number) => guardNum(g, v);
+      const interval = fin(g.low) && fin(g.high) && g.high > g.low; // never a zero-width interval
+      return (
+        <span className="exp-gchg">
+          <span>{n(g.change)}</span>{' '}
+          {interval ? <span className="muted">{`[${n(g.low)}, ${n(g.high)}]`}</span> : <span className="exp-none">no interval</span>}
+        </span>
+      );
+    },
+  },
+  {
+    key: 'status', header: 'Status', phone: 'end',
+    cell: (g) => <StatusMark tone={g.broken ? 'fail' : 'ok'} word={g.broken ? 'Broken' : 'Holding'} />,
+  },
+];
+
+// GuardrailsCard is each guardrail of the report: its limit, the change with its interval, and whether it holds,
+// as a status mark with its word.
 function GuardrailsCard({ r }: { r: Report }) {
   const rows: Guard[] = r.guardrails ?? [];
   return (
     <Card className="exp-card">
       <CardHeader title="Guardrails" />
       {rows.length ? (
-        <table className="exp-table">
-          <thead>
-            <tr><th>Metric</th><th>Arm</th><th>Limit</th><th>Change</th><th>Status</th></tr>
-          </thead>
-          <tbody>
-            {rows.map((g) => {
-              const n = (v?: number) => guardNum(g, v);
-              const interval = fin(g.low) && fin(g.high) && g.high > g.low; // never a zero-width interval
-              return (
-                <tr key={`${g.metric}/${g.variant}`}>
-                  <td className="mono" data-label="Metric">{g.metric}</td>
-                  <td className="mono" data-label="Arm">{g.variant}</td>
-                  <td data-label="Limit">{n(g.max_worse)}</td>
-                  <td data-label="Change">
-                    <span>{n(g.change)}</span>{' '}
-                    {interval ? <span className="muted">{`[${n(g.low)}, ${n(g.high)}]`}</span> : <span className="exp-none">no interval</span>}
-                  </td>
-                  <td data-label="Status">{g.broken ? <Chip tone="fail">broken</Chip> : <Chip tone="ok">holding</Chip>}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <DataTable label="Guardrails" rows={rows} columns={GUARD_COLUMNS} rowKey={(g) => `${g.metric}/${g.variant}`} />
       ) : (
         <p className="exp-note">No guardrails.</p>
       )}
     </Card>
   );
 }
+
+type Diff = NonNullable<NonNullable<Replay['summary']>['diffs']>[number];
+// A replay's arms: the paired difference against the baseline, its interval and how many cases it compared. A
+// number the run did not give answers nothing, and the table draws its dash.
+const DIFF_COLUMNS: Column<Diff>[] = [
+  { key: 'arm', header: 'Arm', mono: true, cell: (x) => x.variant ?? x.candidate?.replace(/^variant:/, '') },
+  { key: 'diff', header: 'Paired diff', align: 'right', phone: 'line', phoneLabel: true, cell: (x) => (fin(x.diff) ? diffNum(x.diff) : null) },
+  {
+    key: 'interval', header: 'Interval', align: 'right', phone: 'line', phoneLabel: true,
+    cell: (x) => (fin(x.low) && fin(x.high) ? `[${diffNum(x.low)}, ${diffNum(x.high)}]` : <span className="exp-none">no interval</span>),
+  },
+  { key: 'cases', header: 'Cases', align: 'right', phone: 'line', phoneLabel: true, cell: (x) => (fin(x.n) ? count(x.n) : null) },
+];
 
 // ReplayCard is the phase's newest replay, its gate's answer in words; onReplay, for the change role, opens the
 // replay sheet from Replay in its header.
@@ -529,32 +532,18 @@ function ReplayCard({ r, onReplay }: { r: Report; onReplay?: () => void }) {
       </CardHeader>
       <div className="exp-cb">
         <dl className="exp-kv">
-          <dt>Run</dt><dd className="mono">{p.run_id}</dd>
+          {/* The run is a link here too, not only in the toast that said the replay started. */}
+          <dt>Run</dt><dd><a className="ent mono" href={runHref(p.run_id)}>{p.run_id}</a></dd>
           <dt>Dataset</dt><dd>{p.dataset}</dd>
           <dt>Started</dt><dd>{ago(p.started_at)}</dd>
           {p.summary?.status && <><dt>Status</dt><dd>{p.summary.status}</dd></>}
         </dl>
       </div>
-      {diffs.length > 0 && (
-        <table className="exp-table">
-          <thead>
-            <tr><th>Arm</th><th>Paired diff</th><th>Interval</th><th>Cases</th></tr>
-          </thead>
-          <tbody>
-            {diffs.map((x, i) => (
-              <tr key={i}>
-                <td className="mono" data-label="Arm">{x.variant ?? x.candidate?.replace(/^variant:/, '') ?? '-'}</td>
-                <td data-label="Paired diff">{diffNum(x.diff)}</td>
-                <td data-label="Interval">{fin(x.low) && fin(x.high) ? `[${diffNum(x.low)}, ${diffNum(x.high)}]` : 'no interval'}</td>
-                <td data-label="Cases">{fin(x.n) ? count(x.n) : '-'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      {diffs.length > 0 && <DataTable label="Replay, arm by arm" rows={diffs} columns={DIFF_COLUMNS} rowKey={(x) => String(diffs.indexOf(x))} />}
       {(p.gate?.reasons?.length || p.changed?.length) ? (
         <div className="exp-cb">
-          {p.gate?.reasons?.map((why, i) => <p key={`r${i}`} className="exp-line">{why}</p>)}
+          {/* The gate's own words, their negative numbers with the minus sign the table above has. */}
+          {p.gate?.reasons?.map((why, i) => <p key={`r${i}`} className="exp-line">{minusSigns(why)}</p>)}
           {p.changed?.map((a) => (
             <p key={`c${a}`} className="exp-line exp-warn-t">{`${a}'s settings changed since this phase; the replay ran its current settings.`}</p>
           ))}
@@ -665,10 +654,7 @@ function ActionForm({ action, d, onClose, onDone }: { action: Action; d: Detail;
           )}
           {action === 'conclude' && (
             <Field label="Ship">
-              <select className="input" value={ship} onChange={(e) => setShip(e.target.value)}>
-                <option value="">Pick a variant</option>
-                {arms.map((a) => <option key={a} value={a}>{a}</option>)}
-              </select>
+              <Select value={ship} placeholder="Pick a variant" options={arms.map((a) => ({ value: a, label: a }))} onChange={setShip} />
             </Field>
           )}
           <NoteField value={reason} onChange={setReason} autoFocus />

@@ -184,6 +184,8 @@ a.tile:hover .go,a.tile:focus-visible .go{opacity:1}
   .rcards-row.rcards-pill{flex-direction:row}
   .rcards-pill > .rcard-b{padding-left:0}
   .tpl{grid-template-columns:minmax(0,1fr);gap:24px}
+  /* in the phone's one column "Start from scratch" leads: after the templates it is a screen or more down */
+  .tpl > .tpl-col + .tpl-col{order:-1}
   .tgrid{grid-template-columns:minmax(0,1fr)}
   .cgrid{grid-template-columns:minmax(0,1fr)}
   .tile{padding:12px 12px 12px 14px}

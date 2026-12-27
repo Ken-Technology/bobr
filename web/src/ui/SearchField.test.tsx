@@ -59,7 +59,7 @@ describe('SearchField', () => {
     const KEYS = [{ key: 'role', label: 'Role' }, { key: 'client', label: 'Client' }, { key: 'status', label: 'Status' }];
     function Keyed({ start = '', onChange, onCommit }: { start?: string; onChange?(t: string): void; onCommit?(t: string): void }) {
       const [text, setText] = useState(start);
-      return <SearchField value={text} placeholder="Search agents" keys={KEYS} onCommit={onCommit} onChange={(t) => { setText(t); onChange?.(t); }} />;
+      return <SearchField value={text} placeholder="Search agents" keyMenu={KEYS} onCommit={onCommit} onChange={(t) => { setText(t); onChange?.(t); }} />;
     }
 
     it('is a small menu before the field that writes the chosen key and a colon into it, and leaves the caret after them', async () => {
@@ -130,10 +130,10 @@ describe('SearchField', () => {
       expect((screen.getByRole('textbox', { name: 'Search agents' }) as HTMLInputElement).value).toBe('client:');
     });
 
-    it('is drawn only for a list that passes keys', () => {
+    it('is drawn only for a list that passes the menu its keys', () => {
       render(<SearchField value="" onChange={() => {}} placeholder="Search traces" />);
       expect(screen.queryByRole('button', { name: 'Filter by a field' })).toBeNull();
-      render(<SearchField value="" onChange={() => {}} placeholder="Search calls" keys={[]} />);
+      render(<SearchField value="" onChange={() => {}} placeholder="Search calls" keyMenu={[]} />);
       expect(screen.queryByRole('button', { name: 'Filter by a field' })).toBeNull();
     });
   });
@@ -378,6 +378,27 @@ describe('SearchField', () => {
     rerender(<SearchField value="" onChange={() => undefined} placeholder="Search traces" help />);
     await user.click(screen.getByRole('button', { name: 'Search help' }));
     expect(screen.getByRole('dialog', { name: 'Search help' }).querySelector('.srch-more')).toBeNull();
+  });
+
+  it("names the list's own keys in the help, so key:value is not a riddle", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<SearchField value="" onChange={() => undefined} placeholder="Search operations" help keys={['group', 'model', 'calls']} />);
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    const panel = screen.getByRole('dialog', { name: 'Search help' });
+    const keys = panel.querySelector('.srch-keys')!;
+    expect(keys.textContent).toBe('Keys: group model calls');
+    expect([...keys.querySelectorAll('code')].map((c) => c.textContent)).toEqual(['group', 'model', 'calls']);
+    // The keys come after the forms and before what the screen adds itself.
+    expect(keys.previousElementSibling!.className).toBe('srch-gram');
+    await user.keyboard('{Escape}');
+    // No keys, or none given: no line. Keys alone ask for no help button.
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search operations" help keys={[]} />);
+    await user.click(screen.getByRole('button', { name: 'Search help' }));
+    expect(screen.getByRole('dialog', { name: 'Search help' }).querySelector('.srch-keys')).toBeNull();
+    await user.keyboard('{Escape}');
+    rerender(<SearchField value="" onChange={() => undefined} placeholder="Search operations" keys={['group']} />);
+    expect(screen.queryByRole('button', { name: 'Search help' })).toBeNull();
+    expect(screen.getByRole('textbox').getAttribute('keys')).toBeNull();
   });
 
   it('lists only the forms the list takes when help is a list of them, and has no help button when help is false', async () => {

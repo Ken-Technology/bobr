@@ -73,9 +73,10 @@ const PAGE: Partial<Record<string, EntityKind>> = {
 function Holder({ r }: { r: Reference }) {
   const kind = PAGE[r.kind];
   if (kind) return <EntityLink kind={kind} name={r.name} />;
-  if (r.kind === 'settings') return <a className="ent mono" href={href('settings')}>{r.name}</a>;
-  if (r.kind === 'suite') return <a className="ent mono" href={filterHref('evals', { suite: r.name })}>{r.name}</a>;
-  return <span className="mono">{r.name}</span>;
+  // A name is in the text's font, as EntityLink draws one: only an id is in the code font.
+  if (r.kind === 'settings') return <a className="ent" href={href('settings')}>{r.name}</a>;
+  if (r.kind === 'suite') return <a className="ent" href={filterHref('evals', { suite: r.name })}>{r.name}</a>;
+  return <span>{r.name}</span>;
 }
 
 // USE is how a holder uses the object, by the reference's role, as a short phrase after the holder's name.

@@ -144,7 +144,8 @@ function Used({ name, spent, limit, alertAt, blocks }: { name: string; spent: nu
   const tone = share >= 1 && blocks ? 'fail' : alertAt !== undefined && share >= alertAt ? 'warn' : undefined;
   return (
     <span style={{ display: 'flex', flexDirection: 'column', gap: 5, width: 190 }}>
-      <Meter value={spent} max={limit} tone={tone} marks={alertAt === undefined ? undefined : [alertAt * limit]} label={`${name} used`} />
+      <Meter value={spent} max={limit} tone={tone} ticks={alertAt === undefined ? undefined : [{ at: alertAt, title: `Alerts at ${percent(alertAt)} of the limit` }]}
+        label={`${name} used`} text={`${percent(share)} used`} />
       <small className="muted" style={{ fontSize: 12 }}>{percent(share)}: {money(spent)} of {money(limit)}</small>
     </span>
   );
@@ -202,15 +203,15 @@ function KeyedSearch() {
   const [said, setSaid] = useState('Nothing committed yet.');
   return (
     <div className="kit-row" style={{ minHeight: 200 }}>
-      <It note="keys: a small menu after the magnifier; a pick writes the key and a colon into the field, the caret after them">
+      <It note="keyMenu: a small menu after the magnifier; a pick writes the key and a colon into the field, the caret after them">
         <span style={{ display: 'flex', flexDirection: 'column', gap: 8, width: 380, maxWidth: '100%' }}>
-          <SearchField value={text} onChange={setText} onCommit={(t) => setSaid(t ? `Committed: ${t}` : 'Committed the empty text.')} placeholder="Search agents" keys={KEYS} help />
+          <SearchField value={text} onChange={setText} onCommit={(t) => setSaid(t ? `Committed: ${t}` : 'Committed the empty text.')} placeholder="Search agents" keyMenu={KEYS} keys={KEYS.map((k) => k.key)} help />
           <span className="muted" role="status" style={{ fontSize: 12.5 }}>{said}</span>
         </span>
       </It>
       <It note="with a key already written">
         <span style={{ display: 'block', width: 300, maxWidth: '100%' }}>
-          <SearchField value="role:" onChange={none} placeholder="Search keys" keys={KEYS} />
+          <SearchField value="role:" onChange={none} placeholder="Search keys" keyMenu={KEYS} />
         </span>
       </It>
     </div>
