@@ -108,6 +108,12 @@ describe('tokens.css', () => {
     // Not a chip, and not the value of a key: a URL or a name there keeps its own hyphen.
     for (const sel of ['.kv dd', '.chip', 'body']) expect(numeric, sel).not.toContain(sel);
     expect(await sheet('chip.css')).toMatch(/\.chip\{[^}]*font-variant-numeric:normal\}/);
+    // Numbers, not names. "invoke_agent support-bot" was 3px wider in a table than beside it: a row's name (its
+    // title cell) and a pill in a cell keep the proportional figures and the narrow hyphen. The rule comes after
+    // the one above and outweighs "table th"; a time inside a name is still named by the rule above.
+    const names = /\n([^{}\n]*)\{font-variant-numeric:normal\}/.exec(css.slice(css.indexOf('{font-variant-numeric:tabular-nums}')))![1].split(',');
+    expect(names).toEqual(['table .dtbl-title', 'table .pill']);
+    for (const sel of ['table td', 'table th', '.dtbl .r', '.dtbl-v', '.dtbl-aside', 'time']) expect(names, sel).not.toContain(sel);
     // A newer part says so in its own sheet: a stat tile, a chart card's total, a chart's axes and values. A name
     // in a tooltip or a legend keeps its own hyphen.
     const cards = await sheet('cards.css');

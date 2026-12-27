@@ -8,6 +8,7 @@ import {
   type ButtonHTMLAttributes,
   cloneElement,
   createContext,
+  type CSSProperties,
   Fragment,
   type HTMLAttributes,
   isValidElement,
@@ -157,10 +158,18 @@ export function Tabs<T extends string>({ value, tabs, className, ...rest }:
   );
 }
 
+// ID_END is how much of an id's end stays when its middle gives way, and ID_MIN the shortest id that has a middle.
+const ID_END = 4;
+const ID_MIN = 9;
+
 // IdChip shows an id in the code font and copies it on a click. label says what the id is ("key id"). For 1.5
 // seconds after a click its name, its tooltip and its icon say how the copy went: "Copied", or "Copy failed" when
 // neither the clipboard nor a hidden field took the text. An id too long for its place is cut with an ellipsis.
-export function IdChip({ value, label = 'id', className, onClick, ...rest }: { value: string; label?: string } & HTMLAttributes<HTMLButtonElement>) {
+// maxWidth holds the chip to a width (a number is pixels) and cuts a longer id in its middle: its start gives
+// way to the ellipsis and its last four characters stay, so two ids that end differently read apart. A press
+// still copies all of it, its name holds all of it, and its text shows all of it on hover.
+export function IdChip({ value, label = 'id', maxWidth, className, onClick, style, ...rest }:
+  { value: string; label?: string; maxWidth?: number | string } & HTMLAttributes<HTMLButtonElement>) {
   const [said, setSaid] = useState<'copied' | 'failed' | null>(null);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -170,9 +179,12 @@ export function IdChip({ value, label = 'id', className, onClick, ...rest }: { v
     timer.current = window.setTimeout(() => setSaid(null), 1500);
   };
   const word = said === 'copied' ? 'Copied' : said === 'failed' ? 'Copy failed' : undefined;
+  const held = maxWidth !== undefined;
+  const width = held ? ({ '--id-max': typeof maxWidth === 'number' ? `${maxWidth}px` : maxWidth } as CSSProperties) : undefined;
   return (
     <button
-      type="button" title={word ?? `Copy the ${label}`} {...rest} className={cx('idchip', className)}
+      type="button" title={word ?? `Copy the ${label}`} {...rest} className={cx('idchip', held && 'mid', className)}
+      style={width ? { ...width, ...style } : style}
       aria-label={word ? `${word} ${value}` : `Copy the ${label} ${value}`}
       onClick={(e) => {
         onClick?.(e);
@@ -182,11 +194,19 @@ export function IdChip({ value, label = 'id', className, onClick, ...rest }: { v
         else clipboard.writeText(value).then(() => say(true), () => say(copyByField(value)));
       }}
     >
-      <span className="idchip-v">{value}</span>
+      <span className="idchip-v" title={held ? value : undefined}>
+        {held && value.length >= ID_MIN
+          ? <><span className="idchip-a">{value.slice(0, -ID_END)}</span><span className="idchip-z">{value.slice(-ID_END)}</span></>
+          : value}
+      </span>
       <Icon name={said === 'copied' ? 'check' : said === 'failed' ? 'x' : 'copy'} size={12} />
     </button>
   );
 }
+
+// HEADER_ID is the widest a page header's id chip is under 1440px: an id of 20 characters is whole in it, and a
+// trace's 32 or a UUID's 36 are cut in the middle. From 1440px the bar has the room (styles/kit.css).
+const HEADER_ID = 168;
 
 // HeaderRoot is what the shell tells every PageHeader under it. project is the first link of every page's line,
 // before the root. root is the next crumb of each page, drawn unless the page's own first crumb, or the name of a
@@ -201,7 +221,8 @@ export const HeaderRoot = createContext<{
 } | null>(null);
 
 // PageHeader opens every page. A line of crumbs comes first: the shell's root, the page's crumbs, each a link, then
-// the page's own name. Under it is the bar: icon, title, id chip, status, tabs, and the actions at the right. A page
+// the page's own name. Under it is the bar: icon, title, id chip, status, tabs, and the actions at the right. The id
+// chip is at most 168px wide under 1440px, a long id cut in its middle, so it does not push the bar to wrap. A page
 // with no crumbs under no root draws the bar alone. The page's name ends the crumb line as real text, marked
 // aria-current="page": a screen reader hears the whole path, and the name can be found and copied there. So the
 // document holds the name twice, in the line and in the h1: a test asks for the heading, not for the text. label is
@@ -267,7 +288,7 @@ export function PageHeader({ icon, title, label: named, crumbs, tabs, actions, i
       <div className="hdr-bar">
         {icon && <Icon name={icon} size={18} className="hide-phone" />}
         <h1 className="title" ref={h1}>{title}</h1>
-        {idChip && <IdChip value={idChip} />}
+        {idChip && <IdChip value={idChip} maxWidth={HEADER_ID} />}
         {status}
         {tabs}
         <span className="sp" />
