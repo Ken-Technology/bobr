@@ -153,6 +153,33 @@ describe('the count on a tab', () => {
     expect(row('Models').at(-1)).toEqual(['Review', open]);
   }, SLOW);
 
+  // The queue opened for one source (#/review?source=demo, from a held source's inbox item) lists that source's
+  // items, so it does not know how many are open in all. It then leaves the tab to the shell (useTabCount's skip),
+  // which reads the number as it does on the other tabs of Models. Claiming the tab and telling nothing left it
+  // with no number there, and a decision made there left the number it had before.
+  it('counts the whole queue on the Review tab while the queue shows one source, and again after a decision there', async () => {
+    const reads = (calls: { path: string; method: string; query: URLSearchParams }[]) =>
+      calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/catalog/review').map((c) => c.query.toString()).sort();
+    renderWithApp({ routes: demo(), hash: '#/models' });
+    await waitFor(() => expect(row('Models').at(-1)![1]).toBeDefined(), { timeout: WAIT });
+    const [, onModels] = row('Models').at(-1)!;
+    cleanup();
+    const { calls, user } = renderWithApp({ routes: demo(), hash: '#/review?source=demo' });
+    await screen.findByRole('group', { name: 'Show' }, { timeout: WAIT });
+    await waitFor(() => expect(row('Models').at(-1)).toEqual(['Review', onModels]), { timeout: WAIT });
+    // Two reads, each once: the page's, of its source, and the shell's, of the whole queue.
+    await act(async () => {});
+    expect(reads(calls)).toEqual(['status=open', 'status=open&source=demo']);
+    // The source's items are fewer than the queue's: the tab does not say the page's number.
+    const shown = within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { pressed: true }).textContent ?? '';
+    expect(Number(shown.replace('Open ', ''))).toBeLessThan(Number(onModels));
+    // A decision made here changes how many are open: the shell reads the number again.
+    await user.click(screen.getAllByRole('button', { name: /^(Keep the current price|Reject the change)$/ })[0]);
+    await user.click(document.querySelector<HTMLElement>('.rv-form .btn.pri')!);
+    await waitFor(() => expect(Number(row('Models').at(-1)![1])).toBeLessThan(Number(onModels)), { timeout: WAIT });
+    expect(reads(calls).filter((q) => q === 'status=open').length).toBeGreaterThan(1);
+  }, SLOW);
+
   // Why Tenants says no number. Its list is every tenant with spend in the last 30 days, a live key, a pick or a
   // quota (screens/tenants summarize), and no request the server bounds holds that: the spend report and the
   // quotas leave out a tenant that has only a key or a pick, and the keys and the picks come a page of 500 at a
