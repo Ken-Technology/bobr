@@ -83,8 +83,8 @@ export function NewDashboard({ views, me, canShare, onMade }: {
   );
 }
 
-export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adhoc }: {
-  stored: Stored;
+export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChanged, adhoc }: {
+  stored: Stored; // the dashboard as the list of views last read it
   address: DashAddress;
   tabs: ReactNode;
   views: SavedView[];
@@ -95,6 +95,23 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // held is the dashboard as last stored here or read: its charts and the updated_at a save names. Every change is
+  // made on it, so an Undo pressed later takes nothing away that was added, moved or removed since, and a second
+  // press before the list is read again names what the first one stored. stored is the same dashboard as the page
+  // draws it: a save here is drawn at once, from what the server answered, so the next change to a card is made
+  // on the chart as it now is and not on the one the list still holds. Both follow the list when what is read
+  // changes.
+  const held = useRef(read);
+  const [saved, setSaved] = useState(read);
+  const readKey = JSON.stringify([read.updatedAt, read.charts]);
+  const seen = useRef(readKey);
+  let stored = saved;
+  if (seen.current !== readKey) {
+    seen.current = readKey;
+    held.current = read;
+    stored = read;
+    setSaved(read);
+  }
   const label = viewWords(stored.name);
   const full = stored.charts.length >= MAX_CHARTS;
   const last = stored.charts.length - 1;
@@ -127,18 +144,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
     else if (['add', 'edit'].some((k) => parseHash(location.hash).query.has(k))) navigate(closed);
   };
   // Saved, the dashboard's own address takes the sheet's place in the history: Back does not open the form again.
-  const saved = () => replaceHash(closed);
-  // held is the dashboard as last stored or read: its charts and the updated_at a save names. Every change is
-  // made on it, so an Undo pressed later takes nothing away that was added, moved or removed since, and a second
-  // press before the list is read again names what the first one stored. It follows the list when what is read
-  // changes.
-  const held = useRef(stored);
-  const read = JSON.stringify([stored.updatedAt, stored.charts]);
-  const seen = useRef(read);
-  if (seen.current !== read) {
-    seen.current = read;
-    held.current = stored;
-  }
+  const leave = () => replaceHash(closed);
   // After a move the focus goes to the moved chart's menu at its new place, so the next move by keyboard starts
   // there. follow is that chart and the place it was moved to.
   const follow = useRef<{ chart: DashboardChart; to: number } | undefined>(undefined);
@@ -149,7 +155,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
     follow.current = undefined;
   }, [stored.charts]);
 
-  // put makes one change to the charts, reads the list again and says what happened. When someone else stored the
+  // put makes one change to the charts, draws what was stored, reads the list again and says what happened. When someone else stored the
   // dashboard first, changeDashboard makes the change on what it holds now, and the person hears of it only when
   // that cannot be done: the page then reads the list again too, so it draws what is stored. undo, when given, is
   // what the toast's Undo changes and says.
@@ -160,6 +166,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
       if (e instanceof Outdated) onChanged();
       throw e;
     }
+    setSaved(held.current);
     onChanged();
     toast(undo ? { message: done, action: { label: 'Undo', run: () => press(undo.change, undo.done) } } : done);
   }
@@ -239,7 +246,7 @@ export function OwnBoard({ stored, address, tabs, views, canEdit, onChanged, adh
         <AddChart editing={adding.chart} address={address} views={views} onClose={() => setAdding(undefined)}
           onSave={(chart) => (adding.chart
             ? put(replaced(adding.chart, adding.at, chart), `Saved the chart ${chart.title}.`)
-            : put(added(chart), `Added the chart ${chart.title}.`)).then(saved)} />
+            : put(added(chart), `Added the chart ${chart.title}.`)).then(leave)} />
       )}
       {deleting && (
         <ConfirmDialog title={`Delete ${label}?`} confirmLabel="Delete dashboard" danger busy={busy} error={error || undefined}

@@ -538,6 +538,62 @@ describe("the project's own dashboards", () => {
     await waitFor(() => expect(cards()).toEqual(['Errors', 'Every call']));
   });
 
+  it("change a chart the person just changed, before the list is read again: the page draws what was saved", async () => {
+    const chart = (title: string, measure: string): DashboardChart => ({ title, type: 'line', span: 1, query: { measures: [measure] } });
+    const fixtures = withViews(shared('team', [calls1, chart('Cost', 'cost_usd')]));
+    // Every read of the list after the page's first waits to be let go: the page has only what its own saves answered.
+    const list = fixtures.find((r) => r.method === 'GET' && r.path === '/admin/v1/views')!;
+    const waiting: (() => void)[] = [];
+    let held = false;
+    const slow: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/views',
+      reply: async (req, match) => {
+        if (held) await new Promise<void>((go) => waiting.push(go));
+        return list.reply(req, match);
+      },
+    };
+    const { calls, user } = await renderSettled({ routes: [slow, ...fixtures], hash: '#/dashboards/team' });
+    const stored = () => writes(calls).map((w) => w[3]!.map((c) => c.title));
+    const rename = async (from: string, to: string) => {
+      await menu(user, `More for ${from}`, 'Edit chart');
+      const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+      // The sheet opens on the chart as it is now.
+      expect((sheet.getByRole('textbox', { name: 'Title' }) as HTMLInputElement).value).toBe(from);
+      await user.clear(sheet.getByRole('textbox', { name: 'Title' }));
+      await user.type(sheet.getByRole('textbox', { name: 'Title' }), to);
+      await user.click(sheet.getByRole('button', { name: 'Save chart' }));
+      expect(await screen.findByText(`Saved the chart ${to}.`)).toBeTruthy();
+    };
+    held = true;
+    await rename('Calls', 'Every call');
+    // The card is the chart as saved, with the list still being read again.
+    await waitFor(() => expect(cards()).toEqual(['Every call', 'Cost']));
+    expect(waiting.length).toBeGreaterThan(0);
+    // A second edit of the same card is made on the chart as it now is.
+    await rename('Every call', 'All calls');
+    await waitFor(() => expect(cards()).toEqual(['All calls', 'Cost']));
+    expect(stored()).toEqual([['Every call', 'Cost'], ['All calls', 'Cost']]);
+    // And so is its removal, and the Undo of that.
+    await menu(user, 'More for All calls', 'Remove chart');
+    expect(await screen.findByText('Removed the chart All calls.')).toBeTruthy();
+    await waitFor(() => expect(cards()).toEqual(['Cost']));
+    expect(stored().at(-1)).toEqual(['Cost']);
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!);
+    await user.click(within(toasts.getByText('Removed the chart All calls.').closest<HTMLElement>('.toast')!).getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Put back the chart All calls.')).toBeTruthy();
+    await waitFor(() => expect(cards()).toEqual(['All calls', 'Cost']));
+    // The person's own change is never told as someone else's.
+    expect(document.querySelector('.toast.err')).toBeNull();
+    expect(screen.queryByText(/is no longer on the dashboard/)).toBeNull();
+    // Each save named what the one before answered: none was refused and made again.
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/views').length).toBe(1 + waiting.length);
+    expect(stored()).toHaveLength(4);
+    // Let the reads go: the page stays on what was stored last.
+    held = false;
+    await act(async () => waiting.splice(0).forEach((go) => go()));
+    await waitFor(() => expect(cards()).toEqual(['All calls', 'Cost']));
+  });
+
   it('make a new dashboard under a name of its own, and start it empty', async () => {
     const { calls, user } = await renderSettled({ routes: analyticsFixtures(), hash: '#/dashboards' });
     await user.click(strip().getByRole('button', { name: 'New dashboard' }));
