@@ -25,6 +25,12 @@ const COLUMNS: Column<Op>[] = [
 
 const key = (r: Op) => r.name;
 
+// ICON is a status column: one icon, before the title.
+const ICON: Column<Op> = {
+  key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true,
+  cell: (r) => <span role="img" aria-label={r.calls > 100 ? 'Success' : 'Error'} />,
+};
+
 // names reads the operation names in the order the table draws them.
 function names(): string[] {
   return screen.getAllByRole('rowheader').map((c) => c.textContent ?? '');
@@ -321,11 +327,14 @@ describe('DataTable', () => {
     expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
   });
 
-  it('says when there is nothing to show', () => {
+  it('says when there is nothing to show: "No" and its label, or what the caller gives', () => {
     const { rerender } = render(<DataTable rows={[]} columns={COLUMNS} rowKey={key} label="Operations" />);
-    expect(screen.getByText('Nothing to show.')).toBeTruthy();
+    const title = screen.getByText('No operations');
+    expect(title.className).toBe('empty-t');
+    expect(title.closest('.empty')!.closest('tr')!.className).toBe('dtbl-empty');
     rerender(<DataTable rows={[]} columns={COLUMNS} rowKey={key} label="Operations" empty="No operations match the filter." />);
     expect(screen.getByText('No operations match the filter.')).toBeTruthy();
+    expect(screen.queryByText('No operations')).toBeNull();
     expect(screen.getAllByRole('columnheader')).toHaveLength(3);
   });
 
@@ -372,5 +381,118 @@ describe('DataTable', () => {
     const css = fs.readFileSync(`${dir}/../styles/datatable.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).toContain('.dtbl .dtbl-ck input:disabled{opacity:.35;cursor:default}');
     expect(css).toContain('.dtbl .dtbl-ck:has(input:disabled){cursor:default}');
+  });
+
+  it('shows the sort and reports a click, and never reorders rows the server ordered', async () => {
+    const user = userEvent.setup();
+    const onSort = vi.fn();
+    const byCalls = vi.fn(() => 0);
+    const cols: Column<Op>[] = [COLUMNS[0], { ...COLUMNS[1], sort: byCalls }, COLUMNS[2]];
+    render(<DataTable rows={OPS} columns={cols} rowKey={key} label="Operations" serverSort sort={{ key: 'calls', dir: 'desc' }} onSort={onSort} />);
+    expect(names()).toEqual(OPS.map((o) => o.name));
+    expect(screen.getByRole('columnheader', { name: 'Calls' }).getAttribute('aria-sort')).toBe('descending');
+    await user.click(screen.getByRole('button', { name: 'Calls' }));
+    expect(onSort).toHaveBeenCalledWith({ key: 'calls', dir: 'asc' });
+    await user.click(screen.getByRole('button', { name: 'Operation' }));
+    expect(onSort).toHaveBeenLastCalledWith({ key: 'name', dir: 'asc' });
+    expect(names()).toEqual(OPS.map((o) => o.name));
+    expect(byCalls).not.toHaveBeenCalled();
+  });
+
+  it('draws what subRows gives under its row, across the table, and steps over it with the arrow keys', async () => {
+    const user = userEvent.setup();
+    render(<DataTable rows={OPS.slice(0, 3)} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={() => undefined}
+      subRows={(r) => (r.name === 'support.reply' ? <p>2 child calls</p> : undefined)} />);
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows.map((r) => r.className)).toEqual(['dtbl-row', 'dtbl-sub', 'dtbl-row', 'dtbl-row']);
+    const cell = within(rows[1]).getByRole('cell');
+    expect([cell.getAttribute('colspan'), cell.textContent]).toEqual(['3', '2 child calls']);
+    rows[0].focus();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(rows[2]);
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(rows[0]);
+  });
+
+  it('makes the name of a row a real link when rowHref gives one, and a plain click anywhere on the row goes there', async () => {
+    const user = userEvent.setup();
+    history.replaceState(null, '', '/#/operations');
+    const { container } = render(<DataTable rows={OPS.slice(0, 2)} columns={COLUMNS} rowKey={key} label="Operations"
+      rowHref={(r) => (r.name === 'support.reply' ? '#/operations/support.reply' : undefined)} />);
+    const link = screen.getByRole('link', { name: 'support.reply' });
+    expect([link.className, link.getAttribute('href'), link.parentElement!.tagName, link.hasAttribute('tabindex')])
+      .toEqual(['dtbl-link', '#/operations/support.reply', 'TH', false]);
+    expect(container.querySelector('table')!.classList.contains('click')).toBe(true);
+    // The link is the keyboard's way in: the row itself takes no focus.
+    const [first, second] = screen.getAllByRole('row').slice(1);
+    expect(first.hasAttribute('tabindex')).toBe(false);
+    // A row with no address has no link and goes nowhere.
+    expect(within(second).queryByRole('link')).toBeNull();
+    await user.click(within(second).getByText('40'));
+    expect(location.hash).toBe('#/operations');
+    // With Ctrl held the row stands down: the link itself is what opens a new tab.
+    await user.keyboard('{Control>}');
+    await user.click(within(first).getByText('120'));
+    await user.keyboard('{/Control}');
+    expect(location.hash).toBe('#/operations');
+    await user.click(within(first).getByText('120'));
+    expect(location.hash).toBe('#/operations/support.reply');
+    history.replaceState(null, '', '/');
+  });
+
+  it('opens the row in place on a plain click of its link when the table has onRowClick too, and leaves a Ctrl click to the browser', async () => {
+    const user = userEvent.setup();
+    history.replaceState(null, '', '/#/operations');
+    const onRowClick = vi.fn();
+    render(<DataTable rows={OPS.slice(0, 2)} columns={COLUMNS} rowKey={key} label="Operations" onRowClick={onRowClick}
+      rowHref={(r) => `#/operations/${r.name}`} />);
+    const link = screen.getByRole('link', { name: 'support.reply' });
+    const row = screen.getAllByRole('row')[1];
+    // The row is the keyboard's target here, so the link inside it is not a second stop.
+    expect([row.getAttribute('tabindex'), link.getAttribute('tabindex')]).toEqual(['0', '-1']);
+    await user.click(link);
+    expect(onRowClick).toHaveBeenCalledTimes(1);
+    expect(onRowClick.mock.calls[0][0]).toBe(OPS[0]);
+    expect(location.hash).toBe('#/operations');
+    await user.click(within(row).getByText('120'));
+    expect(onRowClick).toHaveBeenCalledTimes(2);
+    expect(location.hash).toBe('#/operations');
+    await user.keyboard('{Control>}');
+    await user.click(link);
+    await user.keyboard('{/Control}');
+    expect(onRowClick).toHaveBeenCalledTimes(2);
+    history.replaceState(null, '', '/');
+  });
+
+  it('draws an icon column before the title without taking its place: the title is still the row header and names the checkbox', () => {
+    const cols: Column<Op>[] = [ICON, COLUMNS[0], { ...COLUMNS[1], phoneAside: true }, COLUMNS[2]];
+    const { container } = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" selected={new Set()} onSelect={() => undefined} />);
+    const row = screen.getAllByRole('row')[1];
+    expect([...row.children].map((c) => `${c.tagName}.${c.className}`)).toEqual(['TD.dtbl-ck', 'TD.dtbl-ic', 'TH.dtbl-title mono', 'TD.r dtbl-aside', 'TD.hide-phone']);
+    expect(within(row).getByRole('rowheader').textContent).toBe('support.reply');
+    expect(within(row).getByRole('checkbox', { name: 'Select support.reply' })).toBeTruthy();
+    // An icon cell is the icon alone: no label line for the phone card.
+    expect(row.children[1].querySelector('.dtbl-lbl')).toBeNull();
+    expect(within(row.children[1] as HTMLElement).getByRole('img', { name: 'Success' })).toBeTruthy();
+    expect(container.querySelector('thead th.dtbl-ic')!.getAttribute('scope')).toBe('col');
+    expect(container.querySelectorAll('col.dtbl-iccol')).toHaveLength(1);
+  });
+
+  it('marks what stays beside a peek: kept columns, the title, an icon, the checkbox and the lines that span the table', () => {
+    const cols: Column<Op>[] = [ICON, COLUMNS[0], { ...COLUMNS[1], keep: true }, COLUMNS[2]];
+    const marks = (c: HTMLElement, sel: string) => [...c.querySelectorAll(sel)].map((el) => el.getAttribute('data-keep'));
+    const a = render(<DataTable rows={OPS.slice(0, 1)} columns={cols} rowKey={key} label="Operations" selected={new Set()} onSelect={() => undefined}
+      subRows={() => 'more'} footer="1 operation" />);
+    expect(marks(a.container, 'thead .dtbl-hd > *')).toEqual(['', '', '', '', null]);
+    expect(marks(a.container, 'tbody .dtbl-row > *')).toEqual(['', '', '', '', null]);
+    expect(marks(a.container, 'col')).toEqual(['', '', '', '', null]);
+    expect(marks(a.container, '.dtbl-sub > td, tfoot td')).toEqual(['', '']);
+    a.unmount();
+    const b = render(<DataTable rows={[]} columns={cols} rowKey={key} label="Operations" />);
+    expect(marks(b.container, '.dtbl-empty > td')).toEqual(['']);
+    b.unmount();
+    // With no kept column the table marks nothing, so beside a peek it keeps every column.
+    const c = render(<DataTable rows={OPS.slice(0, 1)} columns={[ICON, ...COLUMNS]} rowKey={key} label="Operations" selected={new Set()} onSelect={() => undefined} />);
+    expect(c.container.querySelector('[data-keep]')).toBeNull();
   });
 });
