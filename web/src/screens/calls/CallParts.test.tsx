@@ -60,15 +60,16 @@ describe('StepFrame', () => {
     });
     try {
       const user = userEvent.setup();
-      render(<div data-testid="page" style={{ overflowY: 'auto' }}><div data-testid="box" style={{ overflowY: 'auto' }}>{frame()}</div></div>);
+      render(<div data-testid="page" style={{ overflowY: 'auto' }}><div data-testid="box" style={{ overflowY: 'auto', paddingTop: 16 }}>{frame()}</div></div>);
       const box = screen.getByTestId('box');
       await user.click(tab('Feedback'));
       expect(isOpen('Feedback')).toBe(true);
-      expect(box.scrollTop).toBe(500);
+      // Under the box's padding, where the tabs stay.
+      expect(box.scrollTop).toBe(484);
       // The picked tab again: its section may have been scrolled away since.
       box.scrollTop = 0;
       await user.click(tab('Feedback'));
-      expect(box.scrollTop).toBe(500);
+      expect(box.scrollTop).toBe(484);
       expect(screen.getByTestId('page').scrollTop).toBe(0);
     } finally {
       rect.mockRestore();

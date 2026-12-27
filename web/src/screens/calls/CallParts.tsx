@@ -71,15 +71,16 @@ export function StepFrame({ icon, title, idChip, actions, header = true, meta, l
     setShown((s) => (s[t] ? s : { ...s, [t]: true }));
     setJump({ to: t });
   };
-  // Once the section is open, its title goes right under the tabs, which stay at the top of what scrolls.
-  // Only that one box is scrolled: scrollIntoView would move every box around it too, the panel's own
-  // (which slides its header out of view) and the page behind.
+  // Once the section is open, its title goes right under the tabs, which stay at the top of what scrolls:
+  // under the box's own padding. Only that one box is scrolled: scrollIntoView would move every box
+  // around it too, the panel's own (which slides its header out of view) and the page behind.
   useLayoutEffect(() => {
     const el = jump && root.current?.querySelector<HTMLElement>(`[data-step="${jump.to}"]`);
     const box = el && scroller(el);
     if (!el || !box) return;
     const tabs = root.current?.querySelector<HTMLElement>('.sd-tabs');
-    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - (tabs?.offsetHeight ?? 0);
+    const held = (parseFloat(getComputedStyle(box).paddingTop) || 0) + (tabs?.offsetHeight ?? 0);
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top - held;
   }, [jump]);
   // A tab that changes from outside (the address) opens its section too. Input is where a step starts.
   // pressed is the tab a press just jumped to, so the change that press causes does not jump again.
@@ -102,17 +103,19 @@ export function StepFrame({ icon, title, idChip, actions, header = true, meta, l
   return (
     <Frame.Provider value={frame}>
       <div className="sd" ref={root}>
-        {header && (
-          <div className="sd-h">
-            <span className="sd-kind"><Icon name={icon} /></span>
-            <h2>{title}</h2>
-            {idChip && <IdChip value={idChip} />}
-            <span className="sd-sp" />
-            {actions}
-          </div>
-        )}
-        {meta && <div className="sd-meta">{meta}</div>}
-        {lead}
+        <div className="sd-top">
+          {header && (
+            <div className="sd-h">
+              <span className="sd-kind"><Icon name={icon} /></span>
+              <h2>{title}</h2>
+              {idChip && <IdChip value={idChip} />}
+              <span className="sd-sp" />
+              {actions}
+            </div>
+          )}
+          {meta && <div className="sd-meta">{meta}</div>}
+          {lead}
+        </div>
         <ButtonTabs className="sd-tabs" label="Step" value={at} tabs={STEP_TABS} onChange={pick} />
         <div className="sd-secs">{children}</div>
       </div>

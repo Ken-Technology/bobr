@@ -1,7 +1,8 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The calls screen. Every rule sits under .calls-page, so nothing reaches the other screens. */
+/* The calls screen. Every rule sits under .calls-page, or under .sd, a step's detail, which the traces screen
+   draws too, so nothing else reaches the other screens. */
 .calls-page{display:flex;flex-direction:column;flex:1;min-height:0}
 .calls-page .calls{position:relative}
 .calls-page .calls-bar{display:flex;align-items:flex-start;gap:8px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
@@ -96,9 +97,13 @@
 .sd-meta .chip{flex:0 1 auto;min-width:0;overflow:hidden}
 .sd-st{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-2);white-space:nowrap}
 /* the tabs stay at the top of what scrolls the step while its sections scroll under them. A side panel's
-   surface is the sheet's; a peek's is the page's. */
-.sd-tabs{position:sticky;top:0;z-index:2;flex:none;margin-top:6px;background:var(--sd-bg,var(--surface))}
+   surface is the sheet's; a peek's is the page's. They stick under the padding of the box that scrolls: the
+   band of their own color above them covers that padding, and what sits before the tabs is drawn over the band. */
+.sd-top{position:relative;z-index:3;display:flex;flex-direction:column;min-width:0}
+.sd-tabs.btabs{position:sticky;top:0;z-index:2;flex:none;background:var(--sd-bg,var(--surface));box-shadow:inset 0 -1px 0 var(--line),0 -24px 0 var(--sd-bg,var(--surface))}
 .panel:not(.peek) .sd{--sd-bg:var(--sheet)}
+/* a note that leads a call (no text is kept) sits between the chips and the tabs */
+.sd .sd-top > .ns{margin:6px 0 10px}
 .sd-secs{display:flex;flex-direction:column;padding:4px 0 32px}
 .sd .sd-sec .fsec-h h3{font-size:13.5px}
 .sd-fmt{flex:none}

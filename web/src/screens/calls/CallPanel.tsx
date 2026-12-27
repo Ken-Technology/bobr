@@ -293,7 +293,8 @@ export function CallView({ id, call, ...step }: { id: string; call: Call } & Ste
   if (call.missing) return <EmptyState title="No call with this id." />;
   if (call.error) return <ErrorState error={call.error} onRetry={call.reload} />;
   if (!call.last) return null;
-  return <CallBody id={id} attempts={call.attempts} {...step} />;
+  // A new call starts a new detail (its key), so no tab, fold or format of the last one shows under it.
+  return <CallBody key={id} id={id} attempts={call.attempts} {...step} />;
 }
 
 // CallStep reads the call and draws it: a trace's step that went through bobr.

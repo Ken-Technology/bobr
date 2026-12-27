@@ -1,7 +1,8 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The traces screen. Every rule sits under .traces-page, so nothing reaches the other screens. */
+/* The traces screen. Every rule sits under .traces-page, or under .sd (a step's detail, calls/CallParts.tsx) and
+   .tv-panel for a span's parts, which are drawn wherever a step is, so nothing else reaches the other screens. */
 .traces-page{display:flex;flex-direction:column;flex:1;min-height:0}
 .traces-page .tv-wait{min-height:120px}
 .traces-page > .empty{padding-bottom:64px}
