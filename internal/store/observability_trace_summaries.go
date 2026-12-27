@@ -210,9 +210,22 @@ func (s *PG) remark(ctx context.Context, marks ...traceMark) {
 	}
 }
 
+// scanMarked reports whether the trace $2 of project $1 has a summary that ScanTraceSummaries marked and that was
+// not rebuilt since: one with no root_status that the scan has read, which is every such summary once the scan has
+// ended, and before that those up to the key traces_summary_scan holds. The scan marks each one it reads, and a
+// rebuild sets root_status, so the two facts say it without a column on the mark: a mark put back after a failure
+// is still the scan's, and a trace that a new call marks before the scan reaches it is not.
+const scanMarked = `SELECT EXISTS (SELECT 1 FROM traces t WHERE t.project = $1 AND t.trace_id = $2 AND t.root_status = ''
+	AND NOT EXISTS (SELECT 1 FROM traces_summary_scan k WHERE (k.project, k.trace_id) < (t.project, t.trace_id)))`
+
 // refreshTrace recomputes one trace's summary in one transaction, with the media check. The transaction holds the
 // project lock a trace deletion holds and reads the spans after taking it, so a deletion either waits for the
 // summary and deletes it, or commits first and the summary is built without the deleted spans.
+//
+// A trace with no stored span gets no summary when its project has tracing off or its sample rate leaves the trace
+// out, and loses the one it has. Not when the mark is the scan's (scanMarked): that summary was stored while the
+// project kept the trace, nothing of the trace is new, and the rebuild only adds its root_status. An upgrade must
+// not take old traces off the list because the project lowered its sample rate or turned tracing off since.
 func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSettings, now time.Time) error {
 	return s.writeTx(ctx, []string{m.project}, func(tx pgx.Tx) error {
 		spans, err := traceSpans(ctx, tx, m.project, m.traceID)
@@ -226,7 +239,13 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 			return err
 		}
 		sum, listed := traces.Summarize(m.project, m.traceID, spans, calls, ts.MaxSpansPerTrace, now)
-		if !listed || len(spans) == 0 && (ts.Disabled || !traces.SampleKeeps(m.traceID, *ts.Sample)) {
+		keep := listed
+		if keep && len(spans) == 0 && (ts.Disabled || !traces.SampleKeeps(m.traceID, *ts.Sample)) {
+			if err := tx.QueryRow(ctx, scanMarked, m.project, m.traceID).Scan(&keep); err != nil {
+				return err
+			}
+		}
+		if !keep {
 			_, err := tx.Exec(ctx, `DELETE FROM traces WHERE project = $1 AND trace_id = $2`, m.project, m.traceID)
 			return err
 		}
@@ -256,7 +275,9 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 // key order after the key traces_summary_scan holds, marks dirty each that has no root_status, so RefreshTraces
 // rebuilds it with one, and moves the key past them, all in one transaction. When fewer than limit are left it
 // deletes the key, and it answers done once there is none. A summary written after 1210 has its root_status and is
-// only read. The marks go in byte order of project, then trace id, as the triggers add theirs.
+// only read. The marks go in byte order of project, then trace id, as the triggers add theirs. The rebuild of a
+// summary it marked adds the root_status and deletes no summary for the project's sample rate or for tracing
+// turned off (refreshTrace).
 func (s *PG) ScanTraceSummaries(ctx context.Context, limit int) (bool, error) {
 	done := false
 	err := s.writeTx(ctx, nil, func(tx pgx.Tx) error {
