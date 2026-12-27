@@ -19,6 +19,10 @@ describe('toast.css', () => {
     expect(css).toMatch(/\.toast\{[^}]*background:var\(--fill\);color:var\(--on-fill\)/);
   });
 
+  it('draws the toasts of a page that shows them in no layer of their own, so they never lie over a sheet', async () => {
+    expect(await sheet('toast.css')).toContain('.toasts.static{position:static;z-index:auto;align-items:flex-start;pointer-events:auto}');
+  });
+
   it('lifts them 76px over the bottom of a phone, clear of the bottom bar, as wide as the screen', async () => {
     expect(phone(await sheet('toast.css'))).toContain('.toasts{left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));align-items:stretch}');
   });
@@ -62,43 +66,71 @@ describe('palette.css', () => {
 });
 
 describe('checklist.css', () => {
-  it('lays the steps still to do out in columns, and in one column on a phone', async () => {
+  it('lays every step out in one grid, three to a row, 8px apart', async () => {
     const css = await sheet('checklist.css');
-    expect(css).toContain('.cl-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin:0;padding:0;list-style:none}');
-    expect(phone(css)).toContain('.cl-steps{grid-template-columns:minmax(0,1fr);gap:8px}');
+    expect(css).toContain('.cl-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}');
+    expect(css).not.toContain('.cl-done');
   });
 
-  it('puts the done steps in a row of equal pills, the fact under the name, two to a row on a phone', async () => {
+  it('draws a card as the mock does: two lines, 10px of padding, a 16px number, the arrow centred', async () => {
     const css = await sheet('checklist.css');
-    expect(css).toContain('.cl-done{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:0;padding:0;list-style:none}');
-    expect(css).toContain('.stepc.done{display:flex;flex-wrap:wrap;align-items:center;gap:1px 8px;padding:8px 12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}');
-    // The fact is a line of its own, in from the left by the check and its gap.
-    expect(css).toContain('.stepc.done .stepc-p{flex-basis:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-left:24px;font-size:12px;color:var(--muted)}');
-    expect(phone(css)).toContain('.cl-done{grid-template-columns:repeat(2,minmax(0,1fr))}');
+    expect(css).toMatch(/\.stepc\{[^}]*row-gap:1px;[^}]*padding:10px 38px 10px 12px;border:0;border-radius:10px;background:var\(--surface\);box-shadow:var\(--sh-card\)/);
+    // A number of two digits widens its ring.
+    expect(css).toMatch(/\.stepc-n \.num\{[^}]*min-width:16px;height:16px;padding:0 3px;[^}]*font-size:10\.5px/);
+    expect(css).toContain('.stepc .go{position:absolute;right:12px;top:50%;margin-top:-8px;color:var(--faint)}');
+    expect(css).toMatch(/\.cl-h h2\{[^}]*font-size:14px;font-weight:600/);
+    expect(css).toContain('.cl-h > svg{flex:none;color:var(--muted)}');
   });
 
-  it("keeps a done step's fact on a phone", async () => {
-    expect(phone(await sheet('checklist.css'))).not.toMatch(/\.stepc-p\{[^}]*display:none/);
+  it('keeps a done step quiet: the well, a hairline, its name in the second ink', async () => {
+    const css = await sheet('checklist.css');
+    expect(css).toContain('.stepc.done{padding-right:12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(css).toContain('.stepc.done b{font-weight:500;color:var(--text-2)}');
+  });
+
+  it('folds a done step to a 28px chip of its fact on a phone, and gives the others the width', async () => {
+    const rules = phone(await sheet('checklist.css'));
+    expect(rules).toContain('.cl-steps{display:flex;flex-wrap:wrap;gap:6px}');
+    expect(rules).toContain('.cl-steps > li{flex:1 1 100%}');
+    expect(rules).toContain('.cl-steps > li:has(> .stepc.done){flex:0 0 auto}');
+    expect(rules).toContain('.stepc.done{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 6px;border-radius:8px}');
+    // The name stays for a screen reader, and on screen when the step has no fact to show: its sentence is no chip.
+    expect(rules).toContain('.stepc.done:has(> .stepc-p:not([data-hint])) b{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}');
+    expect(rules).toContain('.stepc.done .stepc-p[data-hint]{display:none}');
+    expect(rules).not.toMatch(/\.stepc-p\{[^}]*display:none/);
+  });
+
+  it('folds the block of a project that has calls to one row of chips, the next step a filled 32px button at the right', async () => {
+    const css = await sheet('checklist.css');
+    expect(css).toContain('.cl.fold .cl-steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}');
+    expect(css).toContain('.cl.fold .stepc{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px 0 6px;border-radius:8px}');
+    expect(css).toContain('.cl.fold .cl-steps > li:has(> .stepc.next){order:1;flex:0 1 auto;margin-left:auto}');
+    expect(css).toContain('.cl.fold .stepc.next{gap:10px;height:32px;padding:0;background:none;box-shadow:none;color:inherit}');
+    expect(css).toMatch(/\.cl\.fold \.stepc\.next b\{[^}]*height:32px;padding:0 12px;border-radius:8px;background:var\(--fill\);color:var\(--on-fill\);font-size:13px/);
+    // Its sentence is drawn before the button, and a later step shows its number and its name only.
+    expect(css).toMatch(/\.cl\.fold \.stepc\.next \.stepc-p\{order:-1;/);
+    expect(css).toContain('.cl.fold .stepc:not(.done):not(.next) .stepc-p,.cl.fold .stepc:not(.done):not(.next) .go,.cl.fold .stepc-a{display:none}');
+  });
+
+  it('gives the folded next step a row of its own on a phone, its button 36px tall', async () => {
+    const rules = phone(await sheet('checklist.css'));
+    expect(rules).toContain('.cl.fold .cl-steps > li:has(> .stepc.next){flex:1 1 100%;margin-top:2px}');
+    expect(rules).toContain('.cl.fold .stepc.next b{height:36px;line-height:36px}');
   });
 
   it('wraps its head, so Dismiss stays on the screen however many steps there are', async () => {
     const css = await sheet('checklist.css');
     // With 12 steps Dismiss ran to x=402 on a 390px phone.
-    expect(css).toContain('.cl-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}');
+    expect(css).toContain('.cl-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:28px;min-width:0}');
     expect(css).toContain('.cl-h .btn{margin-left:auto}');
     expect(css).toMatch(/\.cl-segs\{[^}]*flex-wrap:wrap/);
   });
 
-  it("wraps a step's title that has no break point inside its card", async () => {
+  it("cuts a step's name that has no break point inside its card, and wraps the block's title", async () => {
     const css = await sheet('checklist.css');
-    expect(css).toMatch(/\.stepc b\{[^}]*min-width:0;overflow-wrap:anywhere/);
+    expect(css).toMatch(/\.stepc b\{[^}]*min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);
     expect(css).toMatch(/\.cl-h h2\{[^}]*min-width:0;overflow-wrap:anywhere/);
-  });
-
-  it('gives a last step still to do half the row, and the whole row on a phone', async () => {
-    const css = await sheet('checklist.css');
-    expect(css).toContain('.cl-steps:has(> li:only-child){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}');
-    expect(phone(css)).toContain('.cl-steps:has(> li:only-child){grid-template-columns:minmax(0,1fr)}');
+    expect(css).toContain('.cl-steps > li{display:flex;min-width:0;max-width:100%}');
   });
 
   it('fills only the next step', async () => {
