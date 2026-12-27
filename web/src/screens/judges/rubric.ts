@@ -38,6 +38,14 @@ export function usedBy(rubric: string, judges: JudgeObject[]): string[] {
 const BAD_NAME = 'use lowercase letters, digits, dots, dashes and underscores, starting with a letter or digit.';
 const isScore = (n: unknown) => typeof n === 'number' && n >= 0 && n <= 1;
 
+// rubricMissing names what a new rubric still needs before it can be reviewed: "a question" when it asks none, and
+// "a name for question 2" for each question without one. The form says them while Review and create is held.
+export function rubricMissing(spec: RubricSpec): string[] {
+  const criteria = list(spec.criteria);
+  if (!criteria.length) return ['a question'];
+  return criteria.flatMap((c, i) => (c.name ? [] : [`a name for question ${i + 1}`]));
+}
+
 // rubricProblem is everything the server would refuse, in the form's order, so the person fixes it in one
 // pass; each problem names the data-field it is about: criteria.<i>.name, criteria.<i>.choices.<j>.score,
 // codes.<i>.key and so on. A question with no usable name is "Question <n>" in the messages that follow.

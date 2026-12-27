@@ -127,10 +127,18 @@ describe('formatting', () => {
   it('writes kappas with 2 decimals and tones each status', () => {
     expect(fmtKappa(0.4213)).toBe('0.42');
     expect(fmtKappa(1)).toBe('1.00');
-    expect(fmtKappa(null)).toBe('-');
+    // No value is the table's dash, and a kappa under zero has a real minus sign, as every change in the app has.
+    expect(fmtKappa(null)).toBe('\u2013');
+    expect(fmtKappa(undefined)).toBe('\u2013');
+    expect(fmtKappa(-0.25)).toBe('\u22120.25');
+    expect(fmtKappa(-0.001)).toBe('0.00');
     expect(statusTone('gate')).toBe('green');
     expect(statusTone('advisory')).toBe('amber');
     expect(statusTone('uncalibrated')).toBe('neutral');
+  });
+
+  it("words a version's status with the kit's word, in lower case", () => {
+    expect(VERSION_WORDS).toEqual({ gate: 'trusted', advisory: 'not trusted yet', uncalibrated: 'not calibrated' });
   });
 
   it('orders a matrix by the rubric\'s choices, then the calibration\'s own', () => {

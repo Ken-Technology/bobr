@@ -245,6 +245,23 @@ describe('new rubric', () => {
     expect(lastSpec(calls)).not.toHaveProperty('calibration');
   });
 
+  it('says in words what Review and create waits for, where a person reads it without hovering', async () => {
+    const { user } = renderWithApp({ hash: '#/labels', routes: labelsAt() });
+    const drawer = await openNew(user);
+    const waits = () => within(drawer).queryByText(/^Review and create waits for/);
+    const go = within(drawer).getByRole('button', { name: 'Review and create' }) as HTMLButtonElement;
+    // A new rubric starts with one named question: only its own name is missing.
+    expect(waits()!.textContent).toBe('Review and create waits for a name.');
+    expect(waits()!.getAttribute('role')).toBe('status');
+    await user.type(drawer.querySelector('.oe-name input') as HTMLElement, 'reply-tone');
+    expect(waits()).toBeNull();
+    expect(go.disabled).toBe(false);
+    // A question that loses its name is named by its number.
+    await type(user, input(question(drawer, 0), 'textbox', 'Name'), '');
+    expect(waits()!.textContent).toBe('Review and create waits for a name for question 1.');
+    expect(go.disabled).toBe(true);
+  });
+
   it("shows the form's problems in the footer and marks the field", async () => {
     const { user, calls } = renderWithApp({ hash: '#/labels', routes: labelsAt() });
     const drawer = await openNew(user);

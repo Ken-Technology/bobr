@@ -112,11 +112,11 @@ describe("a judge's recent verdicts", () => {
     const { calls, user } = renderWithApp({ routes: fixtures, hash: '#/judges/helpful' });
     const card = await section();
     expect(rows(card)).toHaveLength(10);
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(20));
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(26));
-    expect(within(card).queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Load more' })).toBeNull();
     const reads = calls.filter((c) => c.path === PATH('helpful'));
     const last = reads[reads.length - 1];
     expect(last.query.get('cursor')).toBe('v20');
@@ -137,13 +137,13 @@ describe("a judge's recent verdicts", () => {
     expect(card.textContent).not.toContain('read so far');
     await user.click(within(filter).getByRole('button', { name: 'no' }));
     expect(rows(card).length).toBeGreaterThan(0);
-    expect(card.textContent).toContain(`${rows(card).length} of the 10 verdicts read so far. Show more reads older ones.`);
+    expect(card.textContent).toContain(`${rows(card).length} of the 10 verdicts read so far. Load more reads older ones.`);
     for (const r of rows(card)) expect(r.querySelector('td .pill')!.textContent).toBe('no');
     await user.click(within(filter).getByRole('button', { name: 'Could not score' }));
     expect(rows(card)).toHaveLength(0);
-    expect(card.textContent).toContain('None of the 10 verdicts read so far. Show more reads older ones.');
+    expect(card.textContent).toContain('None of the 10 verdicts read so far. Load more reads older ones.');
     // c05 of run-q1 is the 19th verdict (fixtures.verdicts.ts: run-q2's 14, then run-q1's 12), on the second page.
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(1));
     expect(rows(card)[0].textContent).toContain('Could not score');
     expect(within(rows(card)[0]).getByRole('link', { name: 'c05' })).toBeTruthy();
@@ -164,10 +164,10 @@ describe("a judge's recent verdicts", () => {
       hash: '#/judges/helpful',
     });
     const card = await section();
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     expect((await within(card).findByRole('alert')).textContent).toContain('the store is down');
     expect(rows(card)).toHaveLength(20);
-    expect(within(card).getByRole('button', { name: 'Show more' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Load more' })).toBeTruthy();
   });
 
   it('says the verdicts are shown and not counted while the version is not trusted', async () => {
@@ -193,7 +193,7 @@ describe("a judge's recent verdicts", () => {
     const card = await section();
     expect(rows(card)).toHaveLength(3);
     expect(card.textContent).toContain('2 held-out verdicts are left out: your key may not see held-out answers.');
-    expect(within(card).queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
   it('marks a held-out verdict a person may see', async () => {
@@ -272,14 +272,14 @@ describe("a judge's recent verdicts", () => {
     const draw = (ov: JudgeOverview) => <div className="jg"><JudgeRecentVerdicts overview={ov} /></div>;
     const { rerender } = render(draw(o));
     const card = await section();
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(20));
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(26));
     // The same version calibrated again: the first page again, without the older ones.
     rerender(draw({ ...o, trust: { ...o.trust, calibrated_at: at(25) } }));
     await waitFor(() => expect(rows(document.body)).toHaveLength(10));
-    expect(within(await section()).getByRole('button', { name: 'Show more' })).toBeTruthy();
+    expect(within(await section()).getByRole('button', { name: 'Load more' })).toBeTruthy();
     // A new version reads that version.
     rerender(draw({ ...o, version: 3 }));
     expect((await screen.findByText('No verdicts yet')).className).toBe('empty-t');
@@ -316,7 +316,7 @@ describe("a judge's recent verdicts", () => {
     const card = await section();
     expect(rows(card)).toHaveLength(1);
     expect(card.textContent).toContain('1 held-out verdict is left out: your key may not see held-out answers.');
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(2));
     expect(card.textContent).toContain('2 held-out verdicts are left out: your key may not see held-out answers.');
   });
@@ -339,15 +339,15 @@ describe("a judge's recent verdicts", () => {
       hash: '#/judges/helpful',
     });
     const card = await section();
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await within(card).findByRole('alert');
     fail = false;
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(23));
     expect(within(card).queryByRole('alert')).toBeNull();
     // The failed read asked for v20 and so did the retry; the next click asks for the page after it.
     expect(calls.filter((c) => c.path === PATH('helpful')).map((c) => c.query.get('cursor'))).toEqual([null, 'v20', 'v20']);
-    await user.click(within(card).getByRole('button', { name: 'Show more' }));
+    await user.click(within(card).getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(rows(card)).toHaveLength(26));
     expect(calls.filter((c) => c.path === PATH('helpful')).pop()?.query.get('cursor')).toBe('v23');
   });
