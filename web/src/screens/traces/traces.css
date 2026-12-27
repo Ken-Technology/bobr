@@ -14,28 +14,32 @@
 .traces-page .tv-meta a,.traces-page .tv-prompt,:is(.sd,.tv-panel) .tv-facts a{font-weight:500;overflow-wrap:anywhere}
 .traces-page .tv-notes{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:6px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 
-/* the tree: one row per span or call node, indented by its depth up to --cap levels */
+/* the step tree: a row per span or call node, indented by its depth up to --cap levels. A row is the kind's tile,
+   the name and a line of chips; the picked row is tinted. */
 .traces-page .tv-body{display:flex;flex-direction:column;flex:1;min-height:0}
-.traces-page .tv-tree{list-style:none;margin:0;padding:0;overflow-y:auto;overflow-x:hidden}
-.traces-page .tv-row{--step:18px;--cap:10;padding-left:calc(20px + min(var(--depth),var(--cap)) * var(--step));border-bottom:1px solid var(--line);font-size:13.5px}
-.traces-page .tv-row:hover{background:var(--hover)}
-.traces-page .tv-row.failed{background:color-mix(in srgb,var(--red-bg) 55%,transparent);box-shadow:inset 2px 0 0 var(--red-dot)}
-.traces-page .tv-row.failed .tv-name{color:var(--red)}
-.traces-page .tv-row.sel{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
-.traces-page .tv-main{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;width:100%;min-height:40px;padding:6px 20px 6px 0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
-.traces-page .tv-main .pill{flex:none}
-.traces-page .tv-type{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:12px;color:var(--muted)}
-.traces-page .tv-name{flex:1 1 160px;min-width:0;overflow-wrap:anywhere}
-.traces-page .tv-ms{flex:none;min-width:56px;text-align:right;color:var(--muted)}
-.traces-page .tv-cost,.traces-page .tv-cache,.traces-page .tv-model{color:var(--text-2);min-width:0;overflow-wrap:anywhere}
-.traces-page .tv-more .tv-main{color:var(--violet);font-weight:500}
+.traces-page .tv-tree{list-style:none;margin:0;padding:6px;overflow-y:auto;overflow-x:hidden}
+.traces-page .tv-row{--step:18px;--cap:10;--in:calc(min(var(--depth),var(--cap)) * var(--step));font-size:13px}
+.traces-page .tv-main{position:relative;display:flex;align-items:flex-start;gap:8px;width:100%;padding:7px 8px 7px calc(8px + var(--in));border:0;border-radius:8px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer;transition:background-color 150ms var(--ease)}
+.traces-page .tv-main:hover{background:var(--hover)}
+.traces-page .tv-main:focus-visible{outline-offset:-2px}
+.traces-page .tv-row.sel > .tv-main{background:var(--violet-row);box-shadow:inset 2px 0 0 var(--violet)}
+.traces-page .tv-kind{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none}
+.traces-page .tv-t{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
+.traces-page .tv-name{font-size:13px;font-weight:500;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.traces-page .tv-chips{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+/* a chip longer than the row (a model's id in a narrow column) is cut at the row's end */
+.traces-page .tv-chips > *{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* a step's status sits at the end of its measures, so its name keeps the row's width */
+.traces-page .tv-end{position:absolute;right:10px;bottom:10px;display:inline-flex}
+.traces-page .tv-main:has(> .tv-end) .tv-chips{padding-right:22px}
+.traces-page .tv-more .tv-main{padding-left:calc(36px + var(--in));color:var(--text-2);font-weight:500}
 
 /* a call's prompt and its attempts, under its row */
-.traces-page .tv-sub{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:0 20px 8px 19px;font-size:12.5px}
+.traces-page .tv-sub{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:0 8px 8px calc(36px + var(--in));font-size:12.5px}
 .traces-page .tv-at{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;color:var(--text-2)}
 .traces-page .tv-at .mono{overflow-wrap:anywhere}
-.traces-page .tv-at .tv-ms{min-width:0}
-.traces-page .tv-tier{color:var(--muted)}
+.traces-page .tv-ms,.traces-page .tv-tier{color:var(--muted)}
+.traces-page .tv-cost{color:var(--text-2)}
 
 /* a call node's panel is the calls screen's; tv-cp only lends it the calls styles */
 .traces-page .tv-cp{display:contents}
@@ -126,9 +130,7 @@
   .traces-page .tv-st-table :is(th,td):last-child{padding-right:14px}
   .sd .tv-fb-fields{grid-template-columns:minmax(0,1fr)}
   .traces-page .tv-row{--step:9px;--cap:8}
-  .traces-page .tv-main,.traces-page .tv-sub{padding-right:14px}
   .traces-page .tv-meta,.traces-page .tv-notes{padding-left:14px;padding-right:14px}
-  .traces-page .tv-ms{min-width:0}
 }
 
 /* the eval actions' note on a sensitive trace or session, in its header: the lock beside the words */
