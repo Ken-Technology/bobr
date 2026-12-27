@@ -293,7 +293,7 @@ export function EditorPlace({ noun, name, error, onRetry, onClose }: {
 }): ReactElement {
   return (
     <Sheet initialFocus="title" className="oe oe-sheet" cancelLabel="Close" onClose={onClose}
-      title={<span className="oe-title"><span className="oe-kind">{noun}</span> <span className="mono">{breakable(name)}</span></span>}>
+      title={<span className="oe-title"><span className="oe-kind">{noun}</span> <span className="oe-name">{breakable(name)}</span></span>}>
       <div className="oe-scroll">
         {error !== undefined && error !== null
           ? <ErrorState error={error} onRetry={onRetry} />
@@ -781,7 +781,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   // which is the object in words: its noun, then its name ("Budget team-a"), or for settings, which are
   // named for what they set, that and the word settings ("Project settings").
   const which = kind === 'settings' ? <>{isNew ? `New ${name} settings` : `${cap(name)} settings`}</>
-    : <>{isNew ? `New ${noun}` : cap(noun)} <span className="mono">{name}</span></>;
+    : <>{isNew ? `New ${noun}` : cap(noun)} <span className="oe-name">{name}</span></>;
   // doneText is what the toast says after a write, with the article as every toast names its object: "Created
   // the budget `team-a`.", "Saved the project settings."
   // A save of one part of the object names the part (savedNoun).
@@ -798,12 +798,12 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     <span id={titleId} className="oe-title">
       {p.title !== undefined ? p.title : base ? (
         <>
-          <span className="oe-kind">{noun}</span> <span className="mono">{breakable(base.name)}</span>
+          <span className="oe-kind">{noun}</span> <span className="oe-name">{breakable(base.name)}</span>
         </>
       ) : (
         <>
           New {noun}
-          {p.name !== undefined && <> <span className="mono">{p.name}</span></>}
+          {p.name !== undefined && <> <span className="oe-name">{p.name}</span></>}
         </>
       )}
     </span>

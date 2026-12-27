@@ -29,7 +29,8 @@ export interface DemoKey {
 
 // DEMO_KEYS: the first seven are oldest first, and a key's id is its place here. The first two were made over a year
 // ago, so a list shows their dates with the year. ci-deploy was never used, and triage-agent called until it was
-// revoked. The four after them are more agents, each from another client and ops-agent with a plain key; the two
+// revoked. support-bot is over two weeks old, so the week before its last 7 days has calls to compare with. The four
+// after them are more agents, each from another client and ops-agent with a plain key; the two
 // coding agents are older than a month, so the month before compares. The key list places each key by its date,
 // as the server lists keys, oldest first. A key made for a client, or whose role is not call, is an agent's.
 export const DEMO_KEYS: DemoKey[] = [
@@ -39,7 +40,7 @@ export const DEMO_KEYS: DemoKey[] = [
   { name: 'dashboard-reader', role: 'read', prefix: 'bobr_Rk3sYeu', made: 30, by: 'ana@example.com', used: 24 * 12 },
   { name: 'checkout-web', role: 'call', prefix: 'bobr_8bVn0cH', made: 22, by: 'ana@example.com', tenant: 'tenant-a', used: 5 },
   { name: 'triage-agent', role: 'change', prefix: 'bobr_mW5uJdN', made: 17, by: 'ana@example.com', revoked: { days: 3, by: 'bo@example.com' }, used: 24 * 3 + 2, client: 'cursor' },
-  { name: 'support-bot', role: 'change', prefix: 'bobr_Tf6pAa2', made: 6, by: 'bo@example.com', grants: ['tenant_keys', 'budget-limits:support'], used: 1, client: 'claude-code' },
+  { name: 'support-bot', role: 'change', prefix: 'bobr_Tf6pAa2', made: 16, by: 'bo@example.com', grants: ['tenant_keys', 'budget-limits:support'], used: 1, client: 'claude-code' },
   { name: 'ops-agent', role: 'change', prefix: 'bobr_u5GtB8z', made: 38, by: 'ana@example.com', used: 0.3 },
   { name: 'shop-search', role: 'call', prefix: 'bobr_Hn4cQ0s', made: 34, by: 'ana@example.com', used: 0.1, client: 'openai-sdk' },
   { name: 'pr-reviewer', role: 'change', prefix: 'bobr_d9XkW3f', made: 64, by: 'bo@example.com', used: 0.2, client: 'codex' },

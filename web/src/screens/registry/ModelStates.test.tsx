@@ -111,10 +111,12 @@ describe('model upstream states', () => {
     renderWithApp({ hash: '#/models/large-1', routes: [...inbox, ...registry] });
     const row = await notice();
     await waitFor(() => expect(row.querySelector(':scope > span')?.textContent).toBe('fake-a changed the price of large-1.Open in inbox'));
-    // The vendor is a name: the text face, and the kit's link. The model is this page's own id: the code font, no link.
+    // The vendor is a name: the text face, and the kit's link. The model is this page's own: its name alone, in the
+    // text face too, and no link.
     const vendor = within(row).getByRole('link', { name: 'fake-a' });
     expect([vendor.className, vendor.getAttribute('href')]).toEqual(['ent', '#/vendors/fake-a']);
-    expect([...row.querySelectorAll('.mono')].map((m) => m.textContent)).toEqual(['large-1']);
+    expect([...row.querySelectorAll('.nm')].map((m) => m.textContent)).toEqual(['large-1']);
+    expect(row.querySelector('.mono')).toBeNull();
   });
 
   it('gives a change person Review switch to the newer version, and the inbox only while an item waits', async () => {
@@ -137,7 +139,9 @@ describe('model upstream states', () => {
     expect(within(row).queryByRole('link', { name: 'Open in inbox' })).toBeNull();
     // The line names the model bobr added, not the vendor's id at a vendor.
     expect(row.querySelector(':scope > span')?.textContent).toBe('A newer version of small-1 is out, added as model small-1-1214.Review switch');
-    expect([...row.querySelectorAll(':scope > span .mono')].map((m) => m.textContent)).toEqual(['small-1', 'small-1-1214']);
+    // Both are names, in the text face: the page's own model the name alone, the new one a link.
+    expect([...row.querySelectorAll(':scope > span .mono')]).toEqual([]);
+    expect(row.querySelector(':scope > span .nm')!.textContent).toBe('small-1');
     expect(within(row).getByRole('link', { name: 'small-1-1214' }).getAttribute('href')).toBe('#/models/small-1-1214');
   });
 

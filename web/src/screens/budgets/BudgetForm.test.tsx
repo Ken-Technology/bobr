@@ -999,7 +999,7 @@ describe('budget editor', () => {
     const waiting = await drawerOf('budget watch');
     await within(waiting).findByText(/the store is out of reach/);
     const before = shape(waiting);
-    expect(before.title).toContain('<span class="oe-kind">budget</span> <span class="mono">watch</span>');
+    expect(before.title).toContain('<span class="oe-kind">budget</span> <span class="oe-name">watch</span>');
     expect(before.className.split(' ')).toEqual(expect.arrayContaining(['sht', 'wide', 'oe', 'oe-sheet']));
     // The bar says Close, as a sheet that changes nothing does.
     expect(within(waiting).getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);

@@ -26,11 +26,8 @@
 .bud .bud-zone{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
 .bud .bud-sep{display:none}
 
-/* the bar (Budgets.tsx, BudgetBar): the kit's meter, and in a tinted one a second meter over it, with no track of
-   its own, that draws the part up to the first alert mark in the grey */
+/* the bar (Budgets.tsx, BudgetBar): the kit's meter, which tints the part past the first alert mark itself */
 .bud .bud-bar{display:block;position:relative}
-.bud .bud-bar-o{position:absolute;inset:0}
-.bud .bud-bar-m{background:none}
 
 /* used: the bar, then one small line: the amounts, then why the row matters now (it runs out, whose calls it
    blocks). The cell takes the room the window has, so the line is whole where there is room. Out of width the

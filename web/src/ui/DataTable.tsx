@@ -69,6 +69,10 @@ export interface Column<R> {
   // The title column's: what follows the name on its line, outside the row's link (a pill, a chip, a small
   // button). The name is cut with an ellipsis to make room; this part never is. Nothing for a row draws nothing.
   after?(row: R): ReactNode;
+  // The title column's, in a table that asks for twoLine: the row's second line beside an open peek, where the
+  // columns that are not kept are gone (the object a change is of, who made it). Plain words: it is under the
+  // name, outside the row's link, in grey, on one line. Nothing for a row draws no line.
+  under?(row: R): ReactNode;
   // Its cells stay on one line on a wide screen (a time, a row of chips), so the column is as wide as its longest
   // cell and the table scrolls sideways when the columns need more than the page. A phone row wraps as always.
   nowrap?: boolean;
@@ -292,7 +296,9 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // table in a card (Home's summaries): on a phone it has no header and each row is one line (the icon, the name,
 // the other cells without their labels, the end cell), and it never has a sticky header or a footer. twoLine is
 // for a brief table whose rows have no page of their own (a tenant's keys): its phone row keeps the second line
-// every other table's has, each cell with its label, so nothing a row says is lost on a phone. When activeKey changes, its
+// every other table's has, each cell with its label, so nothing a row says is lost on a phone. In any table twoLine
+// also draws the title column's under as the row's second line beside an open peek on a wide screen, where the
+// columns that are not kept are gone. When activeKey changes, its
 // row is brought into view inside the box the table scrolls in. stickyHeader keeps the header in view while that
 // box scrolls: the table is then not its own sideways scroll box, so its box (a PeekLayout's list, a ListBody) is.
 //
@@ -605,6 +611,9 @@ export function DataTable<R>(p: {
             if (j === titleAt) {
               const name = shownCell;
               const after = c.after?.(row);
+              // twoLine: what the dropped columns said, under the name. Shown beside an open peek only (datatable.css).
+              const under = p.twoLine ? c.under?.(row) : undefined;
+              const line2 = nothing(under) ? null : <div className="dtbl-under">{under}</div>;
               // The page's own tooltip for the row takes the place of the name's.
               const tip = p.rowTitle?.(row) || undefined;
               if (!nothing(after)) {
@@ -618,14 +627,16 @@ export function DataTable<R>(p: {
                       )}
                       <span className="dtbl-after">{after}</span>
                     </div>
+                    {line2}
                   </th>
                 );
               }
               return (
-                <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut', held && 'dtbl-held')} style={cut} title={to === undefined ? tip ?? text : tip ? undefined : text}>
-                  {to === undefined ? name : (
-                    <a className="dtbl-link" href={to} title={tip} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                <th key={c.key} id={line2 ? undefined : titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut', held && 'dtbl-held')} style={cut} title={to === undefined ? tip ?? text : tip ? undefined : text}>
+                  {to === undefined ? (line2 ? <span id={titleId}>{name}</span> : name) : (
+                    <a id={line2 ? titleId : undefined} className="dtbl-link" href={to} title={tip} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
                   )}
+                  {line2}
                 </th>
               );
             }

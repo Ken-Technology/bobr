@@ -21,7 +21,16 @@ const SIDEBAR = ['dollar'];
 // back, a channel's send, a channel, the web, and pause and play.
 const PAGES = ['plug', 'code', 'braces', 'cursor', 'shield', 'arrowl', 'send', 'hash', 'globe', 'pause', 'play'];
 
+// The icons the screens of the design wave asked for: a pencil, for what a person changed.
+const ASKED = ['pencil'];
+
 describe('icons', () => {
+  it('has the icons the design wave asked for, each inside the grid', () => {
+    const all = ICONS as Record<string, string>;
+    expect(ASKED.filter((n) => !(n in ICONS))).toEqual([]);
+    expect(ASKED.filter((n) => (all[n] ?? '').match(/-?\d+(\.\d+)?/g)?.some((x) => Number(x) < -24 || Number(x) > 24))).toEqual([]);
+  });
+
   it('has the icons the page tasks named, each a drawing on the 24px grid', () => {
     expect(PAGES.filter((n) => !(n in ICONS))).toEqual([]);
     const all = ICONS as Record<string, string>;

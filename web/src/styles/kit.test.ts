@@ -200,7 +200,8 @@ describe('the refreshed rows, by their stylesheets', () => {
   it('takes a tap on a crumb or a quiet link 7px above and below it on a phone, without moving the layout', async () => {
     const rules = await phoneRules();
     // A crumb cuts its text (overflow:hidden), which would cut a pseudo-element too: its own box grows instead.
-    expect(rules).toContain('.hdr-crumbs a{margin:-7px -4px;padding:7px 4px}');
+    // The line's own links only: a link in the menu of earlier pages is a menu row.
+    expect(rules).toContain('.hdr-crumbs > a{margin:-7px -4px;padding:7px 4px}');
     expect(rules).toContain('.qlink{position:relative}');
     expect(rules).toContain('.qlink::after{content:"";position:absolute;inset:-7px -4px}');
   });
@@ -279,7 +280,41 @@ describe('kit.css: one look on every screen', () => {
     expect(css).not.toContain('attr(data-label)');
     // The name is in the title below too, so a line too long for its box cuts the name before it cuts a crumb.
     expect(css).toContain('.crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}');
-    expect(css).toContain('.hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).toContain('.hdr-crumbs > a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}');
+  });
+
+  it("draws the control a phone's crumb line folds its earlier pages into as a small grey box that takes a finger", async () => {
+    const css = await sheet('kit.css');
+    expect(css).toContain('.crumb-more{position:relative;display:inline-flex;align-items:center;justify-content:center;width:24px;height:20px;padding:0;border:0;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none;transition:background-color 150ms var(--ease),color 150ms var(--ease)}');
+    // Under the pointer and while its menu is open it is a step darker, in grey: violet is for what is selected.
+    expect(css).toContain('.crumb-more:hover,.crumb-more[aria-expanded="true"]{background:var(--sel);color:var(--text)}');
+    // A tap lands 7px above and below it, as on a crumb.
+    expect(css).toContain('.crumb-more::after{content:"";position:absolute;inset:-7px -4px}');
+    // The line's hover underline and its ellipsis are its own links', not the menu's rows'.
+    expect(css).toContain('.hdr-crumbs > a:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}');
+    expect(css).not.toMatch(/\.hdr-crumbs a[,{:]/);
+  });
+
+  it("outlines a page header's id chip, as the version chip beside a title is, and leaves every other id chip filled", async () => {
+    const css = await sheet('kit.css');
+    // The chip's own look is the grey ground.
+    expect(/\.idchip\{([^}]*)\}/.exec(css)![1]).toContain('background:var(--hover);color:var(--muted);');
+    // In a header's bar it is a hairline box with no fill, the look of chip.css's outlined chip.
+    expect(css).toContain('.hdr-bar > .idchip{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--text-2)}');
+    expect(await sheet('chip.css')).toContain('.chip.ol{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(css).toContain('.hdr-bar > .idchip:hover{background:var(--hover);color:var(--text)}');
+    expect(css).toContain('.hdr-bar > .idchip svg{color:var(--muted)}');
+    // The rules come after the chip's own, which they outweigh by a class.
+    expect(css.indexOf('.hdr-bar > .idchip{')).toBeGreaterThan(css.indexOf('.idchip:hover{'));
+  });
+
+  it("lets a phone header's title take what its line has left when the bar says the actions would be alone under it", async () => {
+    const rules = await phoneRules();
+    // It counts as 4em at most when the bar decides what fits, so it is never cut to less than a few letters: a
+    // button that does not fit beside that keeps a line of its own.
+    expect(rules).toContain('.hdr-bar[data-title="tight"] > .title{flex-basis:min(calc(var(--title-ch,12) * .55em),4em)}');
+    // After the title's own rule, which it outweighs by an attribute.
+    expect(rules.indexOf('.hdr-bar[data-title="tight"] > .title{')).toBeGreaterThan(rules.indexOf('.hdr-bar > .title{'));
   });
 
   it("keeps a disabled button's fill and ring and fades its label, grey for a red one too", async () => {
@@ -346,16 +381,18 @@ describe('kit.css: the page column, the sentence link and hidden text', () => {
     expect(await phoneRules()).toContain('.content{padding:18px 16px 40px}');
   });
 
-  it('draws a link in a sentence in the color of the text with an underline, never in violet', async () => {
+  it('draws a link in a sentence in the color and weight of the text, underlined under the pointer and on keyboard focus only, never in violet', async () => {
     const css = await sheet('kit.css');
-    // Violet is for selection, focus and the active tab only: the underline says it is a link.
+    // Regular weight, and no underline at rest: a page of links read as bold, underlined words. Violet is for
+    // selection, focus and the active tab only.
     const link = /\.link\{([^}]*)\}/.exec(css)![1];
-    expect(link).toBe('color:var(--text);font-weight:500;font-size:13px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-decoration-color:var(--line-strong)');
-    expect(css).toContain('.link:hover{text-decoration-color:currentColor}');
+    expect(link).toBe('color:var(--text);font-size:13px;text-decoration-thickness:1px;text-underline-offset:3px');
+    expect(link).not.toContain('font-weight');
+    expect(css).toContain('.link:hover,.link:focus-visible{text-decoration:underline}');
     expect(css).not.toMatch(/\.link[^{]*\{[^}]*var\(--violet\)/);
   });
 
-  it('keeps the underline of a sentence link on every screen: no screen sheet takes it off or colors it', async () => {
+  it('keeps the look of a sentence link on every screen: no screen sheet underlines it at rest, takes its underline off or colors it', async () => {
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string; readdirSync(path: string, options: { recursive: true }): string[] };
     const src = `${(import.meta as ImportMeta & { dirname: string }).dirname}/..`;

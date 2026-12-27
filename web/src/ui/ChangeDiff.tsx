@@ -3,14 +3,16 @@
 
 // What a change of an object's settings changed, as a diff: each field that differs at its own place
 // ("route › fake-b › weight") with its old line and its new one, and everything the change left alone in one
-// closed fold. The kit has no diff of settings (screens/prompts/Diff.tsx compares two texts side by side in an
-// editor), so the comparison is here, beside the one screen that shows it.
+// closed fold. It is the kit's diff of settings: the history's peek draws a change with it, and any screen that
+// shows what a save changed can. (screens/prompts/Diff.tsx is another thing: two texts side by side in an editor.)
+// Styled by styles/changediff.css.
 import type { ReactElement } from 'react';
-import { howMany } from '../../lib/changeSets';
-import { specKey } from '../../lib/objects';
-import { valueLine } from '../../lib/valueWords';
-import { Section } from '../../ui/form';
-import { ValueRows } from '../../ui/ValueRows';
+import { howMany } from '../lib/changeSets';
+import { specKey } from '../lib/objects';
+import { valueLine } from '../lib/valueWords';
+import { Section } from './form';
+import { ValueRows } from './ValueRows';
+import '../styles/changediff.css';
 
 type Obj = Record<string, unknown>;
 
@@ -80,7 +82,8 @@ function lists(a: unknown[], b: unknown[], path: string[], out: FieldDiff[]): un
     const same = pairs(ma, mb, path, out);
     const [orderA, orderB] = [[...ma.keys()].filter((k) => mb.has(k)), [...mb.keys()].filter((k) => ma.has(k))];
     if (!equal(orderA, orderB)) out.push({ path: [...path, 'order'], before: orderA, after: orderB });
-    return same;
+    // What stayed is a list again, each part with its name as a value: a name is not a key of the settings.
+    return same && Object.values(same);
   }
   const [head, tail] = ends(a, b);
   const middle = (l: unknown[]) => new Map(l.slice(head, l.length - tail).map((x, i): [string, unknown] => [String(head + i + 1), x]));
@@ -125,9 +128,9 @@ function Line({ side, value }: { side: 'Before' | 'After'; value: unknown }): Re
   const Tag = side === 'Before' ? 'del' : 'ins';
   return (
     <Tag>
-      <span className="hs-sign" aria-hidden="true">{side === 'Before' ? '−' : '+'}</span>
+      <span className="cdiff-sign" aria-hidden="true">{side === 'Before' ? '−' : '+'}</span>
       <span className="sr">{side}: </span>
-      {plain(value) || (Array.isArray(value) && value.every(plain)) ? <span className="hs-v">{valueLine(value, Infinity)}</span> : <ValueRows value={value} />}
+      {plain(value) || (Array.isArray(value) && value.every(plain)) ? <span className="cdiff-v">{valueLine(value, Infinity)}</span> : <ValueRows value={value} />}
     </Tag>
   );
 }
@@ -138,10 +141,10 @@ export function ChangeDiff({ before, after }: { before: unknown; after: unknown 
   return (
     <>
       <Section title="Changed fields">
-        {d.fields.length === 0 ? <p className="hs-muted">No field changed.</p> : (
-          <dl className="hs-diff">
+        {d.fields.length === 0 ? <p className="cdiff-none">No field changed.</p> : (
+          <dl className="cdiff">
             {d.fields.map((f) => (
-              <div key={f.path.join('\n')} className="hs-d">
+              <div key={f.path.join('\n')} className="cdiff-f">
                 <dt>{f.path.join(' › ')}</dt>
                 <dd>
                   {'before' in f && <Line side="Before" value={f.before} />}

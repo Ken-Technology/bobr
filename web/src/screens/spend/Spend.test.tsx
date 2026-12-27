@@ -685,11 +685,11 @@ describe('spend', () => {
     expect(countOf()).toBe('2 groups');
   });
 
-  it('names a model in the code font, as every model id is', async () => {
+  it('names a model in the text face, as every name is', async () => {
     const models: FixtureRoute = { ...spend, reply: (req) => ({ body: { rows: req.query.get('since')!.startsWith('2026-11') ? [row('large-1', '2026-11-02', 40)] : [] } }) };
     renderWithApp({ routes: [models], hash: '#/spend?by=model' });
     const name = await screen.findByRole('link', { name: 'large-1' });
-    expect([name.className, name.getAttribute('href')]).toEqual(['ent mono sp-key', '#/models/large-1']);
+    expect([name.className, name.getAttribute('href')]).toEqual(['ent sp-key', '#/models/large-1']);
     expect(countOf()).toBe('1 model');
   });
 

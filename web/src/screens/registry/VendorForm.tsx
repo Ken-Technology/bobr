@@ -242,7 +242,7 @@ export function VendorEditor(p: {
       <Panel size="wide" modal initialFocus="title" className="oe" aria-labelledby={titleId} onClose={p.onClose}
         title={(
           <span id={titleId} className="oe-title">
-            {object ? <><span className="oe-kind">vendor</span> <span className="mono">{object.name}</span></> : 'New vendor'}
+            {object ? <><span className="oe-kind">vendor</span> <span className="oe-name">{object.name}</span></> : 'New vendor'}
           </span>
         )}>
         <div className="oe-scroll"><p className="vf-hint">Loading the adapters</p></div>

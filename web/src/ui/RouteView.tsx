@@ -15,6 +15,7 @@ import { href } from '../shell/route';
 import { type Price, priced, ratesText } from '../screens/registry/price';
 import { claimBadges } from '../screens/registry/registry';
 import { ChangeLine } from './ChangeLine';
+import { type EntityKind, EntityLink } from './EntityLink';
 import { Icon, Pill, Status } from './kit';
 import '../styles/route.css';
 
@@ -59,6 +60,26 @@ export function RouteNames({ route }: { route: Tier[] | undefined }) {
           </Fragment>
         );
       })}
+    </span>
+  );
+}
+
+// RouteTags is a route on a list, as tags: each vendor the kit's tag, which opens its page, tier by tier, with an
+// arrow before each tier after the first. The Models list's Route column and the Operations list's Vendors column
+// are this one drawing. The arrow belongs to the tier after it, so a long route breaks before an arrow and never
+// after one. tiers is a route's tiers, or any list of them: a vendor named twice in a tier is drawn once, a tier
+// with no vendor is left out, and a route with none says "No route".
+export function RouteTags({ tiers }: { tiers: { vendors?: { vendor: string }[] }[] | undefined }) {
+  const names = (tiers ?? []).map((t) => [...new Set((t.vendors ?? []).map((v) => v.vendor))]).filter((t) => t.length > 0);
+  if (!names.length) return <span className="faint">No route</span>;
+  return (
+    <span className="rv-tags">
+      {names.map((t, i) => (
+        <span key={i} className="rv-tier">
+          {i > 0 && <span className="rv-then" aria-label="then">→</span>}
+          {t.map((v) => <EntityLink key={v} kind="vendor" name={v} variant="tag" />)}
+        </span>
+      ))}
     </span>
   );
 }
@@ -220,6 +241,12 @@ function capabilitiesText(c: Capabilities): string {
   return parts.join(' ');
 }
 
+// vendorNames says which names of a route's sentences are vendors, for ChangeLine: a vendor's name is a name, in
+// the text face, where a rate limit, a body field or a vendor's own id for the model stays in the code font.
+function vendorNames(route: Tier[], more: string[] = []): ReadonlyMap<string, EntityKind> {
+  return new Map([...route.flatMap((t) => (t.vendors ?? []).map((v) => v.vendor)), ...more].map((v) => [v, 'vendor' as const]));
+}
+
 type Attempt = NonNullable<RouteViewProps['attempts']>[number];
 
 // tryWords says what a call's tries at one vendor came to: "Answered", "Answered on try 3", "Failed: Timeout",
@@ -256,7 +283,7 @@ function tierPlace(i: number): string {
 
 // Entry is one vendor's row: who and as what, its pills, limits, share and the price its calls bill at, then
 // its notes, and with attempts what this call's tries there came to.
-function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane: Lane; share: number; p: RouteViewProps }) {
+function Entry({ v, tier, lane, share, p, names }: { v: RouteVendor; tier: number; lane: Lane; share: number; p: RouteViewProps; names: ReadonlyMap<string, EntityKind> }) {
   const own = v.price != null;
   const price = own ? v.price : p.modelPrice;
   const tries = (p.attempts ?? []).filter((a) => a.vendor === v.vendor);
@@ -277,7 +304,7 @@ function Entry({ v, tier, lane, share, p }: { v: RouteVendor; tier: number; lane
       <span className="w">{percent(share)}</span>
       <span className={priced(price) ? 'pr' : 'pr faint'} title={!own && priced(price) ? "The model's price" : undefined}>{ratesText(price)}</span>
       {p.load && <span className="ld">{p.load(v, { tier, lane })}</span>}
-      {notes.length > 0 && <div className="rv-notes">{notes.map((n, i) => <p key={i}><ChangeLine text={n} /></p>)}</div>}
+      {notes.length > 0 && <div className="rv-notes">{notes.map((n, i) => <p key={i}><ChangeLine text={n} names={names} links={false} /></p>)}</div>}
     </div>
   );
 }
@@ -291,7 +318,9 @@ export function RouteView(p: RouteViewProps): ReactElement {
   const lane: Lane = p.lane ?? 'sync';
   const { tiers, missing } = laneRoute(p.route, lane, p.vendors);
   const label = p.model ? `Route of ${p.model}` : 'Route';
-  const say = <p className={missing ? 'rv-say rv-warn' : 'rv-say'}><ChangeLine text={routeSentence(p.route, { lane, vendors: p.vendors })} /></p>;
+  // The sentences name vendors the rows under them link, so here a name is the name alone.
+  const names = vendorNames(p.route, [...(p.vendors ?? []), ...(p.attempts ?? []).map((a) => a.vendor)]);
+  const say = <p className={missing ? 'rv-say rv-warn' : 'rv-say'}><ChangeLine text={routeSentence(p.route, { lane, vendors: p.vendors })} names={names} links={false} /></p>;
   if (p.compact || missing || !tiers.length) return <div className="rv" role="group" aria-label={label}>{say}</div>;
   const drawn = new Set(tiers.flatMap((t) => t.vendors.map((v) => v.vendor)));
   // A try with no vendor was refused before the route (a budget, a privacy need): it names no vendor to list.
@@ -308,7 +337,7 @@ export function RouteView(p: RouteViewProps): ReactElement {
             {i > 0 && (
               <div className="hop">
                 <Icon name="fallback" size={14} />
-                <span><ChangeLine text={hopWords(tiers, i)} /></span>
+                <span><ChangeLine text={hopWords(tiers, i)} names={names} links={false} /></span>
               </div>
             )}
             <div className="tier" role="group" aria-label={`Tier ${i}`}>
@@ -327,7 +356,7 @@ export function RouteView(p: RouteViewProps): ReactElement {
                   ))}
                 </div>
                 <div className="vrows">
-                  {t.vendors.map((v, j) => <Entry key={j} v={v} tier={i} lane={lane} share={weight(v) / total} p={p} />)}
+                  {t.vendors.map((v, j) => <Entry key={j} v={v} tier={i} lane={lane} share={weight(v) / total} p={p} names={names} />)}
                 </div>
               </div>
             </div>
@@ -357,7 +386,7 @@ export function RouteView(p: RouteViewProps): ReactElement {
       )}
       {elsewhere.length > 0 && (
         <p className="rv-gone">
-          <ChangeLine text={`This call also tried ${andList(elsewhere.map(code))}, which ${elsewhere.length === 1 ? 'is' : 'are'} not in this route now.`} />
+          <ChangeLine names={names} links={false} text={`This call also tried ${andList(elsewhere.map(code))}, which ${elsewhere.length === 1 ? 'is' : 'are'} not in this route now.`} />
         </p>
       )}
     </div>

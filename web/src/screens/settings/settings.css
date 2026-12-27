@@ -19,9 +19,10 @@
 }
 
 /* Settings > General (General.tsx): the project's settings as one form on the page. A section is its title and one
-   line, then a row a field (PageRow in registry/SettingLine.tsx): from 1024px the label and its line of help at the
-   left and the control at the right, 480px wide at most, so every control of the page starts at one line. Narrower,
-   the two stack. The form is a fieldset, which turns every field off for a reader and while a check runs. */
+   line, then a row a field (PageRow in registry/SettingLine.tsx), which is the kit's field with its label at the
+   left (styles/kit.css, field-row): the label and its line of help at the left and the control at the right from
+   1024px, stacked when narrower. A switch is laid out the same way here. The form is a fieldset, which turns every
+   field off for a reader and while a check runs. */
 .stg-form{display:block;min-width:0;min-inline-size:0;max-width:1040px;margin:0;padding:0;border:0}
 .stg-form > .fsec{padding:24px 0}
 .stg-form > .fsec:first-child{padding-top:4px}
@@ -29,11 +30,6 @@
 .stg-form > .fsec > .fsec-d{max-width:none}
 .stg-form > .fsec > .fsec-body{gap:20px;margin-top:18px}
 .stg-form .sf,.stg-form .stg-rows{display:flex;flex-direction:column;gap:20px;min-width:0}
-.stg-form .stg-row{display:grid;grid-template-columns:minmax(0,1fr);gap:6px 24px;align-items:start}
-.stg-form .stg-c{display:flex;flex-direction:column;gap:6px;min-width:0;max-width:560px}
-.stg-form .stg-l{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
-.stg-form .stg-l :is(label,.sf-l){font-size:13px;font-weight:500;color:var(--text-2)}
-.stg-form .stg-what{margin-top:2px;font-size:12.5px;line-height:1.45;color:var(--muted);font-variant-numeric:normal;font-feature-settings:"cv11" 1}
 /* how many groups and operations set a default themselves, beside its label */
 .stg-form .pb-by{font-size:12.5px;color:var(--muted);text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:2px}
 .stg-form .pb-by:hover{color:var(--text)}
@@ -49,8 +45,7 @@
 .stg-form .sf .fsec:last-child.closed{padding-bottom:0}
 .stg-form .fsec > .fsec-h > .sf-in{flex:1 1 100%;white-space:normal}
 @media (min-width:1024px){
-  .stg-form .stg-row,.stg-form [data-field] > .swt-row{grid-template-columns:minmax(0,1fr) minmax(0,min(480px,60%))}
-  .stg-form .stg-c{max-width:none}
+  .stg-form [data-field] > .swt-row{grid-template-columns:minmax(0,1fr) minmax(0,min(480px,60%))}
   /* a switch is a row too: its label and hint at the left, the switch where the controls start */
   .stg-form [data-field] > .swt-row{display:grid;gap:0 24px}
   .stg-form [data-field] > .swt-row > .swt{grid-column:2;grid-row:1}

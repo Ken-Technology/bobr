@@ -46,7 +46,9 @@
 // step in its legend too: "Today so far", "This hour so far".
 //
 // A threshold's label sits over the end of its line and clear of the series (place.ts). Its line is red, or amber
-// with tone warn: for a limit that warns and stops nothing.
+// with tone warn: for a limit that warns and stops nothing. With legend the label leaves the plot and is the
+// legend's last entry, after a dashed swatch of the line's color: for a label too long to sit over a busy line, and
+// a chart that names its lines under the plot anyway.
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon';
 import { roomOf } from '../Popover';
@@ -85,7 +87,7 @@ export interface PlotProps {
   series: LineSeries[];
   buckets: string[];
   format(v: number): string;
-  threshold?: { value: number; label: string; tone?: 'fail' | 'warn' };
+  threshold?: { value: number; label: string; tone?: 'fail' | 'warn'; legend?: boolean };
   height?: number;
   label: string;
   axis?(v: number): string;
@@ -360,9 +362,9 @@ export function Plot({
   // The threshold's label sits over the end of its line, clear of the series. The band's sits over the band's top
   // edge at the right, or inside the edge: at the top of the plot, and where the threshold's line or label is. A
   // series that crosses it there moves it to the left end, when that is clear.
-  const thrText = threshold && cut(threshold.label, W - L - R);
+  const thrText = threshold && !threshold.legend ? cut(threshold.label, W - L - R) : undefined;
   const runs = bars ? [] : pts.flatMap((p) => runsOf(p, x, y));
-  const thrY = threshold && labelY(y(threshold.value), W - R - thrText!.length * CHAR, W - R, runs);
+  const thrY = thrText === undefined ? undefined : labelY(y(threshold!.value), W - R - thrText.length * CHAR, W - R, runs);
   const zoneText = shade && cut(shade.label, W - L - R);
   const over = shade ? y(shade.hi) - 5 : 0;
   const met = thrY !== undefined && (Math.abs(thrY - over) < 12 || Math.abs(y(threshold!.value) - 4 - over) < 12);
@@ -615,7 +617,7 @@ export function Plot({
           {threshold && (
             <g className="ch-thr">
               <line x1={L} x2={W - R} y1={y(threshold.value)} y2={y(threshold.value)} aria-label={threshold.label} style={threshold.tone === 'warn' ? { stroke: 'var(--amber-dot)' } : undefined} />
-              <text x={W - R} y={thrY} textAnchor="end" style={threshold.tone === 'warn' ? { fill: 'var(--amber)' } : undefined}>{thrText}</text>
+              {thrText !== undefined && <text x={W - R} y={thrY} textAnchor="end" style={threshold.tone === 'warn' ? { fill: 'var(--amber)' } : undefined}>{thrText}</text>}
             </g>
           )}
           {flagged.map((f) => <circle key={`${f.x} ${f.series ?? ''} ${f.label}`} className="ch-flag" data-flag={f.x} aria-label={f.label} cx={x(f.i)} cy={y(f.v)} r={5} />)}
@@ -664,6 +666,7 @@ export function Plot({
           {fold?.apart && <li title={fold.names.join(', ')} style={row ? { flex: 'none' } : undefined}><i className="ch-other" /><span>{fold.apart}</span></li>}
           {stepped && <li className="ch-key" style={row ? { flex: 'none' } : undefined}><i className={`${stepped.cls} ch-ln`} style={DASHED} /><span>{now} so far</span></li>}
           {banded && bandsLabel && <li className="ch-key"><i className="ch-rib-k" /><span>{bandsLabel}</span></li>}
+          {threshold?.legend && <li className="ch-key" style={row ? { flex: 'none' } : undefined}><i className={threshold.tone === 'warn' ? 'ch-thr-k warn' : 'ch-thr-k'} /><span>{threshold.label}</span></li>}
         </ul>
       )}
       {/* What a move by keyboard reads out; a pointer's reading is only looked at. */}

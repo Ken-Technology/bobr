@@ -94,6 +94,22 @@ describe('the demo is one project on every page', () => {
     }
   });
 
+  it("gives every agent that called this week a week before to compare with, on its page's tiles and its chart", async () => {
+    const agents = (await api.get<APIKey[]>('/admin/v1/keys')).filter((k) => kindOf(k) === 'agent').map((k) => k.name);
+    const days = await spend({ by: 'caller', interval: 'day', since: twoWeeksStart(now) });
+    const of = (name: string, thisWeek: boolean) => days.rows.filter((r) => r.key === name && (r.day! >= week.slice(0, 10)) === thisWeek);
+    const callsIn = (rows: SpendRow[]) => sum(rows.map((r) => r.calls));
+    const called = agents.filter((name) => callsIn(of(name, true)) > 0);
+    expect(called).toContain('support-bot');
+    // The chart's days 8 to 14, and the week the tiles compare with: calls in it, and money spent.
+    expect(called.filter((name) => callsIn(of(name, false)) === 0 || costOf(of(name, false)) <= 0)).toEqual([]);
+    for (const name of called) {
+      const tiles = await query(tileSpec(name, week));
+      expect(valueOf(tiles, tiles.totals.previous, 'calls'), name).toBeGreaterThan(0);
+      expect(valueOf(tiles, tiles.totals.previous, 'cost_usd'), name).toBeGreaterThan(0);
+    }
+  });
+
   it("names in an agent's Recent calls only operations its Calls by operation chart names", async () => {
     const keys = await api.get<APIKey[]>('/admin/v1/keys');
     for (const k of keys.filter((x) => !x.revoked_at)) {

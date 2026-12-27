@@ -549,7 +549,7 @@ describe('registry: screens', () => {
   const cellsOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('th, td')]
     .filter((c) => !c.classList.contains('dtbl-ck') && !c.classList.contains('dtbl-ic')).map((c) => (c.querySelector('.dtbl-v') ?? c).textContent);
   const listPrice = (name: string) => screen.getByRole('link', { name }).closest('tr')!.querySelector('.mb-price > span')!;
-  const routeOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('.mb-tier')]
+  const routeOf = (name: string) => [...screen.getByRole('link', { name }).closest('tr')!.querySelectorAll('.rv-tier')]
     .map((t) => [...t.querySelectorAll('a')].map((a) => a.textContent));
 
   it('lists the models with every tier of their route and prices in cents', async () => {
@@ -570,7 +570,7 @@ describe('registry: screens', () => {
   it("links each vendor of a model's route on the Models list, by tier", async () => {
     renderWithApp({ routes: routes([]), hash: '#/models' });
     const row = (await screen.findByRole('link', { name: 'large-1' })).closest('tr') as HTMLElement;
-    expect([...row.querySelectorAll('.mb-route a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
+    expect([...row.querySelectorAll('.rv-tags a')].map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([
       ['fake-a', '#/vendors/fake-a', 'chip ol'], ['fake-b', '#/vendors/fake-b', 'chip ol'], ['fake-c', '#/vendors/fake-c', 'chip ol'],
     ]);
     expect(routeOf('large-1')).toEqual([['fake-a', 'fake-b'], ['fake-c']]);

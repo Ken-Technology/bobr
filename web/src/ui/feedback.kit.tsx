@@ -31,7 +31,7 @@ const GROUPS: PaletteGroup[] = [
     { key: 'o2', label: 'support.draft', href: '#/kit/feedback', hint: 'small-1', icon: 'ops', mono: true },
   ] },
   { key: 'budgets', label: 'Budgets', items: [
-    { key: 'b1', label: 'quota.caller.support-bot', href: '#/kit/feedback', hint: `${money(4075.26)} of ${money(5000)}`, icon: 'budget', mono: true },
+    { key: 'b1', label: 'quota.caller.support-bot', href: '#/kit/feedback', hint: `${money(4075.26)} of ${money(5000)}`, icon: 'budget' },
     // A hint longer than the row has room for: the name keeps its half.
     { key: 'b2', label: 'quota.tenant.fake-a', href: '#/kit/feedback', hint: `${money(120)} of ${money(500)}, blocks calls past the cap and starts over on the first of the month`, icon: 'budget', mono: true },
   ] },

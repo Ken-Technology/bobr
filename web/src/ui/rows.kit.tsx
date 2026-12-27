@@ -7,9 +7,11 @@
 import type { ReactNode } from 'react';
 import { SubTabs } from '../shell/SectionHeader';
 import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
+import { ChangeLine } from './ChangeLine';
 import { EntityLink } from './EntityLink';
 import { HoverCard } from './HoverCard';
 import { Button, EmptyState, HeaderRoot, Icon, type IconName, IdChip, PageHeader, Tabs } from './kit';
+import { RouteTags } from './RouteView';
 import { STATUS_TONES, statusOf } from './status';
 import { StatusIcon, StatusMark } from './StatusIcon';
 
@@ -18,6 +20,8 @@ const ADDED: IconName[] = ['home', 'clock', 'coin', 'columns', 'filter', 'expand
 const WISHED: IconName[] = ['tree', 'timeline', 'graph', 'link', 'chevl', 'trace', 'ext', 'arrow', 'warn', 'tool', 'tokens', 'rows', 'inbox'];
 // The icons the planners of the page tasks named.
 const PAGES: IconName[] = ['plug', 'code', 'braces', 'cursor', 'shield', 'arrowl', 'send', 'hash', 'globe', 'pause', 'play'];
+// The icons the screens of the design wave asked for.
+const ASKED: IconName[] = ['pencil'];
 // Every status string a screen gets from the API, grouped as status.ts reads them.
 const STATUSES: [string, string[]][] = [
   ['a call, an attempt, a trace, a span', ['ok', 'error', 'refused']],
@@ -47,6 +51,8 @@ const ALERT_CARD = (
     links={[{ label: 'Open alert', href: '#/kit/rows' }]} />
 );
 const ROOT = { root: { label: 'demo', href: '#/kit/rows' } };
+// What the shell gives a page of a section: the project, then the section.
+const SHELL = { project: { label: 'demo', href: '#/kit/rows' }, root: { label: 'Evals', href: '#/kit/rows' } };
 
 function It({ note, grow, children }: { note: string; grow?: boolean; children: ReactNode }) {
   return (
@@ -88,7 +94,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     render: () => (
       <>
         <div className="kit-row">
-          <It grow note="crumbs under the shell's root, an id chip, a status, tabs, actions with the one filled button last">
+          <It grow note="crumbs under the shell's root, an id chip (outlined, as a version chip beside a title is), a status, tabs, actions with the one filled button last">
             <div className="kit-frame">
               <HeaderRoot.Provider value={ROOT}>
                 <PageHeader icon="eval" title="Nightly answers" idChip="run_8f3a61c2"
@@ -128,6 +134,48 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </It>
         </div>
         <div className="kit-row">
+          <It grow note="tabs over the facts: the line of facts starts 8px under the underline of the tab that is on; the version chip and the id chip are both outlined">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={ROOT}>
+                <PageHeader icon="prompt" title="support.reply" idChip="pr_41c0" crumbs={[{ label: 'Prompts', href: '#/kit/rows' }]}
+                  status={<Chip mono outline>v3</Chip>} tabs={tabs}
+                  facts={<><Chip icon="clock">Updated 2 h ago</Chip><Chip>2 labels</Chip><EntityLink kind="model" name="large-1" variant="tag" /></>}
+                  actions={<Button variant="primary" size="sm">Edit</Button>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It grow note="on a phone a status keeps its word while it fits on the title's line">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={null}>
+                <PageHeader icon="graph" title="large" status={<><Chip mono outline>v4</Chip><StatusMark tone="ok" word="Following" /></>}
+                  actions={<Button variant="primary">Move</Button>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+          <It grow note="on a phone a status that does not fit there is its icon, with the word in its tooltip and its name; a long title then gives way, so one button is never alone on a line under it">
+            <div className="kit-frame">
+              <HeaderRoot.Provider value={null}>
+                <PageHeader icon="budget" title="fake-a-monthly-spend-of-the-support-team"
+                  status={<><StatusMark value="blocking" of="budget" word /><Chip size="sm" outline>Hard limit</Chip></>}
+                  actions={<Button variant="primary">Edit</Button>} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It grow note="on a phone a line of more than three parts keeps its last two whole and folds the earlier ones into Earlier pages, a menu of links; a wide screen draws them all">
+            {/* The frame clips what it holds: this one lets the menu of earlier pages out. */}
+            <div className="kit-frame" style={{ overflow: 'visible' }}>
+              <HeaderRoot.Provider value={SHELL}>
+                <PageHeader icon="eval" title="run-q3" idChip="run_8f3a61c2" status={<StatusMark value="done" word />}
+                  crumbs={[{ label: 'Suites', href: '#/kit/rows' }, { label: 'support-quality', href: '#/kit/rows' }]} />
+              </HeaderRoot.Provider>
+            </div>
+          </It>
+        </div>
+        <div className="kit-row">
           <It grow note="a long name cuts with an ellipsis in the line and in the title">
             <div className="kit-frame" style={{ maxWidth: 420 }}>
               <HeaderRoot.Provider value={null}>
@@ -142,7 +190,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
             <div className="kit-frame">
               <HeaderRoot.Provider value={null}>
                 <PageHeader icon="eval" label="run-q3" idChip="tr_8f3a61c2d94e4b07a1c5e2f6b3d8a9c0e7f1a2b3c4d5e6f708192a3b4c5d6e7f"
-                  title={<><span className="mono">support-quality</span> <Chip>dev</Chip> <span className="mono">run-q3</span></>}
+                  title={<>support-quality <Chip>dev</Chip> <span className="mono">run-q3</span></>}
                   crumbs={[{ label: 'Evals', href: '#/kit/rows' }]} />
               </HeaderRoot.Provider>
             </div>
@@ -262,6 +310,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <StatusMark tone="fail" word="Blocked: quota used up" /><StatusMark tone="off" word="Revoked Dec 9" />
             </span>
           </It>
+          <It note="muted: a mark of its own, grey, for an alert that tells nobody whatever its state is; 16, 14 and 20">
+            <span className="chips" style={{ gap: 8 }}>
+              <StatusMark tone="muted" word="Firing, muted" /><StatusIcon tone="muted" /><StatusIcon tone="muted" size={14} /><StatusIcon tone="muted" size={20} />
+            </span>
+          </It>
           <It note="read where it belongs (of): an alert's and a budget's ok, a review item bobr closed">
             <span className="chips" style={{ gap: 14 }}>
               <StatusMark value="ok" of="alert" word /><StatusMark value="none" of="alert" word /><StatusMark value="closed" of="review" word />
@@ -284,7 +337,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
       <>
         <div className="kit-row">
           <It note="neutral, with an icon, mono">
-            <span className="chips"><Chip>3 steps</Chip><Chip icon="clock">820 ms</Chip><Chip mono>large-1</Chip></span>
+            <span className="chips"><Chip>3 steps</Chip><Chip icon="clock">820 ms</Chip><Chip mono>key_91b7d3e4</Chip></span>
           </It>
           <It note="ok, run (the same green: bobr at work), warn, fail">
             <span className="chips"><Chip tone="ok">helpful 0.92</Chip><Chip tone="run">Catching up</Chip><Chip tone="warn">stale</Chip><Chip tone="fail" icon="clock">5.5 s</Chip></span>
@@ -311,7 +364,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It grow note="a step's row: the status mark first on every step, small chips on one line, a failed step's time and reason in red">
             <div className="kit-frame" style={{ maxWidth: 292, padding: 6 }}>
               <Step status="recovered" icon="bot" name="invoke_agent support-bot"><DurationChip ms={3700} size="sm" /><TokensChip n={5700} size="sm" /><CostChip usd={0.03} size="sm" /></Step>
-              <Step status="unset" icon="model" depth={1} name={<>chat <span className="mono">large-1</span></>}><DurationChip ms={1200} size="sm" /><TokensChip n={2410} size="sm" /><CostChip usd={0.012} size="sm" /></Step>
+              <Step status="unset" icon="model" depth={1} name={<>chat large-1</>}><DurationChip ms={1200} size="sm" /><TokensChip n={2410} size="sm" /><CostChip usd={0.012} size="sm" /></Step>
               <Step status="error" icon="tool" depth={1} name={<>execute_tool <span className="mono">refund_order</span></>}><DurationChip ms={402} fail size="sm" /><Chip size="sm" tone="fail">timeout</Chip></Step>
               <Step status="ok" icon="tool" depth={1} name={<>execute_tool <span className="mono">refund_order</span></>}><DurationChip ms={288} size="sm" /><Chip size="sm" outline>retry</Chip></Step>
             </div>
@@ -325,19 +378,42 @@ export const kit: { title: string; render(): ReactNode }[] = [
     render: () => (
       <>
         <div className="kit-row">
-          <It note="a name is plain and underlines on hover and focus">
+          <It note="a name is in the text face and underlines on hover and focus: an operation, a vendor, a prompt, a model">
             <span className="chips" style={{ gap: 14 }}>
               <EntityLink kind="operation" name="support.reply" preview={false} />
               <EntityLink kind="vendor" name="fake-a" preview={false} />
               <EntityLink kind="prompt" name="support.reply" preview={false} />
+              <EntityLink kind="model" name="large-1" preview={false} />
             </span>
           </It>
-          <It note="an id keeps the code font: a model, a run, a trace, a batch">
+          <It note="a raw id keeps the code font: a run, a trace, a batch, a catalog identity">
             <span className="chips" style={{ gap: 14 }}>
-              <EntityLink kind="model" name="large-1" preview={false} />
               <EntityLink kind="run" name="run_8f3a61c2" preview={false} />
               <EntityLink kind="trace" name="tr_41c09d77" preview={false} />
+              <EntityLink kind="catalog" name="fake/large-1" preview={false} />
             </span>
+          </It>
+          <It note="a prompt's version after its name, grey and in the code font: one link, to that version; version 0 is a draft">
+            <span className="chips" style={{ gap: 14 }}>
+              <EntityLink kind="prompt" name="support/reply-system" version={3} preview={false} />
+              <EntityLink kind="prompt" name="support/reply-system" version={3} variant="tag" preview={false} />
+              <EntityLink kind="prompt" name="support/triage" version={0} variant="tag" preview={false} />
+            </span>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="a route as tags (RouteTags): each vendor its tag, tier by tier, an arrow before each tier after the first; a route with no vendor says so">
+            <span className="chips" style={{ gap: 18 }}>
+              <RouteTags tiers={[{ vendors: [{ vendor: 'fake-a' }, { vendor: 'fake-b' }] }, { vendors: [{ vendor: 'fake-c' }] }]} />
+              <RouteTags tiers={[{ vendors: [{ vendor: 'fake-a' }] }]} />
+              <RouteTags tiers={[]} />
+            </span>
+          </It>
+          <It grow note="a sentence with names (ChangeLine): a name the line is told of is a link in the text face, or the name alone where the line links nothing; an id stays in the code font">
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', maxWidth: '64ch' }}>
+              <ChangeLine text="Added `fake-b` to the second tier, as `b-large`." names={new Map([['fake-b', 'vendor' as const]])} />{' '}
+              <ChangeLine links={false} text="Calls go to `fake-a`. If it fails or is at its limit, they go to `fake-b`." names={new Map([['fake-a', 'vendor' as const], ['fake-b', 'vendor' as const]])} />
+            </p>
           </It>
         </div>
         <div className="kit-row">
@@ -362,10 +438,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
               <EntityLink kind="experiment" name="reply-model" variant="tag" />
             </span>
           </It>
-          <It note="a key by its name, a caller with no key (its calls), a channel (its sheet), a dashboard by its words">
+          <It note="a key by its name, a caller with no key (a person, bobr's own work: its calls), a channel (its sheet), a dashboard by its words">
             <span className="chips" style={{ gap: 6 }}>
               <EntityLink kind="key" name="support-bot" variant="tag" />
-              <EntityLink kind="caller" name="ci-bot" variant="tag" />
+              <EntityLink kind="caller" name="ana@example.com" variant="tag" />
+              <EntityLink kind="caller" name="evals" />
               <EntityLink kind="channel" name="ops-slack" variant="tag" />
               <EntityLink kind="dashboard" name="cost-by-operation" variant="tag" />
               <EntityLink kind="dashboard" name="cost-by-operation" />
@@ -392,11 +469,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <It note="an operation">
           <HoverCard title="support.reply" icon="ops"
             chips={<><Chip>6,766 calls, 7 d</Chip><Chip>$1,554.63</Chip><Chip>2.9% errors</Chip><Chip icon="clock">4.2 s p95</Chip></>}
-            note={<>Runs on <span className="mono">large-1</span> at fake-a, falls back to <span className="mono">small-1</span>. Served by its fallback since 00:39.</>}
+            note="Runs on large-1 at fake-a, falls back to small-1. Served by its fallback since 00:39."
             links={[{ label: 'Open operation', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
         </It>
         <It note="a model">
-          <HoverCard title="large-1" mono icon="model"
+          <HoverCard title="large-1" icon="model"
             chips={<><Chip>11,159 calls, 7 d</Chip><Chip>$2,200.38</Chip><Chip>1.9% errors</Chip></>}
             note="Served by fake-a, fake-b and fake-c. $3.00 in and $15.00 out per 1M tokens."
             links={[{ label: 'Open model', href: '#/kit/rows' }, { label: 'View calls', href: '#/kit/rows' }]} />
@@ -410,7 +487,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <It note="an alert, with its state at the right">{ALERT_CARD}</It>
         <It note="a trace">{TRACE_CARD}</It>
         <It note="a budget, with facts as rows">
-          <HoverCard title="quota.caller.support-bot" mono icon="budget"
+          <HoverCard title="quota.caller.support-bot" icon="budget"
             rows={[['Spent', '81% of $5,000.00'], ['Resets', 'Jan 1'], ['At 100%', 'Blocks']]}
             note="Caps what the agent support-bot may spend in a month."
             links={[{ label: 'Open budget', href: '#/kit/rows' }]} />
@@ -423,7 +500,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'A link in a sentence, and hidden text',
     render: () => (
       <div className="kit-row">
-        <It grow note="link: the color of the text, told by its underline, which darkens under the pointer; never violet">
+        <It grow note="link: the color and weight of the text, underlined under the pointer and on keyboard focus only; never violet">
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-2)', maxWidth: '60ch' }}>
             API keys and connected agents are under <a className="link" href="#/kit/rows">Agents &gt; API keys</a>. Revoke a key there when its agent is done,
             or <button type="button" className="link" style={{ padding: 0, border: 0, background: 'none' }}>edit its quota</button>.
@@ -456,7 +533,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'Icons',
     render: () => (
       <div className="kit-row">
-        {[...ADDED, ...WISHED, ...PAGES].map((name) => (
+        {[...ADDED, ...WISHED, ...PAGES, ...ASKED].map((name) => (
           <It key={name} note={name}><Icon name={name} size={20} /></It>
         ))}
       </div>

@@ -106,10 +106,10 @@ describe('EntityLink', () => {
     render(<EntityLink kind="model" name="large-1" />);
     expect(screen.getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
     cleanup();
-    // Catalog ids and run, trace and batch ids keep the code font; the name of anything else is plain.
-    expect((['model', 'run', 'trace', 'batch'] as const).map((kind) => cls(<EntityLink kind={kind} name="x1" />))).toEqual(['ent mono', 'ent mono', 'ent mono', 'ent mono']);
-    expect((['operation', 'group', 'vendor', 'tenant', 'prompt', 'budget', 'experiment', 'dataset', 'judge', 'label', 'alert'] as const)
-      .map((kind) => cls(<EntityLink kind={kind} name="x1" />))).toEqual(Array(11).fill('ent'));
+    // Catalog ids and run, trace and batch ids keep the code font; the name of anything else is plain, a model's too.
+    expect((['catalog', 'run', 'trace', 'batch'] as const).map((kind) => cls(<EntityLink kind={kind} name="x1" preview={false} />))).toEqual(['ent mono', 'ent mono', 'ent mono', 'ent mono']);
+    expect((['model', 'operation', 'group', 'vendor', 'tenant', 'prompt', 'budget', 'experiment', 'dataset', 'judge', 'label', 'alert', 'agent', 'key'] as const)
+      .map((kind) => cls(<EntityLink kind={kind} name="x1" preview={false} />))).toEqual(Array(14).fill('ent'));
     // The caller still decides either way.
     expect(cls(<EntityLink kind="vendor" name="fake-a" mono />)).toBe('ent mono');
     expect(cls(<EntityLink kind="model" name="large-1" mono={false} className="mine" />)).toBe('ent mine');
@@ -424,8 +424,11 @@ describe('EntityLink as a tag', () => {
     cleanup();
     render(<EntityLink kind="model" name="large-1" variant="tag" preview={false} className="mine" />);
     const model = screen.getByRole('link', { name: 'large-1' });
-    expect(model.className).toBe('chip ol mine');
-    expect(model.querySelector('span.mono')!.textContent).toBe('large-1');
+    // A model's name is a name: no code font in its tag either. A trace's id keeps it.
+    expect([model.className, model.querySelector('.mono')]).toEqual(['chip ol mine', null]);
+    cleanup();
+    render(<EntityLink kind="trace" name="4bf92f35" variant="tag" preview={false} />);
+    expect(screen.getByRole('link', { name: '4bf92f35' }).querySelector('span.mono')!.textContent).toBe('4bf92f35');
   });
 
   it('draws each kind its own icon', () => {
@@ -439,7 +442,7 @@ describe('EntityLink as a tag', () => {
     expect(new Set(drawn).size).toBe(5);
   });
 
-  it('draws the new kinds as a name or a tag with their own icon, sends nothing for them, and names an agent by its children', async () => {
+  it('draws the new kinds as a name or a tag with their own icon, sends nothing for a kind with no card, and names an agent by its children', async () => {
     const calls = serve();
     render(
       <>
@@ -459,7 +462,7 @@ describe('EntityLink as a tag', () => {
     expect(screen.getByRole('link', { name: 'fake/large-1' }).className).toBe('ent mono');
     // No card of their own: resting on one asks the server nothing.
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    for (const link of [agent, screen.getByRole('link', { name: 'fake/large-1' })]) {
+    for (const link of [screen.getByRole('link', { name: 'support-quality' }), screen.getByRole('link', { name: 'large' }), screen.getByRole('link', { name: 'fake/large-1' })]) {
       fireEvent.mouseEnter(link);
       await act(() => vi.advanceTimersByTimeAsync(600));
     }
@@ -598,5 +601,183 @@ describe("EntityLink with a screen's own card", () => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('EntityLink: a version, another address, a caller with no key', () => {
+  it("writes a prompt's version after its name, grey and in the code font, in one link to that version", () => {
+    render(
+      <>
+        <EntityLink kind="prompt" name="support/reply-system" version={3} preview={false} />
+        <EntityLink kind="prompt" name="support/triage" version={0} variant="tag" preview={false} />
+      </>,
+    );
+    const link = screen.getByRole('link', { name: 'support/reply-system v3' });
+    expect([link.className, link.getAttribute('href')]).toEqual(['ent', '#/prompts/support%2Freply-system?version=3']);
+    expect([link.querySelector('.ent-ver')!.textContent, link.querySelector('.ent-ver')!.className]).toEqual(['v3', 'mono ent-ver']);
+    // Version 0 is a draft, which has no version to open: the link goes to the prompt.
+    const draft = screen.getByRole('link', { name: 'support/triage draft' });
+    expect([draft.className, draft.getAttribute('href')]).toEqual(['chip ol', '#/prompts/support%2Ftriage']);
+  });
+
+  it('writes no version when none is given', () => {
+    render(<EntityLink kind="prompt" name="support/reply-system" preview={false} />);
+    expect(screen.getByRole('link', { name: 'support/reply-system' }).querySelector('.ent-ver')).toBeNull();
+  });
+
+  it("opens the address a list gives it, while the card's own link still opens the record's page", async () => {
+    serve();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<EntityLink kind="trace" name="4bf92f35" href="#/traces?peek=4bf92f35" card={<HoverCard title="4bf92f35" mono links={[{ label: 'Open trace', href: entityHref('trace', '4bf92f35') }]} />} />);
+    const link = screen.getByRole('link', { name: '4bf92f35' });
+    expect(link.getAttribute('href')).toBe('#/traces?peek=4bf92f35');
+    fireEvent.mouseEnter(link);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(within(screen.getByRole('dialog', { name: 'Trace 4bf92f35' })).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toBe('#/traces/t/4bf92f35');
+  });
+
+  it('says where a caller with no key leads, a person and bobr\'s own work alike: its calls', () => {
+    render(
+      <>
+        <EntityLink kind="caller" name="ana@example.com" />
+        <EntityLink kind="caller" name="evals" variant="tag" />
+        <EntityLink kind="caller" name="catalog" title="bobr's catalog probes" />
+        <EntityLink kind="agent" name="ci-bot" />
+      </>,
+    );
+    const person = screen.getByRole('link', { name: 'ana@example.com' });
+    expect([person.className, person.title, person.getAttribute('href')]).toEqual(['ent', 'Calls by ana@example.com', '#/calls?q=caller%3Aana%40example.com']);
+    const own = screen.getByRole('link', { name: 'evals' });
+    expect([own.className, own.title, own.getAttribute('href')]).toEqual(['chip ol', 'Calls by evals', '#/calls?q=caller%3Aevals']);
+    // A screen's own tooltip wins, and a key's link has none of this: it opens the agent's page.
+    expect(screen.getByRole('link', { name: 'catalog' }).title).toBe("bobr's catalog probes");
+    expect(screen.getByRole('link', { name: 'ci-bot' }).title).toBe('');
+  });
+});
+
+describe('EntityLink: the cards of an agent, a trace, a budget, a user and a session', () => {
+  const NOW = Date.parse('2026-12-20T12:00:00Z');
+  const KEY = { id: 'key_4c1e9a02', project: 'demo', name: 'support-bot', role: 'change', prefix: 'bobr_Tf6pAa2', created_at: '2026-12-01T10:00:00Z', last_used_at: '2026-12-20T11:00:00Z', client: 'claude-code' };
+  const TRACE = {
+    trace_id: '4bf92f3577b34da6a3ce929d0e0e4736', name: 'support.answer', started_at: '2026-12-20T10:00:00Z', ended_at: '2026-12-20T10:00:03Z', duration_ms: 3200,
+    status: 'error', root_status: 'ok', errors: 1, spans: 7, calls: 3, cost_usd: 0.0412, failed_steps: ['refund_order'],
+  };
+  const BUDGET = { name: 'monthly-cap', spec: { metric: 'cost', limit: 500 }, def_hash: 'x', state: 'alert', window_start: '2026-12-01T00:00:00Z', resets_at: '2027-01-01T00:00:00Z', spent: 412.5, limit: 500, used: 0.825, bucket_counts: {} };
+  const USER = { user_id: 'u-17', traces: 12, sessions: 3, cost_usd: 1.5, errors: 2, first_at: '2026-12-01T09:00:00Z', last_at: '2026-12-20T09:30:00Z' };
+  const SESSION = { session_id: 's-9', first_at: '2026-12-19T09:00:00Z', last_at: '2026-12-19T09:20:00Z', traces: 4, calls: 9, cost_usd: 0.25, errors: 0, user_id: 'u-17' };
+
+  // cards answers each card's own read, and counts every request.
+  function cards(o: { keys?: 'forbidden' } = {}) {
+    const calls: ApiRequest[] = [];
+    const answer = fixtureTransport([
+      { method: 'GET', path: '/admin/v1/keys', reply: () => (o.keys === 'forbidden' ? { status: 403, body: { error: { code: 'forbidden', message: 'needs the admin role' } } } : { body: [KEY] }) },
+      { method: 'GET', path: '/admin/v1/spend', reply: (req) => ({ body: {
+        rows: req.query.get('by') === 'caller' ? [{ key: 'support-bot', calls: 1481, cost_usd: 19.09, ...SUMS }] : [],
+        total: { calls: 0, cost_usd: 0, ...SUMS },
+      } }) },
+      { method: 'GET', path: '/admin/v1/traces', reply: (req) => ({ body: { traces: req.query.get('q') === `trace_id:${TRACE.trace_id}` ? [TRACE] : [] } }) },
+      { method: 'GET', path: '/admin/v1/budgets', reply: () => ({ body: { budgets: [BUDGET] } }) },
+      { method: 'GET', path: '/admin/v1/users/u-17', reply: () => ({ body: { user: USER, sessions: [] } }) },
+      { method: 'GET', path: '/admin/v1/sessions/s-9', reply: () => ({ body: { session: SESSION, traces: [], calls: [] } }) },
+    ]);
+    setTransport((req) => {
+      calls.push(req);
+      return answer(req);
+    });
+    return calls;
+  }
+
+  // open rests the pointer on the link named name and gives its card.
+  async function open(name: string, label: string): Promise<HTMLElement> {
+    fireEvent.mouseEnter(screen.getByRole('link', { name }));
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    return screen.findByRole('dialog', { name: label });
+  }
+
+  it("draws an agent's card from its key and its last 7 days, by the key's id or its name, and asks nothing before it opens", async () => {
+    const calls = cards();
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="agent" name="key_4c1e9a02">support-bot</EntityLink>);
+    expect(calls).toEqual([]);
+    const card = await open('support-bot', 'Agent key_4c1e9a02');
+    await waitFor(() => expect(within(card).getByText('1,481 calls · $19.09')).toBeTruthy());
+    expect(card.querySelector('.hc-h b')!.textContent).toBe('support-bot');
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Clientclaude-code', 'RoleChange', 'Last used1 h ago', 'Last 7 days1,481 calls · $19.09']);
+    expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/key_4c1e9a02');
+    expect(within(card).getByRole('link', { name: 'Calls, last 7 days' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot&since=2026-12-14$/);
+    expect(calls.map((c) => c.path).sort()).toEqual(['/admin/v1/keys', '/admin/v1/spend']);
+  });
+
+  it("keeps an agent's last 7 days and its ways on for a reader the key list refuses", async () => {
+    cards({ keys: 'forbidden' });
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="agent" name="support-bot" />);
+    const card = await open('support-bot', 'Agent support-bot');
+    await waitFor(() => expect(within(card).getByText('1,481 calls · $19.09')).toBeTruthy());
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Last 7 days1,481 calls · $19.09']);
+    expect(within(card).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe('#/agents/support-bot');
+  });
+
+  it("draws a trace's card from the trace list asked for that trace: its name, how it ended, its time, cost and steps", async () => {
+    const calls = cards();
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="trace" name={TRACE.trace_id} />);
+    const card = await open(TRACE.trace_id, `Trace ${TRACE.trace_id}`);
+    await waitFor(() => expect(card.querySelector('.hc-h b')!.textContent).toBe('support.answer'));
+    // The trace went on after its failed step: amber "Recovered", as its row in the trace list says.
+    expect([card.querySelector('.hc-as')!.textContent, card.querySelector('.hc-as [data-tone]')!.getAttribute('data-tone')]).toEqual(['Recovered', 'warn']);
+    expect([...card.querySelectorAll('.hc-chips .chip')].map((c) => c.textContent)).toEqual(['3.2 s', '$0.04', '7 steps']);
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual([`Trace id${TRACE.trace_id}`, 'Failed steprefund_order', 'StartedDec 20, 10:00 UTC']);
+    expect(within(card).getByRole('link', { name: 'Open trace' }).getAttribute('href')).toBe(`#/traces/t/${TRACE.trace_id}`);
+    expect(calls.map((c) => [c.path, c.query.get('limit')])).toEqual([['/admin/v1/traces', '1']]);
+  });
+
+  it('says so when no trace has the id, and keeps the way to its page', async () => {
+    cards();
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="trace" name="00ff" />);
+    const card = await open('00ff', 'Trace 00ff');
+    await waitFor(() => expect(within(card).getByText('No trace has this id.')).toBeTruthy());
+    expect(within(card).getByRole('link', { name: 'Open trace' })).toBeTruthy();
+  });
+
+  it("draws a budget's card from the list of budgets, which every budget's card on the page shares", async () => {
+    const calls = cards();
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<><EntityLink kind="budget" name="monthly-cap" /><EntityLink kind="budget" name="gone-cap" /></>);
+    const card = await open('monthly-cap', 'Budget monthly-cap');
+    await waitFor(() => expect(within(card).getByText('$412.50')).toBeTruthy());
+    expect([...card.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Spent$412.50', 'Limit$500.00', 'ResetsJan 1, 00:00 UTC']);
+    expect(card.querySelector('.hc-as')!.textContent).toBe('Alert');
+    expect(within(card).getByRole('link', { name: 'Open budget' }).getAttribute('href')).toBe('#/budget/monthly-cap');
+    fireEvent.mouseLeave(screen.getByRole('link', { name: 'monthly-cap' }));
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    const none = await open('gone-cap', 'Budget gone-cap');
+    await waitFor(() => expect(within(none).getByText('No budget has this name.')).toBeTruthy());
+    expect(calls.filter((c) => c.path === '/admin/v1/budgets').length).toBeLessThanOrEqual(2);
+  });
+
+  it("draws a user's and a session's card from the record's own totals", async () => {
+    cards();
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<><EntityLink kind="user" name="u-17" /><EntityLink kind="session" name="s-9" /></>);
+    const user = await open('u-17', 'User u-17');
+    await waitFor(() => expect(user.querySelectorAll('.hc-row')).toHaveLength(5));
+    expect([...user.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Traces12', 'Sessions3', 'Cost$1.50', 'Errors2', 'Last seenDec 20, 09:30 UTC']);
+    expect(within(user).getByRole('link', { name: 'Their traces' }).getAttribute('href')).toBe('#/traces?q=user%3Au-17&since=2026-12-01T09%3A00%3A00Z');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    const session = await open('s-9', 'Session s-9');
+    await waitFor(() => expect(session.querySelectorAll('.hc-row')).toHaveLength(6));
+    expect([...session.querySelectorAll('.hc-row')].map((r) => r.textContent)).toEqual(['Traces4', 'Calls9', 'Cost$0.25', 'Errors0', 'Useru-17', 'LastDec 19, 09:20 UTC']);
+    expect(within(session).getByRole('link', { name: 'Open session' }).getAttribute('href')).toBe('#/traces/sessions/s-9');
+  });
+
+  it("draws a screen's own card in place of the built-in one, and then asks the server nothing", async () => {
+    const calls = cards();
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    render(<EntityLink kind="budget" name="monthly-cap" card={<HoverCard title="monthly-cap" icon="budget" rows={[['Used', '82%']]} />} />);
+    const card = await open('monthly-cap', 'Budget monthly-cap');
+    expect(within(card).getByText('82%')).toBeTruthy();
+    expect(calls).toEqual([]);
   });
 });

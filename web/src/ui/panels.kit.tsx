@@ -9,6 +9,7 @@ import { duration } from '../lib/format';
 import { type Column, DataTable } from './DataTable';
 import { FIELDS } from './filter.kit';
 import { FilterBuilder } from './FilterBuilder';
+import { ChangeDiff } from './ChangeDiff';
 import { NumberField, Section, Select, TextArea } from './form';
 import { Button, Card, Field, HeaderRoot, PageHeader, Panel, Pill, Segmented } from './kit';
 import { MessageCard } from './MessageCard';
@@ -38,8 +39,8 @@ const TRACES: Trace[] = [
 const COLUMNS: Column<Trace>[] = [
   { key: 'status', header: 'Status', icon: true, keep: true, cell: (t) => <StatusMark value={t.status} /> },
   { key: 'name', header: 'Name', cell: (t) => t.name },
-  { key: 'model', header: 'Model', cell: (t) => t.model, mono: true },
-  { key: 'vendor', header: 'Vendor', cell: (t) => t.vendor, mono: true },
+  { key: 'model', header: 'Model', cell: (t) => t.model },
+  { key: 'vendor', header: 'Vendor', cell: (t) => t.vendor },
   { key: 'ms', header: 'Took', cell: (t) => duration(t.ms), align: 'right', keep: true },
 ];
 
@@ -153,7 +154,7 @@ function PeekWithLayers() {
               <RangeChip value={range} options={STEP_RANGES} onChange={setRange} />
               <FilterBuilder fields={FIELDS} value={filter} onChange={setFilter} />
             </Toolbar>
-            <KeyValues plain rows={[['Model', <span className="mono">{row.model}</span>], ['Vendor', <span className="mono">{row.vendor}</span>], ['Took', duration(row.ms)]]} />
+            <KeyValues plain rows={[['Model', row.model], ['Vendor', row.vendor], ['Took', duration(row.ms)]]} />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 10, marginTop: 'auto', paddingTop: 16 }}>
               <span className="muted" style={{ fontSize: 12.5 }}>{sort}</span>
               <Popover label="Sort steps" align="end" button={(b) => <Button {...b} aria-label="Sort steps">Sort</Button>}>
@@ -508,7 +509,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <div className="kit-it grow">
           <div className="kit-frame pad" style={{ maxWidth: 460, paddingTop: 4, paddingBottom: 4 }}>
             <KeyValues rows={[
-              ['gen_ai.request.model', <span className="mono">large-1</span>],
+              ['gen_ai.request.model', 'large-1'],
               ['gen_ai.usage.input_tokens.cached.read.by.the.vendor.this.month', '2,410'],
               ['http.url', 'https://fake-a.example.com/v1/chat/completions?stream=false&trace=tr_8f3a61c2d94e4b07a1c5e2f6b3d8a9c0'],
             ]} />
@@ -517,7 +518,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </div>
         <div className="kit-it">
           <div className="kit-frame pad" style={{ width: 200, paddingTop: 4, paddingBottom: 4 }}>
-            <KeyValues rows={[['gen_ai.request.model', <span className="mono">large-1</span>], ['http.status', '200'], ['retries', '2 of 3 allowed']]} />
+            <KeyValues rows={[['gen_ai.request.model', 'large-1'], ['http.status', '200'], ['retries', '2 of 3 allowed']]} />
           </div>
           <small>KeyValues in a narrow box on a wide screen: the keys take two fifths of the box, not 120px of it</small>
         </div>
@@ -530,4 +531,50 @@ export const kit: { title: string; render(): ReactNode }[] = [
   { title: 'Sheet of a last step: numbered sections, radio cards in a row, a snippet shown once, and one filled Done', render: () => <SheetDemo kind="steps" /> },
   { title: 'Sheet with a preview and a filter in its form: the open panel draws over the preview, not cut at the form\'s edge', render: () => <SheetDemo kind="layer" /> },
   { title: 'Form parts: numbered sections, a fold that says what it holds, a fold in a read-only form, a prefix, read-only fields', render: () => <FormParts /> },
+  {
+    title: 'ChangeDiff: the fields a change changed, each at its place with its old line and its new one, and a fold of what it left alone',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <div className="kit-frame pad">
+            <ChangeDiff
+              before={{ type: 'chat', price: { input: 0.4, output: 1.6 }, route: [{ vendor: 'fake-a', weight: 3 }, { vendor: 'fake-b', weight: 1 }], tags: ['support', 'eu'] }}
+              after={{ type: 'chat', price: { input: 0.5, output: 1.6 }, route: [{ vendor: 'fake-a', weight: 1 }, { vendor: 'fake-b', weight: 1 }], tags: ['support', 'us'], limits: { rpm: 60 } }} />
+          </div>
+          <small>a number, a part of a named list, words of a list that left and came, a field the change added</small>
+        </div>
+        <div className="kit-it" style={{ width: 300 }}>
+          <div className="kit-frame pad"><ChangeDiff before={{ enabled: true }} after={{ enabled: true }} /></div>
+          <small>a save that changed no field</small>
+        </div>
+      </div>
+    ),
+  },
+  {
+    title: 'Field: a help mark beside its label, and a row of a settings page with the label at the left',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it" style={{ width: 300 }}>
+          <div className="kit-frame pad">
+            <Field label="Reason" hint="Stored with the change." help="The note is shown in the history, beside who made the change and when.">
+              <input className="input" defaultValue="Raise the cap for the launch" />
+            </Field>
+          </div>
+          <small>help: a mark after the label says it on hover, on focus and on a press</small>
+        </div>
+        <div className="kit-it grow">
+          <div className="kit-frame pad" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <Field layout="left" label="Keep calls for" hint="How long a stored call is kept." help="0 keeps them for good. A shorter time drops older calls at the next sweep.">
+              <NumberField value={30} unit="days" min={0} integer onChange={() => undefined} />
+            </Field>
+            <Field layout="left" label="Default model" hint="What an operation runs when it sets none." beside={<a className="qlink" href="#/kit/panels">3 set their own</a>}
+              error="Pick a model the project has.">
+              <Select value="" options={[{ value: 'large-1', label: 'large-1' }]} onChange={() => undefined} />
+            </Field>
+          </div>
+          <small>layout left: label and help at the left, the control and its error at the right from 1024px; stacked when narrower</small>
+        </div>
+      </div>
+    ),
+  },
 ];

@@ -205,9 +205,9 @@ describe('alerts table', () => {
     expect(scopeOf('legacy-check').textContent).toBe('Operations legacy.*');
     expect(scopeOf('legacy-check').querySelector('.mono, .chip, a')).toBeNull();
     expect(scopeOf('support-errors').textContent).toBe('Operation support.reply');
-    // A model's name is an id: the kit's link sets it in the code font, as everywhere.
+    // A model's name is a name: the kit's link sets it in the text face, as everywhere.
     expect(scopeOf('model-latency').textContent).toBe('Model large-1');
-    expect(within(rowOf(t, 'model-latency')).getByRole('link', { name: 'large-1' }).className).toBe('ent mono');
+    expect(within(rowOf(t, 'model-latency')).getByRole('link', { name: 'large-1' }).className).toBe('ent');
     // Both shapes share the classes, so one never sits in a box the other lacks.
     expect(scopeOf('legacy-check').className).toBe(scopeOf('support-errors').className);
   });

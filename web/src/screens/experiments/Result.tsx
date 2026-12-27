@@ -163,8 +163,7 @@ const callsWords = (n: number) => (n === 1 ? '1 call' : `${count(n)} calls`);
 // left a draft's 0 out too, so a prompt with no version is a draft as well.
 function PromptSent({ s }: { s: Sent }) {
   if (!s.prompt) return <span className="muted">No prompt</span>;
-  const v = s.prompt_version ? `v${s.prompt_version}` : 'draft';
-  return <EntityLink kind="prompt" name={s.prompt} variant="tag">{s.prompt} <span className="mono xr-ver">{v}</span></EntityLink>;
+  return <EntityLink kind="prompt" name={s.prompt} variant="tag" version={s.prompt_version ?? 0} />;
 }
 
 // ArmBlock is one arm of the card: its name and calls, then its calls by what they sent, in the kit's table.

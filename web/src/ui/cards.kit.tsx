@@ -202,6 +202,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <StatTile label="Error rate" value={percent(0.018)} delta={{ text: `${sig4(0.6, true)} pt`, tone: 'fail' }} hint={`vs ${percent(0.012)}`} href="#/kit/cards" />
         <StatTile label="Calls" value={count(3902)} delta={{ text: delta(0.061), tone: 'neutral' }} hint={`vs ${count(3678)}`} />
         <StatTile label="Cache savings" value={NONE} hint="No cached answers yet" />
+        <StatTile label="Savings" value={money(-12.4)} tone="fail" hint="A value in its own tone: the batch cost more" />
         <StatTile label="Tokens" value="" loading />
       </div>
     ),

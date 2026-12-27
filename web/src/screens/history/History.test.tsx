@@ -161,7 +161,7 @@ describe('Settings > History', () => {
     expect(within(within(panel).getByRole('list', { name: 'What changed' })).getByText(REVERT_LINE)).toBeTruthy();
     // One diff of the fields the change changed, a line for each side, and no Before and After apart.
     const fields = within(panel).getByRole('heading', { name: 'Changed fields' }).closest('section') as HTMLElement;
-    expect(fields.querySelector('.hs-diff')!.textContent).toBe('price › input−Before: 0.2+After: 0.25');
+    expect(fields.querySelector('.cdiff')!.textContent).toBe('price › input−Before: 0.2+After: 0.25');
     expect(within(panel).queryByRole('heading', { name: /^(Before|After)$/ })).toBeNull();
     expect(within(panel).getByText('3 of 3')).toBeTruthy();
     expect((within(panel).getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
@@ -221,8 +221,8 @@ describe('Settings > History', () => {
 
   it('names the object and who made the change in each row while one is open beside the list', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/history' });
-    const line = (row: HTMLElement) => row.querySelector('.hs-line2')?.textContent;
-    expect(line(entry(REVERT_LINE))).toBeUndefined(); // the columns say it while nothing is open
+    // The table's own second line (twoLine): its sheet shows it only beside an open peek, where the columns are gone.
+    const line = (row: HTMLElement) => row.querySelector('.dtbl-under')?.textContent;
     await user.click(entry(REVERT_LINE).querySelector('a.dtbl-link') as HTMLElement);
     await peek('model small-1');
     expect(line(entry(REVERT_LINE))).toBe('model small-1 · bo@example.com');
