@@ -245,7 +245,8 @@ function QuotaCard({ q, quotas, revoked, actions }: { q?: Quota; quotas: Quotas;
         <p>of {limitText(q.limit_usd)} {perWindow(q.window)}. {percent(q.share)} used{left > 0 ? `, ${money(left)} left` : ''}.</p>
       </div>
       <p>At the limit: {atLimitWords(q)}. Alerts at {percent(q.alert_at)}.</p>
-      <KeyValues plain rows={[['Budget', <EntityLink kind="budget" name={q.budget} mono />]]} />
+      {/* The budget is the kit's tag for one, as a tenant's page draws its quota's: a name, not an id in mono. */}
+      <KeyValues plain rows={[['Budget', <EntityLink kind="budget" name={q.budget} variant="tag" />]]} />
     </FactCard>
   );
 }

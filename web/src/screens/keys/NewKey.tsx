@@ -1,11 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// New key: a sheet with a name, an optional note, a role and, in a section of its own, a tenant for a call key. The key is made by the
-// app's one key step (screens/quickstart/KeyStep.tsx), shown once, then gone with the sheet. The sheet is in
-// the address (?new on its list), so a reload keeps it and Back closes it. This file also holds the roles a key
-// can have, with the one word and the one sentence the app says for each, and the picker every sheet that makes
-// a key draws them with.
+// New key: a sheet with a name, an optional note, a role and, in a section of its own, a tenant for a call key.
+// The key is made by the app's one key step (screens/quickstart/KeyStep.tsx), shown once, then gone with the
+// sheet. The sheet is in the address (?new on its list), so a reload keeps it and Back closes it. This file also
+// holds the roles a key can have, with the one word and the one sentence the app says for each, and the picker
+// every sheet that makes a key draws them with.
 import { type ReactElement, useId, useState } from 'react';
 import type { Role4Key } from '../../api/types';
 import { can, useSession } from '../../session/session';
@@ -20,7 +20,8 @@ import './newkey.css';
 
 // ROLES are the roles a key can have, least to most: role is what the API calls it, label the word a person
 // reads, text what it may do. may is the one thing the role adds to the roles before it, as a line of a checklist:
-// a key may do its own role's line and every line above it. Every list, page and sheet that names a role reads it here.
+// a key may do its own role's line and every line above it. Every list, page and sheet that names a role reads it
+// here.
 export const ROLES: { role: Role4Key; label: string; text: string; may: string }[] = [
   { role: 'call', label: 'Call', text: 'Make AI calls only. For an app that calls models through bobr.', may: 'Make AI calls' },
   { role: 'read', label: 'Read', text: 'Also read everything: the registry, spend, calls and the audit trail.', may: 'Read the registry, spend, calls and the audit trail' },
@@ -45,9 +46,10 @@ const ROLE_CARDS_OFF = ROLE_CARDS.map((c) => ({ ...c, disabled: c.hint }));
 // RolePicker is the one way a new key's role is picked: the four roles as stacked cards, each its word over its
 // sentence. made is the role of the key once it exists: a key's role is set when it is made, so the cards give
 // way to a card that says what was made: the passing mark, the role in a line of its own and under it what the
-// role may do. The role is said once, so no tag repeats its word. Its caller passes the role the server answered for the key, never the picked
-// card: the two differ when a card is pressed after the request left. off turns the cards off, the picked one still
-// picked: the caller sets it while the create runs, so no press changes what the form says was asked for.
+// role may do. The role is said once, so no tag repeats its word. Its caller passes the role the server answered
+// for the key, never the picked card: the two differ when a card is pressed after the request left. off turns the
+// cards off, the picked one still picked: the caller sets it while the create runs, so no press changes what the
+// form says was asked for.
 export function RolePicker({ value, onChange, made, off }: { value: Role4Key; onChange(role: Role4Key): void; made?: Role4Key; off?: boolean }): ReactElement {
   const set = ROLES.find((r) => r.role === made);
   if (set) {

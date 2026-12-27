@@ -114,9 +114,8 @@ export function ErrorCell({ rate }: { rate?: ErrorRate }): ReactElement {
 }
 
 // RoleCell is a key's role as one soft tag that holds the role's word ("Change"), a link to Access. It is never
-// ringed: a ring is a button's. Its card says
-// what the role may do and lists what else binds the key, its tenant and its grants; the count after the chip
-// says there is that much more to read.
+// ringed: a ring is a button's. Its card says what the role may do and lists what else binds the key, its tenant
+// and its grants; the count after the chip says there is that much more to read.
 export function RoleCell({ k }: { k: APIKey }): ReactElement {
   const grants = k.grants ?? [];
   const more = (k.tenant ? 1 : 0) + grants.length;

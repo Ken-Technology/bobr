@@ -393,6 +393,12 @@ describe("an agent's page", () => {
     expect(within(quota).getByText(new RegExp(` ${meter.getAttribute('aria-valuetext')}`))).toBeTruthy();
     expect(quota.querySelector('.qt-bar, .agp-bar')).toBeNull();
     expect(within(quota).getByRole('link', { name: /quota\.caller\.support-bot/ }).getAttribute('href')).toMatch(/^#\/budget\//);
+    // The budget is the kit's tag for one, a name in the text face: mono is for an id, and a budget's name is none.
+    const budget = within(quota).getByRole('link', { name: /quota\.caller\.support-bot/ });
+    expect([budget.className, budget.querySelector('.mono')]).toEqual(['chip ol', null]);
+    // A grant's budget is a link to it too, in the line that says the grant.
+    expect(within(may).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/budget/support');
+    expect(may.querySelector('.agp-may .mono')).toBeNull();
     expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota']);
   });
 

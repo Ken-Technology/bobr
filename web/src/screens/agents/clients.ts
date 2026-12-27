@@ -73,12 +73,14 @@ export const CLIENTS: ConnectClient[] = [
   // https://code.claude.com/docs/en/mcp. Not `claude mcp add --header "Authorization: Bearer <key>"`: that puts
   // the key on the command line and in ~/.claude.json in plain text (docs/mcp.md). The command here is the
   // project-scope form, which writes the .mcp.json entry of the file tab: the header holds ${BOBR_KEY} as
-  // written (the single quotes keep the shell from expanding it), and Claude Code expands it itself.
+  // written (the single quotes keep the shell from expanding it), and Claude Code expands it itself. Its
+  // lines are short and the address has one of its own, so the sheet wraps none of them after its backslash, on a
+  // phone either.
   {
     slug: 'claude-code', title: 'Claude Code', sheet: 'Connect Claude Code', icon: clientIcon('claude-code'), role: 'change', skills: 'claude',
-    hint: 'A key and the MCP server, in .mcp.json at the project root.',
+    hint: 'A key and the MCP server, as one command or in .mcp.json.',
     where: 'Run the command at the project root, or put the file there. The address and the key are filled in.',
-    command: "claude mcp add --transport http --scope project bobr {{mcp}} \\\n  --header 'Authorization: Bearer ${BOBR_KEY}'",
+    command: "claude mcp add --transport http \\\n  --scope project \\\n  bobr {{mcp}} \\\n  --header 'Authorization: Bearer ${BOBR_KEY}'",
     tabs: [{ value: 'file', label: '.mcp.json', filename: '.mcp.json', code: json({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } }) }],
     start: ask('Claude Code'),
   },

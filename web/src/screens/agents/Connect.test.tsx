@@ -195,7 +195,9 @@ describe('connect an agent: the sheet', () => {
     const lines = () => within(snippet).getByRole('tabpanel').textContent!.split('\n');
     expect(lines()).toEqual([
       'export BOBR_KEY=<your key>',
-      `claude mcp add --transport http --scope project bobr ${location.origin}/mcp \\`,
+      'claude mcp add --transport http \\',
+      '  --scope project \\',
+      `  bobr ${location.origin}/mcp \\`,
       "  --header 'Authorization: Bearer ${BOBR_KEY}'",
     ]);
     expect(within(snippet).getByRole('button', { name: /^Copy/ })).toBeTruthy();
@@ -562,7 +564,9 @@ describe('connect an agent: the sheet', () => {
     expect(within(sheet).queryByRole('button', { name: 'Create a key' })).toBeNull();
     expect(within(sheet).queryByRole('button', { name: 'Done' })).toBeNull();
     expect(within(sheet).getByRole('button', { name: 'Cancel' })).toBeTruthy();
-    expect(within(sheet).getByRole('tabpanel').textContent).toBe('export BOBR_KEY=<your key>');
+    // The command is theirs to read too, with the place of the key an admin gives them.
+    expect(within(sheet).getByRole('tabpanel').textContent!.split('\n').map((l) => l.split(' ')[0])).toEqual(['export', 'claude', '', '', '']);
+    expect(within(sheet).getByRole('tabpanel').textContent).toContain('export BOBR_KEY=<your key>\n');
     expect(await within(sheet).findByText('bobr-model-switch')).toBeTruthy();
     // The keys stay an admin's: the sheet reads none, and waits for nothing.
     expect(calls.some((c) => c.path === '/admin/v1/keys' || c.path === '/admin/v1/calls')).toBe(false);

@@ -55,10 +55,20 @@ describe('the clients of the connect flow', () => {
   it("give Claude Code its one command, which reads the key from BOBR_KEY and never holds it", () => {
     const values = { mcp: 'https://bobr.example/mcp', base: 'https://bobr.example', key: 'bobr_secret' };
     // Project scope: the command writes the .mcp.json entry the file tab shows, where Claude Code expands
-    // ${BOBR_KEY} itself. The single quotes keep the shell from expanding it onto the command line.
-    expect(fillSnippet(clientOf('claude-code')!.command!, values)).toBe(
-      "claude mcp add --transport http --scope project bobr https://bobr.example/mcp \\\n  --header 'Authorization: Bearer ${BOBR_KEY}'",
-    );
+    // ${BOBR_KEY} itself. The single quotes keep the shell from expanding it onto the command line. Short lines,
+    // the address on one of its own: a line that wraps in the sheet breaks before its backslash, also on a phone,
+    // where 46 characters fit.
+    const lines = fillSnippet(clientOf('claude-code')!.command!, values).split('\n');
+    expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(46);
+    expect(lines).toEqual([
+      'claude mcp add --transport http \\',
+      '  --scope project \\',
+      '  bobr https://bobr.example/mcp \\',
+      "  --header 'Authorization: Bearer ${BOBR_KEY}'",
+    ]);
+    // What the command writes is what the file tab holds: the same server name, address and header.
+    const file = JSON.parse(fillSnippet(clientOf('claude-code')!.tabs[0].code, values)) as { mcpServers: { bobr: { url: string; headers: { Authorization: string } } } };
+    expect(file.mcpServers.bobr).toEqual({ type: 'http', url: 'https://bobr.example/mcp', headers: { Authorization: 'Bearer ${BOBR_KEY}' } });
     // No other client has a command today.
     expect(CLIENTS.filter((c) => c.command).map((c) => c.slug)).toEqual(['claude-code']);
   });
