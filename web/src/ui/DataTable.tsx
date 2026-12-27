@@ -176,7 +176,8 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // A real <table>. Sorting is kept by the table unless sort and onSort are given. With selected and
 // onSelect each row has a checkbox and the header has one for all shown rows (Shift+click selects a
 // span, across the tables that share a range). canSelect leaves a row out: its box is off, and the header box and
-// a Shift+click span skip it, also a span that began in another table of the range: that one ticks drawn rows only. onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
+// a Shift+click span skip it, also a span that began in another table of the range: that one ticks drawn rows only.
+// onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
 // On a phone each row is two lines: the status icon, the title and one end cell, then the other cells as they draw
 // on a wide screen, each after its column's header: "Steps 6" (Column.phone says where a cell goes, phoneLabel
 // false leaves the header to a screen reader). A title that is text is one line, cut with an ellipsis, with all
