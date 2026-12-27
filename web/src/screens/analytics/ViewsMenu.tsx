@@ -4,7 +4,8 @@
 // The views menu and the save form, each a sheet under the page header (full width on a phone). The
 // menu lists the analytics views of GET /admin/v1/views in two groups, presets and shared views (no
 // owner) and the signed-in person's own; picking one opens it, and delete asks in the menu before it
-// sends DELETE. The form saves the page's query with PUT /admin/v1/views/{name}. The menu hides what
+// sends DELETE. The form saves the page's query with PUT /admin/v1/views/{name}; a name a dashboard of the
+// same group has is refused, never replaced. The menu hides what
 // the role cannot do (deleting or saving a shared view needs change), and what no one can (deleting a
 // preset), and still shows the server's refusal.
 import { type FormEvent, useEffect, useRef, useState } from 'react';
@@ -131,8 +132,11 @@ export function SaveView({ views, me, canChange, query, page = 'analytics', onSa
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!NAME.test(name)) return setProblem(BAD_NAME);
-    // A name taken in the same group asks before it replaces that view.
-    if (!replace && views.some((v) => v.name === name && v.owner === (shared ? '' : me))) return setReplace(true);
+    const taken = views.find((v) => v.name === name && v.owner === (shared ? '' : me));
+    // A dashboard of that name in the same group is not replaced: its charts would be gone, and the server refuses.
+    if (taken?.page === 'dashboard') return setProblem(`${name} is a dashboard. Pick another name.`);
+    // A view taken in the same group asks before it replaces that view.
+    if (!replace && taken) return setReplace(true);
     setBusy(true);
     setMessage(undefined);
     try {

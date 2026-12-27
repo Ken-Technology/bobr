@@ -694,16 +694,23 @@ describe('shell', () => {
     expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual([]);
   });
 
-  it('forgets Recently viewed when the session ends', async () => {
+  it('keeps Recently viewed when the session ends: the person who signs back in finds their own list, and so does anyone else', async () => {
     found.screen = { path: 'operations', render: () => <Viewed /> };
     renderWithApp({
       hash: '#/operations/support.reply',
       routes: [{ method: 'GET', path: '/admin/v1/ended', reply: () => ({ status: 401, body: { error: { code: 'unauthorized', message: 'session ended' } } }) }],
     });
+    // Another person's list on this browser (the render starts from an empty store): an ended session of Ana's is
+    // no reason to lose it.
+    localStorage.setItem('bobr-recent:demo:bo%40example.com', JSON.stringify([{ href: '#/models/large-1', label: 'large-1', at: 1 }]));
     await waitFor(() => expect(recent('demo', ANA)).toHaveLength(1));
     await act(() => api.get('/admin/v1/ended').catch(() => undefined));
     expect(await screen.findByRole('link', { name: 'Continue with single sign-on' })).toBeTruthy();
-    expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:'))).toEqual([]);
+    expect(recent('demo', ANA).map((r) => r.href)).toEqual(['#/operations/support.reply']);
+    expect(Object.keys(localStorage).filter((k) => k.startsWith('bobr-recent:')).sort())
+      .toEqual(['bobr-recent:demo:ana%40example.com', 'bobr-recent:demo:bo%40example.com']);
+    // Each list is read under its person's name alone.
+    expect(recent('demo', 'bo@example.com').map((r) => r.href)).toEqual(['#/models/large-1']);
   });
 
   it('never squeezes the rows of the sidebar: in a short window its list scrolls', async () => {

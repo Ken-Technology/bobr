@@ -891,6 +891,34 @@ describe('analytics, task 20', () => {
     await waitFor(() => expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual(['/admin/v1/views/my-week']));
   });
 
+  it('says a name is a dashboard instead of offering to replace it, and shows the refusal of a server that knows of one', async () => {
+    const board: SavedView = { ...sv('team-board', ME, {}, 'dashboard'), charts: [{ title: 'Calls', type: 'line', span: 1, query: { measures: ['calls'] } }] };
+    const refused = 'view late-board is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first';
+    const put: FixtureRoute = { method: 'PUT', path: /^\/admin\/v1\/views\//, reply: () => ({ status: 409, body: { error: { code: 'conflict', message: refused } } }) };
+    const { calls, user } = renderWithApp({ routes: [route(tenRows), viewsRoute([...VIEWS, board, { ...board, name: 'shared-board', owner: '' }]), put], hash: '#/analytics' });
+    await screen.findByRole('img', { name: /^Cost by operation/ });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const form = screen.getByRole('dialog', { name: 'Save view' });
+    const name = within(form).getByRole('textbox', { name: 'Name' });
+    // The person's own dashboard has the name: its charts would be gone, so there is nothing to confirm.
+    await user.type(name, 'team-board{Enter}');
+    expect(within(form).getByText('team-board is a dashboard. Pick another name.')).toBeTruthy();
+    expect(within(form).queryByText('Replace team-board?')).toBeNull();
+    expect(within(form).queryByRole('button', { name: 'Replace' })).toBeNull();
+    // The project's dashboard is in the way of a shared view only: a view of one's own beside it is another view.
+    await user.clear(name);
+    await user.type(name, 'shared-board');
+    await user.click(within(form).getByRole('checkbox', { name: 'Shared' }));
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(within(form).getByText('shared-board is a dashboard. Pick another name.')).toBeTruthy();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    // A dashboard made since the list was read: the server refuses, and the form shows its sentence.
+    await user.clear(name);
+    await user.type(name, 'late-board{Enter}');
+    expect((await within(form).findByRole('alert')).textContent).toBe(refused);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual(['/admin/v1/views/late-board?shared=true']);
+  });
+
   it('saves a shared view with shared=true, and shows a 403', async () => {
     const put: FixtureRoute = {
       method: 'PUT',

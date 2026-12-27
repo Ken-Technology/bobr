@@ -4,7 +4,7 @@
 // What the person viewed last, for the palette: localStorage['bobr-recent:<project>:<who>'], eight pages
 // { href, label, at, kind? }, newest first, each page once. who is the signed-in principal's name, so two
 // people on one browser never read each other's list, and forgetRecent empties every list when a person
-// signs out or their session ends.
+// signs out. A session that ends by itself leaves them: who signs back in finds their own.
 import { useMemo, useSyncExternalStore } from 'react';
 import { type Stored, stored } from '../lib/stored';
 
