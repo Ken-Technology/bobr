@@ -406,12 +406,24 @@ func TestSampleKeeps(t *testing.T) {
 	}
 }
 
-// refreshStore answers RefreshTraces from answers, then forever with the last one.
+// refreshStore answers RefreshTraces from answers, then forever with the last one. ScanTraceSummaries, the read of
+// the summaries stored before root_status, answers scanErr, and done once it was called more than batches times.
 type refreshStore struct {
 	core.Store
 	answers []int
 	err     error
 	calls   int
+	batches int
+	scans   int
+	scanErr error
+}
+
+func (f *refreshStore) ScanTraceSummaries(_ context.Context, limit int) (bool, error) {
+	f.scans++
+	if limit != 200 {
+		panic(fmt.Sprint("scan limit ", limit))
+	}
+	return f.scans > f.batches, f.scanErr
 }
 
 func (f *refreshStore) RefreshTraces(_ context.Context, limit int) (int, error) {
@@ -432,6 +444,21 @@ func TestRefreshRound(t *testing.T) {
 	if err := RefreshRound(ctx, st); err != nil || st.calls != 3 {
 		t.Fatalf("calls %d, err %v; want 3 and nil", st.calls, err)
 	}
+	// The marks were all taken, so the round asks for the summaries stored before root_status: none is left.
+	if st.scans != 1 {
+		t.Fatalf("a round that took every mark read the earlier summaries %d times, want once", st.scans)
+	}
+	// Two batches of them are left: the round rebuilds each before it reads the next, and ends when none is left.
+	st = &refreshStore{answers: []int{0, 200, 200, 0}, batches: 2}
+	if err := RefreshRound(ctx, st); err != nil || st.calls != 3 || st.scans != 3 {
+		t.Fatalf("calls %d, scans %d, err %v; want 3, 3 and nil", st.calls, st.scans, err)
+	}
+	// A read that fails is the round's error.
+	scanBoom := errors.New("scan boom")
+	st = &refreshStore{answers: []int{0}, batches: 5, scanErr: scanBoom}
+	if err := RefreshRound(ctx, st); !errors.Is(err, scanBoom) || st.scans != 1 {
+		t.Fatalf("scans %d, err %v; want 1 and scan boom", st.scans, err)
+	}
 
 	old := refreshBudget
 	refreshBudget = 50 * time.Millisecond
@@ -444,13 +471,29 @@ func TestRefreshRound(t *testing.T) {
 		if err != nil || st.calls < 2 {
 			t.Fatalf("calls %d, err %v", st.calls, err)
 		}
+		// Marks were waiting until the round ran out of time: it added none of the earlier summaries to them.
+		if st.scans != 0 {
+			t.Fatalf("a round that ran out of time read the earlier summaries %d times, want never", st.scans)
+		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("the round did not end at its budget")
 	}
 
+	// With batches of the earlier summaries left and no mark waiting, the round goes on until its time is up.
+	st = &refreshStore{answers: []int{0}, batches: 1 << 30}
+	go func() { done <- RefreshRound(ctx, st) }()
+	select {
+	case err := <-done:
+		if err != nil || st.scans < 2 || st.calls < st.scans {
+			t.Fatalf("calls %d, scans %d, err %v", st.calls, st.scans, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the round did not end at its budget while earlier summaries were left")
+	}
+
 	boom := errors.New("boom")
 	st = &refreshStore{err: boom}
-	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 {
-		t.Fatalf("calls %d, err %v; want 1 and boom", st.calls, err)
+	if err := RefreshRound(ctx, st); !errors.Is(err, boom) || st.calls != 1 || st.scans != 0 {
+		t.Fatalf("calls %d, scans %d, err %v; want 1, 0 and boom", st.calls, st.scans, err)
 	}
 }

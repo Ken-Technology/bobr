@@ -91,8 +91,8 @@ function PeekBesideList({ size, bar, start = 0 }: { size: 'md' | 'wide'; bar?: b
       idChip={row.id}
       meta={row.started}
       expandHref="#/kit/panels"
-      // The screen copies and answers the clipboard's promise; the peek says "Copied the link." itself.
-      onCopyLink={() => navigator.clipboard.writeText(location.href)}
+      // The peek copies the page's address itself and says "Copied the link.".
+      link
       onClose={() => setAt(undefined)}
       onPrev={at > 0 ? () => setAt(at - 1) : undefined}
       onNext={at < TRACES.length - 1 ? () => setAt(at + 1) : undefined}

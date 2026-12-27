@@ -29,6 +29,7 @@ import { can, useOptionalSession, useSession } from '../session/session';
 import { guardNavigation } from '../shell/route';
 import '../styles/object-editor.css';
 import { ChangeLine } from './ChangeLine';
+import { copyText } from './copyByField';
 import { ConfirmDialog, Term } from './form';
 import { type FormContext, Holds, type Problem, type Problems } from './formContext';
 import { Button, ErrorState, Field, Icon } from './kit';
@@ -738,18 +739,16 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     run();
   };
 
-  // clipboard is the browser's, when it lets the page write to it; without it the menu has no Copy as JSON.
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
   // copyJson puts the stored spec (a new object's draft) on the clipboard as JSON, for someone who scripts
-  // against the API. The JSON is never drawn: the footer says it is copied.
+  // against the API. The JSON is never drawn: the footer says it is copied. Where the browser gives the page no
+  // clipboard (plain http) a field nobody sees takes it, as the id chip's (copyByField.ts).
   const copyJson = () => {
-    clipboard?.writeText(JSON.stringify(stored ?? draft, null, 2)).then(
-      () => setNote({ tone: 'muted', text: `Copied the ${noun} as JSON.` }),
-      () => setNote({ tone: 'err', text: 'The browser did not let bobr copy it.' }),
-    );
+    void copyText(JSON.stringify(stored ?? draft, null, 2)).then((ok) => setNote(ok
+      ? { tone: 'muted', text: `Copied the ${noun} as JSON.` }
+      : { tone: 'err', text: 'The browser did not let bobr copy it.' }));
   };
   const moreItems: MoreItem[] = [
-    ...(clipboard?.writeText ? [{ key: 'copy', label: 'Copy as JSON', hint: 'A read-only copy, for the API', icon: 'copy' as const, run: copyJson }] : []),
+    { key: 'copy', label: 'Copy as JSON', hint: 'A read-only copy, for the API', icon: 'copy' as const, run: copyJson },
     ...(canDelete ? [{ key: 'delete', label: `Delete ${noun}`, icon: 'trash' as const, danger: true, run: () => setConfirm('delete') }] : []),
   ];
 

@@ -154,7 +154,7 @@ function ExperimentPage({ name, query }: { name: string; query: URLSearchParams 
       actions={actions}
     />
   );
-  if (exp.error) return <div className="exp-page">{header}<ErrorState error={exp.error} onRetry={exp.reload} /></div>;
+  if (exp.error) return <div className="exp-page">{header}<ErrorState own error={exp.error} onRetry={exp.reload} /></div>;
   if (!d) return <div className="exp-page">{header}</div>;
 
   const newest = d.phases.reduce((n, p) => Math.max(n, p.number), 0);
