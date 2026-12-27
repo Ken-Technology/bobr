@@ -61,10 +61,9 @@
 .bud .bud-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
 
 /* a phone: the table draws each budget in two lines itself. On the second, the bar sits beside what was spent. The
-   second line stays one line: a window longer
-   than "Each month" is cut at 84px, and the bar with what was spent is as wide as that leaves at most (the row is
-   the screen less the page's 16px of margin and its own 60px of padding, the gap between the two is 8px), cut
-   there */
+   second line stays one line: a window longer than "Each month" is cut at 84px, and the bar with what was spent is
+   as wide as that leaves at most (the row is the screen less the page's 16px of margin and its own 60px of padding,
+   the gap between the two is 8px), cut there */
 @media (max-width:767px){
   .bud .dtbl .dtbl-row td > .dtbl-cut{max-width:84px}
   .bud .bud-used{flex-direction:row;align-items:center;gap:10px;min-width:0;max-width:calc(100vw - 172px)}
