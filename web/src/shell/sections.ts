@@ -13,33 +13,35 @@ export interface Tab {
   path: string; // the screen it opens, #/<path>
   label: string; // the text on the tab
   role?: Role4Key; // the lowest role that sees the tab, as the API's role check for its reads; absent is every role
+  group?: string; // the heading the tab sits under where a section draws its tabs as a grouped menu (Settings)
 }
 
 export interface Section {
   key: string;
   label: string; // the text in the sidebar and the title of the section's header
   icon: IconName;
-  bar?: boolean; // also on the phone's bottom bar; at most four sections set it
+  group?: 1 | 2 | 3; // the sidebar draws a divider where the group changes
+  bar?: number; // the rank on the phone's bottom bar: the four lowest ranks the person sees are on it, in rank order
   tabs: Tab[]; // in order; the sidebar link opens the first one the person sees
   // a number on the sidebar link and the More sheet's row, such as unread items, with a dot on its phone bar link
   // or on More; a hook
   useCount?: () => number | undefined;
 }
 
+// One section per block, in the sidebar's order. A task that adds a section or a tab adds its own lines.
 export const SECTIONS: Section[] = [
-  // The landing page, first on the phone bar.
-  { key: 'inbox', label: 'Inbox', icon: 'bell', bar: true, tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
+  // group 1
+  { key: 'inbox', label: 'Inbox', icon: 'bell', group: 1, bar: 2, tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
+  // group 2: what the project is made of
   {
-    key: 'spend', label: 'Spend', icon: 'spend', bar: true,
+    key: 'agents', label: 'Agents', icon: 'bot', group: 2, bar: 4,
     tabs: [
-      { path: 'spend', label: 'Overview' },
-      { path: 'budgets', label: 'Budgets' },
-      { path: 'keys', label: 'Keys and agents' },
-      { path: 'tenants', label: 'Tenants' },
+      { path: 'keys', label: 'API keys' },
     ],
   },
   {
-    key: 'operations', label: 'Operations', icon: 'ops', bar: true,
+    // rank 5 is on the bar only while fewer than four lower ranks are seen
+    key: 'operations', label: 'Operations', icon: 'ops', group: 2, bar: 5,
     tabs: [
       { path: 'operations', label: 'Operations' },
       { path: 'prompts', label: 'Prompts' },
@@ -47,15 +49,32 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    key: 'models', label: 'Models', icon: 'model', bar: true,
+    key: 'models', label: 'Models', icon: 'model', group: 2,
     tabs: [
       { path: 'models', label: 'Models' },
       { path: 'vendors', label: 'Vendors' },
       { path: 'catalog', label: 'Catalog' },
     ],
   },
+  // group 3: what it does
   {
-    key: 'evals', label: 'Evals', icon: 'eval',
+    key: 'calls', label: 'Calls', icon: 'calls', group: 3, bar: 3,
+    tabs: [
+      { path: 'calls', label: 'Calls' },
+      { path: 'traces', label: 'Traces' },
+      { path: 'batch', label: 'Batch' },
+      { path: 'cache', label: 'Cache' },
+    ],
+  },
+  {
+    key: 'monitoring', label: 'Monitoring', icon: 'chart', group: 3,
+    tabs: [
+      { path: 'analytics', label: 'Dashboards' },
+      { path: 'alerts', label: 'Alerts' },
+    ],
+  },
+  {
+    key: 'evals', label: 'Evals', icon: 'eval', group: 3,
     tabs: [
       { path: 'evals', label: 'Runs' },
       { path: 'suites', label: 'Suites' },
@@ -65,28 +84,27 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
-    key: 'calls', label: 'Calls', icon: 'calls',
+    key: 'spend', label: 'Spend', icon: 'spend', group: 3,
     tabs: [
-      { path: 'calls', label: 'Calls' },
-      { path: 'traces', label: 'Traces' },
-      { path: 'analytics', label: 'Analytics' },
-      { path: 'batch', label: 'Batch' },
-      { path: 'cache', label: 'Cache' },
+      { path: 'spend', label: 'Overview' },
+      { path: 'budgets', label: 'Budgets' },
+      { path: 'tenants', label: 'Tenants' },
     ],
   },
 ];
 
-// SETTINGS is the link at the sidebar's foot, and the last line of the phone's More sheet.
+// SETTINGS is the link at the sidebar's foot, and the last line of the phone's More sheet. Notifications is
+// the channels page; the alert rules that send to them are Monitoring > Alerts.
 export const SETTINGS: Section = {
   key: 'settings', label: 'Settings', icon: 'settings',
   tabs: [
-    { path: 'settings', label: 'Project' },
-    { path: 'upstream', label: 'Upstream changes' },
-    { path: 'access', label: 'Access' },
-    { path: 'alerts', label: 'Notifications' },
-    { path: 'observability', label: 'Integrations' },
-    { path: 'export', label: 'Export' },
-    { path: 'history', label: 'History' }, // last
+    { path: 'settings', label: 'Project', group: 'Project' },
+    { path: 'upstream', label: 'Upstream changes', group: 'Project' },
+    { path: 'access', label: 'Access', group: 'Access' },
+    { path: 'channels', label: 'Notifications', group: 'Notifications' },
+    { path: 'observability', label: 'Integrations', group: 'Integrations' },
+    { path: 'export', label: 'Export', group: 'Project' },
+    { path: 'history', label: 'History', group: 'Project' }, // last
   ],
 };
 
@@ -100,4 +118,9 @@ export function sectionOf(tab: string): Section | undefined {
 // visibleTabs is the section's tabs the signed-in role sees.
 export function visibleTabs(section: Section, s: Session): Tab[] {
   return section.tabs.filter((t) => !t.role || can(s, t.role));
+}
+
+// phoneBar is the sections on the phone's bottom bar: the four lowest ranks, in rank order.
+export function phoneBar(sections: Section[]): Section[] {
+  return sections.filter((x) => x.bar !== undefined).sort((a, b) => a.bar! - b.bar!).slice(0, 4);
 }

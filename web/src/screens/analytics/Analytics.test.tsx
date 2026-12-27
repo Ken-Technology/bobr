@@ -68,8 +68,8 @@ describe('analytics', () => {
 
     expect(await screen.findByRole('button', { name: 'Cost by operation' })).toBeTruthy();
     expect(await screen.findByRole('img', { name: 'Cost by operation, last 24 hours' })).toBeTruthy();
-    expect(sidebar().getByRole('link', { name: 'Calls' }).getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Calls' })).getByRole('link', { name: 'Analytics' }).getAttribute('aria-current')).toBe('page');
+    expect(sidebar().getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Dashboards' }).getAttribute('aria-current')).toBe('page');
 
     const sent = asked(calls);
     expect(sent).toHaveLength(2);

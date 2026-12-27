@@ -5,6 +5,8 @@
 // click, so the address names the builder to open: #/kit/filter?open=filter.
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { FilterBuilder, type FilterField } from './FilterBuilder';
+import { SearchField } from './SearchField';
+import { Toolbar } from './Toolbar';
 
 const FIELDS: FilterField[] = [
   { key: 'status', label: 'status', values: ['ok', 'error', 'running'], words: { ok: 'OK', error: 'Failed', running: 'Running' }, negatable: true },
@@ -15,7 +17,8 @@ const FIELDS: FilterField[] = [
 ];
 
 // Auto opens the builder inside it when the address ends in ?open=<id>, for a screenshot of the open state.
-function Auto({ id, note, children }: { id: string; note: string; children: ReactNode }) {
+// The toolbar's kit group uses it too.
+export function Auto({ id, note, children }: { id: string; note: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   // The demo runs in StrictMode, which runs an effect twice on mount: a second click would close it again.
   const done = useRef(false);
@@ -26,7 +29,7 @@ function Auto({ id, note, children }: { id: string; note: string; children: Reac
     if (open === id) box.current?.querySelector<HTMLElement>('[aria-haspopup]')?.click();
   }, [id]);
   return (
-    <div className="kit-it grow" ref={box} style={{ minHeight: 150 }}>
+    <div className="kit-it grow" ref={box} style={{ minHeight: 190 }}>
       {children}
       <small>{note} (open: ?open={id})</small>
     </div>
@@ -36,6 +39,20 @@ function Auto({ id, note, children }: { id: string; note: string; children: Reac
 function Builder({ fields = FIELDS, start }: { fields?: FilterField[]; start: string }) {
   const [filter, setFilter] = useState(start);
   return <FilterBuilder fields={fields} value={filter} onChange={setFilter} />;
+}
+
+// InToolbar is the builder in a list's toolbar, after its search field.
+function InToolbar({ start }: { start: string }) {
+  const [q, setQ] = useState('');
+  return (
+    // The frame clips by default; the panel has to hang out of it.
+    <div className="kit-frame" style={{ overflow: 'visible' }}>
+      <Toolbar label="Traces">
+        <SearchField value={q} onChange={setQ} placeholder="Search traces" />
+        <Builder start={start} />
+      </Toolbar>
+    </div>
+  );
 }
 
 export const kit: { title: string; render(): ReactNode }[] = [
@@ -68,14 +85,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     render: () => (
       <div className="kit-row">
         <Auto id="in-toolbar" note="In a toolbar row the button sits with the controls and the chips take the next line">
-          {/* The frame clips by default; the panel has to hang out of it. The div stands in for Toolbar, which
-              another change ships: the class is its class, the inline styles are what its sheet gives it. */}
-          <div className="kit-frame" style={{ overflow: 'visible' }}>
-            <div className="tb" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '10px 14px 10px 20px' }}>
-              <input className="input" style={{ flex: '1 1 140px', maxWidth: 440, height: 30 }} placeholder="Search traces" aria-label="Search traces" />
-              <Builder start="status:error cost:>0.01 op:support.reply" />
-            </div>
-          </div>
+          <InToolbar start="status:error cost:>0.01 op:support.reply" />
         </Auto>
       </div>
     ),

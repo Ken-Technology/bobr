@@ -47,7 +47,12 @@ function wordsOf(term: string, fields: FilterField[]): { key: string; op: string
 // value, and the same filter as text) and the row of chips that shows every term of the filter text. value is
 // that text in the server's term form and onChange gets the new text; the builder keeps nothing else. It
 // returns the button and the chips row as two siblings: in a Toolbar the chips take a line of their own.
-// Beside a peek both are hidden.
+// Beside a peek both are hidden. label names the button and the panel, and the chips too when it is not the
+// default, so two builders on a page read apart.
+//
+// By keyboard: Escape closes the panel wherever the focus is and gives the focus back to the button, and the
+// panel closes when the focus leaves it and the button. After a chip is removed the focus is on the next
+// chip's remove button, or on the button when there is none; after Clear all it is on the button.
 export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }: {
   fields: FilterField[];
   value: string;
@@ -64,6 +69,9 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
   const wrap = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
+  const chips = useRef<HTMLDivElement>(null);
+  // The chip whose remove button takes the focus once the text has changed; -1 is the Add filter button.
+  const focusAt = useRef<number | undefined>(undefined);
   const errId = useId();
 
   const shut = () => {
@@ -72,23 +80,55 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
     setText('');
   };
 
+  // place keeps the panel inside the window. Its width does not depend on where it hangs, so the button's box
+  // and that width say where it fits.
+  const place = () => {
+    if (!pop.current || !wrap.current) return;
+    const width = document.documentElement.clientWidth;
+    const panel = pop.current.getBoundingClientRect().width;
+    const host = wrap.current.getBoundingClientRect();
+    setSide(width <= 0 || host.left + panel <= width - 8 ? undefined : host.right - panel >= 8 ? 'end' : 8 - host.left);
+  };
+
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => {
       if (!wrap.current?.contains(e.target as Node)) shut();
     };
+    // Heard on the document, on the way down: wherever the focus is (a press on the panel's own text leaves it
+    // on nothing) and before the page's own listeners. Used here, so a Panel around the builder stays open.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      e.stopPropagation();
+      shut();
+      button.current?.focus();
+    };
     document.addEventListener('mousedown', away);
-    return () => document.removeEventListener('mousedown', away);
+    document.addEventListener('keydown', escape, true);
+    window.addEventListener('resize', place);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', escape, true);
+      window.removeEventListener('resize', place);
+    };
   }, [open]);
 
   useLayoutEffect(() => {
-    if (!open || !pop.current || !wrap.current) return;
-    const width = document.documentElement.clientWidth;
-    const box = pop.current.getBoundingClientRect();
-    const host = wrap.current.getBoundingClientRect();
-    if (width > 0 && box.right > width - 8) setSide(host.right - box.width >= 8 ? 'end' : 12 - host.left);
-    pop.current.querySelector('select')?.focus();
+    if (!open) return;
+    place();
+    pop.current?.querySelector('select')?.focus();
   }, [open]);
+
+  // Removing a chip takes its button, and the focus with it, out of the page. The focus moves only when it is
+  // on nothing: a screen that changes the text later finds it where the person put it.
+  useEffect(() => {
+    const at = focusAt.current;
+    focusAt.current = undefined;
+    if (at === undefined || (document.activeElement && document.activeElement !== document.body)) return;
+    const removes = chips.current?.querySelectorAll<HTMLElement>('.fchip-x');
+    (removes?.[at] ?? button.current ?? removes?.[removes.length - 1])?.focus();
+  }, [value]);
 
   const field = fields.find((f) => f.key === key) ?? fields[0];
   const ops = field ? choices(field) : [];
@@ -119,13 +159,11 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
   return (
     <>
       {fields.length > 0 && (
-        <span ref={wrap} className="fb-wrap pk-hide" onKeyDown={(e) => {
-          if (e.key !== 'Escape' || !open) return;
-          // Used here: a Panel around the builder stays open.
-          e.preventDefault();
-          e.stopPropagation();
-          shut();
-          button.current?.focus();
+        <span ref={wrap} className="fbld-wrap pk-hide" onBlur={(e) => {
+          // The focus going to something outside closes the panel, so it never stays open behind the focus. A
+          // press on a part of it that takes no focus sends the focus nowhere (no relatedTarget): not leaving.
+          const to = e.relatedTarget;
+          if (open && to instanceof Node && !wrap.current?.contains(to)) shut();
         }}>
           <button ref={button} type="button" className="btn gh" aria-haspopup="dialog" aria-expanded={open}
             onClick={() => (open ? shut() : setOpen(true))}>
@@ -133,44 +171,46 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter' }:
             {label}
           </button>
           {open && field && op && (
-            <div ref={pop} className={side === 'end' ? 'fb-pop end' : 'fb-pop'} style={typeof side === 'number' ? { left: side } : undefined}
+            <div ref={pop} className={side === 'end' ? 'fbld-pop end' : 'fbld-pop'} style={typeof side === 'number' ? { left: side } : undefined}
               role="dialog" aria-label={label}>
-              <form className="fb" onSubmit={add}>
-                <Select className="fb-k" aria-label="Field" value={field.key} options={fields.map((f) => ({ value: f.key, label: f.label }))}
+              <form className="fbld" onSubmit={add}>
+                <Select className="fbld-k" aria-label="Field" value={field.key} options={fields.map((f) => ({ value: f.key, label: f.label }))}
                   onChange={(k) => { setKey(k); setOpId(''); setText(''); }} />
-                <Select className="fb-o" aria-label="Operator" value={op.id} options={ops.map((o) => ({ value: o.id, label: o.word }))} onChange={setOpId} />
+                <Select className="fbld-o" aria-label="Operator" value={op.id} options={ops.map((o) => ({ value: o.id, label: o.word }))} onChange={setOpId} />
                 {field.values ? (
-                  <Select className="fb-v" aria-label="Value" value={val} options={field.values.map((v) => ({ value: v, label: field.words?.[v] ?? v }))}
+                  <Select className="fbld-v" aria-label="Value" value={val} options={field.values.map((v) => ({ value: v, label: field.words?.[v] ?? v }))}
                     onChange={setText} />
                 ) : (
-                  <input className="input fb-v" aria-label="Value" value={text} inputMode={numeric ? 'decimal' : undefined} autoComplete="off"
+                  <input className="input fbld-v" aria-label="Value" value={text} inputMode={numeric ? 'decimal' : undefined} autoComplete="off"
                     spellCheck={false} aria-invalid={why ? true : undefined} aria-describedby={why ? errId : undefined}
                     onChange={(e) => setText(e.target.value)} />
                 )}
-                <Button variant="primary" type="submit" disabled={!draft}>Add</Button>
+                {/* Outline: the one filled button is the page's own. */}
+                <Button type="submit" disabled={!draft}>Add</Button>
               </form>
-              {why && <div id={errId} className="field-err fb-err" role="alert">{why}</div>}
-              <div className="fb-code" title="The same filter as text">{draft ? termOf(draft) : `${field.key}:`}</div>
+              {why && <div id={errId} className="field-err fbld-err" role="alert">{why}</div>}
+              <div className="fbld-code" title="The same filter as text">{draft ? termOf(draft) : `${field.key}:`}</div>
             </div>
           )}
         </span>
       )}
       {terms.length > 0 && (
-        <div className="tb-chips pk-hide" role="group" aria-label="Filters">
+        <div ref={chips} className="tb-chips pk-hide" role="group" aria-label={label === 'Add filter' ? 'Filters' : `Filters: ${label}`}>
           {terms.map((t, i) => {
             const w = wordsOf(t, fields);
             return (
               <span key={`${i}:${t}`} className="fchip">
-                {w ? <><span className="k">{w.key}</span>{' '}<span className="o">{w.op}</span>{' '}<b>{w.value}</b></>
-                  : <code className="mono" title="Shown as typed">{t}</code>}
+                {/* A long value is cut at the chip's end; its title holds all of it. */}
+                {w ? <><span className="fchip-k">{w.key}</span>{' '}<span className="fchip-o">{w.op}</span>{' '}<b title={w.value}>{w.value}</b></>
+                  : <code className="mono" title={`Shown as typed: ${t}`}>{t}</code>}
                 <button type="button" className="fchip-x" aria-label={`Remove filter: ${w ? `${w.key} ${w.op} ${w.value}` : t}`}
-                  onClick={() => onChange(withoutTerm(value, i))}>
+                  onClick={() => { focusAt.current = i; onChange(withoutTerm(value, i)); }}>
                   <Icon name="x" size={12} />
                 </button>
               </span>
             );
           })}
-          {terms.length > 1 && <Button variant="ghost" size="xs" onClick={() => onChange('')}>Clear all</Button>}
+          {terms.length > 1 && <Button variant="ghost" size="xs" onClick={() => { focusAt.current = -1; onChange(''); }}>Clear all</Button>}
         </div>
       )}
     </>

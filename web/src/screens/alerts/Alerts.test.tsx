@@ -156,13 +156,14 @@ describe('alerts table', () => {
     expect(empty.querySelector('.empty-b')!.textContent).toBe("An alert watches a number, such as an operation's error rate, and tells your channels when it crosses a line.");
     expect(empty.textContent).not.toMatch(/[{}]/);
     expect(screen.getAllByRole('button', { name: 'New alert' })).toHaveLength(2);
-    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
-    const side = within(screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!);
-    expect(side.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }).getAttribute('aria-current')).toBe('page');
-    const parts = within(screen.getByRole('navigation', { name: 'Notifications' }));
-    expect(parts.getByRole('link', { name: 'Alert rules' }).getAttribute('aria-current')).toBe('page');
-    expect(parts.getByRole('link', { name: 'Channels' }).getAttribute('href')).toBe('#/channels');
+    expect(screen.getByRole('heading', { level: 1, name: 'Monitoring' })).toBeTruthy();
+    const side = within(screen.getByRole('navigation', { name: 'Sections' }));
+    expect(side.getByRole('link', { name: 'Monitoring' }).getAttribute('aria-current')).toBe('page');
+    const tabs = within(screen.getByRole('navigation', { name: 'Monitoring' }));
+    expect(tabs.getByRole('link', { name: 'Alerts' }).getAttribute('aria-current')).toBe('page');
+    expect(tabs.getByRole('link', { name: 'Dashboards' }).getAttribute('href')).toBe('#/analytics');
+    // The channels are Settings > Notifications now: no row of parts under the header.
+    expect(screen.queryByRole('navigation', { name: 'Notifications' })).toBeNull();
   });
 
   it('an alert whose states is null shows no data', async () => {

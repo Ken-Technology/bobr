@@ -2,21 +2,54 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The theme is the class on <html>, which public/theme.js sets before the app runs: ?theme= in the
-// page's query wins, then localStorage['bobr-theme'], then dark.
+// page's query wins, then localStorage['bobr-theme'], then the device's setting. While the person has
+// picked none here, the theme follows the device when its setting changes.
 import { useSyncExternalStore } from 'react';
 
 export type Theme = 'light' | 'dark';
 
+const DEVICE_LIGHT = '(prefers-color-scheme: light)';
 const listeners = new Set<() => void>();
+let stopFollowing: (() => void) | undefined;
 
 function current(): Theme {
   return document.documentElement.classList.contains('light') ? 'light' : 'dark';
 }
 
+// picked reports a theme the person chose: one the address names, or one kept in localStorage.
+function picked(): boolean {
+  const named = (v: string | null) => v === 'light' || v === 'dark';
+  if (named(new URLSearchParams(location.search).get('theme'))) return true;
+  try {
+    return named(localStorage.getItem('bobr-theme'));
+  } catch {
+    return false;
+  }
+}
+
+// followDevice switches the theme with the device's setting while none is picked. It returns its stop.
+function followDevice(): () => void {
+  const m = window.matchMedia?.(DEVICE_LIGHT);
+  if (!m) return () => undefined;
+  const onChange = () => {
+    if (picked()) return;
+    document.documentElement.className = m.matches ? 'light' : 'dark';
+    for (const fn of listeners) fn();
+  };
+  m.addEventListener('change', onChange);
+  return () => m.removeEventListener('change', onChange);
+}
+
+// The device is listened to while something on the page shows the theme, once however many do.
 function subscribe(fn: () => void): () => void {
   listeners.add(fn);
+  if (listeners.size === 1) stopFollowing = followDevice();
   return () => {
     listeners.delete(fn);
+    if (listeners.size === 0) {
+      stopFollowing?.();
+      stopFollowing = undefined;
+    }
   };
 }
 
