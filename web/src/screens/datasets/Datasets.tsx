@@ -76,10 +76,11 @@ export function Datasets() {
   const [density, setDensity] = useDensity('datasets');
   // One filled button on the page: the header's while the list has rows, the empty state's when it has none.
   const none = list?.length === 0;
-  const create = changer && <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>New dataset</Button>;
+  // In the header it is the small button every list's header has; in the empty state the kit's own size.
+  const create = (header?: boolean) => changer && <Button variant="primary" size={header ? 'sm' : 'md'} icon="plus" onClick={() => setCreating(true)}>New dataset</Button>;
   return (
     <>
-      <SectionHeader tab="datasets" counts={{ datasets: list?.length }} actions={!none && create} />
+      <SectionHeader tab="datasets" counts={{ datasets: list?.length }} actions={!none && create(true)} />
       {!none && (
         <Toolbar label="Datasets" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search datasets" help />
@@ -93,9 +94,9 @@ export function Datasets() {
         empty={{
           icon: 'table', title: 'No datasets yet',
           body: changer
-            ? 'A dataset holds the cases a suite runs on: create one, then add cases from a file or from a call.'
-            : 'A dataset holds the cases a suite runs on; a person with the change role creates one.',
-          action: create || undefined,
+            ? 'A dataset holds the cases a suite runs on: create one here or with bobr dataset create, then add cases from a file or from a call.'
+            : 'A dataset holds the cases a suite runs on. A person with the change role creates one here or with bobr dataset create.',
+          action: create() || undefined,
         }}>
         <DataTable label="Datasets" rows={tools.rows} columns={cols.columns} rowKey={(d) => d.name} rowHref={(d) => href('datasets', d.name)}
           stickyHeader density={density} selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />

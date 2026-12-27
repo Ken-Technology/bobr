@@ -4,11 +4,19 @@
 import { describe, expect, it } from 'vitest';
 import { judgeObjects, rubricObjects } from './fixtures';
 import type { RubricSpec } from './judges';
-import { choicesChanged, describeRubric, rubricNotice, rubricProblem, rubricWarnings, usedBy } from './rubric';
+import { choicesChanged, describeRubric, rubricMissing, rubricNotice, rubricProblem, rubricWarnings, usedBy } from './rubric';
 
 const yesNo = () => [{ key: 'yes', score: 1 }, { key: 'no', score: 0 }];
 const helpful = (): RubricSpec => ({ criteria: [{ name: 'helpful', question: 'Does the reply answer what the customer asked?', choices: yesNo() }] });
 const tone = (): RubricSpec => structuredClone(rubricObjects[1].spec);
+
+describe('rubricMissing', () => {
+  it('names what a new rubric still needs: a question, or the name of each question without one', () => {
+    expect(rubricMissing({ criteria: [] })).toEqual(['a question']);
+    expect(rubricMissing({ criteria: [{ name: 'helpful', question: '', choices: [] }] })).toEqual([]);
+    expect(rubricMissing({ criteria: [{ name: 'helpful', question: '', choices: [] }, { name: '', question: '', choices: [] }] })).toEqual(['a name for question 2']);
+  });
+});
 
 describe('usedBy', () => {
   it("lists the judges of a rubric by name", () => {
