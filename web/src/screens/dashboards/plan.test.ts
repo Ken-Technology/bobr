@@ -1,0 +1,216 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import type { QueryResult } from '../analytics/analytics';
+import { answer } from '../analytics/fixtures';
+import { groupOf, LIMIT, planFor, type Scope, shapeOf, whereOf, windowOf } from './plan';
+import { type ChartDef, keyed, presetNamed, PRESETS } from './presets';
+
+const NOW = new Date('2026-11-24T10:20:00Z');
+const WEEK = windowOf({ range: '7d' }, NOW);
+// under is the scope of a preset under a grouping: undefined is its own default.
+const under = (name: string, by?: string | null): Scope => ({ ...WEEK, by: by === undefined ? (presetNamed(name)!.by ?? null) : by });
+const sides = (name: string, by?: string | null) => planFor(presetNamed(name)!, under(name, by)).requests
+  .map((r) => `${r.spec.grain === 'calls' ? 'C' : 'A'} [${r.spec.measures!.join(', ')}]${r.spec.by ? ` by ${r.spec.by.join(',')}` : ''}`);
+
+describe('the window of a range', () => {
+  it('is whole buckets that end after now', () => {
+    expect(WEEK).toEqual({ since: '2026-11-18T00:00:00Z', until: '2026-11-25T00:00:00Z', interval: 'day' });
+    expect(windowOf({ range: '24h' }, NOW)).toEqual({ since: '2026-11-23T11:00:00Z', until: '2026-11-24T11:00:00Z', interval: 'hour' });
+    expect(windowOf({ range: '7d', since: '2026-11-01T00:00:00Z', until: '2026-11-11T00:00:00Z' }, NOW))
+      .toEqual({ since: '2026-11-01T00:00:00Z', until: '2026-11-11T00:00:00Z', interval: 'day' });
+  });
+});
+
+describe('the plan of a dashboard', () => {
+  it('turns each preset into the two requests of its table', () => {
+    expect(sides('overview')).toEqual(['C [calls, cost_usd, error_rate, call_latency_p95_ms, fallback_rate]', 'A [calls, input_tokens, output_tokens]']);
+    expect(sides('cost-and-tokens')).toEqual([
+      'C [cost_usd, cost_per_call_usd] by operation', 'A [cost_usd, input_tokens, output_tokens, reasoning_tokens, wasted_cost_usd] by operation']);
+    expect(sides('latency')).toEqual([
+      'A [calls, latency_p50_ms, latency_p95_ms, latency_p99_ms, ttft_p50_ms, ttft_p95_ms] by model', 'C [calls, call_latency_p95_ms] by model']);
+    expect(sides('errors')).toEqual(['C [calls, error_rate, failed_calls, fallback_rate] by operation', 'A [calls, errors, wasted_cost_usd, truncated_share] by operation']);
+    expect(sides('vendors')).toEqual(['C [calls, cost_usd, error_rate, fallback_rate] by vendor', 'A [calls, latency_p95_ms, price_drift] by vendor']);
+    expect(sides('cache')).toEqual([
+      'A [calls, cache_share, cache_savings_usd, cache_write_premium_usd, cache_read_tokens, cache_write_tokens] by operation', 'A [calls] by cache_status']);
+    expect(sides('agents')).toEqual(['C [cost_usd, calls, error_rate, call_latency_p95_ms, cost_per_call_usd] by caller', 'A [cost_usd, output_tokens] by caller']);
+  });
+
+  it('never needs more than two requests for a preset, whatever the grouping', () => {
+    for (const d of PRESETS) for (const by of [undefined, null, 'vendor', 'cache_status']) {
+      expect(sides(d.name, by).length, `${d.name} by ${String(by)}`).toBeLessThanOrEqual(2);
+    }
+    // The pinned chart keeps its grouping; grouped by it too, the whole dashboard is one request.
+    expect(sides('cache', 'vendor')[1]).toBe('A [calls] by cache_status');
+    expect(sides('cache', 'cache_status')).toHaveLength(1);
+  });
+
+  it('gives every request the window, the bucket, the limit and the order by its first measure', () => {
+    const p = planFor(presetNamed('vendors')!, { ...under('vendors'), where: ' status:ok ' });
+    expect(p.requests[0].spec).toEqual({
+      grain: 'calls', measures: ['calls', 'cost_usd', 'error_rate', 'fallback_rate'], by: ['vendor'], where: 'status:ok',
+      since: WEEK.since, until: WEEK.until, interval: 'day', limit: LIMIT, order: '-calls',
+    });
+    // The attempts request names no grain: it is the server's default.
+    expect(p.requests[1].spec.grain).toBeUndefined();
+    expect(p.requests.map((r) => r.id)).toEqual([...new Set(p.requests.map((r) => r.id))]);
+    expect(p.buckets).toHaveLength(7);
+    expect(p.of).toEqual({ calls: p.requests[0].id, cost_usd: p.requests[0].id, error_rate: p.requests[0].id, latency_p95_ms: p.requests[1].id,
+      fallback_rate: p.requests[0].id, price_drift: p.requests[1].id });
+  });
+
+  it('asks the window before only when the scope compares', () => {
+    expect(planFor(presetNamed('overview')!, under('overview')).requests.every((r) => r.spec.compare === undefined)).toBe(true);
+    expect(planFor(presetNamed('overview')!, { ...under('overview'), compare: true }).requests.map((r) => r.spec.compare)).toEqual(['previous', 'previous']);
+  });
+
+  it("plans a stored dashboard: each chart's own grouping and filter, one request per kind", () => {
+    const own = keyed([
+      { title: 'Cost by model', type: 'line', span: 2, query: { measures: ['cost_usd'], by: ['model'], where: 'operation:support.*', window: '7d', limit: 3 } },
+      { title: 'Error rate', type: 'number', span: 1, query: { measures: ['error_rate'], where: 'operation:support.*' } },
+      { title: 'Calls by vendor', type: 'bar', span: 1, query: { measures: ['calls'], by: ['vendor'], where: 'operation:support.*' } },
+      { title: 'Traces', type: 'line', span: 1, query: { measures: ['trace_cost_usd'], by: ['trace_name'] } },
+    ]);
+    const p = planFor({ lead: 'calls', charts: own }, { ...WEEK, where: 'vendor:fake-a' });
+    expect(p.requests.map((r) => r.spec)).toEqual([
+      { measures: ['calls', 'cost_usd'], by: ['model'], where: 'vendor:fake-a operation:support.*', since: WEEK.since, until: WEEK.until, interval: 'day', limit: LIMIT, order: '-calls' },
+      // A number and a bar list read the window, not buckets: no interval.
+      { grain: 'calls', measures: ['calls', 'error_rate'], where: 'vendor:fake-a operation:support.*', since: WEEK.since, until: WEEK.until, limit: LIMIT, order: '-calls' },
+      { measures: ['calls'], by: ['vendor'], where: 'vendor:fake-a operation:support.*', since: WEEK.since, until: WEEK.until, limit: LIMIT, order: '-calls' },
+      // A trace measure asks its own grain and takes no ledger lead.
+      { grain: 'traces', measures: ['trace_cost_usd'], by: ['trace_name'], where: 'vendor:fake-a', since: WEEK.since, until: WEEK.until, interval: 'day', limit: LIMIT, order: '-trace_cost_usd' },
+    ]);
+    // The dashboard's Group by regroups every chart, so the number and the bar list now share a request; null
+    // ungroups them.
+    expect(planFor({ lead: 'calls', charts: own.slice(0, 3) }, { ...WEEK, by: 'vendor' }).requests.map((r) => r.spec.by)).toEqual([['vendor'], ['vendor']]);
+    expect(planFor({ lead: 'calls', charts: own.slice(0, 3) }, { ...WEEK, by: null }).requests.map((r) => r.spec.by)).toEqual([undefined, undefined]);
+  });
+
+  it('leads a request only with a measure its grain reads', () => {
+    const own = keyed([
+      { title: 'Error rate', type: 'line', span: 1, query: { measures: ['error_rate'] } },
+      { title: 'Errors', type: 'line', span: 1, query: { measures: ['errors'] } },
+    ]);
+    // The lead is a calls measure: the attempts request cannot ask it, and ranks by its own first measure.
+    expect(planFor({ lead: 'error_rate', charts: own }, WEEK).requests.map((r) => [r.spec.grain, r.spec.measures, r.spec.order])).toEqual([
+      ['calls', ['error_rate'], '-error_rate'], [undefined, ['errors'], '-errors']]);
+    for (const r of planFor({ lead: 'error_rate', charts: own }, WEEK).requests) expect(answer(r.spec, NOW.getTime()).status).toBeUndefined();
+    // A trace measure leads no ledger request either.
+    expect(planFor({ lead: 'trace_cost_usd', charts: own.slice(1) }, WEEK).requests[0].spec.measures).toEqual(['errors']);
+  });
+
+  it('groups a chart by its own dimension, the scope\'s, or nothing', () => {
+    const c: ChartDef = { key: 'c1', title: 'Cost', type: 'line', span: 1, query: { measures: ['cost_usd'], by: ['model'] } };
+    expect(groupOf(c, WEEK)).toBe('model');
+    expect(groupOf(c, { ...WEEK, by: 'vendor' })).toBe('vendor');
+    expect(groupOf(c, { ...WEEK, by: null })).toBeUndefined();
+    expect(groupOf({ ...c, pinned: true }, { ...WEEK, by: 'vendor' })).toBe('model');
+    expect(whereOf(c, WEEK)).toBe('');
+    expect(whereOf({ ...c, query: { ...c.query, where: ' op:a ' } }, { ...WEEK, where: 'status:ok ' })).toBe('status:ok op:a');
+  });
+
+  it('is answered by the demo for every preset', () => {
+    for (const d of PRESETS) for (const r of planFor(d, { ...under(d.name), compare: true }).requests) {
+      const out = answer(r.spec, NOW.getTime());
+      expect(out.status, `${d.name} ${r.id}: ${JSON.stringify(out.body)}`).toBeUndefined();
+      expect((out.body as QueryResult).rows.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('names the same keys in both requests of a preset, so the cards agree on them', () => {
+    const keysOf = (spec: Parameters<typeof answer>[0]) => {
+      const res = answer(spec, NOW.getTime()).body as QueryResult;
+      return [...new Set(res.rows.map((r) => r.keys[0]))];
+    };
+    for (const d of PRESETS.filter((x) => x.name !== 'cache')) {
+      const [one, two] = planFor(d, under(d.name, d.by ?? 'operation')).requests;
+      expect(keysOf(two.spec), d.name).toEqual(keysOf(one.spec));
+    }
+  });
+});
+
+describe('what a chart draws', () => {
+  const run = (name: string, key: string, scope: Scope) => {
+    const d = presetNamed(name)!;
+    const p = planFor(d, scope);
+    const c = d.charts.find((x) => x.key === key)!;
+    const res = answer(p.requests.find((r) => r.id === p.of[key])!.spec, NOW.getTime()).body as QueryResult;
+    return { shape: shapeOf(c, scope, res, p.buckets), res, p };
+  };
+
+  it('is one line named by the chart when it is not split', () => {
+    const { shape, res } = run('overview', 'cost_usd', { ...under('overview'), compare: true });
+    expect(shape.lines.map((l) => [l.key, l.label, l.points.length])).toEqual([['', 'Cost', 7]]);
+    expect(shape).toMatchObject({ unit: 'usd', additive: true, rows: [] });
+    expect(shape.by).toBeUndefined();
+    // The total is the answer's, for this chart's measure (the second of the request).
+    expect(shape.total).toBe(res.totals.values[1]);
+    expect(shape.previous).toBe(res.totals.previous![1]);
+    expect(shape.lines[0].points.reduce<number>((s, v) => s + (v ?? 0), 0)).toBeCloseTo(shape.total, 4);
+    // Under compare a chart that is not split also has the window before, bucket by bucket: the comparison line.
+    expect(shape.before).toHaveLength(7);
+    expect(shape.before!.some((v) => (v ?? 0) > 0)).toBe(true);
+    expect(run('overview', 'cost_usd', under('overview')).shape.before).toBeUndefined();
+  });
+
+  it('is one line per key when it is split, Others last and toned, with the rows of a measure that adds up', () => {
+    const { shape } = run('cost-and-tokens', 'cost_usd', under('cost-and-tokens'));
+    expect(shape.by).toBe('operation');
+    expect(shape.lines).toHaveLength(LIMIT + 1);
+    expect(shape.lines.at(-1)).toMatchObject({ key: '_other', label: 'Others', tone: 'other' });
+    expect(shape.lines.slice(0, -1).every((l) => l.tone === undefined && l.label === l.key)).toBe(true);
+    expect(shape.rows.map((r) => r.key)).toEqual(shape.lines.map((l) => l.key));
+    expect(shape.rows.reduce((s, r) => s + r.value, 0)).toBeCloseTo(shape.total, 4);
+    expect(shape.previous).toBeUndefined();
+    // A split chart has no comparison line, compare or not: nine lines are enough.
+    expect(run('cost-and-tokens', 'cost_usd', { ...under('cost-and-tokens'), compare: true }).shape.before).toBeUndefined();
+  });
+
+  it('has gaps and no rows for a measure that does not add up', () => {
+    const { shape } = run('cost-and-tokens', 'cost_per_call_usd', under('cost-and-tokens'));
+    expect(shape).toMatchObject({ unit: 'usd', additive: false, by: 'operation', rows: [] });
+    expect(shape.lines).toHaveLength(LIMIT + 1);
+    // The total of a ratio is the answer's own, never a sum of the lines.
+    expect(shape.total).toBeGreaterThan(0);
+    expect(shape.total).toBeLessThan(shape.lines.reduce((s, l) => s + l.points.reduce<number>((t, v) => t + (v ?? 0), 0), 0));
+  });
+
+  it('is one line per measure for a chart of several, summed over the keys', () => {
+    const grouped = run('overview', 'tokens', { ...under('overview'), by: 'vendor' });
+    const plain = run('overview', 'tokens', under('overview'));
+    expect(grouped.shape.lines.map((l) => [l.key, l.label])).toEqual([['input_tokens', 'Input tokens'], ['output_tokens', 'Output tokens']]);
+    expect(grouped.shape.by).toBeUndefined();
+    grouped.shape.lines.forEach((l, i) => l.points.forEach((v, j) => expect(v).toBeCloseTo(plain.shape.lines[i].points[j]!, 4)));
+  });
+
+  it('keeps the gaps of a chart of several measures that do not add up', () => {
+    const c: ChartDef = { key: 'c1', title: 'Latency', type: 'line', span: 1, query: { measures: ['latency_p50_ms', 'latency_p95_ms'] } };
+    const bks = ['2026-11-24T08:00:00Z', '2026-11-24T09:00:00Z'];
+    const res: QueryResult = {
+      columns: [{ name: 'hour', kind: 'time' }, { name: 'latency_p50_ms', kind: 'measure', unit: 'ms', additive: false },
+        { name: 'latency_p95_ms', kind: 'measure', unit: 'ms', additive: false }],
+      rows: [{ keys: [bks[1]], values: [120, 900] }], totals: { keys: [], values: [120, 900] }, filters: [], source: 'raw', approximate: false,
+    };
+    // An hour with no call has no percentile: a gap, never a line that falls to 0.
+    expect(shapeOf(c, { since: bks[0], until: '2026-11-24T10:00:00Z', interval: 'hour' }, res, bks).lines.map((l) => l.points)).toEqual([[null, 120], [null, 900]]);
+  });
+
+  it('reads a bar list and a number from an answer with no buckets', () => {
+    const own = keyed([
+      { title: 'Calls by vendor', type: 'bar', span: 1, query: { measures: ['calls'], by: ['vendor'] } },
+      { title: 'Error rate', type: 'number', span: 1, query: { measures: ['error_rate'] } },
+    ]);
+    const p = planFor({ lead: 'calls', charts: own }, WEEK);
+    const of = (c: ChartDef) => shapeOf(c, WEEK, answer(p.requests.find((r) => r.id === p.of[c.key])!.spec, NOW.getTime()).body as QueryResult, p.buckets);
+    const bar = of(own[0]);
+    expect(bar.lines).toEqual([]);
+    expect(bar.rows.map((r) => r.key).sort()).toEqual(['fake-a', 'fake-b', 'fake-c']);
+    expect(bar.rows.reduce((s, r) => s + r.value, 0)).toBe(bar.total);
+    const number = of(own[1]);
+    expect(number).toMatchObject({ unit: 'ratio', additive: false, lines: [] });
+    expect(number.total).toBeGreaterThan(0);
+    // With no grouping the one row is the chart's own, named by its title.
+    expect(number.rows).toEqual([{ key: '', label: 'Error rate', value: number.total }]);
+  });
+});

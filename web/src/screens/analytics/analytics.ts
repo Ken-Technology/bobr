@@ -320,10 +320,9 @@ const FAILS: Record<string, string> = {
   truncated_share: 'finish_reason:length',
 };
 
-// drillHref is the call list of a row or a chart point: #/calls?q=<grammar>&since=<RFC 3339>&until=<RFC 3339>.
-// q is the page's where, a term per by dimension of the row (none for _other), and the measure's
-// failure term. A chart point, or a time key in by, narrows the window to its bucket.
-export function drillHref(o: {
+// Drill is a row or a chart point: the page's where, the row's key per by dimension, the measure, the
+// window, and a bucket for a chart point. others are the keys the chart names, for the Others row.
+export interface Drill {
   where?: string;
   by: string[];
   keys: string[];
@@ -331,7 +330,15 @@ export function drillHref(o: {
   since: string;
   until: string;
   bucket?: { start: string; interval: Interval };
-}): string {
+  others?: string[];
+}
+
+// drillQuery is the call list of a row or a chart point, as GET /admin/v1/calls takes it: q in the filter
+// grammar, since and until in RFC 3339. q is the page's where, a term per by dimension of the row, and the
+// measure's failure term. The Others row (_other) names no key: with others it excludes the named keys
+// (-vendor:fake-a,fake-b), and without them it adds no term. A chart point, or a time key in by, narrows
+// the window to its bucket.
+export function drillQuery(o: Drill): { q: string; since: string; until: string } {
   let { since, until } = o;
   const narrow = (start: string, interval: Interval) => {
     const t = Date.parse(start);
@@ -343,11 +350,18 @@ export function drillHref(o: {
     const key = o.keys[i] ?? '';
     if (Object.hasOwn(STEP, dim)) narrow(key, dim as Interval);
     else if (key !== OTHER) terms.push(`${dim}:${quote(key)}`);
+    else if (o.others?.length) terms.push(termOf({ key: dim, op: 'eq', values: o.others, negate: true }));
   });
   if (FAILS[o.measure]) terms.push(FAILS[o.measure]);
   if (o.bucket) narrow(o.bucket.start, o.bucket.interval);
+  return { q: terms.join(' '), since, until };
+}
+
+// drillHref is drillQuery as a link to the call list: #/calls?q=<grammar>&since=<RFC 3339>&until=<RFC 3339>.
+export function drillHref(o: Drill): string {
+  const { q, since, until } = drillQuery(o);
   const e = encodeURIComponent;
-  return `#/calls?q=${e(terms.join(' '))}&since=${e(since)}&until=${e(until)}`;
+  return `#/calls?q=${e(q)}&since=${e(since)}&until=${e(until)}`;
 }
 
 // buckets lists every bucket start in [since, until) for the interval, in RFC 3339 UTC, from the
@@ -401,6 +415,56 @@ export function seriesFrom(res: QueryResult, buckets: string[]): Series[] {
   return out;
 }
 
+// Line is one measure of a series answer for one key ("" when the answer has no key column): one value per
+// bucket, null where there is none.
+export interface Line { key: string; values: (number | null)[] }
+
+// measureAt is the place of a measure among an answer's values: its column among the measure columns. A
+// measure the answer does not name, or none, is the first.
+export function measureAt(res: QueryResult, measure?: string): number {
+  const i = res.columns.filter((c) => c.kind === 'measure').findIndex((c) => c.name === measure);
+  return i < 0 ? 0 : i;
+}
+
+// linesFrom reads one measure of a series answer by its columns, so it reads an answer with no grouping and
+// one with several measures: one line per key in the order of the answer's rows, _other last. A bucket with
+// no row is 0 for a measure that adds up and null (a gap) for one that does not. An answer that names no
+// column is read as [key, time], or [time] alone. With before it reads each row's previous in place of its
+// values: the window before, bucket by bucket, which an answer asked with compare carries.
+export function linesFrom(res: QueryResult, buckets: string[], measure?: string, before = false): Line[] {
+  const keyCols = res.columns.filter((c) => c.kind !== 'measure');
+  const time = keyCols.findIndex((c) => c.kind === 'time');
+  const by = keyCols.findIndex((c) => c.kind === 'key');
+  const at = measureAt(res, measure);
+  const col = res.columns.filter((c) => c.kind === 'measure')[at];
+  const fill = (col?.additive ?? measureOf(measure ?? col?.name ?? '').additive) ? 0 : null;
+  const index = new Map(buckets.map((b, i) => [Date.parse(b), i]));
+  const lines = new Map<string, (number | null)[]>();
+  for (const row of res.rows) {
+    const named = keyCols.length > 0;
+    const key = named ? (by < 0 ? '' : (row.keys[by] ?? '')) : row.keys.length > 1 ? (row.keys[0] ?? '') : '';
+    const t = named && time >= 0 ? row.keys[time] : row.keys[row.keys.length - 1];
+    let line = lines.get(key);
+    if (!line) {
+      line = new Array<number | null>(buckets.length).fill(fill);
+      lines.set(key, line);
+    }
+    const i = index.get(Date.parse(t ?? ''));
+    const v = (before ? row.previous : row.values)?.[at];
+    if (i !== undefined && v !== null && v !== undefined) line[i] = v;
+  }
+  const out = [...lines].map(([key, values]) => ({ key, values }));
+  return [...out.filter((l) => l.key !== OTHER), ...out.filter((l) => l.key === OTHER)];
+}
+
+// totalOf is a measure over the whole window, every key: the answer's totals, and with compare the window
+// before. An answer with no totals is 0.
+export function totalOf(res: QueryResult, measure?: string): { value: number; previous?: number } {
+  const at = measureAt(res, measure);
+  const previous = res.totals?.previous?.[at];
+  return { value: res.totals?.values?.[at] ?? 0, ...(previous === null || previous === undefined ? {} : { previous }) };
+}
+
 // TableRow is one line of the table: the key, its value, with compare the earlier window's value and
 // the change, and its share of the total (null when the total is 0 or the measure does not add up).
 // label shows "_other" as "Others" and "" as "(none)".
@@ -412,17 +476,19 @@ export function labelFor(key: string): string {
 }
 
 // tableFrom turns the table answer, rows of [key], into the table's lines in the answer's order, Others
-// last. The total is the answer's totals, or the sum of the rows when it has none.
-export function tableFrom(res: QueryResult, additive = true): TableRow[] {
+// last. The total is the answer's totals, or the sum of the rows when it has none. measure is the one to
+// read when the answer has several; without it, the first.
+export function tableFrom(res: QueryResult, additive = true, measure?: string): TableRow[] {
+  const at = measureAt(res, measure);
   const rows = [...res.rows].sort((a, b) => Number(a.keys[0] === OTHER) - Number(b.keys[0] === OTHER));
-  const sum = rows.reduce((s, r) => s + (r.values[0] ?? 0), 0);
-  const total = res.totals?.values?.[0] ?? sum;
+  const sum = rows.reduce((s, r) => s + (r.values[at] ?? 0), 0);
+  const total = res.totals?.values?.[at] ?? sum;
   return rows.map((r) => {
     const key = r.keys[0] ?? '';
-    const value = r.values[0] ?? 0;
+    const value = r.values[at] ?? 0;
     const row: TableRow = { key, label: labelFor(key), value, share: additive && total ? value / total : null };
-    if (r.previous) row.previous = r.previous[0] ?? undefined;
-    if (r.delta) row.delta = r.delta[0] ?? undefined;
+    if (r.previous) row.previous = r.previous[at] ?? undefined;
+    if (r.delta) row.delta = r.delta[at] ?? undefined;
     return row;
   });
 }

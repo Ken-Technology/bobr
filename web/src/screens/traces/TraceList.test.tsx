@@ -192,6 +192,35 @@ describe('trace list', () => {
     expect(kept).toEqual(['Status', 'Name', 'Started (UTC)']);
   });
 
+  it('beside an open trace Started gives its room to the name: no unit in its header, no date in its cells', async () => {
+    const old = summary(3, { name: 'invoke_agent older-run', started_at: '2026-11-23T23:56:10Z' });
+    renderWithApp({
+      routes: [{ method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [T2, old, T1] } }) }, viewsRoute()],
+      hash: `#/traces?order=-cost_usd&peek=${T1.trace_id}`,
+    });
+    await screen.findByText('invoke_agent support-bot');
+    // The parts marked pk-hide are the ones the layout's styles fold beside a trace: what is left is drawn.
+    const drawn = (el: Element) => {
+      const copy = el.cloneNode(true) as Element;
+      copy.querySelectorAll('.pk-hide').forEach((x) => x.remove());
+      return copy.textContent;
+    };
+    const head = within(table()).getByRole('columnheader', { name: /Started/ });
+    expect(head.textContent).toBe('Started (UTC)');
+    expect(drawn(head)).toBe('Started');
+    // In an order that mixes the days a row has its date; beside a trace it is the time alone, and the tooltip
+    // still has the whole stamp with its zone.
+    const at = rows().map((r) => r.querySelector('td .dtbl-v .tl-at')!);
+    expect(at.map((x) => x.textContent)).toEqual(['Nov 24, 09:10', 'Nov 23, 23:56', 'Nov 24, 09:40']);
+    expect(at.map(drawn)).toEqual(['09:10', '23:56', '09:40']);
+    expect(at[1].getAttribute('title')).toBe('Nov 23, 23:56:10 UTC');
+    // The failed row keeps the step it failed in, in its name's cell: nothing on it is marked to fold.
+    const why = within(within(rows()[2]).getByRole('rowheader')).getByText('execute_tool refund');
+    expect(why.className).toBe('chip fail sm tl-why');
+    expect(why.closest('.pk-hide')).toBeNull();
+    expect(why.parentElement!.classList.contains('tl-name')).toBe(true);
+  });
+
   it('the row height is the person\'s pick, kept for the next visit', async () => {
     const { user } = renderWithApp({ routes: [traces(), viewsRoute()], hash: '#/traces' });
     await screen.findByText('invoke_agent support-bot');
