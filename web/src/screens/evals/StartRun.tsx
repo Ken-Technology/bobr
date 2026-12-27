@@ -24,6 +24,7 @@ import { Dialog, NumberField, RowList, Select, Term } from '../../ui/form';
 import { Button, Field, Segmented } from '../../ui/kit';
 import { ModelPicker, ObjectPicker } from '../../ui/pickers';
 import { ThinkingSelect } from '../../ui/ThinkingSelect';
+import { toast } from '../../ui/Toast';
 import { blankCandidate, CANDIDATE_KINDS, type CandidateDraft, type CandidateKind, candidateString, variantsOf } from './candidates';
 import type { EvalRun, SuiteSpec } from './evals';
 import { runHref } from './RunState';
@@ -192,27 +193,30 @@ export function previewLines(pv: EvalRunPreview): string[] {
 }
 
 // StartRunButton is Start a run, on suite when given, for the role change or above; for a lower role it
-// draws nothing, as the route would refuse it. A started run's page opens. The dialog is drawn in the
-// page's body, but React passes its clicks up to where the button sits: in a table whose rows open on a
-// click, a click in the dialog would open the row under it, so they stop at the dialog's wrapper.
+// draws nothing, as the route would refuse it. A started run's page opens and a toast says it started. The
+// sheet is drawn in the page's body, but React passes its clicks up to where the button sits: in a table whose
+// rows open on a click, a click in the sheet would open the row under it, so they stop at the sheet's wrapper.
 export interface StartRunButtonProps {
   suite?: string; // the suite the form opens on; absent lets the person pick one
-  variant?: 'primary' | 'outline'; // primary in a page's header, outline in a table row
+  variant?: 'primary' | 'outline'; // primary in a page's header or an empty state, outline in a table row
+  size?: 'md' | 'sm'; // sm in a header or a row (the default), md in an empty state
 }
 
-export function StartRunButton({ suite, variant = 'outline' }: StartRunButtonProps): ReactElement | null {
+export function StartRunButton({ suite, variant = 'outline', size = 'sm' }: StartRunButtonProps): ReactElement | null {
   const session = useSession();
   const [open, setOpen] = useState(false);
   if (!can(session, 'change')) return null;
   return (
     <>
-      <Button size="sm" variant={variant} onClick={() => setOpen(true)}>Start a run</Button>
+      <Button size={size} variant={variant} onClick={() => setOpen(true)}>Start a run</Button>
       {open && (
         <span className="sr-host" onClick={(e) => e.stopPropagation()}>
           <StartRun suite={suite} onClose={() => setOpen(false)}
             onStarted={(run) => {
               setOpen(false);
+              // The address first: a toast belongs to the screen the address names when it is said.
               navigate(runHref(run.id));
+              toast(`Started the run ${run.id}.`);
             }} />
         </span>
       )}
