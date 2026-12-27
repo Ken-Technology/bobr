@@ -9,6 +9,7 @@ import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures } from '../calls/fixtures';
 import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, fixtures } from './fixtures';
 import { graphFixtures } from './fixtures_graph';
+import { at } from './list';
 import type { SpanDetail, TraceDetail } from './traces';
 
 describe('trace view', () => {
@@ -32,12 +33,17 @@ describe('trace view', () => {
     expect(tree.textContent).not.toContain('No status');
     expect(within(rows[1]).getByRole('img', { name: 'Model call' })).toBeTruthy(); // the kind's tile
     expect(within(rows[1]).getByText('800 ms')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'invoke_agent support-bot' })).toBeTruthy();
-    const meta = document.querySelector<HTMLElement>('.tv-meta')!;
+    const header = screen.getByRole('heading', { name: 'invoke_agent support-bot', level: 1 }).closest('header')!;
+    // The header says the trace's status in the list's word and icon.
+    expect(within(header).getByText('Error').getAttribute('data-tone')).toBe('fail');
+    const meta = screen.getByRole('group', { name: 'Trace totals' });
     expect(within(meta).getByText('6 steps')).toBeTruthy();
     expect(within(meta).getByText('3.7 s')).toBeTruthy();
-    // The header says the trace's status in the list's word and icon.
-    expect(within(meta).getByText('Error').getAttribute('data-tone')).toBe('fail');
+    expect(within(meta).queryByText('Error')).toBeNull();
+    // The first step is shown until another is picked, as beside the list.
+    expect(rows[0].querySelector('button.tv-main')!.getAttribute('aria-pressed')).toBe('true');
+    const first = await screen.findByRole('region', { name: 'Step' });
+    expect(await within(first).findByRole('heading', { name: 'invoke_agent support-bot', level: 2 })).toBeTruthy();
     expect(document.querySelector('main')!.textContent).not.toMatch(/\bspans?\b/i);
   });
 
@@ -71,23 +77,74 @@ const tree = () => screen.findByRole('list', { name: 'Steps' });
 const rowsOf = (list: HTMLElement) => within(list).getAllByRole('listitem');
 const row = (list: HTMLElement, i: number) => rowsOf(list)[i];
 const pick = (li: HTMLElement) => li.querySelector<HTMLButtonElement>('button.tv-main')!;
+// The picked step is the right side of the split: a region named "Step" whose h2 is the step's name.
+const step = () => screen.findByRole('region', { name: 'Step' });
+const stepNamed = async (name: string) => {
+  const s = await step();
+  await within(s).findByRole('heading', { name, level: 2 });
+  return s;
+};
+const view = () => screen.getByRole('group', { name: 'View' });
+const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 
 describe('trace view: header and tree', () => {
-  it('the header shows the totals and links the user and session', async () => {
+  it('the header names the trace with its id and status, and the totals are chips', async () => {
     const t = AGENT_DETAIL.trace;
     renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, trace: { ...t, truncated: true } }), ...fixtures], hash: HASH });
     await tree();
-    expect(screen.getByRole('heading', { name: 'invoke_agent support-bot' })).toBeTruthy();
-    const meta = document.querySelector<HTMLElement>('.tv-meta')!;
-    expect(within(meta).getByText('Error').getAttribute('data-tone')).toBe('fail');
-    expect(within(meta).getByText('3.7 s')).toBeTruthy();
-    expect(within(meta).getByText(money(0.026967))).toBeTruthy();
-    expect(within(meta).getByText(`${tokens(2739 + 1920 + 743 + 271)} tokens`)).toBeTruthy();
-    expect(within(meta).getByText('beta').classList.contains('pill')).toBe(true);
+    const header = screen.getByRole('heading', { name: 'invoke_agent support-bot', level: 1 }).closest('header')!;
+    expect(within(within(header).getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]).at(-1))
+      .toEqual(['Traces', '#/traces']);
+    expect(within(header).getByRole('button', { name: `Copy the id ${AGENT_TRACE}` })).toBeTruthy();
+    expect(within(header).getByRole('button', { name: 'Copy link' })).toBeTruthy();
+    expect(header.querySelector('.btn.pri')).toBeNull(); // nothing is created here: no filled button
+
+    const meta = screen.getByRole('group', { name: 'Trace totals' });
+    expect([...meta.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(
+      ['3.7 s', `${tokens(2739 + 1920 + 743 + 271)} tokens`, money(0.026967), '6 steps', 'beta']);
+    expect(within(meta).getByText('beta').classList.contains('ol')).toBe(true); // a tag is an outlined chip, as in the list
+    expect(within(meta).getByText(at(t.started_at)).tagName).toBe('TIME');
     expect(within(meta).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
     expect(within(meta).getByRole('link', { name: 'sess-42' }).getAttribute('href')).toBe('#/traces/sessions/sess-42');
-    expect(screen.getByText('Summary not built yet; numbers may still change')).toBeTruthy();
-    expect(screen.getByText('Only the first 6 steps are kept')).toBeTruthy();
+    const notes = document.querySelector<HTMLElement>('.tv-notes')!;
+    expect(notes.querySelectorAll('svg')).toHaveLength(1); // one warning icon before the two notes
+    expect(within(notes).getByText('Summary not built yet; numbers may still change')).toBeTruthy();
+    expect(within(notes).getByText('Only the first 6 steps are kept')).toBeTruthy();
+  });
+
+  it('a trace with no name shows its id as the title and no id chip; a passing one says Success', async () => {
+    const t = { ...AGENT_DETAIL.trace, name: '', status: 'ok' as const, stale: false };
+    renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, trace: t }), ...fixtures], hash: HASH });
+    await tree();
+    const header = screen.getByRole('heading', { name: AGENT_TRACE, level: 1 }).closest('header')!;
+    expect(within(header).queryByRole('button', { name: /^Copy the id/ })).toBeNull();
+    expect(within(header).getByText('Success').getAttribute('data-tone')).toBe('ok');
+    expect(document.querySelector('.tv-notes')).toBeNull();
+  });
+
+  it('Copy link puts the address of the page on the clipboard and says so', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: `${HASH}?span=${S3.span_id}` });
+    await tree();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    await user.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(writeText).toHaveBeenCalledWith(location.href);
+    expect(location.href).toContain(`span=${S3.span_id}`);
+    expect(await screen.findByText('Copied the link to this trace.')).toBeTruthy();
+    writeText.mockRestore();
+  });
+
+  it('a trace with no step says so and can be read again', async () => {
+    let arrived = false;
+    const none: FixtureRoute = {
+      method: 'GET', path: `/admin/v1/traces/${AGENT_TRACE}`,
+      reply: () => ({ body: arrived ? AGENT_DETAIL : { ...AGENT_DETAIL, spans: [], calls: [] } }),
+    };
+    const { user } = renderWithApp({ routes: [none, ...fixtures], hash: HASH });
+    expect(await screen.findByText('No steps yet')).toBeTruthy();
+    expect(screen.getByText('Steps are stored as they arrive, so a trace that just started can be empty for a moment.')).toBeTruthy();
+    arrived = true;
+    await user.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await tree()).toBeTruthy();
   });
 
   it('the tree shows kinds in words, S5 red with its reason and S6 through bobr', async () => {
@@ -167,8 +224,7 @@ describe('trace view: header and tree', () => {
   it("the attempts and the prompt's version are a section of the step's detail", async () => {
     const { user } = renderWithApp({ routes: [...fixtures, ...callFixtures], hash: HASH });
     await user.click(pick(row(await tree(), 5)));
-    await waitFor(() => expect(document.querySelector('.cpanel .sd')).toBeTruthy());
-    const ledger = await within(document.querySelector<HTMLElement>('.cpanel')!).findByRole('region', { name: 'Attempts' });
+    const ledger = await within(await stepNamed('chat large-1')).findByRole('region', { name: 'Attempts' });
     // The call answered, so the section starts folded; the line beside its title counts the attempts and says
     // the call's own time.
     const fold = within(ledger).getByRole('button', { name: 'Attempts' });
@@ -219,7 +275,7 @@ describe('trace view: header and tree', () => {
     // Enter picks the row the focus is on, and the pick becomes the tree's tab stop.
     await user.keyboard('{ArrowDown}{Enter}');
     expect(buttons()[2].getAttribute('aria-pressed')).toBe('true');
-    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+    await stepNamed('execute_tool lookup_order');
     expect(buttons().map((b) => b.tabIndex)).toEqual([-1, -1, 0, -1, -1, -1]);
   });
 
@@ -240,21 +296,26 @@ describe('trace view: header and tree', () => {
   });
 });
 
-describe('trace view: side panel', () => {
+describe('trace view: the picked step', () => {
   const { createObjectURL, revokeObjectURL } = URL;
   afterEach(() => {
     vi.unstubAllGlobals();
     Object.assign(URL, { createObjectURL, revokeObjectURL });
   });
 
-  const panel = (name: string) => screen.findByRole('complementary', { name });
+  const panel = stepNamed;
 
-  it('a span opens its panel with its text', async () => {
+  it('a span is drawn at the right of the split with its header and its text', async () => {
     const { user } = renderWithApp({ routes: fixtures, hash: HASH });
     const list = await tree();
     await user.click(pick(row(list, 2)));
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('true');
     const s3 = await panel('execute_tool lookup_order');
+    // The step's own header: its name, its id to copy and its measures. It has no close: a trace always shows a step.
+    expect(within(s3).getByRole('button', { name: `Copy the span id ${S3.span_id}` })).toBeTruthy();
+    expect(s3.querySelector('.sd-meta')).toBeTruthy();
+    expect(within(s3).queryByRole('button', { name: 'Close' })).toBeNull();
+    expect(within(document.querySelector('main')!).queryByRole('complementary')).toBeNull(); // no panel floats over the page
     // A span's own input and output read as rows of keys and values, never as JSON.
     const [arg] = await within(s3).findAllByText('order_id', { selector: 'dt' });
     expect(arg.nextElementSibling?.textContent).toBe('1234');
@@ -274,9 +335,6 @@ describe('trace view: side panel', () => {
     expect(within(s2).getByText('lookup_order')).toBeTruthy(); // the tool call the answer made
     expect(within(s2).getByRole('link', { name: S2.call_id }).getAttribute('href')).toBe(`#/calls/${S2.call_id}`);
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('false');
-
-    await user.click(within(s2).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('complementary', { name: 'chat small-1' })).toBeNull();
   });
 
   it('a failed span shows its error first', async () => {
@@ -319,9 +377,10 @@ describe('trace view: side panel', () => {
 
     const { user } = renderWithApp({
       routes: [spanRoute(S1.span_id, { span: S1, text_format: 'none', input: null, output: null, truncated: false, media: ['m1', 'm2', 'm3', 'm4'] }), ...fixtures],
-      hash: HASH,
+      hash: `${HASH}?span=${S4.span_id}`, // the page opens at another step: the first one is read once the key is set
     });
     const list = await tree();
+    await panel('retrieval');
     sessionStorage.setItem('bobr-key', 'bk_test_key'); // after the session load, which forgets a key in sign-in mode
     await user.click(pick(row(list, 0)));
     const s1 = await panel('invoke_agent support-bot');
@@ -345,7 +404,9 @@ describe('trace view: side panel', () => {
     const signals = fetch.mock.calls.map((c) => c[1]!.signal!);
     expect(signals.some((sig) => sig.aborted)).toBe(false);
 
-    await user.click(within(s1).getByRole('button', { name: 'Close' }));
+    // Another step takes its place: what it drew is let go.
+    await user.click(pick(row(list, 3)));
+    await panel('retrieval');
     expect(revoke.mock.calls.map((c) => c[0]).sort()).toEqual(['blob:media-0', 'blob:media-1', 'blob:media-2']);
     expect(signals.every((sig) => sig.aborted)).toBe(true); // a download still running stops
   });
@@ -430,23 +491,22 @@ describe('trace view: side panel', () => {
     expect(within(s4).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  it('a call node opens the call panel', async () => {
+  it('a step through bobr is drawn in the same place, under its own name', async () => {
     const { user } = renderWithApp({ routes: [...fixtures, ...callFixtures], hash: HASH });
     const list = await tree();
     await user.click(pick(row(list, 5)));
     expect(pick(row(list, 5)).getAttribute('aria-pressed')).toBe('true');
-    const title = await waitFor(() => {
-      const t = document.querySelector<HTMLElement>('.cpanel .cp-t');
-      expect(t?.textContent).toContain('support.reply');
-      return t!;
-    });
-    expect(title).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'chat large-1' })).toBeNull(); // no span panel for S6
+    const s6 = await panel('chat large-1');
+    // The operation is a linked tag, and the call's own page is one press away.
+    expect(await within(s6).findByRole('link', { name: 'support.reply' })).toBeTruthy();
+    expect(within(s6).getByRole('link', { name: 'Open call' }).getAttribute('href')).toBe(`#/calls/${AGENT_CALL.call_id}`);
+    expect(within(s6).getByRole('button', { name: `Copy the call id ${AGENT_CALL.call_id}` })).toBeTruthy();
+    expect(location.hash).toBe(`${HASH}?span=${AGENT_CALL.call_id}`);
     // The trace's ledger leads the call, and the call's own attempts are under Attributes.
     expect(await screen.findAllByText('Attempts')).toHaveLength(2);
   });
 
-  it("the call panel keeps the project's external trace link", async () => {
+  it("a step through bobr keeps the project's external trace link", async () => {
     const settings: FixtureRoute = {
       method: 'GET', path: '/admin/v1/objects/settings/project',
       reply: () => ({ body: { kind: 'settings', name: 'project', version: 3, spec: { observability: { trace_url: 'https://traces.example.com/t/{trace_id}' } } } }),
@@ -455,47 +515,83 @@ describe('trace view: side panel', () => {
     const list = await tree();
     expect(calls.some((c) => c.path === settings.path)).toBe(false); // read only once a call opens
     await user.click(pick(row(list, 5)));
+    const s6 = await panel('chat large-1');
     const link = await waitFor(() => {
-      const a = document.querySelector<HTMLAnchorElement>('.cpanel .ptrace a');
+      const a = s6.querySelector<HTMLAnchorElement>('.ptrace a');
       expect(a?.getAttribute('target')).toBe('_blank');
       return a!;
     });
     expect(link.getAttribute('href')).toMatch(/^https:\/\/traces\.example\.com\/t\/[0-9a-f]{32}$/);
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(within(s6).getByRole('region', { name: 'Attributes' }).contains(link)).toBe(true);
   });
 });
 
-describe('trace view: tabs', () => {
-  it('the tabs switch views and keep the selection', async () => {
+describe('trace view: the view, the step and its tab are the address', () => {
+  it('a pick, a tab and a view each replace the address, and a reload shows the same', async () => {
     const { user, calls } = renderWithApp({ routes: fixtures, hash: HASH });
     const list = await tree();
-    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('href')).toBe(HASH);
-    await user.click(pick(row(list, 2)));
-    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+    const before = history.length;
+    expect(within(view()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Tree', 'Timeline', 'Step totals', 'Graph']);
+    expect(within(view()).getByRole('button', { name: 'Tree' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('navigation', { name: /Tree|Steps/ })).toBeNull(); // no second row of tabs
 
-    await user.click(screen.getByRole('link', { name: 'Timeline' }));
-    expect(location.hash).toBe(`${HASH}?tab=timeline`);
+    await user.click(pick(row(list, 2)));
+    await waitFor(() => expect(location.hash).toBe(`${HASH}?span=${S3.span_id}`));
+    const s3 = await stepNamed('execute_tool lookup_order');
+    await user.click(within(s3).getByRole('tab', { name: /^Attributes/ }));
+    await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
+
+    await user.click(within(view()).getByRole('button', { name: 'Timeline' }));
+    await waitFor(() => expect(location.hash).toBe(`${HASH}?view=timeline&span=${S3.span_id}&tab=attributes`));
     const bars = await screen.findByRole('list', { name: 'Timeline' });
     expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Timeline' }).getAttribute('aria-current')).toBe('page');
     expect(within(bars).getAllByRole('listitem')[2].querySelector('button')!.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+    await stepNamed('execute_tool lookup_order'); // the step stays beside the timeline
 
-    await user.click(screen.getByRole('link', { name: 'Steps' }));
-    expect(location.hash).toBe(`${HASH}?tab=steps`);
-    expect(await screen.findByRole('table', { name: 'Steps' })).toBeTruthy();
-    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+    await user.click(within(view()).getByRole('button', { name: 'Step totals' }));
+    await waitFor(() => expect(hashQuery().get('view')).toBe('steps'));
+    expect(await screen.findByRole('table', { name: 'Step totals' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Step' })).toBeNull(); // the totals take the whole body
 
-    await user.click(screen.getByRole('link', { name: 'Tree' }));
-    expect(location.hash).toBe(HASH);
+    await user.click(within(view()).getByRole('button', { name: 'Tree' }));
+    await waitFor(() => expect(hashQuery().get('view')).toBeNull());
     expect(pick(row(await tree(), 2)).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
+    await stepNamed('execute_tool lookup_order');
+    expect(history.length).toBe(before); // every move replaced the address: Back leaves the trace
 
-    // The open panel read its scores and comments once, across the three switches.
+    // A step reads its scores and comments each time it comes on screen, never for a switch beside it: the first
+    // step as the page opened, the picked one, and the picked one again after the totals took the whole body.
+    // Tree to Timeline, with the step beside both, read nothing.
     const reads = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
-    expect(reads(`/admin/v1/traces/${AGENT_TRACE}/scores`)).toBe(1);
-    expect(reads('/admin/v1/comments')).toBe(1);
+    expect(reads(`/admin/v1/traces/${AGENT_TRACE}/scores`)).toBe(3);
+    expect(reads('/admin/v1/comments')).toBe(3);
+  });
+
+  it('opens at the view, the step and the tab its address names', async () => {
+    renderWithApp({ routes: fixtures, hash: `${HASH}?view=timeline&span=${S3.span_id}&tab=feedback` });
+    await screen.findByRole('list', { name: 'Timeline' });
+    const s3 = await stepNamed('execute_tool lookup_order');
+    expect(within(s3).getByRole('tab', { name: /^Feedback/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('an address from before the split still opens its view', async () => {
+    renderWithApp({ routes: fixtures, hash: `${HASH}?tab=timeline` });
+    expect(await screen.findByRole('list', { name: 'Timeline' })).toBeTruthy();
+    cleanup();
+    renderWithApp({ routes: fixtures, hash: `${HASH}?tab=steps` });
+    expect(await screen.findByRole('table', { name: 'Step totals' })).toBeTruthy();
+    cleanup();
+    renderWithApp({ routes: [...graphFixtures, ...fixtures], hash: `${HASH}?tab=graph` });
+    expect(await screen.findByRole('group', { name: 'Agent graph' })).toBeTruthy();
+  });
+
+  it('on the page every section of the step starts open', async () => {
+    renderWithApp({ routes: fixtures, hash: `${HASH}?span=${S3.span_id}` });
+    const s3 = await stepNamed('execute_tool lookup_order');
+    for (const name of ['Input', 'Output', 'Attributes', 'Feedback']) {
+      expect(within(s3).getByRole('button', { name }).getAttribute('aria-expanded')).toBe('true');
+    }
   });
 });
 
@@ -503,15 +599,15 @@ describe('trace view: the span parameter', () => {
   it('?span= opens the Tree at that step: a span by its id, a call node by its call id', async () => {
     renderWithApp({ routes: [...graphFixtures, ...fixtures, ...callFixtures], hash: `${HASH}?span=${S3.span_id}` });
     const list = await tree();
-    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('aria-current')).toBe('page');
+    expect(within(view()).getByRole('button', { name: 'Tree' }).getAttribute('aria-pressed')).toBe('true');
     expect(rowsOf(list).map((r) => pick(r).getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true', 'false', 'false', 'false']);
-    expect(await screen.findByRole('complementary', { name: 'execute_tool lookup_order' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Graph' }).getAttribute('href')).toBe(`${HASH}?tab=graph`);
+    await stepNamed('execute_tool lookup_order');
+    expect(within(view()).getByRole('button', { name: 'Graph' }).getAttribute('aria-pressed')).toBe('false');
 
     location.hash = `${HASH}?span=${AGENT_CALL.call_id}`;
     await waitFor(() => expect(pick(row(list, 5)).getAttribute('aria-pressed')).toBe('true')); // S6 and its call node are one row
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('false');
-    await waitFor(() => expect(document.querySelector('.cpanel .cp-t')?.textContent).toContain('support.reply'));
+    await stepNamed('chat large-1');
 
     location.hash = `${HASH}?span=ffffffffffffffff`; // matches nothing: the view stays
     await new Promise((r) => setTimeout(r, 0));
@@ -522,7 +618,7 @@ describe('trace view: the span parameter', () => {
     renderWithApp({ routes: [...graphFixtures, ...fixtures, ...callFixtures], hash: `${HASH}?tab=timeline&span=${S3.span_id}` });
     const list = await tree();
     expect(screen.queryByRole('list', { name: 'Timeline' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Tree' }).getAttribute('aria-current')).toBe('page');
+    expect(within(view()).getByRole('button', { name: 'Tree' }).getAttribute('aria-pressed')).toBe('true');
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('true');
 
     location.hash = `${HASH}?span=${AGENT_CALL.node_id}`;
@@ -552,32 +648,35 @@ describe('trace view: the span parameter', () => {
     expect(named(list, 'step 201')).toBeUndefined();
   });
 
-  it('the Graph tab is absent with one step; from it, a node and then its first run open the Tree at that span', async () => {
+  it('the Graph view is absent with one step; from it, a node and then its first run open the Tree at that span', async () => {
     const one = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans: [S1], calls: [] }), ...fixtures], hash: `${HASH}?tab=graph` });
-    await tree(); // ?tab=graph with no Graph tab shows the tree
-    expect(screen.queryByRole('link', { name: 'Graph' })).toBeNull();
+    await tree(); // ?tab=graph with no Graph view shows the tree
+    expect(within(view()).queryByRole('button', { name: 'Graph' })).toBeNull();
     expect(one.calls.some((c) => c.path.endsWith('/graph'))).toBe(false);
     cleanup();
 
     const { user } = renderWithApp({ routes: [...graphFixtures, ...fixtures], hash: `${HASH}?tab=graph` });
     const svg = await screen.findByRole('group', { name: 'Agent graph' });
     expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Step' })).toBeNull(); // the graph takes the whole body
+    const entries = history.length;
     await user.click(within(svg).getByRole('button', { name: /^execute_tool lookup_order,/ }));
     const panel = await screen.findByRole('complementary', { name: 'execute_tool lookup_order' });
     await user.click(within(panel).getByRole('button', { name: `Run 1 · ${S3.span_id}` }));
     expect(location.hash).toBe(`${HASH}?span=${S3.span_id}`);
+    expect(history.length).toBe(entries + 1); // a new entry: Back returns to the graph
     const list = await tree();
     expect(pick(row(list, 2)).getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('group', { name: 'Agent graph' })).toBeNull();
-    const span = await screen.findByRole('complementary', { name: 'execute_tool lookup_order' });
-    await within(span).findAllByText('order_id', { selector: 'dt' }); // the span's own panel, with its text
+    const span = await stepNamed('execute_tool lookup_order');
+    await within(span).findAllByText('order_id', { selector: 'dt' }); // the step, with its text
   });
 });
 
 describe('trace view: eval actions', () => {
   it('the header holds the two actions, disabled on a sensitive trace', async () => {
     renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, sensitive: false } }), ...fixtures], hash: HASH });
-    let header = (await screen.findByRole('heading', { name: 'invoke_agent support-bot' })).closest('header')!;
+    let header = (await screen.findByRole('heading', { name: 'invoke_agent support-bot', level: 1 })).closest('header')!;
     for (const name of ['Add trace to dataset', 'Send to labels']) {
       expect((within(header).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false);
     }
@@ -585,7 +684,7 @@ describe('trace view: eval actions', () => {
 
     // The demo's agent run is sensitive: its gateway call, support.reply, requires zero retention.
     renderWithApp({ routes: fixtures, hash: HASH });
-    header = (await screen.findByRole('heading', { name: 'invoke_agent support-bot' })).closest('header')!;
+    header = (await screen.findByRole('heading', { name: 'invoke_agent support-bot', level: 1 })).closest('header')!;
     for (const name of ['Add trace to dataset', 'Send to labels']) {
       expect((within(header).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     }
