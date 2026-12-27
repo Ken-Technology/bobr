@@ -73,15 +73,10 @@ const asShare = (v: string) => percent(Number(v) / 100);
 // calls, the two shares and the error; the plan is in the peek.
 const COLUMNS: Column<Lane>[] = [
   {
-    key: 'operation', header: 'Operation',
-    // The table makes the cell the link to the operation's peek (rowHref). It cuts a string by itself; this
-    // cell is not one, so the name is cut here and the chip keeps its width.
-    cell: (r) => (
-      <span className="pc-name">
-        <span className="pc-nm" title={r.operation}>{r.operation}</span>
-        {r.below && <Chip tone="warn" className="pc-below" title={`Closed ${pcDayLabel(r.below)} more than 10 points below its prediction`}>Below prediction</Chip>}
-      </span>
-    ),
+    // The table makes the name the link to the operation's peek (rowHref) and cuts it at 320px; the amber chip
+    // follows it, outside the link, and keeps its width.
+    key: 'operation', header: 'Operation', cell: (r) => r.operation,
+    after: (r) => r.below && <Chip tone="warn" title={`Closed ${pcDayLabel(r.below)} more than 10 points below its prediction`}>Below prediction</Chip>,
   },
   {
     key: 'vendor', header: 'Vendor', phoneLabel: false,

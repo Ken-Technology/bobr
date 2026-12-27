@@ -208,10 +208,15 @@ describe('cache: responses', () => {
   it('sorts by a header', async () => {
     const { user } = renderWithApp({ routes: [stats()], hash: '#/cache' });
     const t = await table();
+    // A total's first press puts the highest first; a name's, A first.
     await user.click(within(t).getByRole('button', { name: 'Calls' }));
-    expect(within(t).getByRole('columnheader', { name: 'Calls' }).getAttribute('aria-sort')).toBe('ascending');
-    expect(names()).toEqual(['support.reply', 'support.classify']);   // 50, 100
+    expect(within(t).getByRole('columnheader', { name: 'Calls' }).getAttribute('aria-sort')).toBe('descending');
+    expect(within(t).getByRole('columnheader', { name: 'Saved' }).getAttribute('aria-sort')).toBeNull();
+    expect(names()).toEqual(['support.classify', 'support.reply']);   // 100, 50
     await user.click(within(t).getByRole('button', { name: 'Calls' }));
+    expect(names()).toEqual(['support.reply', 'support.classify']);
+    await user.click(within(t).getByRole('button', { name: 'Operation' }));
+    expect(within(t).getByRole('columnheader', { name: 'Operation' }).getAttribute('aria-sort')).toBe('ascending');
     expect(names()).toEqual(['support.classify', 'support.reply']);
   });
 
@@ -314,8 +319,10 @@ describe('cache: responses', () => {
   it('keeps the range in reach in the peek, and copies its link', async () => {
     const { calls, user } = renderWithApp({ routes: [stats(), resolve('tenant')], hash: '#/cache/support.reply?window=7d' });
     const panel = await peekOf('support.reply');
-    // The toolbar's chip is hidden beside a peek; the peek has its own.
-    await user.click(within(panel).getByRole('button', { name: 'Time range: Last 7 days' }));
+    // The toolbar's chip is hidden beside a peek; the peek has its own, at the head of the chart it rules. The
+    // bar keeps its room for the name and the link to the operation's page.
+    expect(within(panel.querySelector<HTMLElement>('.ph')!).queryByRole('button', { name: /^Time range/ })).toBeNull();
+    await user.click(within(within(panel).getByRole('region', { name: 'Daily status mix' })).getByRole('button', { name: 'Time range: Last 7 days' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 30 days' }));
     expect(window.location.hash).toBe('#/cache/support.reply?window=30d');
     expect(await within(await peekOf('support.reply')).findByRole('button', { name: 'Time range: Last 30 days' })).toBeTruthy();

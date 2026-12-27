@@ -65,26 +65,27 @@ const rate = (r: number | null) => (r === null ? '' : percent(r));
 const partShare = (r: CrRow) => (r.partials > 0 && r.calls > 0 ? percent(r.partials / r.calls) : '');
 const by = (key: 'calls' | 'hits' | 'misses' | 'bypasses' | 'refreshes' | 'partials' | 'savedUSD') => (a: CrRow, b: CrRow) => a[key] - b[key];
 
-// The totals of a period are plain numbers at the right, not chips. On a phone a row is the name with what it
-// saved, then calls, hits, misses and the hit rate, each with its label.
+// The totals of a period are plain numbers at the right, not chips; the first press on a total's header puts
+// the highest first. On a phone a row is the name with what it saved, then calls, hits, misses and the hit
+// rate, each with its label.
 const COLUMNS: Column<CrRow>[] = [
   { key: 'operation', header: 'Operation', cell: (r) => r.operation, sort: (a, b) => (a.operation < b.operation ? -1 : a.operation > b.operation ? 1 : 0) },
-  { key: 'calls', header: 'Calls', align: 'right', cell: (r) => count(r.calls), sort: by('calls') },
-  { key: 'hits', header: 'Hits', align: 'right', cell: (r) => count(r.hits), sort: by('hits') },
-  { key: 'misses', header: 'Misses', align: 'right', cell: (r) => count(r.misses), sort: by('misses') },
+  { key: 'calls', header: 'Calls', align: 'right', cell: (r) => count(r.calls), sort: by('calls'), sortFirst: 'desc' },
+  { key: 'hits', header: 'Hits', align: 'right', cell: (r) => count(r.hits), sort: by('hits'), sortFirst: 'desc' },
+  { key: 'misses', header: 'Misses', align: 'right', cell: (r) => count(r.misses), sort: by('misses'), sortFirst: 'desc' },
   {
-    key: 'bypasses', header: 'Bypasses', align: 'right', width: '168px', phone: 'hide', sort: by('bypasses'),
+    key: 'bypasses', header: 'Bypasses', align: 'right', width: '168px', phone: 'hide', sort: by('bypasses'), sortFirst: 'desc',
     // The top reason is a line under the count, wrapping in its column: its words run longer than the column.
     cell: (r) => <>{count(r.bypasses)}{r.topReason && <small className="cr-note cr-why" title={r.topReason}>{reasonWords(r.topReason)}</small>}</>,
   },
-  { key: 'refreshes', header: 'Refreshes', align: 'right', phone: 'hide', cell: (r) => count(r.refreshes), sort: by('refreshes') },
+  { key: 'refreshes', header: 'Refreshes', align: 'right', phone: 'hide', cell: (r) => count(r.refreshes), sort: by('refreshes'), sortFirst: 'desc' },
   {
-    key: 'partials', header: 'Partial', align: 'right', phone: 'hide', sort: by('partials'),
+    key: 'partials', header: 'Partial', align: 'right', phone: 'hide', sort: by('partials'), sortFirst: 'desc',
     cell: (r) => <>{count(r.partials)}{partShare(r) && <small className="cr-note"> · {partShare(r)}</small>}</>,
   },
   // Placed by name: unplaced, a column past the table's sixth is left off a phone.
-  { key: 'rate', header: 'Hit rate', align: 'right', phone: 'line', cell: (r) => rate(r.hitRate), sort: (a, b) => (a.hitRate ?? -1) - (b.hitRate ?? -1) },
-  { key: 'saved', header: 'Saved', align: 'right', keep: true, phone: 'end', cell: (r) => money(r.savedUSD), sort: by('savedUSD') },
+  { key: 'rate', header: 'Hit rate', align: 'right', phone: 'line', cell: (r) => rate(r.hitRate), sort: (a, b) => (a.hitRate ?? -1) - (b.hitRate ?? -1), sortFirst: 'desc' },
+  { key: 'saved', header: 'Saved', align: 'right', keep: true, phone: 'end', cell: (r) => money(r.savedUSD), sort: by('savedUSD'), sortFirst: 'desc' },
 ];
 
 // What a person can filter by. A key is the parameter in the address, so none is "q" or "window". The rates

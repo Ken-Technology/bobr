@@ -40,7 +40,10 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
   onNext?(): void;
   onClose(): void;
   onPurged(): void; // reads the list's stats again
-  actions?: ReactNode; // the page's range chip: the toolbar's is hidden beside a peek, and the days below follow it
+  // The page's range chip: the toolbar's is hidden beside a peek. It heads the chart, which is drawn per day of
+  // the range. In the peek's bar it would push the link to the operation's page out of a 452px bar, and cut the
+  // name on a phone.
+  actions?: ReactNode;
 }) {
   const changer = can(useSession(), 'change');
   // A failed resolve says nothing: the warning shows only when the answer says project.
@@ -48,7 +51,7 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
   const shared = resolved.data?.settings?.cache?.scope === 'project';
 
   return (
-    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} actions={actions} onCopyLink={copyLink}
+    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
       meta={<EntityLink kind="operation" name={operation} preview={false}>Open operation</EntityLink>}>
       {shared && (
         <p className="cr-warn">
@@ -61,7 +64,7 @@ export function OperationPeek({ operation, range, row, loaded, position, onPrev,
           ? `${count(row.calls)} calls · ${row.hitRate === null ? NONE : percent(row.hitRate)} hit rate · ${money(row.savedUSD)} saved`
           : loaded && 'No call of this operation in this range.'}
       </p>
-      <Days operation={operation} days={crDays(range.since, range.until)} row={row} />
+      <Days operation={operation} days={crDays(range.since, range.until)} row={row} actions={actions} />
       <Section className="cr-after" title="Bypass reasons">
         {/* Nothing is counted until the range's stats answer, and nothing when they fail: say nothing then. */}
         {loaded && (row?.reasons.length ? (
@@ -100,9 +103,9 @@ const PARTS: { key: keyof Omit<Mix, 'calls'>; label: string; tone?: 'other' }[] 
 
 const ZERO: Mix = { calls: 0, hits: 0, misses: 0, bypasses: 0, refreshes: 0, partials: 0, others: 0 };
 
-// Days asks for each day's stats at once and draws one stacked bar per day in a chart card. Each legend entry
-// holds the part's total over the range, from the list's row.
-function Days({ operation, days, row }: { operation: string; days: CrDay[]; row?: CrRow }) {
+// Days asks for each day's stats at once and draws one stacked bar per day in a chart card, the range chip in
+// its head. Each legend entry holds the part's total over the range, from the list's row.
+function Days({ operation, days, row, actions }: { operation: string; days: CrDay[]; row?: CrRow; actions?: ReactNode }) {
   const key = JSON.stringify([operation, days]);
   const [tick, setTick] = useState(0);
   const [answer, setAnswer] = useState<{ key: string; mixes?: Mix[]; error?: unknown }>();
@@ -129,7 +132,7 @@ function Days({ operation, days, row }: { operation: string; days: CrDay[]; row?
     setTick((t) => t + 1);
   };
   return (
-    <ChartCard title="Daily status mix" loading={!current} error={current?.error} onRetry={again}>
+    <ChartCard title="Daily status mix" actions={actions} loading={!current} error={current?.error} onRetry={again}>
       <BarChart label="Daily status mix" buckets={days.map((d) => d.label)} format={count}
         series={PARTS.map((p) => ({ key: p.key, label: p.label, tone: p.tone, points: mixes.map((m) => m[p.key]), value: row && count(row[p.key]) }))} />
     </ChartCard>

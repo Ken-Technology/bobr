@@ -68,7 +68,10 @@ export interface OperationPeekProps {
   onPrev?(): void;
   onNext?(): void;
   onClose(): void;
-  actions?: ReactNode; // the page's range chip: the toolbar's is hidden beside a peek, and the days below follow it
+  // The page's range chip: the toolbar's is hidden beside a peek. It heads the chart, which is drawn per day of
+  // the range. In the peek's bar it would push the link to the operation's page out of a 452px bar, and cut the
+  // name on a phone.
+  actions?: ReactNode;
 }
 
 export function OperationPeek({ operation, rows, since, until, plans, position, onPrev, onNext, onClose, actions }: OperationPeekProps) {
@@ -82,12 +85,12 @@ export function OperationPeek({ operation, rows, since, until, plans, position, 
   const variants = new Set([...(rows ?? []), ...(dayRows ?? [])].map((r) => r.variant));
 
   return (
-    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} actions={actions} onCopyLink={copyLink}
+    <Peek title={operation} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} onCopyLink={copyLink}
       meta={<EntityLink kind="operation" name={operation} preview={false}>Open operation</EntityLink>}>
       {pcNotBuilt(daily.error) ? (
-        <Section title="Daily read share">{failure(daily.error, daily.reload)}</Section>
+        <Section title="Daily read share" aside={actions}>{failure(daily.error, daily.reload)}</Section>
       ) : (
-        <ChartCard title="Daily read share" loading={!daily.data && !daily.error} error={daily.error} onRetry={daily.reload}>
+        <ChartCard title="Daily read share" actions={actions} loading={!daily.data && !daily.error} error={daily.error} onRetry={daily.reload}>
           {daily.data && <Daily days={days.map((d, i) => ({ day: d.day, rows: daily.data![i].rows }))} />}
         </ChartCard>
       )}

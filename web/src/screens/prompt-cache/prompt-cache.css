@@ -6,10 +6,6 @@
 .pc .pc-empty{flex:1;min-height:240px}
 .pc .pc-side{flex:none;margin:12px 20px 0;padding:12px}
 
-/* a row's name: one line, cut with an ellipsis at 320px, then the amber chip, which keeps its width */
-.pc .pc-name{display:flex;align-items:center;gap:8px;min-width:0}
-.pc .pc-nm{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pc .pc-below{flex:none}
 /* the variant, when the operation runs several, then the vendor's tag */
 .pc .pc-who{display:inline-flex;align-items:center;gap:6px}
 /* a plan's levers, in a row of the list and in the peek's history */
@@ -50,5 +46,4 @@
 
 @media (max-width:767px){
   .pc .pc-side{margin:12px 16px 0}
-  .pc .pc-nm{max-width:100%}
 }

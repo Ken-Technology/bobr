@@ -131,6 +131,8 @@ const list = () => screen.getByRole('table', { name: 'Operations' });
 const loaded = () => screen.findByRole('table', { name: 'Operations' });
 // bands are the tier rows of the table, as text: "Hot · 1 operation · predicted to read 80% or more".
 const bands = () => [...list().querySelectorAll('.dtbl-band')].map((b) => b.textContent);
+// nameOf is a row's operation: the link the table makes of its name. The amber chip follows it, outside the link.
+const nameOf = (row: Element) => row.querySelector('th .dtbl-link')!.textContent;
 // lanes are the rows under a tier's band, up to the next band: a row per variant of an operation on a vendor.
 function lanes(tier: string): HTMLElement[] {
   const rows = within(list()).getAllByRole('row');
@@ -140,15 +142,14 @@ function lanes(tier: string): HTMLElement[] {
   return out;
 }
 // lanesOf are an operation's rows in a tier; rowIn is the first of them.
-const lanesOf = (operation: string, tier: string) => lanes(tier).filter((r) => r.querySelector('.pc-nm')!.textContent === operation);
+const lanesOf = (operation: string, tier: string) => lanes(tier).filter((r) => nameOf(r) === operation);
 const rowIn = (operation: string, tier: string) => lanesOf(operation, tier)[0];
 // cells are a row's values after the name, in column order: Vendor, Calls, Predicted, Achieved, 30 d error, Plan.
 const cells = (row: Element) => [...row.querySelectorAll('td .dtbl-v')].map((v) => v.textContent ?? '');
 // nameIn is the operation's name in a tier, the link the table makes of the title cell.
 const nameIn = (operation: string, tier: string) => within(within(rowIn(operation, tier)).getByRole('rowheader')).getByRole('link');
-// names are the rows' operations in the order drawn. A title cell also holds the amber chip once the alerts
-// answer, so the name is read off its own element.
-const names = () => within(list()).getAllByRole('rowheader').map((h) => h.querySelector('.pc-nm')!.textContent);
+// names are the rows' operations in the order drawn.
+const names = () => within(list()).getAllByRole('rowheader').map((h) => nameOf(h.closest('tr')!));
 const bar = () => screen.getByRole('toolbar', { name: 'Prompt cache' });
 const param = (key: string) => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get(key);
 
@@ -240,6 +241,7 @@ describe('prompt cache', () => {
     const badge = await within(rowIn('support.classify', 'Cold')).findByText('Below prediction');
     expect(badge.getAttribute('title')).toBe('Closed Nov 22 more than 10 points below its prediction');
     expect(badge.classList.contains('warn')).toBe(true);
+    expect(badge.closest('a')).toBeNull();                                // after the name, not inside the row's link
     expect(within(reply).getByText('Lifetime: long').classList.contains('chip')).toBe(true);
     expect(within(reply).queryByText('Below prediction')).toBeNull();
   });
@@ -365,7 +367,9 @@ describe('prompt cache', () => {
   it('keeps the range in reach in the peek, and copies its link', async () => {
     const { calls, user } = renderWithApp({ routes: ALL, hash: '#/prompt-cache/support.reply?window=7d' });
     const peek = await screen.findByRole('complementary', { name: 'support.reply' });
-    await user.click(within(peek).getByRole('button', { name: 'Time range: Last 7 days' }));
+    // The toolbar's chip is hidden beside a peek; the peek has its own, at the head of the chart it rules.
+    expect(within(peek.querySelector<HTMLElement>('.ph')!).queryByRole('button', { name: /^Time range/ })).toBeNull();
+    await user.click(within(within(peek).getByRole('region', { name: 'Daily read share' })).getByRole('button', { name: 'Time range: Last 7 days' }));
     await user.click(await screen.findByRole('menuitemradio', { name: 'Last 30 days' }));
     expect(window.location.hash).toBe('#/prompt-cache/support.reply?window=30d');
     await waitFor(() => expect(calls.filter((c) => c.path === '/admin/v1/cache/report' && !c.query.has('operation')).at(-1)!.query.get('since')).toBe('2026-10-25T00:00:00Z'));
@@ -397,7 +401,7 @@ describe('prompt cache', () => {
     const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
     const css = fs.readFileSync(`${dir}/prompt-cache.css`, 'utf8');
     const classes = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
-    expect(classes).toContain('pc-name');
+    expect(classes).toContain('pc-who');
     expect(classes.filter((c) => c !== 'pc' && !c.startsWith('pc-'))).toEqual([]);
     expect(css).not.toContain('violet');
 
@@ -492,6 +496,7 @@ describe('prompt cache', () => {
     }
     const daily = within(drawer).getByRole('region', { name: 'Daily read share' });
     await waitFor(() => expect(within(within(daily).getByRole('table', { name: 'Daily read share' })).getAllByRole('row')).toHaveLength(8));
+    expect(within(daily).getByRole('button', { name: 'Time range: Last 7 days' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     expect(screen.queryByText(/is not built yet/)).toBeNull();
   });
