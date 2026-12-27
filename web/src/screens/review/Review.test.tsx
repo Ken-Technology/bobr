@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
+import { NONE } from '../../lib/format';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { findScreen } from '../../shell/screens';
 import { sectionOf } from '../../shell/sections';
@@ -37,8 +38,16 @@ const sentenceOf = (subject: string) => itemOf(subject).querySelector('.rv-sente
 const listAsks = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/catalog/review');
 const lists = (calls: ApiRequest[]) => listAsks(calls).length;
 const retiringAsks = (calls: ApiRequest[]) => calls.filter((c) => c.path === '/admin/v1/catalog/retiring').map((c) => c.query.get('within_days'));
-const models = () => [...document.querySelectorAll('.rv-ret:not(.th) > a:first-child')].map((e) => e.textContent);
-const rowOf = (model: string) => screen.getByRole('link', { name: model }).closest('.rv-tr') as HTMLElement;
+const models = () => within(screen.getByRole('table', { name: 'Retiring models' })).getAllByRole('rowheader').map((e) => e.textContent);
+const rowOf = (model: string) => screen.getByRole('link', { name: model }).closest('tr') as HTMLElement;
+// count is the list's count, in its footer.
+const count = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
+// toastOf is the toast that says text. The list's count is a status too, so the toast is looked for among the toasts.
+const toastOf = (text: string) => waitFor(() => {
+  const found = [...document.querySelectorAll('.toasts .toast')].find((t) => t.querySelector('.toast-m')?.textContent === text);
+  if (!found) throw new Error(`no toast says ${text}`);
+  return found as HTMLElement;
+});
 const linkIn = (el: HTMLElement, name: string) => within(el).getByRole('link', { name }).getAttribute('href');
 
 describe('review screen', () => {
@@ -113,7 +122,18 @@ describe('review screen', () => {
     await findItem('fake-a/swift-latest');
     const show = screen.getByRole('group', { name: 'Show' });
     expect(within(show).getAllByRole('button').map((b) => b.textContent)).toEqual(['Open', 'All', 'Retiring']);
-    expect(document.querySelector('.rv-bar')!.firstElementChild!.contains(show)).toBe(true);
+    // One toolbar: the catalog's pages first, then what this page shows. No second row of tabs.
+    const bar = screen.getByRole('toolbar', { name: 'Review' });
+    expect([...bar.children].slice(0, 2).map((e) => e.getAttribute('aria-label'))).toEqual(['Catalog', 'Show']);
+    expect(bar.children[1]).toBe(show);
+    expect(screen.queryByRole('navigation', { name: 'Catalog' })).toBeNull();
+    const scope = screen.getByRole('group', { name: 'Catalog' });
+    expect(within(scope).getAllByRole('button').map((b) => b.textContent)).toEqual(['Identities', 'Families', 'Review']);
+    expect(within(scope).getByRole('button', { name: 'Review' }).getAttribute('aria-pressed')).toBe('true');
+    // The queue has no columns and no row height to pick.
+    expect(within(bar).queryByRole('button', { name: 'Columns' })).toBeNull();
+    // Nothing is created here: the page has no filled button.
+    expect(document.querySelector('.rv .btn.pri')).toBeNull();
     expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Status' })).toBeNull();
     await user.click(within(show).getByRole('button', { name: 'Retiring' }));
@@ -197,6 +217,7 @@ describe('review screen', () => {
     const before = lists(calls);
     await user.click(within(row).getByRole('button', { name: 'Reopen' }));
     await waitFor(() => expect(lists(calls)).toBe(before + 1));
+    expect(await toastOf('Reopened the review item about fake-b/swift-x.')).toBeTruthy();
     expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe('POST');
     expect(writes[0].path).toBe('/admin/v1/catalog/review/5/reject');
@@ -217,6 +238,8 @@ describe('review screen', () => {
     await user.click(within(row).getByRole('button', { name: 'Reopen' }));
     await user.click(within(row).getByRole('button', { name: 'Reopen' }));
     expect(await within(row).findByText('reopening an unmatched needs the admin role in project demo')).toBeTruthy();
+    // A refusal stays in the form and says no toast.
+    expect(document.querySelector('.toasts .toast')).toBeNull();
   });
 
   it('tells a reader who reopens a rejected id', async () => {
@@ -327,6 +350,7 @@ describe('review screen', () => {
     expect(writes[0].path).toBe('/admin/v1/catalog/review/12/accept');
     expect(JSON.parse(writes[0].body!)).toEqual({ identity: 'acme/swift-2' });
     expect(writes[0].headers['X-Bobr-Reason']).toBe('same model, other case');
+    expect(await toastOf('Accepted the review item about fake-a/Swift-2.')).toBeTruthy();
     expect(within(row).queryByLabelText('Note (optional)')).toBeNull();
   });
 
@@ -363,6 +387,7 @@ describe('review screen', () => {
     const before = lists(calls);
     await user.click(within(row).getByRole('button', { name: 'Reject' }));
     await waitFor(() => expect(lists(calls)).toBe(before + 1));
+    expect(await toastOf('Rejected the review item about fake-a/swift-latest.')).toBeTruthy();
     expect(writes).toHaveLength(1);
     expect(writes[0].path).toBe('/admin/v1/catalog/review/11/reject');
     expect(writes[0].body).toBeUndefined();
@@ -492,10 +517,32 @@ describe('review screen', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it('says when nothing is open', async () => {
+  it('names the item in the toast as its row does: a source, a family', async () => {
+    const { user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    const guard = await findItem('demo:size');
+    await user.click(within(guard).getByRole('button', { name: 'Reject' }));
+    await user.click(within(guard).getByRole('button', { name: 'Reject' }));
+    expect(await toastOf('Rejected the review item about source demo.')).toBeTruthy();
+    const hold = await findItem('family:swift:acme/swift-4');
+    await user.click(within(hold).getByRole('button', { name: ACCEPT }));
+    await user.click(within(hold).getByRole('button', { name: ACCEPT }));
+    expect(await toastOf('Accepted the review item about family swift.')).toBeTruthy();
+  });
+
+  it('says when nothing is open, with a way to every item', async () => {
     renderWithApp({ hash: '#/review', routes: reviewRoutes({ items: [] }) });
-    expect(await screen.findByText('Nothing to review.')).toBeTruthy();
-    expect(screen.getByText('bobr opens an item when it will not decide alone: an id it cannot match, a guard, a hold.')).toBeTruthy();
+    const box = (await screen.findByText('Nothing to review')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(within(box).getByText('bobr opens an item when it will not decide alone: an id it cannot match, a guard, a hold.')).toBeTruthy();
+    const all = within(box).getByRole('link', { name: 'Show all items' });
+    expect(all.getAttribute('href')).toBe('#/review?status=all');
+    expect(all.className).toBe('btn out');
+    cleanup();
+    // With every item shown and still none, the way forward is the catalog.
+    renderWithApp({ hash: '#/review?status=all', routes: reviewRoutes({ items: [] }) });
+    const none = (await screen.findByText('Nothing to review')).closest('.empty') as HTMLElement;
+    expect(within(none).getByRole('link', { name: 'Open the catalog' }).getAttribute('href')).toBe('#/catalog');
+    expect(within(none).queryByRole('link', { name: 'Show all items' })).toBeNull();
   });
 
   it('shows the retirement map by days left, with spend', async () => {
@@ -508,21 +555,31 @@ describe('review screen', () => {
     const swift = rowOf('swift-2');
     expect(linkIn(swift, 'swift-2')).toBe('#/models/swift-2');
     expect(linkIn(swift, 'acme/swift-2')).toBe('#/catalog/acme/swift-2');
-    expect(within(swift).getByText('20')).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'Retiring models' })).toBeTruthy();
+    // The model is the row's link, in plain text; the days are a chip, amber or red by how soon.
+    expect(within(swift).getByRole('link', { name: 'swift-2' }).className).not.toContain('mono');
+    expect(within(swift).getByText('20 days').className).toBe('chip warn');
     expect(within(swift).getByText('2026-12-14')).toBeTruthy();
     expect(linkIn(swift, 'support.classify')).toBe('#/operations/support.classify');
     expect(within(swift).getByText('5')).toBeTruthy();
     expect(within(swift).getByText('$0.0012')).toBeTruthy();
     expect(linkIn(swift, 'acme/swift-3')).toBe('#/catalog/acme/swift-3');
     expect(within(swift).getByText('+$0.0042 a month')).toBeTruthy();
-    // The days and the successor carry their labels, for a phone, where the table has no header.
-    expect(swift.querySelector('.rv-days .st')?.textContent).toBe('20 days left');
-    expect(swift.querySelector('.rv-succ')?.textContent).toBe('Successor: acme/swift-3, +$0.0042 a month');
+    // The row's mark says in words what the chip's color says.
+    expect(within(swift).getByRole('img', { name: 'Retires within a month' }).getAttribute('data-tone')).toBe('warn');
+    expect(swift.querySelector('.rv-succ')?.textContent).toBe('acme/swift-3 +$0.0042 a month');
+    // An operation that names the model is an entity tag.
+    expect(within(swift).getByRole('link', { name: 'support.classify' }).className).toContain('chip');
 
     const tiny = rowOf('tiny-1');
-    expect(within(tiny).getByText('3').className).toContain('fail');
-    expect(tiny.querySelector('.rv-days')?.textContent).toBe(`3 days left${new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10)}`);
+    expect(within(tiny).getByText('3 days').className).toBe('chip fail');
+    expect(within(tiny).getByRole('img', { name: 'Retires within a week' }).getAttribute('data-tone')).toBe('fail');
+    expect(tiny.querySelector('.rv-days')?.textContent).toBe(`3 days${new Date(Date.now() + 3 * 86400e3).toISOString().slice(0, 10)}`);
+    // A variant reads whole, in a tag of its operation.
     expect(linkIn(tiny, 'support.reply/low-thinking')).toBe('#/operations/support.reply');
+    expect(within(tiny).getByRole('link', { name: 'support.reply/low-thinking' }).className).toContain('chip');
+    expect(count()).toBe('2 models');
+    expect(document.querySelector('.rv .st')).toBeNull();
   });
 
   it('keeps the window in the address', async () => {
@@ -544,11 +601,140 @@ describe('review screen', () => {
     await screen.findByRole('link', { name: 'swift-2' });
     expect(within(rowOf('swift-2')).getByText('unknown')).toBeTruthy();
     expect(linkIn(rowOf('swift-2'), 'acme/swift-3')).toBe('#/catalog/acme/swift-3');
-    expect(rowOf('tiny-1').lastElementChild?.textContent).toBe('-');
+    expect(rowOf('tiny-1').lastElementChild?.querySelector('.dtbl-v')?.textContent).toBe(NONE);
   });
 
-  it('says when nothing retires in the window', async () => {
-    renderWithApp({ hash: '#/review?view=retiring&within=30', routes: reviewRoutes({ rows: [] }) });
-    expect(await screen.findByText('Nothing this project uses retires within 30 days.')).toBeTruthy();
+  it('says when nothing retires in the window, and offers a longer one', async () => {
+    const { user } = renderWithApp({ hash: '#/review?view=retiring&within=30', routes: reviewRoutes({ rows: [] }) });
+    const box = (await screen.findByText('Nothing retires within 30 days')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('A model shows here once the catalog gives it a retirement date inside this window.');
+    await user.click(within(box).getByRole('button', { name: 'Look a year ahead' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/review?view=retiring&within=365'));
+    expect(await screen.findByText('Nothing retires within 1 year')).toBeTruthy();
+    const catalog = screen.getByRole('link', { name: 'Open the catalog' });
+    expect(catalog.getAttribute('href')).toBe('#/catalog');
+    expect(catalog.className).toBe('btn out');
+    expect(screen.queryByRole('button', { name: 'Look a year ahead' })).toBeNull();
+  });
+
+  it('searches the queue in the browser, and a new Show starts unfiltered', async () => {
+    const { calls, user } = renderWithApp({ hash: '#/review', routes: reviewRoutes() });
+    await findItem('fake-a/swift-latest');
+    expect(count()).toBe('10 review items');
+    const asked = lists(calls);
+    await user.type(screen.getByLabelText('Search review items'), 'swift-latest');
+    await waitFor(() => expect(subjects()).toEqual(['fake-a/swift-latest']));
+    expect(window.location.hash).toBe('#/review?q=swift-latest');
+    expect(count()).toBe('1 of 10 review items');
+    // The browser filters: the server is not asked again.
+    expect(lists(calls)).toBe(asked);
+    await user.click(within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Retiring' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/review?view=retiring'));
+    await screen.findByRole('link', { name: 'swift-2' });
+    expect((screen.getByLabelText('Search retiring models') as HTMLInputElement).value).toBe('');
+  });
+
+  it('searches the sentence of an item, not only its subject', async () => {
+    renderWithApp({ hash: '#/review?q=shrank', routes: reviewRoutes() });
+    await findItem('demo:size');
+    expect(subjects()).toEqual(['demo:size']);
+  });
+
+  it('filters the queue by kind from the address, and keeps the status through a change of the filter', async () => {
+    const { user } = renderWithApp({ hash: '#/review?status=all&kind=guard', routes: reviewRoutes() });
+    await findItem('demo:size');
+    expect(subjects()).toEqual(['demo:size', 'demo:offer:fake-a/swift-3 price.input']);
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Kind is Source to check' }));
+    await findItem('fake-b/swift-x');
+    expect(window.location.hash).toBe('#/review?status=all');
+  });
+
+  it('says when no item matches, with a way back', async () => {
+    const { user } = renderWithApp({ hash: '#/review?q=nothing-like-it', routes: reviewRoutes() });
+    const box = (await screen.findByText('No review items match')).closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain('Nothing matches these filters.');
+    await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
+    await findItem('fake-a/swift-latest');
+    expect(window.location.hash).toBe('#/review');
+  });
+
+  it("shows only one source's guard items with a line that says so, between the toolbar and the list", async () => {
+    const { calls } = renderWithApp({ hash: '#/review?source=demo', routes: reviewRoutes() });
+    await findItem('demo:size');
+    expect(listAsks(calls).map((c) => c.query.get('source'))).toEqual(['demo']);
+    const line = screen.getByText(/Showing only the guard items of source/);
+    expect(line.textContent).toBe('Showing only the guard items of source demo. Show all');
+    expect(line.previousElementSibling).toBe(screen.getByRole('toolbar', { name: 'Review' }));
+    expect(line.nextElementSibling?.className).toContain('lbody');
+    expect(within(line).getByRole('link', { name: 'Show all' }).getAttribute('href')).toBe('#/review');
+  });
+
+  it('filters the retirement map by the days left, and keeps the view and the window', async () => {
+    const { user } = renderWithApp({ hash: '#/review?view=retiring&within=365&q=days:<8', routes: reviewRoutes() });
+    await screen.findByRole('link', { name: 'tiny-1' });
+    expect(models()).toEqual(['tiny-1']);
+    expect(count()).toBe('1 of 2 models');
+    const bar = screen.getByRole('toolbar', { name: 'Review' });
+    expect([...bar.children].slice(0, 3).map((e) => e.getAttribute('aria-label'))).toEqual(['Catalog', 'Show', 'Within']);
+    expect(within(bar).getByRole('button', { name: 'Columns' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: /^Row height/ })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Days left < 8' }));
+    await screen.findByRole('link', { name: 'swift-2' });
+    expect(window.location.hash).toBe('#/review?view=retiring&within=365');
+  });
+
+  it('searches the retirement map by what names a model, and says when none matches', async () => {
+    const { user } = renderWithApp({ hash: '#/review?view=retiring', routes: reviewRoutes() });
+    await screen.findByRole('link', { name: 'swift-2' });
+    await user.type(screen.getByLabelText('Search retiring models'), 'low-thinking');
+    await waitFor(() => expect(models()).toEqual(['tiny-1']));
+    await user.clear(screen.getByLabelText('Search retiring models'));
+    await user.type(screen.getByLabelText('Search retiring models'), 'nothing-like-it');
+    const box = (await screen.findByText('No retiring models match')).closest('.empty') as HTMLElement;
+    await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
+    await screen.findByRole('link', { name: 'swift-2' });
+    expect(window.location.hash).toBe('#/review?view=retiring');
+  });
+
+  it('hides a column of the retirement map from the columns menu', async () => {
+    const { user } = renderWithApp({ hash: '#/review?view=retiring', routes: reviewRoutes() });
+    await screen.findByRole('link', { name: 'swift-2' });
+    const table = screen.getByRole('table', { name: 'Retiring models' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Status', 'Model', 'Identity', 'Days left', 'Named by', 'Calls (30 days)', 'Spend (30 days)', 'Successor',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Identity' }));
+    expect(within(table).queryByRole('columnheader', { name: 'Identity' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:retiring')).toContain('identity');
+  });
+
+  it('shows the retirement map while it loads and when it did not load', async () => {
+    const down: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/catalog/retiring', reply: () => ({ status: 503, body: { error: { code: 'unavailable', message: 'the catalog is not reachable' } } }),
+    };
+    renderWithApp({ hash: '#/review?view=retiring', routes: [down, ...reviewRoutes()] });
+    expect(await screen.findByRole('status', { name: 'Loading retiring models' })).toBeTruthy();
+    expect(await screen.findByText('Retiring models did not load')).toBeTruthy();
+    expect(screen.getByText('the catalog is not reachable')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    // The toolbar stays, so a person can still leave for the queue.
+    expect(screen.getByRole('group', { name: 'Show' })).toBeTruthy();
+  });
+
+  it('marks a decided item with its status mark and the word, with no dot', async () => {
+    const closed = { id: 40, project: 'demo', kind: 'hold', subject: 'family:x:a/b', details: {}, status: 'closed', opened_at: '2026-11-20T08:00:00Z', resolved_at: '2026-11-21T08:00:00Z' };
+    const accepted = { ...closed, id: 41, subject: 'family:y:a/c', status: 'accepted' };
+    const rejected = { ...closed, id: 42, subject: 'family:z:a/d', status: 'rejected' };
+    renderWithApp({ hash: '#/review?status=all', routes: reviewRoutes({ items: [closed, accepted, rejected] as unknown as ReviewItem[] }) });
+    const markOf = (subject: string) => itemOf(subject).querySelector('.rv-res > :first-child') as HTMLElement;
+    await findItem('family:x:a/b');
+    expect([markOf('family:y:a/c').textContent, markOf('family:y:a/c').getAttribute('data-tone')]).toEqual(['Accepted', 'ok']);
+    expect([markOf('family:z:a/d').textContent, markOf('family:z:a/d').getAttribute('data-tone')]).toEqual(['Rejected', 'off']);
+    expect([markOf('family:x:a/b').textContent, markOf('family:x:a/b').getAttribute('data-tone')]).toEqual(['Closed by bobr', 'off']);
+    // The mark is drawn before the word, and the word says the status once.
+    expect(markOf('family:y:a/c').querySelector('.si')?.getAttribute('aria-hidden')).toBe('true');
+    expect(document.querySelector('.rv .st')).toBeNull();
   });
 });

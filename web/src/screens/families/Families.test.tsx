@@ -10,7 +10,7 @@ import { sectionOf } from '../../shell/sections';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderSettled, renderWithApp } from '../../test/render';
 import {
-  familyData, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, notice, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
+  familyData, familyObject, familyRoutes, MANUAL_TEXT, MEASURED_TEXT, move, MOVED_TEXT, notice, OTHER_TEXT, PRICE_TEXT, REVERTED_TEXT, WAITING_TEXT,
 } from './fixtures';
 import type { Move } from './types';
 
@@ -24,8 +24,16 @@ const error = (method: string, path: string, status: number, code: string, messa
 });
 
 // rowOf is the list row of the family name.
-const rowOf = (name: string) => screen.getByRole('link', { name }).closest('.fm-tr') as HTMLElement;
+const rowOf = (name: string) => screen.getByRole('link', { name }).closest('tr') as HTMLElement;
+// count is the list's count, in its footer.
+const count = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
 const panelOf = (title: string) => screen.getByRole('complementary', { name: title });
+// toastOf is the toast that says text. The list's count is a status too, so the toast is looked for among the toasts.
+const toastOf = (text: string) => waitFor(() => {
+  const found = [...document.querySelectorAll('.toasts .toast')].find((t) => t.querySelector('.toast-m')?.textContent === text);
+  if (!found) throw new Error(`no toast says ${text}`);
+  return found as HTMLElement;
+});
 const gets = (calls: ApiRequest[], path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
 const messages = (el: ParentNode) => [...el.querySelectorAll('pre.fm-msg')].map((p) => p.textContent);
 // events is what each message is, as its line above the text names it.
@@ -48,6 +56,12 @@ describe('families', () => {
     const { calls } = renderWithApp({ routes: familyRoutes(), hash: '#/families' });
     expect(await screen.findByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
     const swift = rowOf('swift');
+    expect(screen.getByRole('table', { name: 'Families' })).toBeTruthy();
+    // The name is the row's link, in plain text: not the code font.
+    const name = within(swift).getByRole('link', { name: 'swift' });
+    expect(name.getAttribute('href')).toBe('#/families/swift');
+    expect(name.className).not.toContain('mono');
+    expect(within(swift).getByRole('img', { name: 'Waiting for acme/swift-4' }).getAttribute('data-tone')).toBe('warn');
     expect(within(swift).getByRole('link', { name: 'acme/swift' }).getAttribute('href')).toBe('#/catalog?family=acme%2Fswift');
     expect(within(swift).getByRole('link', { name: 'large-1' }).getAttribute('href')).toBe('#/models/large-1');
     const sw = within(swift).getByRole('group', { name: 'Follow swift' });
@@ -55,7 +69,12 @@ describe('families', () => {
     expect(within(swift).getByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
     expect(within(swift).queryByText('Locked')).toBeNull();
     const locked = rowOf('locked-swift');
-    expect(within(locked).getByText('Locked')).toBeTruthy();
+    // Locked is a chip after the name, outside the row's link.
+    expect(within(locked).getByText('Locked').className).toContain('chip');
+    expect(within(locked).getByRole('link', { name: 'locked-swift' }).textContent).toBe('locked-swift');
+    expect(within(locked).getByRole('img', { name: 'Not following' }).getAttribute('data-tone')).toBe('off');
+    // The current model is an entity tag: an outlined chip that is the link.
+    expect(within(locked).getByRole('link', { name: 'large-1' }).className).toContain('chip');
     expect(await within(locked).findByText('Newest served: acme/swift-3')).toBeTruthy();
     expect(gets(calls, '/admin/v1/families/swift/status')).toBe(1);
     expect(gets(calls, '/admin/v1/families/locked-swift/status')).toBe(1);
@@ -65,22 +84,31 @@ describe('families', () => {
     const down = error('GET', '/admin/v1/families/locked-swift/status', 503, 'unavailable', 'the catalog is not reachable');
     renderWithApp({ routes: [down, ...familyRoutes()], hash: '#/families' });
     expect(await screen.findByTitle('the catalog is not reachable')).toBeTruthy();
-    expect(within(rowOf('locked-swift')).getByTitle('the catalog is not reachable').textContent).toBe('-');
+    expect(within(rowOf('locked-swift')).getByTitle('the catalog is not reachable').textContent).toBe('Not read');
+    // The mark still says what the family's own record says.
+    expect(within(rowOf('locked-swift')).getByRole('img', { name: 'Not following' })).toBeTruthy();
     expect(within(rowOf('swift')).getByText('Waiting: acme/swift-4 lacks tools, which large-1 has')).toBeTruthy();
   });
 
-  it('offers New family when there is none, and names the button to a reader', async () => {
+  it('offers New family when there is none, and tells a reader who adds one', async () => {
     renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes({ ...familyData(), objects: [] })], hash: '#/families' });
-    const empty = (await screen.findByText('No families yet.')).closest('.empty') as HTMLElement;
-    expect(empty.textContent).toContain(
-      'A family follows a catalog family, such as acme/swift, and can move its model to each newer release that passes the checks. Add one with New family.',
+    const empty = (await screen.findByText('No families yet')).closest('.empty') as HTMLElement;
+    expect(empty.querySelector('.empty-i')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe(
+      'A family follows a catalog family, such as acme/swift, and can move its model to each newer release that passes the checks.',
     );
-    expect(within(empty).getByRole('button', { name: 'New family' })).toBeTruthy();
+    // One filled button on the page: the empty state holds it, so the header does not.
+    expect(screen.getAllByRole('button', { name: 'New family' })).toHaveLength(1);
+    const add = within(empty).getByRole('button', { name: 'New family' });
+    expect(add.className).toContain('pri');
+    expect(add.querySelector('svg')).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/bobr set|--spec|\{"/);
     cleanup();
     renderWithApp({ routes: [signedInAs('read'), ...familyRoutes({ ...familyData(), objects: [] })], hash: '#/families' });
-    const read = (await screen.findByText('No families yet.')).closest('.empty') as HTMLElement;
-    expect(read.textContent).toContain('A person with the change role adds one with New family.');
+    const read = (await screen.findByText('No families yet')).closest('.empty') as HTMLElement;
+    expect(read.querySelector('.empty-b')?.textContent).toBe(
+      'A family follows a catalog family, such as acme/swift, and can move its model to each newer release that passes the checks. A person with the change role adds one.',
+    );
     expect(screen.queryByRole('button', { name: 'New family' })).toBeNull();
   });
 
@@ -88,7 +116,9 @@ describe('families', () => {
     const data = { ...familyData(), objects: [] };
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes(data, writes)], hash: '#/families' });
-    await user.click((await screen.findAllByRole('button', { name: 'New family' }))[0]);
+    // The header shows the button until the list is known to be empty: then the empty state holds the one.
+    await screen.findByText('No families yet');
+    await user.click(screen.getByRole('button', { name: 'New family' }));
     const drawer = await screen.findByRole('dialog', { name: 'New family' });
     expectFormFirst(drawer);
     await user.type(within(drawer).getByLabelText('Name'), 'swift-2');
@@ -117,16 +147,22 @@ describe('families', () => {
     expect(within(rowOf('swift-2')).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
   });
 
-  it('checks the catalog family and the model before the dry run', async () => {
+  it('waits for the catalog family and the model, then checks the catalog family before the dry run', async () => {
     const writes: ApiRequest[] = [];
     const { user } = renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes(familyData(), writes)], hash: '#/families' });
     await user.click(await screen.findByRole('button', { name: 'New family' }));
     const drawer = await screen.findByRole('dialog', { name: 'New family' });
+    const review = () => within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }) as HTMLButtonElement;
+    expect(review().disabled).toBe(true);
     await user.type(within(drawer).getByLabelText('Name'), 'bad');
+    expect(review().disabled).toBe(true);
     await user.type(within(drawer).getByLabelText('Catalog family'), 'swift');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    expect(review().disabled).toBe(true);
+    await user.click(within(drawer).getByRole('combobox', { name: 'Model it runs' }));
+    await user.click(await within(drawer).findByRole('option', { name: /^small-1/ }));
+    expect(review().disabled).toBe(false);
+    await user.click(review());
     expect((await within(drawer).findAllByText('Write the catalog family as lab/line, like acme/swift.')).length).toBeGreaterThan(0);
-    expect(within(drawer).getAllByText('Pick the model the family runs now.').length).toBeGreaterThan(0);
     expect(writes).toHaveLength(0);
   });
 
@@ -134,10 +170,115 @@ describe('families', () => {
     renderWithApp({ routes: [signedInAs('change'), models, ...familyRoutes()], hash: '#/families' });
     await screen.findByRole('link', { name: 'swift' });
     expect(screen.getAllByRole('button', { name: 'New family' })).toHaveLength(1);
+    // The one filled button of the page, with the plus, last in the header.
+    const add = screen.getByRole('button', { name: 'New family' });
+    expect(add.className).toContain('pri');
+    expect(add.querySelector('svg')).toBeTruthy();
+    expect(add.closest('header')).toBeTruthy();
     cleanup();
     renderWithApp({ routes: [signedInAs('read'), ...familyRoutes()], hash: '#/families' });
     await screen.findByRole('link', { name: 'swift' });
     expect(screen.queryByRole('button', { name: 'New family' })).toBeNull();
+  });
+
+  it('has no second row of tabs: the catalog pages are a switch at the start of the toolbar', async () => {
+    const { user } = renderWithApp({ routes: familyRoutes(), hash: '#/families' });
+    await screen.findByRole('link', { name: 'swift' });
+    expect(screen.queryByRole('navigation', { name: 'Catalog' })).toBeNull();
+    const bar = screen.getByRole('toolbar', { name: 'Families' });
+    const scope = within(bar).getByRole('group', { name: 'Catalog' });
+    expect(bar.firstElementChild).toBe(scope);
+    expect(within(scope).getAllByRole('button').map((b) => b.textContent)).toEqual(['Identities', 'Families', 'Review']);
+    expect(within(scope).getByRole('button', { name: 'Families' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(within(scope).getByRole('button', { name: 'Review' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/review'));
+  });
+
+  it('narrows the list as the search is typed, and keeps the search in the address', async () => {
+    const { calls, user } = renderWithApp({ routes: familyRoutes(), hash: '#/families' });
+    await screen.findByRole('link', { name: 'locked-swift' });
+    expect(count()).toBe('2 families');
+    await user.type(screen.getByLabelText('Search families'), 'locked');
+    await waitFor(() => expect(window.location.hash).toBe('#/families?q=locked'));
+    expect(screen.queryByRole('link', { name: 'swift' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'locked-swift' })).toBeTruthy();
+    expect(count()).toBe('1 of 2 families');
+    // The browser filters: neither the list nor a status is asked again.
+    expect(gets(calls, '/admin/v1/objects/family')).toBe(1);
+    expect(gets(calls, '/admin/v1/families/swift/status')).toBe(1);
+    expect(gets(calls, '/admin/v1/families/locked-swift/status')).toBe(1);
+  });
+
+  it('searches the catalog family and the current model too', async () => {
+    const data = familyData();
+    data.objects[1] = familyObject('locked-swift', { catalog_family: 'nimbus/cirrus', current: 'small-1', locked: true }, 2);
+    renderWithApp({ routes: familyRoutes(data), hash: '#/families?q=cirrus' });
+    await screen.findByRole('link', { name: 'locked-swift' });
+    expect(screen.queryByRole('link', { name: 'swift' })).toBeNull();
+    cleanup();
+    renderWithApp({ routes: familyRoutes(data), hash: '#/families?q=large-1' });
+    await screen.findByRole('link', { name: 'swift' });
+    expect(screen.queryByRole('link', { name: 'locked-swift' })).toBeNull();
+  });
+
+  it('filters by a field from the address, and takes the filter off by its chip', async () => {
+    const { user } = renderWithApp({ routes: familyRoutes(), hash: '#/families?follow=off' });
+    await screen.findByRole('link', { name: 'locked-swift' });
+    expect(screen.queryByRole('link', { name: 'swift' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Remove filter: Follow is Off' }));
+    expect(await screen.findByRole('link', { name: 'swift' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/families');
+  });
+
+  it('filters by Locked, the chip that took the place of the Locked column', async () => {
+    renderWithApp({ routes: familyRoutes(), hash: '#/families?locked=no' });
+    await screen.findByRole('link', { name: 'swift' });
+    expect(screen.queryByRole('link', { name: 'locked-swift' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove filter: Locked is No' })).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Locked' })).toBeNull();
+  });
+
+  it('says when no family matches, with a way back', async () => {
+    const { user } = renderWithApp({ routes: [signedInAs('change'), ...familyRoutes()], hash: '#/families?q=nothing-like-it' });
+    const box = (await screen.findByText('No families match')).closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain('Nothing matches these filters.');
+    expect((screen.getByLabelText('Search families') as HTMLInputElement).value).toBe('nothing-like-it');
+    // The project has families, so the header keeps its button.
+    expect(screen.getAllByRole('button', { name: 'New family' })).toHaveLength(1);
+    await user.click(within(box).getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('link', { name: 'swift' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/families');
+  });
+
+  it('hides a column from the columns menu, and offers the row height', async () => {
+    const { user } = renderWithApp({ routes: familyRoutes(), hash: '#/families' });
+    await screen.findByRole('link', { name: 'locked-swift' });
+    const table = screen.getByRole('table', { name: 'Families' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Family', 'Catalog family', 'Current', 'Follow', 'Next']);
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'Columns' })).getByRole('checkbox', { name: 'Catalog family' }));
+    expect(within(table).queryByRole('columnheader', { name: 'Catalog family' })).toBeNull();
+    expect(localStorage.getItem('bobr-cols:families')).toContain('catalog');
+    expect(screen.getByRole('button', { name: /^Row height/ })).toBeTruthy();
+  });
+
+  it('shows the list while it loads and when it did not load, with Try again', async () => {
+    const down = error('GET', '/admin/v1/objects/family', 503, 'unavailable', 'the store is not reachable');
+    renderWithApp({ routes: [down, ...familyRoutes()], hash: '#/families' });
+    expect(await screen.findByRole('status', { name: 'Loading families' })).toBeTruthy();
+    expect(await screen.findByText('Families did not load')).toBeTruthy();
+    expect(screen.getByText('the store is not reachable')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('opens a family from anywhere on its row, and leaves the switch its own press', async () => {
+    const { user } = renderWithApp({ routes: familyRoutes(), hash: '#/families' });
+    await screen.findByText('Newest served: acme/swift-3');
+    await user.click(within(rowOf('swift')).getByRole('button', { name: 'Off' }));
+    expect(window.location.hash).toBe('#/families');
+    expect(panelOf('Stop following for swift')).toBeTruthy();
+    await user.click(screen.getByText('Newest served: acme/swift-3'));
+    await waitFor(() => expect(window.location.hash).toBe('#/families/locked-swift'));
   });
 
   it('a new family named as a stored one is refused and stores nothing', async () => {
@@ -168,6 +309,7 @@ describe('families', () => {
     const lists = gets(calls, '/admin/v1/objects/family');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Stop following for swift' })).toBeNull());
+    expect(await toastOf('Turned following off for the family swift.')).toBeTruthy();
     expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe('PUT');
     expect(writes[0].path).toBe('/admin/v1/objects/family/swift');
@@ -204,6 +346,16 @@ describe('families', () => {
     await user.type(within(panel).getByLabelText('Note (optional)'), 'pause swift');
     await user.click(within(panel).getByRole('button', { name: 'Save' }));
     expect(await within(panel).findByText('Nothing to change: the family already does this.')).toBeTruthy();
+    // An answer that stays in the panel says no toast.
+    expect(document.querySelector('.toasts .toast')).toBeNull();
+  });
+
+  it('says a toast after following is turned on', async () => {
+    const { user } = renderWithApp({ routes: [signedInAs('admin'), ...familyRoutes()], hash: '#/families' });
+    const sw = await screen.findByRole('group', { name: 'Follow locked-swift' });
+    await user.click(within(sw).getByRole('button', { name: 'Latest' }));
+    await user.click(within(panelOf('Follow the latest release of locked-swift')).getByRole('button', { name: 'Save' }));
+    expect(await toastOf('Turned following on for the family locked-swift.')).toBeTruthy();
   });
 
   it("gives a locked family's controls to an admin only", async () => {
@@ -225,9 +377,20 @@ describe('families', () => {
     cleanup();
 
     renderWithApp({ routes: [signedInAs('admin'), ...familyRoutes()], hash: '#/families/locked-swift' });
-    expect(await screen.findByRole('button', { name: 'Move' })).toBeTruthy();
-    expect(await screen.findByText('No moves yet.')).toBeTruthy();
+    // A family with no move: the Moves card says so, and offers the move beside the header's own button.
+    const none = (await screen.findByText('No moves yet')).closest('.empty') as HTMLElement;
+    expect(none.className).toContain('sm');
+    expect(none.querySelector('.empty-i')).toBeTruthy();
+    expect(none.textContent).toContain('A move shows here when the family follows a new release or someone moves it.');
+    expect(within(none).getByRole('button', { name: 'Move' }).className).not.toContain('pri');
+    expect(screen.getAllByRole('button', { name: 'Move' })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull();
+    cleanup();
+
+    // A person who may not move it reads the same state with no button.
+    renderWithApp({ routes: [signedInAs('change'), ...familyRoutes()], hash: '#/families/locked-swift' });
+    const plain = (await screen.findByText('No moves yet')).closest('.empty') as HTMLElement;
+    expect(within(plain).queryByRole('button')).toBeNull();
   });
 
   it('shows no controls to a read user', async () => {
@@ -255,14 +418,20 @@ describe('families', () => {
     expect(within(three).getByText('swift-2 -> large-1')).toBeTruthy();
     expect(within(three).getByRole('link', { name: 'acme/swift-3' }).getAttribute('href')).toBe('#/catalog/acme/swift-3');
     expect(within(three).getByText('Moved by a person')).toBeTruthy();
-    expect(within(three).getByText('moved')).toBeTruthy();
+    // A move's status is its mark, first in the entry; the move the family runs now says so in a chip.
+    expect(within(three).getByRole('img', { name: 'Moved' }).getAttribute('data-tone')).toBe('ok');
+    expect(three.firstElementChild).toBe(within(three).getByRole('img', { name: 'Moved' }));
+    expect(within(three).getByText('Current').className).toContain('chip');
+    expect(within(three).queryByText('moved')).toBeNull();
     expect(within(three).getByText('Predicted: +$0.02 a month')).toBeTruthy();
     expect(within(three).getByText('Measured: +$0.02 a month')).toBeTruthy();
     expect(within(three).getByText('Evals: none started')).toBeTruthy();
     expect(messages(three)).toEqual([MEASURED_TEXT, MANUAL_TEXT]);
 
     expect(within(two).getByText('Moved by the catalog')).toBeTruthy();
-    expect(within(two).getByText('reverted')).toBeTruthy();
+    expect(within(two).getByRole('img', { name: 'Reverted' }).getAttribute('data-tone')).toBe('warn');
+    expect(within(two).queryByText('Current')).toBeNull();
+    expect(within(two).queryByText('reverted')).toBeNull();
     expect(within(two).getByText('Measured: 7 days after the move')).toBeTruthy();
     expect(messages(two)).toEqual([REVERTED_TEXT, MOVED_TEXT]);
     expect(messages(two)[1]).toContain('Eval: support.reply has no test set.');
@@ -315,6 +484,7 @@ describe('families', () => {
     const moves = gets(calls, '/admin/v1/families/swift/moves');
     await user.click(within(panel).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Revert the last move of swift' })).toBeNull());
+    expect(await toastOf('Reverted the family swift to swift-2.')).toBeTruthy();
     // The panel sent the revert as a dry run when it opened, then the revert itself.
     const real = () => writes.filter((w) => w.query.get('dry_run') !== 'true');
     expect(writes[0].query.get('dry_run')).toBe('true');
@@ -355,8 +525,11 @@ describe('families', () => {
     expect(await within(panel).findByText('Checked: no setting asks swift-3 for a thinking level it lacks. Press Move to move swift.')).toBeTruthy();
     expect(writes).toHaveLength(1);
     expect(writes[0].query.get('dry_run')).toBe('true');
+    // The review's answer stays in the panel: no toast yet.
+    expect(document.querySelector('.toasts .toast')).toBeNull();
     await user.click(within(panel).getByRole('button', { name: 'Move' }));
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Move swift' })).toBeNull());
+    expect(await toastOf('Moved the family swift to swift-3.')).toBeTruthy();
     expect(writes).toHaveLength(2);
     expect([writes[1].method, writes[1].path, writes[1].query.has('dry_run')]).toEqual(['POST', '/admin/v1/families/swift/move', false]);
     expect(JSON.parse(writes[1].body!)).toEqual({ to: 'swift-3' });
@@ -427,10 +600,59 @@ describe('families', () => {
 
   it('an unknown family says so and links every family, with no Try again', async () => {
     renderWithApp({ routes: familyRoutes(), hash: '#/families/nope' });
-    expect(await screen.findByText('No family named nope')).toBeTruthy();
+    const box = (await screen.findByText('No family named nope')).closest('.empty') as HTMLElement;
+    expect(box.querySelector('.empty-i')).toBeTruthy();
+    expect(box.textContent).toContain('No family of this project has this name.');
     expect(screen.getByRole('link', { name: 'All families' }).getAttribute('href')).toBe('#/families');
+    // An outline button that is a link, not a violet one.
+    expect(screen.getByRole('link', { name: 'All families' }).className).toBe('btn out');
     expect(screen.queryByText('family nope does not exist')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it("opens a family's page with the crumb line, the name and its state", async () => {
+    renderWithApp({ routes: [signedInAs('change'), ...familyRoutes()], hash: '#/families/swift' });
+    const mark = await screen.findByRole('img', { name: 'Waiting for acme/swift-4' });
+    expect(mark.getAttribute('data-tone')).toBe('warn');
+    const header = mark.closest('header') as HTMLElement;
+    // The name is the title in plain text, and the state's words follow its mark for the eye only.
+    expect(within(header).getByRole('heading', { name: 'swift' }).querySelector('.mono')).toBeNull();
+    expect(mark.nextElementSibling?.textContent).toBe('Waiting for acme/swift-4');
+    expect(mark.nextElementSibling?.getAttribute('aria-hidden')).toBe('true');
+    const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Models', 'Families']);
+    expect(within(crumbs).getByRole('link', { name: 'Families' }).getAttribute('href')).toBe('#/families');
+    // No filled button: Move and Revert are outline buttons.
+    expect(await within(header).findByRole('button', { name: 'Revert' })).toBeTruthy();
+    expect(within(header).getByRole('button', { name: 'Move' })).toBeTruthy();
+    expect(header.querySelector('.btn.pri')).toBeNull();
+    expect(document.querySelector('.fm .btn.pri')).toBeNull();
+  });
+
+  it("says a family's follow state in the header when nothing waits", async () => {
+    const data = familyData();
+    data.statuses.swift = { ...data.statuses.swift, waiting: null };
+    renderWithApp({ routes: familyRoutes(data), hash: '#/families/swift' });
+    expect((await screen.findByRole('img', { name: 'Following the latest release' })).getAttribute('data-tone')).toBe('ok');
+    expect(screen.getByText('Nothing waits')).toBeTruthy();
+    cleanup();
+    renderWithApp({ routes: familyRoutes(), hash: '#/families/locked-swift' });
+    expect((await screen.findByRole('img', { name: 'Not following' })).getAttribute('data-tone')).toBe('off');
+  });
+
+  it('draws the current model as a tag and the waiting member with its mark, with no dot and no pill', async () => {
+    renderWithApp({ routes: familyRoutes(), hash: '#/families/swift' });
+    const waits = await screen.findByRole('img', { name: 'Waiting' });
+    expect(waits.getAttribute('data-tone')).toBe('warn');
+    expect(waits.nextElementSibling?.textContent).toBe('acme/swift-4');
+    const now = screen.getByRole('heading', { name: 'Now' }).closest('.card') as HTMLElement;
+    const model = within(now).getByRole('link', { name: 'large-1' });
+    expect(model.className).toContain('chip');
+    expect(model.getAttribute('href')).toBe('#/models/large-1');
+    await screen.findByText('Moved by a person');
+    expect(document.querySelector('.fm .fm-dot')).toBeNull();
+    expect(document.querySelector('.fm .st')).toBeNull();
+    expect(document.querySelector('.fm .pill')).toBeNull();
   });
 
   it('shows a status error on the family page, with no Move or Revert', async () => {
