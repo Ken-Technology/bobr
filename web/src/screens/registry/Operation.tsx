@@ -630,7 +630,7 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
       )}
       {/* Delete from the More menu: the list opens after it, as after the editor's own Delete. */}
       {deleting && (
-        <DeleteObjectDialog kind="operation" noun="operation" object={o} onClose={() => setDeleting(false)}
+        <DeleteObjectDialog kind="operation" noun="operation" object={o} onClose={() => setDeleting(false)} onChanged={r.reload}
           onDeleted={() => {
             r.reload();
             navigate(href('operations'));

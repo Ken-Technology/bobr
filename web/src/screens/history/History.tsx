@@ -242,7 +242,8 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
       title: tools.filtered ? `None of the newest ${newest} changes match` : `bobr made none of the newest ${newest} changes`,
       body: pages?.more !== undefined ? <div className="dlg-err" role="alert">Could not load more changes.</div> : 'Older changes are not loaded yet.',
       action: <Button held={busy} onClick={() => void more()}>Load more</Button>,
-      link: tools.filtered ? { label: 'Clear filters', href: href('history') } : undefined,
+      // Clearing the filters keeps whose changes the list shows: the switch is the list's scope, no filter.
+      link: tools.filtered ? { label: 'Clear filters', href: tools.clearHref } : undefined,
     };
   } else if (upstream) {
     none = {
@@ -265,7 +266,7 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
       <SectionHeader tab="history" />
       <PeekLayout toolbar={toolbar} peek={peek}>
         <ListBody label="Changes" density={density} loading={!pages} error={failed} onRetry={pages?.error !== undefined ? reload : () => void more()}
-          count={shown.length} noun={['change', 'changes']} filtered={tools.filtered && !older} onClear={() => navigate(href('history'))}
+          count={shown.length} noun={['change', 'changes']} filtered={tools.filtered && !older} onClear={tools.clear}
           empty={none} onMore={pages?.next && pages.more === undefined ? () => void more() : undefined} busy={busy}>
           <DataTable label="Changes" rows={shown} columns={cols.columns} rowKey={(e) => e.key} stickyHeader density={density}
             groupBy={(e) => dayOf(who(e).created_at, now)} activeKey={at >= 0 ? openKey : undefined}

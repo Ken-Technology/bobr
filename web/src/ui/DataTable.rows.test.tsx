@@ -3,10 +3,14 @@
 
 // The rows of a DataTable under the keyboard: the focus goes with the open row, a row is one tab stop, a column
 // can keep its cells on one line, and a group row can fold and can stand for a group with no rows.
-import { useState } from 'react';
+import { type ReactElement, type ReactNode, useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { setTransport } from '../api/client';
+import { baseFixtures } from '../fixtures/base';
+import { fixtureTransport } from '../fixtures/transport';
+import { SessionProvider, useSession } from '../session/session';
 import { BulkBar } from './BulkBar';
 import { type Column, DataTable, type RowGroup } from './DataTable';
 
@@ -195,36 +199,90 @@ describe('DataTable, a group that folds', () => {
     expect(document.querySelector('tr.dtbl-band td')!.textContent).toBe('agents');
   });
 
-  it('folds a group with the chevron of its row, named by the group, and keeps the fold under the list', async () => {
+  // The demo's person, signed in: the folds are kept under their project and name.
+  const MINE = 'bobr-folds:demo:ana%40example.com';
+  function SignedIn({ children }: { children: ReactNode }) {
+    return useSession().status === 'signed-in' ? children : null;
+  }
+  // signedIn draws a table as the app does, for someone signed in, and waits for it.
+  async function signedIn(ui: ReactElement) {
+    history.replaceState(null, '', '/');
+    setTransport(fixtureTransport(baseFixtures()));
+    const view = render(<SessionProvider><SignedIn>{ui}</SignedIn></SessionProvider>);
+    await screen.findByRole('table');
+    return view;
+  }
+
+  it('folds a group with the chevron of its row, named by the group, and keeps the fold under the list for the person', async () => {
     const user = userEvent.setup();
     const table = () => <DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold="t-ops" />;
-    const { unmount } = render(table());
+    const { unmount } = await signedIn(table());
     const fold = within(band('support')).getByRole('button', { name: 'support' });
     expect(fold.getAttribute('aria-expanded')).toBe('true');
     await user.click(fold);
     expect(within(band('support')).getByRole('button', { name: 'support' }).getAttribute('aria-expanded')).toBe('false');
     expect(band('support').classList.contains('folded')).toBe(true);
     expect(names()).toEqual(['agents.plan', 'search.embed']);
-    expect(localStorage.getItem('bobr-folds:t-ops')).toBe('["support"]');
+    expect(localStorage.getItem(MINE)).toBe('{"t-ops":["support"]}');
     // Still folded when the list is drawn again; another list is not.
     unmount();
-    const again = render(table());
+    const again = await signedIn(table());
     expect(names()).toEqual(['agents.plan', 'search.embed']);
     again.unmount();
-    const other = render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold="t-other" />);
+    const other = await signedIn(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold="t-other" />);
     expect(names()).toHaveLength(4);
     other.unmount();
-    render(table());
+    await signedIn(table());
     await user.click(within(band('support')).getByRole('button', { name: 'support' }));
     expect(names()).toHaveLength(4);
-    expect(localStorage.getItem('bobr-folds:t-ops')).toBe('[]');
+    // Nothing folded leaves nothing in the browser.
+    expect(localStorage.getItem(MINE)).toBeNull();
+  });
+
+  it('folds for as long as the table is drawn, and keeps nothing in the browser, with nobody signed in', async () => {
+    const user = userEvent.setup();
+    const table = () => <DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold="t-alone" />;
+    const { unmount } = render(table());
+    await user.click(within(band('support')).getByRole('button', { name: 'support' }));
+    expect(names()).toEqual(['agents.plan', 'search.embed']);
+    expect(Object.keys(localStorage)).toEqual([]);
+    unmount();
+    render(table());
+    expect(names()).toHaveLength(4);
+  });
+
+  it('removes what the list kept under its old key, the same for everyone on the browser, and folds nothing from it', async () => {
+    localStorage.setItem('bobr-folds:t-old', '["support"]');
+    await signedIn(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold="t-old" />);
+    expect(names()).toHaveLength(4);
+    expect(localStorage.getItem('bobr-folds:t-old')).toBeNull();
+  });
+
+  it('drops a stored group the list no longer has on the next fold, when the list names its groups', async () => {
+    const user = userEvent.setup();
+    // billing-old was folded and then deleted: the list has no such group any more.
+    localStorage.setItem(MINE, '{"t-gone":["billing-old","search"]}');
+    await signedIn(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupFold="t-gone" groups={GROUPS}
+      groupBy={(r) => GROUPS.find((g) => g.key === r.group)!} />);
+    expect(names()).toEqual(['agents.plan', 'support.classify', 'support.reply']);
+    await user.click(within(band('agents')).getByRole('button', { name: 'agents' }));
+    expect(localStorage.getItem(MINE)).toBe('{"t-gone":["search","agents"]}');
+  });
+
+  it('keeps every stored group when the list does not name its groups: it may be showing a part of them', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(MINE, '{"t-part":["support"]}');
+    // A filtered list: the rows of support are not among the rows it was given.
+    await signedIn(<DataTable rows={OPS.slice(0, 2)} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold="t-part" />);
+    await user.click(within(band('agents')).getByRole('button', { name: 'agents' }));
+    expect(localStorage.getItem(MINE)).toBe('{"t-part":["support","agents"]}');
   });
 
   it('leaves the rows of a folded group out of what the header box ticks', async () => {
     const user = userEvent.setup();
-    localStorage.setItem('bobr-folds:t-sel', '["support"]');
+    localStorage.setItem(MINE, '{"t-sel":["support"]}');
     let picked = new Set<string>();
-    render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold="t-sel"
+    await signedIn(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" groupBy={(r) => r.group} groupFold="t-sel"
       selected={picked} onSelect={(s) => { picked = s; }} />);
     await user.click(screen.getByRole('checkbox', { name: 'Select all shown rows' }));
     expect([...picked]).toEqual(['agents.plan', 'search.embed']);
@@ -246,7 +304,7 @@ describe('DataTable, a group that folds', () => {
 
   it('drops the ticked rows of a group when it folds: the bar counts, and acts on, only rows that are drawn', async () => {
     const user = userEvent.setup();
-    render(<Folded fold="t-drop" />);
+    await signedIn(<Folded fold="t-drop" />);
     await user.click(tick('agents.plan'));
     await user.click(tick('support.classify'));
     await user.click(tick('support.reply'));
@@ -269,12 +327,18 @@ describe('DataTable, a group that folds', () => {
 
   it('drops them as well when the fold comes from another table of the same list, and hides the bar with nothing left ticked', async () => {
     const user = userEvent.setup();
+    // Two tables, so signedIn's wait for the one table does not fit: the same sign-in, and a wait for both.
+    history.replaceState(null, '', '/');
+    setTransport(fixtureTransport(baseFixtures()));
     render(
-      <>
-        <Folded fold="t-shared" />
-        <DataTable rows={[OPS[3]]} columns={[COLUMNS[0]]} rowKey={key} label="Pinned" groupBy={(r) => r.group} groupFold="t-shared" />
-      </>,
+      <SessionProvider>
+        <SignedIn>
+          <Folded fold="t-shared" />
+          <DataTable rows={[OPS[3]]} columns={[COLUMNS[0]]} rowKey={key} label="Pinned" groupBy={(r) => r.group} groupFold="t-shared" />
+        </SignedIn>
+      </SessionProvider>,
     );
+    expect(await screen.findAllByRole('table')).toHaveLength(2);
     const first = screen.getByRole('table', { name: 'Operations' });
     await user.click(within(within(first).getByRole('rowheader', { name: 'support.reply' }).closest('tr')!).getByRole('checkbox'));
     expect(screen.getByTestId('picked').textContent).toBe('support.reply');

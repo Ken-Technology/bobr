@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { recent } from '../../shell/recent';
 import { renderSettled } from '../../test/render';
 import { fixtures as capacity } from '../capacity/fixtures';
 import { fixtures as registry } from '../registry/fixtures';
@@ -45,6 +46,10 @@ describe('add a catalog model to the project', () => {
     const rows = within(table).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatch(/fake-a.*Tier 0/); // the model page names a tier by its number
+    // The Models screen reads its lists when it opens, after the import answered: the page never said there is no
+    // such model, so it is kept as viewed.
+    expect(screen.queryByText('No model named swift-4')).toBeNull();
+    await waitFor(() => expect(recent('demo', 'ana@example.com')[0]).toMatchObject({ href: '#/models/swift-4', label: 'swift-4' }));
   });
 
   it('is the one filled button of the page, in the header', async () => {

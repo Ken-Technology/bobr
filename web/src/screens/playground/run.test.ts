@@ -40,13 +40,16 @@ describe('runBody', () => {
     expect(body.columns).toEqual([{ model: 'small-fast' }] satisfies RunRequest['columns']);
   });
 
-  it('leaves out an empty value and an empty message', () => {
+  // The gateway counts a variable that holds "" as given, so it is a value like any other.
+  it('sends an empty value as it is, and leaves out an empty message', () => {
     const body = runBody([{ ...none, operation: 'support.reply' }], { product: 'Widget', customer_name: '' }, [
       { role: 'system', text: '' },
       { role: 'user', text: 'Hi' },
       { role: 'assistant', text: '' },
     ]);
-    expect(body).toEqual({ variables: { product: 'Widget' }, messages: HI_SENT, columns: [{ operation: 'support.reply' }] } satisfies RunRequest);
+    expect(body).toEqual({
+      variables: { product: 'Widget', customer_name: '' }, messages: HI_SENT, columns: [{ operation: 'support.reply' }],
+    } satisfies RunRequest);
   });
 });
 

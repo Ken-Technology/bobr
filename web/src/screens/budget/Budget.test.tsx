@@ -53,6 +53,13 @@ const previews = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST
 // settle lets the answers already on their way land and draw.
 const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
+// back is the browser's Back, waited for until the tab is on the entry before.
+const back = () => act(async () => {
+  const landed = new Promise((done) => window.addEventListener('popstate', done, { once: true }));
+  history.back();
+  await landed;
+});
+
 // chartRows reads the chart's hidden table, the one a screen reader gets: a row per moment, as [time, spent, forecast].
 function chartRows(chart: HTMLElement): string[][] {
   const table = chart.closest('.ch')!.querySelector('.ch-sr table') as HTMLTableElement;
@@ -587,6 +594,63 @@ describe('budget detail screen', () => {
     renderWithApp({ hash: '#/budget/fake-a-monthly?edit', routes: [signedInAs('read'), ...routesAt()] });
     expect(await screen.findByText('Limit $5.00 per month')).toBeTruthy();
     expect(await screen.findByText(NO_DRIFT)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  // Opening the editor is a step of the history, so Back closes it. Closing it is none: the page's address takes the
+  // place of the editor's entry, so Back after it never opens the editor again and the next Back leaves the page.
+  it.each(['Cancel', 'Close', 'Escape', 'a save'])('closes the editor in place of its entry on %s, so Back never reopens it', async (leave) => {
+    // From the list to the page: the history holds the list, then the page.
+    const { user } = renderWithApp({ hash: '#/budgets', routes: routesAt() });
+    await user.click(await screen.findByRole('link', { name: 'tenant-cap' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(window.location.hash).toBe('#/budget/tenant-cap?edit');
+    const drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    const limit = (await screen.findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement;
+    const entries = history.length;
+    if (leave === 'a save') {
+      await user.clear(limit);
+      await user.type(limit, '4');
+      await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
+      await user.click(await within(drawer).findByRole('button', { name: 'Save budget' }));
+    } else if (leave === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(within(drawer).getByRole('button', { name: leave }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'budget tenant-cap' })).toBeNull());
+    expect(window.location.hash).toBe('#/budget/tenant-cap');
+    // No entry was added: the editor's is the page's now.
+    expect(history.length).toBe(entries);
+    await back();
+    expect(window.location.hash).toBe('#/budget/tenant-cap');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await back();
+    expect(window.location.hash).toBe('#/budgets');
+  });
+
+  it('Back closes the open editor', async () => {
+    const { user } = renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    await back();
+    expect(window.location.hash).toBe('#/budget/tenant-cap');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it("puts the list in the place of a deleted budget's editor, so Back does not open an editor on a budget that is gone", async () => {
+    const { user } = renderWithApp({ hash: '#/budget/tenant-cap', routes: routesAt() });
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await screen.findByRole('spinbutton', { name: 'Limit' });
+    const drawer = await screen.findByRole('dialog', { name: 'budget tenant-cap' });
+    const entries = history.length;
+    await user.click(within(drawer).getByRole('button', { name: 'More' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete budget' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Delete budget tenant-cap?' })).getByRole('button', { name: 'Delete budget' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/budgets'));
+    expect(history.length).toBe(entries);
+    await back();
+    expect(window.location.hash).toBe('#/budget/tenant-cap');
+    // The page of the budget, which says it is gone once the server does; no editor.
+    await settle();
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

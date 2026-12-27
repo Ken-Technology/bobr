@@ -5,7 +5,7 @@
 // a form opens in, the small dialog of a pick, the delete confirm, and where a list keeps its open sheet.
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { api } from '../../api/client';
-import { navigate, parseHash } from '../../shell/route';
+import { navigate, parseHash, replaceHash } from '../../shell/route';
 import { ConfirmDialog, Dialog, Section } from '../../ui/form';
 import { Button, Icon } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
@@ -39,14 +39,15 @@ export function sheetHref(path: string, query: URLSearchParams | undefined, open
   return `#/${path}${parts.length ? `?${parts.join('&')}` : ''}`;
 }
 
-// goTo opens a form, in the address. Closing one leaves the address alone when it holds no form any more (a save
-// that was answered after the person went elsewhere).
+// goTo opens a form, in the address, as a step of the history. Closing one is no step: the list's address takes the
+// form's entry, so Back never opens the form again. It leaves the address alone when it holds no form any more (a
+// save that was answered after the person went elsewhere).
 export function goTo(path: string, query: URLSearchParams | undefined, open: Open): void {
   if (!open) {
     const now = parseHash(window.location.hash).query;
     if (!now.has('new') && !now.has('edit')) return;
   }
-  navigate(sheetHref(path, query, open));
+  (open ? navigate : replaceHash)(sheetHref(path, query, open));
 }
 
 // useWrite runs one write through o and keeps what the server said when it refused.

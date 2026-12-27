@@ -32,13 +32,19 @@ export function roleLabel(role: string): string {
 
 const ROLE_CARDS = ROLES.map((r) => ({ value: r.role, title: r.label, hint: r.text }));
 
+// The same cards while a key is being made: each is off and keeps its sentence, where the kit's cards say why a
+// card cannot be picked.
+const ROLE_CARDS_OFF = ROLE_CARDS.map((c) => ({ ...c, disabled: c.hint }));
+
 // RolePicker is the one way a new key's role is picked: the four roles as stacked cards, each its word over its
 // sentence. made is the role of the key once it exists: a key's role is set when it is made, so the cards give
-// way to a line that says it.
-export function RolePicker({ value, onChange, made }: { value: Role4Key; onChange(role: Role4Key): void; made?: Role4Key }): ReactElement {
+// way to a line that says it. Its caller passes the role the server answered for the key, never the picked card:
+// the two differ when a card is pressed after the request left. off turns the cards off, the picked one still
+// picked: the caller sets it while the create runs, so no press changes what the form says was asked for.
+export function RolePicker({ value, onChange, made, off }: { value: Role4Key; onChange(role: Role4Key): void; made?: Role4Key; off?: boolean }): ReactElement {
   const set = ROLES.find((r) => r.role === made);
   if (set) return <p className="note"><Icon name="shield" size={14} /><span>This key's role is {set.label}. {set.text}</span></p>;
-  return <RadioCards<Role4Key> label="Role" value={value} onChange={onChange} options={ROLE_CARDS} />;
+  return <RadioCards<Role4Key> label="Role" value={value} onChange={onChange} options={off ? ROLE_CARDS_OFF : ROLE_CARDS} />;
 }
 
 // NEW is the address's word for the open sheet: "#/keys?new", beside whatever filter the list holds.
@@ -73,7 +79,8 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
   const form = useId();
   const [role, setRole] = useState<Role4Key>('call');
   const [tenant, setTenant] = useState('');
-  const [made, setMade] = useState<MadeKey>();
+  // The key with the role it was made with: the server's answer, else the role the request was sent with.
+  const [made, setMade] = useState<MadeKey & { role: Role4Key }>();
   const [state, setState] = useState<KeyStepState>({ busy: false, named: false });
   const close = () => {
     onClose();
@@ -86,14 +93,16 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
     <Sheet title="New key" onClose={close} cancelLabel={made ? 'Close' : 'Cancel'}
       primary={made ? <Button variant="primary" onClick={close}>Done</Button> : <CreateKeyButton form={form} state={state} />}>
       <Section title="Key" hint={made ? 'bobr keeps only its hash.' : 'Its name shows in the lists and on its calls. The note says why it exists.'}>
-        <KeyStep form={form} onState={setState} made={made} onMade={setMade} defaultName="" note role={role} tenant={tenant}
-          ownKeyLine={null} onCreated={onCreated} />
+        <KeyStep form={form} onState={setState} made={made} onMade={(key) => setMade({ ...key, role: key.role ?? role })} defaultName="" note
+          role={role} tenant={tenant} ownKeyLine={null} onCreated={onCreated} />
       </Section>
       <Section title="Role" hint="What the key may do.">
-        <RolePicker value={role} onChange={setRole} made={made && role} />
+        {/* The line names the made key's own role. While the create runs, what was sent stays what is shown: the
+            cards are off and the tenant is read-only. */}
+        <RolePicker value={role} onChange={setRole} made={made?.role} off={state.busy} />
         {role === 'call' && !made && (
           <Field label="Tenant (optional)" hint="Binds the key to one tenant: it then calls for that tenant only.">
-            <input className="input mono" value={tenant} placeholder="tenant-a" autoComplete="off" spellCheck={false}
+            <input className="input mono" value={tenant} placeholder="tenant-a" autoComplete="off" spellCheck={false} readOnly={state.busy}
               onChange={(e) => setTenant(e.target.value)} />
           </Field>
         )}

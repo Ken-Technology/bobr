@@ -195,6 +195,10 @@ describe('vendor form', () => {
     expect(JSON.parse(put.body!)).toEqual({ spec: { adapter: 'openai', base_url: 'https://api.example.com/v1' }, expected_version: 0 });
     expect(put.headers['X-Bobr-Reason']).toBeUndefined();
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New vendor' })).toBeNull());
+    // A vendor made from nothing opens its page as one made from a preset does: once the list holds it.
+    await waitFor(() => expect(location.hash).toBe('#/vendors/acme-main'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'acme-main' })).toBeTruthy();
+    expect(screen.queryByText('No vendor named acme-main')).toBeNull();
   });
 
   it('holds Review and create until a new vendor has a name and a base URL', async () => {
