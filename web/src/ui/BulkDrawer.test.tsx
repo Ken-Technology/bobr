@@ -11,7 +11,7 @@ import { baseFixtures } from '../fixtures/base';
 import { fixtureTransport } from '../fixtures/transport';
 import type { BulkResult, SendOptions } from '../lib/changeSets';
 import { SessionProvider } from '../session/session';
-import { BulkDrawer, ReviewList, reviewItems } from './BulkDrawer';
+import { BulkDrawer, BulkOne, ReviewList, reviewItems } from './BulkDrawer';
 import { SetApplied } from './SetApplied';
 import { ToastHost } from './Toast';
 
@@ -221,6 +221,17 @@ describe('BulkDrawer', () => {
     expect(screen.getByRole('dialog', { name: 'Revoke · 3 keys' })).toBeTruthy();
     rerender(<BulkDrawer title="Revoke" noun="1 key" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer>);
     expect(screen.getByRole('dialog', { name: 'Revoke · 1 key' })).toBeTruthy();
+  });
+
+  it('reads a noun that is the one ticked row\'s name as that name, not as a count', () => {
+    const send = vi.fn(async () => DRY);
+    const none = () => undefined;
+    // A screen that wrote the name where the count goes gets the same phrase as one that counts one row.
+    const { rerender } = render(<BulkOne.Provider value="ci-deploy"><BulkDrawer title="Revoke" noun="ci-deploy" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer></BulkOne.Provider>);
+    expect(screen.getByRole('dialog', { name: 'Revoke ci-deploy' })).toBeTruthy();
+    // Words that are neither a count of one nor that name are kept as they are.
+    rerender(<BulkOne.Provider value="ci-deploy"><BulkDrawer title="Rename" noun="3 operations" send={send} onClose={none} onApplied={none}><p>Fields</p></BulkDrawer></BulkOne.Provider>);
+    expect(screen.getByRole('dialog', { name: 'Rename · 3 operations' })).toBeTruthy();
   });
 
   it('closes from Cancel', async () => {

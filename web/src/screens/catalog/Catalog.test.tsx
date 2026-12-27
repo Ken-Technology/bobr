@@ -428,8 +428,30 @@ describe('one identity', () => {
     const table = await screen.findByRole('table', { name: 'Offers' });
     const [, a, b] = within(table).getAllByRole('row');
     expect(cells(a)[8]).toBe('2026-12-14, successor acme/swift-3');
+    // The day is the first line, never cut; the successor is the second, cut where the column is narrow, with the
+    // whole of it on the hover, the way the table cuts a long cell.
+    const retires = within(a).getAllByRole('cell')[8].firstElementChild as HTMLElement;
+    expect(retires.className).toBe('ct-ret');
+    expect(retires.getAttribute('title')).toBe('2026-12-14, successor acme/swift-3');
+    expect([...retires.children].map((c) => [c.textContent, c.className])).toEqual([['2026-12-14, ', ''], ['successor acme/swift-3', 'ct-cut']]);
     expect(within(a).queryByRole('link')).toBeNull();
     expect(within(b).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('https://fake-b.example.com/pricing');
+  });
+
+  it('fits the ten offer columns in the card at 1280px, and scrolls sideways only under that', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/catalog.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const phone = css.indexOf('@media (max-width:767px)');
+    const wide = css.slice(0, phone);
+    // At 1280px the card is 1004px wide, less with a scrollbar beside the page: the rows ask for 960px, not 1120px.
+    expect(/\.ct \.ct-offers > \.ct-tr\{min-width:(\d+)px\}/.exec(wide)![1]).toBe('960');
+    expect(wide).toContain('.ct .ct-offers{overflow-x:auto}');
+    // Retires is two lines whatever its width: the day, then the successor on one line with an ellipsis.
+    expect(wide).toContain('.ct .ct-ret > *{display:block}');
+    expect(wide).toContain('.ct .ct-cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    // A phone's card has the room: nothing is cut there.
+    expect(css.slice(phone)).toContain('.ct .ct-cut{white-space:normal}');
   });
 
   it("shows the identity's facts, its family a link to the filtered list", async () => {

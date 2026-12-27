@@ -14,8 +14,8 @@
 .traces-page .tv-meta-at{margin:0 6px;white-space:nowrap}
 .traces-page .tv-meta-k{display:inline-flex;align-items:baseline;gap:6px;min-width:0;margin-right:6px}
 .tv-panel .tv-facts a{font-weight:500;overflow-wrap:anywhere}
-.traces-page .tv-notes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;flex:none;margin:0;padding:6px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
-.traces-page .tv-notes-i{display:inline-flex;margin-right:-8px;color:var(--amber)}
+.traces-page .tv-notes,.trp .tv-notes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;flex:none;margin:0;padding:6px 20px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.traces-page .tv-notes-i,.trp .tv-notes-i{display:inline-flex;margin-right:-8px;color:var(--amber)}
 /* the trace's id in the page's header is its first letters, as in the peek's bar, so the trace's name keeps the
    line; the whole id is what a press copies */
 .tv-page .tv-hdr .idchip{max-width:132px}
@@ -125,6 +125,10 @@
 /* the trace's id in the peek's bar is its first letters, so when it started and whose it is stay in view; the
    whole id is what a press copies */
 .trp .trp-id{max-width:96px}
+/* the peek's body is one column: the trace's notes when it has any, then the steps and the step, which take the
+   rest. The notes start where the steps' title does */
+.trp-col{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.trp .tv-notes{padding-left:16px;padding-right:16px}
 /* when the trace started, its user and its session are three facts of the bar, and a full bar drops them one at a
    time, the last first. The kit draws them in one box that is whole or gone (styles/peek.css): here that box is no
    box, so each fact is a part of the bar's own line of facts, which wraps what does not fit onto a line that is

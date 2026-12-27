@@ -84,6 +84,18 @@ describe('readListText', () => {
     // A refused term filters nothing: it is neither a filter nor a word to look for.
     expect(r.words).toEqual(['reply']);
   });
+
+  it('read from an address, a value the field does not list is still a term: it filters, and matches no row', () => {
+    // a row with that value left since the link was made (a bulk delete), or the link is an old one
+    const r = readListText('group:gone -type:audio reply', FIELDS, 'address');
+    expect(r.errors).toEqual([]);
+    expect(r.terms).toEqual([{ key: 'group', op: 'eq', values: ['gone'] }, { key: 'type', op: 'eq', values: ['audio'], negate: true }]);
+    expect(r.search).toBe('reply');
+    expect(filterRows(OPS, readListText('group:gone', FIELDS, 'address'), FIELDS, TEXT)).toEqual([]);
+    expect(filterRows(OPS, readListText('group:gone,docs', FIELDS, 'address'), FIELDS, TEXT).map((o) => o.name)).toEqual(['docs.answer', 'docs.embed']);
+    // what no field can read at all is refused there too
+    expect(readListText('calls:>many group:>3', FIELDS, 'address').errors).toEqual(['Calls takes a number.', 'Group is not a number, so it takes no < or >.']);
+  });
 });
 
 describe('filterRows', () => {
@@ -291,6 +303,30 @@ describe('useListTools', () => {
     expect(window.history.length).toBe(before + 1);
   });
 
+  it('Enter in an unchanged field adds no step and leaves the address as it is, whatever the order of its parameters', async () => {
+    // the order two chips were added in, or a link written by hand: not the order the hook writes
+    window.location.hash = '#/operations?q=embed&type=embedding&group=docs';
+    render(<Page />);
+    await waitFor(() => expect(shown()).toEqual(['docs.embed']));
+    const user = userEvent.setup();
+    const before = window.history.length;
+    await user.click(box());
+    await user.keyboard('{Enter}');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(window.history.length).toBe(before);
+    expect(hash()).toBe('#/operations?q=embed&type=embedding&group=docs');
+    // typed and taken back, the text is the address's own again: still no step
+    await user.type(box(), 'x{Backspace}{Enter}');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(window.history.length).toBe(before);
+    expect(hash()).toBe('#/operations?q=embed&type=embedding&group=docs');
+    expect(shown()).toEqual(['docs.embed']);
+    // a change is a step, and Back shows the list as it was
+    await user.type(box(), ' docs{Enter}');
+    await waitFor(() => expect(window.history.length).toBe(before + 1));
+    expect(hash()).toBe('#/operations?group=docs&type=embedding&q=embed+docs');
+  });
+
   it('holds a typed key:value until Enter, then makes it a chip and leaves the plain words in the field', async () => {
     render(<Page />);
     await waitFor(() => expect(shown()).toHaveLength(12));
@@ -342,6 +378,26 @@ describe('useListTools', () => {
     expect(box().value).toBe('calls:>many');
     expect(shown()).toHaveLength(12);
     expect(chips()).toEqual([]);
+  });
+
+  it('filters by a value of the address its field no longer lists: no row, the chip, and no ticks on another list', async () => {
+    window.location.hash = '#/operations?group=gone';
+    render(<Page />);
+    expect(await screen.findByText('No operations match')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Operations' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box().value).toBe('');
+    expect(chips()).toEqual(['Group is gone']);
+    expect(counts()).toBe('0 of 12 operations');
+    expect(screen.getByTestId('scope').textContent).toBe('group:gone');
+    expect(screen.getByTestId('filtered').textContent).toBe('true');
+    // typed and committed in the field, the same value is still refused
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(shown()).toHaveLength(12));
+    await user.type(box(), 'group:gone{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('Group takes support, search, agents or docs.');
+    expect(shown()).toHaveLength(12);
   });
 
   it('writes a filter built with Add filter into the address, the comparison as a term in q', async () => {

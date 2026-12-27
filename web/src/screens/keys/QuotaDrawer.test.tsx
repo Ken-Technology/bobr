@@ -192,7 +192,7 @@ describe('quotas on agents, API keys and people', () => {
     await tick(user, 'ci-deploy');
     await user.click(within(bar()).getByRole('button', { name: 'Remove quota' }));
     // ci-deploy has no quota: only support-bot's goes.
-    const dialog = screen.getByRole('dialog', { name: 'Remove quota · 1 caller' });
+    const dialog = screen.getByRole('dialog', { name: 'Remove quota · support-bot' });
     expect(within(dialog).queryByLabelText('On behalf of')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const changes = await within(dialog).findByRole('list', { name: 'What changes' });
@@ -204,7 +204,7 @@ describe('quotas on agents, API keys and people', () => {
     // A person acts for themselves: neither the dry run nor the write says on whose behalf.
     expect(posts.map((c) => c.headers['X-Bobr-On-Behalf-Of'])).toEqual([undefined, undefined]);
     expect(JSON.parse(posts[1].body!)).toEqual({
-      title: 'Remove the quota of 1 caller', writes: [{ kind: 'budget', name: 'quota.caller.support-bot', delete: true }],
+      title: 'Remove the quota of support-bot', writes: [{ kind: 'budget', name: 'quota.caller.support-bot', delete: true }],
     });
     // Another caller keeps its quota.
     await user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: /^API keys/ }));

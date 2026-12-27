@@ -5,7 +5,6 @@
 // tenant_keys, tenant_data, budget-limits:<budget>, rate-limits:<rate limit> and prompts:<entry>, an entry that ends
 // in "/" covering the prompts under it.
 import type { ReactNode } from 'react';
-import { Pill } from '../../ui/kit';
 
 // grantWords is what a grant lets the key do, its names in mono. A grant bobr does not know, or one with no name
 // after its colon, reads as written.
@@ -22,10 +21,4 @@ export function grantWords(grant: string): ReactNode {
     if (kind === 'prompts') return name.endsWith('/') ? <>writes prompts under {mono}</> : <>writes prompt {mono}</>;
   }
   return <span className="mono">{grant}</span>;
-}
-
-// GrantPill is one grant beside the key's role in the keys table: the words, and the grant as written on hover.
-// ky-grant lets the words wrap inside the pill (keys.css).
-export function GrantPill({ grant }: { grant: string }) {
-  return <Pill tone="neutral" className="ky-grant" title={`A grant beyond the key's role: ${grant}`}>{grantWords(grant)}</Pill>;
 }

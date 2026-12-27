@@ -54,6 +54,14 @@ export function sendKeys(path: '/admin/v1/keys/revoke' | '/admin/v1/keys/update'
   };
 }
 
+// keysNoun is the keys a drawer acts on, for its title and its button: one key by its name ("Revoke support-bot", "Set quota · support-bot"),
+// more by their count ("Revoke · 3 keys").
+const keysNoun = (names: string[]): string => (names.length === 1 ? names[0] : howMany(names.length, 'key'));
+// changedKeys is the keys a write changed, for the toast: one by its name in the code font (after lead, "the key "
+// where the sentence wants it), more by their count.
+const changedKeys = (res: BulkResult, lead = ''): string =>
+  (res.changes.length === 1 ? `${lead}\`${res.changes[0].name}\`` : howMany(res.changes.length, 'key'));
+
 // onlyKeys greys an action with why while a person is among the rows ticked.
 const onlyKeys = (why: string) => (picked: Spender[]) => (picked.some((s) => !s.key) ? why : undefined);
 const idsOf = (picked: Spender[]) => picked.map((s) => s.key!.id);
@@ -62,13 +70,13 @@ function RoleDrawer({ picked, onClose, onApplied }: ActionProps<Spender>) {
   const [role, setRole] = useState<Role4Key | ''>('');
   return (
     <BulkDrawer
-      title="Change role" noun={howMany(picked.length, 'key')}
+      title="Change role" noun={keysNoun(picked.map((s) => s.name))}
       problem={role ? undefined : 'Pick a role.'}
       send={sendKeys('/admin/v1/keys/update', { ids: idsOf(picked), role: role || undefined })}
       describe={describeKey}
       footnote="Role changes are one entry in history; change them back by hand."
       onClose={onClose}
-      onApplied={(res) => onApplied(res, `Changed the role of ${howMany(res.changes.length, 'key')} to \`${role}\`.`)}
+      onApplied={(res) => onApplied(res, `Changed the role of ${changedKeys(res)} to \`${role}\`.`)}
     >
       <Field label="New role" hint={ROLES.find((r) => r.value === role)?.hint}>
         <Select<Role4Key> value={role} options={ROLES} onChange={setRole} placeholder="Pick a role" />
@@ -82,13 +90,14 @@ function RevokeDrawer({ picked, onClose, onApplied }: ActionProps<Spender>) {
   const mine = me?.kind === 'key' ? picked.find((s) => s.key && s.name === me.name) : undefined;
   return (
     <BulkDrawer
-      title="Revoke" noun={howMany(picked.length, 'key')} danger
+      title="Revoke" noun={keysNoun(picked.map((s) => s.name))} danger
       send={sendKeys('/admin/v1/keys/revoke', { ids: idsOf(picked) })}
       describe={describeKey}
       footnote="Revoking cannot be undone."
-      applyLabel={(n) => `Revoke ${howMany(n, 'key')}`}
+      // The button counts what the review found to revoke; one key picked, and that one to revoke, is named.
+      applyLabel={(n) => `Revoke ${picked.length === 1 && n === 1 ? picked[0].name : howMany(n, 'key')}`}
       onClose={onClose}
-      onApplied={(res) => onApplied(res, `Revoked ${howMany(res.changes.length, 'key')}.`)}
+      onApplied={(res) => onApplied(res, `Revoked ${changedKeys(res, 'the key ')}.`)}
     >
       <p className="ky-plain">
         Revoking stops each key at once: its next request gets 401. A revoked key is never used again, and its name is never

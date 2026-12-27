@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import type { SpendRow } from '../../api/types';
 import type { QueryResult } from '../analytics/analytics';
-import { callerTerm, dailySpend, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import type { Change } from '../../api/types';
+import { callerTerm, dailySpend, errorsSpec, formerNames, recentTraceIds, renamedTo, tileSpec, tilesOf, twoWeeksStart } from './agent';
 
 const NOW = new Date('2026-12-27T12:00:00Z');
 const SINCE = '2026-12-21T00:00:00Z';
@@ -23,6 +24,13 @@ describe('the reads', () => {
 
   it('asks for the failed attempts by vendor', () => {
     expect(errorsSpec('support-bot', SINCE)).toEqual({ measures: ['errors'], by: ['vendor'], where: 'caller:support-bot -status:ok', since: SINCE });
+  });
+
+  it("names a renamed key's former names beside its name, so its calls from before the rename count", () => {
+    expect(callerTerm('helper-bot', ['support-bot'])).toBe('caller:helper-bot,support-bot');
+    expect(callerTerm('helper-bot', [])).toBe('caller:helper-bot');
+    expect(tileSpec('helper-bot', SINCE, ['support-bot', 'old bot']).where).toBe('caller:helper-bot,support-bot,"old bot"');
+    expect(errorsSpec('helper-bot', SINCE, ['support-bot']).where).toBe('caller:helper-bot,support-bot -status:ok');
   });
 
   it('starts the daily read 13 days before today', () => {
@@ -96,5 +104,32 @@ describe('recentTraceIds', () => {
     const calls = ['a', 'a', '', 'b', undefined, 'c', 'b', 'd', 'e', 'f'].map((trace_id) => ({ trace_id }));
     expect(recentTraceIds(calls)).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(recentTraceIds([])).toEqual([]);
+  });
+});
+
+describe("a key's renames, from its change rows", () => {
+  // The server moves a key's rows to its new name, so every row of a key carries the name it has now.
+  const row = (name: string, renamed_from?: string, kind = 'key') => ({ kind, name, renamed_from }) as Change;
+  const rows = [
+    row('helper-bot', 'support-2'), row('helper-bot', 'support-bot'), row('helper-bot'),
+    row('ci-bot', 'ci-bot'), row('ci-bot', 'ci-2'), // renamed to ci-2 and back
+    row('helper-bot', 'a-model', 'model'),
+  ];
+
+  it('lists the names a key had, newest rename first, never its own and each once', () => {
+    expect(formerNames(rows, 'helper-bot')).toEqual(['support-2', 'support-bot']);
+    expect(formerNames(rows, 'ci-bot')).toEqual(['ci-2']);
+    expect(formerNames([...rows, row('helper-bot', 'support-bot')], 'helper-bot')).toEqual(['support-2', 'support-bot']);
+    expect(formerNames(rows, 'batch-bot')).toEqual([]);
+  });
+
+  it('finds the name a key has now from one it had, and nothing for a name no key had', () => {
+    expect(renamedTo(rows, 'support-bot')).toBe('helper-bot');
+    expect(renamedTo(rows, 'support-2')).toBe('helper-bot');
+    expect(renamedTo(rows, 'ci-2')).toBe('ci-bot');
+    // Its own name again after a rename back: the key is at this name, nothing to follow.
+    expect(renamedTo(rows, 'ci-bot')).toBeUndefined();
+    expect(renamedTo(rows, 'a-model')).toBeUndefined();
+    expect(renamedTo(rows, 'nobody')).toBeUndefined();
   });
 });

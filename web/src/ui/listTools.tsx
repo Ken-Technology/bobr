@@ -38,12 +38,16 @@
 //
 // The search field holds the plain words. Each keystroke narrows the rows at once and replaces the address in
 // place; a commit (Enter, or the focus leaving the field) makes the typed text one step of the history, so Back
-// shows the list as it was before the search. A key:value typed in the field is not read while it is typed
-// ("group:s" would empty the list before "group:support" is written): on a commit it joins the filter, where the
-// builder shows it as a chip, and leaves the field; a term its field refuses is said under the field and nothing
-// changes. A chip added, changed or removed in the builder, and Clear filters, are each a step of the history.
+// shows the list as it was before the search; a commit that changes nothing is no step. A key:value typed in the
+// field is not read while it is typed ("group:s" would empty the list before "group:support" is written): on a
+// commit it joins the filter, where the builder shows it as a chip, and leaves the field; a term its field
+// refuses is said under the field and nothing changes. A chip added, changed or removed in the builder, and
+// Clear filters, are each a step of the history.
+// A value in the address that its field does not list (a link to rows since deleted) still filters: the list is
+// empty and filtered, with the value's chip to remove.
 import { useMemo, useRef, useState } from 'react';
 import { count as n } from '../lib/format';
+import { lookup } from '../lib/lookup';
 import { replaceHash, useRoute } from '../shell/route';
 import { type Filter, type Filters, isFilterNumber, parseTerm, splitTerms, termOf } from './filter';
 import type { FilterField } from './FilterBuilder';
@@ -98,7 +102,7 @@ function valueOf(field: FilterField, typed: string): string {
   if (!field.values || field.values.includes(typed)) return typed;
   const norm = (s: string) => s.toLowerCase().replace(/_/g, ' ').trim();
   const want = norm(typed);
-  return field.values.find((v) => norm(v) === want || (field.words?.[v] !== undefined && norm(field.words[v]) === want)) ?? typed;
+  return field.values.find((v) => norm(v) === want || norm(lookup(field.words, v) ?? v) === want) ?? typed;
 }
 
 // oneOf writes a list of choices: "a", "a or b", "a, b or c".
@@ -106,8 +110,10 @@ function oneOf(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
 }
 
-// termFor reads a token of field's key: the term, or the sentence that says why the field refuses it.
-function termFor(token: string, field: FilterField): Filter | string {
+// termFor reads a token of field's key: the term, or the sentence that says why the field refuses it. A value
+// the field does not list is refused only when listed is true: text a person typed. In an address it is a term
+// like any other, which no row passes.
+function termFor(token: string, field: FilterField, listed: boolean): Filter | string {
   const f = parseTerm(token);
   if (!f) {
     const value = token.slice(token.indexOf(':') + 1);
@@ -119,8 +125,8 @@ function termFor(token: string, field: FilterField): Filter | string {
   if (compares && !field.number) return `${field.label} is not a number, so it takes no < or >.`;
   if (field.number && (f.op === 'prefix' || f.values.some((v) => v !== '' && !isFilterNumber(v)))) return `${field.label} takes a number.`;
   const values = f.values.map((v) => valueOf(field, v));
-  if (f.op === 'eq' && field.values?.length && values.some((v) => v !== '' && !field.values!.includes(v))) {
-    return `${field.label} takes ${oneOf(field.values.map((v) => field.words?.[v] ?? v))}.`;
+  if (listed && f.op === 'eq' && field.values?.length && values.some((v) => v !== '' && !field.values!.includes(v))) {
+    return `${field.label} takes ${oneOf(field.values.map((v) => lookup(field.words, v) ?? v))}.`;
   }
   for (const v of values) {
     const why = v === '' ? undefined : field.check?.(v);
@@ -130,8 +136,11 @@ function termFor(token: string, field: FilterField): Filter | string {
 }
 
 // readListText reads a filter text over the fields of a list. A term a field refuses filters nothing: it stays
-// in search, where the person can mend it, with its reason in errors.
-export function readListText(text: string, fields: FilterField[]): ListText {
+// in search, where the person can mend it, with its reason in errors. from 'address' is for the text of an
+// address (fromAddress): there a value its field does not list is no mistake to mend. The rows with it are gone
+// (a list whose values come from its own rows, after a bulk delete) or the link is an old one, so the term
+// filters, and the list is the empty filtered one, not every row. Typed text is read without it.
+export function readListText(text: string, fields: FilterField[], from?: 'address'): ListText {
   const terms: Filter[] = [];
   const words: string[] = [];
   const search: string[] = [];
@@ -145,7 +154,7 @@ export function readListText(text: string, fields: FilterField[]): ListText {
       search.push(token);
       continue;
     }
-    const term = termFor(token, field);
+    const term = termFor(token, field, from !== 'address');
     if (typeof term === 'string') {
       errors.push(term);
       search.push(token);
@@ -300,7 +309,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
   const picked = scopes?.find((f) => f.value === asked) ?? scopes?.[0];
   const looksIn = picked?.text ?? text;
   const whole = fromAddress(address.filters, address.q, fields);
-  const read = useMemo(() => readListText(whole, fields), [whole, fields]);
+  const read = useMemo(() => readListText(whole, fields, 'address'), [whole, fields]);
   const terms = read.terms.map(termOf).join(' ');
 
   // The text in the search field. It follows the address when that changes under it (Back, a link, a cleared
@@ -316,25 +325,33 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
     }
   }
 
-  // Typing replaces the address in place. rest is the address the list was on before the typing began and
-  // wrote the one typing left last: an address that is neither was reached another way, and is the new rest.
-  const trail = useRef<{ rest: string; wrote: string } | undefined>(undefined);
-  // scope is a new pick of what the search looks in: the address then holds it, or nothing for the first field.
-  const write = (nextTerms: string, search: string, how: 'replace' | 'push', scope?: string) => {
+  // Typing replaces the address in place. rest is the address the list was on before the typing began, was the
+  // filter it held there, and wrote the address typing left last: an address that is neither was reached another
+  // way, and is the new rest.
+  const scope = [terms, read.search].filter(Boolean).join(' ');
+  const trail = useRef<{ rest: string; was: string; wrote: string } | undefined>(undefined);
+  // pick is a new pick of what the search looks in: the address then holds it, or nothing for the first field.
+  const write = (nextTerms: string, search: string, how: 'replace' | 'push' | 'commit', pick?: string) => {
     const next = toAddress(nextTerms, search, fields);
-    if (scope !== undefined) next.filters[SEARCH_IN] = scope === scopes?.[0].value ? '' : scope;
+    if (pick !== undefined) next.filters[SEARCH_IN] = pick === scopes?.[0].value ? '' : pick;
     const now = window.location.hash;
-    const rest = trail.current?.wrote === now ? trail.current.rest : now;
+    const typing = trail.current?.wrote === now ? trail.current : undefined;
+    const rest = typing?.rest ?? now;
+    const was = typing?.was ?? scope;
     if (how === 'replace') {
       address.onChange(next.filters, next.q, 'replace');
       // A pick is settled as it is made, unlike text half typed: the entry it is written in is the one Back
       // returns to after the next step.
-      trail.current = scope === undefined ? { rest, wrote: window.location.hash } : undefined;
+      trail.current = pick === undefined ? { rest, was, wrote: window.location.hash } : undefined;
       return;
     }
     // A step of the history: the entry the typing replaced gets its address back, and the new one follows it.
     trail.current = undefined;
     if (rest !== now) replaceHash(rest || '#/');
+    // A commit of the filter that entry already holds (Enter in a field nobody changed, or changed and put
+    // back) is no step: writing it again in this hook's order of the parameters would add an entry with the
+    // same rows, and the next Back would seem to do nothing.
+    if (how === 'commit' && [nextTerms, search].filter(Boolean).join(' ') === was) return;
     address.onChange(next.filters, next.q);
   };
 
@@ -357,7 +374,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
     counts: countText(count, total, noun),
     filtered,
     // The pick is part of what the rows are, when it is not the first field and there is text to look for.
-    scope: [picked && picked !== scopes?.[0] && read.search ? `${SEARCH_IN}:${picked.value}` : '', terms, read.search].filter(Boolean).join(' '),
+    scope: picked && picked !== scopes?.[0] && read.search ? `${SEARCH_IN}:${picked.value} ${scope}` : scope,
     search: {
       value: typed,
       // A term of the address its field refuses (a link written by hand) is said until the person types.
@@ -376,7 +393,7 @@ export function useListTools<T>({ path, rows: given, fields, text, noun, keep, s
         }
         // The typed terms are chips from here on; the plain words stay in the field.
         if (typedNow.terms.length) setTyped(typedNow.search);
-        write(merged(read.terms, typedNow.terms).map(termOf).join(' '), typedNow.search, 'push');
+        write(merged(read.terms, typedNow.terms).map(termOf).join(' '), typedNow.search, 'commit');
       },
       ...(scopes && picked ? {
         fields: scopes.map(({ value, label }) => ({ value, label })),

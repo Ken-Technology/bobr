@@ -7,7 +7,7 @@ import { api, type ApiRequest, setTransport } from '../../api/client';
 import { changeSetFixtures } from '../../fixtures/changeSets';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import { labelWrites, promptActions } from './PromptsBulk';
+import { describeLabels, labelWrites, promptActions } from './PromptsBulk';
 import { promptFixtures } from './fixtures';
 import type { PromptSummary } from './shared/types';
 
@@ -224,5 +224,21 @@ describe('labelWrites', () => {
     expect(labelWrites([P('a/one', { production: 1, staging: 2 }, 3), P('a/two', { production: 1 }, 1)], 'staging', 'remove')).toEqual([
       { kind: 'prompt_labels', name: 'a/one', patch: { labels: { staging: null } } },
     ]);
+  });
+});
+
+describe('describeLabels', () => {
+  const change = (before: Record<string, number>, after: Record<string, number>) =>
+    ({ kind: 'prompt_labels', before: { labels: before }, after: { labels: after } }) as unknown as Parameters<typeof describeLabels>[0];
+
+  it('says each label pointed, moved or removed', () => {
+    expect(describeLabels(change({ staging: 1, canary: 2 }, { staging: 3, production: 3 }))).toEqual([
+      'Removed `canary` (was v2).', 'Pointed `production` at v3.', 'Pointed `staging` at v3 (was v1).',
+    ]);
+  });
+
+  it('reads a label named constructor on the side that holds it only', () => {
+    expect(describeLabels(change({}, { constructor: 3 }))).toEqual(['Pointed `constructor` at v3.']);
+    expect(describeLabels(change({ constructor: 3 }, {}))).toEqual(['Removed `constructor` (was v3).']);
   });
 });

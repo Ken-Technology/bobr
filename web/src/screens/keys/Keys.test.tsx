@@ -386,14 +386,48 @@ describe('the three tabs', () => {
     expect(await fields(people.user)).toEqual(['Spend', 'Calls, 7 days']);
   });
 
+  it('reads a client named like a part of every object as the name it is: the cell, the search, the sort and the filter', async () => {
+    // The server takes any slug as a key's client, and constructor is one: a plain table answers it for a key it
+    // was never given.
+    const fixtures = all();
+    const listed = fixtures.find((r) => r.method === 'GET' && r.path === '/admin/v1/keys')!;
+    const odd: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/keys',
+      reply: async (req, m) => {
+        const body = (await listed.reply(req, m)).body as APIKey[];
+        return { body: [...body, { ...body[0], id: 'key-odd', name: 'odd-runner', prefix: 'bobr_0dd0dd0', client: 'constructor' }] };
+      },
+    };
+    const { user } = await renderSettled({ routes: [odd, ...fixtures], hash: '#/agents' });
+    expect(value('odd-runner', 'Client')).toBe('constructor');
+    // Sorted by Client, by the words each cell shows; a key with no client comes first.
+    await user.click(within(within(table()).getByRole('columnheader', { name: /Client/ })).getByRole('button'));
+    expect(names().map((n) => value(n!, 'Client'))).toEqual(['–', '–', 'Claude Code', 'Codex', 'constructor']);
+    // The search reads a client's words.
+    await user.type(screen.getByPlaceholderText('Search agents'), 'constr');
+    expect(names()).toEqual(['odd-runner']);
+    await user.clear(screen.getByPlaceholderText('Search agents'));
+    // The filter offers the client by its name, takes it, and shows it on its chip.
+    await user.click(screen.getByRole('button', { name: 'Add filter' }));
+    await user.selectOptions(screen.getByLabelText('Field'), 'Client');
+    const values = screen.getByRole('combobox', { name: 'Value' }) as HTMLSelectElement;
+    expect([...values.options].map((o) => o.textContent)).toEqual(['Claude Code', 'Codex', 'constructor']);
+    await user.selectOptions(values, 'constructor');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(names()).toEqual(['odd-runner']);
+    expect(location.hash).toBe('#/agents?client=constructor');
+    expect(screen.getByRole('group', { name: 'Filters' }).textContent).toContain('constructor');
+  });
+
   it("keeps the bulk bar: tick two agents and the actions are today's five", async () => {
     const { user } = await renderSettled({ routes: all(), hash: '#/agents' });
     await user.click(within(row('support-bot')).getByRole('checkbox'));
     await user.click(within(row('ci-deploy')).getByRole('checkbox'));
     const bar = screen.getByRole('group', { name: 'Selected agents' });
     for (const name of ['Set quota', 'Remove quota', 'Change role', 'Rename', 'Revoke']) expect(within(bar).getByRole('button', { name })).toBeTruthy();
-    // The bar sits between the toolbar and the list.
-    expect(bar.previousElementSibling).toBe(screen.getByRole('toolbar', { name: 'Agents' }));
+    // The bar is docked under the list, as on the other lists.
+    expect(bar.className).toBe('bulk-bar foot');
+    expect(bar.previousElementSibling?.classList.contains('lbody')).toBe(true);
     // A new filter starts the ticks over.
     await user.type(screen.getByPlaceholderText('Search agents'), 'bot');
     expect(screen.queryByRole('group', { name: 'Selected agents' })).toBeNull();

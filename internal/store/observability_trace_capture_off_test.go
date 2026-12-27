@@ -101,7 +101,7 @@ func TestApplyCaptureOff(t *testing.T) {
 		"reasons":                {`eval_scores WHERE trace_id = $1 AND reason IS NOT NULL`, traceT, 0},
 		"scores":                 {`eval_scores WHERE trace_id = $1`, traceT, 1},
 		"summary text": {`traces WHERE trace_id = $1 AND project = 'demo' AND (name <> '' OR names <> '{}' OR tools <> '{}'
-			OR agents <> '{}' OR failed_steps <> '{}' OR tags <> '{}' OR metadata <> '{}')`, traceT, 0},
+			OR agents <> '{}' OR failed_steps <> '{}' OR first_failed_step <> '' OR tags <> '{}' OR metadata <> '{}')`, traceT, 0},
 		"summaries":         {`traces WHERE trace_id = $1 AND project = 'demo'`, traceT, 1},
 		"dirty marks":       {`traces_dirty WHERE trace_id = $1 AND project = 'demo'`, traceT, 1},
 		"the other project": {`spans WHERE project = 'q' AND trace_id = $1 AND NOT capture_off`, traceT, 1},

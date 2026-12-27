@@ -496,5 +496,47 @@ describe('ListBody', () => {
       expect(rows()).toHaveLength(5);
       expect(rows().includes(document.activeElement as HTMLElement)).toBe(false);
     });
+
+    // A list its caller pages draws every row it loaded: the table's own 200 at a time is for a list given whole.
+    const MANY: Run[] = Array.from({ length: 5000 }, (_, i) => ({ id: `r${i}`, name: `run-${i}` }));
+    const Paged = (p: { n: number; more?: boolean; busy?: boolean; body?: boolean }) => {
+      const table = <DataTable rows={MANY.slice(0, p.n)} columns={COLS} rowKey={(r) => r.id} label="Runs" onRowClick={() => undefined} activeKey="r249" />;
+      return p.body === false ? table : <ListBody label="Runs" count={p.n} busy={p.busy} onMore={p.more ? () => undefined : undefined}>{table}</ListBody>;
+    };
+
+    it('draws every row a paged list loaded, past the table\'s own 200: 250 loaded are 250 rows', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Paged n={200} more />);
+      expect(rows()).toHaveLength(200);
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      rerender(<Paged n={200} more busy />);
+      rerender(<Paged n={250} more />);
+      expect(screen.getByRole('status').textContent).toBe('250 loaded');
+      expect(rows()).toHaveLength(250);
+      expect(screen.queryByRole('button', { name: /^Show / })).toBeNull();
+      // the first row the page brought has the focus, and the open row past 200 is drawn and marked
+      expect(document.activeElement).toBe(rows()[200]);
+      expect(rows()[249].getAttribute('aria-current')).toBe('true');
+    });
+
+    it('keeps them all when the last page came and Load more left, with the focus on its first row', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Paged n={200} more />);
+      await user.click(screen.getByRole('button', { name: 'Load more' }));
+      rerender(<Paged n={250} />);
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      expect(rows()).toHaveLength(250);
+      expect(document.activeElement).toBe(rows()[200]);
+    });
+
+    it('still draws 200 at a time for a list given whole, in a ListBody or not', () => {
+      const { unmount } = render(<Paged n={5000} />);
+      expect(rows()).toHaveLength(200);
+      expect(screen.getByRole('button', { name: 'Show 200 more' })).toBeTruthy();
+      unmount();
+      render(<Paged n={250} body={false} />);
+      expect(rows()).toHaveLength(200);
+      expect(screen.getByRole('button', { name: 'Show 50 more' })).toBeTruthy();
+    });
   });
 });

@@ -16,12 +16,13 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { ApiObject, GroupSpec, OperationSpec } from '../../api/types';
 import { type BulkResult, howMany } from '../../lib/changeSets';
 import { count, money, percent } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useSelection } from '../../lib/selection';
 import { type LevelSource, levelShown } from '../../lib/thinking';
 import { can, useSession } from '../../session/session';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { useBulk } from '../../ui/BulkBar';
+import { type ListAction, useBulk } from '../../ui/BulkBar';
 import { Chip, DurationChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
@@ -189,7 +190,7 @@ const compare = (a: string | number, b: string | number) => (a < b ? -1 : a > b 
 // ordered is the rows as the table draws them: the groups by name, and inside a group by the sorted column, a row
 // with no value last and equal rows by name. A sort never mixes two groups, so each has one row over it.
 function ordered(rows: OpView[], sort: Sort, use: OpsUse): OpView[] {
-  const valueOf = SORT_VALUE[sort.key] ?? SORT_VALUE.name;
+  const valueOf = lookup(SORT_VALUE, sort.key) ?? SORT_VALUE.name;
   const sign = sort.dir === 'desc' ? -1 : 1;
   return [...rows].sort((a, b) => {
     const byGroup = compare(a.spec.group, b.spec.group);
@@ -275,6 +276,22 @@ function GroupLine({ name, object, canGroup, onEdit, onRename }: {
   );
 }
 
+// thenShows is a list action whose drawer, once applied, first calls show: the list shows the column the action
+// changed, then hears the answer as it would have. useBulk keeps the action it was given at the click, so the
+// drawer drawn here is one component for as long as it is open.
+function thenShows<T>(a: ListAction<T>, show: () => void): ListAction<T> {
+  const Drawer = a.Drawer;
+  return {
+    ...a,
+    Drawer: (p) => (
+      <Drawer {...p} onApplied={(res, message) => {
+        show();
+        p.onApplied(res, message);
+      }} />
+    ),
+  };
+}
+
 export function OperationList({ r, query }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
   const canGroup = can(session, editRole('group'));
@@ -328,11 +345,16 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
   // One selection for the list, scoped by the filter: a new filter starts from nothing, and a row the filter
   // hides or a reload drops leaves it.
   const sel = useSelection(tools.scope, rows.map(nameOf));
-  const bulk = useBulk({
-    noun: 'operations', actions: opsActions(r), picked: rows.filter((v) => sel.selected.has(v.name)),
-    onClear: sel.clear, reload: r.reload, dock: 'foot',
-  });
   const cols = useColumns('operations', columns(r, levelSource(r).levels, use));
+  // Set thinking changes a column that starts hidden: once it is applied the column is shown, as if ticked in the
+  // columns menu, so the result is on the page. A column already shown is left alone.
+  const showThinking = () => {
+    if (cols.menu.hidden.has('thinking')) cols.menu.onToggle('thinking');
+  };
+  const bulk = useBulk({
+    noun: 'operations', actions: opsActions(r).map((a) => (a.key === 'thinking' ? thenShows(a, showThinking) : a)),
+    picked: rows.filter((v) => sel.selected.has(v.name)), onClear: sel.clear, reload: r.reload, dock: 'foot',
+  });
   // useBulk takes its own last answer away as the next action's drawer opens. The rename's toast is this page's
   // own: a bulk drawer that opens, or the next rename, takes it away the same way.
   const drawerOpen = bulk.drawer !== null;

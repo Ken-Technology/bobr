@@ -55,7 +55,8 @@ function Range({ custom, value: first = custom ? '1 Dec to 7 Dec' : '24h', optio
 // A drill-through from a chart: the page lists its dates as an option that carries them, and the closed chip shows
 // them short and whole.
 const DRILL = [...RANGES, { value: 'dates', label: 'Dec 26, 10:00 - Dec 26, 12:00', since: '2026-12-26T10:00:00Z', until: '2026-12-26T12:00:00Z' }];
-const WEEK = [...RANGES, { value: 'dates', label: 'Dec 21, 00:00 - Dec 27, 00:00', since: '2026-12-21T00:00:00Z', until: '2026-12-27T00:00:00Z' }];
+// Whole days end at the first moment left out: the chip writes the last day the range holds, Dec 27.
+const WEEK = [...RANGES, { value: 'dates', label: 'Dec 21, 00:00 - Dec 28, 00:00', since: '2026-12-21T00:00:00Z', until: '2026-12-28T00:00:00Z' }];
 
 // A label a person typed, too long for the panel.
 const LONG = [...RANGES, { value: 'long', label: 'Since support.reply moved from fake-a to large-1 and the nightly comparison against the older version began' }];
@@ -129,7 +130,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
         </div>
         <div className="kit-row">
           <Auto id="range-dates" note="dates from a chart: short on the chip and never cut, the whole text as its title and in the list"><Range value="dates" options={DRILL} /></Auto>
-          <Auto id="range-week" note="whole days: the month once"><Range value="dates" options={WEEK} /></Auto>
+          <Auto id="range-week" note="whole days: the month once, and the last day the range holds, not the midnight it stops at"><Range value="dates" options={WEEK} /></Auto>
         </div>
       </>
     ),

@@ -170,9 +170,9 @@ export function BulkDrawer(p: BulkDrawerProps): ReactElement {
   // refocus moves the focus into the step drawn after a step change: the review's top, or the first field.
   const refocus = useRef(false);
   const noteProblem = note.trim() ? headerProblem(note.trim()) : undefined;
-  // The one row's name: the caller's, else the list's when the caller counts one row.
+  // The one row's name: the caller's, else the list's when the caller counts one row or wrote that name itself.
   const picked = useContext(BulkOne);
-  const one = p.name ?? (/^1\s/.test(p.noun) ? picked : undefined);
+  const one = p.name ?? (/^1\s/.test(p.noun) || p.noun === picked ? picked : undefined);
 
   // When the drawer is gone the panel gives the focus back to what opened it. After an apply that is often
   // gone too (the bulk bar leaves with the selection), and the focus would fall to the body: it goes to the
