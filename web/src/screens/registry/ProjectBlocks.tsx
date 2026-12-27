@@ -17,7 +17,7 @@ import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { MultiSelect, type Option } from '../../ui/Combobox';
 import { EntityLink } from '../../ui/EntityLink';
-import { NumberField, Select, Switch } from '../../ui/form';
+import { NOT_SET, NumberField, Select, Switch } from '../../ui/form';
 import type { Problem } from '../../ui/formContext';
 import { Field } from '../../ui/kit';
 import { ChannelsPicker } from '../../ui/pickers';
@@ -262,7 +262,7 @@ const TESTS: BlockDef = {
     { kind: 'num', key: 'output_days', label: 'Keep eval outputs for', hint: "From the run's start. 0 or empty means 90 days.", unit: 'days',
       dflt: 90, max: 36_500, integer: true },
     { kind: 'num', key: 'imported_output_days', label: 'Keep imported eval outputs for', unit: 'days', dflt: 0, max: 36_500, integer: true,
-      placeholder: 'Not set',
+      placeholder: NOT_SET,
       hint: 'From the import. 0 keeps them for good. Left empty, imports follow Keep eval outputs for when that is set, and are kept when it is not. Applies to imports made after it is set.' },
   ],
 };

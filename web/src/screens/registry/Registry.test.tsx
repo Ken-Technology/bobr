@@ -353,7 +353,7 @@ describe('registry: screens', () => {
     expect(screen.getByText('hook-secret').parentElement?.textContent).toBe('Signed with secret hook-secret');
     expect(screen.queryByText('Members')).toBeNull(); // they are on Settings > Access
     const defaults = screen.getByText('Defaults').closest('.card') as HTMLElement;
-    expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set (off)');
+    expect(within(defaults).getByText('Eval gate', { selector: 'dt' }).parentElement?.textContent).toBe('Eval gateNot set: off');
     expect(within(defaults).getByText('Thinking', { selector: 'dt' }).parentElement?.textContent).toBe('ThinkingLow');
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });

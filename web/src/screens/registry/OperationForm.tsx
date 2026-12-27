@@ -16,7 +16,7 @@ import { NAME, patch, specKey, unlessDefault } from '../../lib/objects';
 import { operationRefusals, type Refused } from '../../lib/thinking';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { NumberField, Section, Select, Switch } from '../../ui/form';
+import { NOT_SET, NumberField, Section, Select, Switch } from '../../ui/form';
 import { Button, Field, IconButton } from '../../ui/kit';
 import { type FormContext, type Problem } from '../../ui/formContext';
 import { ObjectEditor } from '../../ui/ObjectEditor';
@@ -349,7 +349,7 @@ export function OperationEditor(p: {
               </div>
               <Field label="Model when a budget runs out" hint={HINT.budget_model} data-field="budget_model" className="of-bm"
                 error={ctx.errorFor('budget_model')}>
-                <ModelPicker className="sf-name" value={draft.budget_model || null} clearable disabled={!admin} placeholder="Not set"
+                <ModelPicker className="sf-name" value={draft.budget_model || null} clearable disabled={!admin} placeholder={NOT_SET}
                   onChange={(m) => set(patch(draft, { budget_model: m ?? undefined }))} />
               </Field>
             </Section>

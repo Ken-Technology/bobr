@@ -80,7 +80,3 @@ export function sourceText(own: unknown, above: FromAbove | undefined, words: (v
   }
   return above ? <>Inherited: {words(above.value)}, from <FromName from={above.from} /></> : `Not set: ${notSet}`;
 }
-
-// unsetWord is the choice that leaves a field to the level above: "Inherit", or at the project, which has no
-// level above, "Not set", as the line beside the field says it.
-export const unsetWord = (level: SettingsLevel): string => (level === 'project' ? 'Not set' : 'Inherit');

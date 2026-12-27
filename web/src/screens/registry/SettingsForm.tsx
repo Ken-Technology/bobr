@@ -17,14 +17,14 @@ import { levelsOf, useModelThinking } from '../../lib/thinking';
 import { href } from '../../shell/route';
 import { Combobox, type Option } from '../../ui/Combobox';
 import { EntityLink } from '../../ui/EntityLink';
-import { NumberField, RowList, Select } from '../../ui/form';
+import { NOT_SET, NumberField, RowList, Select } from '../../ui/form';
 import { type Problem, useFormProblem } from '../../ui/formContext';
 import { IconButton } from '../../ui/kit';
 import { PromptPicker } from '../../ui/pickers';
 import { LEVEL_WORDS, ThinkingSelect } from '../../ui/ThinkingSelect';
 import { CacheFields } from './CacheFields';
 import { PrivacyFields } from './PrivacyFields';
-import { FromName, unsetWord } from './SettingLine';
+import { FromName } from './SettingLine';
 import {
   byName, effectiveRoute, effectiveSettings, narrow, type PrivacyNeed, type Registry, type SettingKey, served, type Source, specOf,
 } from './registry';
@@ -61,8 +61,8 @@ const WHAT: Record<Drawn, string> = {
     + '(refuses anything but a pass). Lowering it needs the admin role.',
 };
 
-// NOT_SET is what a call runs with when no level sets the field, as the server resolves it.
-const NOT_SET: Record<Drawn, string> = {
+// UNSET_RUNS is what a call runs with when no level sets the field, as the server resolves it.
+const UNSET_RUNS: Record<Drawn, string> = {
   model: 'the model the request names',
   vendors: "the model's own route",
   thinking: "the model's default",
@@ -95,7 +95,6 @@ const THE_OPERATION = 'the operation'; // where a variant's inherited value come
 const CAPTURE_ADMIN = 'Changing capture needs the admin role.';
 const EMPTY_OP: OperationSpec = { group: '', type: 'chat' };
 
-const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const same = (a: unknown, b: unknown) => specKey(a) === specKey(b);
 
 // isSet mirrors the server, as effectiveSettings in registry.ts reads it: an empty string or list, a
@@ -439,7 +438,7 @@ export function SettingsForm({
       if (!from) return 'Set here';
       return same(from.value, own[k]) ? <>Set here, the same as {fromName(from.from)}</> : <>Set here, over {valueOf(k, from.value)} from {fromName(from.from)}</>;
     }
-    return from ? <>Inherited: {was}</> : `Not set: ${NOT_SET[k]}`;
+    return from ? <>Inherited: {was}</> : `${NOT_SET}: ${UNSET_RUNS[k]}`;
   };
   const line = (k: Drawn, control: ReactNode, o: { group?: boolean; notes?: ReactNode } = {}) => (
     <Line k={k} field={fieldOf(k)} id={ids(k).id} group={o.group} source={source(k)} error={errorOf(k)}
@@ -449,8 +448,9 @@ export function SettingsForm({
     </Line>
   );
 
-  // inForce is what an empty number field runs with, as its placeholder: the value from above, else the model's default.
-  const inForce = (k: 'max_tokens' | 'temperature') => (above[k] ? words(k, above[k]!.value) : cap(NOT_SET[k]));
+  // inForce is an empty number field's placeholder: the value a level above gives, else NOT_SET. The line under the
+  // field says where that value comes from, or what a call runs with when no level sets one.
+  const inForce = (k: 'max_tokens' | 'temperature') => (above[k] ? words(k, above[k]!.value) : NOT_SET);
   const num = (k: 'max_tokens' | 'temperature') => (typeof own[k] === 'number' ? (own[k] as number) : null);
   const maxTokens = num('max_tokens');
   const temperature = num('temperature');
@@ -475,7 +475,6 @@ export function SettingsForm({
     onChange: (next: Settings) => onChange(Object.keys(next).length ? next : undefined),
   };
   const gate = level === 'project' || level === 'group' || level === 'operation';
-  const unset = unsetWord(level);
   const note = (text: string | false | undefined) => (text ? <div className="sf-note">{text}</div> : null);
   const block = (key: SettingsSection, fields: ReactNode) => sections.includes(key) && (
     <div className="sf-block" role="group" aria-labelledby={`${uid}-${key}-h`}>
@@ -492,7 +491,7 @@ export function SettingsForm({
         <>
           {line('model', (
             <Combobox id={ids('model').id} className="sf-name" aria-describedby={ids('model').describedBy} value={typeof own.model === 'string' && own.model ? own.model : null}
-              options={modelOptions} clearable placeholder="Pick a model or a family" disabled={disabled}
+              options={modelOptions} clearable placeholder={NOT_SET} disabled={disabled}
               loading={models.loading && !models.data} allowCustom={models.error !== undefined}
               emptyText={models.error !== undefined ? 'The models could not be read. Type a name instead.' : 'No model matches.'}
               onChange={(m) => write({ model: m ?? undefined })} />
@@ -541,13 +540,13 @@ export function SettingsForm({
           {line('capture', (
             <Select<'inherit' | 'on' | 'off'> id={ids('capture').id} aria-describedby={ids('capture').describedBy} disabled={locked('capture')}
               value={own.capture === true ? 'on' : own.capture === false ? 'off' : 'inherit'}
-              options={[{ value: 'inherit', label: unset }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]}
+              options={[{ value: 'inherit', label: NOT_SET }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]}
               onChange={(v) => write({ capture: v === 'inherit' ? undefined : v === 'on' })} />
           ), { notes: note(!admin && CAPTURE_ADMIN) })}
           {gate && line('eval_gate', (
             <Select<'inherit' | Gate> id={ids('eval_gate').id} aria-describedby={ids('eval_gate').describedBy}
               disabled={disabled} value={typeof own.eval_gate === 'string' && own.eval_gate ? (own.eval_gate as Gate) : 'inherit'}
-              options={[{ value: 'inherit', label: unset }, ...(Object.keys(GATE_WORDS) as Gate[]).map((value) => ({ value, label: GATE_WORDS[value] }))]}
+              options={[{ value: 'inherit', label: NOT_SET }, ...(Object.keys(GATE_WORDS) as Gate[]).map((value) => ({ value, label: GATE_WORDS[value] }))]}
               onChange={(v) => write({ eval_gate: v === 'inherit' ? undefined : v })} />
           ))}
         </>
