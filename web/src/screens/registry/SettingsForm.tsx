@@ -137,10 +137,10 @@ function heldIn(key: SettingsSection, s: Settings | undefined): number {
 }
 
 // FoldSection is a Section for fields most objects leave alone. It starts closed, unless it holds a value (held,
-// how many of its fields are set) or startOpen says so, and it opens by itself when a problem names one of
-// fields, so the editor can show that field and put the focus in it. Closed, its title row says what it holds:
-// "2 set", or with noun "2 variants". A person can close and open it, in a form nobody can change too (the kit's
-// Section sees to that); while a problem names one of its fields it stays open.
+// how many of its fields are set) or startOpen says so, and it opens by itself when a problem names one of its
+// fields (fields, each a data-field), so the editor can show that field and put the focus in it. Closed, its
+// title row says what it holds: "2 set", or with noun "2 variants". A person can close and open it, in a form
+// nobody can change too (the kit's Section sees to that); while a problem names one of its fields it stays open.
 export function FoldSection({ title, hint, held, noun, fields, errorFor, startOpen, className, children }: {
   title: string;
   hint?: ReactNode;

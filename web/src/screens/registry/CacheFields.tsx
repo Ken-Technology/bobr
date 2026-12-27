@@ -40,8 +40,9 @@ const many = (n: number, one: string, more: string) => `${count(n)} ${n === 1 ? 
 const same = (a: unknown, b: unknown) => specKey(a) === specKey(b);
 const copy = (c: CachePolicy): CachePolicy => JSON.parse(JSON.stringify(c)) as CachePolicy;
 
-// cacheText is a block in words, for the line under the Cache settings choice and the operation page's Settings card: "response cache
-// on, kept 1 hour, shared by every tenant". The response cache's own fields show only while it is on.
+// cacheText is a block in words, for the line under the Cache settings choice and the operation page's Settings
+// card: "response cache on, kept 1 hour, shared by every tenant". The response cache's own fields show only
+// while it is on.
 export function cacheText(c: CachePolicy | undefined): string {
   const parts = [c?.response ? 'response cache on' : 'no response cache'];
   if (c?.response) {
