@@ -30,12 +30,30 @@ describe('list.css: what the trace list puts in a cell stays inside it', () => {
     expect(phone(css)).toContain('.tl .tl-matches{max-width:100%}');
   });
 
-  it('leaves the failed step out where the row has no room for it: beside an open trace, and on a phone', async () => {
+  it('keeps the failed step beside an open trace, under the name; only a phone row leaves it out', async () => {
     const css = await sheet();
     // Where it is drawn, a long step name is cut: the chip never takes the name's room.
     expect(css).toMatch(/\.tl \.tl-why\{[^}]*flex:none;max-width:180px;overflow:hidden;text-overflow:ellipsis/);
-    expect(css).toContain('.tl .peek-layout[data-peek] .tl-why{display:none}');
+    // Beside an open trace it is the one fact that made the row worth opening: no rule there takes it away.
+    expect(css).not.toMatch(/\[data-peek\][^{}]*\.tl-why[^{}]*\{[^}]*display:none/);
+    // It goes under the name, so the name keeps the whole line, and neither is wider than the column.
+    expect(css).toContain('.tl .peek-layout[data-peek] .tl-name{flex-direction:column;align-items:flex-start;gap:3px}');
+    expect(css).toContain('.tl .peek-layout[data-peek] :is(.tl-name > a,.tl-why){max-width:100%}');
     expect(phone(css)).toContain('.tl .tl-why{display:none}');
+    // The row is then two lines, as one with text matches is: the status mark and the time stay on the first,
+    // beside the name.
+    expect(css).toContain('.tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] .dtbl-row:has(.tl-why,.tl-matches) > td{vertical-align:top;line-height:20px}');
+    expect(css).toContain('.tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] .dtbl-row:has(.tl-why,.tl-matches) > .dtbl-ic > *{margin-top:2px}');
+  });
+
+  it('beside an open trace Started is a small time at the right, so the name has the room', async () => {
+    const css = await sheet();
+    const from = css.indexOf('@media (min-width:768px){\n');
+    const wide = css.slice(from, css.indexOf('\n}', from));
+    expect(css).toContain('.tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] :is(th,td):has(.tl-at){padding-left:2px;padding-right:12px;text-align:right}');
+    expect(css).toContain('.tl .peek-layout[data-peek] .dtbl[aria-label="Traces"] td:has(.tl-at){font-size:12px}');
+    // Only on a wide screen: a phone has no list beside its trace.
+    expect(wide).toContain(':has(.tl-at){padding-left:2px');
   });
 
   it('keeps no look of its own for what the kit draws: the empty state, the toolbar beside a peek', async () => {
