@@ -26,9 +26,11 @@
 
 /* the list: the status column's header is read, not drawn, so the column is as narrow as its icon */
 .ct .ct-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-/* an identity in its row: one line, cut at 320px with all of it in its tooltip, then the chip of a status that is not Available */
+/* an identity in its row: one line, cut at 320px with all of it in its tooltip, at the normal weight on a phone
+   too (a phone row's title is medium, which the code font draws as bold), then the chip of a status that is not
+   Available */
 .ct .ct-id{display:flex;align-items:center;gap:8px;min-width:0}
-.ct .ct-id > a{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ct .ct-id > a{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
 
 /* an offer's row, edge to edge in its card */
 .ct .ct-tr{display:grid;align-items:center;gap:12px;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px;transition:background-color 150ms var(--ease)}
@@ -45,9 +47,10 @@
 .ct .ct-offer > :nth-child(7){white-space:nowrap}
 .ct .ct-offer > :nth-child(n+3):nth-child(-n+6){text-align:right}
 .ct .ct-offer.th{padding:0 16px}
-/* ten columns: under 1040px the table scrolls sideways inside its card rather than crushing Id and Retires */
+/* ten columns: under 1120px the table scrolls sideways inside its card rather than crushing Id and Retires.
+   1120px is the least at which "2026-12-14, successor acme/swift-3" is two lines */
 .ct .ct-offers{overflow-x:auto}
-.ct .ct-offers > .ct-tr{min-width:1040px}
+.ct .ct-offers > .ct-tr{min-width:1120px}
 .ct .ct-names{margin:0;padding:4px 16px 16px;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
 .ct .ct-note .ct-names{padding:0}
 .ct .ct-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px;overflow-wrap:anywhere}
