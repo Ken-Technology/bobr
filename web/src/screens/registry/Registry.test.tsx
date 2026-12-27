@@ -378,7 +378,7 @@ describe('registry: screens', () => {
     const form = await screen.findByRole('group', { name: 'Project settings' });
     // No days stored: the field is empty and shows the 30-day default.
     const days = within(form).getByRole('spinbutton', { name: 'Keep captured text for' }) as HTMLInputElement;
-    expect([days.value, days.placeholder]).toEqual(['', '30']);
+    expect([days.value, days.placeholder]).toEqual(['', '30 (default)']);
     expect((within(form).getByRole('textbox', { name: 'URL' }) as HTMLInputElement).value).toBe('https://hooks.example.com/bobr');
     expect((within(form).getByRole('combobox', { name: 'Thinking' }) as HTMLSelectElement).value).toBe('low');
     // The members are on Settings > Access, and the page has no Edit: its one filled button saves the form.
