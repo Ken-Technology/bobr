@@ -64,7 +64,8 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
   const list = shape && !none && row ? behind(c, shape, scope, { key: row.key, value: row.value }) : whole;
   // A chart of several measures has a line per measure, which is then the line's key.
   const several = (c.query.measures?.length ?? 0) > 1;
-  // A list of failures says so on its link: it holds every call with an attempt that failed, more than an error rate counts.
+  // A list of failures says so on its link: it holds every call with an attempt that failed, more than an error rate
+  // counts.
   const failing = opensFailed(c, several && row ? row.key : undefined) !== undefined;
   const calls = useApi<CallList>(list?.query ? '/admin/v1/calls' : null, list?.query && { ...list.query, limit: LISTED });
   const found = groupCalls(calls.data?.calls ?? []);

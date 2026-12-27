@@ -4,7 +4,8 @@
 // The sessions page, #/traces/sessions: the sessions of a time range, a table row each (two lines on a
 // phone) that opens the session. It is built as the trace list is (TraceList.tsx), without a peek: the
 // Toolbar (the switch between the pages, the saved views, the range, the search, Add filter, then columns and row
-// height) sits above the ListBody, which holds the DataTable. The range or the dates and the filter text, q, live in the address.
+// height) sits above the ListBody, which holds the DataTable. The range or the dates and the filter text, q, live
+// in the address.
 // The header and the toolbar are the trace list's: the header's "Send a call", and the saved views as the
 // toolbar's first control (TraceViews). A saved view is a view of the trace list, so picking one opens that
 // list; this scope saves none of its own. The footer counts as the trace list's does.
