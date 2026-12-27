@@ -49,10 +49,13 @@ For local development outside tests, `deploy/compose.yaml` runs a Postgres 17 fo
 The web app in `web/` is React and TypeScript, built by Vite. It needs Node 24 (`web/.node-version`) and pnpm, whose version `packageManager` in `web/package.json` pins: Corepack, or a pnpm that reads that field, switches to it by itself.
 
 - `make web`, then `make build`, embeds the app in `bin/bobr`, which serves it at `/`. Without `make web`, the binary serves a page that says how to build it.
-- `cd web && pnpm demo` runs the app on invented fixtures, with no server. `?fixture=signed-out`, `?fixture=key` and `?fixture=no-me` pick other sign-in states.
+- `cd web && pnpm demo` runs the app on invented fixtures, with no server. In the page's query, before the `#`, `?theme=light` or `?theme=dark` picks the theme, `?fixture=signed-out`, `?fixture=key` and `?fixture=no-me` pick other sign-in states, and `?fixture=empty` shows a project with nothing in it. `#/kit` shows every shared part in each of its states.
 - `BOBR_URL=http://127.0.0.1:<port> pnpm dev` runs it against a real bobr.
 - `pnpm gen:api` regenerates `web/src/api/schema.ts` after a change to `api/openapi.yaml`. Never edit that file by hand; CI fails when it is stale.
 - `pnpm typecheck` and `pnpm vitest run <path>` check what you changed.
+- A screen is a folder `web/src/screens/<name>/`; the parts screens share live in `web/src/ui/`, and their styles in `web/src/styles/`. A new page is built from them: `PageHeader`, `Toolbar`, `ListBody`, `DataTable`, `Peek`, `Sheet`, `ObjectEditor`, `StatusMark` and `EntityLink`. [docs/web.md](docs/web.md) says how a screen registers, how a list page and an editor are put together, and how things look.
+- A class is one name for the whole app: `web/src/styles/classClash.test.ts` fails when a kit sheet and a screen's sheet take the same one. A screen builds on the kit's parts inside a class of its own.
+- The tests under `web/src/test/` hold the whole app to one wording and one look: `everyEditor.test.tsx` and `noJsonForAPerson.test.ts` keep JSON out of what a person edits and reads, and `oneLook.test.ts` keeps a linked name and an amount of money drawn one way. `web/src/ui/Toast.wording.test.ts` reads every toast. A new editor adds its row to `everyEditor.test.tsx`.
 
 ### CI
 
