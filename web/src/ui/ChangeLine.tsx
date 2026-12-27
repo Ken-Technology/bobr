@@ -26,7 +26,7 @@ export function ChangeLine({ text, names, breaks }: { text: string; names?: Read
         const kind = names?.get(part);
         const shown = breaks ? nameBreaks(part) : part;
         return kind
-          ? <EntityLink key={i} kind={kind} name={part} preview={false}>{shown}</EntityLink>
+          ? <EntityLink key={i} kind={kind} name={part} mono preview={false}>{shown}</EntityLink>
           : <span key={i} className="mono">{shown}</span>;
       })}
     </>

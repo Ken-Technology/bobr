@@ -6,10 +6,16 @@ import { ICONS } from './icons';
 
 // The icons the screens after the foundation name in their nav entries and headers (docs/web.md).
 const LATER = ['budget', 'gauge', 'flask', 'scale', 'table', 'book', 'users', 'chart', 'bell', 'layers', 'stack', 'pulse'];
+// The icons the refreshed kit names: the header, the chips, the toolbar and the kit page.
+const REFRESH = ['home', 'clock', 'coin', 'columns', 'filter', 'expand', 'terminal', 'grid', 'search', 'check-circle', 'x-circle', 'dash-circle', 'spinner'];
 
 describe('icons', () => {
   it('has the icons later screens need', () => {
     expect(LATER.filter((n) => !(n in ICONS))).toEqual([]);
+  });
+
+  it('has the icons the refreshed kit names', () => {
+    expect(REFRESH.filter((n) => !(n in ICONS))).toEqual([]);
   });
 
   it('draws each icon with strokes only, and no two alike', () => {

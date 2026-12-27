@@ -48,6 +48,19 @@ export const ICONS = {
   layers: '<rect x="3" y="11" width="11" height="10" rx="1.5"/><path d="M6.5 11V8.5A1.5 1.5 0 0 1 8 7h8.5A1.5 1.5 0 0 1 18 8.5V16a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10.5 7V4.5A1.5 1.5 0 0 1 12 3h7.5A1.5 1.5 0 0 1 21 4.5V12a1.5 1.5 0 0 1-1.5 1.5H18"/>',
   stack: '<rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/><rect x="8" y="4" width="8" height="8" rx="1"/>',
   pulse: '<path d="M2 13h4.5L8 10l1.5 3H11l2-9 2.5 16 2-7H22"/>',
+  // The refreshed kit's icons: the home page, the measure chips, a list's toolbar, the peek and the kit page.
+  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  coin: '<ellipse cx="12" cy="7.5" rx="8" ry="3.5"/><path d="M4 7.5v9c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5v-9"/><path d="M4 12c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5"/>',
+  columns: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
+  expand: '<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  'check-circle': '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 9.5"/>',
+  'x-circle': '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+  'dash-circle': '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+  spinner: '<path d="M12 3a9 9 0 1 0 9 9"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;

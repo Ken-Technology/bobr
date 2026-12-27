@@ -35,16 +35,30 @@ describe('kit.css on a phone', () => {
 });
 
 describe('kit.css: one look on every screen', () => {
-  it('draws a linked name in the color of its text with a dotted grey underline, violet with a solid one on hover and focus', async () => {
+  it('draws a linked name plain, in the color of its text, with a thin underline on hover, on focus and while its preview is open', async () => {
     const css = await sheet('kit.css');
+    expect(css).toContain('.ent{color:inherit}');
     expect(css).toContain(
-      '.ent{color:inherit;text-decoration:underline dotted var(--faint);text-decoration-thickness:1px;text-underline-offset:3px;transition:color 150ms var(--ease),text-decoration-color 150ms var(--ease)}',
+      'a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}',
     );
-    expect(css).toContain(
-      'a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{color:var(--violet);text-decoration-style:solid;text-decoration-color:currentColor}',
-    );
+    // Calm rows: no dotted underline at rest, and violet is not a hover color.
+    expect(css).not.toMatch(/\.ent\{[^}]*dotted/);
+    expect(css).not.toMatch(/a\.ent:hover[^{]*\{[^}]*var\(--violet\)/);
     // One place for the look: entity.css draws only the preview card.
     expect(await sheet('entity.css')).not.toMatch(/\.ent\b/);
+  });
+
+  it('keeps the header bar on a phone as it wrapped before, under a crumb line that stays', async () => {
+    const rules = await phoneRules();
+    // shell/sections.css hangs the section tabs 9px below the bar: the bar keeps that padding.
+    expect(rules).toContain('.hdr-bar,.hdr-crumbs + .hdr-bar{flex-wrap:wrap;height:auto;min-height:48px;row-gap:8px;padding:9px 8px 9px 16px}');
+    expect(rules).toContain('.hdr-crumbs{height:34px;padding:8px 8px 0 16px}');
+    expect(rules).not.toContain('.crumb.back');
+    const css = await sheet('kit.css');
+    expect(css).toContain('.crumb-here::after{content:attr(data-label)}');
+    // The name is in the title below, so a line too long for its box cuts the name before it cuts a crumb.
+    expect(css).toContain('.crumb-here{flex-shrink:999;font-weight:500;color:var(--text-2)}');
+    expect(css).toContain('.hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}');
   });
 
   it("keeps a disabled button's fill and ring and fades its label, grey for a red one too", async () => {

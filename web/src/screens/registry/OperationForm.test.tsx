@@ -616,7 +616,8 @@ describe('operation page in words', () => {
     expect(src.textContent).toBe('Inherited: small-1, from group support');
     expect(within(src).getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe('#/models/small-1');
     expect(within(src).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
-    expect([...src.querySelectorAll('a')].every((a) => a.classList.contains('ent') && a.classList.contains('mono'))).toBe(true);
+    // The model is an id, in the code font; the group is a name, plain.
+    expect([...src.querySelectorAll('a')].map((a) => a.className)).toEqual(['ent mono', 'ent']);
   });
 
   it("links the model the Thinking card's warning names, and keeps the line of what each vendor is sent plain", async () => {
@@ -632,7 +633,7 @@ describe('operation page in words', () => {
   it("links each vendor of an operation's settings", async () => {
     renderWithApp({ routes: fixtures, hash: '#/operations/lead.fit' });
     await waitFor(() => expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')).not.toBeNull());
-    expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')?.className).toBe('ent mono');
+    expect(document.querySelector('.rg-set a[href="#/vendors/fake-b"]')?.className).toBe('ent');
   });
 
   it("draws the model's levels in its vendor's words on the Thinking card, and what each vendor is sent", async () => {
@@ -806,8 +807,8 @@ describe('operation page in words', () => {
       'Vendorsfake-a, fake-b', 'Max tokens2,048', 'Temperature0.7', 'PromptNot set',
       'CacheResponse cache on, kept 1 hour, shared by every tenant', 'CaptureOff', 'Eval gateNot set (off)',
     ]);
-    // Each vendor is its name in mono, a link to its page.
-    expect([...settings.querySelector('.rg-kvr dd')!.querySelectorAll('a.ent.mono')].map((a) => a.textContent)).toEqual(['fake-a', 'fake-b']);
+    // Each vendor is its name, plain, a link to its page.
+    expect([...settings.querySelector('.rg-kvr dd')!.querySelectorAll('a')].map((a) => [a.className, a.textContent])).toEqual([['ent', 'fake-a'], ['ent', 'fake-b']]);
     noJson(settings);
     const ab = screen.getByText('A/B test').closest('.card') as HTMLElement;
     expect([...ab.querySelectorAll('.var .spec')].map((s) => s.textContent)).toEqual([
