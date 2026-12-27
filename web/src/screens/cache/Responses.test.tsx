@@ -126,7 +126,8 @@ describe('cache: responses', () => {
     expect(list().textContent).not.toContain('the request has tools');
     expect(rowOf('support.reply').querySelector('small')).toBeNull();
     expect(cells(rowOf('support.reply')).slice(6)).toEqual(['25%', '$4.50']);   // 10 of 10 + 30
-    expect(screen.getByText('2 operations')).toBeTruthy();                      // the list body's count
+    // The list body's count, then the range, as on every list of this section.
+    expect(document.querySelector('.lbody-foot')!.textContent).toBe('2 operationsIn the last 7 days');
   });
 
   it('switches between the two caches in the toolbar, with no second row of tabs', async () => {
@@ -137,7 +138,7 @@ describe('cache: responses', () => {
       [['Responses', 'true'], ['Prompt cache', 'false']]);
     expect(scope.classList.contains('pk-hide')).toBe(true);
     expect(document.querySelector('.tabs.subnav')).toBeNull();   // the header's tabs are the only row
-    expect(document.querySelector('.btn.pri')).toBeNull();       // no filled button on this page
+    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Send a call']);   // the header's
     await user.click(within(scope).getByRole('button', { name: 'Responses' }));
     expect(window.location.hash).toBe('#/cache?range=24h');      // the one that is on does nothing
     await user.click(within(scope).getByRole('button', { name: 'Prompt cache' }));

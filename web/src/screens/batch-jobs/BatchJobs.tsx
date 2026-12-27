@@ -11,7 +11,6 @@ import { count, money } from '../../lib/format';
 import { usePhone } from '../../lib/usePhone';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { Chip, CostChip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
@@ -27,6 +26,7 @@ import { SEARCH_FORMS, SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { SendCall } from '../calls/SendCall';
 import { doneOf, etaOf, type Job, type JobPage, lanesOf, shortId, when } from './batch';
 
 const LIST = '/admin/v1/batch/jobs';
@@ -46,8 +46,8 @@ const HELP = [SEARCH_FORMS.exact];
 // What the plain words search; the id holds the short id.
 const jobText = (j: Job) => [j.id, j.operation, j.created_by];
 const NOUN = ['batch job', 'batch jobs'] as const;
-// The count's word while older jobs wait on the server: "2 batch jobs loaded".
-const LOADED: [string, string] = ['batch job loaded', 'batch jobs loaded'];
+// The count's word while older jobs wait on the server, "2 loaded", as every list of this section says it.
+const LOADED: [string, string] = ['loaded', 'loaded'];
 
 const EMPTY: ListEmpty = {
   icon: 'stack',
@@ -81,21 +81,27 @@ export function DoneBar({ job, words }: { job: Job; words?: string }) {
   );
 }
 
-// Lane is a lane as every batch screen marks it: its name, as the CLI and a route write it, in the kit's neutral
-// chip, with the rows it ran when rows is given, "batch 70". A lane has no colour of its own: its word tells it.
+// Lane is a lane as every batch screen writes it: its name, as the CLI and a route write it, in the secondary tone,
+// with the rows it ran when rows is given, "batch 70". It is a kind of target, so it is no chip and has no colour of
+// its own: its word tells it.
 export function Lane({ lane, rows }: { lane: string; rows?: number }) {
-  return <Chip>{rows === undefined ? lane : `${lane} ${count(rows)}`}</Chip>;
+  return <span className="muted">{rows === undefined ? lane : `${lane} ${count(rows)}`}</span>;
 }
 
-// Lanes is the rows per lane, "sync 30 batch 70"; nothing for a job that has run no row.
+// Lanes is the rows per lane, "sync 30 · batch 70"; nothing for a job that has run no row.
 export function Lanes({ job }: { job: Job }) {
   const lanes = lanesOf(job);
   if (!lanes.length) return null;
-  return (
-    <span className="bj-lanes">
-      {lanes.map((l) => <Lane key={l.lane} lane={l.lane} rows={l.rows} />)}
-    </span>
-  );
+  return <span className="bj-lanes">{lanes.map((l) => `${l.lane} ${count(l.rows)}`).join(' · ')}</span>;
+}
+
+// savingText is what a job saved against sync, "$0.84"; one that cost more than sync has a loss, "−$0.11", with a
+// true minus sign, which is as wide as a digit and does not read as a dash.
+export const savingText = (usd: number): string => (usd < 0 ? `−${money(-usd)}` : money(usd));
+
+// Saving is that amount in a row, a loss in the failing tone.
+function Saving({ usd }: { usd: number }) {
+  return usd < 0 ? <span className="bj-loss">{savingText(usd)}</span> : <>{savingText(usd)}</>;
 }
 
 // columnsAt are the table's columns; now is what the deadline and the ETA are read against. A cell with
@@ -106,11 +112,11 @@ function columnsAt(now: Date, phone: boolean): Column<Job>[] {
     // The icon column is as narrow as its mark, so its header is for a screen reader and the columns menu.
     { key: 'state', header: <span role="img" aria-label="State" />, label: 'State', icon: true, hideable: false, cell: (j) => <StatusMark value={j.state} /> },
     { key: 'job', header: 'Job', mono: true, cell: (j) => shortId(j.id) },
-    { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false, cell: (j) => <EntityLink kind="operation" name={j.operation} variant="tag" /> },
+    { key: 'operation', header: 'Operation', phone: 'line', phoneLabel: false, cell: (j) => <EntityLink kind="operation" name={j.operation} /> },
     { key: 'done', header: 'Done', phone: 'line', cell: (j) => <DoneBar job={j} /> },
     { key: 'lanes', header: 'Lanes', phone: 'hide', cell: (j) => (lanesOf(j).length ? <Lanes job={j} /> : null) },
-    { key: 'cost', header: 'Cost', phone: 'end', phoneLabel: false, cell: (j) => <CostChip usd={j.cost_usd} /> },
-    { key: 'savings', header: 'Savings', align: 'right', phone: 'hide', cell: (j) => money(j.savings_usd) },
+    { key: 'cost', header: 'Cost', align: 'right', phone: 'end', phoneLabel: false, cell: (j) => money(j.cost_usd) },
+    { key: 'savings', header: 'Savings', align: 'right', phone: 'hide', cell: (j) => <Saving usd={j.savings_usd} /> },
     { key: 'hedge', header: <Term help={HEDGE}>Hedge tax</Term>, label: 'Hedge tax', align: 'right', phone: 'hide', cell: (j) => money(j.superseded_usd) },
     // A phone row holds six columns, counted as the table lists them, so the ninth says it stays. The time is UTC,
     // as on Calls and Traces, and the header says so.
@@ -196,9 +202,13 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
     link: { label: 'Clear filters', href: tools.clearHref },
   };
 
+  // The header's "Send a call", as Calls and Traces have it: not while the first page loads or when it failed, and
+  // not beside an empty state, which has a filled button of its own.
+  const send = !!current && current.error === undefined && !waiting && (current.jobs.length > 0 || tools.filtered);
+
   return (
     <div className="bj" ref={root}>
-      <SectionHeader tab="batch" />
+      <SectionHeader tab="batch" actions={send ? <SendCall header /> : undefined} />
       <Toolbar label="Batch jobs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <BatchScope on="jobs" />
         <SearchField {...tools.search} placeholder="Search jobs" help={HELP} />

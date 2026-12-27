@@ -99,6 +99,12 @@ export function rangeWords(r: CrRange): string {
   return r.value === 'dates' || r.value === 'all' ? 'this range' : `the ${rangeLabel(r).toLowerCase()}`;
 }
 
+// rangeFoot is the range as the list's footer says it, after the count: "In the last 7 days", the dates of a custom
+// one, nothing for all time.
+export function rangeFoot(r: CrRange): string | undefined {
+  return r.value === 'all' ? undefined : r.value === 'dates' ? rangeLabel(r) : `In ${rangeWords(r)}`;
+}
+
 // widerOf is the next range to look in when one holds nothing: the last 30 days from a shorter one, then all
 // time; none from all time.
 export function widerOf(r: CrRange): CrRangeName | undefined {

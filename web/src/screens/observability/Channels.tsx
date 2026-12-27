@@ -5,12 +5,17 @@
 // (Edit, Send test, Delete), the sheet that adds and edits one, and where health notifications go. The page above
 // it holds which form is open, in the address: its header has "New channel", and says the page's name, so the card
 // repeats no title. With no channel the card is the empty state, whose New channel is then the page's filled
-// button; the line that says where health notifications go stays under it, and says they go nowhere.
-import { useId, useState } from 'react';
+// button; the line that says where health notifications go stays under it, and says they go nowhere. A row also
+// names what sends to its channel, the alerts and the budgets, each a link to its page: both lists are the reads
+// every screen shares (useObjects), so the page asks for them once.
+import { type ReactNode, useId, useMemo, useState } from 'react';
+import type { ApiObject } from '../../api/types';
+import { useObjects } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
 import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
 import { Select, Switch } from '../../ui/form';
 import { Button, Card, EmptyState, Field } from '../../ui/kit';
 import { MoreMenu } from '../../ui/MoreMenu';
@@ -24,6 +29,18 @@ const TYPES = [{ value: 'webhook', label: 'Webhook' }, { value: 'slack', label: 
 const TYPE_WORD: Record<string, string> = Object.fromEntries(TYPES.map((t) => [t.value, t.label]));
 
 interface Row { name: string; spec: ChannelSpec }
+
+// senders are the names of the objects of one kind that send to each channel, by the channel's name: an alert
+// names its channels in notify, and so does a budget. A map with no prototype, so a channel named "constructor"
+// finds nothing there.
+function senders(list: ApiObject[] | undefined): Record<string, string[]> {
+  const by: Record<string, string[]> = Object.create(null);
+  for (const o of list ?? []) {
+    for (const ch of new Set((o.spec as { notify?: string[] }).notify ?? [])) (by[ch] ??= []).push(o.name);
+  }
+  for (const names of Object.values(by)) names.sort();
+  return by;
+}
 
 // off draws a row that is turned off in the kit's muted row.
 const off = (r: Row) => (r.spec.disabled ? 'dtbl-dim' : undefined);
@@ -45,6 +62,26 @@ export function Channels({ o, edit, onEdit, editHref }: {
   // The health channel the settings name, when it is a channel: a name whose channel is gone names nothing.
   const stored = o.obs.health_channel;
   const hc = stored && Object.hasOwn(channels, stored) ? stored : undefined;
+  // What sends to each channel. An alert that is off is named too: it sends there again once it is on.
+  const alerts = useObjects('alert');
+  const budgets = useObjects('budget');
+  const byAlert = useMemo(() => senders(alerts.data), [alerts.data]);
+  const byBudget = useMemo(() => senders(budgets.data), [budgets.data]);
+  const unread = alerts.error !== undefined || budgets.error !== undefined;
+  const reading = !unread && (alerts.data === undefined || budgets.data === undefined);
+  // usedBy is a row's Used by cell: the alerts, then the budgets, each the kit's tag of its kind, whose icon says
+  // which it is. "Not used" is said only once both lists are read: while one cannot be, the cell says that.
+  const usedBy = (name: string): ReactNode => {
+    const a = byAlert[name] ?? [];
+    const b = byBudget[name] ?? [];
+    if (a.length + b.length === 0) return reading ? null : <span className="muted">{unread ? 'Could not be read' : 'Not used'}</span>;
+    return (
+      <span className="chips">
+        {a.map((n) => <EntityLink key={`alert ${n}`} kind="alert" name={n} variant="tag" title={`Alert ${n}`} />)}
+        {b.map((n) => <EntityLink key={`budget ${n}`} kind="budget" name={n} variant="tag" title={`Budget ${n}`} />)}
+      </span>
+    );
+  };
 
   const columns: Column<Row>[] = [
     // The icon column is as narrow as its icon, so its header is for a screen reader.
@@ -53,12 +90,14 @@ export function Channels({ o, edit, onEdit, editHref }: {
     // Off is written beside the name too: the mark alone would say it only to a pointer over it.
     { key: 'name', header: 'Name', phone: 'title', cell: (r) => r.name,
       after: (r) => (r.spec.disabled ? <Chip size="sm" aria-hidden="true">Off</Chip> : null) },
-    { key: 'type', header: 'Type', phone: 'line', phoneLabel: false, cell: (r) => <Chip>{TYPE_WORD[r.spec.type] ?? r.spec.type}</Chip> },
+    // A type is a plain word in the secondary tone, as a kind is in every list: it is no state and no record.
+    { key: 'type', header: 'Type', phone: 'line', phoneLabel: false, cell: (r) => <span className="muted">{TYPE_WORD[r.spec.type] ?? r.spec.type}</span> },
     // A long address is cut to one line on a wide screen, all of it in its tooltip and in the row's sheet; a phone
     // wraps it.
-    { key: 'to', header: 'Sends to', phone: 'line', phoneLabel: false, maxWidth: '420px',
+    { key: 'to', header: 'Sends to', phone: 'line', phoneLabel: false, maxWidth: '300px',
       cell: (r) => (r.spec.url ? <span className="mono obs-url" title={r.spec.url}>{r.spec.url}</span> : <>URL in secret <span className="mono">{r.spec.url_ref}</span></>) },
     { key: 'signed', header: 'Signed with', phone: 'line', cell: (r) => (r.spec.secret_ref ? <>Secret <span className="mono">{r.spec.secret_ref}</span></> : '') },
+    { key: 'used', header: 'Used by', phone: 'line', cell: (r) => usedBy(r.name) },
   ];
   if (admin) {
     // One menu a row, at the right, under an empty header. On a phone it ends the row's first line.

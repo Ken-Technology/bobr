@@ -6,7 +6,6 @@
 // they are all here. The list holds the target already, so the peek asks the server nothing.
 import type { ReactNode } from 'react';
 import { count, percent } from '../../lib/format';
-import { Chip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
 import { Button, EmptyState, Icon } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
@@ -31,6 +30,11 @@ export function InFlight({ t }: { t: Target }) {
   );
 }
 
+// Source is where a target's numbers come from, a word in the secondary tone: it is no status, a target has none.
+export function Source({ t }: { t: Target }) {
+  return <span className="muted">{sourceOf(t) === 'measured' ? 'Measured' : 'Prior'}</span>;
+}
+
 // lines are the target's facts, each a name and its value; a number the answer or the lane does not have is
 // left out, so no line reads as a dash.
 function lines(t: Target): [string, ReactNode][] {
@@ -43,12 +47,12 @@ function lines(t: Target): [string, ReactNode][] {
   const busy = busyRate(t);
   const all: [string, ReactNode | undefined][] = [
     ['Model', <EntityLink kind="model" name={t.model} variant="tag" />],
-    ['Vendor', <EntityLink kind="vendor" name={t.target.vendor} variant="tag" />],
+    ['Vendor', <EntityLink kind="vendor" name={t.target.vendor} />],
     ['Vendor model', <span className="mono">{t.target.vendor_model}</span>],
     ['Lane', <Lane lane={t.target.lane} />],
     // Counted from 0, as a call's attempts name their tier.
     ['Tier', count(t.tier)],
-    ['Source', <Chip outline>{sourceOf(t) === 'measured' ? 'Measured' : 'Prior'}</Chip>],
+    ['Source', <Source t={t} />],
     ['Samples', samples === undefined ? undefined : count(samples)],
     [`${timed} p50`, p50 === undefined ? undefined : span(p50)],
     [`${timed} p95`, p95 === undefined ? undefined : span(p95)],
