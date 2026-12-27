@@ -489,8 +489,8 @@ func TraceDimensionByName(grain, name string) (DimensionDef, bool) {
 	return DimensionDef{}, false
 }
 
-// ViewPages are the pages a saved view opens.
-var ViewPages = []string{"analytics", "calls", "traces"}
+// ViewPages are the pages a saved view opens. A view of the last one, ViewPageDashboard, is a dashboard.
+var ViewPages = []string{"analytics", "calls", "traces", ViewPageDashboard}
 
 // KindTraceDeletion is the change-only kind a trace deletion writes, with its reason, target and counts.
 const KindTraceDeletion Kind = "trace_deletion"

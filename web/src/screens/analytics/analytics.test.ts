@@ -498,7 +498,8 @@ describe('the demo fixture of task 20', () => {
     const list = async () => ((await call('GET', '/admin/v1/views')).body as { views: SavedView[] }).views;
     const first = await list();
     expect(first.filter((v) => v.owner === '')).toHaveLength(11);
-    expect(first.filter((v) => v.owner === 'ana@example.com')).toHaveLength(2);
+    expect(first.filter((v) => v.owner === 'ana@example.com')).toHaveLength(3);
+    expect(first.filter((v) => v.page === 'dashboard').map((v) => v.name)).toEqual(['support-costs']);
 
     expect((await call('PUT', '/admin/v1/views/my-costs', { page: 'analytics', query: { measures: ['cost_usd'], by: ['model'], window: '7d' } })).status).toBeUndefined();
     expect((await list()).find((v) => v.name === 'my-costs')).toMatchObject({ owner: 'ana@example.com', query: { window: '7d' } });
@@ -509,6 +510,62 @@ describe('the demo fixture of task 20', () => {
     expect((await list()).some((v) => v.name === 'my-costs')).toBe(false);
     const refused = await call('DELETE', `/admin/v1/views/${first[0].name}?shared=true`);
     expect(refused).toEqual({ status: 403, body: { error: { code: 'forbidden', message: 'presets cannot be deleted' } } });
-    expect(await list()).toHaveLength(14);
+    expect(await list()).toHaveLength(15);
+  });
+
+  it('keeps a dashboard and its charts in order, and replaces the list on a PUT', async () => {
+    const routes = viewFixtures();
+    const call = async (method: string, path: string, body?: unknown) => {
+      const r = routes.find((x) => x.method === method && (typeof x.path === 'string' ? x.path === path : x.path.test(path)))!;
+      const req = { method, path, query: new URLSearchParams(), headers: {}, body: body === undefined ? undefined : JSON.stringify(body) };
+      return r.reply(req, typeof r.path === 'string' ? null : path.match(r.path));
+    };
+    const named = async (name: string) =>
+      ((await call('GET', '/admin/v1/views')).body as { views: SavedView[] }).views.find((v) => v.name === name);
+    const seeded = await named('support-costs');
+    expect(seeded).toMatchObject({ page: 'dashboard', owner: 'ana@example.com', query: {} });
+    expect(seeded!.charts!.map((c) => [c.title, c.type, c.span])).toEqual([
+      ['Cost by model', 'line', 2], ['Error rate', 'number', 1], ['Calls by vendor', 'bar', 1],
+    ]);
+
+    const cost = { title: 'Cost', type: 'line', query: { measures: ['cost_usd'], by: ['model'] }, span: 2 };
+    const errs = { title: 'Errors', type: 'number', query: { measures: ['error_rate'] }, span: 1 };
+    const put = await call('PUT', '/admin/v1/views/board', { page: 'dashboard', charts: [cost, errs] });
+    expect(put).toMatchObject({ body: { page: 'dashboard', query: {}, charts: [cost, errs] } });
+    await call('PUT', '/admin/v1/views/board', { page: 'dashboard', charts: [errs, cost] });
+    expect((await named('board'))!.charts).toEqual([errs, cost]);
+    // No chart: the dashboard stays, with no charts key, as the server answers it.
+    await call('PUT', '/admin/v1/views/board', { page: 'dashboard' });
+    expect(await named('board')).toMatchObject({ page: 'dashboard', query: {} });
+    expect('charts' in (await named('board'))!).toBe(false);
+    // A view of one query answers no charts key either.
+    await call('PUT', '/admin/v1/views/plain', { page: 'analytics', query: { measures: ['calls'] } });
+    expect('charts' in (await named('plain'))!).toBe(false);
+  });
+
+  it('refuses a dashboard the server refuses, with its message', async () => {
+    const put = viewFixtures().find((r) => r.method === 'PUT')!;
+    const refuse = async (body: unknown) => {
+      const path = '/admin/v1/views/bad';
+      const reply = await put.reply({ method: 'PUT', path, query: new URLSearchParams(), headers: {}, body: JSON.stringify(body) }, path.match(put.path)!);
+      return [reply.status, (reply.body as { error: { message: string } }).error.message];
+    };
+    const ok = { title: 'T', type: 'bar', query: { measures: ['calls'] }, span: 1 };
+    expect(await refuse({ page: 'charts', query: { measures: ['calls'] } })).toEqual([400, 'page must be analytics, calls, traces or dashboard']);
+    expect(await refuse({ page: 'dashboard', query: { measures: ['calls'] }, charts: [ok] })).toEqual([400, 'a dashboard holds charts, not a query']);
+    expect(await refuse({ page: 'analytics', query: { measures: ['calls'] }, charts: [ok] })).toEqual([400, 'only a dashboard holds charts (page dashboard)']);
+    expect(await refuse({ page: 'dashboard', charts: Array.from({ length: 25 }, () => ok) })).toEqual([400, 'a dashboard holds at most 24 charts']);
+    expect(await refuse({ page: 'dashboard', charts: [ok, { ...ok, title: ' ' }] })).toEqual([400, 'charts[1].title is empty']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, type: 'pie' }] })).toEqual([400, 'charts[0].type must be line, bar, number or table']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, span: 3 }] })).toEqual([400, 'charts[0].span must be 1 or 2']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, query: {} }] })).toEqual([400, 'charts[0]: query.measures needs at least one measure']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, query: { measures: ['calls'], saved: 'x' } }] })).toEqual([400, 'charts[0]: a view cannot run another view']);
+  });
+
+  it('does not run a dashboard as a saved query', () => {
+    const board: SavedView = { project: 'demo', name: 'board', owner: 'ana@example.com', page: 'dashboard', query: {}, updated_by: 'ana@example.com' };
+    expect(answer({ saved: 'board' }, Date.now(), [board])).toEqual({
+      status: 400, body: { error: { code: 'invalid', message: 'view board is a dashboard: it holds charts, not one query' } },
+    });
   });
 });

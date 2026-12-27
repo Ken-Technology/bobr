@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -19,7 +20,8 @@ import (
 
 // Saved views: named queries and the page they open. A personal view belongs to the caller (Principal.Name); a
 // shared one has owner "" and needs change to write. The presets are built-in shared views that are never stored
-// and cannot be changed or deleted. A view is not config: its writes change no call and have no audit row.
+// and cannot be changed or deleted. A view is not config: its writes change no call and have no audit row. A
+// dashboard is a view of page dashboard: it holds charts, each with its own query, and no query of its own.
 
 // viewBodyLimit is the most a PUT /admin/v1/views/{name} body may hold.
 const viewBodyLimit = 64 << 10
@@ -121,10 +123,11 @@ func (a *API) getView(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// viewInput is the body of PUT /admin/v1/views/{name}.
+// viewInput is the body of PUT /admin/v1/views/{name}. A dashboard sends charts and no query.
 type viewInput struct {
-	Page  string         `json:"page"`
-	Query core.QuerySpec `json:"query"`
+	Page   string                `json:"page"`
+	Query  core.QuerySpec        `json:"query"`
+	Charts []core.DashboardChart `json:"charts"`
 }
 
 // putView creates or replaces a view: the caller's own, or with shared=true the shared one, which needs change.
@@ -150,8 +153,11 @@ func (a *API) putView(w http.ResponseWriter, r *http.Request) {
 		writeError(w, FormatAdmin, http.StatusBadRequest, "invalid", err.Error())
 		return
 	}
-	v := core.View{Project: p.Project, Name: name, Owner: p.Name, Page: in.Page, Query: in.Query,
+	v := core.View{Project: p.Project, Name: name, Owner: p.Name, Page: in.Page, Query: in.Query, Charts: in.Charts,
 		UpdatedAt: a.p.Clock.Now().UTC().Truncate(time.Microsecond), UpdatedBy: p.Name}
+	if len(v.Charts) == 0 {
+		v.Charts = nil // the answer is what a read gives
+	}
 	if shared {
 		v.Owner = ""
 	}
@@ -162,12 +168,45 @@ func (a *API) putView(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// checkViewInput checks a view's page and query. The where text is stored as written: the query parses it.
+// checkViewInput checks a view's page, then its query, or for a dashboard its charts: no query of its own, at most
+// core.MaxDashboardCharts charts, each with a title, a type, a span and a query a view could hold.
 func checkViewInput(in viewInput) error {
-	q := in.Query
 	if !slices.Contains(core.ViewPages, in.Page) {
-		return errors.New("page must be analytics, calls or traces")
+		return errors.New("page must be analytics, calls, traces or dashboard")
 	}
+	if in.Page != core.ViewPageDashboard {
+		if len(in.Charts) > 0 {
+			return errors.New("only a dashboard holds charts (page dashboard)")
+		}
+		return checkViewQuery(in.Query)
+	}
+	// Every field of a query is left out of its JSON when empty, so an empty one is "{}".
+	if b, _ := json.Marshal(in.Query); string(b) != "{}" {
+		return errors.New("a dashboard holds charts, not a query")
+	}
+	if len(in.Charts) > core.MaxDashboardCharts {
+		return errors.New("a dashboard holds at most " + strconv.Itoa(core.MaxDashboardCharts) + " charts")
+	}
+	for i, c := range in.Charts {
+		at := "charts[" + strconv.Itoa(i) + "]"
+		switch {
+		case strings.TrimSpace(c.Title) == "":
+			return errors.New(at + ".title is empty")
+		case !slices.Contains(core.ChartTypes, c.Type):
+			return errors.New(at + ".type must be line, bar, number or table")
+		case c.Span != 1 && c.Span != 2:
+			return errors.New(at + ".span must be 1 or 2")
+		}
+		if err := checkViewQuery(c.Query); err != nil {
+			return errors.New(at + ": " + err.Error())
+		}
+	}
+	return nil
+}
+
+// checkViewQuery checks the query of a view or of a dashboard's chart. The where text is stored as written: the
+// query parses it.
+func checkViewQuery(q core.QuerySpec) error {
 	if q.Saved != "" {
 		return errors.New("a view cannot name another view (query.saved)")
 	}
@@ -241,11 +280,15 @@ func (a *API) deleteView(w http.ResponseWriter, r *http.Request) {
 
 // savedQuery returns the query of the view q.Saved names for p (own, then shared, then preset), with every
 // field q sets laid over it and Saved cleared. A view's window becomes a since of now minus the window, unless q
-// sets since; Window is cleared either way. No such view: an error wrapping core.ErrNotFound.
+// sets since; Window is cleared either way. No such view: an error wrapping core.ErrNotFound. A dashboard is
+// ErrInvalid: it holds charts, not one query.
 func (a *API) savedQuery(ctx context.Context, p core.Principal, q core.QuerySpec) (core.QuerySpec, error) {
 	v, err := a.findView(ctx, p, q.Saved, false)
 	if err != nil {
 		return q, err
+	}
+	if v.Page == core.ViewPageDashboard {
+		return q, core.Errorf(core.ErrInvalid, "view %s is a dashboard: it holds charts, not one query", v.Name)
 	}
 	out := v.Query
 	for _, f := range []struct{ dst, src *string }{
