@@ -28,6 +28,7 @@ import { navigate } from '../shell/route';
 import { allColumns, useFolds } from './columns';
 import { Flag } from './Flag';
 import { Button, EmptyState, Icon } from './kit';
+import { saySort } from './listSort';
 import '../styles/datatable.css';
 
 // cellOrNone is a cell as drawn: an empty cell (nothing, '', or a lone '-') is the faint en dash every list
@@ -531,6 +532,25 @@ export function DataTable<R>(p: {
       for (const el of controlsOf(tr)) if (el !== stop && el.tabIndex >= 0) el.tabIndex = -1;
     }
   });
+  // What the table sorts by is said to the toolbar's Filters sheet (ui/listSort.ts): on a phone the list's toolbar
+  // offers the sort there, and marks this table data-sort-in, so the bar of sort buttons over the rows is not
+  // drawn twice. The columns are the ones the phone's bar holds: those that sort and that a phone row shows. A
+  // brief table has no bar, and says nothing.
+  const sorts = p.brief ? [] : columns.filter((c, j) => c.sort && place[j] !== 'hide');
+  const sortsSame = `${p.label}\n${sorts.map((c) => `${c.key} ${typeof c.header === 'string' ? c.header : c.label ?? ''}`).join('\n')}\n${sortCol?.key ?? ''} ${desc}`;
+  useLayoutEffect(() => {
+    if (!table.current || !sorts.length) return saySort(id, undefined);
+    saySort(id, {
+      label: p.label,
+      table: table.current,
+      columns: sorts.map((c) => ({ key: c.key, header: headed(c.header) && typeof c.header !== 'object' ? c.header : c.label ?? c.header, on: sortCol?.key === c.key, desc })),
+      sortBy: (key) => {
+        const c = columns.find((x) => x.key === key && x.sort);
+        if (c) sortBy(c);
+      },
+    }, sortsSame);
+  });
+  useEffect(() => () => saySort(id, undefined), [id]);
   // A brief table is short and sits in a card: nothing scrolls under a header there.
   const sticky = p.stickyHeader && !p.brief;
 

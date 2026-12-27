@@ -8,15 +8,17 @@
 // from how the list starts: a list may start with columns off, and those are no choice to undo.
 // LayoutMenu is the button after it, the last of the toolbar: the list's row height, comfortable or compact, which
 // ui/columns.ts's useDensity keeps per list and DataTable's density prop draws.
-// Neither is drawn on a phone: every row is the phone row there, with no columns to pick and one height, and the
-// toolbar's end box, empty, is not drawn either (styles/toolbar.css).
-import { type ReactElement, useRef, useState } from 'react';
+// Neither is drawn in a phone's toolbar row: every row is the phone row there, with no columns to pick, and the
+// toolbar's end box, empty, is not drawn either (styles/toolbar.css). The row height is drawn in the toolbar's
+// Filters sheet, as a switch under its name (ui/Toolbar.tsx, InFilters).
+import { type ReactElement, useContext, useRef, useState } from 'react';
 import { count } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
 import type { Density } from './columns';
 import { ICONS } from './icons';
-import { Button, Icon, IconButton, type IconName } from './kit';
+import { Button, Icon, IconButton, type IconName, Segmented } from './kit';
 import { Popover } from './Popover';
+import { InFilters } from './Toolbar';
 
 export interface ColumnsMenuProps {
   columns: { key: string; label: string; fixed?: boolean }[];
@@ -87,7 +89,18 @@ const DENSITIES: { value: Density; label: string }[] = [{ value: 'comfortable', 
 // height the list has, and its menu offers the two, the one in use ticked.
 export function LayoutMenu({ density, onDensity }: { density: Density; onDensity(d: Density): void }): ReactElement | null {
   const phone = usePhone();
+  const inFilters = useContext(InFilters);
   const now = DENSITIES.find((d) => d.value === density) ?? DENSITIES[0];
+  // A phone's row has no room for it. In the toolbar's Filters sheet it is drawn whole: its name and the two
+  // heights as a switch, since a phone row is closer or wider with it too.
+  if (phone && inFilters) {
+    return (
+      <>
+        <div className="tbs-l">Row height</div>
+        <Segmented label="Row height" value={now.value} options={DENSITIES} onChange={onDensity} />
+      </>
+    );
+  }
   if (phone) return null;
   return (
     <Popover label="Row height" role="menu" align="end" button={(b) => <IconButton icon="rows" label={`Row height: ${now.label}`} {...b} />}>
