@@ -559,7 +559,153 @@ describe('the demo fixture of task 20', () => {
     expect(await refuse({ page: 'dashboard', charts: [{ ...ok, type: 'pie' }] })).toEqual([400, 'charts[0].type must be line, bar, number or table']);
     expect(await refuse({ page: 'dashboard', charts: [{ ...ok, span: 3 }] })).toEqual([400, 'charts[0].span must be 1 or 2']);
     expect(await refuse({ page: 'dashboard', charts: [{ ...ok, query: {} }] })).toEqual([400, 'charts[0]: query.measures needs at least one measure']);
-    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, query: { measures: ['calls'], saved: 'x' } }] })).toEqual([400, 'charts[0]: a view cannot run another view']);
+    expect(await refuse({ page: 'dashboard', charts: [{ ...ok, query: { measures: ['calls'], saved: 'x' } }] }))
+      .toEqual([400, 'charts[0]: a view cannot name another view (query.saved)']);
+  });
+
+  // send is one PUT to the demo: the status and the error's message, or the stored view. A string is sent as it is.
+  const sender = () => {
+    const put = viewFixtures().find((r) => r.method === 'PUT')!;
+    return async (body: unknown, path = '/admin/v1/views/mine'): Promise<[number, unknown]> => {
+      const text = typeof body === 'string' ? body : JSON.stringify(body);
+      const reply = await put.reply({ method: 'PUT', path, query: new URLSearchParams(), headers: {}, body: text }, path.match(put.path)!);
+      const error = (reply.body as { error?: { code: string; message: string } }).error;
+      if (error) expect(error.code).toBe('invalid');
+      return [reply.status ?? 200, error ? error.message : reply.body];
+    };
+  };
+  const ok = { title: 'T', type: 'bar', query: { measures: ['calls'] }, span: 1 };
+  const board = (query: unknown, more: Record<string, unknown> = {}) => ({ page: 'dashboard', charts: [{ ...ok, query, ...more }] });
+  // readJSON's words (internal/api/errors.go) before what Go's encoding/json says of the body.
+  const NOT_JSON = 'the body is not the JSON this route takes: json: ';
+
+  // Each message is the server's own: checkViewInput and checkViewQuery in internal/api/views.go.
+  it('answers a PUT the server refuses with the server\'s status and message', async () => {
+    const send = sender();
+    expect(await send(board({ measures: ['calls'], by: ['operation', 'model', 'vendor'] }))).toEqual([400, 'charts[0]: query.by takes at most two dimensions']);
+    expect(await send(board({ measures: ['calls'], window: '7d', until: '2026-11-24T11:00:00Z' })))
+      .toEqual([400, 'charts[0]: a view takes window or until, not both']);
+    expect(await send(board({ measures: ['calls'], window: '7d', since: '2026-11-23T11:00:00Z' })))
+      .toEqual([400, 'charts[0]: a view takes window or since, not both']);
+    expect(await send(board({ measures: ['calls'] }, { nope: 1 }))).toEqual([400, `${NOT_JSON}unknown field "nope"`]);
+    expect(await send(board({ measures: ['calls'], nope: 1 }))).toEqual([400, `${NOT_JSON}unknown field "nope"`]);
+    expect(await send({ page: 'dashboard', nope: 1 })).toEqual([400, `${NOT_JSON}unknown field "nope"`]);
+    expect(await send(board({ measures: ['calls'], saved: 'x' }))).toEqual([400, 'charts[0]: a view cannot name another view (query.saved)']);
+    expect(await send(board({ measures: ['calls'], window: '1w' }))).toEqual([400, 'charts[0]: query.window takes a duration like 1h or 7d']);
+    expect(await send(board({ measures: ['calls', 'nope'] }))).toEqual([400, 'charts[0]: unknown measure nope']);
+    expect(await send(board({ measures: ['calls'], by: ['nope'] }))).toEqual([400, 'charts[0]: unknown dimension nope']);
+    // A view of one query follows the same rules, with no chart's place before the message.
+    expect(await send({ page: 'analytics', query: {} })).toEqual([400, 'query.measures needs at least one measure']);
+    expect(await send({ page: 'analytics' })).toEqual([400, 'query.measures needs at least one measure']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], saved: 'x' } })).toEqual([400, 'a view cannot name another view (query.saved)']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], by: ['operation', 'model', 'vendor'] } }))
+      .toEqual([400, 'query.by takes at most two dimensions']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], window: '24h', until: '2026-11-24T11:00:00Z' } }))
+      .toEqual([400, 'a view takes window or until, not both']);
+    // The server's order: the saved view, the measures, the by, then the window.
+    expect(await send({ page: 'analytics', query: { saved: 'x', measures: ['nope'], by: ['a', 'b', 'c'], window: '1w' } }))
+      .toEqual([400, 'a view cannot name another view (query.saved)']);
+    expect(await send({ page: 'analytics', query: { measures: ['nope'], by: ['a', 'b', 'c'], window: '1w' } })).toEqual([400, 'unknown measure nope']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], by: ['a', 'b', 'c'], window: '1w' } }))
+      .toEqual([400, 'query.by takes at most two dimensions']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], by: ['nope'], window: '1w' } })).toEqual([400, 'unknown dimension nope']);
+    expect(await send({ page: 'analytics', query: { measures: ['calls'], window: '1w', since: '2026-11-23T11:00:00Z' } }))
+      .toEqual([400, 'query.window takes a duration like 1h or 7d']);
+    // The name comes before the body.
+    expect(await send({ page: 'nope' }, '/admin/v1/views/Bad'))
+      .toEqual([400, "a view name is 1 to 128 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit"]);
+  });
+
+  it('takes a by of the first measure\'s grain, and no key that only filters', async () => {
+    const send = sender();
+    const view = (measures: string[], by: string[]) => send({ page: 'traces', query: { measures, by } });
+    expect((await view(['traces'], ['trace_name', 'release']))[0]).toBe(200);
+    expect((await view(['spans'], ['operation', 'tool']))[0]).toBe(200);
+    expect((await view(['calls'], ['operation', 'family']))[0]).toBe(200);
+    expect(await view(['traces'], ['operation'])).toEqual([400, 'unknown dimension operation']);
+    expect(await view(['spans'], ['trace_name'])).toEqual([400, 'unknown dimension trace_name']);
+    expect(await view(['calls'], ['trace_name'])).toEqual([400, 'unknown dimension trace_name']);
+    expect(await view(['calls'], ['trace_id'])).toEqual([400, 'unknown dimension trace_id']);
+    expect(await view(['spans'], ['session'])).toEqual([400, 'unknown dimension session']);
+    // A view that mixes grains saves: its query answers why when it runs.
+    expect((await view(['calls', 'traces'], ['operation']))[0]).toBe(200);
+  });
+
+  it('reads a window as the server does: a whole number, then m, h or d', async () => {
+    const send = sender();
+    const view = (window: string) => send({ page: 'analytics', query: { measures: ['calls'], window } });
+    for (const window of ['1h', '7d', '90m', '0d', '007d', '106751d', '153722867m']) expect([window, (await view(window))[0]]).toEqual([window, 200]);
+    for (const window of ['7', 'd', '1w', '-1d', '+1d', '1.5h', '7 d', ' 7d', '7D', '106752d', '153722868m', '9'.repeat(30) + 'd']) {
+      expect([window, ...(await view(window))]).toEqual([window, 400, 'query.window takes a duration like 1h or 7d']);
+    }
+  });
+
+  it('takes what the server takes: a dashboard whose own query is empty, and stores a query as the server writes it', async () => {
+    const send = sender();
+    for (const query of [{ measures: [] }, { where: '' }, { by: [], limit: 0, raw: false, grain: '' }, null]) {
+      const [status, view] = await send({ page: 'dashboard', query, charts: [ok] });
+      expect([status, JSON.stringify((view as SavedView).query)]).toEqual([200, '{}']);
+      expect((view as SavedView).charts).toEqual([ok]);
+    }
+    expect(await send({ page: 'dashboard', query: { where: 'vendor:fake-a' } })).toEqual([400, 'a dashboard holds charts, not a query']);
+    expect(await send({ page: 'dashboard', query: { limit: 5 } })).toEqual([400, 'a dashboard holds charts, not a query']);
+    // What is empty is left out of the stored query, as the server's JSON leaves it out; null is as if not sent.
+    const [, plain] = await send({ page: 'analytics', charts: null, query: { measures: ['calls'], by: [], where: '', limit: 0, raw: false, window: null } });
+    expect(JSON.stringify((plain as SavedView).query)).toBe('{"measures":["calls"]}');
+    expect('charts' in (plain as SavedView)).toBe(false);
+    const [, chart] = await send(board({ measures: ['calls'], where: '', order: '-calls', limit: 5, raw: true }));
+    expect(JSON.stringify((chart as SavedView).charts![0].query)).toBe('{"measures":["calls"],"order":"-calls","limit":5,"raw":true}');
+  });
+
+  it('answers 400 for a body that is not a view, and never throws', async () => {
+    const send = sender();
+    const field = (kind: string, at: string, type: string) => `${NOT_JSON}cannot unmarshal ${kind} into Go struct field viewInput.${at} of type ${type}`;
+    expect(await send({ page: 'dashboard', charts: {} })).toEqual([400, field('object', 'charts', '[]core.DashboardChart')]);
+    expect(await send({ page: 'dashboard', charts: 'x' })).toEqual([400, field('string', 'charts', '[]core.DashboardChart')]);
+    expect(await send({ page: 'dashboard', charts: 5 })).toEqual([400, field('number', 'charts', '[]core.DashboardChart')]);
+    expect(await send({ page: 'dashboard', charts: true })).toEqual([400, field('bool', 'charts', '[]core.DashboardChart')]);
+    // null is Go's zero value: a chart with no title, and no charts at all.
+    expect(await send({ page: 'dashboard', charts: [null] })).toEqual([400, 'charts[0].title is empty']);
+    expect((await send({ page: 'dashboard', charts: null }))[0]).toBe(200);
+    expect(await send('null')).toEqual([400, 'page must be analytics, calls, traces or dashboard']);
+    expect(await send({ page: 'dashboard', charts: [ok, 5] })).toEqual([400, `${NOT_JSON}cannot unmarshal number into viewInput.charts.1 of type core.DashboardChart`]);
+    expect(await send({ page: 'dashboard', charts: [[]] })).toEqual([400, `${NOT_JSON}cannot unmarshal array into viewInput.charts.0 of type core.DashboardChart`]);
+    expect(await send(board(ok.query, { title: 5 }))).toEqual([400, field('number', 'charts.0.title', 'string')]);
+    expect(await send(board(ok.query, { title: ['T'] }))).toEqual([400, field('array', 'charts.0.title', 'string')]);
+    expect(await send(board(ok.query, { type: {} }))).toEqual([400, field('object', 'charts.0.type', 'string')]);
+    expect(await send(board(ok.query, { span: '1' }))).toEqual([400, field('string', 'charts.0.span', 'int')]);
+    expect(await send(board(ok.query, { span: 1.5 }))).toEqual([400, field('number 1.5', 'charts.0.span', 'int')]);
+    expect(await send(board([]))).toEqual([400, field('array', 'charts.0.query', 'core.QuerySpec')]);
+    expect(await send(board({ measures: 'calls' }))).toEqual([400, field('string', 'charts.0.query.measures', '[]string')]);
+    expect(await send(board({ measures: [1] }))).toEqual([400, `${NOT_JSON}cannot unmarshal number into viewInput.charts.0.query.measures.0 of type string`]);
+    expect(await send(board({ measures: ['calls'], raw: 'yes' }))).toEqual([400, field('string', 'charts.0.query.raw', 'bool')]);
+    expect(await send(board({ measures: ['calls'], since: 5 }))).toEqual([400, field('number', 'charts.0.query.since', 'time.Time')]);
+    expect(await send({ page: 5 })).toEqual([400, field('number', 'page', 'string')]);
+    expect(await send({ page: 'analytics', query: 'x' })).toEqual([400, field('string', 'query', 'core.QuerySpec')]);
+    expect(await send('[]')).toEqual([400, `${NOT_JSON}cannot unmarshal array into Go value of type api.viewInput`]);
+    expect(await send('"x"')).toEqual([400, `${NOT_JSON}cannot unmarshal string into Go value of type api.viewInput`]);
+    // The first thing wrong in the body is the one named, as the server reads it.
+    expect(await send(board(ok.query, { title: 5, nope: 1 }))).toEqual([400, field('number', 'charts.0.title', 'string')]);
+    expect(await send({ page: 'dashboard', charts: [{ nope: 1, title: 5 }] })).toEqual([400, `${NOT_JSON}unknown field "nope"`]);
+    expect(await send({ constructor: 1, page: 'dashboard' })).toEqual([400, `${NOT_JSON}unknown field "constructor"`]);
+    // A time is RFC 3339; Go's message goes on to name the part it could not read.
+    expect(await send(board({ measures: ['calls'], since: 'soon' })))
+      .toEqual([400, 'the body is not the JSON this route takes: parsing time "soon" as "2006-01-02T15:04:05Z07:00"']);
+    expect((await send(board({ measures: ['calls'], since: '2026-11-23T11:00:00.5+02:00', until: '2026-11-24T11:00:00Z' })))[0]).toBe(200);
+    // No body, a body that is not JSON, and one over the server's 64 KiB.
+    expect(await send('')).toEqual([400, 'the body is empty; send a JSON object']);
+    expect(await send('  \n')).toEqual([400, 'the body is empty; send a JSON object']);
+    const [status, message] = await send('{"page":');
+    expect([status, String(message).startsWith('the body is not the JSON this route takes: ')]).toEqual([400, true]);
+    expect(await send(board(ok.query, { title: 'T'.repeat(66_000) }))).toEqual([400, 'the body is larger than 65536 bytes']);
+    // Nothing a refused PUT sent is stored.
+    const list = viewFixtures();
+    const put = list.find((r) => r.method === 'PUT')!;
+    const path = '/admin/v1/views/mine';
+    await put.reply({ method: 'PUT', path, query: new URLSearchParams(), headers: {}, body: JSON.stringify({ page: 'dashboard', charts: [null] }) }, path.match(put.path)!);
+    const views = ((await list.find((r) => r.method === 'GET')!.reply({ method: 'GET', path: '/admin/v1/views', query: new URLSearchParams(), headers: {} }, null))
+      .body as { views: SavedView[] }).views;
+    expect(views.some((v) => v.name === 'mine')).toBe(false);
   });
 
   it('does not run a dashboard as a saved query', () => {
