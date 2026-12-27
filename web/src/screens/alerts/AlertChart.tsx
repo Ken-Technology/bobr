@@ -2,17 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // An alert's chart of the last 24 hours: one line per series, by hour, and the threshold dashed across. The
-// alert's peek draws it from the stored alert, and the alert's sheet from the draft, in its preview and in a
-// chart card (Preview): the query is asked again only when the measure, the filter or by change, and the
+// alert's peek draws it from the stored alert, and the alert's sheet from the draft, in its preview (Preview),
+// both in a chart card: the query is asked again only when the measure, the filter or by change, and the
 // threshold line follows the condition without one.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
-import { dateShort, timeOfDay } from '../../lib/format';
+import { dateTime, timeOfDay } from '../../lib/format';
 import { axisText } from '../../ui/charts/axis';
 import { LineChart } from '../../ui/charts/LineChart';
 import { ChartCard } from '../../ui/ChartCard';
+import { Icon } from '../../ui/kit';
 import {
-  type AlertSpec, buckets, chartQuery, formatValue, lastHourOpen, type Line, measureTitle, measureWords, minutesOf, minutesWords, type QueryResult,
+  type AlertSpec, buckets, chartQuery, formatValue, lastHourOpen, lastWords, type Line, measureTitle, measureWords, minutesOf, type QueryResult,
   seriesFrom, unitOf, valueText,
 } from './alerts';
 
@@ -61,8 +62,7 @@ export function Chart({ name, spec, errorText = (m) => m, links }: {
 // legend shows only when the alert splits by a key; without one the single line is named by the measure. A
 // point's value in the tooltip is the measure's own, also with compare: a point on the line is not a
 // percent change. The tooltip's heading carries the date: the chart spans 24 hours, so its first and its last
-// hour are the same time of day. The chart stands outside a chart card, so it asks for the table of its values
-// itself (table): a row per hour, for a screen reader.
+// hour are the same time of day. The chart has the table of its values, a row per hour, for a screen reader.
 function Plot({ spec, hours, open, lines, additive, links }: {
   spec: AlertSpec;
   hours: string[];
@@ -86,7 +86,7 @@ function Plot({ spec, hours, open, lines, additive, links }: {
         format={(v) => formatValue(v, spec.measure)}
         axis={(v) => axisText(v, unit)}
         tick={(b) => timeOfDay(b).slice(0, 5)}
-        when={(b) => `${dateShort(b)}, ${timeOfDay(b).slice(0, 5)}`}
+        when={dateTime}
         table
         threshold={threshold === undefined ? undefined : { value: threshold, label: `Threshold ${valueText(threshold, spec)}` }}
         height={168}
@@ -95,14 +95,18 @@ function Plot({ spec, hours, open, lines, additive, links }: {
         links={links}
       />
       {spec.compare && (
-        <p className="al-note">
-          The threshold is a percent change against {spec.compare === 'week' ? 'the same window last week' : 'the previous window'}, so the
-          chart has no threshold line.
+        <p className="note">
+          <Icon name="info" size={14} />
+          <span>
+            The threshold is a percent change against {spec.compare === 'week' ? 'the same window last week' : 'the previous window'}, so the
+            chart has no threshold line.
+          </span>
         </p>
       )}
       {!spec.compare && !hourly && minutes !== undefined && (
-        <p className="al-note">
-          Each point is an hour of {measureWords(spec.measure)} and the rule counts {minutesWords(spec.window)}, so the chart has no threshold line.
+        <p className="note">
+          <Icon name="info" size={14} />
+          <span>Each point is an hour of {measureWords(spec.measure)} and the rule counts {lastWords(spec.window)}, so the chart has no threshold line.</span>
         </p>
       )}
     </div>

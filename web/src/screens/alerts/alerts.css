@@ -3,21 +3,22 @@
 
 /* The alerts screen. Every rule sits under .al, the screen's root, so nothing reaches another screen. */
 .al{display:flex;flex-direction:column;flex:1;min-height:0}
-.al .al-sub{display:block;font-size:12px;font-weight:400;color:var(--muted)}
 .al .al-warn{color:var(--amber)}
-.al .al-bad{margin:0 0 14px;padding:8px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;overflow-wrap:anywhere}
-.al .al-note{margin:0 0 14px;font-size:13px;color:var(--muted)}
 .al .al-msg{font-size:13px;color:var(--muted)}
+/* what a failed write or a failed read says: the kit's error line (field-err), in its place */
+.al .al-err{margin:0 0 14px;font-size:13px;overflow-wrap:anywhere}
 
-/* the list: the cells of the shared table */
-.al .al-rule{color:var(--text-2)}
-.al .al-when{color:var(--muted)}
+/* the list: the cells of the shared table. Every row is one line: the value keeps "<n> series" beside it, and
+   the time of the last change does not wrap. The rule is cut by the table (Column cut). */
+.al .al-value{white-space:nowrap}
+.al .al-sub{margin-left:6px;font-size:12px;font-weight:400;color:var(--muted)}
+.al .al-when{color:var(--muted);white-space:nowrap}
+@media (min-width:768px){
+  /* the channels stay on the row's one line too; on a phone they wrap inside the row's second line */
+  .al .dtbl .chips{flex-wrap:nowrap}
+}
 /* a filter that is more than one record, as written: cut inside its chip, whole in its tooltip */
 .al .al-where{display:block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media (max-width:767px){
-  /* a phone row's second line is one line: "<n> series" follows the value */
-  .al .al-sub{display:inline;margin-left:6px}
-}
 /* the bulk drawers */
 .al-bulk-hint{margin:0;font-size:13px;color:var(--muted)}
 .al-bulk-names{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}
@@ -25,26 +26,28 @@
 /* the panel */
 .al .al-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
 .al .al-words{margin:0 0 14px;font-size:14px;font-weight:500}
-.al .al-dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0 0 16px;padding:10px 12px;list-style:none;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
-.al .al-dl li{display:contents}
-.al .al-dl li > span:first-child{color:var(--muted)}
-.al .al-dl li > span:last-child{overflow-wrap:anywhere}
+/* the kit's note lines (.note), one under the other, and the kit's rows of keys and values (.kv) */
+.al .al-notes{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.al .al-kv{margin-bottom:16px}
 .al .al-actions{margin-bottom:18px}
 .al .al-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .al .al-form{display:flex;flex-direction:column;gap:10px;margin-top:10px;padding:12px;border-radius:10px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
 .al .al-form-t{margin:0;font-size:13px;font-weight:500}
-.al .al-actions .al-bad{margin:10px 0 0}
-.al .al-h{margin:0 0 8px;font-size:12.5px;font-weight:600;color:var(--text)}
+.al .al-actions .al-err{margin:10px 0 0}
 
-/* the chart: the kit's LineChart (styles/charts.css); here its place, and its waiting and message states */
-.al .al-chart{margin-bottom:20px}
+/* the chart: the kit's LineChart (styles/charts.css) in the kit's chart card; here its waiting and message
+   states, and the line under it that says why it has no threshold */
 .al .al-chart.al-wait{height:160px}
-.al .al-chart.al-msg{padding:24px 0;text-align:center}
-.al .al-chart .al-note{margin:8px 0 0}
+.al .al-chart.al-msg{margin:0;padding:24px 0;text-align:center}
+.al .al-chart .note{margin-top:10px}
+/* the events under the peek's card: the card's own edge divides them, so the section draws no rule of its own */
+.al .al-sec{padding:18px 0 0;border-top:0}
+.al .al-sec .fsec-body{gap:0;margin-top:6px}
 
 /* the events */
 .al .al-events{margin:0;padding:0;list-style:none}
 .al .al-ev{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-top:1px solid var(--line);font-size:13px}
+.al .al-ev:first-child{border-top:0}
 .al .al-ev1{display:flex;flex-wrap:wrap;gap:4px 10px}
 .al .al-ev2{color:var(--text-2)}
 .al .al-ev3{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--muted)}

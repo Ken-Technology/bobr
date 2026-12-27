@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expectFormFirst } from '../../test/formFirst';
-import { dateShort, timeOfDay } from '../../lib/format';
+import { dateShort, dateTime, timeOfDay } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
@@ -106,6 +106,8 @@ const listed = (t: ReturnType<typeof within>) => t.getAllByRole('rowheader').map
 const foot = () => [...document.querySelectorAll('.lbody-foot > span')].map((x) => x.textContent);
 const chips = () => [...document.querySelectorAll('.fchip')].map((c) => c.textContent);
 const search = () => screen.getByRole('textbox', { name: 'Search alerts' }) as HTMLInputElement;
+// toasts is what each toast on the page says. The list's footer is a status too, so the toasts are found in their own box.
+const toasts = () => [...document.querySelectorAll('.toasts .toast-m')].map((x) => x.textContent);
 
 describe('alerts table', () => {
   beforeEach(() => {
@@ -128,12 +130,17 @@ describe('alerts table', () => {
     const name = within(row).getByRole('link', { name: 'support-errors' });
     expect(name.getAttribute('href')).toBe('#/alerts/support-errors');
     expect(name.className).not.toContain('mono');
-    expect(row.textContent).toContain('Error rate is over 50% in the last 5 minutes');
+    // The rule is one line: the table cuts it, and its tooltip holds all of it.
+    const rule = within(row).getByText('Error rate is over 50% in the last 5 minutes');
+    expect(rule.className).toContain('dtbl-cut');
+    expect(rule.getAttribute('title')).toBe('Error rate is over 50% in the last 5 minutes');
     // A filter that is one operation is that operation's tag.
     expect(within(row).getByText('support.reply').closest('a')!.getAttribute('href')).toBe('#/operations/support.reply');
     // The value is red while the alert fires.
     expect(within(row).getByText('62%').className).toBe('dtbl-bad');
-    expect(row.textContent).toContain('2 series');
+    // The value and how many series there are share one line.
+    expect(within(row).getByText('62%').closest('.al-value')!.textContent).toBe('62%2 series');
+    expect(row.querySelector('.al-when')!.textContent).toBe('12 min ago');
     // Each channel is a link to Settings > Notifications.
     for (const channel of ['ops-hook', 'pager']) {
       const chip = within(row).getByText(channel).closest('a')!;
@@ -152,7 +159,9 @@ describe('alerts table', () => {
     expect(within(latency).getByText('Inbox only')).toBeTruthy();
     // Any other filter shows as written.
     expect(within(rowOf(t, 'bad-filter')).getByText('operation:')).toBeTruthy();
-    expect(foot()).toEqual(['7 alerts', '1 firing, 1 muted, 1 off']);
+    // The footer counts the firing marks the rows carry: two, one of them on a muted alert.
+    expect(t.getAllByRole('img', { name: /^Firing/ })).toHaveLength(2);
+    expect(foot()).toEqual(['7 alerts', '2 firing, 1 of them muted, 1 off']);
     // The tab counts the alerts firing now, and the status header is for a screen reader only.
     expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts 1' }).getAttribute('aria-current')).toBe('page');
     expect(t.getByRole('columnheader', { name: 'Status' }).querySelector('.sr')).toBeTruthy();
@@ -171,7 +180,7 @@ describe('alerts table', () => {
     const muted = rowOf(t, 'cost-spike');
     expect(mark('cost-spike', 'Firing, muted').getAttribute('data-tone')).toBe('fail');
     expect(within(muted).getByText('Muted').className).toBe('chip warn');
-    expect(muted.textContent).toContain('Cost change is over 50% against the 60 minutes before');
+    expect(muted.textContent).toContain('Cost change is over 50% against the hour before');
     expect(muted.textContent).toContain('80%');
 
     expect(mark('old-check', 'Off').getAttribute('data-tone')).toBe('off');
@@ -390,12 +399,22 @@ describe('alert panel', () => {
     expect(p.getByText('1 of 7')).toBeTruthy();
     expect(p.getByText('Critical').className).toBe('chip');
     expect(p.getByText('Error rate is over 50% in the last 5 minutes')).toBeTruthy();
-    const details = p.getByRole('list', { name: 'Details' }).textContent!;
+    // Details are the kit's rows of keys and values, their keys in the text font.
+    const rows = p.getByLabelText('Details');
+    expect(rows.className).toContain('kv plain');
+    expect([...rows.querySelectorAll('dt')].map((k) => k.textContent)).toEqual(['Filter', 'By', 'Minimum calls', 'Holds for', 'Repeats', 'Notifies']);
+    const details = rows.textContent!;
     for (const s of ['operation:support.reply', 'vendor', '20', '2 minutes', '4 hours', 'ops-hook, pager']) expect(details).toContain(s);
+    expect(within(rows).getByText('operation:support.reply').className).toBe('mono');
     // Each channel in Details is a link to Settings > Notifications.
-    expect(within(p.getByRole('list', { name: 'Details' })).getByRole('link', { name: 'pager' }).getAttribute('href')).toBe('#/channels');
+    expect(within(rows).getByRole('link', { name: 'pager' }).getAttribute('href')).toBe('#/channels');
+    // The chart sits in the kit's chart card, and the events in a section of the kit's.
+    const card = p.getByRole('heading', { name: 'Error rate by hour' }).closest('.cc')!;
+    expect(card.textContent).toContain('The last 24 hours');
+    expect(p.getByRole('heading', { name: 'Events' }).closest('.fsec')).not.toBeNull();
 
     const thr = await p.findByLabelText('Threshold 50%');
+    expect(card.contains(thr)).toBe(true);
     // The label sits at the left end of the threshold line, away from where the live lines end.
     const thrText = thr.parentElement!.querySelector('text')!;
     expect(thrText.textContent).toBe('Threshold 50%');
@@ -551,6 +570,10 @@ describe('alert panel', () => {
     await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
     await user.type(p.getByLabelText('Note (optional)'), 'quiet night');
     const listsBefore = lists(calls).length;
+    // The page's one filled button is New alert: the note's Save is an outline button.
+    expect(p.getByRole('button', { name: 'Save' }).className).not.toContain('pri');
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
+    expect(toasts()).toEqual([]);
     await user.click(p.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
@@ -566,6 +589,26 @@ describe('alert panel', () => {
     expect(rest).toEqual(was);
     await waitFor(() => expect(lists(calls).length).toBeGreaterThan(listsBefore));
     expect(p.queryByLabelText('Note (optional)')).toBeNull();
+    // The write ends in a toast that says what it did, the alert's name in the code font.
+    expect(toasts()).toEqual(['Muted the alert support-errors for 1 hour.']);
+    expect(document.querySelector('.toasts .mono')!.textContent).toBe('support-errors');
+  });
+
+  it('unmute, disable and enable each end in a toast, and a write that fails has none', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/cost-spike' });
+    let p = await panel('cost-spike');
+    await user.click(p.getByRole('button', { name: 'Unmute' }));
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toasts()).toEqual(['Unmuted the alert cost-spike.']));
+    await user.click(p.getByRole('button', { name: 'Disable' }));
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toasts()).toContain('Turned off the alert cost-spike.'));
+
+    window.location.hash = '#/alerts/old-check';
+    p = await panel('old-check');
+    await user.click(p.getByRole('button', { name: 'Enable' }));
+    await user.click(p.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toasts()).toContain('Turned on the alert old-check.'));
   });
 
   it('a mute with an empty note is sent with no header and no mute reason', async () => {
@@ -613,8 +656,12 @@ describe('alert panel', () => {
     await user.type(p.getByLabelText('Note (optional)'), 'deploy');
     const listsBefore = lists(calls).length;
     await user.click(p.getByRole('button', { name: 'Save' }));
-    expect(await p.findByText('This alert changed meanwhile. It has been reloaded; try again.')).toBeTruthy();
+    const said = await p.findByText('This alert changed meanwhile. It has been reloaded; try again.');
+    expect(said.getAttribute('role')).toBe('alert');
+    expect(said.className).toContain('field-err');
     expect(lists(calls).length).toBeGreaterThan(listsBefore);
+    // Nothing was saved, so no toast says so.
+    expect(toasts()).toEqual([]);
   });
 
   it('another error shows the server message', async () => {
@@ -671,13 +718,15 @@ describe('alert panel', () => {
   it('shows a bad filter and an alert past the limit', async () => {
     renderWithApp({ routes: routes(), hash: '#/alerts/bad-filter' });
     const bad = await panel('bad-filter');
-    expect(bad.getByRole('alert').textContent).toContain('operation needs a value');
+    // The kit's note lines: a warning for the filter, a plain one for an alert that is not checked.
+    expect(bad.getByRole('alert').textContent).toBe('The filter does not parse: operation needs a value');
+    expect(bad.getByRole('alert').className).toBe('note warn');
 
     window.location.hash = '#/alerts/zz-extra';
     const over = await panel('zz-extra');
-    expect(over.getByText('Not evaluated: only the first 100 alerts by name are checked')).toBeTruthy();
-    expect(over.getByRole('list', { name: 'Details' }).textContent).toContain('every call');
-    expect(over.getByRole('list', { name: 'Details' }).textContent).toContain('one series');
+    expect(over.getByText('Not evaluated: only the first 100 alerts by name are checked').closest('p')!.className).toBe('note');
+    expect(over.getByLabelText('Details').textContent).toContain('every call');
+    expect(over.getByLabelText('Details').textContent).toContain('one series');
   });
 
   it('a read user sees no actions', async () => {
@@ -691,7 +740,13 @@ describe('alert panel', () => {
   it('edit opens the alert form over the panel', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
-    await user.click(p.getByRole('button', { name: 'Edit' }));
+    // Edit is in the peek's bar, not among the mute and disable buttons of its body.
+    const button = p.getByRole('button', { name: 'Edit' });
+    expect(button.closest('.pbody')).toBeNull();
+    expect(button.closest('.al-acts')).toBeNull();
+    await user.click(button);
+    // The sheet is in the address, so a reload keeps it.
+    expect(window.location.hash).toBe('#/alerts/support-errors?edit');
     const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
     expectFormFirst(drawer);
     const editor = within(drawer);
@@ -700,7 +755,33 @@ describe('alert panel', () => {
     expect(editor.getByText(/^Version 7/)).toBeTruthy();
     await user.click(editor.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull());
+    expect(window.location.hash).toBe('#/alerts/support-errors');
     expect(await panel()).toBeTruthy();
+  });
+
+  it('an address with edit opens the sheet over the peek, the list filter kept, and Cancel leaves the filter in place', async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors?state=firing&edit' });
+    const drawer = await screen.findByRole('dialog', { name: 'alert support-errors' });
+    expect((within(drawer).getByRole('spinbutton', { name: 'Value' }) as HTMLInputElement).value).toBe('50');
+    expect(chips()).toEqual(['State is Firing']);
+    await user.click(within(drawer).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull());
+    expect(window.location.hash).toBe('#/alerts/support-errors?state=firing');
+    // Edit from the peek keeps the filter too.
+    await user.click((await panel()).getByRole('button', { name: 'Edit' }));
+    expect(window.location.hash).toBe('#/alerts/support-errors?state=firing&edit');
+  });
+
+  it('edit in the address opens nothing for a reader, or for a name no alert has', async () => {
+    renderWithApp({ routes: [READER, ...routes()], hash: '#/alerts/support-errors?edit' });
+    const p = await panel();
+    await p.findByRole('list', { name: 'Events' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    window.location.hash = '#/alerts/ghost?edit';
+    const el = await screen.findByRole('complementary', { name: 'ghost' });
+    expect(await within(el).findByText('No alert named ghost')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('edit opens the alert as stored now', async () => {
@@ -734,8 +815,11 @@ describe('alert panel', () => {
     const { user } = renderWithApp({ routes: [gone, ...routes()], hash: '#/alerts/support-errors' });
     const p = await panel();
     await user.click(p.getByRole('button', { name: 'Edit' }));
-    expect(await p.findByText('alert support-errors does not exist')).toBeTruthy();
+    const said = await p.findByText('alert support-errors does not exist');
+    expect(said.getAttribute('role')).toBe('alert');
     expect(screen.queryByRole('dialog', { name: 'alert support-errors' })).toBeNull();
+    // The sheet did not open, so its address is gone too.
+    await waitFor(() => expect(window.location.hash).toBe('#/alerts/support-errors'));
   });
 
   it('a save in the alert form reloads the list and the events, and the panel stays open', async () => {
@@ -756,8 +840,12 @@ describe('alert panel', () => {
     const save = await screen.findByRole('button', { name: 'Save alert' });
     const listsBefore = lists(calls).length;
     const eventsBefore = calls.filter((c) => c.path.endsWith('/events')).length;
+    expect(window.location.hash).toBe('#/alerts/support-errors?edit');
+    const steps = history.length;
     await user.click(save);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The saved alert takes the sheet's place in the history: Back does not open the sheet again.
+    expect(history.length).toBe(steps);
     const saved = puts(calls).filter((c) => c.query.get('dry_run') !== 'true');
     expect(saved).toHaveLength(1);
     expect(JSON.parse(saved[0].body!)).toEqual({ spec: { ...SUPPORT_SPEC, window: '10m' }, expected_version: 7 });
@@ -830,7 +918,9 @@ describe('alert panel', () => {
   it('a name no alert has says so, with the way back', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/ghost' });
     const el = await screen.findByRole('complementary', { name: 'ghost' });
-    expect(await within(el).findByText('No alert named ghost.')).toBeTruthy();
+    // A title, as "No dashboard named x" is: no period.
+    expect(await within(el).findByText('No alert named ghost')).toBeTruthy();
+    expect(within(el).queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(within(el).getByText('It may have been renamed or deleted.')).toBeTruthy();
     await user.click(within(el).getByRole('button', { name: 'Back to alerts' }));
     expect(window.location.hash).toBe('#/alerts');
@@ -850,7 +940,11 @@ describe('alert panel', () => {
     const top = screen.getByRole('complementary', { name: 'cost-spike' }).querySelector('.al-top')!;
     expect([...top.children].map((c) => `${c.className}:${c.textContent}`)).toEqual(['si-w:Firing', 'chip warn:Muted', 'chip:Warning']);
     // Details says where the alert goes when it names no channel.
-    expect(p.getByRole('list', { name: 'Details' }).textContent).toContain('Inbox only');
+    expect(p.getByLabelText('Details').textContent).toContain('Inbox only');
+    // The mute and its reason are a note line of the kit's, with the date in the app's one format.
+    const note = p.getByText(/^Muted until /).closest('p')!;
+    expect(note.className).toBe('note');
+    expect(note.textContent).toBe(`Muted until ${dateTime('2026-11-25T15:00:00Z')}: planned backfill`);
     expect(screen.getByRole('complementary', { name: 'cost-spike' }).querySelector('.st, .pill')).toBeNull();
   });
 });
