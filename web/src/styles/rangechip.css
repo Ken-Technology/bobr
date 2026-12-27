@@ -1,0 +1,9 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* RangeChip's own custom range (ui/RangeChip.tsx, which imports this file): From and To, each a labeled date-time
+   field as wide as the panel, and a last line with the zone the times are in and Apply at the right. The panel is
+   as wide as its content asks, so the width is set here: what a date-time field needs to show its minute. */
+.rng-custom{display:flex;flex-direction:column;gap:8px;width:244px;max-width:100%;padding:6px 4px 2px}
+.rng-custom .input{width:100%;min-width:0}
+.rng-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:2px;font-size:12px;color:var(--muted)}

@@ -18,8 +18,9 @@ function cx(...names: (string | false | undefined)[]): string {
 // the number the chart adds up to, before the actions; totalHref links it to what is behind it (the calls).
 // actions sit before the expand control, on its center line. The body is the first that applies: loading,
 // error (the request's message, with Try again when onRetry is set), empty, the children. An empty that
-// draws nothing ('', 0, false, null) is no empty state. The total shows only with the children. span 2 takes
-// both columns of a .cgrid.
+// draws nothing ('', 0, false, null) is no empty state. emptyAction is what a person can do about it, under
+// the empty state's sentence: one button or one link ("Send a call", "Clear the filter"). It is drawn with the
+// empty state only. The total shows only with the children. span 2 takes both columns of a .cgrid.
 //
 // While loading, a card that has drawn a plot keeps it, dimmed, with its total, until the next one arrives: a
 // change of range does not jump to the skeleton and back. The skeleton is for a card with no plot to keep: the
@@ -29,7 +30,7 @@ function cx(...names: (string | false | undefined)[]): string {
 // legend is deprecated: LineChart and BarChart draw their own legend, with swatches, in the card's body, and
 // a card draws one legend only. With such a chart in it the card draws nothing from this slot; it is still
 // drawn under a plot that has no legend of its own (a bar list, a chart with legend={false}).
-export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandHref, legend, actions, loading, error, onRetry, empty, span = 1, children, className, ...rest }: {
+export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandHref, legend, actions, loading, error, onRetry, empty, emptyAction, span = 1, children, className, ...rest }: {
   title: string;
   subtitle?: string;
   total?: ReactNode;
@@ -43,6 +44,7 @@ export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandH
   error?: unknown;
   onRetry?(): void;
   empty?: ReactNode;
+  emptyAction?: ReactNode;
   span?: 1 | 2;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
@@ -91,7 +93,7 @@ export function ChartCard({ title, subtitle, total, totalHref, onExpand, expandH
           </>
         ) : loading ? <div className="cc-load" role="status" aria-label={`Loading ${title}`} />
           : failed ? <ErrorState className="cc-state sm" error={error} onRetry={onRetry} />
-            : blank ? <div className="cc-state">{empty}</div>
+            : blank ? <div className="cc-state">{empty}{emptyAction ? <div className="empty-a">{emptyAction}</div> : null}</div>
               : <ChartFrame.Provider value>{children}</ChartFrame.Provider>}
       </div>
       {(plot || kept) && legend && !own && <div className={cx('cc-legend', kept !== null && 'cc-stale')}>{legend}</div>}
