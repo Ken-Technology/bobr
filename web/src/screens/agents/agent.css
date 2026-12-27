@@ -17,7 +17,7 @@
 /* what the key may do: one line a permission, its mark (a check, or a dash for what it may not) in a column of
    its own, so a line that wraps stays clear of the marks */
 .agp .agp-may{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
-.agp .agp-may li{position:relative;display:flex;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.agp .agp-may li{display:flex;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .agp .agp-may li:first-child{border-top:0;padding-top:2px}
 .agp .agp-may li > svg{flex:none;align-self:flex-start;margin-top:3px;color:var(--muted)}
 .agp .agp-dash{flex:none;width:14px;text-align:center;color:var(--faint)}

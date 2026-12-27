@@ -75,7 +75,11 @@ describe('dashboards', () => {
     const listed = (answer(count, Date.now()).body as { totals: { values: number[] } }).totals.values[0];
     const failed = (answer({ grain: 'calls', measures: ['failed_calls'], ...window }, Date.now()).body as { totals: { values: number[] } }).totals.values[0];
     expect(listed).toBeGreaterThan(failed);
-    expect(tiles[2].getAttribute('aria-label')).toMatch(new RegExp(`^Error rate, \\d+\\.\\d%, [+−]?\\d+\\.\\d% vs the 7 days before · ${listed.toLocaleString('en-US')} calls with a failed attempt$`));
+    expect(tiles[2].getAttribute('aria-label')).toMatch(new RegExp(`^Error rate, \\d+\\.\\d%, [+−]?\\d+\\.\\d%, vs the 7 days before, ${listed.toLocaleString('en-US')} calls with a failed attempt$`));
+    // The change is bold as in the tiles beside it, and the count is a line of its own under it.
+    expect([...tiles[2].querySelectorAll('.tile-d')].map((l) => l.querySelector('b')?.textContent ?? l.textContent)).toEqual([
+      expect.stringMatching(/^[+−]?\d+\.\d%$/), `${listed.toLocaleString('en-US')} calls with a failed attempt`,
+    ]);
     expect(tiles[2].getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&since=${encodeURIComponent(window.since)}&until=${encodeURIComponent(window.until)}`);
     expect(card('Cost').getByText('Per day')).toBeTruthy();
     // Under the tiles' comparison a chart that is not split draws the window before as a second, dashed line.

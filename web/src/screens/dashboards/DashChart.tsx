@@ -88,6 +88,7 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
       ...(stacked ? { value: format(l.points.reduce<number>((s, v) => s + (v ?? 0), 0)) } : {}),
       // The name in the legend leads to the series' calls over the range, its row in the tooltip to its calls in that bucket.
       link: drillFor(c, shape, scope, { key: l.key }),
+      linkTitle: opensFailed(c, measures.length > 1 ? l.key : undefined),
       href: (p) => drillFor(c, shape, scope, { key: l.key, bucket: p.bucket }),
     }));
     if (compared) {
@@ -110,12 +111,12 @@ export function DashChart({ chart: c, shape, scope, buckets, now, height = 150, 
   // when the range has none.
   if (c.type === 'number' || !shape.by) return <p className={shape.total === null ? 'dash-num dash-none' : 'dash-num'}>{format(shape.total)}</p>;
   const by = shape.by;
-  const rows = shape.rows.map((r) => ({ ...r, href: links ? drillFor(c, shape, scope, { key: r.key }) : undefined }));
+  const rows = shape.rows.map((r) => ({ ...r, href: links ? drillFor(c, shape, scope, { key: r.key }) : undefined, title: opensFailed(c) }));
   // A model's id is set in the code face, as the lists set it; "Others" is a word.
   if (c.type === 'bar') return <BarList label={c.title} format={format} rows={rows.map((r) => ({ ...r, mono: by === 'model' && r.key !== OTHER }))} />;
   return (
     <DataTable label={c.title} rows={rows} rowKey={(r) => r.key} columns={[
-      { key: 'key', header: header(by), cell: (r) => (r.href ? <a className="ent" href={r.href} title={opensFailed(c)}>{r.label}</a> : r.label) },
+      { key: 'key', header: header(by), cell: (r) => (r.href ? <a className="ent" href={r.href} title={r.title}>{r.label}</a> : r.label) },
       // A period total: a plain number at the right, and at the end of the name's line on a phone. A key with no
       // value has an empty cell, which the table draws as its dash.
       { key: 'value', header: 'In this range', align: 'right', phone: 'end', cell: (r) => (r.value === null ? null : format(r.value)) },
