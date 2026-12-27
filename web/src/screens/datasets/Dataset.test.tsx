@@ -6,6 +6,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import type { ApiRequest } from '../../api/client';
 import type { CallRow, CaptureText } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { NONE } from '../../lib/format';
 import { renderWithApp } from '../../test/render';
 import { fixtures as callFixtures, SCORED } from '../calls/fixtures';
 import { headerProblem } from '../registry/registry';
@@ -23,8 +24,12 @@ const asKey = (role: Role): FixtureRoute => ({
 });
 
 const GOLD = '/admin/v1/eval/datasets/support-gold';
-const rowOf = (text: string) => screen.getByText(text).closest('.ds-cr') as HTMLElement;
-const caseRows = () => document.querySelectorAll('.ds-cr:not(.th)');
+const rowOf = (text: string) => screen.getByText(text).closest('tr') as HTMLElement;
+const caseRows = () => document.querySelectorAll('table[aria-label="Cases"] tr.dtbl-row');
+// cells are a case row's values after its id, as the table draws them: Side, Input, Expected, Output, Call, Changed.
+const cells = (id: string) => [...rowOf(id).querySelectorAll('.dtbl-v')].map((v) => v.textContent);
+const idButton = (id: string) => within(rowOf(id)).getByRole('button', { name: id });
+const detailOf = (id: string) => rowOf(id).nextElementSibling!.querySelector('.ds-detail') as HTMLElement;
 const caseReads = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'GET' && c.path === `${GOLD}/cases`);
 const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST');
 const answer = (body: unknown, status = 200): FixtureRoute => ({ method: 'POST', path: `${GOLD}/cases`, reply: () => ({ status, body }) });
@@ -57,10 +62,10 @@ const ODD: Case[] = [
   },
 ];
 
-// openAddForm opens the page's form to add cases from a file.
+// openAddForm opens the page's sheet to add cases from a file.
 async function openAddForm(user: ReturnType<typeof renderWithApp>['user']) {
   await user.click(await screen.findByRole('button', { name: 'Add from a file' }));
-  return screen.getByRole('form', { name: 'Add cases from a file' });
+  return screen.findByRole('dialog', { name: 'Add cases from a file' });
 }
 
 describe('dataset page', () => {
@@ -80,66 +85,67 @@ describe('dataset page', () => {
     expect(rowOf('c01').textContent).toContain('[q01]');
     expect(within(rowOf('c01')).getByText('Answer 01: point to the help page.')).toBeTruthy();
     expect(caseRows()).toHaveLength(25);
+    expect(screen.getByText('25 of 40 cases')).toBeTruthy();
     expect(screen.queryByText(/held-out cases are hidden/)).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Load more' }));
     await waitFor(() => expect(caseRows()).toHaveLength(40));
+    expect(screen.getByText('40 cases')).toBeTruthy();
     expect(caseReads(calls).at(-1)!.query.get('cursor')).toBe('c25');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
-  it('shows a case on one line: the input cut at 120 characters, the expected answer as text, labels, words or "-"', async () => {
+  it('shows a case on one line: the input cut at 120 characters, the expected answer as text, labels, words or an en dash', async () => {
     renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases: ODD } }) }, ...fixtures], hash: '#/datasets/support-gold' });
     await screen.findByText('x1');
-    const cell = (id: string, part: string) => rowOf(id).querySelector(part)!.textContent;
-    expect(cell('x1', '.ds-in')).toBe(`${'a'.repeat(119)}\u{1F600}...`);
-    expect(cell('x1', '.ds-ex')).toBe('best: doc-2');
-    expect(cell('x2', '.ds-in')).toBe('Hi, where is it?');
-    expect(cell('x2', '.ds-ex')).toBe('-');
+    expect(cells('x1')[1]).toBe(`${'a'.repeat(119)}\u{1F600}...`);
+    expect(cells('x1')[2]).toBe('best: doc-2');
+    expect(cells('x1')[3]).toBe('recorded');
+    expect(cells('x2')[1]).toBe('Hi, where is it?');
     // Labels read as each person's name before the @ and their choices, not as JSON.
-    expect(cell('x3', '.ds-ex')).toBe('ana: warmth = warm, clarity = clear; ci: warmth = cold, clarity = unclear (codes: invented_fact)');
-    // A case with no output and no call says "-" in those columns, as Expected does.
-    expect([...rowOf('x2').querySelectorAll('.ds-opt')].map((e) => e.textContent)).toEqual(['-', '-', '-']);
+    expect(cells('x3')[2]).toBe('ana: warmth = warm, clarity = clear; ci: warmth = cold, clarity = unclear (codes: invented_fact)');
+    // A case with no expected answer, no output, no call and no date shows the en dash in each.
+    expect(cells('x2').slice(2)).toEqual([NONE, NONE, NONE, NONE]);
   });
 
   it("shows a labels dataset's labels as text", async () => {
     renderWithApp({ routes: fixtures, hash: '#/datasets/labels.helpful' });
     await screen.findByText('l001');
-    expect(rowOf('l001').querySelector('.ds-ex')!.textContent).toBe('ana: helpful = no');
-    expect(rowOf('l002').querySelector('.ds-ex')!.textContent).toBe('ana: helpful = yes');
+    expect(cells('l001')[2]).toBe('ana: helpful = no');
+    expect(cells('l002')[2]).toBe('ana: helpful = yes');
     expect(document.querySelector('.ds-list')!.textContent).not.toContain('labeler');
   });
 
   it('opens a case in full under its row, and closes it again', async () => {
     const { user } = renderWithApp({ routes: [{ method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases: ODD } }) }, ...fixtures], hash: '#/datasets/support-gold' });
     await screen.findByText('x1');
-    const id = within(rowOf('x1')).getByRole('button', { name: 'x1' });
-    expect(id.getAttribute('aria-expanded')).toBe('false');
+    expect(idButton('x1').getAttribute('aria-expanded')).toBe('false');
     expect(document.querySelector('.ds-detail')).toBeNull();
 
     // A click anywhere on the row opens it: the whole input, the expected answer and the output.
-    await user.click(rowOf('x1').querySelector('.ds-in')!);
-    expect(id.getAttribute('aria-expanded')).toBe('true');
-    const detail = () => rowOf('x1').parentElement!.querySelector('.ds-detail') as HTMLElement;
-    const part = (name: string) => within(detail()).getByText(name, { selector: 'dt' }).nextElementSibling!.textContent;
+    await user.click(rowOf('x1').querySelectorAll('.dtbl-v')[1]);
+    expect(idButton('x1').getAttribute('aria-expanded')).toBe('true');
+    const part = (name: string) => within(detailOf('x1')).getByText(name, { selector: 'dt' }).nextElementSibling!.textContent;
     expect(part('Input')).toBe(`System${'s'.repeat(300)}User${'a'.repeat(119)}\u{1F600}${'b'.repeat(10)}`);
     // An expected answer that is not text reads as rows of its keys and values, never as JSON.
     expect(part('Expected')).toBe('bestdoc-2');
-    expect(within(detail()).getByText('best', { selector: 'dt' }).nextElementSibling!.textContent).toBe('doc-2');
+    expect(within(detailOf('x1')).getByText('best', { selector: 'dt' }).nextElementSibling!.textContent).toBe('doc-2');
     expect(part('Output')).toBe('AssistantThe best match is doc-2.');
     expect(caseRows()).toHaveLength(ODD.length);
 
-    await user.click(rowOf('x1').querySelector('.ds-in')!);
-    expect(id.getAttribute('aria-expanded')).toBe('false');
+    await user.click(rowOf('x1').querySelectorAll('.dtbl-v')[1]);
+    expect(idButton('x1').getAttribute('aria-expanded')).toBe('false');
     expect(document.querySelector('.ds-detail')).toBeNull();
 
-    // Enter on the id opens it from the keyboard; labels show a line per person.
-    within(rowOf('x3')).getByRole('button', { name: 'x3' }).focus();
+    // Enter on the id opens it from the keyboard; labels show a line per person. Both can be open at once.
+    idButton('x3').focus();
     await user.keyboard('{Enter}');
-    const labels = rowOf('x3').parentElement!.querySelector('.ds-detail')!;
-    expect(within(labels as HTMLElement).getByText(/^ana: warmth/).textContent)
+    const labels = detailOf('x3');
+    expect(within(labels).getByText(/^ana: warmth/).textContent)
       .toBe('ana: warmth = warm, clarity = clear\nci: warmth = cold, clarity = unclear (codes: invented_fact)');
-    expect(within(labels as HTMLElement).getByText('-', { selector: 'dd span' })).toBeTruthy();
+    expect(within(labels).getByText('-', { selector: 'dd span' })).toBeTruthy();
+    await user.click(idButton('x1'));
+    expect(document.querySelectorAll('.ds-detail')).toHaveLength(2);
   });
 
   it('follows a case\'s call link without opening the case', async () => {
@@ -158,6 +164,47 @@ describe('dataset page', () => {
     await waitFor(() => expect(caseRows()).toHaveLength(6));
     expect(caseReads(calls).at(-1)!.query.get('split')).toBe('holdout');
     expect(screen.queryByText('c01')).toBeNull();
+    expect(screen.getByText('6 cases')).toBeTruthy();
+  });
+
+  it('says when a side has no case, and goes back to all of them', async () => {
+    const { user } = renderWithApp({ routes: fixtures, hash: '#/datasets/search-gold' });
+    await screen.findByText('s01');
+    await user.click(screen.getByRole('button', { name: 'Held out' }));
+    expect(await screen.findByText('No cases match')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('s01')).toBeTruthy();
+  });
+
+  it('says what puts cases in a dataset that has none, with the action for who may add', async () => {
+    const none: FixtureRoute = { method: 'GET', path: `${GOLD}/cases`, reply: () => ({ body: { cases: [] } }) };
+    const { user } = renderWithApp({ routes: [none, ...fixtures], hash: '#/datasets/support-gold' });
+    expect(await screen.findByText('No cases here')).toBeTruthy();
+    expect(screen.getByText('Cases added from a file, from a call or with bobr dataset add show here.')).toBeTruthy();
+    // The header's button is the page's one filled button; the empty state's is outline.
+    const add = screen.getAllByRole('button', { name: 'Add from a file' });
+    expect(add.map((b) => b.classList.contains('pri'))).toEqual([true, false]);
+    await user.click(add[1]);
+    expect(await screen.findByRole('dialog', { name: 'Add cases from a file' })).toBeTruthy();
+  });
+
+  it('says when more cases could not be loaded, with a retry', async () => {
+    let fail = true;
+    const list = fixtures.find((r) => r.method === 'GET' && r.path instanceof RegExp && r.path.test(`${GOLD}/cases`))!;
+    const flaky: FixtureRoute = {
+      method: 'GET', path: `${GOLD}/cases`,
+      reply: (req) => (fail && req.query.has('cursor')
+        ? { status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }
+        : list.reply(req, req.path.match(list.path))),
+    };
+    const { user } = renderWithApp({ routes: [flaky, ...fixtures], hash: '#/datasets/support-gold' });
+    await screen.findByText('c01');
+    await user.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('the store is down')).toBeTruthy();
+    expect(caseRows()).toHaveLength(25);
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(caseRows()).toHaveLength(40));
   });
 
   it('hides held-out cases from a key below admin', async () => {
@@ -197,7 +244,8 @@ describe('dataset page', () => {
     const reads = calls.filter((c) => c.path === GOLD).length;
     const caseReadsBefore = caseReads(calls).length;
     await user.click(within(form).getByRole('button', { name: 'Add' }));
-    expect(await within(form).findByText('Added 2, changed 0, 0 unchanged')).toBeTruthy();
+    expect(await screen.findByText('Added 2 cases to support-gold, changed 0 and left 0 unchanged.')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Add cases from a file' })).toBeNull();
     const add = posts(calls)[1];
     expect(add.path).toBe(`${GOLD}/cases`);
     expect(add.query.has('dry_run')).toBe(false);
@@ -255,8 +303,10 @@ describe('dataset page', () => {
 
   it('has no add form for labels', async () => {
     renderWithApp({ routes: fixtures, hash: '#/datasets/labels.helpful' });
-    const rubric = await screen.findByText('Rubric');
-    expect(rubric.nextElementSibling?.textContent).toBe('helpful');
+    const rubric = await screen.findByText('Rubric', { selector: 'dt' });
+    expect(rubric.nextElementSibling?.textContent).toContain('helpful');
+    expect(within(rubric.nextElementSibling as HTMLElement).getByRole('link').getAttribute('href')).toBe('#/labels/helpful');
+    expect(within(document.querySelector('.hdr') as HTMLElement).getByText('labels')).toBeTruthy();
     expect(screen.getByText('34 cases, 15 dev, 19 held out')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add from a file' })).toBeNull();
   });
@@ -273,6 +323,37 @@ describe('dataset page', () => {
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('40 cases, 34 dev, 6 held out')).toBeTruthy();
+  });
+
+  it('names the dataset in the header as plain text, with its kind beside it and its list in the crumbs', async () => {
+    renderWithApp({ routes: fixtures, hash: '#/datasets/support-gold' });
+    await screen.findByText('40 cases, 34 dev, 6 held out');
+    const title = document.querySelector('.hdr h1')!;
+    expect(title.textContent).toBe('support-gold');
+    expect(title.querySelector('.mono')).toBeNull();
+    const nav = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(nav).getByRole('link', { name: 'Datasets' }).getAttribute('href')).toBe('#/datasets');
+    expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('support-gold');
+    expect(within(document.querySelector('.hdr') as HTMLElement).getByText('cases')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Copy the id/ })).toBeNull();
+    const operation = screen.getByText('Operation', { selector: 'dt' }).nextElementSibling as HTMLElement;
+    expect(within(operation).getByRole('link').getAttribute('href')).toBe('#/operations/support.reply');
+    // The page's one filled button, with no plus: that is a list's "New".
+    const add = screen.getByRole('button', { name: 'Add from a file' });
+    expect(add.classList.contains('pri')).toBe(true);
+    expect(add.querySelector('svg')).toBeNull();
+  });
+
+  it('says what the cases of a dataset of traces are, where a dataset of calls names its operation', async () => {
+    const traces: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/eval/datasets/agent-runs',
+      reply: () => ({ body: { name: 'agent-runs', kind: 'cases', subject: 'trace', created_at: '2026-11-01T09:00:00Z', cases: 0, dev: 0, holdout: 0 } }),
+    };
+    const none: FixtureRoute = { method: 'GET', path: '/admin/v1/eval/datasets/agent-runs/cases', reply: () => ({ body: { cases: [] } }) };
+    renderWithApp({ routes: [traces, none, ...fixtures], hash: '#/datasets/agent-runs' });
+    const row = await screen.findByText('Cases are', { selector: 'dt' });
+    expect(row.nextElementSibling?.textContent).toBe('Agent traces');
+    expect(screen.queryByText('Operation', { selector: 'dt' })).toBeNull();
   });
 
   it('says when there is no such dataset', async () => {

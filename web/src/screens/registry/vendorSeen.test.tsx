@@ -92,20 +92,25 @@ describe('vendor list: Your models and Last change', () => {
       .toBe('New model, 2 h agoNeeds you');
   });
 
-  it("fits the shared page with an admin's row menu: the time may go under the kind", async () => {
+  it("sits edge to edge with an admin's row menu: the time may go under the kind", async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     // The kind and the time each stay on one line, with a space between them where the line may break.
     const seen = screen.getByTitle('fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).');
     expect([...seen.querySelectorAll('.vb-nw')].map((s) => s.textContent)).toEqual(['New version,', '42 min ago']);
-    // The list sits in the page container every list uses.
-    expect(screen.getByRole('table', { name: 'Vendors' }).closest('.content')?.className).toBe('content rg-stack');
+    // The list sits in the kit's list body, edge to edge: no page column and no card.
+    const table = screen.getByRole('table', { name: 'Vendors' });
+    expect([table.closest('.lbody') !== null, table.closest('.content'), table.closest('.card')]).toEqual([true, null, null]);
   });
 
-  it('keeps every column on a phone, and says Needs you in amber', async () => {
+  it('keeps Last change and Your models on a phone with their labels, and says Needs you in amber', async () => {
     await renderSettled({ routes: [...vendorSeenRoutes(), ...all], hash: '#/vendors' });
     const table = screen.getByRole('table', { name: 'Vendors' });
-    expect(table.querySelectorAll('tr.dtbl-hd > th.hide-phone')).toHaveLength(0);
-    const needs = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Needs you');
+    // A phone row leaves off what the vendor's page holds: the key, the privacy claims and the price rule.
+    expect([...table.querySelectorAll('tr.dtbl-hd > th.hide-phone')].map((h) => h.textContent)).toEqual(['Key and headers', 'Privacy', 'Price changes']);
+    const heads = [...table.querySelectorAll('tr.dtbl-hd > th')].map((h) => h.textContent);
+    const row = screen.getByRole('link', { name: 'fake-a' }).closest('tr')!;
+    for (const header of ['Last change', 'Your models']) expect(row.children[heads.indexOf(header)].classList.contains('dtbl-named')).toBe(true);
+    const needs = within(row).getByText('Needs you');
     expect(needs.className).toBe('pill am vb-needs');
     expect(needs.tagName).toBe('A');
   });
