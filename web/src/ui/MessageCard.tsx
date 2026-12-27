@@ -8,6 +8,7 @@
 // JSON. On the rendered side nothing is JSON: text that is a JSON object or list, a tool call's arguments
 // and the message's other keys are rows of keys and values (ValueRows).
 import { type HTMLAttributes, type ReactElement, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lookup } from '../lib/lookup';
 import { Icon, IconButton, type IconName } from './kit';
 import { ValueRows } from './ValueRows';
 import '../styles/message.css';
@@ -156,7 +157,7 @@ export function MessageCard({ role, name, text, format = 'text', meta, raw, extr
       <span className="msg-said" aria-live="polite">{copied ? 'Copied' : ''}</span>
     </>
   );
-  const kind = <span className="msg-kind"><Icon name={ROLE_ICON[role.toLowerCase()] ?? 'prompt'} size={12} /></span>;
+  const kind = <span className="msg-kind"><Icon name={lookup(ROLE_ICON, role.toLowerCase()) ?? 'prompt'} size={12} /></span>;
   const named = rest['aria-label'] ?? `${label} message`;
   if (fold && !open && format !== 'json') {
     return (

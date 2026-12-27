@@ -14,6 +14,7 @@ import { type ApiCheck, api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { OperationSpec } from '../../api/types';
 import { count, dateShort, timeOfDay } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useObjects } from '../../lib/objects';
 import { Section } from '../../ui/form';
 import { Button, ErrorState, Icon } from '../../ui/kit';
@@ -59,11 +60,11 @@ export function useVariants(name: string): { variants?: string[]; missing: boole
 // sharesProblem is what is wrong with the shares, checked before any request, or undefined.
 function sharesProblem(s: Shares, variants: string[], control: string, operation: string): string | undefined {
   if (!variants.includes(control)) return `${operation} has no variant ${control}, the control. Edit the experiment, or add the variant on the operation's page.`;
-  const values = variants.map((v) => s[v] ?? 0);
+  const values = variants.map((v) => lookup(s, v) ?? 0);
   if (values.some((n) => !Number.isInteger(n) || n < 0 || n > 100)) return 'Each share is a whole percent from 0 to 100.';
   if (values.reduce((a, b) => a + b, 0) !== 100) return 'Make the shares add up to 100%.';
-  if (!((s[control] ?? 0) > 0)) return 'The control needs traffic: every other variant is measured against it.';
-  if (!variants.some((v) => v !== control && (s[v] ?? 0) > 0)) return `Give at least one variant other than ${control} some traffic.`;
+  if (!((lookup(s, control) ?? 0) > 0)) return 'The control needs traffic: every other variant is measured against it.';
+  if (!variants.some((v) => v !== control && (lookup(s, v) ?? 0) > 0)) return `Give at least one variant other than ${control} some traffic.`;
   return undefined;
 }
 
@@ -76,8 +77,8 @@ const code = (name: string) => <span className="mono">{name}</span>;
 // splitWords is the split in words, names in mono: "From now, of demo.hello's units, 50% get default and 50% get b,
 // and none get c."
 function splitWords(s: Shares, variants: string[], operation: string, unit: Unit): ReactNode {
-  const on = variants.filter((v) => (s[v] ?? 0) > 0).map((v) => <>{`${s[v]}% get `}{code(v)}</>);
-  const off = variants.filter((v) => !((s[v] ?? 0) > 0)).map(code);
+  const on = variants.filter((v) => (lookup(s, v) ?? 0) > 0).map((v) => <>{`${lookup(s, v)}% get `}{code(v)}</>);
+  const off = variants.filter((v) => !((lookup(s, v) ?? 0) > 0)).map(code);
   return <>From now, of {code(operation)}'s {MANY[unit]}, {nodeList(on)}{off.length ? <>, and none get {nodeList(off, 'or')}</> : ''}.</>;
 }
 
@@ -182,7 +183,7 @@ export function StartExperiment(p: { d: Detail; onClose(): void; onStarted(): vo
       setNote({ text: problem });
       return;
     }
-    const weights = Object.fromEntries(variants.map((v) => [v, shares[v] ?? 0]));
+    const weights = Object.fromEntries(variants.map((v) => [v, lookup(shares, v) ?? 0]));
     setNote(undefined);
     setBusy('review');
     try {

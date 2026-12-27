@@ -10,6 +10,7 @@ import type { RouteVendor, Tier } from '../api/types';
 import { breakerWords, useBreakerRules } from '../lib/breaker';
 import { andList, code, FAILURE_WORDS, ordinal, timeSpan } from '../lib/describeChange';
 import { count, percent } from '../lib/format';
+import { lookup } from '../lib/lookup';
 import { href } from '../shell/route';
 import { type Price, priced, ratesText } from '../screens/registry/price';
 import { claimBadges } from '../screens/registry/registry';
@@ -155,7 +156,7 @@ function entryNotes(v: RouteVendor): string[] {
   const body = Object.keys(v.body ?? {}).sort();
   if (body.length) out.push(`Each request to it sends the body ${body.length === 1 ? 'field' : 'fields'} ${body.map(code).join(', ')} as set here.`);
   const by = new Map<string, string[]>();
-  for (const [k, a] of ownRules(v)) by.set(a, [...(by.get(a) ?? []), FAILURE_WORDS[k] ?? code(k)]);
+  for (const [k, a] of ownRules(v)) by.set(a, [...(by.get(a) ?? []), lookup(FAILURE_WORDS, k) ?? code(k)]);
   for (const [a, kinds] of by) out.push(`On ${orList(kinds)}, ${actionWords(a, v)}.`);
   return out;
 }

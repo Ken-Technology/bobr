@@ -11,6 +11,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, dateShort, percent } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
 import { editRole } from '../../lib/objects';
@@ -356,8 +357,8 @@ function Confusion({ m, rubric }: { m: CriterionMetrics; rubric?: RubricSpec }) 
             {order.map((o) => (
               <span key={o.key} className="jg-kvr">
                 <span className="mono">{o.key}</span>
-                <span className="jg-r">{pct(m.precision?.[o.key])}</span>
-                <span className="jg-r">{pct(m.recall?.[o.key])}</span>
+                <span className="jg-r">{pct(lookup(m.precision, o.key))}</span>
+                <span className="jg-r">{pct(lookup(m.recall, o.key))}</span>
               </span>
             ))}
           </div>

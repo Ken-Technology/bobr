@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import { renderWithApp } from '../../test/render';
 import { type ApiRequest, setTransport } from '../../api/client';
@@ -1252,6 +1252,26 @@ describe('call peek', () => {
     expect(peek()).toBe(panel);
   });
 
+  it("shows the row's name in the bar while the next call loads, not the word Call", async () => {
+    // Call B's read never answers: the bar has only what the list's row says about it.
+    const slow: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${B}`, reply: () => new Promise<never>(() => undefined) };
+    const { user } = renderWithApp({ routes: [slow, ...routes], hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    await rowOf(/support\.classify/);
+    await user.keyboard('j');
+    await waitFor(() => expect(location.hash).toBe(`#/calls/${B}`));
+    expect(peek().querySelector('.cp-t')!.textContent).toBe('support.classify');
+    expect(screen.getByRole('complementary', { name: 'support.classify' })).toBe(peek());
+    expect(screen.queryByRole('complementary', { name: 'Call' })).toBeNull();
+  });
+
+  it('names a call no row of the list has "Call" until it is read', async () => {
+    const slow: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}`, reply: () => new Promise<never>(() => undefined) };
+    renderWithApp({ routes: [slow, only([B1]), ...routes], hash: `#/calls/${A}` });
+    await rowOf(/support\.classify/);
+    expect(screen.getByRole('complementary', { name: 'Call' })).toBe(peek());
+  });
+
   it('opens a call that is not among the loaded rows with no Previous, Next or position', async () => {
     renderWithApp({ routes: [only([B1]), ...routes], hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
@@ -1335,6 +1355,29 @@ describe('call peek', () => {
     expect(within(within(peek()).getByRole('region', { name: 'Attributes' })).getByText('10').classList.contains('sd-n')).toBe(true);
   });
 
+  it("reads a call's scores once: the Feedback tab counts what its section read", async () => {
+    const scores: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/scores`, reply: () => ({ body: { scores: [{ id: 's1', name: 'helpful', value: 0.9, source: 'api' }, { id: 's2', name: 'tone', choice: 'warm', source: 'api' }] } }) };
+    const { calls } = renderWithApp({ routes: [scores, ...routes], hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    await waitFor(() => expect(within(peek()).getByRole('tab', { name: /^Feedback/ }).textContent).toBe('Feedback 2'));
+    expect(within(within(peek()).getByRole('region', { name: 'Feedback' })).getByText('tone')).toBeTruthy();
+    expect(calls.filter((c) => c.path === `/admin/v1/calls/${A}/scores`)).toHaveLength(1);
+  });
+
+  it('counts no score on a call that has none, and nothing while its scores cannot be read', async () => {
+    // The base fixtures have no scores for this call: its Feedback says 0, read once.
+    const none = renderWithApp({ routes, hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    await waitFor(() => expect(within(peek()).getByRole('tab', { name: /^Feedback/ }).textContent).toBe('Feedback 0'));
+    expect(none.calls.filter((c) => c.path === `/admin/v1/calls/${A}/scores`)).toHaveLength(1);
+    cleanup();
+    const down: FixtureRoute = { method: 'GET', path: `/admin/v1/calls/${A}/scores`, reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'boom' } } }) };
+    renderWithApp({ routes: [down, ...routes], hash: `#/calls/${A}` });
+    await screen.findByText('Where is my order 1042?');
+    expect(await within(peek()).findByText(/Scores could not be read\./)).toBeTruthy();
+    expect(within(peek()).getByRole('tab', { name: /^Feedback/ }).textContent).toBe('Feedback');   // the section says why
+  });
+
   it('prints the request as it was sent on the JSON side', async () => {
     const { user } = renderWithApp({ routes, hash: `#/calls/${A}` });
     await screen.findByText('Where is my order 1042?');
@@ -1410,9 +1453,12 @@ describe('call under a holder', () => {
   it("is a peek named as the holder names the step, with no moves, where a page draws it alone", async () => {
     answer(D1, D2);
     const onClose = vi.fn();
-    render(<SessionProvider><div className="calls-page"><StepHolder.Provider value={held}><CallPanel id={D} onClose={onClose} /></StepHolder.Provider></div></SessionProvider>);
+    render(<SessionProvider><StepHolder.Provider value={held}><CallPanel id={D} onClose={onClose} /></StepHolder.Provider></SessionProvider>);
     const panel = await screen.findByRole('complementary', { name: 'chat large-1' });
     expect(panel.classList.contains('cpanel')).toBe(true);
+    // The call's detail is styled by its own class: it puts no second calls page inside the page that draws it.
+    expect(panel.querySelector('.sd-call')).toBeTruthy();
+    expect(document.querySelector('.calls-page')).toBeNull();
     expect(panel.querySelector('.cp-t')!.textContent).toBe('chat large-1');
     await within(panel).findByRole('region', { name: 'Attributes' });
     expect(within(panel).getByRole('img', { name: 'Success' })).toBeTruthy();      // the last attempt's status
