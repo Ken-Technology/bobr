@@ -7,6 +7,8 @@
 .se-form{display:flex;flex-direction:column;min-width:0}
 .se-form .se-lbl{font-size:13px;font-weight:500;color:var(--text-2)}
 .se-form .se-opt{font-weight:400;color:var(--faint)}
+/* what Review and create waits for on a new suite: one muted line over the form, gone once nothing is missing */
+.se-form .se-waits{margin:0 0 4px;font-size:13px;line-height:1.45;color:var(--muted)}
 .se-form .se-quiet{margin:0;font-size:13px;color:var(--muted)}
 .se-form .field-hint p,.se-form p.field-hint{margin:0}
 .se-form .se-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}

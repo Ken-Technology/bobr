@@ -1,21 +1,26 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// A run's cases as a table: each case's question and expected answer on one line, and for each candidate the
-// first line of its answer, its score and the checks it did not pass. A filter keeps the cases that changed,
-// failed or errored; the table reads 50 cases at a time. Pass and fail read the score the result read: while a
-// judge does not count, the code checks alone, which the heading says. A row opens in place to the whole case
-// (CaseDetail); ?case=<id> is the open row, and a case the list does not hold opens pinned above the table.
-// With the role change, on a suite of calls, a checkbox in each row's first cell ticks the case for the bulk
-// actions in RunCasesBulk.tsx; the header's ticks every row loaded, and a new filter clears the ticks.
-import { type CSSProperties, Fragment, type ReactElement, useCallback, useEffect, useRef, useState } from 'react';
+// A run's cases as the kit's table (ui/DataTable.tsx): each case's question and expected answer on two lines, and
+// a column per candidate with the first line of its answer, its mark and score and the checks it did not pass. On
+// a phone a row is two lines and each value has its column's name before it, so each side's answer is under its
+// candidate. A filter keeps the cases that changed, failed or errored; the table reads 50 cases at a time. Pass
+// and fail read the score the result read: while a judge does not count, the code checks alone, which the heading
+// says. A row opens in place to the whole case (CaseDetail), on a click and on Enter or Space; ?case=<id> is the
+// open row, and a case the list does not hold opens pinned above the table. With the role change, on a suite of
+// calls, a row's checkbox ticks the case for the bulk actions in RunCasesBulk.tsx; the header's ticks every row
+// shown, and a new filter clears the ticks. The bar of the ticked cases is docked at the foot of the card.
+import { type CSSProperties, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { count, NONE } from '../../lib/format';
+import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
 import { replaceHash } from '../../shell/route';
 import { useBulk } from '../../ui/BulkBar';
-import { Button, Card, ErrorState, Icon, Pill, Segmented, Status } from '../../ui/kit';
+import { type Column, DataTable } from '../../ui/DataTable';
+import { Button, Card, ErrorState, Pill, Segmented } from '../../ui/kit';
+import { StatusMark } from '../../ui/StatusIcon';
+import { statusOf } from '../../ui/status';
 import { CaseDetail } from './CaseDetail';
 import { type CaseAnswer, candidatesOf, type EvalRunDetail, fmtScore, type GateDecision, type PairedDiff, type RunCaseCounts, type RunCasePage, type RunCaseRow } from './evals';
 import { runCaseActions } from './RunCasesBulk';
@@ -68,7 +73,7 @@ function useCasePages(runId: string, show: Show) {
     retry: () => void load(undefined, []),
     // refresh reads again as many cases as show (PAGE at least, MAX_PAGE at most) and keeps what shows until it
     // answers: a running run's new results. The rows after the last case it read stay, with the cursor after them,
-    // so the pages a person loaded stay loaded. One that fails keeps what shows, and ends a Show more it replaced,
+    // so the pages a person loaded stay loaded. One that fails keeps what shows, and ends a Load more it replaced,
     // so its button is ready again.
     refresh: () => {
       const mine = ++seq.current;
@@ -91,33 +96,64 @@ function useCasePages(runId: string, show: Show) {
   };
 }
 
-// Mark is an answer's dot and words: its error, its score, or that nothing scored it.
+// Mark is an answer's state as the kit's mark: its error with the kind in words, that nothing scored it, or the
+// passed or failed mark before its score.
 function Mark({ a }: { a: CaseAnswer }) {
-  if (a.status === 'error') return <Status tone="fail">{a.error ? `error: ${a.error}` : 'error'}</Status>;
-  if (a.score === null || a.score === undefined) return <Status tone="warn">no score</Status>;
-  return <Status tone={a.passed ? 'ok' : 'fail'}><b>{fmtScore(a.score)}</b></Status>;
+  if (a.status === 'error') {
+    return <StatusMark value="error" word size={14} label={a.error ? `${statusOf('error').word}: ${a.error.replace(/_/g, ' ')}` : undefined} />;
+  }
+  if (a.score === null || a.score === undefined) return <StatusMark tone="warn" word="No score" size={14} />;
+  return (
+    <span className="cs-n">
+      <StatusMark value={a.passed ? 'passed' : 'failed'} size={14} />
+      <b>{fmtScore(a.score)}</b>
+    </span>
+  );
 }
 
-function AnswerCell({ candidate, a }: { candidate: string; a?: CaseAnswer }) {
+// Answer is one candidate's answer to a case: its first line, then its mark and the checks it did not pass.
+function Answer({ a }: { a: CaseAnswer }) {
   return (
-    <td>
-      <span className="dtbl-lbl mono">{candidate}</span>
-      {a ? (
-        <span className="dtbl-v">
-          <span className={a.first_line ? 'cs-1' : 'cs-1 muted'}>{a.first_line || (a.status === 'error' ? 'No answer' : 'Answer not stored')}</span>
-          <span className="cs-sc">
-            <Mark a={a} />
-            {a.failed?.length ? (
-              <span className="cs-fl">did not pass <span className="mono">{a.failed.join(', ')}</span></span>
-            ) : null}
-            {a.grader_errors?.length ? (
-              <span className="cs-fl">could not grade <span className="mono">{a.grader_errors.join(', ')}</span></span>
-            ) : null}
-          </span>
-        </span>
-      ) : <span className="dtbl-v faint">{NONE}</span>}
-    </td>
+    <>
+      <span className={a.first_line ? 'cs-1' : 'cs-1 muted'}>{a.first_line || (a.status === 'error' ? 'No answer' : 'Answer not stored')}</span>
+      <span className="cs-sc">
+        <Mark a={a} />
+        {a.failed?.length ? (
+          <span className="cs-fl">did not pass <span className="mono">{a.failed.join(', ')}</span></span>
+        ) : null}
+        {a.grader_errors?.length ? (
+          <span className="cs-fl">could not grade <span className="mono">{a.grader_errors.join(', ')}</span></span>
+        ) : null}
+      </span>
+    </>
   );
+}
+
+const caseKey = (r: RunCaseRow) => r.case;
+
+// caseColumns are the table's columns: the case, its question and expected answer, then a column per candidate,
+// headed by the candidate in the code font. A cell with nothing to show is the table's dash.
+function caseColumns(cands: string[]): Column<RunCaseRow>[] {
+  return [
+    {
+      key: 'case', header: 'Case', mono: true, width: '150px', cell: caseKey,
+      after: (r) => (r.changed || r.split === 'holdout') && (
+        <>
+          {r.changed && <Pill tone="neutral">Changed</Pill>}
+          {r.split === 'holdout' && <Pill>Held out</Pill>}
+        </>
+      ),
+    },
+    { key: 'input', header: 'Input', cell: (r) => (r.input ? <span className="cs-2">{r.input}</span> : null) },
+    { key: 'expected', header: 'Expected', width: '17%', cell: (r) => (r.expected ? <span className="cs-2">{r.expected}</span> : null) },
+    ...cands.map((c): Column<RunCaseRow> => ({
+      key: `answer:${c}`, header: <span className="mono">{c}</span>, label: c,
+      cell: (r) => {
+        const a = r.answers.find((x) => x.candidate === c);
+        return a ? <Answer a={a} /> : null;
+      },
+    })),
+  ];
 }
 
 export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: PairedDiff[]; gate?: GateDecision; openCase?: string }): ReactElement {
@@ -125,7 +161,10 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
   const pages = useCasePages(run.id, show);
   useWhileRunning(run, pages.refresh);
   const cands = candidatesOf(run);
-  const rowEls = useRef(new Map<string, HTMLElement>());
+  const candKey = cands.join('\u0000');
+  const columns = useMemo(() => caseColumns(candKey ? candKey.split('\u0000') : []), [candKey]);
+  // openEl is what the open row draws under itself; pinEl the case pinned above the table.
+  const openEl = useRef<HTMLDivElement>(null);
   const pinEl = useRef<HTMLDivElement>(null);
   // shown is the case last scrolled to, or opened or closed here: an address that names another case (on load,
   // or from a flip's link) scrolls to it once, and a person's own open or close scrolls nowhere.
@@ -137,26 +176,15 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
   const sel = useSelection(`${run.id}:${show}`, cases.map((c) => c.case));
   // The ticked case ids in the table's order.
   const ticked = cases.filter((c) => sel.selected.has(c.case)).map((c) => c.case);
-  const bulk = useBulk({ noun: 'cases', actions: runCaseActions(run), picked: ticked, onClear: sel.clear });
-  const allShown = cases.length > 0 && ticked.length === cases.length;
-  const someShown = !allShown && ticked.length > 0;
-  const allBox = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (allBox.current) allBox.current.indeterminate = someShown;
-  });
-  const tickOne = (id: string) => {
-    const next = new Set(sel.selected);
-    if (!next.delete(id)) next.add(id);
-    sel.onSelect(next);
-  };
-  const tickAll = () => sel.onSelect(allShown ? new Set() : new Set(cases.map((c) => c.case)));
+  const bulk = useBulk({ noun: 'cases', actions: runCaseActions(run), picked: ticked, onClear: sel.clear, dock: 'foot' });
   const onPage = !!openCase && cases.some((c) => c.case === openCase);
   // A case the loaded rows do not hold opens above the table once an answer is in and no new filter is being read.
   const pinned = !!openCase && !onPage && (counts !== undefined || pages.error !== undefined) && !(pages.loading && cases.length === 0);
 
   useEffect(() => {
     if (!openCase || shown.current === openCase) return;
-    const el = onPage ? rowEls.current.get(openCase) : pinned ? pinEl.current : undefined;
+    // The open case is drawn in a row of its own, right under its row.
+    const el = onPage ? openEl.current?.closest('tr')?.previousElementSibling : pinned ? pinEl.current : undefined;
     if (!el) return;
     shown.current = openCase;
     el.scrollIntoView?.({ block: 'start' });
@@ -171,7 +199,13 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
   const total = counts ? counts[show] : 0;
   const left = total - cases.length;
   const hidden = counts?.hidden ?? 0;
-  const cols = 4 + cands.length;
+  // The table's footer, while more cases can be read: how many are here of how many, and the next 50.
+  const foot = cases.length > 0 && pages.next && left > 0 ? (
+    <div className="cs-foot">
+      <span role="status">{`${count(cases.length)} of ${count(total)} cases`}</span>
+      <Button size="sm" held={pages.loading} onClick={pages.more}>Load more</Button>
+    </div>
+  ) : undefined;
 
   let list: ReactElement | null = null;
   if (pages.error !== undefined && !cases.length) {
@@ -180,75 +214,11 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
     list = <p className="cs-none muted">{SHOWS.find((s) => s.value === show)!.none}</p>;
   } else if (cases.length) {
     list = (
-      <div className="dtbl-wrap x">
-        <table className={pick ? 'dtbl click nohd cs-table pick' : 'dtbl click nohd cs-table'} aria-label="Cases" style={{ '--cs-n': cands.length } as CSSProperties}>
-          <colgroup>
-            <col className="cs-c-tw" />
-            <col className="cs-c-id" />
-            <col />
-            <col className="cs-c-exp" />
-            {cands.map((c) => <col key={c} className="cs-c-ans" />)}
-          </colgroup>
-          <thead>
-            <tr>
-              <td className="cs-twc">
-                {pick && <input ref={allBox} type="checkbox" className="cs-ck" aria-label="Select every case shown" checked={allShown} onChange={tickAll} />}
-              </td>
-              <th scope="col">Case</th>
-              <th scope="col">Input</th>
-              <th scope="col">Expected</th>
-              {cands.map((c) => <th key={c} scope="col" className="mono">{c}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {cases.map((r) => {
-              const isOpen = r.case === openCase;
-              return (
-                <Fragment key={r.case}>
-                  <tr
-                    ref={(el) => {
-                      if (el) rowEls.current.set(r.case, el);
-                      else rowEls.current.delete(r.case);
-                    }}
-                    className={['dtbl-row', isOpen && 'on', pick && sel.selected.has(r.case) && 'sel'].filter(Boolean).join(' ')}
-                    onClick={(e) => {
-                      // A link, a button or a checkbox does its own thing, and a click that ends a text selection selects.
-                      if ((e.target as Element).closest('a, button, input')) return;
-                      if (window.getSelection()?.toString()) return;
-                      toggle(r.case);
-                    }}
-                  >
-                    <td className="cs-twc">
-                      <span className="cs-tws">
-                        {pick && (
-                          <input type="checkbox" className="cs-ck" aria-label={`Select case ${r.case}`} checked={sel.selected.has(r.case)}
-                            onChange={() => tickOne(r.case)} />
-                        )}
-                        <button type="button" className="cs-tw" aria-label={`Show case ${r.case}`} aria-expanded={isOpen} onClick={() => toggle(r.case)}>
-                          <Icon name="chevr" size={14} />
-                        </button>
-                      </span>
-                    </td>
-                    <th scope="row" className="dtbl-title">
-                      <span className="cs-id mono" title={r.case}>{r.case}</span>
-                      {r.changed && <Pill tone="neutral">Changed</Pill>}
-                      {r.split === 'holdout' && <Pill>Held out</Pill>}
-                    </th>
-                    <td><span className="dtbl-lbl">Input</span><span className="dtbl-v cs-2">{r.input || NONE}</span></td>
-                    <td><span className="dtbl-lbl">Expected</span><span className="dtbl-v cs-2">{r.expected || NONE}</span></td>
-                    {cands.map((c) => <AnswerCell key={c} candidate={c} a={r.answers.find((x) => x.candidate === c)} />)}
-                  </tr>
-                  {isOpen && (
-                    <tr className="cs-x">
-                      <td colSpan={cols}><CaseDetail run={run} caseId={r.case} gate={gate} /></td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <DataTable label="Cases" rows={cases} columns={columns} rowKey={caseKey}
+        selected={pick ? sel.selected : undefined} onSelect={pick ? sel.onSelect : undefined}
+        onRowClick={(r) => toggle(r.case)} activeKey={onPage ? openCase : undefined}
+        subRows={(r) => (r.case === openCase ? <div ref={openEl} className="cs-open"><CaseDetail run={run} caseId={r.case} gate={gate} /></div> : undefined)}
+        footer={foot} />
     );
   }
 
@@ -266,9 +236,8 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
           />
         )}
       </div>
-      <Card className="cs-card">
+      <Card className="cs-card" style={{ '--cs-n': cands.length } as CSSProperties}>
         {pick && bulk.banner}
-        {pick && bulk.bar}
         {hidden > 0 && (
           <p className="ev-hold muted">
             {`${count(hidden)} held-out ${hidden === 1 ? 'case is' : 'cases are'} left out: their ids and detail are for people signed in and admin keys.`}
@@ -285,13 +254,10 @@ export function RunCases({ run, gate, openCase }: { run: EvalRunDetail; diffs: P
           </div>
         )}
         {list}
-        {cases.length > 0 && pages.next && left > 0 && (
-          <div className="cs-foot">
-            <span>{`Showing ${count(cases.length)} of ${count(total)}`}</span>
-            <Button size="sm" held={pages.loading} onClick={pages.more}>{`Show ${count(Math.min(PAGE, left))} more`}</Button>
-          </div>
-        )}
         {pages.error !== undefined && cases.length > 0 && <ErrorState error={pages.error} onRetry={pages.more} />}
+        {/* The bar of the ticked cases is the last thing in the card: it sticks to the foot of the page's scroll box
+            while the cases scroll under it, and rests under the last row at the card's end. */}
+        {pick && bulk.bar}
       </Card>
       {bulk.drawer}
     </>

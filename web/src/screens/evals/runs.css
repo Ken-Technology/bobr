@@ -1,10 +1,11 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* The runs list (Evals.tsx) and a run's status in its header (RunState.tsx). Every rule sits under .ev-page, the page's root. */
-/* a run's header: the status mark with its word, then why the run stopped */
-.ev-page .rl-hs{display:inline-flex;align-items:center;gap:8px;min-width:0}
-.ev-page .rl-hw{max-width:320px;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media (max-width:767px){
-  .ev-page .rl-hw{max-width:140px}
-}
+/* The runs list (Evals.tsx) and a run's status in words (RunState.tsx). Every rule sits under .ev-page, the page's root. */
+/* a run's status in words after its id: one line, cut at 360px; whole, where the place has the room, it wraps */
+.ev-page .rl-why{display:inline-block;font-family:var(--sans);font-weight:400;max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle}
+.ev-page .rl-why.whole{max-width:100%;height:auto;min-height:20px;padding-block:2px;overflow:visible;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+/* a run's start: the list's times are muted, as the Traces list's are */
+.ev-page .rl-at{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* a phone row's second line: the status in words, then the result */
+.ev-page .rl-how{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}

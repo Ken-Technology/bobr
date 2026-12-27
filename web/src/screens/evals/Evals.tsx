@@ -2,18 +2,30 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The Runs tab at #/evals: every run, newest first, 50 at a time, with the operation it tested, its result, what
-// it cost and its status. It is built as the Traces list is: one toolbar, the kit's table with the status mark
-// first, and ListBody for loading, error, empty and the count ("50 loaded" while older runs remain, since the
-// server gives no total, then "120 runs"). The filters (suite, operation, kind, status) are
-// added in the toolbar and live in the hash query under their keys, so a filtered list is a link:
-// #/evals?operation=support.reply. The server filters and pages the list: "Show older runs" adds the next 50, and
-// a new filter starts over. The suites have a tab of their own (Suites.tsx).
-import { type ReactElement, useState } from 'react';
+// it cost and its status. It is a list of things in time, built as the Traces list is: one toolbar (the range, the
+// search, Add filter, the columns menu and the row height), the kit's table with the status mark first and the
+// runs under their day, and ListBody for loading, error, empty and the count.
+//
+// The address is the state. The four filters the server takes (suite, operation, kind, status) are under their
+// keys and are sent as they are: #/evals?operation=support.reply. The server takes no text, no dates and no
+// order, so the page does those three itself, over the runs it has loaded:
+//   range   ?range=7d. The list is newest first, so the runs of a range are the first of it: the rows stop at the
+//           range's start, and so does Load more.
+//   search  ?q=smoke. The words are looked for in a loaded run's id, suite, operation, kind, result, status and stop
+//           reason. While older runs are not loaded the footer says so ("3 of 50 runs loaded") and keeps Load more.
+//   order   ?order=cost.desc. A press on Started or Cost orders the loaded runs; out of the order of time the
+//           rows are not under their day, and each says its date.
+// The server pages the list: Load more adds the next 50, and a new filter starts over. A run that is not done
+// says so in words after its id, with why it stopped; on a phone the words are the row's second line.
+// The suites have a tab of their own (Suites.tsx).
+import { type ReactElement, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
-import { ago, utcStamp } from '../../lib/format';
+import { count, utcStamp, utcTime } from '../../lib/format';
+import { useObjects } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
+import { usePhone } from '../../lib/usePhone';
 import { can, useSession } from '../../session/session';
-import { href, navigate } from '../../shell/route';
+import { href, navigate, useRoute } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Chip, CostChip } from '../../ui/Chip';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
@@ -24,15 +36,18 @@ import type { Filters } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
 import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
-import { useListFilter } from '../../ui/listFilter';
+import { matchesText, useListFilter } from '../../ui/listFilter';
 import { fromAddress, toAddress } from '../../ui/listTools';
+import { RangeChip } from '../../ui/RangeChip';
+import { SearchField } from '../../ui/SearchField';
 import { statusOf } from '../../ui/status';
 import { Toolbar } from '../../ui/Toolbar';
-import { importOf, recorded, type RunList } from './evals';
-import { kindWords, RUN_FACETS, type RunListItem } from './runs';
-import { RunState, runHref } from './RunState';
+import { dayOf } from '../traces/list';
+import { importOf, recorded, type RunList, type SuiteSpec } from './evals';
+import { kindWords, orderOf, RUN_FACETS, RUN_RANGES, type RunListItem, runText, sinceOf, sortOf } from './runs';
+import { RunState, RunWhy, runHref } from './RunState';
 import { StartRunButton } from './StartRun';
-import { RESULT_TONE, RESULT_WORDS } from './verdicts';
+import { RESULT_WORDS, resultTone } from './verdicts';
 import './runs.css';
 
 const RUNS = '/admin/v1/eval/runs';
@@ -65,84 +80,204 @@ function useRunPages(filters: Filters) {
   return { first, runs, next, more, busy: older.busy, error: older.error };
 }
 
-// FIELDS are the filters GET /admin/v1/eval/runs takes, as Add filter offers them: runs.ts's facets with the labels
-// a person reads. A status reads as its mark does ("Done"), and the panel starts on the failed runs. The server
-// takes no text, so the list has no search field.
+// LABELS are the filters GET /admin/v1/eval/runs takes, as Add filter names them: runs.ts's facets with the labels
+// a person reads. A status reads as its mark does ("Done"), and the panel starts on the failed runs.
 const LABELS: Record<string, string> = { suite: 'Suite', operation: 'Operation', kind: 'Kind', status: 'Status' };
 const FIELDS: FilterField[] = RUN_FACETS.map((f) => ({
   ...f,
   label: LABELS[f.key] ?? f.label,
   ...(f.key === 'status' ? { first: 'failed', format: (v: string) => statusOf(v).word } : {}),
 }));
+// What the address keeps through a change of the filter: the range and the order are no part of it.
+const KEEP = ['range', 'order'];
 
-// On a phone a row holds six cells: the status and the run, Started at the end of the first line, then the suite,
-// the result and the cost. A chip says what it is, so none shows its column's label.
-const COLUMNS: Column<RunListItem>[] = [
-  {
-    key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
-    cell: (r) => <RunState run={r} />,
-  },
-  { key: 'run', header: 'Run', cell: (r) => r.id },
-  {
-    key: 'suite',
-    header: 'Suite',
-    phone: 'line',
-    phoneLabel: false,
-    cell: (r) => {
-      const imp = importOf(r);
-      if (imp) return imp.source ? <span className="mono muted">{imp.source}</span> : null;
-      // The suite's tag opens the list filtered to the suite: a suite has no page of its own.
-      return r.suite ? <EntityLink kind="suite" name={r.suite} variant="tag" /> : null;
+const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
+
+// useFields is FIELDS with the project's suites, and the operations they test, as the values Suite and Operation
+// offer: a pick from a list, as every other list's filter is, in place of a name typed from memory. A value the
+// address holds is always one of them, so a link to a suite since deleted still shows its chip. While the suites
+// are not read, and when they cannot be, both fields take a typed name as before.
+function useFields(filters: Filters): FilterField[] {
+  const suites = useObjects('suite').data;
+  const { suite, operation } = filters;
+  return useMemo(() => {
+    if (!suites?.length) return FIELDS;
+    const names = uniq([...suites.map((o) => o.name), suite]);
+    const operations = uniq([...suites.map((o) => (o.spec as Partial<SuiteSpec> | undefined)?.operation), operation]);
+    return FIELDS.map((f) => (f.key === 'suite' ? { ...f, values: names } : f.key === 'operation' && operations.length ? { ...f, values: operations } : f));
+  }, [suites, suite, operation]);
+}
+
+// Search is the toolbar's search field over ?q=. Each keystroke narrows the loaded runs at once and writes the
+// address in place (onType); Enter, or the focus leaving the field, makes what was typed one step of the history
+// (onSettle), so one Back undoes one search. The text follows the address when that changes under the field
+// (Back, a link, Clear filters); text that reads the same stays as typed.
+function Search({ q, onType, onSettle }: { q: string; onType(q: string): void; onSettle(q: string): void }) {
+  const [text, setText] = useState(q);
+  const [seen, setSeen] = useState(q);
+  if (seen !== q) {
+    setSeen(q);
+    if (text.trim() !== q) setText(q);
+  }
+  return (
+    <SearchField value={text} placeholder="Search runs" onCommit={(v) => onSettle(v.trim())}
+      onChange={(v) => {
+        setText(v);
+        onType(v.trim());
+      }} />
+  );
+}
+
+// Started is a run's start in its column: the time of day, after its date where the rows are not under their day.
+function Started({ at, dated }: { at: string; dated: boolean }) {
+  return <span className="rl-at" title={`${utcStamp(at, true)} UTC`}>{dated ? utcStamp(at) : utcTime(at, false)}</span>;
+}
+
+const byStart = (a: RunListItem, b: RunListItem) => Date.parse(a.created_at) - Date.parse(b.created_at);
+const byCost = (a: RunListItem, b: RunListItem) => (a.spent_usd ?? 0) - (b.spent_usd ?? 0);
+
+// columnsOf are the table's columns. A run that is not done says so in words: on a wide screen after its id, on a
+// phone before its result in the row's second line, where a long stop reason has the room to wrap (phone). A chip
+// says what it is, so none shows its column's label there. dated is false while the rows sit under their day:
+// Started is then the time alone.
+function columnsOf(phone: boolean, dated: boolean): Column<RunListItem>[] {
+  return [
+    {
+      key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      cell: (r) => <RunState run={r} />,
     },
-  },
-  {
-    key: 'operation', header: 'Operation', phone: 'hide',
-    cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
-  },
-  { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => kindWords(r) },
-  {
-    key: 'result',
-    header: 'Result',
-    phone: 'line',
-    phoneLabel: false,
-    cell: (r) => (r.verdict
-      ? <Chip className="rl-res" tone={RESULT_TONE[r.verdict.result]} title={r.verdict.sentence}>{RESULT_WORDS[r.verdict.result]}</Chip>
-      : null),
-  },
-  {
-    // phone is said here, not left to the default: this is the seventh column, and a table that places any column
-    // with phone leaves one past the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
-    key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false,
-    cell: (r) => (recorded(r.spent_usd, r.kind === 'import') ? <CostChip usd={r.spent_usd} /> : null),
-  },
-  {
-    key: 'started', header: 'Started', align: 'right', phone: 'end',
-    cell: (r) => <span title={`${utcStamp(r.created_at)} UTC`}>{ago(r.created_at)}</span>,
-  },
-];
+    { key: 'run', header: 'Run', mono: true, cell: (r) => r.id, after: phone ? undefined : (r) => <RunWhy run={r} /> },
+    {
+      key: 'suite',
+      header: 'Suite',
+      phone: 'line',
+      phoneLabel: false,
+      cell: (r) => {
+        const imp = importOf(r);
+        if (imp) return imp.source ? <span className="mono muted">{imp.source}</span> : null;
+        // The suite's tag opens the list filtered to the suite: a suite has no page of its own.
+        return r.suite ? <EntityLink kind="suite" name={r.suite} variant="tag" /> : null;
+      },
+    },
+    {
+      key: 'operation', header: 'Operation', phone: 'hide',
+      cell: (r) => (r.operation ? <EntityLink kind="operation" name={r.operation} variant="tag" /> : null),
+    },
+    { key: 'kind', header: 'Kind', phone: 'hide', cell: (r) => kindWords(r) },
+    {
+      key: 'result',
+      header: 'Result',
+      phone: 'line',
+      phoneLabel: false,
+      cell: (r) => {
+        const result = r.verdict
+          && <Chip className="rl-res" tone={resultTone(r.verdict.result)} title={r.verdict.sentence}>{RESULT_WORDS[r.verdict.result]}</Chip>;
+        if (!phone || (r.status === 'done' && !r.stop_reason)) return result ?? null;
+        return <span className="rl-how"><RunWhy run={r} whole />{result}</span>;
+      },
+    },
+    {
+      // phone is said here, not left to the default: a table that places any column with phone leaves one past
+      // the sixth off a phone unless it says where it goes (ui/DataTable.tsx, places).
+      key: 'cost', header: 'Cost', phone: 'line', phoneLabel: false, sort: byCost, sortFirst: 'desc',
+      cell: (r) => (recorded(r.spent_usd, r.kind === 'import') ? <CostChip usd={r.spent_usd} /> : null),
+    },
+    {
+      key: 'started', header: 'Started (UTC)', label: 'Started', align: 'right', phone: 'end', sort: byStart, sortFirst: 'desc',
+      cell: (r) => <Started at={r.created_at} dated={dated} />,
+    },
+  ];
+}
 
 export function Evals(): ReactElement {
-  // The address is the state: the four filters under their keys, sent to the server as they are.
-  const address = useListFilter('evals', FIELDS);
+  // The address is the state: the four filters under their keys, sent to the server as they are, the search
+  // under q, and the range and the order, which a change of the filter keeps.
+  const address = useListFilter('evals', FIELDS, { keep: KEEP });
+  const { query } = useRoute();
+  const range = RUN_RANGES.find((r) => r.value === query.get('range')) ?? RUN_RANGES[0];
+  const sort = sortOf(query.get('order'));
+  const q = address.q.trim();
+  const fields = useFields(address.filters);
   const pages = useRunPages(address.filters);
-  const filtered = Object.keys(address.filters).length > 0;
   const mayRun = can(useSession(), 'change');
+  const phone = usePhone();
   const [density, setDensity] = useDensity('eval-runs');
-  const cols = useColumns('eval-runs', COLUMNS);
-  const rows = pages.runs ?? [];
-  // A project with no run yet: the state holds the one filled button, so the header and the toolbar stand back.
-  const firstUse = pages.runs !== undefined && !rows.length && !filtered;
+
+  // now is the time the range ends and the day rows count from: it moves only with the range and the filter,
+  // so a re-render shows the same runs.
+  const clockKey = `${range.value} ${JSON.stringify(address.filters)}`;
+  const clock = useRef<{ key: string; now: Date } | null>(null);
+  if (clock.current?.key !== clockKey) clock.current = { key: clockKey, now: new Date() };
+  const now = clock.current.now;
+
+  // loaded is every run read; inRange the ones the range holds, the first of them as the list is newest first;
+  // rows the ones the search leaves.
+  const loaded = useMemo(() => pages.runs ?? [], [pages.runs]);
+  const since = sinceOf(range.value, now);
+  const inRange = useMemo(() => (since === undefined ? loaded : loaded.filter((r) => Date.parse(r.created_at) >= since)), [loaded, since]);
+  const rows = useMemo(() => (q ? inRange.filter((r) => matchesText(q, ...runText(r))) : inRange), [inRange, q]);
+  // Older runs are worth asking for while the server has some and the last one read is still inside the range.
+  const more = pages.next !== undefined && inRange.length === loaded.length ? pages.more : undefined;
+
+  // go writes the range or the order, as one step of the history; the filter and the search stay.
+  const go = (patch: { range?: string; order?: string }) => {
+    const next = new URLSearchParams(query);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    const text = next.toString();
+    navigate(`${href('evals')}${text ? `?${text}` : ''}`);
+  };
+  // A search being typed replaces the address in place; when it settles, the address it started from gets its
+  // entry back and the search follows it as one step.
+  const typing = useRef<{ from: string; at: string } | undefined>(undefined);
+  const search = (text: string, settle: boolean) => {
+    const here = window.location.hash;
+    const from = typing.current?.at === here ? typing.current.from : undefined;
+    if (!settle) {
+      if (text === q) return;
+      address.onChange(address.filters, text, 'replace');
+      typing.current = { from: from ?? here, at: window.location.hash };
+      return;
+    }
+    typing.current = undefined;
+    if (from === undefined) {
+      if (text !== q) address.onChange(address.filters, text);
+      return;
+    }
+    // Put the entry the typing replaced back, then add the settled search after it.
+    address.onChange(address.filters, text, 'replace');
+    const to = window.location.hash;
+    if (to === from) return;
+    history.replaceState(null, '', from || '#/evals');
+    navigate(to);
+  };
+
+  const sorted = sort.key === 'started';
+  const cols = useColumns('eval-runs', useMemo(() => columnsOf(phone, !sorted), [phone, sorted]));
+  const filtered = Object.keys(address.filters).length > 0;
+  // narrowed: a filter, a search or a range could be why the list is empty, so the toolbar stays to change it.
+  const narrowed = filtered || q !== '' || range.value !== 'all';
+  // A project with no run at all: the state holds the one filled button, so the header and the toolbar stand back.
+  const firstUse = pages.runs !== undefined && !loaded.length && !filtered;
+  // With a search the footer counts what it found of the runs it looked in: every run of the range once all are
+  // read, else the ones loaded so far.
+  const searching = q !== '' && rows.length < inRange.length;
 
   return (
     <div className="ev-page">
       <SectionHeader
         tab="evals"
-        actions={<><Button size="sm" href={href('drift')}>Verdict drift</Button>{!firstUse && <StartRunButton variant="primary" />}</>}
+        actions={<><Button href={href('drift')}>Verdict drift</Button>{!firstUse && <StartRunButton variant="primary" size="md" />}</>}
       />
       {!firstUse && (
         <Toolbar label="Runs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
-          <FilterBuilder fields={FIELDS} value={fromAddress(address.filters, '', FIELDS)}
-            onChange={(terms) => address.onChange(toAddress(terms, '', FIELDS).filters, '')} />
+          <RangeChip label="Time range" value={range.value} options={RUN_RANGES}
+            onChange={(v) => go({ range: v === 'all' ? undefined : v })} />
+          <Search q={q} onType={(text) => search(text, false)} onSettle={(text) => search(text, true)} />
+          <FilterBuilder fields={fields} value={fromAddress(address.filters, '', fields)}
+            onChange={(terms) => address.onChange(toAddress(terms, '', fields).filters, q)} />
         </Toolbar>
       )}
       <ListBody
@@ -152,21 +287,26 @@ export function Evals(): ReactElement {
         error={pages.first.error ?? pages.error}
         onRetry={pages.first.error ? pages.first.reload : pages.more}
         count={rows.length}
-        noun={['run', 'runs']}
-        filtered={filtered}
-        onClear={() => navigate(address.clear)}
+        total={searching ? inRange.length : undefined}
+        noun={searching && more ? ['run loaded', 'runs loaded'] : ['run', 'runs']}
+        filtered={narrowed && !firstUse}
+        onClear={() => navigate(href('evals'))}
+        filteredTitle={q && more ? `No match in the ${count(inRange.length)} runs loaded` : undefined}
+        filteredHint={q && more
+          ? <>The search looks in the runs loaded so far. <Button size="sm" held={pages.busy} onClick={more}>{pages.busy ? 'Loading' : 'Load more'}</Button></>
+          : range.value !== 'all' ? `Nothing matches in the ${range.label.toLowerCase()}.` : undefined}
         empty={{
           icon: 'eval',
           title: 'No runs yet',
           body: `A run tests one side of an operation on a suite's cases. ${mayRun ? 'Pick a suite, the side to test and the cases.' : 'A person with the change role starts one here.'}`,
           action: mayRun ? <StartRunButton variant="primary" size="md" /> : undefined,
         }}
-        onMore={pages.next ? pages.more : undefined}
-        moreLabel="Show older runs"
+        onMore={more}
         busy={pages.busy}
       >
         <DataTable rows={rows} columns={cols.columns} rowKey={(r) => r.id} label="Runs" rowHref={(r) => runHref(r.id)}
-          stickyHeader density={density} />
+          stickyHeader density={density} groupBy={sorted ? (r) => dayOf(r.created_at, now) : undefined}
+          sort={sort} onSort={(s) => go({ order: orderOf(s) })} />
       </ListBody>
     </div>
   );

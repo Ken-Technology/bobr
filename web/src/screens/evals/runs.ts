@@ -6,7 +6,9 @@
 // GET /admin/v1/eval/runs?operation=support.reply.
 import type { components } from '../../api/schema';
 import { NAME } from '../../lib/objects';
+import type { Sort } from '../../ui/DataTable';
 import type { Facet } from '../../ui/filter';
+import { statusOf } from '../../ui/status';
 import { type EvalRun, importOf } from './evals';
 
 type S = components['schemas'];
@@ -46,3 +48,40 @@ export const RUN_FACETS: Facet[] = [
   { key: 'kind', label: 'kind', values: RUN_KINDS, words: { ...KIND_WORDS, run: 'Eval or Pairwise' } },
   { key: 'status', label: 'status', values: RUN_STATUSES },
 ];
+
+// RUN_RANGES are the ranges the toolbar's chip offers, by the run's start. The first is the list as it always was:
+// every run. hours is how far back a range reaches.
+export const RUN_RANGES: { value: string; label: string; hours?: number }[] = [
+  { value: 'all', label: 'All time' },
+  { value: '24h', label: 'Last 24 hours', hours: 24 },
+  { value: '7d', label: 'Last 7 days', hours: 7 * 24 },
+  { value: '30d', label: 'Last 30 days', hours: 30 * 24 },
+];
+
+// sinceOf is the start of a range ending now, in milliseconds; undefined for every run, and for a range it does
+// not know.
+export function sinceOf(range: string, now: Date): number | undefined {
+  const hours = RUN_RANGES.find((r) => r.value === range)?.hours;
+  return hours === undefined ? undefined : now.getTime() - hours * 3_600_000;
+}
+
+// NEWEST is the order the server lists the runs in, and the one the address leaves out.
+const NEWEST: Sort = { key: 'started', dir: 'desc' };
+const SORT_KEYS = ['started', 'cost'];
+
+// sortOf is the sort ?order= asks for, "cost.desc" or "started.asc"; newest first for none or one it cannot read.
+export function sortOf(order: string | null | undefined): Sort {
+  const [key, dir] = (order ?? '').split('.');
+  return SORT_KEYS.includes(key) && (dir === 'asc' || dir === 'desc') ? { key, dir } : NEWEST;
+}
+
+// orderOf is a sort as the address writes it; undefined for newest first, the default.
+export function orderOf(s: Sort): string | undefined {
+  return s.key === NEWEST.key && s.dir === NEWEST.dir ? undefined : `${s.key}.${s.dir}`;
+}
+
+// runText is what the list's search looks in: a run's id, its suite and operation, its kind as the list says it,
+// what an imported run came from, its status and result in words and why it stopped.
+export function runText(run: RunListItem): (string | undefined)[] {
+  return [run.id, run.suite, run.operation, kindWords(run), importOf(run)?.source, statusOf(run.status).word, run.stop_reason ?? undefined, run.verdict?.result];
+}
