@@ -8,13 +8,13 @@ import type { ScreenDef } from '../../shell/screens';
 import { CatalogList } from './Catalog';
 import { IdentityPage } from './Identity';
 
-function CatalogScreen({ rest, query }: { rest: string[]; query: URLSearchParams }) {
-  if (!rest.length) return <CatalogList query={query} />;
+function CatalogScreen({ rest }: { rest: string[] }) {
+  if (!rest.length) return <CatalogList />;
   const id = `${rest[0]}/${rest.slice(1).join('/')}`;
   // Keyed by the identity: another one starts fresh.
   return <IdentityPage key={id} id={id} />;
 }
 
 export const screens: ScreenDef[] = [
-  { path: 'catalog', render: (rest, query) => <div className="ct"><CatalogScreen rest={rest} query={query} /></div> },
+  { path: 'catalog', render: (rest) => <div className="ct"><CatalogScreen rest={rest} /></div> },
 ];

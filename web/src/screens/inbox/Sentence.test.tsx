@@ -14,15 +14,23 @@ const VERSION = 'new_version:fake-b/small-1-1214:small-1';
 const draw = (item: InboxItem, text = item.title) => render(<div className="ib-title"><Sentence text={text} item={item} /></div>).container;
 
 describe('inbox sentence', () => {
-  it('draws each name the item carries in mono, a link where its kind has a page', () => {
+  it('draws a name as a plain link where its kind has a page, and only an id in the code font', () => {
     const version = byId(VERSION);
     const el = draw(version);
     expect(el.textContent).toBe(version.title);
-    expect(screen.getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe(entityHref('vendor', 'fake-b'));
-    expect(screen.getByRole('link', { name: 'small-1' }).getAttribute('href')).toBe(entityHref('model', 'small-1'));
+    const vendor = screen.getByRole('link', { name: 'fake-b' });
+    expect([vendor.getAttribute('href'), vendor.className]).toEqual([entityHref('vendor', 'fake-b'), 'ent']);
+    const model = screen.getByRole('link', { name: 'small-1' });
+    expect([model.getAttribute('href'), model.className]).toEqual([entityHref('model', 'small-1'), 'ent mono']);
     const id = screen.getByText('small-1-1214');
     expect([id.tagName, id.className]).toEqual(['SPAN', 'mono']); // a vendor's id has no page
-    expect([...el.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['fake-b', 'small-1-1214', 'small-1']);
+    expect([...el.querySelectorAll('.mono')].map((e) => e.textContent)).toEqual(['small-1-1214', 'small-1']);
+  });
+
+  it('leaves a name whose kind has no page as plain words', () => {
+    const el = draw({ ...byId(VERSION), title: 'The family swift moved.', subject: { kind: 'family', name: 'swift' }, touches: [] });
+    expect(el.textContent).toBe('The family swift moved.');
+    expect(el.querySelector('a, .mono')).toBeNull();
   });
 
   it('takes a name as a whole: a vendor id that holds the vendor name is one name', () => {

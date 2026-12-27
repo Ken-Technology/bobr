@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
-import { AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, fixtures } from './fixtures';
+import { AGENT_CALL, AGENT_DETAIL, AGENT_SPANS, AGENT_TRACE, fixtures } from './fixtures';
 import type { TraceDetail } from './traces';
 
 const HASH = `#/traces/t/${AGENT_TRACE}?tab=timeline`;
@@ -51,12 +51,26 @@ describe('trace view: timeline', () => {
     const { user } = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, spans }), ...fixtures], hash: HASH });
     const list = await timeline();
     expect(rowsOf(list).map(nameOf)).toEqual([
-      'invoke_agent support-bot', 'chat', 'execute_tool lookup_order', 'late child', 'retrieval', 'execute_tool refund', 'chat',
+      'invoke_agent support-bot', 'chat small-1', 'execute_tool lookup_order', 'late child', 'retrieval', 'execute_tool refund', 'chat large-1',
     ]);
     const s3 = rowsOf(list)[2];
     await user.click(within(s3).getByRole('button'));
     expect(within(s3).getByRole('button').getAttribute('aria-pressed')).toBe('true');
     expect(await within(await screen.findByRole('region', { name: 'Step' })).findByRole('heading', { name: 'execute_tool lookup_order', level: 2 })).toBeTruthy();
+  });
+
+  it('names a step as its tree row does: a model step with its model in the code font, a call by its operation', async () => {
+    const node = { ...AGENT_CALL, parent_span_id: S1.span_id };
+    const { user } = renderWithApp({ routes: [detailRoute({ ...AGENT_DETAIL, calls: [node] }), ...fixtures], hash: HASH });
+    const names = rowsOf(await timeline()).map((li) => li.querySelector<HTMLElement>('.tv-tm-name')!);
+    expect(names.map((n) => n.textContent)).toEqual([
+      'invoke_agent support-bot', 'chat small-1', 'execute_tool lookup_order', 'retrieval', 'execute_tool refund', 'chat large-1', 'support.reply large-1',
+    ]);
+    expect(names[1].querySelector('.mono')!.textContent).toBe('small-1');
+    // The tree says the same, row for row, in its own order.
+    await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Tree' }));
+    const tree = await screen.findByRole('list', { name: 'Steps' });
+    expect([...tree.querySelectorAll('.tv-name')].map((n) => n.textContent).sort()).toEqual(names.map((n) => n.textContent).sort());
   });
 
   it('a short step is still 0.5% wide', async () => {

@@ -19,7 +19,6 @@ export function withQuery(to: string, q: URLSearchParams): string {
 }
 
 export const MOVES: Move[] = [
-  { path: 'agents', to: (r) => withQuery('#/keys/connect', r.query) },
   { path: 'observability', rest: 'channels', to: (r) => withQuery('#/channels', r.query) },
   // Capacity's load is on the model and vendor pages now. A model wins over a vendor.
   {

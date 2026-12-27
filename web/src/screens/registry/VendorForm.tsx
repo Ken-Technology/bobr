@@ -19,7 +19,7 @@ import { useApi } from '../../lib/useApi';
 import { CodeField, jsonProblem } from '../../ui/CodeField';
 import { MultiSelect } from '../../ui/Combobox';
 import { KeyValueRows, NumberField, RowList, Section, Select, Switch, TextArea } from '../../ui/form';
-import { Button, Field, Panel } from '../../ui/kit';
+import { Field, Panel } from '../../ui/kit';
 import { type FormContext, ObjectEditor, type Problem, useFormProblem } from '../../ui/ObjectEditor';
 import { SecretField } from '../../ui/pickers';
 import { RULE_KINDS, RULE_WORDS, RULES } from '../upstream/rules';
@@ -118,6 +118,11 @@ function urlProblem(raw: string): string | undefined {
   }
   return !/^https?:$/.test(u.protocol) || u.username || u.password || /[?#]/.test(raw) ? BAD_URL : undefined;
 }
+
+// vendorReady is whether a new vendor's always-required fields are filled, so Review and create can run: the
+// adapter and the base URL, which the server asks of every vendor. What depends on other fields (a region with
+// AWS signing, a mapped vendor's call types) is said on the press, by vendorProblem.
+export const vendorReady = (d: VendorSpec): boolean => !!d.adapter && (d.base_url ?? '').trim() !== '';
 
 // vendorProblem is every problem the server would refuse, said before any request, in the form's order,
 // so the person fixes them in one pass. Each field gets its first problem only.
@@ -247,7 +252,7 @@ export function VendorEditor(p: {
   const list = adapters.data ?? [];
   return (
     <ObjectEditor<VendorSpec> kind="vendor" noun="vendor" object={object} name={p.name} wide initial={p.initial ? tidy(p.initial, list) : INITIAL}
-      nameHint={NAME_HINT}
+      nameHint={NAME_HINT} ready={vendorReady}
       problem={(d) => {
         const all = vendorProblem(d, list);
         return all.length ? all : undefined;
@@ -623,8 +628,9 @@ export function PrivacyClaimFields({ value, onChange, at, errorFor, disabled }: 
   );
 }
 
-// Fold is a Section that starts closed, for a block most vendors leave alone. It opens when a problem
-// names one of its fields, so the editor can show that field. badge says the block holds something.
+// Fold is the kit's folded Section, closed at first, for a block most vendors leave alone. It opens when a problem
+// names one of its fields, so the editor can show that field. badge says, while it is closed, that the block holds
+// something.
 function Fold({ title, hint, badge, fields, ctx, children }: {
   title: string;
   hint: string;
@@ -633,23 +639,8 @@ function Fold({ title, hint, badge, fields, ctx, children }: {
   ctx: FormContext<VendorSpec>;
   children: ReactNode;
 }): ReactElement {
-  const id = useId();
   const [open, setOpen] = useState(false);
   const named = fields.some((f) => ctx.errorFor(f) !== undefined);
   if (named && !open) setOpen(true);
-  const shown = open || named;
-  return (
-    <Section title={title} hint={hint} className={shown ? 'vf-fold open' : 'vf-fold'}
-      aside={(
-        <>
-          {!shown && badge && <span className="vf-set">{badge}</span>}
-          <Button size="xs" variant="ghost" aria-expanded={shown} aria-controls={id} aria-label={`${shown ? 'Hide' : 'Show'} ${title}`}
-            onClick={() => setOpen(!shown)}>
-            {shown ? 'Hide' : 'Show'}
-          </Button>
-        </>
-      )}>
-      {shown && <div id={id} className="vf-fold-b">{children}</div>}
-    </Section>
-  );
+  return <Section title={title} hint={hint} fold open={open || named} onOpenChange={setOpen} foldNote={badge}>{children}</Section>;
 }

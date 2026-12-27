@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Connect an agent: a panel over Spend > Keys and agents with what a coding agent needs to drive bobr.
+// Connect an agent: a panel over Agents > API keys with what a coding agent needs to drive bobr.
 // The MCP URL with a setup block per client, the skills the server carries with the command that
 // installs them, and for an admin, a change key made for the agent and shown once.
 import { type FormEvent, useEffect, useRef, useState } from 'react';
@@ -260,7 +260,7 @@ function KeyCard({ onCreated }: { onCreated(): void }) {
             <Button type="submit" variant="primary" disabled={busy}>{busy ? 'Creating...' : 'Create key'}</Button>
           </div>
           <p className="ag-hint">
-            Revoke a key under <a className="link" href={href('keys')}>Keys and agents</a> when its agent is done.
+            Revoke a key under <a className="link" href={href('keys')}>API keys</a> when its agent is done.
           </p>
         </form>
       )}
