@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { fillSnippet, Snippet } from './Snippet';
 
@@ -87,16 +87,102 @@ describe('Snippet', () => {
     expect(await screen.findByRole('button', { name: 'Copy code' }, { timeout: 3000 })).toBeTruthy();
   });
 
-  it('has no copy button where the browser has no clipboard', () => {
-    const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
-    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
-    try {
-      render(<Snippet label="Send a call" tabs={TABS} values={VALUES} />);
-      expect(screen.queryByRole('button', { name: 'Copy code' })).toBeNull();
-    } finally {
-      if (own) Object.defineProperty(navigator, 'clipboard', own);
+  it('names a tab and its panel by the tab\'s place, so a value with a space in it gives one id', () => {
+    render(<Snippet label="Config" tabs={[{ value: 'a b', label: 'First', code: 'one' }, { value: 'c d', label: 'Second', code: 'two' }]} value="c d" />);
+    const tab = screen.getByRole('tab', { name: 'Second' });
+    const panel = screen.getByRole('tabpanel', { name: 'Second' });
+    expect(tab.getAttribute('aria-controls')).toBe(panel.id);
+    expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
+    expect(panel.id).toMatch(/-1$/);
+    expect(`${tab.id}${panel.id}`).not.toMatch(/\s/);
+    expect(screen.getByRole('tab', { name: 'First' }).id).not.toBe(tab.id);
+  });
+
+  describe('its copy button', () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const setClipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
+    const exec = (document as { execCommand?: unknown }).execCommand;
+    afterEach(() => {
+      vi.useRealTimers();
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
       else delete (navigator as { clipboard?: unknown }).clipboard;
-    }
+      (document as { execCommand?: unknown }).execCommand = exec;
+    });
+
+    it('goes back to Copy code when another tab shows, by a pick here or by its caller', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Snippet label="Send a call" tabs={TABS} values={VALUES} />);
+      await user.click(screen.getByRole('tab', { name: 'Python' }));
+      await user.click(screen.getByRole('button', { name: 'Copy code' }));
+      expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
+      // The clipboard holds the Python code, so over the TypeScript code the button does not say Copied.
+      await user.click(screen.getByRole('tab', { name: 'TypeScript' }));
+      expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
+      // Back on Python inside the 2 seconds it stays reset.
+      await user.click(screen.getByRole('tab', { name: 'Python' }));
+      expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
+
+      rerender(<Snippet label="Send a call" tabs={TABS} values={VALUES} value="curl" />);
+      await user.click(screen.getByRole('button', { name: 'Copy code' }));
+      expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
+      rerender(<Snippet label="Send a call" tabs={TABS} values={VALUES} value="ts" />);
+      expect(screen.getByRole('button', { name: 'Copy code' })).toBeTruthy();
+    });
+
+    it('copies through a hidden field where the page has no clipboard, as on plain http', () => {
+      setClipboard(undefined);
+      let selected: string | undefined;
+      const execCommand = vi.fn(() => {
+        const field = document.activeElement as HTMLTextAreaElement;
+        selected = field.value.slice(field.selectionStart, field.selectionEnd);
+        return true;
+      });
+      (document as { execCommand?: unknown }).execCommand = execCommand;
+      render(<Snippet label="Send a call" tabs={[TABS[1]]} values={VALUES} />);
+      const button = screen.getByRole('button', { name: 'Copy code' });
+      button.focus();
+      fireEvent.click(button);
+      expect(execCommand.mock.calls).toEqual([['copy']]);
+      expect(selected).toBe('client = OpenAI(base_url="http://127.0.0.1:8080/v1")');
+      expect(button.getAttribute('aria-label')).toBe('Copied');
+      // The field is gone and the focus is back on the button.
+      expect(document.querySelector('textarea')).toBeNull();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('falls back to the hidden field when the browser refuses the clipboard', async () => {
+      setClipboard({ writeText: vi.fn(() => Promise.reject(new Error('denied'))) });
+      const execCommand = vi.fn(() => true);
+      (document as { execCommand?: unknown }).execCommand = execCommand;
+      render(<Snippet label="Send a call" tabs={TABS} values={VALUES} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+      expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
+      expect(execCommand).toHaveBeenCalledTimes(1);
+    });
+
+    it('says Copy failed for 1.5 seconds when neither way copies', async () => {
+      vi.useFakeTimers();
+      for (const execCommand of [undefined, vi.fn(() => false), vi.fn(() => { throw new Error('no'); })]) {
+        setClipboard({ writeText: vi.fn(() => Promise.reject(new Error('denied'))) });
+        (document as { execCommand?: unknown }).execCommand = execCommand;
+        const { unmount } = render(<Snippet label="Send a call" tabs={TABS} values={VALUES} />);
+        const button = screen.getByRole('button', { name: 'Copy code' });
+        await act(async () => {
+          fireEvent.click(button);
+        });
+        expect([button.title, button.getAttribute('aria-label')]).toEqual(['Copy failed', 'Copy failed']);
+        act(() => {
+          vi.advanceTimersByTime(1499);
+        });
+        expect(button.title).toBe('Copy failed');
+        act(() => {
+          vi.advanceTimersByTime(1);
+        });
+        expect([button.title, button.getAttribute('aria-label')]).toEqual(['Copy code', 'Copy code']);
+        unmount();
+      }
+    });
   });
 
   it('fills text the same way for a caller', () => {

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { NONE } from '../lib/format';
+import { ICONS } from './icons';
 import { StatTile } from './StatTile';
 
 describe('StatTile', () => {
@@ -15,6 +16,27 @@ describe('StatTile', () => {
     expect(tile.querySelector('.tile-l svg')).toBeTruthy();
     // The change comes first, then what it is against.
     expect(tile.querySelector('.tile-d')!.textContent).toBe('-4.0%vs $533.75');
+  });
+
+  it('marks a link with the chevron the sheet shows on hover and focus, never with the leaves-the-app arrow', () => {
+    render(<StatTile label="Spend" value="$512.40" href="#/dashboards/cost" />);
+    const go = screen.getByRole('link').querySelector('.tile-l svg')!;
+    expect(go.classList.contains('go')).toBe(true);
+    expect(go.innerHTML).toBe(ICONS.chevr);
+    // The arrow that leaves the app is one of the icons, and a tile does not take it.
+    expect('ext' in ICONS).toBe(true);
+    expect(go.innerHTML).not.toBe((ICONS as Record<string, string>).ext);
+  });
+
+  it('carries its whole number in a tooltip, and tells the sheet how long it is so a long one is drawn smaller', () => {
+    const { rerender } = render(<StatTile label="Tokens" value="12,345,678,901" hint="vs $1,098,312.07" />);
+    const value = screen.getByRole('group').querySelector<HTMLElement>('.tile-v')!;
+    expect(value.title).toBe('12,345,678,901');
+    // Eleven digits and three commas; a comma, a point or a space is half a digit wide.
+    expect(value.style.getPropertyValue('--ch')).toBe('12.5');
+    rerender(<StatTile label="Spend" value="$512.40" />);
+    expect(value.style.getPropertyValue('--ch')).toBe('6.5');
+    expect(value.title).toBe('$512.40');
   });
 
   it('is a group, with no arrow, when it leads nowhere', () => {

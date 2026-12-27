@@ -30,10 +30,66 @@ describe('cards.css', () => {
     expect(css).toContain('.tpl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:32px;align-items:start}');
     expect(css).toContain('.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    expect(phone).toContain('.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}');
     expect(phone).toContain('.cgrid{grid-template-columns:minmax(0,1fr)}');
     expect(phone).toContain('.tpl{grid-template-columns:minmax(0,1fr);gap:24px}');
     expect(phone).toContain('.tgrid{grid-template-columns:minmax(0,1fr)}');
+  });
+
+  it('never cuts a number in a tile: two across under 1024px, a long value two sizes smaller, then wrapped or with an ellipsis', async () => {
+    const css = await sheet('cards.css');
+    // Four across cut "$512.40" at 768px; two across holds down to a phone, with the same 12px between tiles.
+    expect(css).toContain('@media (max-width:1023px){\n  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}\n}');
+    expect(css.match(/\.tiles\{[^}]*\}/g)).toEqual([
+      '.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}',
+      '.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}',
+    ]);
+    // The tile is what the value's size is measured against.
+    expect(css).toMatch(/\.tile\{[^}]*container-type:inline-size/);
+    const value = /\.tile-v\{([^}]*)\}/.exec(css)![1];
+    expect(value).toContain('overflow:hidden;text-overflow:ellipsis');
+    expect(value).not.toContain('nowrap');
+    // 22px, then 18px, then 15px: the first that holds --ch digits in the tile's width.
+    expect(css).toContain('@supports (width:1cqi){\n  .tile-v{font-size:calc(15px + clamp(0px,(var(--fit) - 18px)*999,3px) + clamp(0px,(var(--fit) - var(--top))*999,var(--top) - 18px))}\n}');
+    // The line under the value wraps: the change, then what it is against.
+    const under = /\.tile-d\{([^}]*)\}/.exec(css)![1];
+    expect(under).toContain('flex-wrap:wrap');
+    expect(under).toContain('overflow-wrap:anywhere');
+    expect(under).not.toContain('nowrap');
+  });
+
+  it('shows a link tile\'s chevron on hover and on keyboard focus, and always on a phone, which has neither', async () => {
+    const css = await sheet('cards.css');
+    expect(css).toContain('.tile-l .go{margin-left:auto;color:var(--faint);opacity:0;transition:opacity 150ms var(--ease)}');
+    expect(css).toContain('a.tile:hover .go,a.tile:focus-visible .go{opacity:1}');
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.tile-l .go{opacity:1}');
+  });
+
+  it('breaks a long word in a radio card or a template card inside the card', async () => {
+    const css = await sheet('cards.css');
+    // An address in a hint made a 390px page 612px wide, and an unbroken title drew over the next column.
+    expect(css).toContain('.rcard-t{display:flex;flex-direction:column;gap:1px;min-width:0;line-height:1.4;overflow-wrap:anywhere}');
+    expect(css).toContain('.tcard-t{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.4;overflow-wrap:anywhere}');
+  });
+
+  it('centers a chart card\'s actions on its expand control, in a box as tall and lifted as far', async () => {
+    const css = await sheet('cards.css');
+    expect(css).toContain('.cc-h > .ibtn{width:26px;height:26px;border-radius:6px;margin:-5px -8px 0 0}');
+    expect(css).toContain('.cc-a{display:inline-flex;align-items:center;gap:4px;flex:none;height:26px;margin-top:-5px;font-size:12.5px;white-space:nowrap}');
+    expect(css).toContain('.cc-h > .cc-a + .ibtn{margin-left:2px}');
+  });
+
+  it('gives a snippet\'s file name a line of its own under the tabs on a phone when both do not fit', async () => {
+    const phone = (await sheet('cards.css')).slice((await sheet('cards.css')).indexOf('@media (max-width:767px)'));
+    // The header wraps, and the copy button is held at its corner so only the file name moves down.
+    expect(phone).toContain('.snip-h{position:relative;flex-wrap:wrap;gap:0 14px;height:auto;min-height:38px;padding-right:40px}');
+    expect(phone).toContain('.snip-h .tabs.btabs,.snip-file{max-width:100%}');
+    expect(phone).toContain('.snip-h .ibtn{position:absolute;top:6px;right:6px}');
+    expect(phone).toContain('.snip-sp{display:none}');
+  });
+
+  it('takes a tap on a small copy or expand button 5px around it on a phone', async () => {
+    const phone = (await sheet('cards.css')).slice((await sheet('cards.css')).indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.snip-h .ibtn::after,.cc-h .ibtn::after{inset:-5px}');
   });
 
   it('takes every color from a token', async () => {
