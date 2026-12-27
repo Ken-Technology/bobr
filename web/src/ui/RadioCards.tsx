@@ -14,16 +14,18 @@ function cx(...names: (string | false | undefined)[]): string {
 }
 
 // label names the group. An option's disabled is why it cannot be picked: the card is off and shows that
-// in place of its hint.
-export function RadioCards<T extends string>({ label, value, onChange, options }: {
+// in place of its hint. layout "row" lays the cards side by side in one row, equal in width and height, for
+// a few short choices ("How do you call?"); on a phone they stack as the default does.
+export function RadioCards<T extends string>({ label, value, onChange, options, layout }: {
   label: string;
   value: T | undefined;
   onChange(v: T): void;
   options: { value: T; title: string; hint?: ReactNode; icon?: IconName; disabled?: string; body?: ReactNode }[];
+  layout?: 'row';
 }): ReactElement {
   const name = useId();
   return (
-    <div className="rcards" role="radiogroup" aria-label={label}>
+    <div className={cx('rcards', layout === 'row' && 'rcards-row')} role="radiogroup" aria-label={label}>
       {options.map((o, i) => {
         const on = o.value === value;
         const off = o.disabled !== undefined;

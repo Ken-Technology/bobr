@@ -11,31 +11,14 @@
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { utcWhen } from '../../lib/format';
 import { href, replaceHash, useRoute } from '../../shell/route';
-import { EmptyState, ErrorState, Icon, IdChip, Segmented } from '../../ui/kit';
+import { EmptyState, ErrorState, IdChip } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
-import { toast } from '../../ui/Toast';
 import { type StepTab, stepTabOf } from '../calls/CallParts';
 import { listHref, listParams } from './list';
-import { TraceBody } from './TraceBody';
+import { copyLink, TraceBody, type TraceLayout } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
-
-type View = 'tree' | 'timeline' | 'graph';
-const VIEWS: { value: View; label: ReactNode; title: string }[] = [
-  { value: 'tree', label: <Icon name="tree" size={14} />, title: 'Tree' },
-  { value: 'timeline', label: <Icon name="timeline" size={14} />, title: 'Timeline' },
-  { value: 'graph', label: <Icon name="graph" size={14} />, title: 'Graph' },
-];
-
-// copyLink puts the address of the page on the clipboard and says so, or says it could not.
-function copyLink() {
-  const done = () => toast('Copied the link to this trace.');
-  const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(done, failed);
-}
 
 export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClose, onStep, onTab }: {
   traceId: string;
@@ -64,8 +47,8 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
   const detail = current?.data;
   const steps = detail ? detail.spans.length + detail.calls.length : 0;
   // The view stays as the person moves through the rows. The graph needs two steps.
-  const [picked, setView] = useState<View>('tree');
-  const view: View = picked === 'graph' && steps < 2 ? 'tree' : picked;
+  const [picked, setView] = useState<TraceLayout>('tree');
+  const view: TraceLayout = picked === 'graph' && steps < 2 ? 'tree' : picked;
   const { query } = useRoute();
   // The list's address with this step in it takes the place of the one on screen; the list is then told,
   // and its own move to the same address adds no entry.
@@ -80,19 +63,12 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
   else if (!steps) body = <EmptyState className="tp-state" title="This trace has no steps." />;
   else {
     body = (
-      <TraceBody key={traceId} traceId={traceId} detail={detail} view={view} focus={span ?? ''} mode="peek" tab={stepTabOf(tab)} onTab={onTab} onStep={pick}
+      <TraceBody key={traceId} traceId={traceId} detail={detail} view={view} focus={span ?? ''} onView={setView} tab={stepTabOf(tab)} onTab={onTab} onStep={pick}
         onOpenStep={(id) => {
           // A run of the graph is a step of the tree.
           setView('tree');
           pick(id);
-        }}
-        head={
-          <div className="trb-head">
-            Steps
-            <span className="sd-sp" />
-            <Segmented<View> iconOnly label="View" value={view} options={steps >= 2 ? VIEWS : VIEWS.slice(0, 2)} onChange={setView} />
-          </div>
-        } />
+        }} />
     );
   }
   // The full page opens at the step the address names. A span= that names no step of this trace shows the

@@ -32,6 +32,7 @@ export interface Section {
 // One section per block, in the sidebar's order. A task that adds a section or a tab adds its own lines.
 export const SECTIONS: Section[] = [
   // group 1
+  { key: 'home', label: 'Home', icon: 'home', group: 1, bar: 1, tabs: [{ path: 'home', label: 'Home' }] },
   { key: 'inbox', label: 'Inbox', icon: 'inbox', group: 1, bar: 2, tabs: [{ path: 'inbox', label: 'Inbox' }], useCount: useInboxCount },
   // group 2: what the project is made of
   {
@@ -72,7 +73,7 @@ export const SECTIONS: Section[] = [
   {
     key: 'monitoring', label: 'Monitoring', icon: 'chart', group: 3,
     tabs: [
-      { path: 'analytics', label: 'Dashboards' },
+      { path: 'dashboards', label: 'Dashboards' },
       { path: 'alerts', label: 'Alerts', icon: 'bell' },
     ],
   },

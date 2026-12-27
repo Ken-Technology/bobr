@@ -8,9 +8,10 @@
 // column's name ("Steps 6"); a chip, a status mark and a tag say what they are, so their columns set phoneLabel false.
 import { type ReactNode, useState } from 'react';
 import { count, dateShort, duration, money, percent, utcTime } from '../lib/format';
-import { CostChip, DurationChip, TokensChip } from './Chip';
+import { BulkBar } from './BulkBar';
+import { Chip, CostChip, DurationChip, TokensChip } from './Chip';
 import { type Column, DataTable, type Sort } from './DataTable';
-import { Button, Icon, Segmented } from './kit';
+import { Button, Icon, IconButton, Segmented } from './kit';
 import { ListBody } from './ListBody';
 import { StatusIcon } from './StatusIcon';
 
@@ -69,6 +70,47 @@ const OP_COLUMNS: Column<Op>[] = [
 
 // LONG is a run whose name is wider than its column, and wider than the list beside a peek.
 const LONG: Run = { id: 'tr_5e2f7b90', name: 'invoke_agent support-bot.escalations.reply-with-order-history-and-refund-policy-for-returning-customers', state: 'ok', model: 'large-1', ms: 2600, tokens: 2400, usd: 0.018, steps: 4, at: '2026-12-26T16:25:00Z' };
+
+// An agent in a summary on Home: a brief table's row. One that needs a look says why in a pill after its name.
+interface Agent { name: string; state: 'ok' | 'fail' | 'warn' | 'off'; client: string; calls: number; usd: number; why?: string }
+
+const AGENTS: Agent[] = [
+  { name: 'support-bot', state: 'ok', client: 'fake-a', calls: 2927, usd: 1012.4 },
+  { name: 'shop-search', state: 'ok', client: 'fake-b', calls: 6412, usd: 412.1 },
+  { name: 'ci-deploy-for-the-monorepo-of-every-service', state: 'fail', client: 'fake-a', calls: 212, usd: 96.44, why: 'quota blocked' },
+  { name: 'dashboard-reader', state: 'warn', client: 'fake-c', calls: 18, usd: 2.1, why: 'stale' },
+  { name: 'old-importer', state: 'off', client: 'fake-b', calls: 0, usd: 0, why: 'revoked' },
+];
+const AGENT_WORD = { ok: 'Active', fail: 'Blocked', warn: 'Stale', off: 'Revoked' } as const;
+const WHY_TONE = { ok: 'neutral', fail: 'fail', warn: 'warn', off: 'neutral' } as const;
+
+// AGENT_COLUMNS: the status, the name with its reason pill after it (outside the row's link), the client, and
+// the two totals. Spend is the first press's highest first, and the one number a phone row keeps.
+const AGENT_COLUMNS: Column<Agent>[] = [
+  { key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true, cell: (a) => <StatusIcon tone={a.state} label={AGENT_WORD[a.state]} /> },
+  { key: 'name', header: 'Agent', cell: (a) => a.name, sort: (a, b) => a.name.localeCompare(b.name), after: (a) => a.why && <Chip size="sm" tone={WHY_TONE[a.state]}>{a.why}</Chip> },
+  { key: 'client', header: 'Client', cell: (a) => <span className="muted">{a.client}</span>, phone: 'line', phoneLabel: false },
+  { key: 'calls', header: 'Calls', cell: (a) => count(a.calls), align: 'right', sort: (a, b) => a.calls - b.calls, sortFirst: 'desc', phone: 'hide' },
+  { key: 'usd', header: 'Spend', cell: (a) => money(a.usd), align: 'right', sort: (a, b) => a.usd - b.usd, sortFirst: 'desc', phone: 'end' },
+];
+
+// Docked is a list with rows ticked and its bulk bar under it: the bar sticks to the foot of the box that scrolls.
+function Docked() {
+  const [selected, setSelected] = useState(new Set([MANY[1].id, MANY[2].id]));
+  return (
+    <>
+      <ListBody label="Traces" count={MANY.length} total={MANY.length}>
+        <DataTable rows={MANY} columns={ALL} rowKey={id} label="Traces" stickyHeader selected={selected} onSelect={setSelected} />
+      </ListBody>
+      <BulkBar dock="foot" count={selected.size} noun="traces" onClear={() => setSelected(new Set())} actions={[
+        { key: 'dataset', label: 'Add to a dataset', icon: 'plus', run: () => undefined },
+        { key: 'tag', label: 'Add tag', run: () => undefined },
+        { key: 'export', label: 'Export', run: () => undefined },
+        { key: 'delete', label: 'Delete', icon: 'trash', danger: true, run: () => undefined },
+      ]} />
+    </>
+  );
+}
 
 // MANY is enough rows to scroll a short list.
 const MANY: Run[] = Array.from({ length: 12 }, (_, i) => ({ ...RUNS[i % RUNS.length], id: `tr_${i}`, at: new Date(Date.parse('2026-12-27T01:00:00Z') - i * 2_700_000).toISOString() }));
@@ -224,6 +266,55 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   {
+    title: 'DataTable: a name with a pill after it, a dimmed row, highest first on the first press',
+    render: () => (
+      <div className="kit-row">
+        <It note="Column.after draws the reason pill after the name, outside the row's link: a long name is cut, the pill never is. rowClass gives the revoked row dtbl-dim: its text, link and chips are muted, the status mark keeps its color. Calls and Spend set sortFirst desc: the first press on either header sorts highest first.">
+          <DataTable rows={AGENTS} columns={AGENT_COLUMNS} rowKey={(a) => a.name} label="Agents" rowHref={(a) => `#/kit/table?agent=${a.name}`}
+            rowClass={(a) => (a.state === 'off' ? 'dtbl-dim' : undefined)} />
+        </It>
+      </div>
+    ),
+  },
+  {
+    title: 'DataTable: brief, a short table in a card',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <div className="card">
+            <DataTable brief rows={AGENTS.slice(0, 4)} columns={AGENT_COLUMNS} rowKey={(a) => a.name} label="Agents by spend" sort={{ key: 'usd', dir: 'desc' }}
+              rowHref={(a) => `#/kit/table?agent=${a.name}`} />
+          </div>
+          <small>brief: Home&apos;s summary tables. 44px rows with tighter gutters; never a sticky header or a footer. On a phone it has no header line and each row is one line: the status, the name, the cells of the second line without their labels, and the end cell (Spend) in the text&apos;s color. A row with a pill after its name drops the middle cells, so the name keeps its room.</small>
+        </div>
+      </div>
+    ),
+  },
+  {
+    title: 'DataTable: group rows with a count and an action',
+    render: () => (
+      <div className="kit-row">
+        <It note="groupBy answers { key, label, count, end } in place of a word: the label, how many rows the group holds as a faint number, and at the right what the page puts there (here a small menu button). A group with no end shows none.">
+          <DataTable rows={[...OPS].sort((a, b) => a.model.localeCompare(b.model))} columns={OP_COLUMNS} rowKey={(o) => o.name} label="Operations"
+            groupBy={(o) => ({
+              key: o.model, label: o.model, count: OPS.filter((x) => x.model === o.model).length,
+              end: o.model === 'large-1' ? <IconButton icon="more" label={`Actions for ${o.model}`} /> : undefined,
+            })} />
+        </It>
+      </div>
+    ),
+  },
+  {
+    title: 'BulkBar docked at the foot of its list',
+    render: () => (
+      <div className="kit-row">
+        <Tall height={320} note={'dock="foot": the bar is drawn after the list and sticks to the bottom, its border on top. It is one line, 48px high: more actions than fit scroll sideways. A toast that waits is lifted over it, so the two never overlap. Without dock the bar is above the table, as before.'}>
+          <Docked />
+        </Tall>
+      </div>
+    ),
+  },
+  {
     title: 'DataTable: a header that stays, an open row that stays in view',
     render: () => (
       <div className="kit-row">
@@ -310,6 +401,9 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <It note="filtered to nothing: the way forward is to clear the filters (onClear)">
             <ListBody label="Traces" count={0} filtered onClear={() => undefined} />
           </It>
+          <It note="filtered to nothing, in the list's own words (filteredTitle, filteredHint)">
+            <ListBody label="Runs" count={0} filtered filteredTitle="No runs in this suite" filteredHint="Pick another suite, or clear the filters." onClear={() => undefined} />
+          </It>
           <It note="an error: what the server said, and Try again (onRetry)">
             <ListBody label="Traces" error="The server answered 503. Nothing was changed." onRetry={() => undefined} />
           </It>
@@ -327,9 +421,14 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </Tall>
         </div>
         <div className="kit-row">
-          <It note="no total from the server: what is loaded so far">
+          <It note="no total from the server, more to load: what is loaded so far. After Load more the focus goes to the first new row">
             <ListBody label="Traces" count={30} onMore={() => undefined}>
               <DataTable rows={RUNS.slice(0, 2)} columns={BRIEF} rowKey={id} label="Traces" />
+            </ListBody>
+          </It>
+          <It note="no total and nothing more to load: the rows with their word. footer is the page's part after the count: a count per state, a total">
+            <ListBody label="Traces" count={4} footer="1 failed, 1 recovered">
+              <DataTable rows={RUNS} columns={BRIEF} rowKey={id} label="Traces" />
             </ListBody>
           </It>
           <It note="a later page failed: the rows stay, the footer says why and offers Try again">

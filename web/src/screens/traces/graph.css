@@ -34,6 +34,12 @@
 .traces-page .graph-runs{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
 .traces-page .graph-runs .btn{max-width:100%;overflow-wrap:anywhere;text-align:left;height:auto;min-height:28px}
 
+/* a node's panel opens inside the graph, under the page's header and the trace's totals: the kit places a panel
+   in its nearest positioned box. On a phone the kit's panel is the whole screen, so the graph is not that box there. */
+@media (min-width:768px){
+  .traces-page .graph{position:relative}
+}
+
 /* the phone: the toolbar wraps; the drawing keeps the full width and pans */
 @media (max-width:767px){
   .traces-page .graph-bar{flex-wrap:wrap;padding:8px 14px}

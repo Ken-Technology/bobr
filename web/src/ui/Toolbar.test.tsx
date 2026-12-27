@@ -8,9 +8,10 @@ import { useState } from 'react';
 import { Toolbar } from './Toolbar';
 
 // FOLD is the selector that hides a marked part beside an open peek, and LINE the one that shows the summary
-// line there: under an ancestor marked data-peek, and never inside the peek's own panel.
-const FOLD = '[data-peek] .pk-hide:not(.panel.peek *)';
-const LINE = '[data-peek] .tb-sum:not(.panel.peek *)';
+// line there: under an ancestor marked data-peek, and never inside a panel: the peek's own, a peek that floats
+// over the list, a sheet or a drawer.
+const FOLD = '[data-peek] .pk-hide:not(.panel *)';
+const LINE = '[data-peek] .tb-sum:not(.panel *)';
 
 // jsdom lays nothing out, so the look is read from the sheet as text, without its comments.
 async function look(): Promise<string> {
@@ -34,6 +35,21 @@ describe('Toolbar', () => {
     const end = within(tb).getByRole('button', { name: 'Columns' }).parentElement!;
     expect(end.className).toBe('tb-r pk-hide');
     expect(tb.lastElementChild).toBe(end);
+  });
+
+  it('on a phone puts the search on the first line, alone, and folds the controls after it, each 36px high', async () => {
+    const css = await look();
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    // the search and its error come before every control, whatever the toolbar's own order
+    expect(phone).toContain('.tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}');
+    expect(phone).toContain('.tb > .srch-err{order:-1}');
+    // the scope switch is as high as the buttons beside it: 32px segments in its 2px rim
+    expect(phone).toContain('.tb .seg button{height:32px}');
+    expect(phone).toContain('.tb > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}');
+    // the controls keep the toolbar's one order: nothing but the search is moved
+    expect(phone.replace('.tb > .srch{order:-2', '').replace('.tb > .srch-err{order:-1', '')).not.toMatch(/\.tb[^{]*\{[^}]*order:/);
+    // a wide screen is as it was
+    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).toContain('.tb .seg button{height:26px}');
   });
 
   it('draws no end box without end controls, and keeps a class of its own', () => {
@@ -120,6 +136,37 @@ describe('Toolbar', () => {
     container.querySelectorAll('[data-peek]').forEach((el) => el.removeAttribute('data-peek'));
     expect(folded(FOLD)).toEqual([]);
     expect(folded(LINE)).toEqual([]);
+  });
+
+  it('does not reach into a sheet, a drawer or a floating peek drawn inside the marked layout', async () => {
+    const sheet = await look();
+    // The peek's own panel was the only one left alone: a form opened from a row while its peek was open lost
+    // its range chip and showed the list's summary line.
+    expect(sheet).not.toContain('.panel.peek *');
+    const { container } = render(
+      <div className="peek-layout" data-peek="">
+        <div className="peek-side">
+          <div className="tb" id="slot"><span className="pk-hide" /><div className="tb-sum" /></div>
+          <div className="peek-list">
+            <div className="panel-modal"><div className="panel modal sht" role="dialog"><div className="tb" id="in-sheet"><span className="pk-hide" /><div className="tb-sum" /></div></div></div>
+            <aside className="panel peek"><div className="tb" id="in-floating"><span className="pk-hide" /><div className="tb-sum" /></div></aside>
+            <aside className="panel"><div className="tb" id="in-side"><span className="pk-hide" /><div className="tb-sum" /></div></aside>
+          </div>
+        </div>
+        <aside className="panel peek">
+          <div className="panel-modal"><div className="panel modal" role="dialog"><div className="tb" id="in-drawer"><span className="pk-hide" /><div className="tb-sum" /></div></div></div>
+        </aside>
+      </div>,
+    );
+    const folded = (sel: string) => [...container.querySelectorAll(sel)].map((el) => el.id || el.parentElement!.id);
+    expect(folded(FOLD)).toEqual(['slot']);
+    expect(folded(LINE)).toEqual(['slot']);
+    // The peek's own sheet holds the same fold, written for its layout.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const peek = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/peek.css`, 'utf8');
+    expect(peek).toContain('.peek-layout[data-peek] .pk-hide:not(.panel *){display:none !important}');
+    expect(folded('.peek-layout[data-peek] .pk-hide:not(.panel *)')).toEqual(['slot']);
   });
 
   it('gives the focus to the row that was open when the summary line closes the peek, not to the page', async () => {

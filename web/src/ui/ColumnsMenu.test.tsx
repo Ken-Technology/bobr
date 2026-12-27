@@ -49,6 +49,17 @@ describe('ColumnsMenu', () => {
     expect((screen.getByRole('button', { name: 'Reset columns' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('offers Reset by what the caller says changed: columns that start hidden are no choice to undo', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ColumnsMenu columns={COLS} hidden={new Set(['cost'])} changed={false} onToggle={() => undefined} onReset={() => undefined} />);
+    // the button still says what is off
+    await user.click(screen.getByRole('button', { name: 'Columns, 1 hidden' }));
+    expect((screen.getByRole('button', { name: 'Reset columns' }) as HTMLButtonElement).disabled).toBe(true);
+    // every column shown, one of them turned on by the person: that is a choice
+    rerender(<ColumnsMenu columns={COLS} hidden={new Set()} changed onToggle={() => undefined} onReset={() => undefined} />);
+    expect((screen.getByRole('button', { name: 'Reset columns' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('narrows a long list with a search field, and says when no column matches', async () => {
     const user = userEvent.setup();
     const many = [...COLS, ...['Vendor', 'Tokens', 'Status', 'Started', 'Tenant'].map((label) => ({ key: label.toLowerCase(), label }))];
