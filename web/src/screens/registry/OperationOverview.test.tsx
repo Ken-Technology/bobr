@@ -92,7 +92,7 @@ describe("an operation's last 24 hours", () => {
     const day = today([1204, 0.048, 4100, 142.33]);
     const half: FixtureRoute = {
       method: 'POST', path: '/admin/v1/query',
-      reply: (req) => ((JSON.parse(req.body ?? '{}') as { grain?: string }).grain === 'attempts' ? { status: 500, body: { error: { code: 'internal', message: 'no' } } } : day.reply(req)),
+      reply: (req, m) => ((JSON.parse(req.body ?? '{}') as { grain?: string }).grain === 'attempts' ? { status: 500, body: { error: { code: 'internal', message: 'no' } } } : day.reply(req, m)),
     };
     await renderSettled({ routes: [half, ...all], hash: '#/operations/support.reply' });
     await waitFor(() => expect(said()[2]).toEqual(['Error rate', '4.8%', 'Last 24 hours']));
