@@ -10,6 +10,9 @@ import { analyticsFixtures } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 
+// The tests run on Node, which reads TZ again when it is set.
+declare const process: { env: Record<string, string | undefined> };
+
 // The routes the Agents list's tests give its tabs.
 const all = (): FixtureRoute[] => [...keyFixtures(), ...spendFixtures, ...analyticsFixtures()];
 const me = (role: string): FixtureRoute => ({
@@ -105,7 +108,7 @@ describe("an agent's page", () => {
     const spend = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/spend').map((c) => c.query);
     const daily = spend.find((q) => q.get('interval') === 'day');
     expect([daily?.get('by'), daily?.get('caller'), daily?.get('since')]).toEqual(['caller', 'support-bot', '2026-12-02T00:00:00.000Z']);
-    expect(spend.some((q) => q.get('by') === 'operation' && q.get('limit') === '10' && q.get('caller') === 'support-bot')).toBe(true);
+    expect(spend.some((q) => q.get('by') === 'operation' && q.get('limit') === '1000' && q.get('caller') === 'support-bot')).toBe(true);
     const asked = calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body ?? '{}'));
     expect(asked.some((b) => b.where === 'caller:support-bot -status:ok' && b.by?.[0] === 'vendor')).toBe(true);
     // The week beside the week before, each named in the chart's legend.
@@ -115,6 +118,30 @@ describe("an agent's page", () => {
     // support-bot calls agents.plan in the demo: its row links to the operation.
     const ops = screen.getByRole('region', { name: 'Calls by operation' });
     expect(within(ops).getByRole('link', { name: /^agents\.plan, / }).getAttribute('href')).toBe('#/operations/agents.plan');
+  });
+
+  it('counts every call in Calls by operation: the busiest ten by calls, the rest as Others', async () => {
+    // Twelve operations, the cheapest of them the busiest: a cut by cost would leave it out.
+    const byOp = Array.from({ length: 12 }, (_, i) => ({ key: i ? `support.op${i}` : 'support.tag', calls: i ? i : 500, cost_usd: i ? 10 * i : 0.01 }));
+    const real = all().filter((r) => r.method === 'GET' && r.path === '/admin/v1/spend');
+    const ops: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/spend',
+      reply: (req, match) => (req.query.get('by') === 'operation' ? { body: { rows: byOp, total: { calls: 566, cost_usd: 660.01 } } } : real[0].reply(req, match)),
+    };
+    const { calls } = await renderSettled({ routes: [ops, ...traced([]), ...all()], hash: '#/agents/support-bot' });
+    // The read is not cut to the ten costliest: the page ranks by calls itself.
+    const asked = calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/spend').map((c) => c.query).find((q) => q.get('by') === 'operation');
+    expect(asked?.get('limit')).toBe('1000');
+    const card = within(screen.getByRole('region', { name: 'Calls by operation' }));
+    const list = within(card.getByRole('list', { name: 'Calls by operation' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(list).toHaveLength(11);
+    expect(list[0]).toBe('support.tag500');
+    expect(list[1]).toBe('support.op1111');
+    // The two least busy are one last line, and no link: there is no one operation behind it.
+    expect(list[10]).toBe('Others3');
+    expect(card.queryByRole('link', { name: /^Others/ })).toBeNull();
+    // 500 + 1 + ... + 11.
+    expect(card.getByText('566')).toBeTruthy();
   });
 
   it('labels the days of Spend by day as the UTC days they are, also west of UTC', async () => {

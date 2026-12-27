@@ -37,7 +37,7 @@ import { kindOf, type Spender, weekStart } from '../keys/spenders';
 import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
 import { type TraceSummary, traceTokens } from '../traces/list';
-import { callerTerm, dailySpend, dayLabel, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import { callerTerm, callsByOperation, dailySpend, dayLabel, errorsSpec, OPS_LIMIT, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
 import { clientLabel } from './clients';
 import { keyState } from './columns';
 import './agent.css';
@@ -69,12 +69,12 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 function Charts({ name, since, now }: { name: string; since: string; now: Date }) {
   const daily = useApi<SpendReport>('/admin/v1/spend', { by: 'caller', caller: name, interval: 'day', since: twoWeeksStart(now) });
-  const ops = useApi<SpendReport>('/admin/v1/spend', { by: 'operation', caller: name, since, limit: 10 });
+  const ops = useApi<SpendReport>('/admin/v1/spend', { by: 'operation', caller: name, since, limit: OPS_LIMIT });
   const spec = useMemo(() => errorsSpec(name, since), [name, since]);
   const errors = useQuery(spec);
   const d = dailySpend(daily.data?.rows ?? [], now);
   const week = sum(d.week);
-  const calls = (ops.data?.rows ?? []).filter((r) => !r.others && r.key && r.calls > 0).sort((a, b) => b.calls - a.calls);
+  const calls = useMemo(() => callsByOperation(ops.data?.rows ?? []), [ops.data]);
   const failed = byKey(errors.data);
   return (
     <div className="agp-three">
@@ -83,9 +83,12 @@ function Charts({ name, since, now }: { name: string; since: string; now: Date }
         <LineChart label="Spend by day" format={money} axis={(v) => axisText(v, 'usd')} buckets={d.buckets} tick={dayLabel} height={140} legend
           series={[{ key: 'week', label: 'This week', points: d.week, fill: true }, { key: 'before', label: 'Week before', points: d.before, tone: 'compare' }]} />
       </ChartCard>
-      <ChartCard title="Calls by operation" subtitle="Last 7 days" total={ops.data ? count(sum(calls.map((r) => r.calls))) : undefined}
-        loading={ops.loading && !ops.data} error={ops.error} onRetry={ops.reload} empty={!calls.length && 'No calls in the last 7 days'}>
-        <BarList label="Calls by operation" format={count} rows={calls.map((r) => ({ key: r.key!, label: r.key!, value: r.calls, href: entityHref('operation', r.key!) }))} />
+      <ChartCard title="Calls by operation" subtitle="Last 7 days" total={ops.data ? count(calls.total) : undefined}
+        loading={ops.loading && !ops.data} error={ops.error} onRetry={ops.reload} empty={!calls.bars.length && 'No calls in the last 7 days'}>
+        {/* The last line sums what the ten busiest leave out. It is no one operation, so it is no link. */}
+        <BarList label="Calls by operation" format={count} rows={calls.bars.map((b) => (b.key === undefined
+          ? { key: '\u0000others', label: 'Others', value: b.calls }
+          : { key: b.key, label: b.key, value: b.calls, href: entityHref('operation', b.key) }))} />
       </ChartCard>
       <ChartCard title="Errors by vendor" subtitle="Last 7 days" total={errors.data ? count(sum(failed.map((r) => r.value))) : undefined}
         loading={errors.loading && !errors.data} error={errors.error} onRetry={errors.reload} empty={!failed.length && 'No failed calls in the last 7 days'}>

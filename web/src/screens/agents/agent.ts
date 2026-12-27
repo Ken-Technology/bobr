@@ -75,6 +75,25 @@ export function dailySpend(rows: SpendRow[], now: Date): { buckets: string[]; we
   };
 }
 
+// OPS_LIMIT is the most keys one spend read keeps. The read of an agent's operations asks for them all: the
+// server keeps the costliest, and the card ranks by calls, so a cut there could drop the busiest operation.
+export const OPS_LIMIT = 1000;
+
+// OperationBar is one line of Calls by operation: an operation, or with no key the sum of the rest.
+export interface OperationBar { key?: string; calls: number }
+
+// callsByOperation ranks a caller's operations by calls and keeps the top busiest. The rest is one last bar
+// with no key: the operations past the top, the server's own others row, and the calls that name no
+// operation. total is every call, so it is the same count as the page's Calls tile.
+export function callsByOperation(rows: SpendRow[], top = 10): { bars: OperationBar[]; total: number } {
+  const named = rows.filter((r) => !r.others && r.key && r.calls > 0).sort((a, b) => b.calls - a.calls || (a.key! < b.key! ? -1 : 1));
+  const bars: OperationBar[] = named.slice(0, top).map((r) => ({ key: r.key!, calls: r.calls }));
+  const total = rows.reduce((n, r) => n + Math.max(0, r.calls), 0);
+  const rest = total - bars.reduce((n, b) => n + b.calls, 0);
+  if (rest > 0) bars.push({ calls: rest });
+  return { bars, total };
+}
+
 // dayLabel is one of dailySpend's buckets, a UTC day, as "Dec 15". dateShort reads local time, so it gets the
 // local midnight of that date: west of UTC the day's own midnight is the evening before.
 export function dayLabel(day: string): string {

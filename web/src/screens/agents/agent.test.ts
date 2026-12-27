@@ -4,7 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import type { SpendRow } from '../../api/types';
 import type { QueryResult } from '../analytics/analytics';
-import { callerTerm, dailySpend, dayLabel, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
+import { callerTerm, callsByOperation, dailySpend, dayLabel, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
+
+// The tests run on Node, which reads TZ again when it is set.
+declare const process: { env: Record<string, string | undefined> };
 
 const NOW = new Date('2026-12-27T12:00:00Z');
 const SINCE = '2026-12-21T00:00:00Z';
@@ -88,6 +91,31 @@ describe('dailySpend', () => {
 
   it('sums two rows of one day: a renamed key spends under two names', () => {
     expect(dailySpend([row('2026-12-27', 5), row('2026-12-27', 1.5)], NOW).week[6]).toBe(6.5);
+  });
+});
+
+describe('callsByOperation', () => {
+  const row = (key: string, calls: number, over: Partial<SpendRow> = {}) => ({ key, calls, cost_usd: 1, ...over } as SpendRow);
+
+  it('ranks the operations by calls, whatever they cost, and sums every call', () => {
+    const got = callsByOperation([row('support.reply', 3, { cost_usd: 90 }), row('support.tag', 400, { cost_usd: 0.02 }), row('support.idle', 0)]);
+    expect(got.bars).toEqual([{ key: 'support.tag', calls: 400 }, { key: 'support.reply', calls: 3 }]);
+    expect(got.total).toBe(403);
+  });
+
+  it('keeps the ten busiest and sums the rest into Others, so the total is every call', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => row(`op.${i + 1}`, i + 1));
+    const got = callsByOperation(rows);
+    expect(got.bars.map((b) => b.key)).toEqual(['op.12', 'op.11', 'op.10', 'op.9', 'op.8', 'op.7', 'op.6', 'op.5', 'op.4', 'op.3', undefined]);
+    expect(got.bars.at(-1)).toEqual({ calls: 3 });
+    expect(got.total).toBe(78);
+  });
+
+  it("counts the server's own others row and the calls with no operation in Others", () => {
+    const got = callsByOperation([row('support.reply', 5), row('', 40, { others: true }), row('', 2)]);
+    expect(got.bars).toEqual([{ key: 'support.reply', calls: 5 }, { calls: 42 }]);
+    expect(got.total).toBe(47);
+    expect(callsByOperation([])).toEqual({ bars: [], total: 0 });
   });
 });
 
