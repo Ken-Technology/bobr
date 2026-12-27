@@ -202,6 +202,15 @@ describe('batch jobs', () => {
     }
     expect(screen.getByRole('heading', { name: '7d2e6b05' })).toBeTruthy();
     expect(document.querySelector('.hdr a.crumb')!.getAttribute('href')).toBe('#/batch');
+    // The whole id is a chip that copies it. The state is said once, in the header, as the kit's mark and word.
+    const hdr = within(document.querySelector('.hdr') as HTMLElement);
+    expect(hdr.getByRole('button', { name: `Copy the id ${esc.job.id}` })).toBeTruthy();
+    const done = statusOf('completed');
+    expect(hdr.getByText(done.word).closest('[data-tone]')!.getAttribute('data-tone')).toBe(done.tone);
+    const info = document.querySelector('.bj-info') as HTMLElement;
+    expect(info.textContent).not.toContain(done.word);
+    // The operation is a tag that opens the operation.
+    expect(within(info).getByRole('link', { name: esc.job.operation }).className).toContain('chip');
 
     const [batch, sync] = esc.chunks;
     const batchBar = `bar-${batch.id}`;
@@ -231,7 +240,7 @@ describe('batch jobs', () => {
     const escalated = events.getByText('escalated').closest('tr')!;
     expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
     expect(escalated.textContent).toContain(shortId(batch.id));
-    const kinds = events.getAllByRole('row').slice(1).map((r) => r.children[1].textContent);
+    const kinds = events.getAllByRole('row').slice(1).map((r) => r.children[1].querySelector('.dtbl-v')!.textContent);
     expect(kinds).toEqual(['created', 'started', 'planned', 'submitted', 'cancel_ahead', 'escalated', 'ingested', 'completed']);
   });
 
@@ -246,18 +255,26 @@ describe('batch jobs', () => {
     expect([...table.querySelectorAll('thead th.hide-phone')].map((h) => h.textContent)).toEqual(['Lanes', 'Savings', 'Hedge tax', 'ETA']);
   });
 
-  it('a phone stacks each event: time and kind, then its detail', async () => {
+  it('a phone keeps the events table, which the kit draws as two-line rows', async () => {
     phone();
     const d = data();
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.escalated.job.id}` });
-    const list = within(await screen.findByRole('list', { name: 'Events' }));
-    expect(screen.queryByRole('table', { name: 'Events' })).toBeNull();
-    const items = list.getAllByRole('listitem');
-    expect(items).toHaveLength(8);
-    const escalated = items[5];
-    expect(escalated.querySelector('.bj-ev1')!.textContent).toContain('escalated');
-    expect(escalated.querySelector('.bj-ev1')!.textContent).toContain('50 rows');
-    expect(escalated.querySelector('.bj-ev2')!.textContent).toBe(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
+    const events = within(await screen.findByRole('table', { name: 'Events' }));
+    expect(screen.queryByRole('list', { name: 'Events' })).toBeNull();
+    expect(events.getAllByRole('rowheader')).toHaveLength(8);
+    const escalated = events.getByText('escalated').closest('tr')!;
+    expect(escalated.textContent).toContain('50');
+    expect(escalated.textContent).toContain(`From fake-a@batch · To fake-a@sync · Estimate ${money(0.84)}`);
+  });
+
+  it('a job with no event yet says so and offers a refresh', async () => {
+    const d = data();
+    const id = d.running.job.id;
+    const quiet: FixtureRoute = { method: 'GET', path: `/admin/v1/batch/jobs/${id}/explain`, reply: () => ({ body: { ...d.running, events: [] } }) };
+    renderWithApp({ routes: [quiet, ...batchRoutes(d)], hash: `#/batch/${id}` });
+    const box = (await screen.findByText('No events yet')).closest('.empty') as HTMLElement;
+    expect(box.textContent).toContain('The job writes one as it plans, submits and finishes its chunks.');
+    expect(within(box).getByRole('button', { name: 'Refresh' })).toBeTruthy();
   });
 
   it('says why savings are below zero when the hedge tax was paid', async () => {
@@ -277,6 +294,8 @@ describe('batch jobs', () => {
     renderWithApp({ routes: batchRoutes(data()), hash: `#/batch/${id}` });
     expect(await screen.findByText('No batch job with this id')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All jobs' }).getAttribute('href')).toBe('#/batch');
+    expect(screen.getByText('The id in the address matches no job on this server.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Copy the id/ })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Batch job' })).toBeTruthy();
     expect(screen.queryByText(/not found/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
@@ -289,7 +308,7 @@ describe('batch jobs', () => {
     renderWithApp({ routes: batchRoutes(d), hash: `#/batch/${d.running.job.id}` });
     const events = within(await screen.findByRole('table', { name: 'Events' }));
     expect(events.getByText('Vendor batch batch_demo_0002')).toBeTruthy();
-    expect(screen.queryByText('No events yet.')).toBeNull();
+    expect(screen.queryByText('No events yet')).toBeNull();
   });
 
   it('the job page links to its calls', async () => {

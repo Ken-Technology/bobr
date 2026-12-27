@@ -9,30 +9,10 @@
 .bj .bj-note{margin:0;padding:4px 16px 16px;font-size:13.5px;color:var(--muted)}
 .bj .bj-unbuilt{padding:12px 0 16px}
 
-/* the tables, edge to edge */
-.bj .bj-wrap{overflow-x:auto}
-.bj .bj-table{width:100%;border-collapse:collapse;font-size:13.5px}
-.bj .bj-table th{height:34px;padding:0 12px;font-size:12px;font-weight:400;color:var(--muted);text-align:left;white-space:nowrap}
-.bj .bj-table td{padding:8px 12px;border-top:1px solid var(--line);vertical-align:middle;text-align:left;white-space:nowrap}
-.bj .bj-table .r{text-align:right;font-variant-numeric:tabular-nums}
-.bj .bj-table tbody tr:hover{background:var(--hover)}
-.bj .bj-table tbody tr:last-child > :first-child{border-radius:0 0 0 10px}
-.bj .bj-table tbody tr:last-child > :last-child{border-radius:0 0 10px 0}
-.bj .bj-table a.mono{font-weight:500}
-.bj .bj-events td{vertical-align:top}
-.bj .bj-events .bj-detail{white-space:normal;overflow-wrap:anywhere;color:var(--text-2);min-width:240px}
-.bj .bj-nowrap{white-space:nowrap}
-
-/* a phone's lists in place of the tables: an event as two lines */
-.bj .bj-list{margin:0;padding:0;list-style:none}
-.bj .bj-list > li + li{border-top:1px solid var(--line)}
-.bj .bj-ev{padding:10px 16px}
-.bj .bj-ev1{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-size:13px}
-.bj .bj-ev2{margin-top:3px;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
-
-/* the kit's table: above a phone's width a job stays on one line */
+/* the kit's tables: above a phone's width a row stays on one line, but for an event's detail, which wraps */
 @media (min-width:768px){
-  .bj .dtbl[aria-label="Batch jobs"] .dtbl-row > *{white-space:nowrap}
+  .bj .dtbl[aria-label="Batch jobs"] .dtbl-row > *,.bj .dtbl[aria-label="Events"] .dtbl-row > :not(:last-child){white-space:nowrap}
+  .bj .dtbl[aria-label="Events"] .dtbl-row > :last-child{min-width:240px;color:var(--text-2)}
 }
 
 /* the done bar: the mock's progress bar, a neutral fill on the track */
@@ -46,23 +26,20 @@
   .bj .dtbl .bj-track{display:none}
 }
 
-/* rows per lane */
+/* rows per lane; the square takes the lane's colour, which the kit sets (.lane-* in kit.css) */
 .bj .bj-lanes{display:inline-flex;gap:10px}
 .bj .bj-lane{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text-2);white-space:nowrap}
 .bj .bj-lane::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--lane,var(--faint))}
 
 /* the job page */
 .bj .bj-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:0 0 16px;font-size:13px;color:var(--muted)}
-.bj .bj-strong{color:var(--text);font-weight:500}
-.bj .bj-money{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;padding:16px}
-.bj .bj-why{padding-top:0}
-.bj .bj-fig-l{font-size:13px;color:var(--muted)}
-.bj .bj-fig-v{font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.3;margin-top:2px;font-variant-numeric:tabular-nums}
+.bj .bj-money{margin:0 0 16px}
+.bj .bj-why{margin:-6px 0 16px;padding:0 2px}
 .bj .bj-counts{padding:4px 16px 16px}
 .bj .bj-counts-h{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:13px}
 .bj .bj-counts-h .bj-done{flex:1;max-width:420px}
 .bj .bj-states{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:12px;font-size:13px;color:var(--muted)}
-.bj .bj-state b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.bj .bj-state b{font-weight:600;color:var(--text)}
 .bj .bj-s-failed b{color:var(--red)}
 
 /* the timeline */
@@ -81,7 +58,3 @@
 .bj .bj-legend i.bj-k-cancel,.bj .bj-legend i.bj-k-last{width:0;height:0;border-radius:0;background:none;border-left:4px solid transparent;border-right:4px solid transparent;border-bottom:7px solid var(--red-dot)}
 .bj .bj-legend i.bj-k-last{border-bottom-color:var(--amber)}
 .bj .bj-legend i.bj-k-deadline{width:0;height:12px;border-radius:0;background:none;border-left:1.5px dashed var(--text)}
-
-@media (max-width:700px){
-  .bj .bj-money{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
