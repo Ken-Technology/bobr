@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Section } from './form';
 import { Chip } from './Chip';
-import { Button, EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
+import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -413,6 +413,72 @@ describe('kit', () => {
       expect(held.getAttribute('tabindex')).toBe('held' in off ? '0' : null);
     }
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('moves the focus to the checked radio of a group, not to the group\'s first radio', () => {
+    const { unmount } = render(
+      <Panel title="Connect an agent" modal onClose={() => undefined}>
+        <div role="radiogroup" aria-label="Role">
+          <input type="radio" name="role" aria-label="call" defaultChecked={false} />
+          <input type="radio" name="role" aria-label="change" defaultChecked />
+          <input type="radio" name="role" aria-label="admin" defaultChecked={false} />
+        </div>
+        <input aria-label="Name" />
+      </Panel>,
+    );
+    // Tab lands on the picked radio of a group, and so does the sheet's first focus: the arrows then move from it.
+    expect(document.activeElement).toBe(screen.getByLabelText('change'));
+    unmount();
+    // A group with nothing picked yet, and a radio with no name, take the focus as the first field did.
+    render(
+      <Panel title="Connect an agent" modal onClose={() => undefined}>
+        <input type="radio" name="role" aria-label="call" /><input type="radio" name="role" aria-label="change" />
+      </Panel>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('call'));
+    cleanup();
+    // Another group's checked radio is not this group's, and a checked radio nobody can see is passed over.
+    render(
+      <Panel title="Connect an agent" modal onClose={() => undefined}>
+        <input type="radio" name="unit" aria-label="request" />
+        <div hidden><input type="radio" name="unit" aria-label="tenant" defaultChecked /></div>
+        <input type="radio" name="role" aria-label="change" defaultChecked />
+      </Panel>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('request'));
+  });
+
+  it('draws a danger button as a ghost button with red text and a red ground under the pointer', async () => {
+    const { container } = render(<Button variant="danger" size="sm">Revoke</Button>);
+    expect(container.firstElementChild!.className).toBe('btn gh dng sm');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Tokens only, so both themes have it. Not the class danger: that is the filled red button of a dialog (form.css).
+    expect(css).toContain('.btn.gh.dng{color:var(--red)}');
+    expect(css).toContain('.btn.gh.dng:hover,.btn.gh.dng[aria-haspopup][aria-expanded="true"]{background:var(--red-bg);color:var(--red)}');
+    // One that is off is grey as any ghost button that is off: the rules for that come after, at the same weight.
+    expect(css.indexOf('.btn.gh.dng:hover')).toBeLessThan(css.indexOf('.btn.gh:disabled,.btn.gh[aria-disabled="true"]{color:'));
+    expect(css.indexOf('.btn.gh.dng:hover')).toBeLessThan(css.indexOf('.btn.gh:disabled:hover,.btn.gh[aria-disabled="true"]:hover{background:transparent}'));
+    // As a link too.
+    render(<Button variant="danger" href="#/keys">Revoke</Button>);
+    expect(screen.getByRole('link', { name: 'Revoke' }).className).toBe('btn gh dng');
+  });
+
+  it('draws a card header\'s icon before its title, outside the heading\'s name', async () => {
+    const { container, rerender } = render(<CardHeader title="Quota" icon="shield"><button type="button">Edit</button></CardHeader>);
+    const head = container.firstElementChild!;
+    expect(Array.from(head.children).map((el) => el.tagName.toLowerCase())).toEqual(['svg', 'h2', 'span', 'button']);
+    expect(head.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'Quota' })).toBeTruthy();
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Muted, never squeezed, 8px before the title where the header's other parts are 10px apart.
+    expect(css).toContain('.card-h > svg:first-child{flex:none;margin-right:-2px;color:var(--muted)}');
+    // Without one the header is as it was.
+    rerender(<CardHeader title="Quota" />);
+    expect(Array.from(container.firstElementChild!.children).map((el) => el.tagName.toLowerCase())).toEqual(['h2', 'span']);
   });
 
   it('keeps a button without an address a button', () => {

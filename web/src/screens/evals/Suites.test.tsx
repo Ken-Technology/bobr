@@ -316,8 +316,11 @@ describe('suites tab', () => {
     // The page's one New suite is the empty state's: the header drops its own, and there is no toolbar and no table.
     expect(screen.getAllByRole('button', { name: 'New suite' })).toHaveLength(1);
     const add = within(empty).getByRole('button', { name: 'New suite' });
-    expect(add.closest('.su-new')).toBeTruthy();
-    expect(await cssOf('suites.css')).toContain('.ev-page .su-new{display:contents;text-align:left;font-size:14px;color:var(--text)}');
+    // Its sheet is drawn here, inside the empty state's centered, muted text, and takes none of it: every sheet
+    // starts its own text over, so the page needs no wrapper and no rule for that.
+    expect(add.parentElement!.className).toBe('empty-a');
+    expect(await cssOf('suites.css')).not.toContain('su-new');
+    expect(await cssOf('suite-editor.css')).not.toContain('se-host');
     // Beside the button, the quiet link to what a suite is, in a new tab.
     const how = within(empty).getByRole('link', { name: 'How suites work' });
     expect(how.getAttribute('href')).toBe(DOCS);
@@ -325,7 +328,8 @@ describe('suites tab', () => {
     expect(screen.queryByRole('toolbar', { name: 'Suites' })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Suites' })).toBeNull();
     await user.click(add);
-    expect(await screen.findByRole('dialog')).toBeTruthy();
+    const sheet = await screen.findByRole('dialog');
+    expect([sheet.classList.contains('sht'), empty.contains(sheet)]).toEqual([true, true]);
     cleanup();
     // A filter left in the address does not turn "none yet" into "none match".
     at('#/suites?q=smoke', [READER, answer('GET', '/admin/v1/objects/suite', [])]);
@@ -470,10 +474,15 @@ describe('suites tab', () => {
   });
 
   it('keeps violet for selection and focus: the trend and a hovered score are the text\'s own', async () => {
-    const css = await cssOf('suites.css');
-    expect(css).toContain('.ev-page .su-list .ev-tp circle{fill:var(--text-2)}');
-    expect(css).toContain('.ev-page .su-list .su-res:hover b{color:inherit;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}');
-    expect(css).not.toContain('violet');
+    // The rules are the evals sheet's own: the trend's points are the text's grey, and a hovered result underlines
+    // its score. The Suites sheet has nothing to undo.
+    const css = await cssOf('evals.css');
+    expect(css).toContain('.ev-page .ev-tp circle{fill:var(--text-2)}');
+    expect(css).toContain('.ev-page .ev-ls:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}');
+    for (const rule of css.split('}')) if (/\.ev-(ls|tp)\b/.test(rule)) expect(rule).not.toContain('violet');
+    const own = await cssOf('suites.css');
+    expect(own).not.toContain('violet');
+    expect(own).not.toMatch(/\.ev-tp|\.su-res:hover/);
   });
 
   it('draws the skeleton of a list while the suites load', async () => {

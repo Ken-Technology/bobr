@@ -87,8 +87,10 @@ export function stepStatus(row: StepRow, below = 0): { value: string; ended: boo
 }
 
 // StepChips is a step's measures, in the order a narrow row keeps them: the time (red on a failed step),
-// why it failed or that a later attempt answered, the tokens and the cost. With all, what bobr did on the
-// way follows: through bobr, the cache, the budget. size sm is the tree row's 20px chip.
+// why it failed or that a later attempt answered, the tokens and the cost. What bobr did on the way follows:
+// the budget, through bobr, the cache; a narrow row drops those. With all, a step's own header, the budget and
+// the cache always show and "through bobr" is left out: the header says it with its tags (StepKind), so the
+// measures keep their line. size sm is the tree row's 20px chip.
 export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'; all?: boolean }): ReactElement {
   const node = row.node;
   const budget = typeof node?.budget_action === 'string' ? node.budget_action : '';
@@ -101,10 +103,31 @@ export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'
       {row.tokens > 0 && <TokensChip n={row.tokens} size={size} />}
       {row.priced && <CostChip usd={row.costUsd} size={size} />}
       {budget && <Chip tone="warn" size={size} className={extra} title={typeof node!.budget_name === 'string' ? node!.budget_name : undefined}>{`budget ${budget}`}</Chip>}
-      {row.span && node && <Chip size={size} className={extra}>through bobr</Chip>}
+      {row.span && node && !all && <Chip size={size} className={extra}>through bobr</Chip>}
       {node?.cache_status && node.cache_status !== 'off' && <Chip size={size} className={extra}>{`cache ${node.cache_status}`}</Chip>}
     </>
   );
+}
+
+// kindWords is what kind of step a row is, in words: its type, and that it went through bobr when a call of
+// bobr's is behind the app's span ("Model call, through bobr"). The tree row's tile and the detail's are named by it.
+export function kindWords(row: StepRow): string {
+  const word = TYPE_WORD[row.type] ?? row.type;
+  return row.span && row.node ? `${word}, through bobr` : word;
+}
+
+// StepKind is the same as plain chips, for the end of a step's header's tags line: that it went through bobr,
+// then its type in words. They take the room the tags leave on their line and no line of their own (.sd-kinds,
+// calls.css): one that does not fit is not shown, and the header's tile says the kind then. bare is the chips
+// alone, for a header that has no tags line to end: they follow its measures.
+export function StepKind({ row, bare }: { row: StepRow; bare?: boolean }): ReactElement {
+  const chips = (
+    <>
+      {row.span && row.node && <Chip>through bobr</Chip>}
+      <Chip>{TYPE_WORD[row.type] ?? row.type}</Chip>
+    </>
+  );
+  return bare ? chips : <span className="sd-kinds">{chips}</span>;
 }
 
 const depthOf = (depth: number) => ({ '--depth': depth }) as CSSProperties;
@@ -136,8 +159,7 @@ export function TreeRow({ item, selected, onSelect, onMore, below, kids, open, s
     );
   }
   const row = rowOf(item);
-  const word = TYPE_WORD[row.type] ?? row.type;
-  const kind = row.span && row.node ? `${word}, through bobr` : word;
+  const kind = kindWords(row);
   return (
     <li className={`tv-row${row.failed ? ' failed' : ''}${selected ? ' sel' : ''}`} style={depthOf(item.depth)}
       aria-level={place?.level} aria-posinset={place?.pos} aria-setsize={place?.size}>

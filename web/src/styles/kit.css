@@ -95,6 +95,11 @@
 .btn.pri:hover{background:var(--fill-hover)}
 .btn.gh{background:transparent;color:var(--muted)}
 .btn.gh:hover,.btn.gh[aria-haspopup][aria-expanded="true"]{background:var(--hover);color:var(--text)}
+/* danger (Button variant="danger"): a ghost button for an action that takes something away for good (Revoke), in the
+   failing red with the red ground under the pointer. Tokens only, so both themes have it. Its class is dng: .btn.danger
+   is the filled red button of a dialog (form.css). */
+.btn.gh.dng{color:var(--red)}
+.btn.gh.dng:hover,.btn.gh.dng[aria-haspopup][aria-expanded="true"]{background:var(--red-bg);color:var(--red)}
 /* A disabled button keeps its shape. An outline or ghost button keeps its fill and ring and fades its label and icon,
    grey whatever their color, so it neither melts into a tinted bar nor reads as a pink red; a primary fades as a whole.
    aria-disabled: a button that waits for the server, or one held while another does; it keeps the focus, which a
@@ -134,6 +139,8 @@ a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underlin
 .card{background:var(--surface);border-radius:10px;box-shadow:var(--sh-card)}
 .card-h{display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 16px 0}
 .card-h h2{margin:0;font-size:14px;font-weight:600}
+/* an icon before the title (CardHeader icon): muted, never squeezed, 8px before the title. Only the first child: an icon a caller puts at the right keeps its own look. */
+.card-h > svg:first-child{flex:none;margin-right:-2px;color:var(--muted)}
 .card-h .sp{flex:1}
 .tabs{display:flex;align-items:stretch;gap:20px;height:100%;margin-left:14px}
 .tab{display:inline-flex;align-items:center;padding:2px 0 0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:transparent;color:var(--muted);font-size:13.5px;font-weight:500;white-space:nowrap}
@@ -267,6 +274,9 @@ textarea.input{height:auto;padding:8px 10px;line-height:1.5}
 /* fields */
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field > label{font-size:13px;font-weight:500;color:var(--text-2)}
+/* a switch of choices in a field keeps its own width: a column stretches its children, and a Segmented of two
+   choices would be drawn as wide as the inputs under it */
+.field > .seg{align-self:flex-start;max-width:100%}
 .field-hint{font-size:12.5px;color:var(--muted)}
 .field-err{font-size:12.5px;color:var(--red)}
 .check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-2);cursor:pointer;user-select:none}
