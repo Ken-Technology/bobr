@@ -24,15 +24,19 @@ export function recentCalls(rows: CallRow[], n = RECENT_CALLS): CallGroup[] {
 }
 
 // RecentCalls lists those calls with the call list's own cells. A call's name is its link, and a press on its
-// row opens the call too.
-export function RecentCalls({ calls, now, label = 'Recent calls', rows = RECENT_CALLS }: { calls: CallRow[]; now: Date; label?: string; rows?: number }): ReactElement {
+// row opens the call too. brief is for a card of one-line rows (the table's brief): a phone has room for the
+// name, how long the call took and when, so the cost is left to wider screens there.
+export function RecentCalls({ calls, now, label = 'Recent calls', rows = RECENT_CALLS, brief }: {
+  calls: CallRow[]; now: Date; label?: string; rows?: number; brief?: boolean;
+}): ReactElement {
   const found = recentCalls(calls, rows);
+  const columns = callColumns({ now, href: callHref }).filter((col) => SHOWN.includes(col.key))
+    .map((col) => (brief && col.key === 'cost' ? { ...col, phone: 'hide' as const } : col));
   return (
     // The call list's cells take their look from the rules under its page's class (screens/calls/calls.css).
     <div className="calls-page">
-      <DataTable brief label={label} rows={found} rowKey={(g) => callId(g) || String(found.indexOf(g))}
-        onRowClick={(g) => { if (callId(g)) navigate(callHref(callId(g))); }}
-        columns={callColumns({ now, href: callHref }).filter((col) => SHOWN.includes(col.key))} />
+      <DataTable brief={brief} label={label} rows={found} rowKey={(g) => callId(g) || String(found.indexOf(g))}
+        onRowClick={(g) => { if (callId(g)) navigate(callHref(callId(g))); }} columns={columns} />
     </div>
   );
 }

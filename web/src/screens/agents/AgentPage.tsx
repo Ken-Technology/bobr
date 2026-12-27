@@ -148,7 +148,9 @@ function RecentTraces({ name, now, calls }: { name: string; now: Date; calls: Ca
           : rows.length > 0 ? <DataTable label="Recent traces" rows={rows} columns={columns} rowKey={(t) => t.trace_id} rowHref={traceHref} />
             : asCalls ? <RecentCalls calls={made} now={now} />
               : (
-                <EmptyState className="sm" icon="calls" title="No calls yet" action={<Button size="sm" href={all}>Open its calls</Button>}>
+                // "to list", not "yet": the ledger may hold none of an agent's calls though it made some (its rows
+                // aged out, or the demo's calls, which name no caller), and the sentence is true then too.
+                <EmptyState className="sm" icon="calls" title="No calls to list" action={<Button size="sm" href={all}>Open its calls</Button>}>
                   Its calls and traces show here once this agent makes a call.
                 </EmptyState>
               )}

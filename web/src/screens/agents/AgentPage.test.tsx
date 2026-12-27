@@ -164,7 +164,7 @@ describe("an agent's page", () => {
 
   it('says what is true of an agent with no call yet, and asks for no trace', async () => {
     const { calls } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
-    expect(await screen.findByText('No calls yet')).toBeTruthy();
+    expect(await screen.findByText('No calls to list')).toBeTruthy();
     expect(screen.getByText('Its calls and traces show here once this agent makes a call.')).toBeTruthy();
     expect(screen.queryByText(/carry a trace id/)).toBeNull();
     expect(screen.getByRole('heading', { name: 'Recent traces' })).toBeTruthy();
@@ -180,7 +180,7 @@ describe("an agent's page", () => {
     expect(screen.getByRole('heading', { name: 'Recent calls' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Recent traces' })).toBeNull();
     expect(screen.queryByText('No traces yet')).toBeNull();
-    expect(screen.queryByText('No calls yet')).toBeNull();
+    expect(screen.queryByText('No calls to list')).toBeNull();
     // The five newest, as the calls come, each a link to its call; a call that failed and retried is one row.
     expect(table.getAllByRole('link', { name: /^demo\.hello/ }).map((a) => a.getAttribute('href'))).toEqual(['#/calls/c0', '#/calls/c1', '#/calls/c2', '#/calls/c3', '#/calls/c4']);
     const rows = table.getAllByRole('row').filter((r) => r.querySelector('td'));

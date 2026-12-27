@@ -57,6 +57,14 @@ describe('RecentCalls', () => {
     expect(window.location.hash).toBe('#/calls/c0');
   });
 
+  it('is a table of two-line phone rows by default, and of one-line rows in a brief card', () => {
+    render(<RecentCalls calls={[call(0)]} now={NOW} />);
+    expect(screen.getByRole('table', { name: 'Recent calls' }).classList.contains('brief')).toBe(false);
+    cleanup();
+    render(<RecentCalls calls={[call(0)]} now={NOW} brief />);
+    expect(screen.getByRole('table', { name: 'Recent calls' }).classList.contains('brief')).toBe(true);
+  });
+
   it('takes another name and another length from the page that draws it', () => {
     render(<RecentCalls calls={Array.from({ length: 6 }, (_, i) => call(i))} now={NOW} label="Latest calls" rows={3} />);
     expect(screen.getByRole('table', { name: 'Latest calls' })).toBeTruthy();
