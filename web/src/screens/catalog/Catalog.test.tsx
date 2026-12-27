@@ -28,7 +28,7 @@ describe('catalog list', () => {
     renderWithApp({ routes: fixtures, hash: '#/catalog' });
     const nav = await screen.findByRole('navigation', { name: 'Sections' });
     expect(within(nav).getByRole('link', { name: 'Models' }).getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Models' })).getByRole('link', { name: 'Catalog' }).getAttribute('aria-current')).toBe('page');
+    expect(within(screen.getByRole('navigation', { name: 'Models' })).getByRole('link', { name: /^Catalog( \d+)?$/ }).getAttribute('aria-current')).toBe('page');
     // The catalog's three parts are the toolbar's scope switch, not a second row of tabs.
     expect(screen.queryByRole('navigation', { name: 'Catalog' })).toBeNull();
     const scope = within(screen.getByRole('toolbar', { name: 'Identities' })).getByRole('group', { name: 'Catalog' });

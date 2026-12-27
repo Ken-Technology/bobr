@@ -208,7 +208,7 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
   return (
     <>
       {/* The page's one filled button. It opens the presets as cards, with "Empty vendor" beside them. */}
-      <SectionHeader tab="vendors" actions={admin && <Button size="sm" variant="primary" onClick={() => setAdding(true)}>New vendor</Button>} />
+      <SectionHeader tab="vendors" counts={{ models: r.loading || r.error !== undefined ? undefined : r.models.length, vendors: r.loading || r.error !== undefined ? undefined : r.vendors.length }} actions={admin && <Button size="sm" variant="primary" onClick={() => setAdding(true)}>New vendor</Button>} />
       <Toolbar label="Vendors" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <SearchField {...tools.search} placeholder="Search vendors" help />
         <FilterBuilder {...tools.builder} />

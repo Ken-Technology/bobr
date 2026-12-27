@@ -177,6 +177,21 @@ describe('the quickstart sheet', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send your first call' })).toBeNull());
   });
 
+  it('returns to the page it was opened from when it closes: Home, not Calls', async () => {
+    const { user } = await renderSettled({ routes: world().routes, hash: '#/home' });
+    await screen.findByRole('heading', { level: 1, name: 'Home' });
+    // Home's first-call step is a link to the sheet's address.
+    act(() => navigate(QUICKSTART));
+    const s = await sheet();
+    const entries = history.length;
+    await user.click(within(s).getAllByRole('button', { name: 'Close' })[0]);
+    await waitFor(() => expect(location.hash).toBe('#/home'));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send your first call' })).toBeNull());
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeTruthy();
+    // Closing went back: it added no entry, so Back from Home does not open the sheet again.
+    expect(history.length).toBe(entries);
+  });
+
   it('forgets the key when it closes: reopened, it shows none, and no storage or address ever held it', async () => {
     const { user } = await renderSettled({ routes: world().routes, hash: QUICKSTART });
     let s = await sheet();

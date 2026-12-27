@@ -164,8 +164,9 @@ describe('alerts table', () => {
     // The footer counts the firing marks the rows carry: two, one of them on a muted alert.
     expect(t.getAllByRole('img', { name: /^Firing/ })).toHaveLength(2);
     expect(foot()).toEqual(['7 alerts', '2 firing, 1 of them muted, 1 off']);
-    // The tab counts the alerts firing now, and the status header is for a screen reader only.
-    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts 1' }).getAttribute('aria-current')).toBe('page');
+    // The tab counts the alerts, as every tab over a list does, not the ones firing; the status header is for a
+    // screen reader only.
+    expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts 7' }).getAttribute('aria-current')).toBe('page');
     expect(t.getByRole('columnheader', { name: 'Status' }).querySelector('.sr')).toBeTruthy();
 
     // The cells of a row: its checkbox, its status, its name (a th), its rule.
@@ -320,11 +321,18 @@ describe('alerts table', () => {
     expect(help).not.toContain('key:val*');
   });
 
-  it('a state the list does not know filters nothing and says why', async () => {
-    renderWithApp({ routes: routes(), hash: '#/alerts?state=loud' });
+  it('a state in the address the list does not know matches no alert, and typed in the search it is refused with the reason', async () => {
+    // An old link, or one written by hand: the list is the filtered one with no row, never every alert.
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts?state=loud' });
+    expect(await screen.findByText('No alerts match')).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Alerts' })).toBeNull();
+    expect(search().value).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(listed(await table())).toHaveLength(7);
+    await user.type(search(), 'state:loud{Enter}');
+    expect(await screen.findByText(/^State takes Firing/)).toBeTruthy();
     expect(listed(await table())).toHaveLength(7);
     expect(search().value).toBe('state:loud');
-    expect(screen.getByText(/^State takes Firing/)).toBeTruthy();
   });
 
   it('a filter with no rows says so, and Clear filters shows every alert again', async () => {

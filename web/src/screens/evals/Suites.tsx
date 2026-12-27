@@ -314,7 +314,7 @@ export function SuitesPage(): ReactElement {
     };
   return (
     <div className="ev-page">
-      <SectionHeader tab="suites" actions={none ? undefined : <NewSuiteButton onSaved={suites.reload} />} />
+      <SectionHeader tab="suites" counts={{ suites: all?.length }} actions={none ? undefined : <NewSuiteButton onSaved={suites.reload} />} />
       {!none && (
         <Toolbar label="Suites" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
           <SearchField {...tools.search} placeholder="Search suites" help />
