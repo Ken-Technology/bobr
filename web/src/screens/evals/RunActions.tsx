@@ -180,7 +180,7 @@ function RescoreDialog({ run, onClose, onStarted }: { run: EvalRunDetail; onClos
   };
   const ready = !!preview && preview.answer.items > 0;
   return (
-    <Dialog title={`Rescore ${run.id}`} className="sr" onClose={close} aria-busy={busy ? true : undefined}
+    <Dialog title={`Rescore ${run.id}`} className="ev-run" onClose={close} aria-busy={busy ? true : undefined}
       actions={
         <>
           <Button held={!!busy} onClick={close}>Cancel</Button>

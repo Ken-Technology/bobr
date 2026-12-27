@@ -1,12 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The Suites tab at #/suites: every suite in one table with its dataset, its checks in words, its last result
-// (the newest done run's verdict), the trend of its runs and the status of its judges. A suite's name opens the
-// runs list filtered to it. New suite and Edit come from SuiteEditor.tsx, Start a run from StartRun.tsx; until
-// those are built they draw nothing, and suites are applied and run from the CLI and MCP. A filter in the address
-// narrows the table by operation, dataset or text.
-import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
+// The Suites tab at #/suites, built as every list page is: one toolbar (search, Add filter, the columns menu and
+// the row height) over every suite in one table, in the list's own scroll box with its count. A row leads with its
+// last result as a status mark (the newest done run's verdict), then its name over its operation, its dataset, its
+// checks in words, the score that result read, the trend of its runs and the status of its judges. A suite's name
+// opens the runs list filtered to it. New suite and Edit come from SuiteEditor.tsx, Start a run from StartRun.tsx.
+// The filter is in the address (operation, dataset and the text), through useListTools.
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { count, dateShort, NONE } from '../../lib/format';
@@ -15,12 +16,18 @@ import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
-import { type Facet, filterHref, type Filters } from '../../ui/filter';
-import { FilterBar } from '../../ui/FilterBar';
-import { Card, EmptyState, ErrorState, Pill } from '../../ui/kit';
-import { matchesText, useListFilter } from '../../ui/listFilter';
+import { filterHref } from '../../ui/filter';
+import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Button, Pill } from '../../ui/kit';
+import { ListBody, type ListEmpty } from '../../ui/ListBody';
+import { type ListField, useListTools } from '../../ui/listTools';
+import { SearchField } from '../../ui/SearchField';
+import { StatusIcon, StatusMark } from '../../ui/StatusIcon';
+import { Toolbar } from '../../ui/Toolbar';
 import {
   type CalibrationAnswer,
   codeChecksWords,
@@ -35,7 +42,6 @@ import {
   trendPoints,
   trendText,
 } from './evals';
-import { ResultPill } from './RunResult';
 import type { RunListItem } from './runs';
 import { runHref } from './RunState';
 import { StartRunButton } from './StartRun';
@@ -81,7 +87,7 @@ function Unread() {
   return <span className="none" title="Could not be read">{NONE}</span>;
 }
 
-// useSuiteRuns is a suite's newest runs. A row's Last result and Trend cells share the one request.
+// useSuiteRuns is a suite's newest runs. A row's status mark, Last result and Trend cells share the one request.
 function useSuiteRuns(suite: string) {
   return useSharedGet<RunList>(RUNS, { suite, limit: TREND_RUNS });
 }
@@ -154,28 +160,27 @@ function JudgeChip({ name, read }: { name: string; read?: JudgeRead }) {
   );
 }
 
-// SuiteName is the suite's name, a link to its runs, with the operation it tests under it.
+// SuiteName is the suite's name, a plain link to its runs (the kit's link of a suite), with the operation it tests
+// under it as its tag.
 function SuiteName({ obj }: { obj: ApiObject }) {
   const op = specOf(obj).operation;
   return (
     <span className="su-name">
-      <a className="ent mono su-link" href={suiteRunsHref(obj.name)} title={obj.name}>{obj.name}</a>
-      {op && <span className="muted su-op"><EntityLink kind="operation" name={op} /></span>}
+      <EntityLink kind="suite" name={obj.name} className="su-link" title={obj.name} />
+      {op && <span className="su-op"><EntityLink kind="operation" name={op} variant="tag" className="sm" /></span>}
     </span>
   );
 }
 
-// LastResult is a done run's result: its verdict's words, the score and interval it read (with "on the code checks"
+// LastResult is a done run's result in numbers: the score and interval its verdict read (with "on the code checks"
 // under it when that score is the code checks', as the Trend beside it says too), and the candidate it is about,
-// linking the run, with the verdict's sentence in the title. The words sit on a line of their own, so the column
-// stays as narrow as the score. A run an older server lists has no verdict: then the headline candidate's score
-// alone, as before.
+// linking the run, with the verdict's sentence in the title. The verdict's word is the row's status mark
+// (SuiteStatus). A run an older server lists has no verdict: then the headline candidate's score.
 function LastResult({ run }: { run: RunListItem }) {
   const v = run.verdict;
   const c = headline(run);
   return (
     <a className="ev-ls su-res" href={runHref(run.id)} title={v?.sentence ?? `Run ${run.id}`}>
-      {v && <ResultPill verdict={v} />}
       <span className="ev-lsv">
         <b>{fmtScore(v ? v.score : c?.score)}</b>
         <span className="muted">{v ? fmtInterval(v.low, v.high) : fmtInterval(c?.low, c?.high)}</span>
@@ -195,130 +200,135 @@ function SuiteLast({ suite }: { suite: string }) {
   return last ? <LastResult run={last} /> : <span className="muted">No runs yet</span>;
 }
 
+// SuiteStatus is the row's first cell: the suite's last result as the app's one status mark, named by its word
+// (Passed, Failed, Undecided), from the row's one read of its runs. A suite with no done run, a run an older server
+// lists without a verdict and a read that failed have no status to read: each draws the empty ring under its own
+// name.
+function SuiteStatus({ suite }: { suite: string }) {
+  const { data, error } = useSuiteRuns(suite);
+  if (error) return <StatusIcon tone="none" label="Could not be read" />;
+  if (!data) return null;
+  const last = lastDone(data.runs) as RunListItem | undefined;
+  if (!last) return <StatusIcon tone="none" label="No runs yet" />;
+  return last.verdict ? <StatusMark value={last.verdict.result} /> : <StatusIcon tone="none" label="No verdict" />;
+}
+
 function SuiteTrend({ suite }: { suite: string }) {
   const { data, error } = useSuiteRuns(suite);
   if (error) return <Unread />;
   return data ? <Trend points={trendPoints(data.runs)} /> : null;
 }
 
-// NoSuites is the tab with no suite: for a person who may write suites, New suite in the header; for one who may
-// only read, who adds one.
-function NoSuites() {
-  if (can(useSession(), 'change')) {
-    return (
-      <EmptyState title="No suites yet">
-        <p>A suite says what good means for an operation: the cases it runs and the checks each answer must pass. Add one with New suite, then start a run on it from its row.</p>
-      </EmptyState>
-    );
-  }
-  return (
-    <EmptyState title="No suites yet">
-      <p>A suite says what good means for an operation: the cases it runs and the checks each answer must pass. A person with the change role adds one with New suite.</p>
-    </EmptyState>
-  );
+const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
+
+// suiteFields are what a person filters the list by, each with the values the project's suites have. A field's
+// key is its parameter in the address: #/suites?operation=support.reply&dataset=support-gold.
+function suiteFields(all: readonly ApiObject[]): ListField<ApiObject>[] {
+  return [
+    { key: 'operation', label: 'Operation', values: uniq(all.map((o) => specOf(o).operation)), get: (o) => specOf(o).operation },
+    { key: 'dataset', label: 'Dataset', values: uniq(all.map((o) => specOf(o).dataset)), get: (o) => specOf(o).dataset },
+  ];
 }
 
-// SuitesTable is the suites by name in their card, or how to start with none. Each drawn row reads its suite's newest
-// runs once, for its Last result and Trend cells, and nothing else; each judge's calibration is read once for the
-// whole table. A person who can change suites ticks rows: the bar above the table holds Edit settings, Rename and
-// Delete (SuitesBulk.tsx), and the line above the card says what an apply did, kept when a delete leaves no suite.
-// scope is the list's filter as text: a new filter clears the ticks. empty is what the card says when no suite is
-// left to show (a filter that matches none); with no empty and no suite, how to start in place of the card.
-export function SuitesTable({ suites, onChanged, scope = 'all', empty }: {
-  suites: ApiObject[]; onChanged(): void; scope?: string; empty?: ReactNode;
-}): ReactElement {
+// suiteText is what the search's plain words look in: a suite's name, its operation, its dataset and the judges it
+// names.
+function suiteText(o: ApiObject): (string | undefined)[] {
+  const s = specOf(o);
+  return [o.name, s.operation, s.dataset, ...judgesOf(s)];
+}
+
+const NOUN = ['suite', 'suites'] as const;
+// Where the empty list sends a person to read what a suite is. The chapter is outside the app, so it opens in a
+// new tab. HOW is the quiet link beside New suite (EmptyState's newTab, which ListBody hands on with the link).
+const DOCS = 'https://github.com/Ken-Technology/bobr/blob/main/docs/evals.md#suites-and-scorers';
+const HOW: { label: string; href: string; newTab?: boolean } = { label: 'How suites work', href: DOCS, newTab: true };
+
+// SuitesPage is the Suites tab: the header, the toolbar, then the suites by name in the list's own scroll box.
+// useListTools keeps the filter in the address and gives back the rows it leaves. Each drawn row reads its suite's
+// newest runs once, for its status mark, Last result and Trend cells, and nothing else; each judge's calibration is
+// read once for the page, whatever the filter shows. A person who can change suites ticks rows: the bar docked
+// under the list holds Edit settings, Rename and Delete (SuitesBulk.tsx), and an apply says what it did in
+// a toast, also when a delete leaves no suite. With no suite the header gives its New suite to the empty state and
+// the toolbar is not drawn, so the page has one filled button and nothing to filter.
+export function SuitesPage(): ReactElement {
+  const suites = useObjects('suite');
+  const all = suites.data;
   const changer = can(useSession(), 'change');
-  const sel = useSelection(scope, suites.map((o) => o.name));
-  const bulk = useBulk({ noun: 'suites', actions: suiteActions(), picked: suites.filter((o) => sel.selected.has(o.name)), onClear: sel.clear, reload: onChanged });
-  const judges = useCalibrations([...new Set(suites.flatMap((o) => judgesOf(specOf(o))))]);
+  const fields = useMemo(() => suiteFields(all ?? []), [all]);
+  const tools = useListTools({ path: 'suites', rows: all, fields, text: suiteText, noun: NOUN });
+  const [density, setDensity] = useDensity('suites');
+  const sel = useSelection(tools.scope, tools.rows.map((o) => o.name));
+  const bulk = useBulk({
+    noun: 'suites', actions: suiteActions(), picked: tools.rows.filter((o) => sel.selected.has(o.name)), onClear: sel.clear, reload: suites.reload, dock: 'foot',
+  });
+  const judges = useCalibrations([...new Set((all ?? []).flatMap((o) => judgesOf(specOf(o))))]);
   const columns: Column<ApiObject>[] = [
-    { key: 'suite', header: 'Suite', sort: byName, cell: (o) => <SuiteName obj={o} /> },
-    {
-      key: 'dataset',
-      header: 'Dataset',
+    // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
+    { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, hideable: false,
+      cell: (o) => <SuiteStatus suite={o.name} /> },
+    { key: 'suite', header: 'Suite', sort: byName, hideable: false, cell: (o) => <SuiteName obj={o} /> },
+    { key: 'dataset', header: 'Dataset', phoneLabel: true,
       cell: (o) => {
         const d = specOf(o).dataset;
         return d ? <EntityLink kind="dataset" name={d} className="su-nw" /> : null;
-      },
-    },
-    { key: 'checks', header: 'Checks', cell: (o) => <ChecksCell spec={specOf(o)} /> },
-    { key: 'last', header: 'Last result', cell: (o) => <SuiteLast suite={o.name} /> },
-    { key: 'trend', header: 'Trend', hidePhone: true, cell: (o) => <SuiteTrend suite={o.name} /> },
-    {
-      key: 'judges',
-      header: 'Judges',
+      } },
+    // "2 checks: 1 code, 1 judge" says what it is: no label before it on a phone.
+    { key: 'checks', header: 'Checks', phoneLabel: false, cell: (o) => <ChecksCell spec={specOf(o)} /> },
+    { key: 'last', header: 'Last result', phoneLabel: true, cell: (o) => <SuiteLast suite={o.name} /> },
+    { key: 'trend', header: 'Trend', phone: 'hide', cell: (o) => <SuiteTrend suite={o.name} /> },
+    // phone: 'line' keeps the judges in a phone row whatever comes before them: a table that places a column leaves
+    // off the unplaced ones past its sixth.
+    { key: 'judges', header: 'Judges', phone: 'line', phoneLabel: true,
       cell: (o) => {
         const names = judgesOf(specOf(o));
         return names.length ? <span className="ev-sj">{names.map((j) => <JudgeChip key={j} name={j} read={judges[j]} />)}</span> : null;
-      },
-    },
-    {
-      key: 'actions',
-      header: '',
-      align: 'right',
+      } },
+    { key: 'actions', header: '', label: 'Actions', hideable: false, align: 'right',
       cell: (o) => (
         <span className="su-acts">
           <StartRunButton suite={o.name} variant="outline" />
-          <EditSuiteButton suite={o} onSaved={onChanged} />
+          <EditSuiteButton suite={o} onSaved={suites.reload} />
         </span>
-      ),
-    },
+      ) },
   ];
-  return (
-    <>
-      {changer && bulk.banner}
-      {suites.length || empty ? (
-        <Card className="ev-card su-card">
-          {changer && bulk.bar}
-          <DataTable rows={suites} columns={columns} rowKey={(o) => o.name} label="Suites" sort={{ key: 'suite', dir: 'asc' }}
-            selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} empty={empty} />
-        </Card>
-      ) : <NoSuites />}
-      {bulk.drawer}
-    </>
-  );
-}
-
-const uniq = (xs: (string | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort();
-
-// suiteMatches says whether a suite passes the tab's filter: its operation, its dataset, and the text in its name,
-// operation, dataset or a judge it names.
-function suiteMatches(o: ApiObject, f: Filters, q: string): boolean {
-  const s = specOf(o);
-  if (f.operation && s.operation !== f.operation) return false;
-  if (f.dataset && s.dataset !== f.dataset) return false;
-  return matchesText(q, o.name, s.operation, s.dataset, ...judgesOf(s));
-}
-
-// SuitesPage is the Suites tab, with a filter in the address by operation, dataset and text.
-export function SuitesPage(): ReactElement {
-  const suites = useObjects('suite');
-  const all = suites.data ?? [];
-  const facets: Facet[] = [
-    { key: 'operation', label: 'operation', values: uniq(all.map((o) => specOf(o).operation)) },
-    { key: 'dataset', label: 'dataset', values: uniq(all.map((o) => specOf(o).dataset)) },
-  ];
-  const filter = useListFilter('suites', facets);
-  let body: ReactNode = null;
-  if (suites.error) {
-    body = <ErrorState error={suites.error} onRetry={suites.reload} />;
-  } else if (suites.data) {
-    body = (
-      <>
-        {all.length > 0 && (
-          <FilterBar facets={facets} value={filter.filters} free={filter.q} placeholder="Filter suites" onChange={filter.onChange} />
-        )}
-        <SuitesTable suites={all.filter((o) => suiteMatches(o, filter.filters, filter.q))} onChanged={suites.reload} scope={filter.scope}
-          empty={filter.filtering ? <EmptyState title="No suites match." action={<a className="link" href={filter.clear}>Clear the filter</a>} /> : undefined} />
-      </>
-    );
-  }
+  const cols = useColumns('suites', columns);
+  // none: the suites were read and there is none. While they load, and when they cannot be read, nothing says so.
+  const none = !!all && all.length === 0;
+  // A sheet is drawn where its button is, so .su-new gives the editor back the page's alignment, text size and
+  // color, which the empty state would pass down to it.
+  const empty: ListEmpty = changer
+    ? {
+      icon: 'eval', title: 'No suites yet',
+      body: 'A suite says what good means for an operation: the cases it runs and the checks each answer must pass.',
+      action: <span className="su-new"><NewSuiteButton onSaved={suites.reload} /></span>,
+      link: HOW,
+    }
+    : {
+      icon: 'eval', title: 'No suites yet',
+      body: 'A person with the change role adds the first suite: the cases an operation runs and the checks each answer must pass.',
+      action: <Button href={DOCS} newTab icon="ext">Read about suites</Button>,
+    };
   return (
     <div className="ev-page">
-      <SectionHeader tab="suites" actions={<NewSuiteButton onSaved={suites.reload} />} />
-      <div className="scroll">
-        <div className="content ev-content">{body}</div>
-      </div>
+      <SectionHeader tab="suites" actions={none ? undefined : <NewSuiteButton onSaved={suites.reload} />} />
+      {!none && (
+        <Toolbar label="Suites" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+          <SearchField {...tools.search} placeholder="Search suites" help />
+          <FilterBuilder {...tools.builder} />
+        </Toolbar>
+      )}
+      {changer && bulk.banner}
+      {/* With no suite at all a filter left in the address matches nothing because there is nothing: how to start. */}
+      <ListBody className="su-list" label="Suites" density={density}
+        loading={!all && !suites.error} error={suites.error} onRetry={suites.reload}
+        {...tools.body} filtered={tools.filtered && !none} empty={empty}>
+        <DataTable label="Suites" rows={tools.rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}
+          sort={{ key: 'suite', dir: 'asc' }}
+          selected={changer ? sel.selected : undefined} onSelect={changer ? sel.onSelect : undefined} />
+      </ListBody>
+      {/* The bar of the ticked rows is docked under the list (useBulk's dock): it stays in view while the list scrolls. */}
+      {changer && bulk.bar}
+      {bulk.drawer}
     </div>
   );
 }
