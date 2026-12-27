@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { BY_SAVED, crBytes, crDays, crHours, crHref, crRange, crRow, crRows, crTotals, crWindow, rangeLabel, rangeOf, rangeWords, reasonWords, sortOf, sortParam, widerOf, windowOf } from './data';
+import { BY_SAVED, crBytes, crCut, crDays, crHours, crHref, crRange, crRow, crRows, crTotals, crWindow, rangeLabel, rangeOf, rangeWords, reasonWords, sortOf, sortParam, widerOf, windowOf } from './data';
 import type { CacheOperationStats, CacheStats } from './types';
 
 function op(operation: string, o: Partial<CacheOperationStats> = {}): CacheOperationStats {
@@ -49,6 +49,13 @@ describe('the range of the address', () => {
     expect(rangeOf(q(`since=${dates.since}`))).toEqual({ value: '7d' });
     expect(rangeOf(q(`since=${dates.until}&until=${dates.since}`))).toEqual({ value: '7d' });
     expect(rangeOf(q('since=soon&until=later&range=24h'))).toEqual({ value: '24h' });
+  });
+
+  it('writes a date typed by hand as the RFC 3339 time the server takes', () => {
+    // Date.parse reads a day alone, a time with an offset and one with milliseconds; the server reads RFC 3339.
+    expect(rangeOf(q('since=2026-11-20&until=2026-11-22'))).toEqual({ value: 'dates', since: '2026-11-20T00:00:00Z', until: '2026-11-22T00:00:00Z' });
+    expect(rangeOf(q(`since=${encodeURIComponent('2026-11-20T02:00:00+02:00')}&until=2026-11-22T06:30:00.250Z`)))
+      .toEqual({ value: 'dates', since: '2026-11-20T00:00:00Z', until: '2026-11-22T06:30:00.250Z' });
   });
 
   it('asks for the time back from now, for the dates as they are, and for all time from 1970', () => {
@@ -116,6 +123,18 @@ describe('crDays', () => {
     expect(days).toHaveLength(30);
     expect(days[0]).toEqual({ since: '2026-10-27T00:00:00Z', until: '2026-10-28T00:00:00Z', label: 'Oct 27' });
     expect(days[29]).toEqual({ since: '2026-11-25T00:00:00Z', until: '2026-11-25T12:00:00Z', label: 'Nov 25' });
+  });
+
+  it('says when the days are the newest 30 of a longer window, and not all of it', () => {
+    const days = (since: string, until: string) => crCut(since, crDays(since, until));
+    const all = crRange({ value: 'all' }, new Date('2026-11-25T12:00:00Z'));
+    expect(days(all.since, all.until)).toBe(true);
+    // Thirty days that end at noon touch 31 UTC days: the first half day has no bar.
+    const month = crRange({ value: '30d' }, new Date('2026-11-25T12:00:00Z'));
+    expect(days(month.since, month.until)).toBe(true);
+    expect(days('2026-10-27T00:00:00Z', '2026-11-25T12:00:00Z')).toBe(false);
+    expect(days('2026-11-18T12:00:00Z', '2026-11-25T12:00:00Z')).toBe(false);
+    expect(days('2026-11-25T12:00:00Z', '2026-11-25T12:00:00Z')).toBe(false); // no day at all
   });
 
   it('gives one day for a window inside one UTC day', () => {

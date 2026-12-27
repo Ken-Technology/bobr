@@ -18,15 +18,16 @@ import { Snippet } from '../../ui/Snippet';
 import { OperationEditor } from '../registry/OperationForm';
 import { useRegistry } from '../registry/registry';
 import { funnel, messageOf, type Obs, type ObservabilitySettings, unknownOperations, utcDay } from './observability';
-import { FormSheet } from './parts';
+import { FormSheet, onPage } from './parts';
 
 // The two variables an app's environment takes, as the kit's snippet draws them: {{endpoint}} is this server's
 // address, which the snippet fills in and marks. The key is always this placeholder: the app never shows or copies
 // a real key. The OTel spec wants the header's value percent-encoded, so the space after Bearer is %20.
 const VARIABLES = 'OTEL_EXPORTER_OTLP_TRACES_ENDPOINT={{endpoint}}\nOTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20bobr_...';
 
-// HERE is the tab's own address, and SHEETS the parameters that open a sheet on it.
-const HERE = '#/observability/ingest';
+// PAGE is the tab's own path, HERE its address, and SHEETS the parameters that open a sheet on it.
+const PAGE = 'observability/ingest';
+const HERE = `#/${PAGE}`;
 const SHEETS = ['edit', 'register'];
 
 // RegisterDrawer opens the operation form on a name ingest saw, so a person registers it with a group, a dry run
@@ -102,16 +103,20 @@ export function Ingest({ o, query }: { o: Obs; query?: URLSearchParams }) {
   // keeps as the span gave it, ShopApi.Chat say, is not an object name, so it has no Register.
   const stored = useObjects('operation');
   const known = new Set((stored.data ?? []).map((x) => x.name));
+  // Until that list has answered, no row says Register or Registered: which of the two is not known, and a
+  // press on Register would open nothing. A list that did not load is said under the rows, with a retry.
+  const listed = stored.data !== undefined;
   // The sheet the address opens. Register is for a name ingest saw that the registry can hold and does not hold
   // yet, once the registry's list has answered; the settings are an admin's.
   const asked = query?.get('register') ?? null;
-  const registering = asked !== null && mayRegister && NAME.test(asked) && stored.data !== undefined && !known.has(asked) ? asked : null;
+  const registering = asked !== null && mayRegister && NAME.test(asked) && listed && !known.has(asked) ? asked : null;
   const editing = admin && !!query?.has('edit');
   // close puts the page's address in the place of the sheet's entry of the history, so Back never opens the sheet
-  // again. It leaves the address alone when it holds no sheet any more.
+  // again. It leaves the address alone when it holds no sheet of this tab any more: none at all, or another page's
+  // (a save that was answered after the person went to #/channels?edit=ops-hook).
   const close = () => {
     const now = parseHash(window.location.hash).query;
-    if (SHEETS.some((k) => now.has(k))) replaceHash(HERE);
+    if (onPage(PAGE) && SHEETS.some((k) => now.has(k))) replaceHash(HERE);
   };
   return (
     <>
@@ -157,7 +162,7 @@ export function Ingest({ o, query }: { o: Obs; query?: URLSearchParams }) {
                       <li key={op.name}>
                         <a className="ent mono" href={`#/calls?q=${encodeURIComponent(`operation:${op.name} source:otel`)}&range=all`}>{op.name}</a>
                         <span className="muted">{ago(op.last)}</span>
-                        {known.has(op.name) ? (
+                        {!listed ? null : known.has(op.name) ? (
                           <a className="link obs-reg" href={href('operations', op.name)}>Registered</a>
                         ) : mayRegister && NAME.test(op.name) && (
                           <Button size="xs" className="obs-reg" aria-label={`Register ${op.name}`} onClick={() => navigate(`${HERE}?register=${encodeURIComponent(op.name)}`)}>Register</Button>
@@ -165,9 +170,19 @@ export function Ingest({ o, query }: { o: Obs; query?: URLSearchParams }) {
                       </li>
                     ))}
                   </ul>
-                  <p className="obs-note">
-                    {mayRegister ? 'Register one to give it a group: its next ingested calls are filed under it.' : 'A person with the change role registers one here to give it a group.'}
-                  </p>
+                  {!listed && stored.error !== undefined ? (
+                    <div className="obs-in">
+                      <p className="note warn">
+                        <Icon name="warn" size={14} />
+                        <span>The registered operations did not load, so none can be registered here: {messageOf(stored.error)}</span>
+                        <Button size="xs" onClick={stored.reload}>Try again</Button>
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="obs-note">
+                      {mayRegister ? 'Register one to give it a group: its next ingested calls are filed under it.' : 'A person with the change role registers one here to give it a group.'}
+                    </p>
+                  )}
                 </>
               ) : (
                 <p className="obs-note">No unknown operation in the newest ingested calls.</p>

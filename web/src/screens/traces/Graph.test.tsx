@@ -220,6 +220,56 @@ describe('trace view: graph', () => {
     expect(size(svg)[1]).toBeCloseTo(h * 4);
   });
 
+  it('Fit scales the drawing under its own size to show the whole graph, the wheel zooms from there, and Reset zoom returns to its own size', async () => {
+    const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    const [, , w, h] = box(svg);
+    expect(size(svg)).toEqual([w, h]); // it opens at its own size, and scrolls
+    // The box the drawing scrolls in is half as wide as the drawing, and a quarter over its height.
+    Object.defineProperty(canvas(svg), 'clientWidth', { value: w / 2, configurable: true });
+    Object.defineProperty(canvas(svg), 'clientHeight', { value: h * 1.25, configurable: true });
+    const bar = screen.getByRole('button', { name: 'Reset zoom' }).closest('.graph-bar')!;
+    expect(within(bar as HTMLElement).getAllByRole('button').slice(-2).map((b) => b.textContent)).toEqual(['Fit', 'Reset zoom']);
+    await user.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(size(svg)).toEqual([w / 2, h / 2]); // the whole graph, at one scale both ways
+    expect(box(svg)).toEqual(own(graphAgentRun)); // the fit is the drawing's size, never its viewBox
+    // The wheel zooms in from the fit, and back out no further than it.
+    fireEvent.wheel(canvas(svg), { deltaY: -100, ctrlKey: true });
+    expect(size(svg)[0]).toBeCloseTo(w * 0.55);
+    for (let i = 0; i < 40; i++) fireEvent.wheel(canvas(svg), { deltaY: 100, ctrlKey: true });
+    expect(size(svg)).toEqual([w / 2, h / 2]);
+    // Reset zoom is the drawing's own size again, and the wheel then stays at or over it.
+    await user.click(screen.getByRole('button', { name: 'Reset zoom' }));
+    expect(size(svg)).toEqual([w, h]);
+    for (let i = 0; i < 40; i++) fireEvent.wheel(canvas(svg), { deltaY: 100, ctrlKey: true });
+    expect(size(svg)).toEqual([w, h]);
+    // The height can be what holds the graph back.
+    Object.defineProperty(canvas(svg), 'clientWidth', { value: w * 3, configurable: true });
+    Object.defineProperty(canvas(svg), 'clientHeight', { value: h / 4, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(size(svg)).toEqual([w / 4, h / 4]);
+  });
+
+  it('Fit never draws the graph over its own size: in a box with room for it, it is the drawing as it opens', async () => {
+    const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
+    const svg = await drawing();
+    const [, , w, h] = box(svg);
+    Object.defineProperty(canvas(svg), 'clientWidth', { value: w * 2, configurable: true });
+    Object.defineProperty(canvas(svg), 'clientHeight', { value: h * 2, configurable: true });
+    fireEvent.wheel(canvas(svg), { deltaY: -100, ctrlKey: true });
+    expect(size(svg)[0]).toBeCloseTo(w * 1.1);
+    await user.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(size(svg)).toEqual([w, h]);
+    // A box with no size yet (not laid out) fits nothing: the drawing keeps its own size.
+    Object.defineProperty(canvas(svg), 'clientWidth', { value: 0, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(size(svg)).toEqual([w, h]);
+    // A graph far larger than its box is held at a twentieth of its size.
+    Object.defineProperty(canvas(svg), 'clientWidth', { value: w / 1000, configurable: true });
+    await user.click(screen.getByRole('button', { name: 'Fit' }));
+    expect(size(svg)[0]).toBeCloseTo(w / 20);
+  });
+
   it('a mode change starts the new layout at its own size', async () => {
     const { user } = renderWithApp({ routes, hash: hashOf(AGENT_TRACE) });
     const svg = await drawing();

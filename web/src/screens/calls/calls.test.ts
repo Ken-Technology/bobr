@@ -195,6 +195,16 @@ describe('the demo data', () => {
     return r.status === 200 ? body.calls! : body.error!.message;
   }
 
+  it('refuses a since or an until that is no RFC 3339 time, in the server\'s sentence', async () => {
+    const ask = async (query: Record<string, string>) => {
+      const r = await answer({ method: 'GET', path: '/admin/v1/calls', query: new URLSearchParams(query), headers: {} });
+      return [r.status, (JSON.parse(r.body) as { error?: { message: string } }).error?.message];
+    };
+    expect(await ask({ since: 'yesterday' })).toEqual([400, 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z']);
+    expect(await ask({ since: '2026-11-20T00:00:00Z', until: '2026-11-22' })).toEqual([400, 'until must be an RFC 3339 time, like 2026-01-02T15:04:05Z']);
+    expect(await ask({ since: '2026-11-20T00:00:00Z', until: '2026-11-22T06:30:00.250+02:00' })).toEqual([200, undefined]);
+  });
+
   it('reads q with a parser of its own', async () => {
     const all = await list('');
     expect(Array.isArray(all) && all.length).toBeGreaterThan(40);

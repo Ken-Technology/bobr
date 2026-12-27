@@ -183,6 +183,34 @@ describe('users', () => {
     expect(await screen.findByRole('table', { name: 'Users' })).toBeTruthy();
   });
 
+  it('one move to another range with a browser filter asks the new range from its start, never with the old range\'s cursor', async () => {
+    // Each range has two pages. The cursor of one range is refused by no one here: a route that took it for
+    // another range would answer rows that belong to neither.
+    const U9: UserSummary = { ...U7, user_id: 'user-9', errors: 2 };
+    const U10: UserSummary = { ...U7, user_id: 'user-10', errors: 1 };
+    const paged: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/users',
+      reply: (req) => {
+        const week = NOW.getTime() - Date.parse(req.query.get('since')!) > 48 * HOUR;
+        const cursor = req.query.get('cursor');
+        if (!cursor) return { body: week ? { users: [U9], next_cursor: 'week-2' } : { users: [U7], next_cursor: 'day-2' } };
+        if (cursor === 'week-2' && week) return { body: { users: [U10] } };
+        return { body: { users: [{ ...U8, user_id: `after ${cursor}`, errors: 5 }] } };
+      },
+    };
+    const { calls } = renderWithApp({ routes: [paged], hash: '#/traces/users' });
+    const names = () => within(screen.getByRole('table', { name: 'Users' })).getAllByRole('rowheader').map((th) => th.textContent);
+    await waitFor(() => expect(names()).toEqual(['user-7']));
+    expect(screen.getByRole('button', { name: 'Load 50 more' })).toBeTruthy();
+
+    // A bookmark, or a jump of two entries in the history: the range and a filter the browser reads, at once.
+    location.hash = '#/traces/users?range=7d&q=errors%3A%3E0';
+    await waitFor(() => expect(names()).toEqual(['user-9', 'user-10']));
+    const sent = calls.filter((c) => c.path === '/admin/v1/users').map((c) => [NOW.getTime() - Date.parse(c.query.get('since')!) > 48 * HOUR ? '7d' : '24h', c.query.get('cursor')]);
+    expect(sent).toEqual([['24h', null], ['7d', null], ['7d', 'week-2']]);
+    expect(document.querySelector('.lbody-foot [role="status"]')?.textContent).toBe('2 users in the last 7 days');
+  });
+
   it('a user shows totals and sessions and links to their traces', async () => {
     renderWithApp({ routes, hash: '#/traces/users/user-7' });
     const table = await screen.findByRole('table', { name: 'Sessions' });
