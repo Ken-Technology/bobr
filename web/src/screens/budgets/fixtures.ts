@@ -104,19 +104,18 @@ function round3(v: number, whole: boolean): number {
 }
 
 // ownLimits sets each of the demo's budgets a limit its spend so far has used the share SHARES says of. tenant-cap
-// alerts only, with a limit a tenant: the tenant that spends most has a higher one of its own and is over it, the
-// next is past the alert line. A budget whose scope has spent nothing yet keeps the limit written above.
+// has a limit a tenant: the tenant that spends most has a higher one of its own and is close to it, the next is
+// past the alert line, so no tenant's calls have been switched to the cheaper model yet. A budget whose scope has
+// spent nothing yet keeps the limit written above.
 function ownLimits(st: Record<string, { version: number; spec: BudgetSpec }>, now: Date): void {
   for (const [name, b] of Object.entries(st)) {
     const full = withDefaults(b.spec);
     const c = counted(full, windowOf(full, now).start.getTime(), now.getTime(), now.getTime());
     if (name === 'tenant-cap') {
       const tenants = [...c.buckets].map(([bucket, rows]) => [bucket.slice(bucket.indexOf('=') + 1), spentOf(rows)] as const).sort((x, y) => y[1] - x[1]);
-      b.spec = { ...b.spec, hard: false };
-      delete b.spec.switch_to;
       if (tenants.length > 1) {
         b.spec.limit = round3(tenants[1][1] / 0.85, false) || b.spec.limit;
-        b.spec.bucket_limits = { [tenants[0][0]]: round3(tenants[0][1] / 1.15, false) || b.spec.limit };
+        b.spec.bucket_limits = { [tenants[0][0]]: round3(tenants[0][1] / 0.92, false) || b.spec.limit };
       }
       continue;
     }
