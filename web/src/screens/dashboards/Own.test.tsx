@@ -211,7 +211,7 @@ describe("the project's own dashboards", () => {
     // the first grouping and the filter.
     const rates: DashboardChart = {
       title: 'Rates', type: 'line', span: 1,
-      query: { grain: 'calls', measures: ['error_rate', 'fallback_rate'], by: ['operation', 'model'], where: 'status:ok', window: '7d' },
+      query: { grain: 'calls', measures: ['error_rate', 'fallback_rate'], by: ['operation', 'model'], where: 'vendor:fake-a', window: '7d' },
     };
     const { calls, user } = await renderSettled({ routes: withViews(shared('team', [calls1, rates])), hash: '#/dashboards/team' });
     await menu(user, 'More for Rates', 'Edit chart');
