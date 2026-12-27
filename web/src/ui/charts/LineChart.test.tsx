@@ -583,6 +583,15 @@ describe('LineChart', () => {
     expect(tip.hasAttribute('aria-hidden')).toBe(false);
   });
 
+  it('says on a series\' links what the list behind them holds: in the legend and in the reading', () => {
+    place();
+    const title = 'Opens the calls with a failed attempt';
+    const { container } = draw({ series: [{ ...SERIES[0], link: '#/calls', linkTitle: title, href: () => '#/calls' }, { ...SERIES[1], link: '#/calls', href: () => '#/calls' }] });
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    expect([...container.querySelectorAll('.ch-tip.on a.r')].map((a) => a.getAttribute('title'))).toEqual([title, null]);
+    expect(within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('link').map((a) => a.getAttribute('title'))).toEqual([title, null]);
+  });
+
   it('words the link to a bucket "View calls" when not told, and draws none without an address', () => {
     place();
     const { container, rerender } = draw({ tooltipHref: (p) => (p.index === 3 ? '#/calls' : undefined) });

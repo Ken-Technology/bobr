@@ -388,8 +388,9 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   // the server refused.
   const first = !groups.length && !list.next && !onlyFailed && !filtered && !outside && !refusedRange;
 
+  const clearFilters = () => go({ q: '', outcome: undefined, job_id: undefined });
   const toolbar = (
-    <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
+    <Toolbar label="Calls" filters={show === 'failed' ? 1 : 0} onClear={clearFilters} end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${rangeName}`} onSummary={close}>
       <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
         options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
@@ -453,7 +454,7 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
           // A refused filter is said under the search field, not in the list's place; a refused range, with
           // nothing on screen, is the empty state above.
           error={list.error} onRetry={list.retry}
-          count={groups.length} filtered={filtered} onClear={() => go({ q: '', outcome: undefined, job_id: undefined })} empty={empty}
+          count={groups.length} filtered={filtered} onClear={clearFilters} empty={empty}
           // After "Load more" ListBody puts the focus on the first call the page brought.
           onMore={list.next ? list.more : undefined} moreLabel={moreLabel} busy={list.loading}
           footer={where ? where[0].toUpperCase() + where.slice(1) : undefined}>

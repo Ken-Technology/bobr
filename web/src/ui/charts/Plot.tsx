@@ -72,7 +72,8 @@ export interface SeriesPoint extends ChartPoint { key: string; value: number }
 // takes it out of the numbered colors: other is the folded rest, ok a pass rate, fail errors, compare the
 // same measure over another time (dashed, in the muted gray). value follows the name in the legend ("Previous
 // 7 days, $3,312.48"), link makes the name there a link to the series' own page, and fill draws a faint area
-// under a line. href is where the series' row in the tooltip leads, for the bucket it is read at. color is its
+// under a line. href is where the series' row in the tooltip leads, for the bucket it is read at, and linkTitle the
+// tooltip of both links, for a list behind them that is not what the series counts. color is its
 // place in the series colors, from 0, when that is not its place in the chart: a vendor that keeps one color
 // in every card. band is a line's own band: per point its low and its high, either way round, null for none.
 export interface LineSeries {
@@ -84,6 +85,7 @@ export interface LineSeries {
   band?: ([number, number] | null)[];
   value?: string;
   link?: string;
+  linkTitle?: string;
   fill?: boolean;
   href?(point: SeriesPoint): string | undefined;
 }
@@ -549,7 +551,7 @@ export function Plot({
 
   const line = ({ s, cls, v, href }: (typeof rows)[number]): ReactNode => {
     const inner = <><span><i className={swatch({ s, cls })} />{s.label}</span><b>{format(v)}</b></>;
-    return href === undefined ? <div key={s.key} className="r">{inner}</div> : <a key={s.key} className="r" href={href}>{inner}</a>;
+    return href === undefined ? <div key={s.key} className="r">{inner}</div> : <a key={s.key} className="r" href={href} title={s.linkTitle}>{inner}</a>;
   };
   const reading = at !== null && (
     <>
@@ -678,7 +680,7 @@ export function Plot({
           {named.map((r) => (
             <li key={r.s.key} className={has && r.s.key !== selected ? 'ch-faded' : undefined} title={!fold ? undefined : r.s.tone === 'other' ? fold.names.join(', ') || undefined : r.s.label} style={shrink(r)}>
               <i className={swatch(r)} />
-              <span style={row ? NAME : undefined}>{linked && r.s.link ? <a href={r.s.link}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
+              <span style={row ? NAME : undefined}>{linked && r.s.link ? <a href={r.s.link} title={r.s.linkTitle}>{r.s.label}</a> : r.s.label}{r.s.value !== undefined && <span className="ch-lv">, {r.s.value}</span>}</span>
             </li>
           ))}
           {folded.length > 0 && <li className="ch-fold" title={folded.map((r) => r.s.label).join(', ')}>+{folded.length} more</li>}

@@ -194,11 +194,12 @@ describe('batch jobs', () => {
     // It stands in the list's place, centred as every list's empty state is, not under the table's header.
     expect(box.parentElement!.className).toBe('lbody');
     expect(screen.queryByRole('table', { name: 'Batch jobs' })).toBeNull();
-    // One filled button: the next page.
-    const more = within(box).getByRole('button', { name: 'Load more' });
-    expect(more.className).toContain('pri');
+    // One button, the older jobs, outlined: the page's filled one is the header's "Send a call".
+    const more = within(box).getByRole('button', { name: 'Search older rows' });
+    expect(more.className).toBe('btn out');
     expect(box.querySelectorAll('.btn')).toHaveLength(1);
-    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);   // the header offers no second one
+    expect([...document.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Send a call']);
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     await user.click(more);
     expect(await screen.findByText('docs.summarize')).toBeTruthy();
     expect(screen.queryByText('catalog.tag')).toBeNull();

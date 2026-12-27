@@ -63,39 +63,36 @@ describe('StatTile', () => {
     expect(screen.getByText('+6.1%').className).toBe('');
   });
 
-  it('has a second caption line when given a note, so the change keeps the first line to itself with the one weight every change has', async () => {
+  it('draws every change by one rule, and a note as a caption line like the first, so four tiles in a row read alike', async () => {
     render(<StatTile label="Error rate" value="2.5%" delta={{ text: '\u22120.9%' }} hint="vs the 7 days before" note="708 calls with a failed attempt" href="#/calls?failed=1" />);
     const tile = screen.getByRole('link', { name: 'Error rate, 2.5%, \u22120.9%, vs the 7 days before, 708 calls with a failed attempt' });
     // The first line is the change and what it is against, as in every other tile; the note is the line under it.
-    expect(tile.querySelector('.tile-d')!.textContent).toBe('\u22120.9%vs the 7 days before');
+    expect([...tile.querySelectorAll('.tile-d')].map((l) => l.textContent)).toEqual(['\u22120.9%vs the 7 days before', '708 calls with a failed attempt']);
     expect(tile.querySelector('.tile-d b')!.textContent).toBe('\u22120.9%');
-    expect(tile.querySelector('.tile-d + .tile-n')!.textContent).toBe('708 calls with a failed attempt');
     const fsName: string = 'node:fs';
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/cards.css`, 'utf8');
     // One rule for every change: medium, in the text's second color, and a color only for what the caller says it means.
     expect(css).toContain('.tile-d b{font-weight:500;color:var(--text-2)}');
-    // The note is a caption line as the first is: the same size, color and line height.
-    expect(css).toContain('.tile-n{min-height:19px;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}');
-    // The tiles of a row are equally high, and in a row where one has a note every tile keeps its number and its
-    // change on the same lines: what a tile without a note has spare is under its change.
-    expect(css).toContain('.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}');
-  });
-
-  it('draws no second line without a note, nor while it loads, and a note alone sits under the number', () => {
-    const { rerender } = render(<StatTile label="Calls" value="14,049" delta={{ text: '+8.1%' }} hint="vs the 7 days before" />);
-    expect(screen.getByRole('group').querySelector('.tile-n')).toBeNull();
-    rerender(<StatTile label="Calls" value="" note="708 calls with a failed attempt" loading />);
-    expect(screen.getByRole('group', { name: 'Calls, loading' }).querySelector('.tile-n')).toBeNull();
-    rerender(<StatTile label="Calls" value="14,049" note="708 calls with a failed attempt" />);
-    const tile = screen.getByRole('group', { name: 'Calls, 14,049, 708 calls with a failed attempt' });
-    expect(tile.querySelector('.tile-d')).toBeNull();
-    expect(tile.querySelector('.tile-v + .tile-n')!.textContent).toBe('708 calls with a failed attempt');
+    expect(css.match(/\.tile-d b[^{]*\{/g)).toEqual(['.tile-d b{', '.tile-d b.good{', '.tile-d b.bad{']);
+    // Both caption lines are one line high at least, so a tile with a change and one with a hint alone are level.
+    expect(css).toMatch(/\.tile-d\{[^}]*min-height:19px;font-size:12\.5px;color:var\(--muted\)/);
   });
 
   it('shows a hint without a change', () => {
     render(<StatTile label="Spend" value="$0.00" hint="No calls yet today" />);
     expect(screen.getByRole('group', { name: 'Spend, $0.00, No calls yet today' }).querySelector('.tile-d')!.textContent).toBe('No calls yet today');
+  });
+
+  it('has a second caption line for what its link holds, under a change that stays bold', () => {
+    const { rerender } = render(<StatTile label="Error rate" value="2.5%" delta={{ text: '-0.1%', tone: 'ok' }} hint="vs the 7 days before" note="96 calls with a failed attempt" href="#/calls" />);
+    const tile = screen.getByRole('link', { name: 'Error rate, 2.5%, -0.1%, vs the 7 days before, 96 calls with a failed attempt' });
+    const lines = [...tile.querySelectorAll('.tile-d')];
+    expect(lines.map((l) => l.textContent)).toEqual(['-0.1%vs the 7 days before', '96 calls with a failed attempt']);
+    expect(lines[0].querySelector('b')!.className).toBe('good');
+    // While it loads there is no line of its own either: the skeleton is the tile's.
+    rerender(<StatTile label="Error rate" value="" note="96 calls with a failed attempt" loading />);
+    expect(screen.getByRole('group').querySelector('.tile-d')).toBeNull();
   });
 
   it('says it is loading and shows no number until it has one', () => {

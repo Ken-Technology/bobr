@@ -369,6 +369,26 @@ describe('the ring of a field', () => {
   });
 });
 
+describe('where a list and a page put what is in them', () => {
+  it('positions both scrollers, so hidden words for a screen reader stay inside them', async () => {
+    // .sr is position:absolute. With no positioned box between it and main, which clips, main held as much more than
+    // it shows as the words stood down the page: 885px on an agent's page on a phone, 3,522px on Calls at 1280px.
+    expect(await sheet('kit.css')).toMatch(/\.scroll\{[^}]*position:relative/);
+    expect(await sheet('listbody.css')).toMatch(/\.lbody\{[^}]*position:relative/);
+  });
+
+  it('says where a list\'s row starts in one place: beside an open peek, on the page and on a phone', async () => {
+    const css = await sheet('listbody.css');
+    const [wide, phone] = [css.slice(css.indexOf('@media (min-width:768px)'), css.indexOf('@media (max-width:767px)')), css.slice(css.indexOf('@media (max-width:767px)'))];
+    expect(css).toMatch(/\.lbody\{--row-icon:20px;--row-name:46px;/);
+    expect(wide).toContain('> .dtbl:not(.brief),\n  .lbody:not(.panel *,.card *) > .dtbl-wrap > .dtbl.can-sel:not(.brief){--row-icon:44px;--row-name:76px}');
+    expect(phone).toContain('.lbody{--row-icon:16px;--row-name:44px}');
+    // The rules that put a row's icon and name there read the same two.
+    expect(wide).toContain('> .dtbl-ic:first-child{width:66px;min-width:66px;padding-left:var(--row-icon) !important;');
+    expect(wide).toContain('> :first-child:not(.dtbl-ck,.dtbl-ic){padding-left:var(--row-name) !important}');
+  });
+});
+
 describe('kit.css: the page column, the sentence link and hidden text', () => {
   it('draws the page column 1064px wide with 20px gutters, as the mock does', async () => {
     const css = await sheet('kit.css');

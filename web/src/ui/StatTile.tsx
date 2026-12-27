@@ -17,16 +17,12 @@ function digits(value: string): number {
 }
 
 // delta.tone says what the change means, not its sign: ok is green (fewer errors), fail is red (more
-// errors), neutral or none is plain. hint follows the change: "vs $533.75". A value that is NONE (nothing to
-// show yet) is drawn faint. loading draws a skeleton in place of the number and the line under it. A number
+// errors), neutral or none is plain. hint follows the change: "vs $533.75". note is a caption line of its own under
+// them, for what the tile's link holds: "96 calls with a failed attempt". A value that is NONE (nothing to show
+// yet) is drawn faint. loading draws a skeleton in place of the number and the line under it. A number
 // is never cut silently: a long one is drawn smaller, then wraps at a space, and one that still does not fit
 // ends in an ellipsis; the value's tooltip always holds it whole. tone colors the value itself, for a number that
 // is itself the news: fail is red (a saving that is a loss), warn amber and ok green; with none it is the text's.
-//
-// note is a second caption line, under the change: what else the number needs said ("708 calls with a failed
-// attempt"). It is for a tile whose caption would otherwise be one long sentence that wraps where it likes: the
-// change and its hint keep the first line, as in the tiles beside it, and every change is drawn by the one rule
-// (medium, the text's second color, green or red only by delta.tone). A screen never joins a change into hint.
 export function StatTile({ label, value, tone, delta, hint, note, href, loading }: {
   label: string;
   value: string;
@@ -51,7 +47,7 @@ export function StatTile({ label, value, tone, delta, hint, note, href, loading 
           {hint}
         </span>
       )}
-      {!loading && note && <span className="tile-n">{note}</span>}
+      {!loading && note && <span className="tile-d">{note}</span>}
     </>
   );
   // Not "empty": that class is the kit's empty state, which centers what it holds.

@@ -7,7 +7,7 @@ import type { UserEvent } from '@testing-library/user-event';
 import type { ApiRequest } from '../../api/client';
 import type { components } from '../../api/schema';
 import { type FixtureRoute, fixtureTransport } from '../../fixtures/transport';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import type { RegistryObject, SuiteSpec } from './evals';
@@ -308,13 +308,13 @@ describe('suite editor', () => {
     expect(names(drawer)).toEqual(['format', 'helpful']);
     await user.click(button(cards(drawer)[1], 'Run earlier'));
     await review(user, drawer);
-    expect(reviewLines(drawer)).toEqual(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec)).map(plain));
     expect(within(drawer).getByText('The next run uses these checks. Past runs keep their scores.')).toBeTruthy();
     await user.click(button(drawer, 'Back'));
     await user.click(button(cards(drawer)[0], 'Remove'));
     expect(names(drawer)).toEqual(['format']);
     await review(user, drawer);
-    expect(reviewLines(drawer)).toEqual(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('suite', stored, bodyOf(puts(calls).at(-1)!).spec)).map(plain));
     expect(bodyOf(puts(calls).at(-1)!).spec.scorers).toEqual([{ name: 'format', type: 'regex', pattern: '^GOOD' }]);
   });
 
@@ -326,7 +326,7 @@ describe('suite editor', () => {
     const card = await addCheck(user, drawer, 'Matches a pattern');
     await user.type(within(card).getByLabelText('Pattern'), '\\S');
     await review(user, drawer);
-    expect(reviewLines(drawer)).toEqual(describeChange('suite', null, bodyOf(puts(calls).at(-1)!).spec).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('suite', null, bodyOf(puts(calls).at(-1)!).spec)).map(plain));
     await save(user, drawer, 'Create suite');
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
     const put = saved(calls)[0];
@@ -631,7 +631,7 @@ describe('suite editor', () => {
     await typeNumber(user, drawer, 'Runs each case', '3');
     await review(user, drawer);
     const after = { ...GUARDED.spec, repeats: 3 };
-    expect(reviewLines(drawer)).toEqual(describeChange('suite', GUARDED.spec, after).map(plain));
+    expect(reviewLines(drawer)).toEqual(asReview(describeChange('suite', GUARDED.spec, after)).map(plain));
     await save(user, drawer, 'Save suite');
     await waitFor(() => expect(saved(calls)).toHaveLength(1));
     expect(saved(calls)[0].headers['X-Bobr-Reason']).toBeUndefined();

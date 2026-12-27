@@ -246,10 +246,11 @@ describe('trace peek', () => {
     await user.click(stepTab(step, 'Attributes'));
     await waitFor(() => expect(hashQuery().get('tab')).toBe('attributes'));
     expect([pane(step, 'attributes').hidden, input.hidden]).toEqual([false, true]);
-    // Picking another step drops the tab.
+    // Another step of the trace opens on the tab the person picked.
     await user.click(stepRow(list, 2));
-    await waitFor(() => expect(hashQuery().get('tab')).toBeNull());
-    expect(hashQuery().get('span')).toBe(S3.span_id);
+    await waitFor(() => expect(hashQuery().get('span')).toBe(S3.span_id));
+    expect(hashQuery().get('tab')).toBe('attributes');
+    expect(stepTab(within(await peek()).getByRole('region', { name: 'Step' }), 'Attributes').getAttribute('aria-selected')).toBe('true');
     // A step and a tab are places in the trace: none of these presses added a history entry.
     expect(history.length).toBe(entries);
   });

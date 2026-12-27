@@ -76,6 +76,10 @@ describe('dashboards', () => {
     const failed = (answer({ grain: 'calls', measures: ['failed_calls'], ...window }, Date.now()).body as { totals: { values: number[] } }).totals.values[0];
     expect(listed).toBeGreaterThan(failed);
     expect(tiles[2].getAttribute('aria-label')).toMatch(new RegExp(`^Error rate, \\d+\\.\\d%, [+−]?\\d+\\.\\d%, vs the 7 days before, ${listed.toLocaleString('en-US')} calls with a failed attempt$`));
+    // The change is bold as in the tiles beside it, and the count is a line of its own under it.
+    expect([...tiles[2].querySelectorAll('.tile-d')].map((l) => l.querySelector('b')?.textContent ?? l.textContent)).toEqual([
+      expect.stringMatching(/^[+−]?\d+\.\d%$/), `${listed.toLocaleString('en-US')} calls with a failed attempt`,
+    ]);
     expect(tiles[2].getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&since=${encodeURIComponent(window.since)}&until=${encodeURIComponent(window.until)}`);
     expect(card('Cost').getByText('Per day')).toBeTruthy();
     // Under the tiles' comparison a chart that is not split draws the window before as a second, dashed line.
@@ -127,6 +131,10 @@ describe('dashboards', () => {
     expect(total('Cost').textContent).toMatch(/^\$[\d,.]+$/);
     expect(total('Cost').getAttribute('href')).toBe(`#/calls?since=${encodeURIComponent('2026-11-18T00:00:00Z')}&until=${encodeURIComponent('2026-11-25T00:00:00Z')}`);
     expect(total('Wasted cost').getAttribute('href')).toContain(`q=${encodeURIComponent('-status:ok')}`);
+    // That list is not what the number counts, so the link says what it opens; a cost's link has nothing to add.
+    expect(total('Wasted cost').textContent).toMatch(/^\$[\d,.]+\. Opens the calls with a failed attempt$/);
+    expect(total('Wasted cost').querySelector('.dash-opens')!.getAttribute('title')).toBe('Opens the calls with a failed attempt');
+    expect(total('Cost').querySelector('.dash-opens')).toBeNull();
     // A legend name leads to that key's calls over the range; Others to the calls of the keys the chart does not name.
     const links = legend('Cost').map((li) => within(li).getByRole('link'));
     expect(links[0].getAttribute('href')).toContain(encodeURIComponent(`operation:${links[0].textContent}`));
@@ -143,6 +151,11 @@ describe('dashboards', () => {
     const rows = [...tip.querySelectorAll('a.r')].map((a) => a.getAttribute('href')!);
     expect(rows.length).toBeGreaterThan(1);
     expect(rows.every((h) => h.includes('operation') && h.endsWith(day))).toBe(true);
+    // A point of a chart that counts failures leads to the calls with an attempt that failed, and says so.
+    fireEvent.keyDown(card('Wasted cost').getByRole('img', { name: 'Wasted cost' }), { key: 'ArrowRight' });
+    const failing = box('Wasted cost').querySelector('.ch-tip.on a.ch-tip-a')!;
+    expect(failing.textContent).toBe('View calls with a failed attempt');
+    expect(failing.getAttribute('href')).toBe(`#/calls?q=${encodeURIComponent('-status:ok')}&${day}`);
     expect(card('Cost per call').getByRole('link', { name: 'Expand Cost per call' }).getAttribute('href')).toBe('#/dashboards/cost-and-tokens?chart=cost_per_call_usd');
     expect(screen.queryAllByRole('link').filter((a) => a.classList.contains('tile'))).toEqual([]);
   });

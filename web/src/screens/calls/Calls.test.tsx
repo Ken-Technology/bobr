@@ -287,6 +287,26 @@ describe('calls', () => {
     expect(window.location.hash).toBe(`#/calls/${A}`);
   });
 
+  it('a call with no cost recorded shows a dash in its attempts and on its own page, as its row does', async () => {
+    const failed: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [F2, F1], next_cursor: '' } }) },
+      { method: 'GET', path: `/admin/v1/calls/${F}`, reply: () => ({ body: { call_id: F, attempts: [F1, F2] } }) },
+    ];
+    const { user } = renderWithApp({ routes: failed, hash: '#/calls' });
+    const line = await rowOf(/support\.failed/);
+    expect(cell(line, 'Cost').textContent).toBe('–');
+    await user.click(within(cell(line, 'Vendor')).getByRole('button', { name: 'Show attempts' }));
+    const attempts = within(screen.getByRole('list', { name: 'Attempts' })).getAllByRole('link');
+    for (const a of attempts) {
+      expect(within(a).getByTitle('No cost recorded').textContent).toBe('–');
+      expect(a.textContent).not.toContain('$0.00');
+    }
+    await user.click(attempts[0]);
+    await waitFor(() => expect(document.querySelector('.sd-meta')).not.toBeNull());
+    expect(within(document.querySelector<HTMLElement>('.sd-meta')!).getByTitle('No cost recorded').textContent).toBe('–');
+    expect(fact('Cost').textContent).toBe('–');
+  });
+
   it('loads more, grouping a new attempt under a call already shown, and counts the calls', async () => {
     const D = '0193a1b2-0000-7000-8000-00000000000d';
     const D1 = row({ id: D, call_id: D, operation: 'search.embed', model: 'embed-1', started_at: '2026-11-23T11:30:00Z' });
@@ -547,6 +567,21 @@ describe('calls', () => {
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(window.location.hash).toBe(`#/calls/${A}?range=7d&sort=-cost&view=slow`);
     expect(await screen.findByText('Where is my order 1042?')).toBeTruthy();   // the call stays open
+  });
+
+  it('on a phone the Filters button counts Errors, and its Clear filters shows every call again', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener() {}, removeEventListener() {} }));
+    try {
+      const { user } = renderWithApp({ routes, hash: '#/calls?outcome=failed&range=7d' });
+      await user.click(await screen.findByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect(within(within(sheet).getByRole('group', { name: 'Scope' })).getByRole('button', { name: 'Errors' }).getAttribute('aria-pressed')).toBe('true');
+      await user.click(within(sheet).getByRole('button', { name: 'Clear filters' }));
+      await waitFor(() => expect(location.hash).toBe('#/calls?range=7d'));
+      expect(screen.getByRole('button', { name: 'Filters', hidden: true }).textContent).toBe('Filters');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('offers Send a call in the header of a list with calls, as the one filled button of the page', async () => {

@@ -50,8 +50,8 @@ const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
 
 // DashTile is one tile over the grid, a link to the calls behind its number (drill). Under an error rate it also
 // says how many calls that list holds, since those are more than the rate counts: "96 calls with a failed
-// attempt", the tile's note, a line of its own under the change. The count is asked with the dashboard's own
-// questions and the tile waits for it, so the row does not grow after it is drawn.
+// attempt", a line of its own under the comparison, whose change stays bold as in the tiles beside it. The count is
+// asked with the dashboard's own questions and the tile waits for it, so the row does not grow after it is drawn.
 function DashTile({ measure, drill, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href'> & { measure: string; drill: { q: string; since: string; until: string } }) {
   const listed = useFailedAttempts(ENDED_FAILED.has(measure) ? drill : null);
   if (!listed.n || tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
