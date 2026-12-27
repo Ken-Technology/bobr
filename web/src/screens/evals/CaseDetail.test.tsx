@@ -13,7 +13,7 @@ const RUN = { ...runs['run-q2'], status: 'running' as const };
 const SCORED = explains['run-q2'].c12;
 // The case before its judge and its checks have scored it: the answers are there, with no score yet.
 const UNSCORED: CaseExplain = {
-  ...SCORED, results: SCORED.results.map((r) => ({ ...r, score: null, code_score: null, state: 'pending' as const, scores: [] })),
+  ...SCORED, results: SCORED.results.map((r) => ({ ...r, score: null, code_score: null, state: 'unscored' as const, scores: [] })),
 };
 const answer = (candidate: string, score: number | null): CaseAnswer => ({ candidate, status: 'ok', first_line: 'GOOD reply', score, passed: score === null ? null : score >= 0.5 });
 const head = (side: HTMLElement) => {

@@ -328,9 +328,9 @@ export const countOf = (measure: string): string => traceMeasure(measure)?.grain
 export function chartQuery(spec: AlertSpec, now: Date): QuerySpec {
   const until = Math.floor(now.getTime() / 1000) * 1000;
   const since = Math.floor(until / HOUR) * HOUR - 24 * HOUR;
-  const count = countOf(spec.measure);
+  const rows = countOf(spec.measure);
   const q: QuerySpec = {
-    measures: spec.measure === count ? [count] : [spec.measure, count], where: spec.where, by: spec.by ? [spec.by] : [],
+    measures: spec.measure === rows ? [rows] : [spec.measure, rows], where: spec.where, by: spec.by ? [spec.by] : [],
     since: iso(since), until: iso(until), interval: 'hour', limit: MAX_SERIES,
   };
   if (CALLS_GRAIN.has(spec.measure)) q.grain = 'calls';
