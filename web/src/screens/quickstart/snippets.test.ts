@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiObject } from '../../api/types';
 import { fillSnippet } from '../../ui/Snippet';
-import { type How, HOWS, snippetTabs, snippetValues, targetOf } from './snippets';
+import { type How, howOf, HOWS, snippetTabs, snippetValues, targetOf } from './snippets';
 
 const ALL: How[] = ['curl', 'openai', 'anthropic', 'langchain', 'vercel'];
 type Opts = Parameters<typeof snippetTabs>[2];
@@ -97,5 +97,13 @@ describe('the quickstart snippets', () => {
     expect(targetOf([operations[0]], models)).toEqual({ model: 'small-1' });
     expect(targetOf([], [models[0]])).toEqual({});
     expect(targetOf(undefined, undefined)).toEqual({});
+  });
+});
+
+describe('howOf', () => {
+  it('reads a way from the address, and none from anything else', () => {
+    expect(HOWS.map((h) => howOf(h.value))).toEqual(HOWS.map((h) => h.value));
+    // A name of every object is no way, and neither is an empty or a missing one.
+    expect([howOf('constructor'), howOf('CURL'), howOf(''), howOf(null), howOf(undefined)]).toEqual(Array(5).fill(undefined));
   });
 });
