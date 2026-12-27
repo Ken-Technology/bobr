@@ -8,18 +8,20 @@
 // row opens its page (VendorPage.tsx). New vendor opens the presets as cards (VendorPreset.tsx), and the picked
 // one fills the vendor form (VendorForm.tsx), which Edit and Privacy in a row's More menu open too; Mapping in
 // the menu opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions of VendorsBulk.tsx.
+// A row is one line: a long value is cut and whole in its tooltip, and the privacy claims past the first are a
+// count. The order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
 import { useMemo, useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { can, useSession } from '../../session/session';
-import { href } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { useBulk } from '../../ui/BulkBar';
 import { Chip } from '../../ui/Chip';
 import { useColumns, useDensity } from '../../ui/columns';
 import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
-import { type Column, DataTable } from '../../ui/DataTable';
+import { type Column, DataTable, type Sort } from '../../ui/DataTable';
 import { filterHref } from '../../ui/filter';
 import { FilterBuilder } from '../../ui/FilterBuilder';
 import { Button, Pill } from '../../ui/kit';
@@ -29,6 +31,7 @@ import { MoreMenu } from '../../ui/MoreMenu';
 import { SearchField } from '../../ui/SearchField';
 import { StatusMark } from '../../ui/StatusIcon';
 import { Toolbar } from '../../ui/Toolbar';
+import { orderHref, orderOf, sortOf } from '../catalog/listOrder';
 import { inboxHref } from '../inbox/links';
 import { KIND_GROUP } from '../inbox/types';
 import { claimBadges, editRole, type Registry, specOf, type VendorPrivacy } from './registry';
@@ -62,9 +65,18 @@ export function hostOf(url: string): string {
 // as useListTools asks.
 const vendorText = (o: ApiObject) => [o.name, specOf<VendorSpec>(o).base_url];
 const NOUN = ['vendor', 'vendors'] as const;
+// The list starts by name. The columns a header sorts by, as the address names them, and what stays in the address
+// through a change of the filter.
+const FIRST: Sort = { key: 'name', dir: 'asc' };
+const SORTS = ['name', 'seen', 'models'];
+const KEEP = ['order'];
+// TIGHT is the width of a column that is as wide as its one line and no wider: what the row has left goes to
+// Privacy, the column that gives way.
+const TIGHT = '1%';
+const byName = (a: ApiObject, b: ApiObject) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
 // The list reads its filter from the address itself (useListTools); query is still passed by the screen.
-export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
+export function VendorList({ r, query }: { r: Registry; query: URLSearchParams }) {
   const session = useSession();
   const admin = can(session, editRole('vendor'));
   // edit is the vendor the form is open on ({} for a new one, a name and a starting spec from a preset), and
@@ -81,7 +93,11 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
     [adapters],
   );
   // The filter lives in the address: the adapter under its key, the plain words under q.
-  const tools = useListTools({ path: 'vendors', rows: r.loading ? undefined : r.vendors, fields, text: vendorText, noun: NOUN });
+  const tools = useListTools({ path: 'vendors', rows: r.loading ? undefined : r.vendors, fields, text: vendorText, noun: NOUN, keep: KEEP });
+  // The order lives there too: a header press writes it, and the first order (by name) is no parameter.
+  const sort = sortOf(query.get('order'), SORTS, FIRST);
+  // Rows that tie in a column stay in the order of their names, whichever way the column is sorted.
+  const tie = (a: ApiObject, b: ApiObject) => (sort.dir === 'desc' ? -1 : 1) * byName(a, b);
   // A new filter starts from nothing ticked; a vendor that leaves the list drops out.
   const sel = useSelection(tools.scope, tools.rows.map((o) => o.name));
   // No action here is open to a read person. vendorActions gives the admin-only ones to an admin.
@@ -106,43 +122,48 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
     },
     {
       // The row's title: plain text, which the table makes the row's link (rowHref).
-      key: 'name', header: 'Vendor', hideable: false, phone: 'title', cell: (o) => o.name,
-      sort: (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+      key: 'name', header: 'Vendor', hideable: false, phone: 'title', cell: (o) => o.name, sort: byName,
     },
     {
-      // The adapter as a tag, where it runs, and the host of its base URL, whose title is the whole URL.
-      key: 'adapter', header: 'Adapter and host', phone: 'line', phoneLabel: false,
+      // The adapter as a tag, where it runs, and the host of its base URL, on one line. A long host is cut, and
+      // under 1440px, where the row has no room for it, it is left to the cell's tooltip and the vendor's page
+      // (vendors-bulk.css), and the header then says Adapter alone.
+      key: 'adapter', header: <>Adapter<span className="vb-hosth"> and host</span></>, label: 'Adapter and host', width: TIGHT, phone: 'line', phoneLabel: false,
       cell: (o) => {
         const v = specOf<VendorSpec>(o);
+        const where = whereOf(v);
         return (
-          <span className="muted">
-            <Chip size="sm" outline>{v.adapter}</Chip>{whereOf(v) && <span className="vf-sub">{whereOf(v)}</span>}
-            {v.base_url && <span className="mono vb-sub vb-host" title={v.base_url}>{hostOf(v.base_url)}</span>}
+          <span className="vb-one vb-ad muted" title={[v.adapter, where, v.base_url].filter(Boolean).join(' · ')}>
+            <Chip size="sm" outline>{v.adapter}</Chip>
+            {where && <span className="vb-where">{where}</span>}
+            {v.base_url && <span className="mono vb-cut vb-host" title={v.base_url}>{hostOf(v.base_url)}</span>}
           </span>
         );
       },
     },
     {
-      // The key, and under it the extra headers sent with it: how bobr signs in to the vendor.
-      key: 'key', header: 'Key and headers', phone: 'hide',
+      // The secret that holds the key, and after it how many extra headers go with it ("+1"): how bobr signs in to
+      // the vendor. The tooltip and the count's name say it in words.
+      key: 'key', header: 'Key and headers', width: TIGHT, phone: 'hide',
       cell: (o) => {
         const v = specOf<VendorSpec>(o);
+        const n = Object.keys(v.headers ?? {}).length;
         return (
-          <>
-            <span className="rg-ell vb-nw" title={v.key_ref ? `Key from secret ${v.key_ref}` : undefined}>
-              {v.key_ref ? <>secret <span className="mono">{v.key_ref}</span></> : <span className="muted">No key</span>}
-            </span>
-            <span className="muted vb-sub">{headersText(Object.keys(v.headers ?? {}).length)}</span>
-          </>
+          <span className="vb-one" title={`${v.key_ref ? `Key from secret ${v.key_ref}` : 'No key'}. ${headersText(n)}.`}>
+            {v.key_ref ? <span className="mono vb-cut">{v.key_ref}</span> : <span className="muted">No key</span>}
+            {n > 0 && <span className="muted" aria-label={headersText(n)}>+{count(n)}</span>}
+          </span>
         );
       },
     },
     {
-      key: 'privacy', header: 'Privacy', phone: 'hide',
-      cell: (o) => <span className="rg-priv"><span className="rg-priv-l">Privacy:</span><PrivacyBadges p={specOf<VendorSpec>(o).privacy} none="None declared" /></span>,
+      // The first claim as a pill, and how many more: a vendor's page shows them all. This is the column that
+      // gives way: it takes the room the others leave (width 100%), and its pill is cut where that is little.
+      key: 'privacy', header: 'Privacy', width: '100%', phone: 'hide',
+      cell: (o) => <span className="rg-priv"><span className="rg-priv-l">Privacy:</span><PrivacyBadges p={specOf<VendorSpec>(o).privacy} none="None declared" max={1} /></span>,
     },
     {
-      key: 'prices', header: 'Price changes', phone: 'hide',
+      key: 'prices', header: 'Price changes', width: TIGHT, phone: 'hide',
       cell: (o) => {
         const spec = specOf<VendorSpec>(o);
         // No catalog reads faint, as the project's rule does: it is no setting of the vendor's, By hand is.
@@ -150,32 +171,36 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
         if (none) return <span className={spec.catalog ? 'vb-nw' : 'faint vb-nw'} title={none.why}>{none.short}</span>;
         const own = priceRule(spec);
         return own
-          ? <span>{RULE_SHORT[own]}</span>
+          ? <span className="vb-nw">{RULE_SHORT[own]}</span>
           : <span className="faint vb-nw" title={`The project's rule: ${RULE_WORDS[project]}`}>Project's rule</span>;
       },
     },
     {
-      key: 'seen', header: 'Last change', phone: 'line', phoneLabel: true,
+      // The last change and, on its line, what became of it: one that waits on a person is the amber chip that
+      // opens the inbox. Newest first on the first press; a vendor bobr saw nothing at comes last.
+      key: 'seen', header: 'Last change', width: TIGHT, phone: 'line', phoneLabel: false, sortFirst: 'desc',
+      sort: (a, b) => (seen.get(a.name)?.last_change_at ?? '').localeCompare(seen.get(b.name)?.last_change_at ?? '') || tie(a, b),
       cell: (o) => {
         if (!upstream.data) return '';
         const w = seenWords(seen.get(o.name), now);
         const open = seen.get(o.name)?.last_change_state === 'open';
         if (!w) return <span className="muted vb-nw">Nothing seen yet</span>;
         const kind = seen.get(o.name)?.last_change_kind ?? '';
-        // The kind and the time each stay whole; where the list is tight, the time goes under the kind.
         return (
-          <span title={w.title || undefined}>
-            <span className="vb-nw">{w.kind},</span> <span className="vb-nw">{w.when}</span>
+          <span className="vb-one" title={w.title || undefined}>
+            <span>{w.text}</span>
             {w.state && (open
-              ? <span className="vb-sub"><a className="pill am vb-needs" href={inboxHref({ group: KIND_GROUP[kind], kind })}>{w.state}</a></span>
-              : <span className="muted vb-sub">{w.state}</span>)}
+              ? <Chip size="sm" tone="warn" href={inboxHref({ group: KIND_GROUP[kind], kind })}>{w.state}</Chip>
+              : <span className="muted">{w.state}</span>)}
           </span>
         );
       },
     },
     {
-      // How many of the project's models route to the vendor, in any tier and lane.
-      key: 'models', header: 'Your models', align: 'right', phone: 'line', phoneLabel: true,
+      // How many of the project's models route to the vendor, in any tier and lane. A phone leaves it to the
+      // vendor's page, so its row stays two lines.
+      key: 'models', header: 'Your models', width: TIGHT, align: 'right', phone: 'hide', sortFirst: 'desc',
+      sort: (a, b) => modelCount(r.models, a.name) - modelCount(r.models, b.name) || tie(a, b),
       cell: (o) => {
         const n = modelCount(r.models, o.name);
         // A count is a way to those models: the Models list filtered to the vendor.
@@ -207,8 +232,9 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
 
   return (
     <>
-      {/* The page's one filled button. It opens the presets as cards, with "Empty vendor" beside them. */}
-      <SectionHeader tab="vendors" actions={admin && <Button size="sm" variant="primary" onClick={() => setAdding(true)}>New vendor</Button>} />
+      {/* The page's one filled button, with the plus every create button has. It opens the presets as cards, with
+          "Empty vendor" beside them. */}
+      <SectionHeader tab="vendors" actions={admin && <Button size="sm" variant="primary" icon="plus" onClick={() => setAdding(true)}>New vendor</Button>} />
       <Toolbar label="Vendors" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
         <SearchField {...tools.search} placeholder="Search vendors" help />
         <FilterBuilder {...tools.builder} />
@@ -224,7 +250,7 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
           action: admin ? <Button onClick={() => setAdding(true)}>New vendor</Button> : undefined,
         }}>
         <DataTable label="Vendors" rows={tools.rows} columns={cols.columns} rowKey={(o) => o.name} stickyHeader density={density}
-          sort={{ key: 'name', dir: 'asc' }} rowHref={(o) => href('vendors', o.name)}
+          sort={sort} onSort={(next) => navigate(orderHref(window.location.hash, orderOf(next, FIRST)))} rowHref={(o) => href('vendors', o.name)}
           selected={actions.length ? sel.selected : undefined} onSelect={actions.length ? sel.onSelect : undefined} />
       </ListBody>
       {/* The bar of the ticked rows is docked under the list (dock: 'foot'). */}
@@ -233,7 +259,12 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
       {bulk.drawer}
       {edit && (
         <VendorEditor key={edit.object?.name ?? edit.name ?? ''} object={edit.object} name={edit.name} initial={edit.initial} focus={edit.focus}
-          onClose={() => setEdit(null)} onSaved={() => r.reload()} onDeleted={() => r.reload()} />
+          onClose={() => setEdit(null)} onDeleted={() => r.reload()}
+          // A new vendor opens its page, as a new operation does; an edited one stays in the list.
+          onSaved={(saved) => {
+            r.reload();
+            if (!edit.object) navigate(href('vendors', saved.name));
+          }} />
       )}
       {adding && (
         <VendorPresetPanel onClose={() => setAdding(false)}
@@ -251,9 +282,17 @@ export function VendorList({ r }: { r: Registry; query: URLSearchParams }) {
   );
 }
 
-// PrivacyBadges shows what a vendor, route entry or key declares, as declared.
-export function PrivacyBadges({ p, none }: { p?: VendorPrivacy; none?: string }) {
+// PrivacyBadges shows what a vendor, route entry or key declares, as declared. max is for a line that holds one
+// row: the first max claims are pills, and the rest a count ("+2") whose tooltip and name say them.
+export function PrivacyBadges({ p, none, max }: { p?: VendorPrivacy; none?: string; max?: number }) {
   const badges = claimBadges(p);
   if (!badges.length) return none ? <span className="muted">{none}</span> : null;
-  return <span className="rg-badges">{badges.map((b, i) => <Pill key={`${i}-${b.text}`} tone="neutral" title={b.title}>{b.text}</Pill>)}</span>;
+  const shown = max === undefined ? badges : badges.slice(0, max);
+  const rest = badges.slice(shown.length).map((b) => b.text).join(', ');
+  return (
+    <span className="rg-badges">
+      {shown.map((b, i) => <Pill key={`${i}-${b.text}`} tone="neutral" title={b.title}>{b.text}</Pill>)}
+      {rest && <Pill tone="neutral" title={rest} aria-label={`and ${rest}`}>+{badges.length - shown.length}</Pill>}
+    </span>
+  );
 }

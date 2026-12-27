@@ -211,10 +211,10 @@ describe('Price setting', () => {
     expect((await within(again).findByRole('list', { name: 'What changes' })).textContent).toContain('Price changes: By hand → Apply automatically.');
     await user.click(within(again).getByRole('button', { name: 'Apply 1 change' }));
     await waitFor(() => expect(rowText('fake-a')).toContain('Apply automatically'));
-    // The rule's words may wrap in their cell, unlike the short values: kept on one line, they widen the list past
-    // its card at 1280 px and cut off the row's buttons.
+    // The rule's words stay on one line, as every cell of the list does: Privacy is the column that gives way, so
+    // the longer rule does not widen the list past its page at 1280 px.
     const rule = within(screen.getByRole('link', { name: 'fake-a' }).closest('tr')!).getByText('Apply automatically');
-    expect(rule.classList.contains('vb-nw')).toBe(false);
+    expect(rule.classList.contains('vb-nw')).toBe(true);
     const all2 = posts(calls, '/admin/v1/change-sets');
     const last = JSON.parse(all2[all2.length - 1].body!) as ChangeSetWrite;
     const spec = last.writes[0].spec as unknown as VendorSpec;

@@ -3,20 +3,38 @@
 
 /* The vendor list (Vendors.tsx) and its bulk drawers (VendorsBulk.tsx). Under .rg like registry.css. */
 
-/* The list: it runs edge to edge under its toolbar, in the kit's list body. Short values stay on one line, the extra
-   headers sit under the key, and the host under the adapter (cut where it does not fit; its title holds the whole
-   URL). "Needs you" is an amber pill that opens the inbox: it waits on a person. */
+/* The list: it runs edge to edge under its toolbar, in the kit's list body. A row is one line: a cell that holds
+   more than one thing (vb-one) keeps them on a line, and a part marked vb-cut is cut with an ellipsis; a tooltip
+   holds all of it. Privacy is the column that gives way: it takes the room the other columns leave (Vendors.tsx
+   gives it width 100%, and max-width 0 lets it be narrower than its pills), so a long claim is cut and the list
+   does not scroll sideways for it. Under 1440px a row has no room for the host beside the adapter's tag, and
+   the column's header says Adapter alone. */
 .rg .vb-nw{white-space:nowrap}
-.rg .vb-sub{display:block;font-size:12px;white-space:nowrap}
-.rg .vb-host{max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.rg .vb-needs{color:var(--amber)}
-.rg a.vb-needs{margin-top:3px;text-decoration:none}
-.rg a.vb-needs:hover{box-shadow:inset 0 0 0 1px var(--amber)}
+.rg .vb-one{display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.rg .vb-one > *{flex:none}
+.rg .vb-one > .vb-cut{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rg .vb-host,.rg .vb-where{font-size:12px}
+.rg .vb-host{max-width:220px}
+.rg .vb-list .rg-badges{flex-wrap:nowrap;padding:0}
+.rg .vb-list .rg-badges > .pill:first-child{flex:0 1 auto;min-width:0;display:block;line-height:20px;overflow:hidden;text-overflow:ellipsis}
+.rg .vb-list .rg-priv{white-space:nowrap}
 .rg .vb-list .dtbl-wrap.x:has(.more-list){overflow:visible}
-/* A phone row is two lines: the host and where the adapter runs are on the vendor's page, and "Needs you" follows the change it is about. */
+@media (min-width:1200px){
+  .rg .vb-list td:has(> .dtbl-v > .rg-priv){max-width:0}
+  .rg .vb-list .dtbl-v:has(> .rg-priv){overflow:hidden}
+}
+/* Narrower than that the other columns leave Privacy nothing: its first pill is cut at a fixed width, and the
+   list scrolls sideways as a table too wide for its page does. */
+@media (min-width:768px) and (max-width:1199px){
+  .rg .vb-list .rg-badges > .pill:first-child{max-width:112px}
+}
+@media (min-width:768px) and (max-width:1439px){
+  .rg .vb-list .vb-ad > :is(.vb-host,.vb-where),.rg .vb-list .vb-hosth{display:none}
+}
+/* A phone row is two lines: the name, then the adapter and the last change. The host and where the adapter runs
+   are on the vendor's page. */
 @media (max-width:767px){
-  .rg .vb-list .vb-sub{display:inline;margin-left:6px}
-  .rg .vb-list .vb-host,.rg .vb-list .vf-sub{display:none}
+  .rg .vb-list .vb-host,.rg .vb-list .vb-where{display:none}
 }
 
 /* The New vendor sheet (VendorPreset.tsx): a sentence over the cards, then the picked preset's fields in the width of a form. */
