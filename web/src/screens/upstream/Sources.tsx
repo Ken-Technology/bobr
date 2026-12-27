@@ -12,14 +12,16 @@ import { useApi } from '../../lib/useApi';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, entityHref } from '../../ui/EntityLink';
 import { ConfirmDialog, Switch } from '../../ui/form';
-import { Button, Card, CardHeader, ErrorState, Status } from '../../ui/kit';
+import { Button, Card, CardHeader, ErrorState } from '../../ui/kit';
+import { StatusMark } from '../../ui/StatusIcon';
 import { useReloadInbox } from '../inbox/count';
 import {
   checkable, every, type Shown, type Source, SOURCES, sourceGives, sourceLabel, sourceState, switchedText, switchName, switchSentence,
   SYNC, type SyncResult, syncText, type VendorList, vendorState,
 } from './sources';
 
-const lastCheck = (st: Shown) => <Status tone={st.tone}>{st.text}</Status>;
+// The status mark first, then the words: the mark is decoration here, the words say it.
+const lastCheck = (st: Shown) => <StatusMark className="up-check" tone={st.tone} word={st.text} />;
 
 // ALL is busy's value while every source that is on syncs; no source name holds a *.
 const ALL = '*';
@@ -101,7 +103,8 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
     { key: 'listed', header: 'Models listed', cell: (v) => count(v.listed) },
     blank('every', '120px'),
     {
-      key: 'last', header: 'Last check', width: '240px',
+      // The cell says what it is, so a phone draws no label before it.
+      key: 'last', header: 'Last check', width: '240px', phoneLabel: false,
       // A vendor whose list failed links its page, where its key and its address are set.
       cell: (v) => {
         const st = vendorState(v);
@@ -121,7 +124,7 @@ export function SourcesCard({ canCheck }: { canCheck: boolean }): ReactElement {
     },
     { key: 'gives', header: 'What it gives', hidePhone: true, cell: (s) => sourceGives(s) },
     { key: 'every', header: 'How often', width: '120px', hidePhone: true, cell: (s) => <span className="up-nw">{s.kind === 'seed' ? 'Once' : every(s.every_seconds)}</span> },
-    { key: 'last', header: 'Last check', width: '240px', cell: (s) => lastCheck(sourceState(s)) },
+    { key: 'last', header: 'Last check', width: '240px', phoneLabel: false, cell: (s) => lastCheck(sourceState(s)) },
   ];
   // The switch comes before Check now, under its own head, so neither reads as the other's label.
   // The snapshot has no switch: it loads once, and its cell says so.

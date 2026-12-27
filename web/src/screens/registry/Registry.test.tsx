@@ -395,6 +395,9 @@ describe('registry: screens', () => {
     expect([...document.querySelectorAll('.rg-member')].map((m) => m.textContent)).toEqual(['Anyone at example.comread', 'ana@example.comadmin', 'bo@example.comread']);
     expect(screen.queryByText('No one can sign in to this project yet.')).toBeNull();
     expect(screen.queryByText(SSO_LATER)).toBeNull(); // this server signs in with single sign-on
+    // A role is a neutral chip, outlined for one that only reads: never a violet pill.
+    expect([...document.querySelectorAll('.rg-member .chip')].map((c) => [c.textContent, c.className])).toEqual([['read', 'chip ol'], ['admin', 'chip'], ['read', 'chip ol']]);
+    expect(document.querySelector('.rg-member .pill')).toBeNull();
     expect(screen.getByRole('link', { name: 'Agents > API keys' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
     expect(within(header).getByRole('heading', { level: 1, name: 'Members and roles' })).toBeTruthy();
@@ -482,8 +485,13 @@ describe('registry: screens', () => {
 
   it('says no one can sign in to a project without members', async () => {
     const { user } = renderWithApp({ routes: routes([]), hash: '#/access' });
-    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
+    const none = (await screen.findByText('No one can sign in to this project yet.')).closest('.empty') as HTMLElement;
     expect(screen.queryByText('No members yet.')).toBeNull();
+    // The empty list says what to do: an icon, a sentence and one action, which opens the same editor as Edit.
+    expect(none.querySelector('.empty-i svg')).toBeTruthy();
+    expect(none.textContent).toContain('Add an email, or a whole domain, with a role.');
+    await user.click(within(none).getByRole('button', { name: 'Add members' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Project settings' })).getByRole('button', { name: 'Cancel' }));
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expect(within(drawer).queryByLabelText('Name')).toBeNull();
