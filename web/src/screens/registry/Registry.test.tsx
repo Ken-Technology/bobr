@@ -1146,7 +1146,7 @@ describe('registry: changes', () => {
     // The newest change: reverting it writes back 512, and undoes nothing else.
     await user.click(within(newest).getByRole('button', { name: 'Revert' }));
     expect(within(newest).getByText('Reverting makes these changes:')).toBeTruthy();
-    expect([...newest.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Raised the max tokens to 512 (was 256).']);
+    expect([...newest.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Raises the max tokens to 512 (was 256).']);
     expect(within(newest).queryByText(/not the newest change/)).toBeNull();
 
     // Change 12: the object already holds 256, its before, and the revert above it would be undone too.
@@ -1173,7 +1173,7 @@ describe('registry: changes', () => {
     const edit = (await screen.findByText('Raised the max tokens to 512 (was 256).', { selector: '.what' })).closest('.chg') as HTMLElement;
     await user.click(within(edit).getByRole('button', { name: 'Revert' }));
     expect(within(edit).getByText('This is not the newest change: reverting it also undoes the 2 later changes above.')).toBeTruthy();
-    expect([...edit.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Cleared the temperature (was 0.2).']);
+    expect([...edit.querySelectorAll('.rg-rv li')].map((l) => l.textContent)).toEqual(['Clears the temperature (was 0.2).']);
 
     // The change that created the object has no Revert here: Settings > History reverts it, which deletes the object.
     const created = screen.getByText('Created the operation.').closest('.chg') as HTMLElement;

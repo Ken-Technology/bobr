@@ -17,7 +17,7 @@
 import { Component, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type ApiCheck, ApiError } from '../../api/client';
 import type { ApiObject, SettingsSpec } from '../../api/types';
-import { describeChange } from '../../lib/describeChange';
+import { asReview, describeChange } from '../../lib/describeChange';
 import { dateShort } from '../../lib/format';
 import { editRole, headerProblem, isNoChange, rebase, specKey, writeObject } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
@@ -293,7 +293,7 @@ function GeneralForm({ object, admin, me, reload, unread }: { object?: ApiObject
       }
       const after = res.change ? res.change.after : res.object.spec;
       setSaveError(undefined);
-      setReview({ draft: at, lines: attempt(() => describeChange('settings', stored ?? null, after), [] as string[]), warnings: res.warnings ?? [] });
+      setReview({ draft: at, lines: attempt(() => asReview(describeChange('settings', stored ?? null, after)), [] as string[]), warnings: res.warnings ?? [] });
     } catch (err) {
       if (isConflict(err)) {
         setNote({ tone: 'err', text: CONFLICT });

@@ -630,3 +630,22 @@ export function describeChange(kind: string, before: unknown, after: unknown): s
   // in effect.
   return lines.length || same(b, a) ? lines : [`Saved the ${noun} with no change in effect.`];
 }
+
+// PRESENT is each verb a sentence of a change starts with, as a review writes it while nothing is saved.
+const PRESENT: Record<string, string> = {
+  Added: 'Adds', Changed: 'Changes', Cleared: 'Clears', Created: 'Creates', Deleted: 'Deletes', Locked: 'Locks', Lowered: 'Lowers', Made: 'Makes',
+  Marked: 'Marks', Moved: 'Moves', Muted: 'Mutes', Raised: 'Raises', Removed: 'Removes', Renamed: 'Renames', Reordered: 'Reorders', Revoked: 'Revokes',
+  Saved: 'Saves', Set: 'Sets', Turned: 'Turns', Unlocked: 'Unlocks', Unmuted: 'Unmutes',
+};
+
+// asReview is a change's sentences for a review, where the change is checked and not made: "Creates the alert.",
+// "Sets the measure to Cost." The history keeps the past tense of the same sentences. A verb with nothing after it
+// to act on gets "it": "Deletes it.", "Mutes it until Dec 19, 00:00.", "Renames it from `a`.". A sentence that
+// starts with no such verb says what is so after the change, and stays as it is.
+export function asReview(lines: string[]): string[] {
+  return lines.map((l) => {
+    const [, verb, rest] = /^([A-Z][a-z]+)\b(.*)$/s.exec(l) ?? [];
+    const now = verb && lookup(PRESENT, verb);
+    return now ? `${now}${/^(\.| until | from )/.test(rest) ? ' it' : ''}${rest}` : l;
+  });
+}
