@@ -146,13 +146,13 @@ describe('one change to a dashboard two people have open', () => {
   it('says so, and stores nothing, when the change cannot be made on what the dashboard holds now', async () => {
     const full = Array.from({ length: MAX_CHARTS }, (_, i) => named(`Calls ${i + 1}`));
     for (const [now, change, message] of [
-      [[y], removed(one, 0), 'The chart One is no longer on the dashboard: someone else changed or removed it.'],
-      [[y], replaced(one, 0, named('Uno')), 'The chart One is no longer on the dashboard: someone else changed or removed it.'],
-      [[y], shifted(one, 0, 1), 'The chart One is no longer on the dashboard: someone else changed or removed it.'],
+      [[y], removed(one, 0), 'The chart One is no longer on the dashboard: it was changed or removed since this page read it.'],
+      [[y], replaced(one, 0, named('Uno')), 'The chart One is no longer on the dashboard: it was changed or removed since this page read it.'],
+      [[y], shifted(one, 0, 1), 'The chart One is no longer on the dashboard: it was changed or removed since this page read it.'],
       [[y, one], shifted(one, 0, 1), 'The chart One is the last chart now.'],
       [[y, one], shifted(y, 1, -1), 'The chart Y is the first chart now.'],
-      [full, added(x), 'The dashboard holds 24 charts now, the most it can: someone else added to it.'],
-      [full, putBack(x, 0), 'The dashboard holds 24 charts now, the most it can: someone else added to it.'],
+      [full, added(x), 'The dashboard holds 24 charts now, the most it can.'],
+      [full, putBack(x, 0), 'The dashboard holds 24 charts now, the most it can.'],
     ] as const) {
       const { views, mine, other, asked } = open([one, y]);
       other([...now]);

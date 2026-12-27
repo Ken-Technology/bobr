@@ -245,7 +245,7 @@ describe("the project's own dashboards", () => {
     // Someone else removed the chart this page is about to remove.
     views[0] = { ...views[0], charts: [views[0].charts![1]], updated_at: '2026-11-24T10:00:00Z' };
     await menu(user, 'More for Calls', 'Remove chart');
-    const toast = await screen.findByText('The chart Calls is no longer on the dashboard: someone else changed or removed it.');
+    const toast = await screen.findByText('The chart Calls is no longer on the dashboard: it was changed or removed since this page read it.');
     expect(toast.closest('.toast')!.className).toContain('err');
     // Nothing was stored over theirs, and the page draws what the dashboard holds.
     expect(writes(calls)).toHaveLength(1);
@@ -259,7 +259,7 @@ describe("the project's own dashboards", () => {
     await user.clear(sheet.getByRole('textbox', { name: 'Title' }));
     await user.type(sheet.getByRole('textbox', { name: 'Title' }), 'Renamed');
     await user.click(sheet.getByRole('button', { name: 'Save chart' }));
-    expect((await sheet.findByRole('alert')).textContent).toBe('The chart Calls again is no longer on the dashboard: someone else changed or removed it.');
+    expect((await sheet.findByRole('alert')).textContent).toBe('The chart Calls again is no longer on the dashboard: it was changed or removed since this page read it.');
     expect((sheet.getByRole('textbox', { name: 'Title' }) as HTMLInputElement).value).toBe('Renamed');
     // Behind the sheet the page already draws what the dashboard holds.
     await user.click(sheet.getByRole('button', { name: 'Cancel' }));

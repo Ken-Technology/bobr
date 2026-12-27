@@ -102,23 +102,25 @@ func (s *PG) viewRefusal(ctx context.Context, v core.View, wasRead bool) error {
 	var page string
 	err := s.pool.QueryRow(ctx, `SELECT page FROM views WHERE project = $1 AND owner = $2 AND name = $3`,
 		v.Project, v.Owner, v.Name).Scan(&page)
+	gone := errors.Is(err, pgx.ErrNoRows)
+	board, toBoard := page == core.ViewPageDashboard, v.Page == core.ViewPageDashboard
 	switch {
-	case errors.Is(err, pgx.ErrNoRows) && wasRead:
-		return core.Errorf(core.ErrConflict, "view %s was deleted since it was read", v.Name)
-	case errors.Is(err, pgx.ErrNoRows):
-		// Refused by a view that a delete took away before this read.
-		return core.Errorf(core.ErrConflict, "view %s was changed by another write at the same time; send it again", v.Name)
-	case err != nil:
+	case err != nil && !gone:
 		return err
-	case page == core.ViewPageDashboard && v.Page != core.ViewPageDashboard:
+	case gone && wasRead:
+		return core.Errorf(core.ErrConflict, "view %s was deleted since it was read", v.Name)
+	case !gone && board && !toBoard:
 		return core.Errorf(core.ErrConflict,
 			"view %s is a dashboard: a view of one query does not replace it; pick another name, or delete the dashboard first", v.Name)
-	case page != core.ViewPageDashboard && v.Page == core.ViewPageDashboard:
+	case !gone && !board && toBoard:
 		return core.Errorf(core.ErrConflict,
 			"view %s is a view of the %s page, not a dashboard: a dashboard does not replace it; pick another name, or delete the view first",
 			v.Name, page)
+	case wasRead:
+		return core.Errorf(core.ErrConflict, "view %s was changed by another write since it was read", v.Name)
 	}
-	return core.Errorf(core.ErrConflict, "view %s was changed by another write since it was read", v.Name)
+	// A write that read nothing is refused only by a view of the other kind, and that one is gone or replaced by now.
+	return core.Errorf(core.ErrConflict, "view %s was changed by another write at the same time; send it again", v.Name)
 }
 
 // DeleteView deletes one view; owner "" is a shared one. No such view is ErrNotFound.

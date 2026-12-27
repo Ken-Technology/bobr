@@ -91,11 +91,11 @@ export function placeOf(charts: DashboardChart[], chart: DashboardChart, was: nu
 
 function found(now: DashboardChart[], chart: DashboardChart, was: number): number {
   const i = placeOf(now, chart, was);
-  if (i < 0) throw new Error(`The chart ${chart.title} is no longer on the dashboard: someone else changed or removed it.`);
+  if (i < 0) throw new Error(`The chart ${chart.title} is no longer on the dashboard: it was changed or removed since this page read it.`);
   return i;
 }
 function room(now: DashboardChart[]): void {
-  if (now.length >= MAX_CHARTS) throw new Error(`The dashboard holds ${MAX_CHARTS} charts now, the most it can: someone else added to it.`);
+  if (now.length >= MAX_CHARTS) throw new Error(`The dashboard holds ${MAX_CHARTS} charts now, the most it can.`);
 }
 
 // The changes a page makes, each to one chart: chart is the chart as the page showed it and was its place then.
