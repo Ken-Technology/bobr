@@ -3,7 +3,7 @@ test: none
 ---
 # The web app: screens and the navigation
 
-Each screen of the web app is a folder `web/src/screens/<name>/`. Adding a screen edits only that folder; making it a tab of a section in the sidebar adds one line to `web/src/shell/sections.ts`.
+Each screen of the web app is a folder `web/src/screens/<name>/`. Adding a screen edits only that folder; making it a tab of a section in the sidebar adds one line to `web/src/shell/sections.ts`. The parts every screen shares (the list, its toolbar, the panel beside a list, the sheet an editor opens in) live in `web/src/ui/`, and their styles in `web/src/styles/`. [The app](surfaces/app.md) says what a person sees; this page is for whoever changes it.
 
 ## How a screen folder registers
 
@@ -13,30 +13,35 @@ The folder's `index.tsx` exports one list, `screens: ScreenDef[]`, the pages it 
 export const screens: ScreenDef[] = [{ path: 'spend', render: (_rest, query) => <Spend query={query} /> }];
 ```
 
+A route belongs to one screen's file. Routes are hash routes: `#/calls/abc?status=error` is the path `calls`, the rest `['abc']` and the query `status=error` (`web/src/shell/route.ts`). An empty address is `#/home`.
+
 ## Sections and tabs
 
-The sidebar lists six sections, Inbox, Spend, Operations, Models, Evals and Calls, with Settings as the fixed link at its foot. Each section opens on a header with its tabs. `web/src/shell/sections.ts` holds them, each a `Section` with its `Tab`s:
+The sidebar lists nine sections in three groups, with a divider between two groups: Home and Inbox; Agents, Operations and Models, what the project is made of; Calls, Monitoring, Evals and Spend, what it does. Search stands above them and Settings is the fixed link at the foot. Each section opens on a header with its tabs. `web/src/shell/sections.ts` holds them, each a `Section` with its `Tab`s:
 
 ```ts
 export interface Tab {
   path: string; // the screen it opens, #/<path>
   label: string; // the text on the tab
   role?: Role4Key; // the lowest role that sees the tab, as the API's role check for its reads; absent is every role
+  group?: string; // the heading the tab sits under in the Settings menu
+  icon?: IconName; // the tab's own icon where it is listed apart from its section (Search); absent is the section's
 }
 
 export interface Section {
   key: string;
   label: string; // the text in the sidebar and the title of the section's header
   icon: IconName;
-  bar?: boolean; // also on the phone's bottom bar; at most four sections set it
+  group?: 1 | 2 | 3; // the sidebar draws a divider where the group changes
+  bar?: number; // the rank on the phone's bottom bar: the four lowest ranks the person sees are on it, in rank order
   tabs: Tab[]; // in order; the sidebar link opens the first one the person sees
-  useCount?: () => number | undefined; // a number on the sidebar link, such as unread items; a hook
+  useCount?: () => number | undefined; // a number on the sidebar link, such as open inbox items; a hook
 }
 ```
 
-A new tab is a line in its section's `tabs` and a screen with that path. A tab keeps a one-word address, `#/<path>`, never one under another tab's: an object's name may be any word, so `#/models/vendors` must stay the model named `vendors`. `web/src/shell/sections.test.ts` fails when two tabs share a path, a tab has no screen, a screen is in no section, or an address the app had opens nothing.
+A new tab is a line in its section's `tabs` and a screen with that path. A tab keeps a one-word address, `#/<path>`, never one under another tab's: an object's name may be any word, so `#/models/vendors` must stay the model named `vendors`. `web/src/shell/sections.test.ts` pins the sections and their tabs in order, and fails when two tabs share a path, a tab has no screen, a screen is in no section, or an address the app had opens nothing.
 
-A tab's `role` hides the tab from lower roles, and a section whose tabs are all hidden leaves the sidebar, the phone bar and the More sheet. Set it only when the screen's reads need more than `read` on the server, to the role the API checks. The screen still checks the role itself, for someone who opens its address. No tab sets it today: Keys and agents holds the key list, which only an admin reads and which says so to anyone else, and Connect an agent, which every role uses.
+A tab's `role` hides the tab from lower roles, and a section whose tabs are all hidden leaves the sidebar, the phone bar and the More sheet. Set it only when the screen's reads need more than `read` on the server, to the role the API checks. The screen still checks the role itself, for someone who opens its address. Two tabs set it today: API keys and People, under Agents, list the keys, which only an admin reads. A section the person sees one tab of shows no tabs: its name is the page's title.
 
 ## A screen that is not a tab
 
@@ -46,93 +51,148 @@ A screen that is not a tab names its tab in `ScreenDef.nav`. While it is open, t
 export const screens: ScreenDef[] = [{ path: 'drift', nav: 'evals', render: (_rest, query) => <DriftPage query={query} /> }];
 ```
 
-One object's page (a budget, an operation, a call) keeps its own header, with crumbs back to its list.
+One object's page (a budget, an operation, an agent, a trace) keeps its own header, with crumbs back to its list.
 
 ## The header
 
-Each tab's screen opens with its section's header: the section's icon and name, its tabs with this one on, and the page's actions on the right.
+Each tab's screen opens with its section's header: a line of crumbs, then the section's icon and name, its tabs with this one on, and the page's actions on the right.
 
 ```tsx
-<SectionHeader tab="vendors" actions={<Button size="sm">New vendor</Button>} />
+<SectionHeader tab="vendors" actions={<Button size="sm" variant="primary" onClick={add}>New vendor</Button>} />
 ```
 
-A tab with parts of its own adds `SubTabs`, a row of links under the header, each to an address of its own:
+The crumbs start at the project, which opens Home, then the section: "demo / Calls" on a section's first tab, "demo / Calls / Traces" on another. The shell hands both to every header through `HeaderRoot`, so a page writes only what comes after them.
+
+An object's page draws `PageHeader` (`web/src/ui/kit.tsx`) itself: `crumbs` back to its list, the `title`, an `idChip` that copies the id, a `status` mark, `facts` (one line of chips under the bar, such as a trace's duration, tokens and cost) and `actions`. A header with crumbs also tells the shell the page was viewed, which is how Search lists it under Recently viewed.
 
 ```tsx
-<SectionHeader tab="batch" />
-<SubTabs label="Batch" value="jobs" tabs={[
-  { value: 'jobs', label: 'Jobs', href: href('batch') },
-  { value: 'targets', label: 'Targets', href: href('batch-targets') },
-]} />
+<PageHeader icon="bot" title={name} crumbs={[{ label: 'Agents', href: href('agents') }]} idChip={key.id} actions={menu} />
 ```
 
-A tab can carry a count, how many things its page lists. The page passes the counts it knows to the header by tab path, and a tab of `SubTabs` takes its own `count`. The count is drawn muted after the label and is part of the tab's name ("Vendors 3"):
+A tab can carry a number: how many things its page lists ("Agents 4"), or how many of them need a look ("Alerts 1" while one alert fires). The page passes the numbers it knows to the header by tab path. The number is drawn muted after the label and is part of the tab's name:
 
 ```tsx
-<SectionHeader tab="vendors" counts={{ models: 12, vendors: 3 }} />
+<SectionHeader tab="agents" counts={{ agents: 4, keys: 1, people: 2 }} />
 ```
+
+A tab with parts of its own (Traces: All, Sessions, Users; Batch: Jobs, Targets) shows them as a switch in its toolbar, a `Segmented` named for what it switches, each part an address of its own. The part's screen names the tab in `nav`, as `#/batch-targets` names `batch`.
 
 ## An address that moves
 
-When an address moves, add a line to `MOVES` in `web/src/shell/redirects.ts`. The shell sends the old address to the new one with its query, in place of the history entry, so links in mail, chat and notifications keep working and Back skips the old address:
+When an address moves, add a line to `MOVES` in `web/src/shell/redirects.ts`. The shell sends the old address to the new one with its query, in place of the history entry, so links in mail, chat and notifications keep working and Back skips the old address. `rest`, when set, moves only the addresses under that word:
 
 ```ts
-{ path: 'agents', to: (r) => withQuery('#/keys/connect', r.query) },
+{ path: 'observability', rest: 'channels', to: (r) => withQuery('#/channels', r.query) },
 ```
+
+A tab that moves to another section keeps its path, so nothing redirects: `#/keys` is under Agents, `#/alerts` and `#/dashboards` under Monitoring, and `#/channels` under Settings.
 
 ## The phone bar
 
-On a phone, the sections with `bar: true` sit on the bottom bar, in order, followed by More. More opens a sheet with every other section, in order, then Settings. At most four sections set `bar`: Inbox, Spend, Operations and Models hold the four places, so More holds Evals, Calls, then Settings.
+On a phone, the four sections with the lowest `bar` rank the person sees sit on the bottom bar, in rank order, followed by More: Home, Inbox, Calls and Agents. Operations has the next rank, so it takes a place when one of the four is hidden. More opens a sheet with Search, every other section in order, then Settings, and the theme and Sign out at its foot. A header shows a Search button at the end of its crumbs on a phone, where the sidebar's is gone.
+
+## Settings
+
+Settings is a page of its own. While one of its tabs is open, the shell draws the Settings menu where the sidebar is (`web/src/screens/settings/SettingsMenu.tsx`): "Back to app", which opens the last page the person was on outside Settings, then the tabs under the heading each names in `group`: Project, Access, Notifications, Integrations. On a phone the menu is a row with a picker above the page, and the bottom bar is not drawn. A Settings page's header names the page, not the section. That folder is no screen: the seven Settings pages are in their own folders.
+
+## Search and recently viewed
+
+Search, in the sidebar and under Ctrl+K or Cmd+K, is `ShellPalette` (`web/src/shell/palette.tsx`) over the kit's `CommandPalette`. It lists the pages the person viewed last, every section and tab they see, and the project's operations, models, vendors, agents (for an admin), prompts and budgets by name. The lists are read only while it is open. A new tab is listed by itself; a new kind of object adds a line to `KINDS` there.
+
+Recently viewed is the last eight pages, kept in the browser per project and person (`web/src/shell/recent.ts`) and emptied on sign-out. An object's page is kept once whatever its query says; a list is told apart by its query.
 
 ## The sections
 
 | Section | Tab | Address |
 | -- | -- | -- |
-| Inbox | Inbox | `#/inbox`, and an empty address; `?state=auto_applied`, `?state=dismissed`, `&group=<group>`, `&kind=<kind>` |
-| Spend | Overview | `#/spend` |
-| Spend | Budgets | `#/budgets`; one budget at `#/budget/<name>` |
-| Spend | Keys and agents | API keys at `#/keys`, Connect an agent at `#/keys/connect` |
-| Spend | Tenants | `#/tenants`, filtered `#/tenants?q=<text>`, `#/tenants/<name>` |
+| Home | Home | `#/home`, and an empty address |
+| Inbox | Inbox | `#/inbox`; `?state=auto_applied`, `?state=dismissed`, `&group=<group>`, `&kind=<kind>` |
+| Agents | Agents | `#/agents`, one agent at `#/agents/<name>`; Connect an agent at `#/agents?connect=`, one client's steps at `#/agents?connect=<client>` |
+| Agents | API keys | `#/keys` |
+| Agents | People | `#/people` |
 | Operations | Operations | `#/operations`, `#/operations/<name>`, with `/route` and `/changes` |
 | Operations | Prompts | Prompts at `#/prompts...`, Variables at `#/prompt-variables`; the editor at `#/prompt-edit...` and the playground at `#/playground` |
 | Operations | Experiments | `#/experiments...` |
 | Models | Models | `#/models`, `#/models/<name>`; replace a model everywhere at `#/replace?from=<name>` |
 | Models | Vendors | `#/vendors`, `#/vendors/<name>` |
 | Models | Catalog | Identities at `#/catalog` and `#/catalog/<lab>/<model>`, Families at `#/families...`, Review at `#/review` |
+| Calls | Calls | `#/calls`, one call beside the list at `#/calls/<id>`; "Send your first call" at `#/quickstart` |
+| Calls | Traces | All at `#/traces`, one trace beside the list at `#/traces?peek=<id>` and on its page at `#/traces/t/<id>`, Sessions at `#/traces/sessions...`, Users at `#/traces/users...` |
+| Calls | Batch | Jobs at `#/batch` and `#/batch/<id>`, Targets at `#/batch-targets` |
+| Calls | Cache | Responses at `#/cache` and `#/cache/<operation>`, Prompt cache at `#/prompt-cache` |
+| Monitoring | Dashboards | Overview at `#/dashboards`, any other at `#/dashboards/<name>`; one of its charts opened large with `?chart=<key>`, and a chart the address describes itself with `?measure=<measure>&by=<dimension>` |
+| Monitoring | Alerts | `#/alerts`, one alert beside the list at `#/alerts/<name>`; the templates at `#/alerts?new`, a new alert's sheet at `#/alerts?new=<template>` |
 | Evals | Runs | `#/evals`, filtered `#/evals?suite=<s>&operation=<op>&kind=<k>&status=<st>`, `#/evals/runs/<id>`; verdict drift at `#/drift` |
 | Evals | Suites | `#/suites`, filtered `#/suites?operation=<op>&dataset=<d>&q=<text>`; a suite's name opens its runs at `#/evals?suite=<name>` |
 | Evals | Judges | `#/judges...`, filtered `#/judges?kind=<k>&status=<st>&rubric=<r>&q=<text>` |
 | Evals | Labels | `#/labels...` |
 | Evals | Datasets | `#/datasets...`, filtered `#/datasets?kind=<k>&operation=<op>&q=<text>` |
-| Calls | Calls | `#/calls`, `#/calls/<id>` |
-| Calls | Traces | All at `#/traces` and `#/traces/t/<id>`, Sessions at `#/traces/sessions...`, Users at `#/traces/users...` |
-| Calls | Analytics | `#/analytics` |
-| Calls | Batch | Jobs at `#/batch` and `#/batch/<id>`, Targets at `#/batch-targets` |
-| Calls | Cache | Responses at `#/cache` and `#/cache/<operation>`, Prompt cache at `#/prompt-cache` |
-| Settings | Project | `#/settings` |
+| Spend | Overview | `#/spend`; `?month=<YYYY-MM>`, `?by=<dimension>`, `?key=<name>` for the row on the chart, and the filter as `?group=<group>&operation=<op>` |
+| Spend | Budgets | `#/budgets`; one budget at `#/budget/<name>` |
+| Spend | Tenants | `#/tenants`, `#/tenants/<name>` |
+| Settings | General | `#/settings` |
 | Settings | Upstream changes | `#/upstream` |
-| Settings | Access | `#/access` |
-| Settings | Notifications | Alert rules at `#/alerts` and `#/alerts/<name>`, Channels at `#/channels` |
-| Settings | Integrations | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
 | Settings | Export | `#/export` |
 | Settings | History | `#/history`; one change set at `#/history?set=<id>`, the changes bobr made itself at `#/history?actor=upstream` |
+| Settings | Members and roles | `#/access` |
+| Settings | Channels | `#/channels` |
+| Settings | Observability | Exporters at `#/observability` and `#/observability/exporters`, Ingest at `#/observability/ingest` |
 
-Three addresses moved and redirect: `#/agents` opens `#/keys/connect`, `#/observability/channels` opens `#/channels`, and `#/capacity` opens the page that shows its load: `?model=<name>` opens `#/models/<name>` (a model wins over a vendor), `?vendor=<name>` opens `#/vendors/<name>`, `?view=vendor` opens `#/vendors`, and anything else `#/models`.
+Four addresses moved and redirect: `#/keys/connect` opens `#/agents?connect=`, `#/observability/channels` opens `#/channels`, `#/analytics` opens `#/dashboards` (with a query, the chart it described, open large over Overview), and `#/capacity` opens the page that shows its load: `?model=<name>` opens `#/models/<name>` (a model wins over a vendor), `?vendor=<name>` opens `#/vendors/<name>`, `?view=vendor` opens `#/vendors`, and anything else `#/models`.
 
 Every section's icon is in `web/src/ui/icons.ts` already. A task that needs another icon names it in its report instead of editing that file.
 
+## A list page
+
+Every list is built from the same parts, in the same order, and adds nothing of its own. `web/src/screens/traces/TraceList.tsx` and `web/src/screens/alerts/Alerts.tsx` are the two to read first.
+
+```tsx
+const tools = useListTools({ path: 'alerts', rows: alerts, fields: FIELDS, text: (a) => [a.name], noun: ['alert', 'alerts'] });
+
+<SectionHeader tab="alerts" actions={newButton} />
+<PeekLayout
+  toolbar={
+    <Toolbar label="Alerts" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+      <SearchField {...tools.search} placeholder="Search alerts" help />
+      <FilterBuilder {...tools.builder} />
+    </Toolbar>
+  }
+  peek={open && <Peek title={open.name} onClose={close} onPrev={prev} onNext={next}>...</Peek>}>
+  <ListBody label="Alerts" loading={!alerts} {...tools.body} empty={{ icon: 'bell', title: 'Create your first alert', action: newButton }}>
+    <DataTable label="Alerts" rows={tools.rows} columns={cols.columns} rowKey={(a) => a.name} density={density}
+      activeKey={open?.name} onRowClick={(a) => navigate(href('alerts', a.name))} />
+  </ListBody>
+</PeekLayout>
+```
+
+- **`Toolbar`** is the one row of controls, in one order on every page: the saved view, the time range, the scope switch, the search, Add filter, and at the right edge the columns menu and the row height. A page leaves out what it has none of. Beside an open panel it folds to the search and one line that says what the list holds.
+- **`SearchField`** holds the plain words. `help` adds the button that explains the typed forms: `key:value`, `-key:value` to leave rows out, `key:val*` for a prefix. A list whose server takes fewer forms passes the ones it takes.
+- **`FilterBuilder`** is Add filter: it picks a field, an operator and a value, and draws each term as a chip with "Clear all" after them. The filter is one text in the grammar of `web/src/ui/filter.ts`, the one the server reads.
+- **`useListTools`** (`web/src/ui/listTools.tsx`) is for a list the browser filters itself, where every row is loaded: it filters the rows, keeps the filter in the address (`#/operations?group=support&q=reply`) and gives back the props of the three parts above. A list the server pages (Traces, Calls, the catalog, eval runs) sends its filter to the server instead, and keeps it in the address with `web/src/ui/listFilter.ts`.
+- **`ViewPicker`** is the saved views, on the pages that have them: Calls, Traces and a chart open large over a dashboard. It shows "changed" when the page differs from the open view, and offers Save changes and Save as new.
+- **`ColumnsMenu`** and **`LayoutMenu`** show and hide columns and switch the row height between Comfortable and Compact. `useColumns` and `useDensity` (`web/src/ui/columns.ts`) keep both in the browser under the list's id.
+- **`ListBody`** is the box the list scrolls in: its skeleton while it loads, its error with a retry, its empty state, "Clear filters" when the filter hides every row, and a footer with the count ("12 of 40 operations") and "Load more".
+- **`DataTable`** draws the rows: the status mark first, then the name, then the rest. A column says whether it stays beside an open panel (`keep`), where its cell goes in a phone row (`phone`: the title, the end of the first line, the second line, or hidden) and whether it starts hidden. On a phone a row is two lines and the sort is a row of chips above the list.
+- **`Peek`** inside **`PeekLayout`** is the panel a row opens beside the list. Its bar holds previous and next, the place in the list ("2 of 14"), the status, the name, an id to copy, a link to copy, the link to the full page when the thing has one, and Close. J opens the next row and K the one before. Below 1150px it covers the list and starts with a back chevron. A screen adds a history entry when the panel opens and replaces the address on previous and next, so Back closes the panel.
+- **`BulkBar`** with **`useBulk`** (`web/src/ui/BulkBar.tsx`) is the bar ticked rows get: how many are selected, the list's actions, a red Delete last, and Clear. An action opens its drawer on the rows ticked at the click; after the apply a toast says what was done and, when the write made a change set, offers to undo all of it ("Undo all 3").
+
+A list that offers a first step when it is empty passes it to `ListBody` as `empty`: an icon, a title, one sentence, one button and at most one quiet link.
+
 ## How things look
 
-The kit (`web/src/ui/`, `web/src/styles/kit.css`) draws these one way on every screen. A screen does not restyle them.
+The kit (`web/src/ui/`, `web/src/styles/`) draws these one way on every screen. A screen does not restyle them, and a screen's stylesheet may not take a class a kit sheet names one of its parts with, nor a new kit sheet a class a screen uses: every sheet ends up in one page, so a class is one name for the whole app. `web/src/styles/classClash.test.ts` reads every stylesheet under `web/src` and fails on such a name, with the class and the files. Building on the kit's first classes inside a part of your own (`.x .btn`, `.x-dot.ok`) is no clash.
 
-- **A linked name.** The name or id of a stored thing that opens its page (an operation, a model, a vendor, a key, a budget, a run, a judge, a prompt, a call) is an `EntityLink`, or an `<a>` with the class `ent` where a screen draws the link itself. `EntityLink` also has a kind for an agent (named by its key id, `#/agents/<key id>`), a user and a session of the traces, a suite (its eval runs), a family and a catalog model. It keeps the color and face of the text around it, with a dotted grey underline, and turns violet with a solid underline on hover and keyboard focus. `web/src/test/oneLook.test.ts` fails when a link in the code font lacks `ent`.
+- **A linked name.** The name or id of a stored thing that opens its page (an operation, a model, a vendor, an agent, a budget, a run, a judge, a prompt, a trace) is an `EntityLink`, or an `<a>` with the class `ent` where a screen draws the link itself. `EntityLink` also has a kind for a user and a session of the traces, a suite (its eval runs), a group (its operations), a family and a catalog model. It keeps the color and face of the text around it, with a dotted grey underline, and turns violet with a solid underline on hover and keyboard focus. As a tag beside a row it is one outlined chip with the kind's icon. `web/src/test/oneLook.test.ts` fails when a link in the code font lacks `ent`.
+- **A status** is a `StatusMark` (`web/src/ui/StatusIcon.tsx`): the icon alone in a row, with its word in a header. Red is for failing only, amber for a warning or a stale thing, green for running or passing.
 - **A text link** in a sentence ("Clear the filter", "All models") is `.link`: the color of the text with a thin underline, which darkens under the pointer. Violet is for selection, focus and the active tab only.
+- **The one filled button** of a page or a sheet is near-black: New operation in a header, Review changes on a sheet. Every other button is an outline.
 - **The page column** is `.content`: 1064px wide with 20px gutters (16px on a phone). A page may be narrower by its own class, and `.content.wide` takes all the room.
 - **Text only a screen reader gets** (the name of a column of marks) has the class `sr`. A screen carries no hidden-text rule of its own.
 - **A prompt's version** reads as the prompt's name in mono, then the version in the text font and grey: `support/reply-system` v3, one link to that version.
 - **A disabled button** keeps its fill and ring and fades its label and icon, grey whatever their color when it can act. A primary button fades as a whole. Its `title` says why it cannot run.
 - **A row of tabs or chips** (`Tabs`, `Segmented`) scrolls sideways on a phone with no scrollbar, fades out at an edge with more past it, and scrolls the tab or chip that is on into view. `Segmented` is 28px high, or 26px with `size="sm"` for the head of a card or a section; on a phone every `Segmented` is 36px high, as high as a button.
-- **Money** goes through a helper. `money` (`web/src/lib/format.ts`) writes an amount with a dollar sign, thousands separators and two decimals ("$4,172.82", "$8,000.00", "$0.50"), and under a cent with two significant digits, so a small cost never reads as $0.00 ("$0.0042"). `priceUsd` (`web/src/lib/objects.ts`) writes a price per 1M tokens or per unit, and a cost limit per answer, with the decimals it was set with ("$0.1113", "$0.075", "$0.012"); an eval's verdict writes the cost per answer it compares with that limit the same way, so the two never round to the same cent. A chart's axis labels may round ("$1.2k"). `oneLook.test.ts` fails when a screen puts a "$" before a number itself.
+- **Money** goes through a helper. `money` (`web/src/lib/format.ts`) writes an amount with a dollar sign, thousands separators and two decimals ("$4,172.82", "$8,000.00", "$0.50"), and under a cent with two significant digits, so a small cost never reads as $0.00 ("$0.0042"). `priceUsd` (`web/src/lib/objects.ts`) writes a price per 1M tokens or per unit, and a cost limit per answer, with the decimals it was set with ("$0.1113", "$0.075", "$0.012"); an eval's verdict writes the cost per answer it compares with that limit the same way, so the two never round to the same cent. A chart's axis labels may round ("$1.2k"). `oneLook.test.ts` fails when a screen puts a "$" before a number itself. Numbers and times are written only by `web/src/lib/format.ts`.
+- **A toast** (`toast()` in `web/src/ui/Toast.tsx`) is one full sentence that starts with the verb, in the past, names its object by kind and name and ends in a period: "Saved the operation support.reply." `web/src/ui/Toast.wording.test.ts` reads every toast in the app and fails on one with no period.
 
 ## Forms
 
@@ -140,14 +200,16 @@ Every bobr object is created and edited in a form, never by typing its JSON, and
 
 ### The object editor
 
-`ObjectEditor` (`web/src/ui/ObjectEditor.tsx`) is the drawer every object is created and edited in: a modal `Panel` titled with the noun and the name ("operation support.reply", or "New operation" for a new one). A screen passes the stored object and draws the form; the editor does the rest.
+`ObjectEditor` (`web/src/ui/ObjectEditor.tsx`) is the sheet every object is created and edited in: a `Sheet` (`web/src/ui/Sheet.tsx`), a full-height panel from the right over the page, titled with the noun and the name ("operation support.reply", or "New operation" for a new one). Its bar holds a chevron that closes it, the title, the More menu, an outline Cancel and the step's one filled button. A screen passes the stored object and draws the form; the editor does the rest.
 
 - **Every field is kept.** The form changes the draft with `patch(draft, changes)` from `web/src/lib/objects.ts`, a copy with only those keys changed, so a field the form does not draw is written back as it was.
-- **Review, then save.** Review changes runs the form's own checks, then a dry run of the write, and lists what changes in sentences, in the same words as the history (`describeChange` in `web/src/lib/describeChange.ts`). It saves only if the object is still at the version it opened, and otherwise offers to load the latest version.
+- **Review, then save.** The filled button is "Review changes" for a stored object, off until something changed, and "Review and create" for a new one, off until its name and what `ready` names are filled. It runs the form's own checks, then a dry run of the write, and lists what changes in sentences, in the same words as the history (`describeChange` in `web/src/lib/describeChange.ts`). The review step has Back and the filled Save or Create. It saves only if the object is still at the version it opened, and otherwise offers to load the latest version with the person's edits on top.
 - **The note is optional.** The review asks for "Note (optional)" (`NoteField`). Save never waits on it; with no note, the history shows what changed. A dry run sends no note.
-- **More.** The footer's More menu holds "Copy as JSON", a read-only copy for people who script against the API, and "Delete {noun}" when the screen passes `onDeleted`. Delete asks first, with the same optional note.
-- **A line beside the title.** `sub` is drawn beside a new object's title ("From the template Support reply"), after the version line of a stored one. The toast after a write names the object with the article: "Saved the operation support.reply."
-- **Errors by field.** A field's `Field` carries `data-field="<key>"` and shows `ctx.errorFor('<key>')` as its error, so a problem the form or the server names by field shows under that field.
+- **More.** The More menu holds "Copy as JSON", a read-only copy for people who script against the API, and "Delete {noun}" when the screen passes `onDeleted`. Delete asks first, with the same optional note.
+- **A line beside the title.** `sub` is drawn beside a new object's title ("From the template Chat reply"), after the version line of a stored one. The toast after a write names the object with the article: "Saved the operation support.reply."
+- **A preview beside the form.** `preview` draws the draft at the right of the sheet (under the form on a phone): the chart a new alert would watch.
+- **Errors by field.** A field's `Field` carries `data-field="<key>"` and shows `ctx.errorFor('<key>')` as its error, so a problem the form or the server names by field shows under that field. Every other error and server answer shows in a footer that is drawn only while there is something to say.
+- **Unsaved changes ask first.** Closing the sheet, or leaving the page, with unsaved changes asks before it drops them (`guardNavigation` in `web/src/shell/route.ts`).
 - **A stored spec the form cannot draw** does not take the page down: that part of the form says so, and Review changes lets the server say what is wrong.
 
 Each kind has its own editor, which any page can open: `OperationEditor`, `PrivacyEditor`, `GroupEditor`, `OverrideEditor`, `ProjectEditor`, `ModelEditor`, `RouteEditorDrawer`, `VendorEditor`, `MappingEditor`, `BudgetEditor`, `AlertEditor`, `SuiteEditor`, `JudgeEditor`, `RubricEditor` and `ExperimentForm` (with `EditExperiment`, which reads a stored experiment by name). Most take `{ object?, name?, onClose, onSaved, onDeleted? }` plus what their kind needs; `RouteEditorDrawer` takes the `model` whose route it edits.
@@ -164,24 +226,58 @@ Each kind has its own editor, which any page can open: `OperationEditor`, `Priva
 </ObjectEditor>
 ```
 
+A sheet that saves nothing (the quickstart, a step that only closes) draws `Sheet` itself, with its one filled button as `primary` or `done`.
+
+### Starting from a template
+
+A new thing with more than one common shape starts on a choice of templates. `TemplateGrid` (`web/src/ui/TemplateGrid.tsx`) draws them under "Start from a template" (a card each: an icon, a title, one line that says what it sets up), with the empty form as an outlined card under "Start from scratch". A pick fills the form the screen opens next and stays editable; the grid keeps nothing. A template the project cannot use yet is drawn faint and says why in place of its hint.
+
+- New operation, New suite and New budget open `TemplateStart` (`web/src/screens/registry/TemplateStart.tsx`), the grid on a sheet with the form's title, and mount the form on the pick.
+- New alert and Connect an agent draw the grid on a page of their own, under an address (`#/alerts?new`, `#/agents?connect=`), and open the sheet over it on the pick.
+- New vendor opens on the presets the server ships (`web/src/screens/registry/VendorPreset.tsx`).
+
 ### The parts
 
 - `web/src/ui/form.tsx`: `Switch`, `Select`, `NumberField`, `TextArea`, `Section`, `ButtonTabs`, `Dialog`, `ConfirmDialog` (with `note`, an optional note field), `KeyValueRows`, `RowList` and `Term`.
-  `Section` takes `number` (a step, numbered by the stylesheet), `foldNote` (what a closed fold holds, as a chip after its title) and `problem` (true, or the problem's text: a fold with one opens and stays open while it stands), and a fold opens in a read-only form too. `NumberField` takes `prefix` ("$") and `readOnly`; an input or a text area with `readOnly` is drawn as a value, on the well.
+  `Section` takes `number` (a step, numbered by the stylesheet), `foldNote` (what a closed fold holds, as a chip after its title) and `problem` (true, or the problem's text: a fold with one opens and stays open while it stands), and a fold opens in a read-only form too. On a sheet a `Section` is two columns: its title and hint at the left, its fields at the right. `NumberField` takes `prefix` ("$") and `readOnly`; an input or a text area with `readOnly` is drawn as a value, on the well.
 - `web/src/ui/Combobox.tsx`: `Combobox` and `MultiSelect`, for a long list typed into. The open list draws 50 matches at first and the next 50 each time it is scrolled to its end, so every option can be reached. `web/src/ui/DateField.tsx` and `web/src/ui/DateRange.tsx` for days.
 - `web/src/ui/pickers.tsx`: a picker for each thing a form names (a model, a vendor, a group, an operation, a prompt, a tenant, a channel), and `SecretField` for a stored secret.
+- `web/src/ui/RadioCards.tsx`: a choice of a few, a card each with a line that says what it means (a key's role, a chart's type).
 - `web/src/ui/ThinkingSelect.tsx`: the one way a form picks a thinking level.
 - `web/src/ui/CodeField.tsx`: a labelled, checked code field, for the three values that are JSON by nature and nothing else: a mapped vendor's sample request and response, the JSON Schema of a schema check, and a privacy rule's request body. `jsonProblem(text)` says what is wrong with the text.
+- `web/src/ui/Snippet.tsx`: code a person copies, with the values the app filled in marked (the server's address, a model, a key shown once).
 
 ### The no-JSON rule
 
 - `expectFormFirst(container)` (`web/src/test/formFirst.ts`) fails when a view opens on JSON: a text area or code editor holding a JSON object or array, in the container or in a dialog over it. A `CodeField` is skipped. A form's test calls it on the editor's first view.
 - `web/src/test/everyEditor.test.tsx` opens every create and edit path of the app on the demo fixtures and calls `expectFormFirst` on each. A new editor adds its row there.
-- `web/src/test/everyEditorCoverage.test.ts` fails when a screen folder draws an `ObjectEditor` or a modal `Panel` and no row of that table names it, and when a screen still names a JSON spec editor.
-- No JSON for a person on a page that reads a value either: draw it with `ValueRows` (`web/src/ui/ValueRows.tsx`: an object as rows of its keys and values, a list numbered, text as text) or a sentence, and on one line with `valueLine` (`web/src/lib/valueWords.ts`: "input_tokens: 12; cache: (read: 3)"). `web/src/test/noJsonForAPerson.test.ts` refuses pretty-printed JSON, and JSON drawn straight into the page, outside its allow list, which holds only the three code fields, Copy as JSON and setup files for other tools. Text bobr captured as it was sent (a call's or a span's raw request or answer) is the record, and shows as it is.
+- `web/src/test/everyEditorCoverage.test.ts` fails when a screen folder draws an `ObjectEditor`, a `Sheet` or a modal `Panel` and no row of that table names it, and when a screen still names a JSON spec editor.
+- No JSON for a person on a page that reads a value either: draw it with `ValueRows` (`web/src/ui/ValueRows.tsx`: an object as rows of its keys and values, a list numbered, text as text) or a sentence, and on one line with `valueLine` (`web/src/lib/valueWords.ts`: "input_tokens: 12; cache: (read: 3)"). `web/src/test/noJsonForAPerson.test.ts` refuses pretty-printed JSON, and JSON drawn straight into the page, outside its allow list, which holds only the three code fields, Copy as JSON, the JSON side of a message card and setup files for other tools. Text bobr captured as it was sent (a call's or a span's raw request or answer) is the record, and shows as it is.
 
 ### Empty states and hints name the button
 
-An empty page or a hint says which button in the app does the job ("Add one with New suite", "press Edit on its Settings card, and turn on Response cache"), and for a role that may not, who may ("A person with the change role adds one with New suite"). It prints a CLI command only where the app has no such button: a dataset from a file, a batch job, a tenant's key, scoring a trace, the setup of another tool, or a revert after a delete.
+An empty page or a hint says which button in the app does the job ("Add one with New suite", "press Edit on its Settings card, and turn on Response cache"), and for a role that may not, who may ("A person with the change role adds one with New suite"). Where the app has the button, the empty list offers it: Calls and Traces with nothing in them yet offer "Send a call", which opens the quickstart at `#/quickstart`, with "Read the quickstart" beside it, and a Spend page with no spend yet offers "Send your first call". It prints a CLI command only where the app has no such button: a dataset from a file, a batch job, a tenant's key, scoring a trace, the setup of another tool, or a revert after a delete.
 
 A list with nothing in it says so with the kit's `EmptyState` (or `ListBody`'s `empty`): an icon, a title, one sentence, and exactly one filled or outline button, with at most one quiet link beside it. No table is left to its own fallback ("No vendors"), and no list to a plain line of text. `web/src/test/everyEmptyList.test.tsx` opens every tab and every part of a tab on the emptied demo (`?fixture=empty`) and fails on a list that says less; a new part of a tab adds its address there.
+
+## The fixtures demo
+
+`pnpm demo` (`vite --mode fixtures`) runs the whole app in the browser on invented data, with no server: `web/src/fixtures/install.ts` answers every API request from the `fixtures.ts` of each screen folder. The production build leaves all of it out. Tests draw screens on the same fixtures (`renderWithApp` in `web/src/test/render.tsx`), so the demo and the tests agree.
+
+Two switches go in the page's query, before the `#`:
+
+| Switch | What it does |
+| -- | -- |
+| `?theme=light`, `?theme=dark` | Picks the theme, over the one the browser kept and the device's setting. |
+| `?fixture=signed-out` | The sign-in screen, with single sign-on. |
+| `?fixture=key` | Sign-in with a key: any key that starts with `bobr_` is accepted. |
+| `?fixture=no-me` | Single sign-on, and the server cannot say who is signed in: the sign-in screen shows its message. |
+| `?fixture=empty` | Signed in to a project with nothing in it: every list answers no rows, so each screen shows its empty state. What a person creates there shows up. |
+
+Both can be set at once: `http://127.0.0.1:5173/?theme=dark&fixture=empty#/calls`. With no `?fixture=`, the demo is signed in as an admin through single sign-on.
+
+### The kit page
+
+The demo, and only the demo, has a page that shows every shared part in each of its states, for screenshots and review: `#/kit` shows every group and `#/kit/<group>` one (`cards`, `charts`, `controls`, `editor`, `feedback`, `filter`, `menus`, `panels`, `rows`, `table`, `toolbar`, `views`). A group is one file `web/src/ui/<group>.kit.tsx` that exports `kit`, a list of `{ title, render }`; a new part adds its states there. A part that opens over the page (a sheet, a menu, the filter panel) opens by itself when the address ends in `?open=<key>`, such as `#/kit/editor?open=editor`, so a screenshot shows it open.
+
+A new page is built from these parts: `PageHeader` or `SectionHeader`, `Toolbar`, `ListBody`, `DataTable`, `Peek`, `Sheet`, `ObjectEditor`, `StatusMark` and `EntityLink`. When a page needs something none of them does, add it to the kit with its states on the kit page, not to the screen.
