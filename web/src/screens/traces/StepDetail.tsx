@@ -268,8 +268,9 @@ export function SpanStep({ traceId, trace, span, tab, onTab, header = true, open
 
 // Attempts is the ledger of a call a step went through: each vendor attempt in order with how it ended,
 // its vendor and that vendor's model, its tier (counted from 0, as the ledger and the calls screen count
-// them), how long it took and what it cost, and the prompt version the call used. It folds, and starts
-// open when there is something to read: more than one attempt, or one that did not answer.
+// them), how long it took and what it cost, and the prompt version the call used. It folds: the line beside
+// its title says how many there were, and it starts open only on a call that failed, where the attempts are
+// what the step is opened for.
 function Attempts({ node, ms }: { node: CallNode; ms: number }): ReactElement {
   const prompt = splitPrompt(node.prompt);
   const n = node.attempts.length;
@@ -282,7 +283,7 @@ function Attempts({ node, ms }: { node: CallNode; ms: number }): ReactElement {
       <span className="chips">
         <DurationChip ms={a.latency_ms} fail={a.status === 'error'} />
         {a.error_kind && <Chip tone="fail" title={a.error_kind}>{errorWords(a.error_kind)}</Chip>}
-        <CostChip usd={a.cost_usd} />
+        {a.cost_usd > 0 && <CostChip usd={a.cost_usd} />}
       </span>
     </span>,
   ]);
@@ -292,9 +293,9 @@ function Attempts({ node, ms }: { node: CallNode; ms: number }): ReactElement {
   // The call's own time, said when it is not the step's: the app's span waits a little longer than bobr works.
   const through = node.latency_ms !== ms ? `, ${duration(node.latency_ms)} in bobr` : '';
   return (
-    <Section fold className="sd-sec sd-atts" title="Attempts" defaultOpen={n > 1 || node.attempts.some((a) => a.status !== 'ok')}
+    <Section fold className="sd-sec sd-atts" title="Attempts" defaultOpen={node.status === 'error'}
       aside={<span className="sd-n">{`${count(n)} ${n === 1 ? 'attempt' : 'attempts'}${through}`}</span>}>
-      <KeyValues plain rows={rows} />
+      <KeyValues plain className="sd-at-rows" rows={rows} />
     </Section>
   );
 }

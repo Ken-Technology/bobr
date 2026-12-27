@@ -59,7 +59,7 @@ describe('trace peek', () => {
     expect(mark.getAttribute('aria-label')).toBe('Error');
     expect(mark.getAttribute('data-tone')).toBe('fail');
     // The whole id is copied, however short the chip is drawn.
-    await user.click(within(bar).getByRole('button', { name: `Copy the id ${AGENT_TRACE}` }));
+    await user.click(within(bar).getByRole('button', { name: `Copy the trace id ${AGENT_TRACE}` }));
     expect(await navigator.clipboard.readText()).toBe(AGENT_TRACE);
     const meta = bar.querySelector<HTMLElement>('.pk-meta')!;
     expect(within(meta).getByTitle('Started, UTC').textContent).toMatch(/^(\d\d:\d\d:\d\d|[A-Z][a-z]{2} \d+, \d\d:\d\d)$/);
@@ -176,6 +176,13 @@ describe('trace peek', () => {
     expect(within(p).getByRole('link', { name: 'Open full page' }).getAttribute('href')).toBe(`#/traces/t/${AGENT_TRACE}?span=${S5.span_id}`);
   });
 
+  it('a step the trace does not have shows the first step, and the full page link does not carry it', async () => {
+    renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}&span=ffffffffffffffff` });
+    const p = await peek();
+    expect(stepRow(await steps(), 0).getAttribute('aria-pressed')).toBe('true');
+    expect(within(p).getByRole('link', { name: 'Open full page' }).getAttribute('href')).toBe(`#/traces/t/${AGENT_TRACE}`);
+  });
+
   it('Back from a picked step is the first step again', async () => {
     const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
     const list = await steps();
@@ -218,11 +225,11 @@ describe('trace peek', () => {
     expect(within(picker).getByRole('button', { name: /Step 2 of 6/ }).textContent).toContain('chat small-1');
     // The steps are the picker's menu: it opens them, and a pick closes them again.
     await user.click(within(picker).getByRole('button', { name: /Step 2 of 6/ }));
-    expect(body.classList.contains('menu')).toBe(true);
+    expect(body.classList.contains('picking')).toBe(true);
     expect(within(picker).getByRole('button', { name: /Step 2 of 6/ }).getAttribute('aria-expanded')).toBe('true');
     await user.click(stepRow(list, 4));
     await waitFor(() => expect(within(picker).getByRole('button', { name: /Step 5 of 6/ })).toBeTruthy());
-    expect(body.classList.contains('menu')).toBe(false);
+    expect(body.classList.contains('picking')).toBe(false);
     // At the ends a move is off.
     await user.click(within(picker).getByRole('button', { name: 'Next step' }));
     await waitFor(() => expect(within(picker).getByRole('button', { name: /Step 6 of 6/ })).toBeTruthy());
@@ -252,6 +259,8 @@ describe('trace peek', () => {
     // The attempts left the tree for the step's detail.
     expect(row.textContent).not.toContain('fake-a');
     const ledger = within(step).getByRole('region', { name: 'Attempts' });
+    expect(within(ledger).getByText('2 attempts, 1.9 s in bobr')).toBeTruthy();
+    await user.click(within(ledger).getByRole('button', { name: 'Attempts' })); // folded while the call answered
     expect(within(ledger).getByText('Attempt 1, tier 0')).toBeTruthy();
     expect(within(ledger).getByRole('link', { name: 'support/reply-system@1' })).toBeTruthy();
     expect(within(step).getByRole('tablist', { name: 'Step' })).toBeTruthy();

@@ -169,9 +169,13 @@ describe('trace view: header and tree', () => {
     await user.click(pick(row(await tree(), 5)));
     await waitFor(() => expect(document.querySelector('.cpanel .sd')).toBeTruthy());
     const ledger = await within(document.querySelector<HTMLElement>('.cpanel')!).findByRole('region', { name: 'Attempts' });
-    // Two attempts, so the section starts open; the line beside its title counts them and says the call's own time.
-    expect(within(ledger).getByRole('button', { name: 'Attempts' }).getAttribute('aria-expanded')).toBe('true');
+    // The call answered, so the section starts folded; the line beside its title counts the attempts and says
+    // the call's own time.
+    const fold = within(ledger).getByRole('button', { name: 'Attempts' });
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
     expect(within(ledger).getByText('2 attempts, 1.9 s in bobr')).toBeTruthy();
+    await user.click(fold);
+    expect(fold.getAttribute('aria-expanded')).toBe('true');
     const first = within(ledger).getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement; // tiers count from 0, as the ledger does
     expect(within(first).getByText('Error').getAttribute('data-tone')).toBe('fail');
     expect(within(first).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
@@ -183,6 +187,7 @@ describe('trace view: header and tree', () => {
     expect(within(second).getByRole('link', { name: 'fake-b' })).toBeTruthy();
     expect(within(second).getByText('1.9 s')).toBeTruthy();
     expect(within(second).getByText(money(0.025767))).toBeTruthy();
+    expect(within(first).queryByText(money(0))).toBeNull(); // an attempt that cost nothing shows no cost
     expect(within(ledger).getByRole('link', { name: 'support/reply-system@1' }).getAttribute('href')).toBe('#/prompts/support%2Freply-system?version=1');
   });
 

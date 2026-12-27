@@ -29,13 +29,16 @@
 .traces-page .tv-kind{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;background:var(--hover);color:var(--text-2);flex:none}
 .traces-page .tv-t{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
 .traces-page .tv-name{font-size:13px;font-weight:500;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* the one line of chips is cut at the row's end; the reason is the chip that gives way, with an ellipsis */
-.traces-page .tv-chips{overflow:hidden}
-.traces-page .tv-chips > .tv-why{display:block;flex:0 1 auto;min-width:0;line-height:20px;overflow:hidden;text-overflow:ellipsis}
+/* the chips are one line, a chip high: one that does not fit the row goes to a second line that is not shown,
+   so a number is whole or absent and never cut in half. A long reason gives way with an ellipsis. */
+.traces-page .tv-main .tv-chips{flex-wrap:wrap;height:20px;overflow:hidden}
+.traces-page .tv-chips > .tv-why{display:block;flex:1 1 0;min-width:48px;max-width:max-content;line-height:20px;overflow:hidden;text-overflow:ellipsis}
 .traces-page .tv-more .tv-main{padding-left:calc(56px + var(--in));color:var(--text-2);font-weight:500}
 @container (max-width:420px){
   .traces-page .tv-x{display:none}
 }
+/* in the step's header the reason is a chip of the measures line; a long one is cut with an ellipsis */
+.sd .sd-meta > .tv-why{display:block;line-height:22px;text-overflow:ellipsis}
 
 /* a call node's panel is the calls screen's; tv-cp only lends it the calls styles */
 .traces-page .tv-cp{display:contents}
@@ -127,6 +130,9 @@
 /* why the trace failed, in a sentence, over its steps */
 .trb-why{flex:none;margin:0;padding:0 14px 8px 16px;font-size:12px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
 .trb-why.top,.trb-pick{display:none}
+/* the trace's id in the peek's bar is its first letters, so when it started and whose it is stay in view; the
+   whole id is what a press copies */
+.trp .trp-id{max-width:96px}
 .trb-steps > :not(.trb-head,.trb-why){flex:1;min-height:0;overflow:auto}
 /* the picked step scrolls in its own box. The box has no padding, so the tabs that stay at its top draw their
    hairline from edge to edge; the step's parts are padded instead. The tabs take the peek's own surface. */
@@ -142,8 +148,9 @@
 .trb-steps .tv-tm-row button{padding-top:6px;padding-bottom:8px}
 /* the peek while its trace loads, fails or has no step */
 .tp-state{flex:1;min-height:160px}
-/* a laptop: the steps give the picked step the width their title line can spare, and indent by less */
-@media (min-width:768px) and (max-width:1439px){
+/* under 1280px the steps give the picked step the width their title line can spare, and indent by less; from
+   1280px a row holds its time, its tokens and its cost whole */
+@media (min-width:768px) and (max-width:1279px){
   .trb-steps{flex-basis:264px}
   .trb-steps .tv-row{--step:14px}
 }
@@ -173,10 +180,10 @@
   .trb-pick-b b{min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .trb-pick-b small{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap}
   .trb-pick-b > svg{flex:none;color:var(--muted);transition:transform 180ms var(--ease)}
-  .trb.menu .trb-pick-b > svg{transform:rotate(180deg)}
+  .trb.picking .trb-pick-b > svg{transform:rotate(180deg)}
   .trb-pick .trb-prev svg{transform:rotate(180deg)}
   .trb-steps{display:none;flex:0 1 auto;max-height:60%;border-right:0;border-bottom:1px solid var(--line)}
-  .trb.menu .trb-steps{display:flex}
+  .trb.picking .trb-steps{display:flex}
   .trb.all .trb-steps{display:flex;flex:1;max-height:none;border-bottom:0}
   .trb-detail .sd-top{padding:0 16px}
   .trb-detail .sd-h{margin-right:-8px}

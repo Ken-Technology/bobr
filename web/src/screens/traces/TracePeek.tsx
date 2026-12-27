@@ -11,7 +11,7 @@
 import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
 import { utcWhen } from '../../lib/format';
 import { href, replaceHash, useRoute } from '../../shell/route';
-import { EmptyState, ErrorState, Icon, Segmented } from '../../ui/kit';
+import { EmptyState, ErrorState, Icon, IdChip, Segmented } from '../../ui/kit';
 import { Peek } from '../../ui/Peek';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
@@ -95,12 +95,15 @@ export function TracePeek({ traceId, span, tab, position, onPrev, onNext, onClos
         } />
     );
   }
-  const full = `${href('traces', 't', traceId)}${span ? `?span=${encodeURIComponent(span)}` : ''}`;
+  // The full page opens at the step the address names. A span= that names no step of this trace shows the
+  // first step here, so the link does not carry it on.
+  const named = !!span && (!detail || detail.spans.some((s) => s.span_id === span) || detail.calls.some((c) => c.node_id === span || c.call_id === span));
+  const full = `${href('traces', 't', traceId)}${named ? `?span=${encodeURIComponent(span)}` : ''}`;
   const t = detail?.trace;
   return (
     <Peek className="flush trp" size="wide" title={t?.name || traceId} position={position} onPrev={onPrev} onNext={onNext} onClose={onClose} expandHref={full}
       status={t && <StatusMark value={t.status} ended />}
-      idChip={traceId}
+      idChip={<IdChip className="trp-id" value={traceId} label="trace id" />}
       meta={t && (
         <>
           <span title="Started, UTC">{utcWhen(t.started_at, new Date())}</span>

@@ -273,7 +273,7 @@ export function TraceBody({ traceId, detail, view, focus, mode, head, tab, onTab
   const row = item && rowOf(item);
   const why = whyOf(detail);
   return (
-    <div className={`traces-page trb${view === 'graph' ? ' all' : ''}${menu ? ' menu' : ''}`}>
+    <div className={`traces-page trb${view === 'graph' ? ' all' : ''}${menu ? ' picking' : ''}`}>
       {why && <p className="trb-why top">{why}</p>}
       {view !== 'graph' && row && (
         <div className="trb-pick">
