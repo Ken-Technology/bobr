@@ -274,6 +274,51 @@ describe('shell', () => {
     expect(screen.queryByRole('dialog', { name: 'More' })).toBeTruthy();
   });
 
+  it('closes the More sheet when Ctrl+K opens the palette over it, so Escape closes the palette and More has the focus', async () => {
+    onPhone();
+    const { user } = renderWithApp();
+    const bar = await screen.findByRole('navigation', { name: 'Sections on phone' });
+    const more = within(bar).getByRole('button', { name: 'More' });
+    await user.click(more);
+    expect(screen.getByRole('dialog', { name: 'More' })).toBeTruthy();
+    await user.keyboard('{Control>}k{/Control}');
+    const field = await screen.findByRole('combobox', { name: 'Search' });
+    // One thing is open: the palette. The sheet under it would hear Escape first and take the focus out of the field.
+    expect(screen.queryByRole('dialog', { name: 'More' })).toBeNull();
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(field);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search' })).toBeNull());
+    expect(document.activeElement).toBe(more);
+  });
+
+  it('follows the device once signed in, with no theme switch on the page', async () => {
+    // The device's setting, and a window wider than a phone.
+    const device = { light: false, listeners: new Set<() => void>() };
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => {
+      const theme = query === '(prefers-color-scheme: light)';
+      return {
+        get matches() {
+          return theme && device.light;
+        },
+        addEventListener: (_: string, fn: () => void) => theme && device.listeners.add(fn),
+        removeEventListener: (_: string, fn: () => void) => theme && device.listeners.delete(fn),
+      };
+    }));
+    renderWithApp();
+    await screen.findByRole('complementary');
+    // Neither the account menu nor the More sheet is open: nothing on the page shows the theme.
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Theme' })).toBeNull();
+    expect(document.documentElement.classList.contains('light')).toBe(false);
+    device.light = true;
+    act(() => device.listeners.forEach((fn) => fn()));
+    expect(document.documentElement.classList.contains('light')).toBe(true);
+    device.light = false;
+    act(() => device.listeners.forEach((fn) => fn()));
+    expect([...document.documentElement.classList]).toEqual(['dark']);
+  });
+
   it('scrolls only the More list, fading its foot while more is below, under a pinned theme and Sign out', async () => {
     // jsdom lays nothing out: every element says it is 600px tall with 400px showing.
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(600);

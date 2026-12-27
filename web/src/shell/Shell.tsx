@@ -370,6 +370,9 @@ export function Shell() {
   const searchButton = useRef<HTMLButtonElement>(null);
   const openPalette = useCallback(() => setPalette(true), []);
   const phone = usePhone();
+  // The theme follows the device while the person has picked none, and something on the page must read it for
+  // that: the switches are in the account menu and the More sheet, which are closed most of the time.
+  useTheme();
   const moved = redirectFor(route);
   // An old address goes to its new place before anything draws.
   useLayoutEffect(() => {
@@ -391,11 +394,14 @@ export function Shell() {
   // A new page closes the More sheet.
   useEffect(() => setMore(false), [route.path]);
 
-  // Cmd+K, or Ctrl+K, opens the palette from anywhere, and closes it again.
+  // Cmd+K, or Ctrl+K, opens the palette from anywhere, and closes it again. It closes the More sheet as the
+  // sheet's Search row does: left open under the palette, the sheet would take the palette's Escape and move
+  // the focus out of its field.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
       e.preventDefault();
+      setMore(false);
       setPalette((open) => !open);
     };
     window.addEventListener('keydown', onKey);

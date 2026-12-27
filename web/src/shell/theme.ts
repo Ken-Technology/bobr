@@ -16,6 +16,14 @@ function current(): Theme {
   return document.documentElement.classList.contains('light') ? 'light' : 'dark';
 }
 
+// show switches the class. Only the theme's two words change: a class another part of the page put on <html>
+// (the kit page's kit-tall) stays.
+function show(t: Theme): void {
+  const classes = document.documentElement.classList;
+  classes.remove(t === 'light' ? 'dark' : 'light');
+  classes.add(t);
+}
+
 // picked reports a theme the person chose: one the address names, or one kept in localStorage.
 function picked(): boolean {
   const named = (v: string | null) => v === 'light' || v === 'dark';
@@ -33,14 +41,15 @@ function followDevice(): () => void {
   if (!m) return () => undefined;
   const onChange = () => {
     if (picked()) return;
-    document.documentElement.className = m.matches ? 'light' : 'dark';
+    show(m.matches ? 'light' : 'dark');
     for (const fn of listeners) fn();
   };
   m.addEventListener('change', onChange);
   return () => m.removeEventListener('change', onChange);
 }
 
-// The device is listened to while something on the page shows the theme, once however many do.
+// The device is listened to while something on the page reads the theme, once however many do. The shell reads it
+// for as long as a person is signed in, and the sign-in screen's switch before that.
 function subscribe(fn: () => void): () => void {
   listeners.add(fn);
   if (listeners.size === 1) stopFollowing = followDevice();
@@ -55,7 +64,7 @@ function subscribe(fn: () => void): () => void {
 
 // setTheme switches the theme, keeps it in localStorage and, when the query names a theme, rewrites it.
 export function setTheme(t: Theme): void {
-  document.documentElement.className = t;
+  show(t);
   try {
     localStorage.setItem('bobr-theme', t);
   } catch {

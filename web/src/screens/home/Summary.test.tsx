@@ -11,7 +11,7 @@ import { renderSettled } from '../../test/render';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
 import { type BudgetList, shownState, STATE_LABEL, STATE_WORDS, usedText } from '../budgets/budgets';
 import { kindOf } from '../keys/spenders';
-import type { TraceSummary } from '../traces/list';
+import { summaryStatus, type TraceSummary } from '../traces/list';
 import { agentRows, budgetRows, operationRows, tilesOf } from './summary';
 
 const demo = Object.values(import.meta.glob<{ fixtures?: FixtureRoute[] }>('../*/fixtures.ts', { eager: true })).flatMap((m) => m.fixtures ?? []);
@@ -39,6 +39,8 @@ const callerSpend = (calls: Sent[]) => calls.find((c) => c.path === '/admin/v1/s
 const OWN = ['/admin/v1/objects/vendor', '/admin/v1/objects/model', '/admin/v1/calls', '/admin/v1/keys', '/admin/v1/budgets', '/admin/v1/eval/runs',
   '/admin/v1/query', '/admin/v1/spend', '/admin/v1/traces'];
 const sent = (calls: Sent[]) => calls.filter((c) => OWN.includes(c.path)).map((c) => `${c.method} ${c.path}${c.query.get('by') ? `?by=${c.query.get('by')}` : ''}`);
+// A trace's mark by the status the trace list gives its row.
+const MARK: Record<string, string> = { ok: 'Success', error: 'Error', recovered: 'Recovered' };
 const TABLES = ['Agents by spend this week', 'Operations by spend this week', 'Recent traces', 'Budgets nearest their limit'];
 
 describe("Home's summary on the demo", () => {
@@ -96,7 +98,7 @@ describe("Home's summary on the demo", () => {
     const name = TABLES[2];
     expect(headers(name)).toEqual(['Status', 'Trace', 'Duration', 'Cost', 'Started']);
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), link(r).getAttribute('href')])).toEqual(traces.map((t) => [
-      t.status === 'error' ? 'Error' : 'Success', t.name || t.trace_id,
+      MARK[summaryStatus(t)], t.name || t.trace_id,
       t.failed_steps.length === 0 ? undefined : t.failed_steps.length === 1 ? t.failed_steps[0] : `${t.failed_steps[0]} +${count(t.failed_steps.length - 1)}`,
       `#/traces?peek=${t.trace_id}`,
     ]));
@@ -243,6 +245,20 @@ describe("Home's summary on a project with less", () => {
     expect([markOf(row), toneOf(row), row.querySelector('.hm-bar')!.className, row.querySelector('.hm-used small')!.textContent]).toEqual(
       ['Blocking', 'fail', 'hm-bar fail', '$50.00 of $50.00, blocking']);
     expect(valueOf(row, 3)).toBe('Jan 1');
+  });
+
+  it('gives a trace the status the trace list gives it: recovered in amber when a step under it failed, an error when it failed itself', async () => {
+    const recovered = { ...TRACE, trace_id: 't2', name: 'invoke_agent support-bot', status: 'error', failed_steps: ['execute_tool refund'] };
+    const own = { ...TRACE, trace_id: 't3', name: 'invoke_agent billing-bot', status: 'error', failed_steps: ['execute_tool charge', 'invoke_agent billing-bot'] };
+    const bare = { ...TRACE, trace_id: 't4', name: 'support.reply', status: 'error', failed_steps: [] };
+    await renderSettled({ hash: '#/home', routes: withRoute('/admin/v1/traces', { traces: [recovered, own, bare, TRACE] }) });
+    // The row opens beside the trace list, whose row for the same trace says the same: the list's own rule.
+    expect(rowsOf('Recent traces').map((r) => [markOf(r), toneOf(r), nameOf(r), whyOf(r)])).toEqual([
+      ['Recovered', 'warn', 'invoke_agent support-bot', 'execute_tool refund'],
+      ['Error', 'fail', 'invoke_agent billing-bot', 'execute_tool charge +1'],
+      ['Error', 'fail', 'support.reply', undefined],
+      ['Success', 'ok', 'support.answer', undefined],
+    ]);
   });
 
   it('marks an agent and an operation that are not green, and says why after the name', async () => {
