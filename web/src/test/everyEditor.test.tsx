@@ -178,6 +178,8 @@ const PATHS: Path[] = [
       await within(drawer).findByLabelText('Note (optional)');
       return drawer;
     } },
+  // New key: web/src/screens/keys.
+  { screen: 'keys', name: 'new key', route: '#/keys', open: (u) => pressThen(u, 'New key', 'New key') },
 ];
 
 describe('every create and edit path opens on a form', () => {

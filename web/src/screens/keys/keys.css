@@ -1,54 +1,52 @@
 /* Copyright 2026 The bobr Authors */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-/* Keys and agents. Every rule sits under .ky, the screen's root, or .nk-form, the New key dialog's form, so
-   nothing reaches another screen.
-   The table itself is the shared DataTable (styles/datatable.css). */
+/* Agents, API keys and People: one list under three tabs. Every rule sits under .ky, the screen's root, or
+   .nk-form, the New key sheet's form, so nothing reaches another screen. The toolbar, the list's box and the table
+   are the kit's (styles/toolbar.css, listbody.css, datatable.css). */
 .ky{display:flex;flex-direction:column;flex:1;min-height:0}
-.ky .ky-filter{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+/* the lines under the table, inside the list's scroll box, with the table's side padding */
+.ky .ky-notes{padding:4px 20px 16px}
+.ky .ky-notes:empty{display:none}
 .ky .ky-foot{color:var(--muted);font-size:12.5px;margin:8px 0 0}
 .ky .ky-failed{display:flex;align-items:center;gap:8px;color:var(--text-2)}
-.ky .ky-hint{margin:16px 0 0;font-size:12.5px;color:var(--muted)}
 
-/* a row's cells: the name and the you pill, the role and what the key is bound to, a date. The created date
-   and its "by" each keep to one line (ky-ell), the "by" under the date with only the part of an email before
-   its @ (its hover has it all) and cut at 108 px, so the table and its Last used column fit the card at
-   1280 px; the revoked one wraps, or the Revoked filter's two dates a row widen the table past its card. A name
-   is mono at the text's weight, a link (ent) to the caller's calls this month */
+/* a row's cells, each one line: the name and the you pill, a date, the client, the role, the quota, the error
+   rate. A name is plain text at the text's weight, a link (ent) to the caller's calls this month */
 .ky .ky-name{display:flex;align-items:center;gap:6px;min-width:0}
 .ky .ky-nw{white-space:nowrap}
 .ky .ky-ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ky .ky-when{display:block;max-width:260px}
-.ky .ky-when > .ky-ell{display:block}
-.ky .ky-by{font-size:12px;color:var(--muted)}
-.ky .ky-at{display:none}
-@media (min-width:768px){.ky .ky-when > .ky-by{max-width:108px}}
-.ky .ky-bound{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+/* a header only a screen reader and the columns menu read: the status column is as narrow as its icon */
+.ky .ky-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* a client: its icon, muted, then its words */
+.ky .ky-client{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ky .ky-client > svg{flex:none;color:var(--muted)}
+/* an error rate that is the row's problem */
+.ky .ky-bad{color:var(--red)}
+/* the role: one chip, then how much more binds the key */
+.ky .ky-role{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ky .ky-more{font-size:12px;color:var(--muted)}
+/* the quota is one link, its bar over its line; the bar keeps a width in a cell that has none of its own */
+.ky .ky-quota{display:block;min-width:120px;max-width:180px;color:inherit;text-decoration:none}
 
 /* the revoke drawer's words; the drawer draws in place, under .ky */
 .ky .ky-plain{margin:0;font-size:13.5px;overflow-wrap:anywhere}
 .ky .ky-warn{margin:0;font-size:13px;color:var(--amber);font-weight:500}
 
-/* a grant wraps inside its pill rather than widen the Role column, so the table keeps to its card at 1280 px with
-   every header on one line: its words and name flow as one line of text (a pill is a flex box, whose parts would
-   wrap apart), and a name breaks only when it alone is wider than the pill. One line is still 20px high */
+/* a grant as a pill (GrantPill, grants.tsx) wraps inside its pill rather than widen it: its words and name flow as one line of text
+   (a pill is a flex box, whose parts would wrap apart), and a name breaks only when it alone is wider than the
+   pill. One line is still 20px high */
 .ky .pill.ky-grant{display:inline-block;height:auto;max-width:100%;padding:3px 8px;border-radius:10px;line-height:14px;white-space:normal;overflow-wrap:anywhere;flex:0 1 auto}
 
 @media (max-width:767px){
-  /* who made a key shows whole, the domain of an email too, as a phone has no hover */
-  .ky .ky-at{display:inline}
-  /* a phone card's lines wrap: a date line is not cut, nor who made the key under it, as a phone has no hover */
-  .ky .ky-when{max-width:none;white-space:normal}
-  .ky .ky-when > .ky-ell{white-space:normal;overflow-wrap:anywhere}
-  .ky .ky-filter .seg{overflow-x:auto;max-width:100%}
-  /* the quota's amount over its bar, so the Quota label lines up with the amount */
-  .ky .qt .qt-t{order:-1}
+  .ky .ky-notes{padding:4px 16px 16px}
+  .ky .ky-quota{min-width:0}
 }
 
-/* the New key dialog: the roles are choices with their line, the chosen one outlined in violet */
-.nk-form{display:flex;flex-direction:column;gap:16px}
+/* the New key sheet: its sections space the fields; the roles are choices with their line, the chosen one outlined
+   in violet. The legend of the roles names the group for a screen reader only: the section's title says it to the eye */
 .nk-form .nk-roles{display:flex;flex-direction:column;gap:8px;min-width:0;margin:0;padding:0;border:0}
-.nk-form .nk-roles legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:500;color:var(--text-2)}
+.nk-form .nk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .nk-form .nk-role{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
 .nk-form .nk-role:has(input:checked){border-color:var(--violet)}
 .nk-form .nk-role input{margin:3px 0 0;flex:none;accent-color:var(--violet)}

@@ -1,17 +1,18 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// New key: a name, a role, a tenant for a call key and an optional note. The key is shown once, then gone
-// with the dialog.
+// New key: a sheet with a name, a role, a tenant for a call key and an optional note. The key is shown once,
+// then gone with the sheet.
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { Role4Key } from '../../api/types';
 import { headerProblem, NAME } from '../../lib/objects';
 import { formerNameProblem } from '../../lib/renames';
-import { Dialog } from '../../ui/form';
+import { Section } from '../../ui/form';
 import { Button, Field, Pill } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
+import { Sheet } from '../../ui/Sheet';
 import { ShownOnce } from '../agents/Agents';
 
 type CreateKeyResponse = components['schemas']['CreateKeyResponse'];
@@ -29,9 +30,9 @@ const BAD_NOTE = 'Keep the note under 1000 bytes, on one line.';
 
 interface Problems { name?: string; note?: string; form?: string }
 
-// NewKeyDialog makes a key of any role. onCreated runs when the made key's dialog closes, or when the key
-// is made after the dialog closed, so the list can read again; the key itself lives only in this
-// component's state.
+// NewKeyDialog makes a key of any role, in a sheet. onCreated runs when the made key's sheet closes, or when
+// the key is made after the sheet closed, so the list can read again; the key itself lives only in this
+// component's state. A key made here is for no client: the request never names one.
 export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreated(): void }) {
   const id = useId();
   const [name, setName] = useState('');
@@ -63,7 +64,7 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
     setBusy(true);
     try {
       const res = await api.send<CreateKeyResponse>('POST', '/admin/v1/keys', body, { reason: why || undefined });
-      // A key made after the dialog closed still exists: the list reads it, and only its one showing is lost.
+      // A key made after the sheet closed still exists: the list reads it, and only its one showing is lost.
       if (live.current) setMade(res.key);
       else onCreated();
     } catch (err) {
@@ -80,54 +81,56 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
       onCreated();
       onClose();
     };
-    // Done takes the focus from Create key, which is gone, so Escape and Tab stay in the dialog. Its key makes
-    // it a new button, not Cancel's reused, so autoFocus runs.
+    // Nothing is left to cancel once the key exists: the outline button closes, as the chevron does. Done takes
+    // the focus from Create key, which is gone, so Escape and Tab stay in the sheet; its key makes it a new
+    // button, so autoFocus runs.
     return (
-      <Dialog title="New key" onClose={done} actions={<Button key="done" variant="primary" autoFocus onClick={done}>Done</Button>}>
+      <Sheet title="New key" onClose={done} cancelLabel="Close" primary={<Button key="done" variant="primary" autoFocus onClick={done}>Done</Button>}>
         <ShownOnce value={made} />
-      </Dialog>
+      </Sheet>
     );
   }
   return (
-    <Dialog
+    <Sheet
       title="New key"
       onClose={onClose}
-      actions={(
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form={`${id}-form`} disabled={busy}>{busy ? 'Creating...' : 'Create key'}</Button>
-        </>
-      )}
+      // The one filled button waits for the one required field.
+      primary={<Button variant="primary" type="submit" form={`${id}-form`} disabled={busy || !name.trim()}>{busy ? 'Creating...' : 'Create key'}</Button>}
     >
       <form id={`${id}-form`} className="nk-form" onSubmit={(e) => void submit(e)} noValidate>
-        <Field label="Name" error={problems.name}>
-          <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <fieldset className="nk-roles">
-          <legend>Role</legend>
-          {ROLES.map((r) => (
-            <label key={r.role} className="nk-role">
-              <input type="radio" name={`${id}-role`} value={r.role} checked={role === r.role} onChange={() => setRole(r.role)}
-                aria-labelledby={`${id}-${r.role}`} aria-describedby={`${id}-${r.role}-d`} />
-              <span className="nk-role-b">
-                <span className="nk-role-t" id={`${id}-${r.role}`}>
-                  <span className="mono">{r.role}</span>
-                  {r.tag && <Pill tone="neutral">{r.tag}</Pill>}
-                </span>
-                <span className="nk-role-d" id={`${id}-${r.role}-d`}>{r.text}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {role === 'call' && (
-          <Field label="Tenant (optional)" hint="Binds the key to one tenant: it then calls for that tenant only.">
-            <input className="input mono" value={tenant} placeholder="tenant-a" autoComplete="off" spellCheck={false}
-              onChange={(e) => setTenant(e.target.value)} />
+        <Section title="Key" hint="Its name shows in the lists and on its calls. The note says why it exists.">
+          <Field label="Name" error={problems.name}>
+            <input className="input mono" value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} />
           </Field>
-        )}
-        <NoteField value={note} onChange={setNote} error={problems.note} />
+          <NoteField value={note} onChange={setNote} error={problems.note} />
+        </Section>
+        <Section title="Role" hint="What the key may do.">
+          <fieldset className="nk-roles">
+            {/* The section's title says "Role" to the eye; the legend names the group of radios. */}
+            <legend className="nk-sr">Role</legend>
+            {ROLES.map((r) => (
+              <label key={r.role} className="nk-role">
+                <input type="radio" name={`${id}-role`} value={r.role} checked={role === r.role} onChange={() => setRole(r.role)}
+                  aria-labelledby={`${id}-${r.role}`} aria-describedby={`${id}-${r.role}-d`} />
+                <span className="nk-role-b">
+                  <span className="nk-role-t" id={`${id}-${r.role}`}>
+                    <span className="mono">{r.role}</span>
+                    {r.tag && <Pill tone="neutral">{r.tag}</Pill>}
+                  </span>
+                  <span className="nk-role-d" id={`${id}-${r.role}-d`}>{r.text}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {role === 'call' && (
+            <Field label="Tenant (optional)" hint="Binds the key to one tenant: it then calls for that tenant only.">
+              <input className="input mono" value={tenant} placeholder="tenant-a" autoComplete="off" spellCheck={false}
+                onChange={(e) => setTenant(e.target.value)} />
+            </Field>
+          )}
+        </Section>
         {problems.form && <p className="nk-err" role="alert">{problems.form}</p>}
       </form>
-    </Dialog>
+    </Sheet>
   );
 }

@@ -37,7 +37,9 @@ export const SECTIONS: Section[] = [
   {
     key: 'agents', label: 'Agents', icon: 'bot', group: 2, bar: 4,
     tabs: [
-      { path: 'keys', label: 'API keys', icon: 'key' },
+      { path: 'agents', label: 'Agents' },
+      { path: 'keys', label: 'API keys', role: 'admin', icon: 'key' },
+      { path: 'people', label: 'People', role: 'admin', icon: 'users' },
     ],
   },
   {
