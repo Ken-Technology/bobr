@@ -23,55 +23,34 @@
 .spend .spend-num:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .spend .spend-unpriced{display:flex;align-items:center;gap:6px;margin:-8px 0 20px;font-size:13px;color:var(--muted)}
 
-/* budgets near a limit, under the month's figures: a row each, its name, its state and its bar with what it spent, as
-   the Budgets list draws them (the rows sit in .bud for its bar), then a link to that list */
+/* budgets near a limit, under the month's figures: a row each, as a row of the Budgets list reads (the rows sit in
+   .bud for its bar and its scope): the state's mark first, the name, what it counts, when it starts again and its
+   bar with what it spent; then a link to that list */
 .spend .sp-near{margin-bottom:16px}
 .spend .sp-near-list{display:block}
-.spend .sp-near-row{display:grid;grid-template-columns:minmax(0,1fr) 150px minmax(0,260px);gap:16px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.spend .sp-near-row{display:grid;grid-template-columns:16px minmax(0,1.2fr) minmax(0,1fr) 120px minmax(0,260px);gap:12px;align-items:center;min-height:52px;padding:8px 16px;border-top:1px solid var(--line);font-size:13.5px}
 .spend .sp-near-name{overflow-wrap:anywhere}
+.spend .sp-near-row .bud-scope{min-width:0;max-width:none}
+.spend .sp-near-resets{color:var(--text-2);white-space:nowrap}
 .spend .sp-near-used{display:flex;flex-direction:column;gap:5px;min-width:0}
 .spend .sp-near-foot{padding:10px 16px 12px;border-top:1px solid var(--line)}
 
-/* daily chart */
-.spend .spend-legend{display:flex;gap:16px;font-size:12px;color:var(--muted)}
-.spend .spend-legend span{display:inline-flex;align-items:center;gap:6px}
-.spend .spend-legend i{display:inline-block;width:14px;height:2px;border-radius:2px;background:var(--text)}
-.spend .spend-legend i.prev{background:none;border-top:2px dashed var(--faint);height:0}
-.spend .spend-chart-wrap{position:relative;padding:4px 12px 8px 4px}
-.spend .spend-chart svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
-.spend .spend-chart text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
-.spend .spend-hit{cursor:pointer}
-.spend .g-line{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
-.spend .g-prev{fill:none;stroke:var(--faint);stroke-width:1.5;stroke-dasharray:3 4;opacity:.8}
-.spend .g-cur{fill:none;stroke:var(--text);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
-.spend .g-area{fill:var(--text);opacity:.06}
-/* today, a partial day: a hollow dot with "Today so far" beside it, and no line to it */
-.spend .g-now{fill:var(--surface);stroke:var(--text);stroke-width:2}
-.spend .g-nowlbl{fill:var(--faint);font-size:11px}
-.spend .g-dot{fill:var(--text);stroke:var(--surface);stroke-width:2.5}
-.spend .g-dot2{fill:var(--surface);stroke:var(--faint);stroke-width:1.5}
-.spend .g-hair{stroke:var(--text);stroke-opacity:.18;stroke-width:1}
-.spend .spend-tip{position:absolute;pointer-events:none;background:var(--raised);box-shadow:var(--sh-menu);border-radius:10px;padding:8px 10px;font-size:12px;min-width:150px;opacity:0;transition:opacity 150ms var(--ease);z-index:3}
-.spend .spend-tip.on{opacity:1}
-.spend .spend-tip .r{display:flex;align-items:center;gap:8px;justify-content:space-between}
-.spend .spend-tip .r span:first-child{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
-.spend .spend-tip .r b{font-weight:500}
-.spend .spend-tip .k1,.spend .spend-tip .k2{width:8px;height:2px;border-radius:2px;background:var(--text)}
-.spend .spend-tip .k2{background:var(--faint)}
-.spend .spend-tip .d{font-weight:500;margin-bottom:4px}
+/* the daily chart is the kit's chart card and line chart (ui/ChartCard.tsx, ui/charts): no rule of its own here */
 .spend .spend-gap{height:16px}
 
 /* breakdown: the kit's table in the card. The columns menu and the row height close the card's header 2px apart, as
-   at the end of a toolbar. A name is plain text, a link to its record's page or words for a caller and a variant,
-   with the button that shows it on the chart beside it. The table cuts a title only when its cell is text alone, so
-   the name cuts itself the same way: one line, an ellipsis, 320px at most. The row of the key on the chart (sp-on,
-   through the table's rowClass) is a selection: the violet tint and the violet edge, as the kit's open row has. */
+   at the end of a toolbar. A name is plain text, a link to its record's page or words for a caller and a variant.
+   The table cuts a title only when its cell is text alone, so the name cuts itself the same way: one line, an
+   ellipsis, 320px at most. The last column holds the button that shows a key on the chart. The row of the key on
+   the chart (sp-on, through the table's rowClass) is a selection: the violet tint and the violet edge, as the
+   kit's open row has. */
 .spend .sp-tools{display:inline-flex;align-items:center;gap:2px;flex:none}
 /* the list body ends the card: its footer and its last row keep inside the card's corners */
 .spend .sp-bd{border-radius:0 0 10px 10px}
-.spend .sp-nm{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%;vertical-align:middle}
-.spend .sp-key{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.spend .sp-pick{flex:none;width:26px;height:26px}
+.spend .sp-key{display:inline-block;vertical-align:bottom;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the button's padding hangs over the column's edges, so its icon ends where the header's word does */
+.spend .sp-pick{margin-inline:-10px}
+.spend .sp-pick-w{display:none}
 .spend .sp-pick[aria-pressed="true"]{color:var(--violet)}
 .spend .sp-bd .sp-on{background:var(--violet-row)}
 .spend .sp-bd .sp-on > :first-child{box-shadow:inset 2px 0 0 var(--violet)}
@@ -87,6 +66,7 @@
   /* a phone row is two lines: the name has the first line's room, the edge is the row's own, and the share is its
      number */
   .spend .sp-key{max-width:100%}
+  .spend .sp-pick-w{display:inline}
   .spend .sp-bd .sp-on{box-shadow:inset 2px 0 0 var(--violet)}
   .spend .sp-bd .sp-on > :first-child{box-shadow:none}
   .spend .sp-bar{display:none}
@@ -94,6 +74,9 @@
      header the two menus end the title's line and the select takes the next one whole. */
   .spend .card-h{flex-wrap:wrap;padding:12px 16px 4px}
   .spend .sp-by{order:1}
-  .spend .sp-near-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;padding:10px 16px}
-  .spend .sp-near-used{grid-column:1 / -1}
+  /* the mark, the name and the reset on the first line, what it counts and the bar under the name */
+  .spend .sp-near-row{grid-template-columns:16px minmax(0,1fr) auto;gap:6px 10px;padding:10px 16px}
+  .spend .sp-near-name{grid-area:1 / 2}
+  .spend .sp-near-resets{grid-area:1 / 3}
+  .spend .sp-near-row .bud-scope,.spend .sp-near-used{grid-column:2 / -1}
 }

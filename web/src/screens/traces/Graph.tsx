@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Graph is the trace view's Graph tab: the trace's agent graph from GET .../graph, laid out by
-// graphLayout and drawn in one SVG. The drawing opens at its own size: a unit of the layout is a pixel, so a
-// node's text is the page's size, and a graph larger than its box scrolls in it. Dragging pans by scrolling the
-// box; a pinch, or the wheel with Ctrl or Cmd held, zooms in, up to four times, and never under the drawing's own
-// size. "Fit" is the overview: it scales a graph larger than its box down until the whole of it shows, to a
-// twentieth of its size at most, and the wheel then zooms between that and four times. "Reset zoom" goes back to
-// the drawing's own size. A plain wheel scrolls, as it does over any box.
+// graphLayout and drawn in one SVG. A unit of the layout is a pixel, so at its own size a node's text is the
+// page's size. A graph that fits its box opens at that size. One that does not opens fitted to the box, so the
+// whole of it shows, down to half its size; a graph too large for that opens at half its size with the step that
+// failed, or else the first step, in the middle of the box, and scrolls. It never opens over its own size.
+// Dragging pans by scrolling the box; a pinch, or the wheel with Ctrl or Cmd held, zooms, up to four times the
+// drawing's size and never under the size it opened at. "Fit" is the overview: it scales a graph larger than its
+// box down until the whole of it shows, to a twentieth of its size at most, and the wheel then zooms between that
+// and four times. "Reset zoom" goes back to the drawing's own size. A plain wheel scrolls, as it does over any box.
+// A node starts with its status mark, as a row of the tree does, then the icon of its kind, from the tree's own
+// map (kindIcon), so a step has one icon in both views. The mark alone says that a step failed: the box and its
+// numbers take no red. A failing edge is red, and drawn over the others, so its line shows on a rail they share.
 // A node says what the tree's row of its step says: with the trace's detail at hand (detail), its name and its
 // cost are read by the tree's own rowOf, so a step that went through bobr is named by its span and its model,
 // and a step's cost holds the steps under it, in both views. A click, or Enter or Space on a focused node, opens
@@ -20,10 +25,11 @@ import { useApi } from '../../lib/useApi';
 import { Section } from '../../ui/form';
 import { Button, ErrorState, Icon, Kbd, Panel, Segmented } from '../../ui/kit';
 import { countText } from '../../ui/listTools';
+import { StatusMark } from '../../ui/StatusIcon';
 import { KeyValues } from '../../ui/ValueRows';
 import { type Layout, layoutGraph, NODE_H, NODE_W, type PlacedNode, type Point, type TraceGraph } from './graphLayout';
-import { buildTree, type TraceDetail, type TraceSpan, TYPE_ICON } from './traces';
-import { rowOf, type StepRow } from './TreeRow';
+import { buildTree, type TraceDetail } from './traces';
+import { kindIcon, rowOf, type StepRow, stepStatus } from './TreeRow';
 import './graph.css';
 
 type Mode = components['schemas']['GraphMode'];
@@ -35,7 +41,9 @@ const PAD = 24; // the room left round the graph
 const ZOOM = 1.1; // one wheel step
 const ZOOM_IN = 4; // the wheel takes the drawing from its own size up to this many times it
 const FIT_MIN = 0.05; // the smallest Fit draws a graph: a twentieth of its own size
-const NAME_X = 30, CHAR = 7.2; // where a node's name starts, and the width of a character at its size
+const OPEN_MIN = 0.5; // the smallest a graph opens: half its own size, where a node's name is still read
+const MARK_X = 10, KIND_X = 32; // where a node's status mark and its kind's icon start
+const NAME_X = 52, CHAR = 7.2; // where a node's name starts, and the width of a character at its size
 
 const fitOf = (l: Layout): Box => ({ x: -PAD, y: -PAD, w: l.width + 2 * PAD, h: l.height + 2 * PAD });
 const runs = (n: number) => countText(n, n, 'runs');
@@ -60,6 +68,42 @@ export function rowsOf(detail: Pick<TraceDetail, 'spans' | 'calls'>): Map<string
   return out;
 }
 
+// underOf is, for every step, how many steps under it failed, by the same ids: what makes a step that did not
+// fail itself "Recovered" in the tree. Rows are depth first, so a row's ancestors are the rows last seen at each
+// smaller depth.
+export function underOf(detail: Pick<TraceDetail, 'spans' | 'calls'>): Map<string, number> {
+  const out = new Map<string, number>();
+  const path: string[][] = [];
+  for (const item of buildTree(detail, new Set(['', ...detail.spans.map((s) => s.span_id)]))) {
+    if (item.kind === 'more') continue;
+    const node = item.kind === 'call' ? item.node : item.call;
+    const ids = [...(item.kind === 'span' ? [item.span.span_id] : []), ...(node ? [node.node_id] : [])];
+    path.length = item.depth;
+    for (const id of ids) out.set(id, 0);
+    if (rowOf(item).failed) for (const above of path) for (const id of above ?? []) out.set(id, (out.get(id) ?? 0) + 1);
+    path[item.depth] = ids;
+  }
+  return out;
+}
+
+// statusOfNode is a node's one status, as the tree marks its step. A node with a failed run is an error. One
+// whose runs went on after steps under them failed recovered, in the tree row's own words. One with a run that
+// has not ended is running. A node whose runs the trace's detail does not hold is read from the graph's count
+// of its errors alone.
+export function statusOfNode(v: GraphNode, rows?: Map<string, StepRow>, under?: Map<string, number>): { value: string; ended: boolean; label?: string } {
+  if (v.errors > 0) return { value: 'error', ended: true, label: v.count > 1 ? `${errors(v.errors)} in ${runs(v.count)}` : undefined };
+  const marks = v.span_ids.flatMap((id) => {
+    const row = rows?.get(id);
+    return row ? [stepStatus(row, under?.get(id))] : [];
+  });
+  return marks.find((m) => m.value === 'recovered') ?? marks.find((m) => !m.ended) ?? { value: 'ok', ended: true };
+}
+
+// firstSeen is the node a graph too large for its box opens at: the first step that failed, or else the root.
+function firstSeen(g: TraceGraph, l: Layout): string {
+  return g.nodes.find((v) => v.errors > 0)?.id ?? l.nodes.find((n) => n.layer === 0)?.id ?? '';
+}
+
 // Said is what a node says of its step: its name, and its cost when the step has one to show.
 export interface Said { name: string; cost?: number }
 
@@ -81,25 +125,28 @@ export function saidOf(v: GraphNode, rows?: Map<string, StepRow>): Said {
 const labelOf = (v: GraphNode, said: Said) =>
   `${said.name}, ${runs(v.count)}, ${errors(v.errors)}, ${duration(v.total_ms)} total${said.cost === undefined ? '' : `, ${money(said.cost)}`}${v.loop ? ', loop' : ''}`;
 
-function Node({ v, said, at, selected, onSelect }: { v: GraphNode; said: Said; at: PlacedNode; selected: boolean; onSelect(): void }) {
+type Mark = ReturnType<typeof statusOfNode>;
+
+function Node({ v, said, mark, at, selected, onSelect }: { v: GraphNode; said: Said; mark: Mark; at: PlacedNode; selected: boolean; onSelect(): void }) {
   const key = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     e.preventDefault();
     onSelect();
   };
-  const rect = [v.errors > 0 && 'graph-fail', selected && 'graph-selected'].filter(Boolean).join(' ') || undefined;
   return (
     <g className="graph-node" transform={`translate(${at.x} ${at.y})`} role="button" tabIndex={0} aria-label={labelOf(v, said)}
       aria-pressed={selected} onClick={onSelect} onKeyDown={key}>
-      <rect width={NODE_W} height={NODE_H} rx={10} className={rect} />
-      <Icon name={TYPE_ICON[v.type as TraceSpan['type']] ?? 'hist'} size={14} x={10} y={11} />
+      <rect width={NODE_W} height={NODE_H} rx={10} className={selected ? 'graph-selected' : undefined} />
+      {/* The kit's status mark is HTML, so it is drawn in the SVG's own box for it, at its own size. */}
+      <foreignObject className="graph-mark" x={MARK_X} y={10} width={16} height={16}><StatusMark {...mark} /></foreignObject>
+      <Icon name={kindIcon(v.type)} size={14} x={KIND_X} y={11} />
       <text className="graph-name" x={NAME_X} y={23}>
         <title>{said.name}</title>
         {cut(said.name, NAME_CHARS)}
       </text>
       <text className="graph-sub" x={10} y={43}>
         <tspan>{`×${count(v.count)}`}</tspan>
-        {v.errors > 0 && <tspan className="graph-err">{` · ${count(v.errors)} err`}</tspan>}
+        {v.errors > 0 && <tspan>{` · ${count(v.errors)} err`}</tspan>}
         <tspan>{` · ${duration(v.total_ms)}${said.cost === undefined ? '' : ` · ${money(said.cost)}`}`}</tspan>
       </text>
       {v.loop && (
@@ -143,9 +190,10 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
   const { data, error, reload } = useApi<TraceGraph>(`/admin/v1/traces/${encodeURIComponent(traceId)}/graph`, { mode });
   const layout = useMemo(() => data && layoutGraph(data), [data]);
   const rows = useMemo(() => detail && rowsOf(detail), [detail]);
+  const under = useMemo(() => detail && underOf(detail), [detail]);
   const [sel, setSel] = useState<string | null>(null);
-  // The zoom belongs to one layout: a new one (a mode change) starts at its own size. min is how small the wheel
-  // may make the drawing: its own size, or the scale Fit gave it.
+  // The zoom belongs to one layout: a new one (a mode change) opens as the first did. min is how small the wheel
+  // may make the drawing: its own size, or the scale it opened at or Fit gave it.
   const [zoomed, setZoomed] = useState<{ layout: Layout; k: number; min: number }>();
   const { k, min } = layout && zoomed?.layout === layout ? zoomed : { k: 1, min: 1 };
   const box = layout && fitOf(layout);
@@ -186,6 +234,33 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
     el.scrollLeft = (el.scrollLeft + a.x) * a.by - a.x;
     el.scrollTop = (el.scrollTop + a.y) * a.by - a.y;
   }, [k]);
+  // A graph opens fitted to its box, once for each layout (the first, and a mode's new one): at its own size
+  // when the whole of it shows at that size, else scaled down until it does, to OPEN_MIN at most. One too large
+  // for that opens at OPEN_MIN and scrolls, with the node to look at first (firstSeen) in the middle of the box.
+  // show is that node and the scale it is shown at: the scroll waits for the draw that has it, when the drawing
+  // has its new size. A box with no size fits nothing.
+  const show = useRef<{ id: string; k: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = canvas.current;
+    if (!el || show.current?.k !== k) return;
+    const at = layout?.nodes.find((n) => n.id === show.current?.id);
+    show.current = null;
+    if (!at) return;
+    el.scrollLeft = (at.x + NODE_W / 2 + PAD) * k - el.clientWidth / 2;
+    el.scrollTop = (at.y + NODE_H / 2 + PAD) * k - el.clientHeight / 2;
+  }, [k, layout]);
+  const opened = useRef<Layout | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = canvas.current;
+    if (!layout || !data || !el || opened.current === layout) return;
+    opened.current = layout;
+    const whole = fitOf(layout);
+    const room = el.clientWidth > 0 && el.clientHeight > 0 ? Math.min(el.clientWidth / whole.w, el.clientHeight / whole.h) : 1;
+    if (room >= 1) return;
+    const to = Math.max(OPEN_MIN, room);
+    if (to > room) show.current = { id: firstSeen(data, layout), k: to };
+    setZoomed({ layout, k: to, min: to });
+  }, [layout, data]);
   // React's wheel listener is passive, so the one that keeps the browser from zooming the whole page is added
   // here. Only a wheel with Ctrl or Cmd held zooms (a trackpad's pinch comes as one); any other scrolls the box.
   // A mouse step is 100 px or 3 lines; a trackpad's smaller steps zoom less.
@@ -264,15 +339,16 @@ export function Graph({ traceId, onOpenStep, detail }: { traceId: string; onOpen
               </marker>
             ))}
           </defs>
-          {layout.edges.map((e, i) => (
+          {/* The failing edges are drawn last: on a rail several edges share, the red one is the line seen. */}
+          {[false, true].map((failing) => layout.edges.map((e, i) => e.failing === failing && (
             <path key={i} d={e.path} strokeWidth={e.width} data-from={e.from} data-to={e.to} markerEnd={`url(#${arrow}${e.failing ? 'f' : ''})`}
-              className={['graph-edge', e.kind === 'next' && 'graph-edge-next', e.failing && 'graph-fail', e.arc && 'graph-arc'].filter(Boolean).join(' ')} />
-          ))}
+              className={['graph-edge', e.kind === 'next' && 'graph-edge-next', e.failing && 'graph-fail', e.arc && 'graph-arc', e.points && 'graph-elbow'].filter(Boolean).join(' ')} />
+          )))}
           {layout.edges.map((e, i) => e.count > 1 && (
             <text key={i} className="graph-count" x={e.label.x} y={e.label.y}>{count(e.count)}</text>
           ))}
           {data.nodes.map((v) => (
-            <Node key={v.id} v={v} said={saidOf(v, rows)} at={placed.get(v.id)!} selected={v.id === sel} onSelect={() => setSel(v.id)} />
+            <Node key={v.id} v={v} said={saidOf(v, rows)} mark={statusOfNode(v, rows, under)} at={placed.get(v.id)!} selected={v.id === sel} onSelect={() => setSel(v.id)} />
           ))}
         </svg>
       </div>

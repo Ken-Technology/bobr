@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderWithApp } from '../../test/render';
+import { NONE } from '../../lib/format';
+import { summary } from './fixtures_list';
 import type { SessionSummary, UserSummary } from './list';
 
 const NOW = new Date('2026-11-24T10:20:00Z');
@@ -50,23 +52,27 @@ describe('users', () => {
     expect(within(table).getAllByRole('columnheader').map((th) => th.textContent))
       .toEqual(['Status', 'User', 'Traces', 'Sessions', 'Cost', 'Errors', 'Last seen']);
     const rows = rowsOf(table);
+    // No errors is the table's dash, not a 0.
     expect(rows.map((r) => [within(r).getByRole('rowheader').textContent, ...cells(r)])).toEqual([
       ['user-7', '', '12', '2', '$0.05', '3', '2 h ago'],
-      ['user-8', '', '4', '1', '$1.25', '0', 'just now'],
+      ['user-8', '', '4', '1', '$1.25', NONE, 'just now'],
     ]);
-    expect(within(rows[0]).getByRole('img', { name: '3 errors' }).getAttribute('data-tone')).toBe('fail');
+    // Their failing traces could not be read here (the fixture has no trace route), so a user with errors is an
+    // error, as the server counts it.
+    expect((await within(rows[0]).findByRole('img', { name: '3 errors' })).getAttribute('data-tone')).toBe('fail');
     expect(within(rows[1]).getByRole('img', { name: 'No errors' }).getAttribute('data-tone')).toBe('ok');
-    // The errors and the cost are chips, as the trace list draws a row's measures.
-    const chipsOf = (row: HTMLElement) => [...row.querySelectorAll('td .chip')].map((c) => [c.textContent, c.classList.contains('fail')]);
-    expect(chipsOf(rows[0])).toEqual([['$0.05', false], ['3', true]]);
-    expect(chipsOf(rows[1])).toEqual([['$1.25', false], ['0', false]]);
+    // The totals are plain numbers at the right of their columns, the cost and the errors too: no chip.
+    expect(table.querySelector('td .chip')).toBeNull();
+    for (const row of rows) expect(within(row).getAllByRole('cell').slice(1, 5).map((c) => c.classList.contains('r'))).toEqual([true, true, true, true]);
     expect(table.querySelector('.dtbl-bad')).toBeNull();
     expect(within(rows[0]).getByRole('link', { name: 'user-7' }).getAttribute('href')).toBe('#/traces/users/user-7');
 
-    // the same toolbar as the sessions list: the scope, the range, the search, Add filter
+    // the same toolbar as the sessions list: the scope, the saved views, the range, the search, Add filter
     const bar = screen.getByRole('toolbar', { name: 'Users' });
+    expect(screen.getByRole('link', { name: 'Send a call' }).closest('.hdr-bar .acts')).toBeTruthy(); // the header's button, as on Traces
     const order = [
       within(bar).getByRole('group', { name: 'Scope' }),
+      within(bar).getByRole('button', { name: 'View: All traces' }),
       within(bar).getByRole('button', { name: 'Time range: Last 24 hours' }),
       within(bar).getByRole('textbox', { name: 'Search users' }),
       within(bar).getByRole('button', { name: 'Add filter' }),
@@ -93,6 +99,21 @@ describe('users', () => {
     expect(location.hash).toBe('#/traces/users?range=1h');
   });
 
+  it('a user\'s status is the worst of their traces: one whose failing traces all went on recovered', async () => {
+    // user-7 has three errors: two steps of one trace and one of another, and both traces went on.
+    const failing = [
+      summary(2, { user_id: 'user-7', status: 'error', errors: 2, failed_steps: ['search'], root_status: 'ok' }),
+      summary(3, { user_id: 'user-7', status: 'error', errors: 1, failed_steps: ['search'], root_status: 'ok' }),
+    ];
+    const traces: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: failing } }) };
+    const { calls } = renderWithApp({ routes: [traces, ...routes], hash: '#/traces/users' });
+    const table = await screen.findByRole('table', { name: 'Users' });
+    expect((await within(rowsOf(table)[0]).findByRole('img', { name: 'Recovered' })).getAttribute('data-tone')).toBe('warn');
+    expect(within(rowsOf(table)[1]).getByRole('img', { name: 'No errors' })).toBeTruthy();
+    const asked = calls.filter((c) => c.path === '/admin/v1/traces');
+    expect(asked.map((c) => [c.query.get('q'), c.query.get('limit')])).toEqual([['user:user-7 status:error', '200']]);
+  });
+
   it('a press on a row opens the user', async () => {
     const { user } = renderWithApp({ routes, hash: '#/traces/users' });
     const table = await screen.findByRole('table', { name: 'Users' });
@@ -105,8 +126,7 @@ describe('users', () => {
     const table = await screen.findByRole('table', { name: 'Users' });
     const cellOf = (header: string) => within(rowsOf(table)[0]).getAllByRole('cell').find((c) => c.querySelector('.dtbl-lbl')?.textContent === header)!;
     expect(cellOf('Last seen').classList.contains('dtbl-aside')).toBe(true);
-    for (const h of ['Traces', 'Sessions', 'Errors']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(true);
-    expect(cellOf('Cost').classList.contains('dtbl-named')).toBe(false); // its chip says dollars
+    for (const h of ['Traces', 'Sessions', 'Cost', 'Errors']) expect(cellOf(h).classList.contains('dtbl-named'), h).toBe(true);
   });
 
   it('Add filter and the search read the rows in the browser: the users route takes no filter', async () => {
@@ -159,7 +179,7 @@ describe('users', () => {
     expect(empty.querySelector('.empty-b')?.textContent).toBe('A user is every trace sent with the same user id.');
     expect([...empty.querySelectorAll('.empty-a > *')].map((a) => [a.textContent, a.getAttribute('href')]))
       .toEqual([['Show the last 30 days', '#/traces/users?range=30d']]);
-    expect(empty.querySelector('.empty-a > *')!.classList.contains('pri')).toBe(true);
+    expect(empty.querySelector('.empty-a > *')!.classList.contains('pri')).toBe(false); // the header's "Send a call" is the filled one
   });
 
   it('another range whose first page fails takes the rows of the range before away, and says what went wrong', async () => {
@@ -217,7 +237,7 @@ describe('users', () => {
     const header = screen.getByRole('heading', { name: 'user-7' }).closest('header')!;
     const crumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('link').at(-1)!;
     expect([crumb.textContent, crumb.getAttribute('href')]).toEqual(['Users', '#/traces/users']);
-    expect(within(header).getByText('3 errors')).toBeTruthy();
+    expect(await within(header).findByText('3 errors')).toBeTruthy(); // no trace route here: the count stands
     for (const name of ['Traces, 12', 'Errors, 3']) expect(screen.getByRole('link', { name })).toBeTruthy();
     for (const name of ['Sessions, 2', 'Cost, $0.05']) expect(screen.getByRole('group', { name })).toBeTruthy();
     expect(fact('First seen').textContent).toMatch(/^Nov 23, \d\d:\d\d UTC$/);
@@ -237,6 +257,29 @@ describe('users', () => {
     expect(within(table).getByRole('link', { name: 'sess-99' }).getAttribute('href')).toBe('#/traces/sessions/sess-99');
     expect(table.closest('.card')).toBeTruthy();
     expect(document.querySelector('.tl-section')).toBeNull();
+  });
+
+  it('a user\'s page marks the user and each session by the worst of their traces', async () => {
+    // user-7's three errors: one step of a trace in sess-42 and two of a trace outside any session; both went on.
+    const failing = [
+      summary(2, { user_id: 'user-7', session_id: 'sess-42', status: 'error', errors: 1, failed_steps: ['search'], root_status: 'ok' }),
+      summary(3, { user_id: 'user-7', session_id: undefined, status: 'error', errors: 2, failed_steps: ['search'], root_status: 'ok' }),
+    ];
+    const traces: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: failing } }) };
+    const { calls } = renderWithApp({ routes: [traces, ...routes], hash: '#/traces/users/user-7' });
+    const header = (await screen.findByRole('heading', { name: 'user-7' })).closest('header')!;
+    expect((await within(header).findByText('Recovered')).getAttribute('data-tone')).toBe('warn');
+    const rows = rowsOf(screen.getByRole('table', { name: 'Sessions' }));
+    expect((await within(rows[0]).findByRole('img', { name: 'Recovered' })).getAttribute('data-tone')).toBe('warn');
+    expect(within(rows[1]).getByRole('img', { name: 'No errors' })).toBeTruthy();
+    // The reads are this user's failing traces, and those of their one session with an error. A session's count holds
+    // every trace of it while the user was active, whoever's it is, so its read is not narrowed to this user.
+    const asked = calls.filter((c) => c.path === '/admin/v1/traces');
+    const until = new Date(Date.parse(U7.last_at) + 1).toISOString();
+    expect(asked.map((c) => c.query.get('until'))).toEqual([until, until]);
+    expect(asked.map((c) => [c.query.get('q'), c.query.get('since')])).toEqual([
+      ['user:user-7 status:error', '2026-11-23T12:00:00Z'], ['session:sess-42 status:error', '2026-11-23T12:00:00Z'],
+    ]);
   });
 
   it('a user with no session says so and links to their traces', async () => {

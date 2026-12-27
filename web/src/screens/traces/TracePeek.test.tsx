@@ -72,33 +72,33 @@ describe('trace peek', () => {
     expect(document.querySelectorAll('.toast')).toHaveLength(1);
   });
 
-  it('says under its bar when the trace is cut or its summary is not built yet, as its page does', async () => {
+  it('says beside the steps\' title when the trace is cut or its summary is not built yet, with the chips its page has', async () => {
     const cut = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, stale: true, truncated: true } };
     renderWithApp({ routes: [detailRoute(cut), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
     const p = await peek();
     await steps();
-    const notes = p.querySelector<HTMLElement>('.tv-notes')!;
-    expect(notes.querySelectorAll('svg')).toHaveLength(1); // one warning icon before the two notes
-    expect(within(notes).getByText('Summary not built yet; numbers may still change')).toBeTruthy();
-    expect(within(notes).getByText('Only the first 6 steps are kept')).toBeTruthy();
-    // Over the steps and the step, under the bar: the first thing in the peek's body.
-    expect(notes.parentElement!.firstElementChild).toBe(notes);
-    expect(notes.nextElementSibling!.classList.contains('trb')).toBe(true);
-    expect(notes.closest('.ph')).toBeNull();
+    // On the steps' title line, so no line of the peek goes to them; a phone, whose steps are a menu, has them
+    // over the step (traces.css shows one of the two).
+    const notes = p.querySelector<HTMLElement>('.trb-head .trb-notes')!;
+    expect([...notes.querySelectorAll('.chip')].map((c) => c.textContent)).toEqual(['Summary pending', 'First 6 steps']);
+    expect([...notes.querySelectorAll('[role="tooltip"]')].map((c) => c.textContent))
+      .toEqual(['Summary not built yet; numbers may still change', 'Only the first 6 steps are kept']);
+    expect(p.querySelector('.trb-notes.top')!.textContent).toBe(notes.textContent);
+    expect([...p.querySelector('.trp-col')!.children].map((c) => c.classList.contains('trb'))).toEqual([true]); // no banner over them
     cleanup();
 
     // A trace that is whole and summarised says nothing.
     const whole = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, stale: false, truncated: false } };
     renderWithApp({ routes: [detailRoute(whole), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
     await steps();
-    expect(document.querySelector('.tv-notes')).toBeNull();
+    expect(document.querySelector('.trb-notes')).toBeNull();
     cleanup();
 
     // Cut only: the one note.
     const only = { ...AGENT_DETAIL, trace: { ...AGENT_DETAIL.trace, stale: false, truncated: true } };
     renderWithApp({ routes: [detailRoute(only), ...routes], hash: `#/traces?peek=${AGENT_TRACE}` });
     await steps();
-    expect(document.querySelector('.tv-notes')!.textContent).toBe('Only the first 6 steps are kept');
+    expect([...document.querySelectorAll('.trb-head .trb-notes .chip')].map((c) => c.textContent)).toEqual(['First 6 steps']);
   });
 
   it('a trace has one status: the bar says what its root step says', async () => {
@@ -124,17 +124,18 @@ describe('trace peek', () => {
     expect(mark().getAttribute('aria-label')).toBe('Success');
   });
 
-  it("the bar's facts are three, the time first, and More holds the user and the session the bar may have no room for", async () => {
+  it("the bar's facts are the session, the user and the time, and More holds the session and the user the bar may have no room for", async () => {
     const { user } = renderWithApp({ routes, hash: `#/traces?peek=${AGENT_TRACE}` });
     const p = await peek();
     await steps();
     const bar = p.querySelector<HTMLElement>('.ph')!;
     const t = AGENT_DETAIL.trace;
     // Each fact is its own part of the bar, in the order they stay: a full bar drops the last first (traces.css).
+    // The time goes before the session: the row beside the peek says the time, and nothing else says the session.
     const facts = [...bar.querySelector('.pk-meta > span')!.children];
-    expect(facts.map((f) => f.className)).toEqual(['trp-fact', 'ent trp-fact', 'ent trp-fact']);
-    expect(facts[0].getAttribute('title')).toBe('Started, UTC');
-    expect(facts.slice(1).map((f) => f.textContent)).toEqual([t.user_id, t.session_id]);
+    expect(facts.map((f) => f.className)).toEqual(['ent mono trp-fact', 'ent mono trp-fact', 'trp-fact']);
+    expect(facts.slice(0, 2).map((f) => f.textContent)).toEqual([t.session_id, t.user_id]);
+    expect(facts[2].getAttribute('title')).toBe('Started, UTC');
     await user.click(within(bar).getByRole('button', { name: 'More' }));
     const menu = within(bar).getByRole('menu', { name: 'More' });
     expect(within(menu).getAllByRole('menuitem').map((r) => r.textContent)).toEqual([`Open user${t.user_id}`, `Open session${t.session_id}`]);

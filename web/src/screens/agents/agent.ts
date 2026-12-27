@@ -102,19 +102,22 @@ export function errorsSpec(name: string, since: string, former: string[] = []): 
 export interface Tile { label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string }
 
 // tilesOf reads the query's totals into the four tiles. A measure with no value is a dash, and so are the rate
-// and the time of a week with no call: there is nothing they are a rate or a time of. The change, and the
-// earlier value it is measured against, show for spend and calls when there was some of it to take a share of,
-// and for a rate or a time when the window before had a call.
+// and the time of a week with no call: there is nothing they are a rate or a time of. Under a value is the week
+// before it, whenever the answer has one: the change and the earlier value ("+20.0% vs $100.00"), or the earlier
+// value alone where there is no change to write. Spend and calls of a week before that had none read "vs $0.00"
+// and "vs 0", with no share to take; a rate or a time whose week before had no call reads "vs no calls".
 export function tilesOf(r: QueryResult | undefined): Tile[] {
   const measures = r?.columns.filter((c) => c.kind === 'measure').map((c) => c.name) ?? [];
   const at = (list: (number | null)[] | undefined, measure: string) => list?.[measures.indexOf(measure)] ?? null;
   const calls = at(r?.totals.values, 'calls') ?? 0;
+  const compared = !!r?.totals.previous;
   const callsBefore = at(r?.totals.previous, 'calls') ?? 0;
   return TILES.map((t): Tile => {
     const v = at(r?.totals.values, t.measure);
     const before = at(r?.totals.previous, t.measure);
     if (v === null || (t.change && calls <= 0)) return { label: t.label, value: NONE };
-    if (before === null || (t.change ? callsBefore <= 0 : before <= 0)) return { label: t.label, value: t.write(v) };
+    if (!compared) return { label: t.label, value: t.write(v) };
+    if (before === null || (t.change ? callsBefore <= 0 : before <= 0)) return { label: t.label, value: t.write(v), hint: t.change ? 'vs no calls' : `vs ${t.write(0)}` };
     const text = t.change ? delta(v - before, t.change) : delta((v - before) / before);
     // A change that rounds to nothing is written without a sign, and has no color either.
     const moved = /^\d/.test(text) ? 0 : v - before;

@@ -3,15 +3,28 @@
 
 /* An agent's page: the kit's column (.content), its blocks 28px apart. */
 .agp{display:flex;flex-direction:column;gap:28px}
-/* three chart cards, then three cards of facts, each row of one height; one column under 1024px, where a third
-   of the column is too narrow for a chart */
-.agp .agp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+/* three chart cards, then three cards of facts; one column under 1024px, where a third of the column is too
+   narrow for a chart. A card is as tall as what it holds: a short bar list or three facts are not stretched to
+   the tallest card of the row, which left them half empty. */
+.agp .agp-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
 .agp .agp-block{display:flex;flex-direction:column;gap:10px;min-width:0}
-/* a card of facts, with its buttons along the bottom edge */
+/* a card of facts, with its buttons under them */
 .agp .agp-card{display:flex;flex-direction:column;min-width:0}
 .agp .agp-body{flex:1;display:flex;flex-direction:column;gap:10px;padding:8px 16px 16px;font-size:13.5px}
 .agp .agp-body p{margin:0;color:var(--muted);font-size:13px}
-.agp .agp-grants{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+/* what a card's head says after its title: when the quota starts again */
+.agp .agp-sub{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+/* what the key may do: one line a permission, its mark (a check, or a dash for what it may not) in a column of
+   its own, so a line that wraps stays clear of the marks */
+.agp .agp-may{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.agp .agp-may li{display:flex;align-items:baseline;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.agp .agp-may li:first-child{border-top:0;padding-top:2px}
+.agp .agp-may li > svg{flex:none;align-self:flex-start;margin-top:3px;color:var(--muted)}
+.agp .agp-dash{flex:none;width:14px;text-align:center;color:var(--faint)}
+.agp .agp-may-t{flex:1;min-width:0;color:var(--text)}
+/* a grant is written in running words ("sets tenant keys"): as a line of its own it starts with a capital */
+.agp .agp-may-t::first-letter{text-transform:uppercase}
+.agp .agp-may .off .agp-may-t{color:var(--muted)}
 /* the quota: what was spent, over the bar, over what the limit is */
 .agp .agp-quota{display:flex;flex-direction:column;gap:6px}
 .agp .agp-big{font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-.01em;color:var(--text);font-variant-numeric:tabular-nums}

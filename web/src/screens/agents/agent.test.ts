@@ -74,16 +74,22 @@ describe('tilesOf', () => {
 
   it('measures a rate against a week that had calls and no failure', () => {
     const tiles = tilesOf(answer([5, 10, 0.1, 900], [0, 10, 0, 800]));
-    // No spend before: nothing to take a share of.
-    expect([tiles[0].delta, tiles[0].hint]).toEqual([undefined, undefined]);
+    // No spend before: nothing to take a share of, so the line says what the week before had and no change.
+    expect([tiles[0].delta, tiles[0].hint]).toEqual([undefined, 'vs $0.00']);
     expect([tiles[2].delta?.text, tiles[2].hint]).toEqual(['+10.0 pts', 'vs 0%']);
   });
 
   it('leaves the change out with nothing to compare, and draws a dash for no value', () => {
     const tiles = tilesOf(answer([0, 0, null, null], [0, 0, null, null]));
     expect(tiles.map((t) => t.value)).toEqual(['$0.00', '0', '–', '–']);
-    expect(tiles.every((t) => t.delta === undefined && t.hint === undefined)).toBe(true);
-    expect(tilesOf(answer([3, 2, 0.5, 100])).every((t) => t.delta === undefined)).toBe(true);
+    // The week before is on the line of a total, also when it had nothing; a dash has no line.
+    expect(tiles.map((t) => [t.delta, t.hint])).toEqual([[undefined, 'vs $0.00'], [undefined, 'vs 0'], [undefined, undefined], [undefined, undefined]]);
+    // An answer with no window before has no line at all.
+    expect(tilesOf(answer([3, 2, 0.5, 100])).every((t) => t.delta === undefined && t.hint === undefined)).toBe(true);
+    // A rate and a time of a week whose week before had no call are measured against nothing, and say so.
+    expect(tilesOf(answer([3, 2, 0.5, 100], [0, 0, null, null])).map((t) => [t.delta, t.hint])).toEqual([
+      [undefined, 'vs $0.00'], [undefined, 'vs 0'], [undefined, 'vs no calls'], [undefined, 'vs no calls'],
+    ]);
     // A week with no call has no rate and no time, whatever number the answer holds for them.
     expect(tilesOf(answer([0, 0, 0, 0], [2, 5, 0.1, 900])).map((t) => [t.value, t.delta?.text])).toEqual([
       ['$0.00', '\u2212100.0%'], ['0', '\u2212100.0%'], ['–', undefined], ['–', undefined],
