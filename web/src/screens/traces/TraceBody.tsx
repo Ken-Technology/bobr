@@ -27,6 +27,7 @@ import { toast } from '../../ui/Toast';
 import type { StepTab } from '../calls/CallParts';
 import '../calls/calls.css';
 import { Graph } from './Graph';
+import { FeedbackLists } from './Feedback';
 import { type Step, StepDetail } from './StepDetail';
 import { Steps } from './Steps';
 import { Timeline } from './Timeline';
@@ -46,6 +47,9 @@ const VIEWS: { value: TraceLayout; label: ReactNode; title: string }[] = [
   { value: 'graph', label: <Icon name="graph" size={14} />, title: 'Graph' },
 ];
 
+// NO_STEPS is what a trace with no step stored says, on its page and beside its list.
+export const NO_STEPS = { title: 'No steps yet', body: 'Steps are stored as they arrive, so a trace that just started can be empty for a moment.' };
+
 // copyLink puts the address of the page on the clipboard and says so, or says it could not.
 export function copyLink() {
   const done = () => toast('Copied the link to this trace.');
@@ -61,11 +65,16 @@ export function copyLink() {
 export function TraceNotes({ t }: { t: Pick<TraceDetail['trace'], 'stale' | 'truncated' | 'spans'> }): ReactElement | null {
   if (!t.stale && !t.truncated) return null;
   return (
-    <p className="tv-notes">
-      <span className="tv-notes-i"><Icon name="warn" size={14} /></span>
-      {t.stale && <span>Summary not built yet; numbers may still change</span>}
-      {t.truncated && <span>{`Only the first ${count(t.spans)} steps are kept`}</span>}
-    </p>
+    <div className="tv-notes">
+      {/* The kit's warning note: its icon says what kind of line it is. */}
+      <p className="note warn">
+        <Icon name="warn" size={14} />
+        <span className="tv-notes-t">
+          {t.stale && <span>Summary not built yet; numbers may still change</span>}
+          {t.truncated && <span>{`Only the first ${count(t.spans)} steps are kept`}</span>}
+        </span>
+      </p>
+    </div>
   );
 }
 
@@ -317,7 +326,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   let steps: ReactNode;
   if (view === 'timeline') steps = <Timeline detail={detail} selected={isSel} onSelect={pick} below={(i) => around.get(idOf(i))?.below ?? 0} />;
   else if (view === 'steps') steps = <Steps steps={detail.steps} onTree={() => onView('tree')} />;
-  else if (view === 'graph') steps = <Graph traceId={traceId} onOpenStep={onOpenStep} />;
+  else if (view === 'graph') steps = <Graph traceId={traceId} detail={detail} onOpenStep={onOpenStep} />;
   else {
     steps = (
       <ul ref={tree} className="tv-tree" aria-label="Steps" onKeyDown={onTreeKey}>
@@ -357,26 +366,29 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
     </div>
   );
   return (
-    <div className={`traces-page trb${whole ? ' all' : ''}${menu ? ' picking' : ''}`}>
-      {why && <p className="trb-why top">{why}</p>}
-      {!whole && row && (
-        <div className="trb-pick">
-          <button ref={picker} type="button" className="trb-pick-b" aria-expanded={menu} aria-controls={stepsId} onClick={() => setMenu(!menu)}>
-            <StatusMark {...stepStatus(row, more?.below)} />
-            <b><StepName row={row} /></b>
-            <small>{`Step ${count(n + 1)} of ${count(list.length)}`}</small>
-            <Icon name="chev" size={14} />
-          </button>
-          <IconButton icon="chev" label="Previous step" className="trb-prev" disabled={n <= 0} onClick={() => pick(list[n - 1])} />
-          <IconButton icon="chev" label="Next step" disabled={n >= list.length - 1} onClick={() => pick(list[n + 1])} />
-        </div>
-      )}
-      <div className="trb-steps" id={stepsId}>{head}{why && <p className="trb-why">{why}</p>}{steps}</div>
-      {!whole && step && (
-        <section ref={box} className="trb-detail" aria-label="Step">
-          <StepDetail key={stepKey} step={step} tab={tab} onTab={onTab} open={sections} />
-        </section>
-      )}
-    </div>
+    // The trace's scores and comments are read once here, for every step shown while it is open.
+    <FeedbackLists traceId={traceId}>
+      <div className={`traces-page trb${whole ? ' all' : ''}${menu ? ' picking' : ''}`}>
+        {why && <p className="trb-why top">{why}</p>}
+        {!whole && row && (
+          <div className="trb-pick">
+            <button ref={picker} type="button" className="trb-pick-b" aria-expanded={menu} aria-controls={stepsId} onClick={() => setMenu(!menu)}>
+              <StatusMark {...stepStatus(row, more?.below)} />
+              <b><StepName row={row} /></b>
+              <small>{`Step ${count(n + 1)} of ${count(list.length)}`}</small>
+              <Icon name="chev" size={14} />
+            </button>
+            <IconButton icon="chev" label="Previous step" className="trb-prev" disabled={n <= 0} onClick={() => pick(list[n - 1])} />
+            <IconButton icon="chev" label="Next step" disabled={n >= list.length - 1} onClick={() => pick(list[n + 1])} />
+          </div>
+        )}
+        <div className="trb-steps" id={stepsId}>{head}{why && <p className="trb-why">{why}</p>}{steps}</div>
+        {!whole && step && (
+          <section ref={box} className="trb-detail" aria-label="Step">
+            <StepDetail key={stepKey} step={step} tab={tab} onTab={onTab} open={sections} />
+          </section>
+        )}
+      </div>
+    </FeedbackLists>
   );
 }
