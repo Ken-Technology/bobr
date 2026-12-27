@@ -448,7 +448,9 @@ describe('a run', () => {
 
   it('says when the run does not exist', async () => {
     at('#/evals/runs/missing');
-    expect(await screen.findByText('No run missing')).toBeTruthy();
+    const none = (await screen.findByText('No run missing')).closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i')).toBeTruthy();
+    expect(screen.getByText('No run of this project has this id.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All evals' }).getAttribute('href')).toBe('#/evals');
   });
 

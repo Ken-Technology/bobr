@@ -21,6 +21,7 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import type { Filters } from '../../ui/filter';
 import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
+import { Button } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { useListFilter } from '../../ui/listFilter';
 import { fromAddress, toAddress } from '../../ui/listTools';
@@ -135,7 +136,7 @@ export function Evals(): ReactElement {
     <div className="ev-page">
       <SectionHeader
         tab="evals"
-        actions={<><a className="btn out sm" href={href('drift')}>Verdict drift</a>{!firstUse && <StartRunButton variant="primary" />}</>}
+        actions={<><Button size="sm" href={href('drift')}>Verdict drift</Button>{!firstUse && <StartRunButton variant="primary" />}</>}
       />
       {!firstUse && (
         <Toolbar label="Runs" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>

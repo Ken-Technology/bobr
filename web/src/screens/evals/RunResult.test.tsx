@@ -223,10 +223,10 @@ describe('a run: the result', () => {
     expect(within(li).queryByRole('link', { name: 'See where it disagreed with people' })).toBeNull();
   });
 
-  it("draws a running run's status as a grey pill", async () => {
+  it("draws a running run's status in the header as the kit's running mark", async () => {
     at('#/evals/runs/run-q3');
-    const pill = (await screen.findAllByText('running')).map((e) => e.closest('.pill')).find(Boolean)!;
-    expect(pill.classList.contains('nt')).toBe(true);
+    const header = (await screen.findByRole('heading', { level: 1 })).closest('header') as HTMLElement;
+    expect((await within(header).findByText(/^Running/)).getAttribute('data-tone')).toBe('run');
   });
 
   it('words the result itself, and lists every line, for a verdict from a server that writes no sentence', async () => {
