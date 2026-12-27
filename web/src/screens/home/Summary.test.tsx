@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { api } from '../../api/client';
-import type { APIKey, SpendReport } from '../../api/types';
+import type { APIKey, ApiObject, SpendReport } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { count, money, percent } from '../../lib/format';
 import { renderSettled } from '../../test/render';
@@ -14,7 +14,7 @@ import { clientLabel } from '../agents/clients';
 import { type BudgetList, shownState, STATE_WORDS, usedText } from '../budgets/budgets';
 import { kindOf } from '../keys/spenders';
 import { summaryStatus, type TraceSummary } from '../traces/list';
-import { agentRows, budgetRows, operationRows, tilesOf } from './summary';
+import { agentRows, budgetRows, modelOf, operationRows, tilesOf } from './summary';
 
 const demo = Object.values(import.meta.glob<{ fixtures?: FixtureRoute[] }>('../*/fixtures.ts', { eager: true })).flatMap((m) => m.fixtures ?? []);
 const get = (path: string, body: unknown): FixtureRoute => ({ method: 'GET', path, reply: () => ({ body }) });
@@ -48,9 +48,14 @@ const rule = (selector: string) => css.split('\n').find((line) => line.trim().st
 type Sent = { method: string; path: string; query: URLSearchParams; body?: string };
 const queries = (calls: Sent[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/query').map((c) => JSON.parse(c.body!) as QuerySpec);
 const callerSpend = (calls: Sent[]) => calls.find((c) => c.path === '/admin/v1/spend' && c.query.get('by') === 'caller')!;
-// sent is Home's own requests in the order they went out: the row's six routes and the summary's three.
+// sent is Home's own requests in the order they went out: the row's six routes, the summary's three, and the four
+// lists the Operations table's Model column reads once the table has rows.
+const REGISTRY = ['operation', 'group', 'settings', 'family'].map((kind) => `/admin/v1/objects/${kind}`);
 const OWN = ['/admin/v1/objects/vendor', '/admin/v1/objects/model', '/admin/v1/calls', '/admin/v1/keys', '/admin/v1/budgets', '/admin/v1/eval/runs',
-  '/admin/v1/query', '/admin/v1/spend', '/admin/v1/traces'];
+  '/admin/v1/query', '/admin/v1/spend', '/admin/v1/traces', ...REGISTRY];
+const MODELS = REGISTRY.map((path) => `GET ${path}`);
+// card is the card a name opens when the pointer rests on it, once it is drawn.
+const card = (name: string) => screen.findByRole('dialog', { name });
 const sent = (calls: Sent[]) => calls.filter((c) => OWN.includes(c.path)).map((c) => `${c.method} ${c.path}${c.query.get('by') ? `?by=${c.query.get('by')}` : ''}`);
 // A trace's mark by the status the trace list gives its row.
 const MARK: Record<string, string> = { ok: 'Success', error: 'Error', recovered: 'Recovered' };
@@ -84,7 +89,8 @@ describe("Home's summary on the demo", () => {
     const rows = agentRows(keys, await api.get<SpendReport>('/admin/v1/spend', { by: 'caller', since, limit: 1000 }), await api.get<BudgetList>('/admin/v1/budgets'), new Date());
     expect(rows.length).toBe(keys.filter((k) => !k.revoked_at && kindOf(k) === 'agent').length);
     const name = TABLES[0];
-    expect(headers(name)).toEqual(['Status', 'Agent', 'Client', 'Calls', 'Spend']);
+    // The column names who sent the calls in the call list's word for it; the block keeps the section's name.
+    expect(headers(name)).toEqual(['Status', 'Caller', 'Client', 'Calls', 'Spend']);
     expect(rowsOf(name).map((r) => [nameOf(r), whyOf(r), valueOf(r, 3), valueOf(r, 4)])).toEqual(
       rows.slice(0, 5).map((a) => [a.name, a.why?.text, count(a.calls), money(a.cost)]));
     // The client reads as the Agents list reads it: its icon and its words, never the slug the key holds.
@@ -129,8 +135,8 @@ describe("Home's summary on the demo", () => {
     const rows = operationRows(await api.send<QueryResult>('POST', '/admin/v1/query', spec));
     expect(rows.length).toBeGreaterThan(0);
     const name = TABLES[1];
-    expect(headers(name)).toEqual(['Status', 'Operation', 'Calls', 'Spend']);
-    expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), valueOf(r, 2), valueOf(r, 3)])).toEqual(
+    expect(headers(name)).toEqual(['Status', 'Operation', 'Model', 'Calls', 'Spend']);
+    expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), valueOf(r, 3), valueOf(r, 4)])).toEqual(
       rows.map((o) => [o.label, o.name, o.why?.text, count(o.calls), money(o.cost)]));
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/operations/${rows[0].name}`);
     expect(within(screen.getByRole('region', { name: 'Operations' })).getByRole('link', { name: 'See all Operations' }).getAttribute('href')).toBe('#/operations');
@@ -142,10 +148,11 @@ describe("Home's summary on the demo", () => {
     expect(traces).toHaveLength(5);
     const name = TABLES[2];
     expect(headers(name)).toEqual(['Status', 'Trace', 'Duration', 'Cost', 'Started']);
+    // The name's address is the trace's own page, the one a new tab opens.
     expect(rowsOf(name).map((r) => [markOf(r), nameOf(r), whyOf(r), link(r).getAttribute('href')])).toEqual(traces.map((t) => [
       MARK[summaryStatus(t)], t.name || t.trace_id,
       t.failed_steps.length === 0 ? undefined : t.failed_steps.length === 1 ? t.failed_steps[0] : `${t.failed_steps[0]} +${count(t.failed_steps.length - 1)}`,
-      `#/traces?peek=${t.trace_id}`,
+      `#/traces/t/${t.trace_id}`,
     ]));
     expect(within(screen.getByRole('region', { name: 'Recent traces' })).getByRole('link', { name: 'See all Recent traces' }).getAttribute('href')).toBe('#/traces');
   });
@@ -167,26 +174,119 @@ describe("Home's summary on the demo", () => {
     expect(rowsOf(name).some((r) => whyOf(r) !== undefined)).toBe(false);
     expect(link(rowsOf(name)[0]).getAttribute('href')).toBe(`#/budget/${rows[0].name}`);
     expect(within(screen.getByRole('region', { name: 'Budgets' })).getByRole('link', { name: 'See all Budgets' }).getAttribute('href')).toBe('#/budgets');
-    // A row is one line: the bar, the percent and the words side by side, the words cut where the cell ends and
-    // whole in their title.
+    // A row is the bar across the cell and, under it, one line of text: the percent, then the amounts and the state.
     for (const r of rowsOf(name)) {
+      // the name's link may wrap: a long budget name is whole in the two-line row
+      expect(link(r).className).toBe('ent hm-wrap');
       const used = r.querySelector('.hm-used')!;
-      expect([...used.children].map((c) => c.tagName)).toEqual(['SPAN', 'B', 'SMALL']);
-      expect(used.querySelector('small')!.title).toBe(used.querySelector('small')!.textContent);
+      expect([...used.children].map((c) => c.className)).toEqual(['mtr sm hm-mtr', 'hm-used-t']);
+      expect([...used.children[1].children].map((c) => c.tagName)).toEqual(['B', 'SMALL']);
       // The bar is the kit's meter, named by its budget, and says the share the percent beside it says.
       const bar = within(r).getByRole('meter');
       expect([bar, bar.getAttribute('aria-label'), bar.getAttribute('aria-valuetext')]).toEqual([used.children[0], `${nameOf(r)} used`, used.querySelector('b')!.textContent]);
     }
-    expect(rule('.hm-used small')).toContain('white-space:nowrap');
-    expect(rule('.hm-used small')).toContain('text-overflow:ellipsis');
-    expect(rule('.hm-used')).toContain('align-items:center');
   });
 
-  it('never cuts the pill after a name: the name is cut in the room the pill leaves', () => {
+  it("shows a budget's words whole under its bar: the line wraps where the cell ends and nothing cuts it", () => {
+    expect(rule('.hm-used')).toContain('flex-direction:column');
+    expect(rule('.hm-mtr')).toContain('width:100%');
+    expect(rule('.hm-used-t')).toContain('white-space:normal');
+    expect(rule('.hm-grid .dtbl .hm-wrap')).toBe('{white-space:normal;overflow-wrap:anywhere}');
+    for (const selector of ['.hm-used', '.hm-used-t', '.hm-used small', '.hm-used b']) expect(rule(selector), selector).not.toMatch(/text-overflow|overflow:hidden|nowrap/);
+    // A phone row keeps the short bar and the percent, as the mock's does.
+    const phone = css.slice(css.lastIndexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.hm-used small{display:none}');
+    expect(phone).toContain('.hm-used{flex-direction:row;');
+  });
+
+  it("names the model each operation's calls run on, as the Operations list works it out, in a tag that opens the model", async () => {
+    await renderSettled({ hash: '#/home', routes: demo });
+    const name = TABLES[1];
+    const [operations, groups, settings] = await Promise.all(['operation', 'group', 'settings'].map((kind) => api.get<ApiObject[]>(`/admin/v1/objects/${kind}`)));
+    const want = rowsOf(name).map((r) => modelOf(nameOf(r)!, operations, groups, settings));
+    expect(want.filter(Boolean).length).toBeGreaterThan(0);
+    await waitFor(() => expect(rowsOf(name).map((r) => r.children[2].querySelector('a.chip.ol')?.textContent)).toEqual(want));
+    const tag = rowsOf(name)[want.findIndex(Boolean)].children[2].querySelector<HTMLAnchorElement>('a.chip.ol')!;
+    expect(tag.getAttribute('href')).toBe(`#/models/${tag.textContent}`);
+    // The tag is the model's name in the code font after the kind's icon, as every list tags a model.
+    expect([tag.querySelector('svg') !== null, tag.querySelector('.mono')!.textContent]).toEqual([true, tag.textContent]);
+  });
+
+  it('opens a card from every name: an agent, an operation, a model, a trace and a budget', async () => {
+    const { user } = await renderSettled({ hash: '#/home', routes: demo });
+    const agent = rowsOf(TABLES[0])[0];
+    await user.hover(link(agent));
+    const a = await card(`Agent ${nameOf(agent)}`);
+    expect(within(a).getAllByRole('link').map((l) => l.textContent)).toEqual(['Open agent', 'Open its calls']);
+    expect(within(a).getByRole('link', { name: 'Open agent' }).getAttribute('href')).toBe(`#/agents/${nameOf(agent)}`);
+    expect(a.querySelector('.hc-chips')!.textContent).toBe(`${valueOf(agent, 3)} ${valueOf(agent, 3) === '1' ? 'call' : 'calls'} this week${valueOf(agent, 4)} this week`);
+    // The card says the state the row's mark names.
+    expect(a.querySelector('.hc-l')!.textContent).toBe(markOf(agent));
+
+    const op = rowsOf(TABLES[1])[0];
+    await user.hover(link(op));
+    const o = await card(`Operation ${nameOf(op)}`);
+    await waitFor(() => expect(within(o).getByRole('link', { name: 'Open operation' }).getAttribute('href')).toBe(`#/operations/${nameOf(op)}`));
+
+    const tag = await waitFor(() => {
+      const found = table(TABLES[1]).querySelector<HTMLAnchorElement>('a.chip.ol');
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    await user.hover(tag);
+    expect(await card(`Model ${tag.textContent}`)).toBeTruthy();
+
+    const trace = rowsOf(TABLES[2])[0];
+    await user.hover(link(trace));
+    const t = await card(`Trace ${link(trace).getAttribute('href')!.split('/').pop()}`);
+    expect(t.querySelector('.hc-h b')!.textContent).toBe(nameOf(trace));
+    expect(within(t).getAllByRole('link').map((l) => [l.textContent, l.getAttribute('href')])).toEqual([
+      ['Open beside the list', link(trace).getAttribute('href')!.replace('#/traces/t/', '#/traces?peek=')], ['Open trace', link(trace).getAttribute('href')],
+    ]);
+    // A trace a step of which failed names the step in its card, where a narrow row leaves the pill out.
+    if (whyOf(trace)) expect(t.querySelector('.hc-rows')!.textContent).toContain('Failed step');
+
+    const budget = rowsOf(TABLES[3])[0];
+    await user.hover(link(budget));
+    const b = await card(`Budget ${nameOf(budget)}`);
+    expect(within(b).getByRole('link', { name: 'Open budget' }).getAttribute('href')).toBe(`#/budget/${nameOf(budget)}`);
+    expect(b.querySelector('.hc-chips')!.textContent + ', ').toContain(budget.querySelector('.hm-used small')!.textContent!.split(', ')[0]);
+  });
+
+  it("opens a trace beside the trace list from its name too, by a plain click", async () => {
+    const { user } = await renderSettled({ hash: '#/home', routes: demo });
+    const a = link(rowsOf(TABLES[2])[0]);
+    const id = a.getAttribute('href')!.split('/').pop();
+    await user.click(a);
+    await waitFor(() => expect(location.hash).toBe(`#/traces?peek=${id}`));
+  });
+
+  it('draws every name as a linked name of the kit, in the text font unless it is an id', async () => {
+    await renderSettled({ hash: '#/home', routes: demo });
+    for (const name of TABLES) {
+      for (const r of rowsOf(name)) expect(link(r).className.split(' ')[0], `${name}: ${nameOf(r)}`).toBe('ent');
+      for (const r of rowsOf(name)) expect(link(r).className, `${name}: ${nameOf(r)}`).not.toContain('mono');
+    }
+  });
+
+  it('never cuts the pill after a name, and leaves it out of a row too narrow for the name and the pill', () => {
     expect(rule('.hm-why')).not.toMatch(/max-width|text-overflow|overflow:hidden/);
     expect(rule('.hm-why')).toContain('white-space:nowrap');
-    // The table cuts the name (max-width:0 in a cell as wide as the table leaves) and never shrinks what follows it.
+    // The name's line wraps and shows one row: a pill that does not fit beside the name is on the second row, out
+    // of sight, and the name keeps the whole line. Only a name longer than the line itself is cut.
+    const line = rule('.hm-grid .dtbl .dtbl-name');
+    for (const part of ['flex-wrap:wrap', 'height:24px', 'overflow:hidden', 'max-width:none']) expect(line).toContain(part);
+    expect(rule('.hm-grid .dtbl .dtbl-name > *')).toContain('height:24px');
+    expect(rule('.hm-grid .dtbl .dtbl-n')).toContain('max-width:100%');
+    // The table gives the name the room the other columns leave (max-width:0 in a cell as wide as the table leaves).
     expect(rule('.hm-grid .dtbl .dtbl-row > .dtbl-title')).toContain('max-width:0');
+  });
+
+  it('keeps a number at the right clear of the words before it, and shows a tile\'s chevron on every screen', () => {
+    // A brief table leaves 12px between two cells: "Claude Code" then ran into the calls beside it.
+    expect(rule('.hm-grid .dtbl :is(th,td):not(.r) + :is(th,td).r')).toBe('{padding-left:14px}');
+    // The kit shows a tile's chevron on a phone and, on a wide screen, under the pointer only: Home shows it on both.
+    expect(rule('.hm-blk a .go')).toBe('{opacity:1}');
   });
 
   it('opens a row from anywhere in it, and by Enter', async () => {
@@ -209,19 +309,19 @@ describe("Home's summary on the demo", () => {
     expect(document.querySelector('.hm-grid .btn.pri, .tiles .btn.pri')).toBeNull();
   });
 
-  it('sends ten requests of its own while the row shows: the row first, then the tiles, the callers, the operations and the traces', async () => {
+  it('sends fourteen requests of its own while the row shows: the row first, then the tiles, the callers, the operations and the traces, then the lists behind the Model column', async () => {
     // The demo has every step done, so its row hides before a test can count: an eval run is taken away.
     const open: FixtureRoute[] = [get('/admin/v1/eval/runs', { runs: [] }), ...demo];
     const { calls } = await renderSettled({ hash: '#/home', routes: open });
     expect(screen.getByRole('region', { name: 'Get started' })).toBeTruthy();
     expect(sent(calls)).toEqual([
       'GET /admin/v1/objects/vendor', 'GET /admin/v1/objects/model', 'GET /admin/v1/calls', 'GET /admin/v1/keys', 'GET /admin/v1/budgets', 'GET /admin/v1/eval/runs',
-      'POST /admin/v1/query', 'GET /admin/v1/spend?by=caller', 'POST /admin/v1/query', 'GET /admin/v1/traces',
+      'POST /admin/v1/query', 'GET /admin/v1/spend?by=caller', 'POST /admin/v1/query', 'GET /admin/v1/traces', ...MODELS,
     ]);
     expect(queries(calls).map((s) => s.by)).toEqual([undefined, ['operation']]);
   });
 
-  it('sends six with the row hidden: the keys and the budgets, then the four', async () => {
+  it('sends ten with the row hidden: the keys and the budgets, then the four, then the lists behind the Model column', async () => {
     // renderSettled clears the storage first, so the answer that signs the person in hides the row before Home mounts.
     const me: FixtureRoute = {
       method: 'GET', path: '/admin/v1/me',
@@ -232,18 +332,18 @@ describe("Home's summary on the demo", () => {
     };
     const { calls } = await renderSettled({ hash: '#/home', routes: [me, ...demo] });
     expect(screen.queryByRole('region', { name: 'Get started' })).toBeNull();
-    expect(sent(calls)).toEqual(['GET /admin/v1/keys', 'GET /admin/v1/budgets', 'POST /admin/v1/query', 'GET /admin/v1/spend?by=caller', 'POST /admin/v1/query', 'GET /admin/v1/traces']);
+    expect(sent(calls)).toEqual(['GET /admin/v1/keys', 'GET /admin/v1/budgets', 'POST /admin/v1/query', 'GET /admin/v1/spend?by=caller', 'POST /admin/v1/query', 'GET /admin/v1/traces', ...MODELS]);
     for (const name of TABLES) expect(rowsOf(name).length).toBeGreaterThan(0);
   });
 
-  it('shows a person who is no admin no Agents table, and reads neither the keys nor the callers: eight requests', async () => {
+  it('shows a person who is no admin no Agents table, and reads neither the keys nor the callers: twelve requests', async () => {
     const open: FixtureRoute[] = [signedInAs('read'), get('/admin/v1/eval/runs', { runs: [] }), ...demo];
     const { calls } = await renderSettled({ hash: '#/home', routes: open });
     expect(screen.queryByRole('region', { name: 'Agents' })).toBeNull();
     expect(screen.getByRole('table', { name: TABLES[1] })).toBeTruthy();
     expect(sent(calls)).toEqual([
       'GET /admin/v1/objects/vendor', 'GET /admin/v1/objects/model', 'GET /admin/v1/calls', 'GET /admin/v1/budgets', 'GET /admin/v1/eval/runs',
-      'POST /admin/v1/query', 'POST /admin/v1/query', 'GET /admin/v1/traces',
+      'POST /admin/v1/query', 'POST /admin/v1/query', 'GET /admin/v1/traces', ...MODELS,
     ]);
   });
 });
@@ -265,7 +365,7 @@ describe("Home's summary on a project with less", () => {
   const withRoute = (path: string, body: unknown) => nothing.map((r) => (r.path === path ? get(path, body) : r));
 
   it('shows a new project four blank tiles and one compact block, under the steps', async () => {
-    await renderSettled({ hash: '#/home', routes: nothing });
+    const { calls } = await renderSettled({ hash: '#/home', routes: nothing });
     const block = screen.getByRole('region', { name: 'Last 24 hours' });
     expect(within(block).queryByRole('link')).toBeNull();
     expect(within(block).getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(
@@ -280,6 +380,8 @@ describe("Home's summary on a project with less", () => {
     expect(links.map((a) => [a.textContent, a.className, a.getAttribute('href'), a.target])).toEqual(
       [['Read the quickstart', 'qlink', 'https://github.com/Ken-Technology/bobr/blob/main/docs/quickstart.md', '_blank']]);
     for (const name of TABLES) expect(screen.queryByRole('table', { name })).toBeNull();
+    // With no operation to list, the Model column's lists are not read.
+    expect(calls.filter((c) => REGISTRY.includes(c.path))).toEqual([]);
     expect(screen.getByRole('region', { name: 'Get started' }).compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The page's one filled thing is the next step: no filled button in the summary.
     expect(document.querySelector('main .btn.pri')).toBeNull();
@@ -328,8 +430,8 @@ describe("Home's summary on a project with less", () => {
     // The budget that blocks is red, and says so in words.
     const row = rowsOf(TABLES[3])[0];
     const bar = within(row).getByRole('meter', { name: 'quota.caller.ci-deploy used' });
-    expect([markOf(row), toneOf(row), bar.querySelector('i')!.className, bar.getAttribute('aria-valuenow'), row.querySelector('.hm-used small')!.textContent]).toEqual(
-      ['Blocking', 'fail', 'mtr-fill fail', '100', '$50.00 of $50.00, blocking']);
+    expect([markOf(row), toneOf(row), bar.querySelector('i')!.className, bar.getAttribute('aria-valuenow'), row.querySelector('.hm-used-t')!.textContent]).toEqual(
+      ['Blocking', 'fail', 'mtr-fill fail', '100', '100% $50.00 of $50.00, blocking']);
     expect(valueOf(row, 3)).toBe('Jan 1');
   });
 
@@ -387,6 +489,39 @@ describe("Home's summary on a project with less", () => {
       ['support.reply', 'fail', 'Failing: 6.2% of its calls failed this week', '6.2% errors'],
       ['search.embed', 'warn', 'Falling back: 12% of its calls took more than one attempt', 'fallback'],
     ]);
+  });
+
+  it("works out an operation's model from its own setting, its group's and the project's default, and draws a dash where none is set", async () => {
+    const ops = { columns: [{ name: 'operation', kind: 'key' }, ...['cost_usd', 'calls', 'error_rate', 'fallback_rate'].map((name) => ({ name, kind: 'measure' }))],
+      rows: ['own.op', 'grouped.op', 'default.op', 'family.op', 'unknown.op'].map((name, i) => ({ keys: [name], values: [9 - i, 50, 0, 0] })),
+      totals: { keys: [], values: [35, 250, 0, 0] } };
+    const object = (name: string, spec: unknown) => ({ name, version: 1, spec, updated_at: '2026-12-01T00:00:00Z', updated_by: 'ana@example.com' });
+    const routes: FixtureRoute[] = [
+      get('/admin/v1/objects/operation', [
+        object('own.op', { group: 'support', type: 'chat', settings: { model: 'large-1' } }), object('grouped.op', { group: 'support', type: 'chat' }),
+        object('default.op', { group: 'search', type: 'chat' }), object('family.op', { group: 'search', type: 'chat', settings: { model: 'large' } }),
+      ]),
+      get('/admin/v1/objects/group', [object('support', { settings: { model: 'small-1' } }), object('search', {})]),
+      get('/admin/v1/objects/settings', [object('project', { defaults: { model: 'mid-1' } })]),
+      get('/admin/v1/objects/family', [object('large', { current: 'large-1', models: ['large-1'] })]),
+      ...nothing.map((r): FixtureRoute => (r.path === '/admin/v1/query' ? { ...r, reply: (req) => ({ body: (JSON.parse(req.body!) as QuerySpec).by ? ops : ZERO }) } : r)),
+    ];
+    await renderSettled({ hash: '#/home', routes });
+    const cell = (r: HTMLElement) => r.children[2].querySelector('.dtbl-v')!;
+    await waitFor(() => expect(rowsOf(TABLES[1]).map((r) => [nameOf(r), cell(r).textContent, cell(r).querySelector('a')?.getAttribute('href')])).toEqual([
+      ['own.op', 'large-1', '#/models/large-1'], ['grouped.op', 'small-1', '#/models/small-1'], ['default.op', 'mid-1', '#/models/mid-1'],
+      // A family is tagged as a family and opens the family's page; an operation the registry does not hold has the dash.
+      ['family.op', 'large', '#/families/large'], ['unknown.op', '–', undefined],
+    ]));
+  });
+
+  it('keeps the Operations table when the lists behind its Model column cannot be read: the cells have the dash', async () => {
+    const ops = { columns: [{ name: 'operation', kind: 'key' }, ...['cost_usd', 'calls', 'error_rate', 'fallback_rate'].map((name) => ({ name, kind: 'measure' }))],
+      rows: [{ keys: ['support.reply'], values: [9, 50, 0, 0] }], totals: { keys: [], values: [9, 50, 0, 0] } };
+    const routes = nothing.map((r): FixtureRoute => (r.path === '/admin/v1/query' ? { ...r, reply: (req) => ({ body: (JSON.parse(req.body!) as QuerySpec).by ? ops : ZERO }) } : r));
+    await renderSettled({ hash: '#/home', routes });
+    await waitFor(() => expect(rowsOf(TABLES[1]).map((r) => [nameOf(r), r.children[2].querySelector('.dtbl-v')!.textContent])).toEqual([['support.reply', '–']]));
+    expect(within(screen.getByRole('region', { name: 'Operations' })).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('says a read was refused in its own block, with Try again, and keeps the other blocks', async () => {

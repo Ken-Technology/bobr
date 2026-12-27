@@ -3,8 +3,10 @@
 
 // The quickstart, "Send your first call": pick how you call, make a key in place, copy a snippet that is already
 // filled in, and watch the call arrive. QuickstartSheet is the sheet its address opens. It is a sheet a person
-// reads and copies from, not an editor: its one filled button copies the snippet, then opens the call. The key
-// lives in this component's state only, so closing the sheet forgets it.
+// reads and copies from, not an editor: its one filled button copies the snippet, then opens the call. In a
+// project with no chat model the snippet cannot run yet, so the filled button is "Add a model", in a warning over
+// the snippet, and Copy is an outline button until the project has one. The key lives in this component's state
+// only, so closing the sheet forgets it.
 import { type ReactElement, useState } from 'react';
 import type { CallList } from '../../api/types';
 import { useObjects } from '../../lib/objects';
@@ -18,7 +20,7 @@ import { fillSnippet, Snippet } from '../../ui/Snippet';
 import { toast } from '../../ui/Toast';
 import { FirstCall } from './FirstCall';
 import { KeyStep, type MadeKey, toastKeyCreated } from './KeyStep';
-import { type How, HOWS, snippetTabs, snippetValues, targetOf } from './snippets';
+import { type How, HOWS, NO_MODEL, snippetTabs, snippetValues, targetOf } from './snippets';
 import { type FirstCallWait, useFirstCall } from './useFirstCall';
 import './quickstart.css';
 
@@ -27,6 +29,8 @@ export const QUICKSTART = '#/quickstart';
 
 // Connect an agent, the flow for a coding agent: its grid of clients.
 const CONNECT = '#/agents?connect=';
+// Where a project gets its first model: the Models list, whose own first step it is.
+const ADD_MODEL = '#/models';
 
 // Quick is one open quickstart: what was picked, the key made here, the snippet as it shows, and the wait.
 interface Quick {
@@ -75,7 +79,13 @@ function useQuick(picked?: How, onHow?: (how: How) => void): Quick {
   };
 }
 
-function Steps({ q, first }: { q: Quick; first: boolean }): ReactElement {
+// What the last step says beside its fields: while it waits, where to look; once the call arrived, what it is.
+const WAITING = 'Stay on this sheet. The call shows here when it lands.';
+const ARRIVED = 'The call that ran your snippet.';
+
+// home says the sheet stands over Home, which reads again when the sheet closes (home/Home.tsx).
+function Steps({ q, first, home }: { q: Quick; first: boolean; home?: boolean }): ReactElement {
+  const call = q.wait.call;
   return (
     <div className="qs-steps">
       <Section number title="How you call" hint="Pick what you have at hand. Each one sends the same call.">
@@ -90,16 +100,22 @@ function Steps({ q, first }: { q: Quick; first: boolean }): ReactElement {
         <KeyStep made={q.made} onMade={q.setMade} />
       </Section>
       <Section number title="Snippet" hint="The server's address, a model this project has and the key are filled in.">
+        {/* The snippet of a project with no chat model holds a placeholder, and a call with it fails: the warning
+            stands over the code, with the sheet's one filled button. A call that arrived all the same ends it. */}
+        {q.noModel && !call && (
+          <div className="note warn qs-nomodel">
+            <Icon name="warn" size={14} />
+            <span>This project has no chat model yet, so the snippet names <span className="mono">{NO_MODEL}</span> and a call with it fails. Add a model, then the snippet names it.</span>
+            <Button size="sm" variant="primary" href={ADD_MODEL}>Add a model</Button>
+          </div>
+        )}
         {/* A key made here is in the code, and bobr shows it only now: the snippet says so, as Connect's does. */}
         <Snippet label="Snippet" tabs={q.tabs} value={q.lang} onChange={q.setLang} values={q.values} once={q.made ? 'key' : undefined} />
-        {q.noModel && (
-          <p className="qs-hint">
-            This project has no chat model yet. <a className="link" href="#/models">Add a model</a> first, then the snippet names it.
-          </p>
-        )}
       </Section>
-      <Section number title={first ? 'First call' : 'The call'} hint="Stay on this sheet. The call shows here when it lands.">
-        <FirstCall wait={q.wait} first={first} />
+      <Section number title={first ? 'First call' : 'The call'}
+        hint={call ? (call.operation ? `${ARRIVED} It went to the operation ${call.operation}.` : ARRIVED) : WAITING}>
+        {/* The bar's filled button opens the call, so the card has no link of its own to it. */}
+        <FirstCall wait={q.wait} first={first} link={false} after={home ? 'Home updates when you close this sheet.' : undefined} />
       </Section>
     </div>
   );
@@ -118,6 +134,8 @@ async function copySnippet(code: string): Promise<void> {
 }
 
 // QuickstartSheet is the sheet. Its one filled button copies the snippet until a call arrived, then opens the call.
+// While the project has no chat model, Copy is an outline button: the filled one is "Add a model", over the snippet.
+// home says the sheet was opened from Home, for the line that says Home updates when it closes.
 // The outline button reads "Close", as on every sheet that saves nothing; the sheet's chevron is named Close too.
 // On a phone the title stays on the bar's one line: "Copy snippet" gives its second word for the room (SheetExtra)
 // and still says what it does; "Open the call" fits beside the title as it is. how is the way picked, held by the caller (the address), and onHow
@@ -125,7 +143,7 @@ async function copySnippet(code: string): Promise<void> {
 // Its title fits the project: "Send your first call" where the ledger is known to hold no call, and "Send a
 // call", the words of the button that opens it, in a project that has calls. The ledger is read once, when the
 // sheet opens, so the call this sheet waits for does not rename it.
-export function QuickstartSheet({ onClose, how, onHow }: { onClose(): void; how?: How; onHow?(how: How): void }): ReactElement {
+export function QuickstartSheet({ onClose, how, onHow, home }: { onClose(): void; how?: How; onHow?(how: How): void; home?: boolean }): ReactElement {
   const q = useQuick(how, onHow);
   const ledger = useApi<CallList>('/admin/v1/calls', { limit: 1 });
   const first = !!ledger.data && !(ledger.data.calls ?? []).length;
@@ -133,10 +151,10 @@ export function QuickstartSheet({ onClose, how, onHow }: { onClose(): void; how?
   const id = call ? call.call_id || call.id : undefined;
   const primary = id
     ? <Button variant="primary" onClick={() => navigate(href('calls', id))}>Open the call</Button>
-    : <Button variant="primary" icon="copy" onClick={() => void copySnippet(q.code)}>Copy <SheetExtra>snippet</SheetExtra></Button>;
+    : <Button variant={q.noModel ? undefined : 'primary'} icon="copy" onClick={() => void copySnippet(q.code)}>Copy <SheetExtra>snippet</SheetExtra></Button>;
   return (
     <Sheet title={first ? 'Send your first call' : 'Send a call'} onClose={onClose} cancelLabel="Close" primary={primary}>
-      <Steps q={q} first={first} />
+      <Steps q={q} first={first} home={home} />
     </Sheet>
   );
 }
