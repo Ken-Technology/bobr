@@ -1193,6 +1193,36 @@ describe('observability', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  // #/observability/exporters names the Exporters tab too (docs/web.md): a sheet opened there closes there.
+  it('closes an exporter sheet opened at #/observability/exporters, on Cancel and after a save', async () => {
+    const gone = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The address alone opened it: Cancel puts the tab's address in its place.
+    const first = renderWithApp({ routes: routes(server()), hash: '#/observability/exporters?new' });
+    await first.user.click(within(await sheet('New exporter')).getByRole('button', { name: 'Cancel' }));
+    await gone();
+    expect(window.location.hash).toBe('#/observability/exporters');
+    // The page's own button opens the sheet on the address it is at, and Escape goes back to it.
+    await first.user.click(await inHeader('New exporter'));
+    expect(window.location.hash).toBe('#/observability/exporters?new');
+    const entries = history.length;
+    await sheet('New exporter');
+    await first.user.keyboard('{Escape}');
+    await gone();
+    expect([window.location.hash, history.length - entries]).toEqual(['#/observability/exporters', 0]);
+    // A row's name links to its sheet at the same address.
+    expect(within(await row('tempo')).getByRole('link', { name: 'tempo' }).getAttribute('href')).toBe('#/observability/exporters?edit=tempo');
+    cleanup();
+
+    // An edit that is saved closes its sheet.
+    const s = server();
+    const second = renderWithApp({ routes: routes(s), hash: '#/observability/exporters?edit=tempo' });
+    const form = await sheet('Edit exporter tempo');
+    await second.user.click(within(form).getByRole('button', { name: 'Save exporter' }));
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    await gone();
+    expect(window.location.hash).toBe('#/observability/exporters');
+  });
+
   it('says when the health of the exporters did not load, in the kit note', async () => {
     const failing: FixtureRoute = { method: 'GET', path: '/admin/v1/otel/status', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the status store is down' } } }) };
     renderWithApp({ routes: [failing, ...routes(server())], hash: '#/observability' });

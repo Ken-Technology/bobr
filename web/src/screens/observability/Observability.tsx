@@ -30,12 +30,16 @@ export function Observability({ tab, query }: { tab?: string; query?: URLSearchP
   // The exporter form that is open, read from the address: {} for a new one, { name } to edit one. The header's
   // button opens it.
   const edit = openIn(query, Object.keys(o.obs.exporters ?? {}), admin);
-  const setEdit = (open: { name?: string } | null) => goTo('observability', query, open);
+  // The address the Exporters tab is open at: #/observability, or #/observability/exporters, which names it too. A
+  // sheet opens and closes on that one: goTo leaves an address alone that is not its page's, so a sheet opened at
+  // the longer address would never close on the shorter one.
+  const page = value === 'exporters' && tab ? `observability/${encodeURIComponent(tab)}` : 'observability';
+  const setEdit = (open: { name?: string } | null) => goTo(page, query, open);
   let body: ReactNode = null;
   if (o.error) body = <ErrorState error={o.error} onRetry={o.reload} />;
   else if (o.loading) body = null;
   else if (value === 'ingest') body = <Ingest o={o} query={query} />;
-  else body = <Exporters o={o} edit={edit} onEdit={setEdit} editHref={(name) => sheetHref('observability', query, { name })} />;
+  else body = <Exporters o={o} edit={edit} onEdit={setEdit} editHref={(name) => sheetHref(page, query, { name })} />;
   const loaded = !o.loading && !o.error;
   // With no exporter yet the empty state holds New exporter, filled: the header draws no second one.
   const none = Object.keys(o.obs.exporters ?? {}).length === 0;

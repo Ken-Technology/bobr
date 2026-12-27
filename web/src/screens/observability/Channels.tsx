@@ -7,9 +7,11 @@
 // repeats no title. With no channel the card is the empty state, whose New channel is then the page's filled
 // button; the line that says where health notifications go stays under it, and says they go nowhere. A row also
 // names what sends to its channel, the alerts and the budgets, each a link to its page: both lists are the reads
-// every screen shares (useObjects), so the page asks for them once.
+// every screen shares (useObjects), so the page asks for them once. The project settings send to channels as well:
+// health notifications, and the Notify lists of Settings > General. A row names those too, after its records, so a
+// channel only the settings name never reads "Not used".
 import { type ReactNode, useId, useMemo, useState } from 'react';
-import type { ApiObject } from '../../api/types';
+import type { ApiObject, SettingsSpec } from '../../api/types';
 import { useObjects } from '../../lib/objects';
 import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
@@ -42,6 +44,15 @@ function senders(list: ApiObject[] | undefined): Record<string, string[]> {
   return by;
 }
 
+// SETTINGS_LISTS are the lists of the project settings that name channels, in the order Settings > General has
+// their sections, each with the words a row says for it and what the tag's tooltip says after "Project settings: ".
+const SETTINGS_LISTS: { word: string; title: string; of(spec: SettingsSpec): string[] | undefined }[] = [
+  { word: 'Experiment results', title: 'experiment results are sent here', of: (s) => s.ab?.notify },
+  { word: 'Batch jobs', title: "a batch job's end is sent here", of: (s) => s.batch?.notify },
+  { word: 'Catalog notices', title: 'catalog notices are sent here', of: (s) => s.catalog?.notify },
+  { word: 'Cache alerts', title: 'cache alerts are sent here', of: (s) => s.cache_notify },
+];
+
 // off draws a row that is turned off in the kit's muted row.
 const off = (r: Row) => (r.spec.disabled ? 'dtbl-dim' : undefined);
 
@@ -69,16 +80,24 @@ export function Channels({ o, edit, onEdit, editHref }: {
   const byBudget = useMemo(() => senders(budgets.data), [budgets.data]);
   const unread = alerts.error !== undefined || budgets.error !== undefined;
   const reading = !unread && (alerts.data === undefined || budgets.data === undefined);
+  // What the project settings send to each channel: the lists of Settings > General that name it.
+  const lists = SETTINGS_LISTS.filter((l) => l.of(o.spec)?.length);
   // usedBy is a row's Used by cell: the alerts, then the budgets, each the kit's tag of its kind, whose icon says
-  // which it is. "Not used" is said only once both lists are read: while one cannot be, the cell says that.
+  // which it is, then what the settings send there, as tags with the settings' icon: health notifications, which
+  // the line under the list picks, and each Notify list, a link to the page that holds it. "Not used" is said only
+  // once both lists are read: while one cannot be, the cell says that.
   const usedBy = (name: string): ReactNode => {
     const a = byAlert[name] ?? [];
     const b = byBudget[name] ?? [];
-    if (a.length + b.length === 0) return reading ? null : <span className="muted">{unread ? 'Could not be read' : 'Not used'}</span>;
+    const own = lists.filter((l) => l.of(o.spec)!.includes(name));
+    const healthy = hc === name;
+    if (a.length + b.length + own.length === 0 && !healthy) return reading ? null : <span className="muted">{unread ? 'Could not be read' : 'Not used'}</span>;
     return (
       <span className="chips">
         {a.map((n) => <EntityLink key={`alert ${n}`} kind="alert" name={n} variant="tag" title={`Alert ${n}`} />)}
         {b.map((n) => <EntityLink key={`budget ${n}`} kind="budget" name={n} variant="tag" title={`Budget ${n}`} />)}
+        {healthy && <Chip outline icon="settings" title="Health notifications go to this channel">Health notifications</Chip>}
+        {own.map((l) => <Chip key={l.word} outline icon="settings" href={href('settings')} title={`Project settings: ${l.title}`}>{l.word}</Chip>)}
       </span>
     );
   };
