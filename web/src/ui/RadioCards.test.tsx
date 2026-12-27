@@ -105,4 +105,22 @@ describe('RadioCards', () => {
     expect((within(a).getByRole('radio', { name: 'Slack' }) as HTMLInputElement).checked).toBe(true);
     expect((within(b).getByRole('radio', { name: 'Webhook' }) as HTMLInputElement).checked).toBe(true);
   });
+  it('is a stack of cards unless its caller asks for a row', () => {
+    render(<Harness />);
+    expect(screen.getByRole('radiogroup', { name: 'Where to send it' }).className).toBe('rcards');
+  });
+
+  it('lays its cards in one row when asked, and is picked the same way', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <RadioCards label="How do you call?" layout="row" value="curl" onChange={onChange}
+        options={[{ value: 'curl', title: 'curl' }, { value: 'sdk', title: 'An SDK', hint: 'Python or TypeScript.' }, { value: 'agent', title: 'An agent' }]} />,
+    );
+    const group = screen.getByRole('radiogroup', { name: 'How do you call?' });
+    expect(group.className).toBe('rcards rcards-row');
+    expect(within(group).getAllByRole('radio').map((r) => (r as HTMLInputElement).checked)).toEqual([true, false, false]);
+    await user.click(screen.getByText('An SDK'));
+    expect(onChange).toHaveBeenCalledWith('sdk');
+  });
 });
