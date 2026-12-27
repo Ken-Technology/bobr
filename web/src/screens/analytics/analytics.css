@@ -2,26 +2,11 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 /* The analytics screen. Every rule sits under .an, the screen's root, so nothing reaches another screen. */
-/* The series colors are mixed from the theme's tokens: eight hues in a fixed order, Others muted. */
+/* The series colors are the app's: a table swatch and its line take the same token. */
 .an{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;
-  --an-1:color-mix(in srgb,var(--violet) 85%,var(--surface));
-  --an-2:color-mix(in srgb,var(--amber-dot) 75%,var(--amber));
-  --an-3:color-mix(in srgb,var(--violet) 60%,var(--green-dot));
-  --an-4:var(--red-dot);
-  --an-5:color-mix(in srgb,var(--violet-2) 60%,var(--violet));
-  --an-6:color-mix(in srgb,var(--green-dot) 60%,var(--green));
-  --an-7:color-mix(in srgb,var(--red-dot) 50%,var(--violet));
-  --an-8:color-mix(in srgb,var(--red-dot) 50%,var(--amber-dot));
-  --an-other:var(--faint)}
-.dark .an{
-  --an-1:var(--violet-2);
-  --an-2:var(--amber-dot);
-  --an-3:color-mix(in srgb,var(--green-dot) 50%,var(--violet-2));
-  --an-4:var(--red-dot);
-  --an-5:var(--violet);
-  --an-6:var(--green-dot);
-  --an-7:color-mix(in srgb,var(--red-dot) 50%,var(--violet-2));
-  --an-8:color-mix(in srgb,var(--red-dot) 50%,var(--amber-dot))}
+  --an-1:var(--series-1);--an-2:var(--series-2);--an-3:var(--series-3);--an-4:var(--series-4);
+  --an-5:var(--series-5);--an-6:var(--series-6);--an-7:var(--series-7);--an-8:var(--series-8);
+  --an-other:var(--series-other)}
 
 /* the header: the views menu's button, and the views and save sheets under it */
 .an .an-views{display:inline-flex;align-items:center;gap:4px;max-width:100%;margin:0 -6px;padding:4px 6px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;cursor:pointer}
@@ -73,17 +58,8 @@
 .an .an-answer{transition:opacity 150ms var(--ease)}
 .an .an-stale{opacity:.6}
 
-/* chart */
-.an .an-chart{position:relative;padding:8px 12px 4px 4px}
-.an .an-plot svg{display:block;width:100%;overflow:visible;touch-action:pan-y}
-.an .an-plot text{font-family:var(--sans);font-size:11px;fill:var(--faint)}
-.an .an-grid{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
-.an .an-hair{stroke:var(--text);stroke-opacity:.18;stroke-width:1;pointer-events:none}
-.an .an-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;transition:opacity 150ms var(--ease)}
-.an .an-line.an-other{stroke-width:1.5;stroke-dasharray:3 4}
-.an .an-line.an-open{stroke-dasharray:4 5}
-.an .an-line.an-faded{opacity:.18}
-.an .an-line.an-selected{stroke-width:2.5}
+/* chart: the kit's LineChart (styles/charts.css); here only its place on this screen */
+.an .ch{padding:8px 12px 4px 4px}
 .an .an-s1{stroke:var(--an-1);--c:var(--an-1)}
 .an .an-s2{stroke:var(--an-2);--c:var(--an-2)}
 .an .an-s3{stroke:var(--an-3);--c:var(--an-3)}
@@ -93,19 +69,8 @@
 .an .an-s7{stroke:var(--an-7);--c:var(--an-7)}
 .an .an-s8{stroke:var(--an-8);--c:var(--an-8)}
 .an .an-other{stroke:var(--an-other);--c:var(--an-other)}
-.an .an-hit{cursor:crosshair}
-.an .an-hit.an-click{cursor:pointer}
-.an .an-tip{position:absolute;pointer-events:none;background:var(--raised);box-shadow:var(--sh-menu);border-radius:10px;padding:8px 10px;font-size:12px;min-width:180px;opacity:0;transition:opacity 150ms var(--ease);z-index:3}
-.an .an-tip.on{opacity:1}
-.an .an-tip .d{font-weight:500;margin-bottom:4px}
-.an .an-tip .r{display:flex;align-items:center;gap:12px;justify-content:space-between}
-.an .an-tip .r span{display:inline-flex;align-items:center;gap:6px;color:var(--muted);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.an .an-tip .r b{font-weight:500}
-.an .an-tip i,.an .an-legend i,.an .an-key i,.an .an-item i{display:inline-block;flex:none;width:10px;height:2px;border-radius:2px;background:var(--c,transparent)}
-.an .an-tip i.an-other,.an .an-legend i.an-other,.an .an-key i.an-other,.an .an-item i.an-other{background:none;height:0;border-top:2px dashed var(--an-other)}
-.an .an-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0;padding:6px 8px 4px 14px;list-style:none;font-size:12px;color:var(--muted)}
-.an .an-legend li{display:inline-flex;align-items:center;gap:6px;transition:opacity 150ms var(--ease)}
-.an .an-legend li.an-faded{opacity:.45}
+.an .an-key i,.an .an-item i{display:inline-block;flex:none;width:10px;height:2px;border-radius:2px;background:var(--c,transparent)}
+.an .an-key i.an-other,.an .an-item i.an-other{background:none;height:0;border-top:2px dashed var(--an-other)}
 
 /* table */
 .an .an-tablewrap{overflow-x:auto;margin-top:8px}
