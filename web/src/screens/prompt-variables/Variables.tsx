@@ -2,22 +2,34 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // #/prompt-variables: every template variable across the project's prompts, with the prompts that use it,
-// whether they leave it optional, its default and its description, from GET /admin/v1/prompt-variables. The search
-// sends label: and tag: to the route and keeps the rows whose variable, description or prompt holds the free
-// text. Download CSV saves the rows shown. PromptVariablesCard is the same CSV as a card on Settings > Export.
+// whether they leave it optional, its default and its description, from GET /admin/v1/prompt-variables. It is
+// built like the trace list: the section header, one toolbar (the All prompts / Variables switch, the search, the
+// filters as chips, the columns menu and the row height), then the table in the box it scrolls in, with the
+// count at its foot. Label and Tag go to the route, because a row does not say them: the label picks the version
+// each prompt is read at, and the tag is a prompt's. So the address is the filter, and the search field writes it
+// when it is committed (Enter, or the focus leaving), one request per filter. The plain words are matched on the
+// page: a row stays when its variable, a prompt that uses it or a description holds each of them.
+// Download CSV saves the rows shown. PromptVariablesCard is the same CSV as a card on Settings > Export.
 // A prompt is named as EntityLink names things, in the color of the text around it, but links to the version
 // read, which EntityLink cannot.
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { downloadText } from '../../lib/download';
 import { NONE } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
+import { useColumns, useDensity } from '../../ui/columns';
+import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable, type Sort } from '../../ui/DataTable';
-import { FilterBar } from '../../ui/FilterBar';
-import { type Facet, filterHref, filtersFrom } from '../../ui/filter';
-import { Button, Card, CardHeader, EmptyState, ErrorState, Pill } from '../../ui/kit';
+import { termOf } from '../../ui/filter';
+import { FilterBuilder, type FilterField } from '../../ui/FilterBuilder';
+import { Button, Card, CardHeader, Pill } from '../../ui/kit';
+import { ListBody } from '../../ui/ListBody';
+import { useListFilter } from '../../ui/listFilter';
+import { filterRows, fromAddress, readListText, toAddress } from '../../ui/listTools';
+import { SearchField } from '../../ui/SearchField';
+import { Toolbar } from '../../ui/Toolbar';
 import { PromptParts } from '../prompts/PromptParts';
 import '../../styles/entity.css';
 import {
@@ -27,23 +39,31 @@ import {
 
 const ROUTE = '/admin/v1/prompt-variables';
 
-const FACETS: Facet[] = [
-  { key: 'label', label: 'label' },
-  { key: 'tag', label: 'tag' },
+// What the route filters by: one exact value each, under its key in the address.
+const FIELDS: FilterField[] = [
+  { key: 'label', label: 'Label' },
+  { key: 'tag', label: 'Tag' },
 ];
+// The address holds one value per field: a term it cannot hold is refused with this.
+const ONE_VALUE = 'Label and Tag each take one value, as in label:production.';
+
+// varText is what the plain words search: the variable, the prompts that use it and their descriptions.
+const varText = (v: PromptVariableUse) => [v.name, ...v.prompts.flatMap((p) => [p.prompt, p.description])];
 
 const byName = (a: PromptVariableUse, b: PromptVariableUse) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 
-// PromptRef is one version of a prompt as a link to it: the name in mono, then the version in the text font and grey,
-// as a run's page writes a prompt's version.
+// PromptRef is one version of a prompt as a link to it: the name as plain text, as every list names a record, then
+// the version in grey.
 function PromptRef({ p }: { p: { prompt: string; version: number } }) {
-  return <a className="ent" href={promptHref(p)}><span className="mono">{p.prompt}</span> <span className="pv-ver">v{p.version}</span></a>;
+  return <a className="ent" href={promptHref(p)}>{p.prompt} <span className="pv-ver">v{p.version}</span></a>;
 }
 
+// A variable's name keeps the code font: it is an identifier a template writes. On a phone the Optional pill sits
+// at the right of the name, and the other cells follow with their labels.
 const COLUMNS: Column<PromptVariableUse>[] = [
   { key: 'name', header: 'Variable', mono: true, sort: byName, cell: (v) => v.name },
   {
-    key: 'required', header: 'Optional', phoneAside: true, sort: (a, b) => requiredIn(a) - requiredIn(b),
+    key: 'required', header: 'Optional', phone: 'end', phoneLabel: false, sort: (a, b) => requiredIn(a) - requiredIn(b),
     // A variable every prompt requires has the faint dash, which a phone card leaves out.
     cell: (v) => {
       const words = optionalWords(v);
@@ -53,6 +73,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
   {
     key: 'default',
     header: 'Default',
+    phoneLabel: true,
     cell: (v) => {
       const d = defaultOf(v);
       if (d.text !== undefined) return <span className="mono">{d.text}</span>;
@@ -63,6 +84,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
   {
     key: 'prompts',
     header: 'Used by',
+    phoneLabel: true,
     cell: (v) =>
       v.prompts.map((p, i) => (
         <span key={p.prompt}>
@@ -71,14 +93,8 @@ const COLUMNS: Column<PromptVariableUse>[] = [
         </span>
       )),
   },
-  { key: 'description', header: 'Description', cell: (v) => descriptionOf(v) || <span className="none pv-nodesc">{NONE}</span> },
+  { key: 'description', header: 'Description', phoneLabel: true, cell: (v) => descriptionOf(v) || <span className="none pv-nodesc">{NONE}</span> },
 ];
-
-// matches says whether v's name, a description or a prompt's name holds text, case aside.
-function matches(v: PromptVariableUse, text: string): boolean {
-  const t = text.toLowerCase();
-  return [v.name, ...v.prompts.flatMap((p) => [p.prompt, p.description ?? ''])].some((s) => s.toLowerCase().includes(t));
-}
 
 // inOrder is vars as the table orders them by sort, so the CSV has the table's order.
 function inOrder(vars: PromptVariableUse[], sort: Sort): PromptVariableUse[] {
@@ -105,84 +121,86 @@ function Refused({ errors }: { errors: PromptVariableList['errors'] }) {
   );
 }
 
-export function PromptVariables({ query }: { query: URLSearchParams }) {
-  const filters = filtersFrom(query, FACETS);
-  const q = query.get('q') ?? '';
-  // The route filters by label and tag; the free text is matched here.
+export function PromptVariables() {
+  const address = useListFilter('prompt-variables', FIELDS);
+  const { filters, q } = address;
+  // The route filters by label and tag, which a row does not hold; the plain words are matched here.
   const list = useApi<PromptVariableList>(ROUTE, { label: filters.label, tag: filters.tag });
-  // While a new search loads, the page shows the last answer.
+  // While a new label or tag loads, the page shows the last answer.
   const kept = useRef<PromptVariableList | undefined>(undefined);
   const data = list.data ?? kept.current;
   useEffect(() => {
     if (list.data) kept.current = list.data;
   }, [list.data]);
   const [sort, setSort] = useState<Sort>({ key: 'name', dir: 'asc' });
+  const [density, setDensity] = useDensity('prompt-variables');
+  const cols = useColumns('prompt-variables', COLUMNS);
 
-  const all = data?.variables ?? [];
-  const shown = q ? all.filter((v) => matches(v, q)) : all;
-  const searching = Object.keys(filters).length > 0 || q !== '';
+  // The search field keeps its text until it is committed (Enter, or the focus leaving): the address is the
+  // filter, and the route is asked once per filter. It follows the address when that changes under it.
+  const [typed, setTyped] = useState(q);
+  const [seen, setSeen] = useState(q);
+  const [refused, setRefused] = useState<string>();
+  if (seen !== q) {
+    setSeen(q);
+    setTyped(q);
+    setRefused(undefined);
+  }
+  const commit = (text: string) => {
+    const read = readListText(text, FIELDS);
+    const next = toAddress(read.terms.map(termOf).join(' '), '', FIELDS);
+    // The address holds one exact value per field: a term it cannot hold (left out with a minus, two values) is refused.
+    if (read.errors.length || next.q) {
+      setRefused(read.errors.join(' ') || ONE_VALUE);
+      return;
+    }
+    setRefused(undefined);
+    setTyped(read.search);
+    address.onChange({ ...filters, ...next.filters }, read.search);
+  };
+
+  const all: PromptVariableUse[] = list.error ? [] : data?.variables ?? [];
+  const shown = filterRows(all, { terms: [], words: readListText(q, FIELDS).words }, [], varText);
   const prompts = new Set(shown.flatMap((v) => v.prompts.map((p) => p.prompt))).size;
+  const across = `across ${many(prompts, 'prompt')}`;
+  const errors: PromptVariableList['errors'] = list.error ? [] : data?.errors ?? [];
 
   const download = () => {
     const name = filters.label ? `prompt-variables-${filters.label}.csv` : 'prompt-variables.csv';
     downloadText(name, variablesCsv(inOrder(shown, sort)), 'text/csv');
   };
-
-  let body: ReactNode = null;
-  if (list.error) body = <ErrorState error={list.error} onRetry={list.reload} />;
-  else if (!data) body = null;
-  else if (!all.length && !data.errors.length && !searching) {
-    body = (
-      <EmptyState title="No prompt uses a variable yet.">
-        Variables are the <code className="mono">{'{{name}}'}</code> parts of a template.
-      </EmptyState>
-    );
-  } else {
-    body = (
-      <div className="scroll">
-        <div className="content pr-stack">
-          <FilterBar
-            facets={FACETS}
-            value={filters}
-            free={q}
-            placeholder="Search variables"
-            onChange={(f, free) => navigate(filterHref('prompt-variables', { ...f, q: free }))}
-          />
-          <Refused errors={data.errors} />
-          {shown.length === 0 ? (
-            searching ? (
-              <EmptyState
-                title="No variables match this search."
-                action={<a className="link" href={href('prompt-variables')}>Clear the search</a>}
-              />
-            ) : null
-          ) : (
-            <Card className="pv-card">
-              <DataTable
-                label="Variables"
-                rows={shown}
-                columns={COLUMNS}
-                rowKey={(v) => v.name}
-                sort={sort}
-                onSort={setSort}
-                footer={`${many(shown.length, 'variable')} across ${many(prompts, 'prompt')}.`}
-              />
-            </Card>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   // The rows of the last answer, shown while a new label or tag loads, are not the ones the file would be named
-  // for, so the download waits for the answer to the search shown.
+  // for, so the download waits for the answer to the filter shown.
   const action = !list.error && shown.length > 0 && <Button size="sm" disabled={!list.data} onClick={download}>Download CSV</Button>;
 
   return (
     <>
       <SectionHeader tab="prompts" actions={action} />
-      <PromptParts value="variables" />
-      {body}
+      <Toolbar label="Variables" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}>
+        <PromptParts value="variables" />
+        <SearchField value={typed} onChange={(t) => { setTyped(t); setRefused(undefined); }} onCommit={commit} error={refused}
+          placeholder="Search variables" help />
+        <FilterBuilder fields={FIELDS} value={fromAddress(filters, '', FIELDS)}
+          onChange={(terms) => {
+            const next = toAddress(terms, q, FIELDS);
+            address.onChange(next.filters, next.q);
+          }} />
+      </Toolbar>
+      {errors.length > 0 && <div className="pv-top"><Refused errors={errors} /></div>}
+      {/* With prompts bobr cannot read, the note above is what the page says: "no prompt uses a variable" would be wrong, so no empty state. */}
+      <ListBody label="Variables" density={density} loading={!data && !list.error} error={list.error} onRetry={list.reload}
+        count={shown.length} total={all.length} noun={[`variable ${across}`, `variables ${across}`]}
+        filtered={address.filtering} onClear={() => navigate(address.clear)}
+        empty={errors.length ? undefined : {
+          icon: 'prompt', title: 'No prompt uses a variable yet',
+          body: <>Variables are the <code className="mono">{'{{name}}'}</code> parts of a template.</>,
+          action: <Button href={href('prompts')}>All prompts</Button>,
+        }}>
+        {shown.length > 0 && (
+          <DataTable label="Variables" rows={shown} columns={cols.columns} rowKey={(v) => v.name} sort={sort} onSort={setSort}
+            stickyHeader density={density} />
+        )}
+      </ListBody>
     </>
   );
 }
