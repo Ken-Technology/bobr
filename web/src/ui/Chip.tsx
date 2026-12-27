@@ -15,10 +15,10 @@ const PLAIN: ReadonlySet<Tone> = new Set<Tone>(['neutral', 'none', 'off']);
 
 // Chip is one measure or tag of a row, in a small box: neutral unless tone says it passes (ok), runs (run: the
 // same green, "Catching up"), warns (warn) or is the row's problem (fail): a failing step's duration is a red chip,
-// and so is its reason ("timeout"); a reason that only warns ("retried") is amber. mono sets an id or a model id in the code font. size sm is the 20px chip
-// of a tree row, where a line of chips must not wrap. outline draws a tag (a label, an environment) as a hairline
-// box with no fill. With href the whole chip is a link, as a record's tag is (EntityLink's variant "tag" draws
-// those; an href here is for a record EntityLink has no kind for).
+// and so is its reason ("timeout"); a reason that only warns ("retried") is amber. mono sets an id or a model id
+// in the code font. size sm is the 20px chip of a tree row, where a line of chips must not wrap. outline draws a
+// tag (a label, an environment) as a hairline box with no fill. With href the whole chip is a link, as a record's
+// tag is (EntityLink's variant "tag" draws those; an href here is for a record EntityLink has no kind for).
 export function Chip({ icon, tone = 'neutral', mono, size = 'md', outline, href, className, children, ...rest }:
   { icon?: IconName; tone?: Tone; mono?: boolean; size?: Size; outline?: boolean; href?: string } & HTMLAttributes<HTMLSpanElement>) {
   const cls = ['chip', !PLAIN.has(tone) && tone, size === 'sm' && 'sm', outline && 'ol', mono && 'mono', className].filter(Boolean).join(' ');
