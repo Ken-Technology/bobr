@@ -78,8 +78,9 @@ body{font-family:var(--sans);font-size:14px;line-height:1.5;background:var(--can
   -webkit-font-smoothing:antialiased;font-feature-settings:"cv11" 1;overflow:hidden}
 /* Numerals are proportional by default: tabular figures also make Inter's hyphen a fixed, wide cell (support-bot,
    sign-on). Tabular only where numbers line up in a column or tick over: a number cell, a table's right-aligned
-   column, a count, a stat tile, a chart card's total, and a chart's axes, values and tooltip numbers. */
-.num,[class*="-num"],td.r,th.r,.dtbl .r,.dtbl-aside,.nv .count,.bulk-n,.numf,.kv dd,.tile,.cc-v,.ch-plot,.ch-tip b,.ch-pin b,.ch-tip-a,.ch-lv,.hb-v,time{font-variant-numeric:tabular-nums}
+   column, a count, a number field, a time. A newer part says so in its own sheet (a stat tile and a chart card's
+   total in cards.css, a chart's axes and values in charts.css). */
+.num,[class*="-num"],td.r,th.r,.dtbl .r,.dtbl-aside,.nv .count,.bulk-n,.numf,.kv dd,time{font-variant-numeric:tabular-nums}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 a{color:inherit;text-decoration:none}

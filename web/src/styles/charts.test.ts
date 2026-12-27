@@ -101,11 +101,14 @@ describe('tokens.css', () => {
     // Inter's alternate one stays everywhere.
     expect(body).toContain('font-feature-settings:"cv11" 1');
     const numeric = /\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/.exec(css)![1].split(',');
-    // A number cell, a table's right-aligned column, a stat tile, a chart card's total, and a chart's axes and values:
-    // a name in a tooltip or a legend keeps its own hyphen.
-    for (const sel of ['.num', 'td.r', 'th.r', '.dtbl .r', '.tile', '.cc-v', '.ch-plot', '.ch-tip b', '.ch-pin b', '.ch-lv', '.hb-v']) {
-      expect(numeric, sel).toContain(sel);
-    }
+    // A number cell, a table's right-aligned column, a count, a number field and a time.
+    for (const sel of ['.num', '[class*="-num"]', 'td.r', 'th.r', '.dtbl .r', '.bulk-n', '.numf', 'time']) expect(numeric, sel).toContain(sel);
+    // A newer part says so in its own sheet: a stat tile, a chart card's total, a chart's axes and values. A name
+    // in a tooltip or a legend keeps its own hyphen.
+    const cards = await sheet('cards.css');
+    expect(cards).toContain('.tile-v,.tile-d{font-variant-numeric:tabular-nums}');
+    expect(cards).toMatch(/\.cc-v\{[^}]*font-variant-numeric:tabular-nums\}/);
+    expect(await sheet('charts.css')).toContain('.ch-plot text,.ch-tip b,.ch-pin b,.ch-tip-a,.ch-more,.ch-lv,.hb-v{font-variant-numeric:tabular-nums}');
   });
 
   it('draws the dark theme\'s failing chip in the brighter red, on a box that stands off the surface', async () => {
@@ -201,16 +204,26 @@ describe('charts.css', () => {
   it('colors a series from its token, by place or by tone', async () => {
     const css = await sheet('charts.css');
     for (let i = 1; i <= 8; i++) expect(css).toContain(`.ch-s${i}{--c:var(--series-${i})}`);
-    expect(css).toContain('.ch-other{--c:var(--series-other)}');
+    expect(css).toContain('.ch-other,.ch-compare{--c:var(--series-other)}');
     expect(css).toContain('.ch-ok{--c:var(--series-ok)}');
     expect(css).toContain('.ch-fail{--c:var(--series-fail)}');
     expect(css).toContain('.ch-line{fill:none;stroke:var(--c);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;transition:opacity 150ms var(--ease)}');
   });
 
-  it('draws the threshold red and dashed, and a bar in the first series color', async () => {
+  it('draws the rest thin and solid, a comparison thin and dashed, and a color used a second time dashed', async () => {
+    const css = await sheet('charts.css');
+    expect(css).toContain('.ch-line.ch-other,.ch-line.ch-compare{stroke-width:1.5}');
+    expect(css).toContain('.ch-line.ch-compare{stroke-dasharray:4 4}');
+    expect(css).toContain('.ch-line.ch-rep{stroke-dasharray:7 4}');
+    expect(css).not.toMatch(/\.ch-line\.ch-other\{[^}]*dasharray/);
+    expect(css).toContain('.ch-area{fill:var(--c);stroke:none;opacity:.06}');
+  });
+
+  it('draws the threshold red and dashed, and a bar in the first series color, red when it is failing', async () => {
     const css = await sheet('charts.css');
     expect(css).toContain('.ch-thr line{stroke:var(--red);stroke-width:1.5;stroke-dasharray:5 4}');
     expect(css).toMatch(/\.hb-t\{[^}]*background:var\(--series-1\)/);
+    expect(css).toContain('.hb-t.fail{background:var(--series-fail)}');
   });
 
   it('draws a value alone as a filled dot in its series color, faded with its line', async () => {
@@ -219,12 +232,82 @@ describe('charts.css', () => {
     expect(css).toContain('.ch-dot.ch-faded{opacity:.18}');
   });
 
+  it('writes the axes in the muted text, and marks the bucket read with a dashed hairline and a ringed dot per series', async () => {
+    const css = await sheet('charts.css');
+    expect(css).toContain('.ch-plot text{font-family:var(--sans);font-size:11px;fill:var(--muted)}');
+    expect(css).toContain('.ch-hair{stroke:var(--line-strong);stroke-width:1;stroke-dasharray:3 3;pointer-events:none}');
+    // The ring is the color of what the chart sits on: a chart card says so (--ch-ground), elsewhere there is none.
+    expect(css).toContain('.ch-mark{fill:var(--c);stroke:var(--ch-ground,transparent);stroke-width:2;pointer-events:none}');
+    expect(await sheet('cards.css')).toMatch(/\.cc\{[^}]*--ch-ground:var\(--well\)/);
+  });
+
+  it('shows the keyboard where it is on the plot', async () => {
+    expect(await sheet('charts.css')).toContain('.ch-plot svg:focus-visible{outline:2px solid var(--focus);outline-offset:2px}');
+  });
+
+  it('stacks bars in their series color, steps the bars not read back, and tones the dark theme\'s bars down with their legend dots', async () => {
+    const css = await sheet('charts.css');
+    expect(css).toContain('.ch-bars{fill:var(--c)}');
+    expect(css).toContain('.ch-bar.ch-dim{opacity:.35}');
+    expect(css).toContain('.dark .ch-b .ch-bars:not(.ch-fail):not(.ch-other),.dark .ch-b .ch-legend i:not(.ch-fail):not(.ch-other),.dark .hb-t:not(.fail){opacity:.85}');
+  });
+
   it('holds the tooltip to 280px and cuts a long name with an ellipsis, never its value', async () => {
     const css = await sheet('charts.css');
     expect(css).toMatch(/\.ch-tip\{[^}]*min-width:180px;max-width:280px;/);
     // A flex box draws no ellipsis, so the name is a block.
-    expect(css).toContain('.ch-tip .r span{display:block;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}');
-    expect(css).toContain('.ch-tip .r b{flex:none;font-weight:500;white-space:nowrap}');
+    expect(css).toContain('.ch-tip .r span,.ch-pin .r span{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}');
+    expect(css).toContain('.ch-tip .r b,.ch-pin .r b{flex:none;font-weight:500;color:var(--text);white-space:nowrap}');
+  });
+
+  it('puts the day and the way to its calls on the tooltip\'s first line, and lets only a tooltip with links take the pointer', async () => {
+    const css = await sheet('charts.css');
+    const tip = /\.ch-tip\{([^}]*)\}/.exec(css)![1];
+    expect(tip).toContain('display:grid;grid-template-columns:minmax(0,1fr) auto;');
+    expect(tip).toContain('pointer-events:none;');
+    expect(tip).toContain('font-size:12.5px;color:var(--text-2);');
+    expect(css).toContain('.ch-tip.act{pointer-events:auto}');
+    expect(css).toMatch(/\.ch-tip \.d\{grid-column:1;grid-row:1;[^}]*font-size:12px;font-weight:500;line-height:20px;color:var\(--muted\)/);
+    expect(css).toMatch(/\.ch-tip-a\{grid-column:2;grid-row:1;[^}]*height:20px;/);
+    // The room LineChart counts on: 21px a line.
+    expect(css).toMatch(/\.ch-tip \.r\{grid-column:1 \/ -1;[^}]*height:21px;/);
+    expect(css).toContain('.ch-tip a.r:hover,.ch-tip a.r:focus-visible{background:var(--hover)}');
+  });
+
+  it('pins a touch reading in a box of its own, each line a finger high, the way to the calls last', async () => {
+    const css = await sheet('charts.css');
+    const pin = /\.ch-pin\{([^}]*)\}/.exec(css)![1];
+    expect(pin).toContain('display:flex;flex-direction:column;margin-top:10px;');
+    expect(pin).toContain('background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);');
+    expect(css).toMatch(/\.ch-pin \.r\{[^}]*min-height:28px/);
+    expect(css).toMatch(/\.ch-pin \.ch-tip-a\{order:1;[^}]*height:44px;[^}]*border-top:1px solid var\(--line\)/);
+  });
+
+  it('draws the legend flush left, 12px under the plot, with round dots; lines for a chart told by its stroke; a ring for a color used again', async () => {
+    const css = await sheet('charts.css');
+    expect(css).toMatch(/\.ch-legend\{display:flex;flex-wrap:wrap;gap:4px 12px;margin:12px 0 0;padding:0;list-style:none;font-size:12px;color:var\(--text-2\)\}/);
+    expect(css).toMatch(/\.ch-tip i,\.ch-pin i,\.ch-legend i\{[^}]*width:8px;height:8px;border-radius:99px;background:var\(--c,transparent\)/);
+    expect(css).toContain('.ch i.ch-ln{width:12px;height:2px;border-radius:2px}');
+    expect(css).toMatch(/\.ch i\.ch-compare\.ch-ln\{[^}]*repeating-linear-gradient\(90deg,var\(--c\) 0 4px,transparent 4px 7px\)/);
+    expect(css).toContain('.ch i.ch-rep{background:none;box-shadow:inset 0 0 0 2px var(--c)}');
+    // A long name with no spaces wraps inside the card.
+    expect(css).toContain('.ch-legend li > span{min-width:0;overflow-wrap:anywhere}');
+  });
+
+  it('hides the table of values and the spoken reading from the eye only', async () => {
+    expect(await sheet('charts.css')).toContain('.ch-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}');
+  });
+
+  it('makes a bar list row one hit area with a hover fill and a chevron, 28px high, the name narrower on a phone', async () => {
+    const css = await sheet('charts.css');
+    expect(css).toContain('.hbars{display:grid;grid-template-columns:auto minmax(0,1fr) auto 20px;gap:0 10px;align-items:center;margin:0;padding:0;list-style:none;font-size:12.5px}');
+    expect(css).toContain('.hb-row{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;align-items:center;min-height:28px;margin:0 -8px;padding:0 8px;border-radius:6px;color:inherit}');
+    expect(css).toContain('.hbars.tall .hb-row{min-height:32px}');
+    expect(css).toContain('a.hb-row:hover{background:var(--hover)}');
+    expect(css).toContain('a.hb-row:hover .go,a.hb-row:focus-visible .go{opacity:1}');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.hb-l{max-width:110px}');
+    expect(phone).toContain('.hb-row .go{opacity:1}');
   });
 
   it('takes every color from a token', async () => {

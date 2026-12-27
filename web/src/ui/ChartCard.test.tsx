@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
+import { money } from '../lib/format';
 import { ChartCard } from './ChartCard';
+import { BarList } from './charts/BarList';
+import { LineChart } from './charts/LineChart';
 
 describe('ChartCard', () => {
   it('is a region named by its title, with its subtitle, its plot and the legend under the plot', () => {
@@ -108,6 +111,50 @@ describe('ChartCard', () => {
     rerender(<ChartCard title="Cost" error={error} empty="No calls in this range.">plot</ChartCard>);
     expect(screen.getByText('The server failed.')).toBeTruthy();
     expect(screen.queryByText('No calls in this range.')).toBeNull();
+  });
+
+  it('shows its total before the expand control, as a link to what is behind the number when it has an address', () => {
+    const { rerender } = render(<ChartCard title="Cost" total={money(3480.12)} totalHref="#/calls?range=7d" onExpand={() => undefined}>plot</ChartCard>);
+    const total = screen.getByRole('link', { name: '$3,480.12' });
+    expect(total.className).toBe('cc-v');
+    expect(total.getAttribute('href')).toBe('#/calls?range=7d');
+    expect(total.nextElementSibling).toBe(screen.getByRole('button', { name: 'Expand Cost' }));
+    rerender(<ChartCard title="Cost" total={money(3480.12)}>plot</ChartCard>);
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.getByText('$3,480.12').className).toBe('cc-v');
+    // No total while there is no plot to total.
+    rerender(<ChartCard title="Cost" total={money(3480.12)} loading>plot</ChartCard>);
+    expect(screen.queryByText('$3,480.12')).toBeNull();
+    rerender(<ChartCard title="Cost" total={money(3480.12)} empty="No calls in this range.">plot</ChartCard>);
+    expect(screen.queryByText('$3,480.12')).toBeNull();
+  });
+
+  it('draws one legend: the chart\'s own, and nothing from its legend slot beside it', () => {
+    const series = [{ key: 'a', label: 'support.reply', points: [1, 2] }, { key: 'b', label: 'agents.plan', points: [2, 1] }];
+    const chart = (legend?: boolean) => <LineChart series={series} buckets={['Dec 26', 'Dec 27']} format={money} label="Cost by operation" legend={legend} />;
+    const { rerender } = render(<ChartCard title="Cost" legend={<span>from the slot</span>}>{chart()}</ChartCard>);
+    expect(screen.getAllByRole('list', { name: 'Legend' })).toHaveLength(1);
+    expect(screen.queryByText('from the slot')).toBeNull();
+    expect(document.querySelector('.cc-legend')).toBeNull();
+    // The legend is the chart's, inside the card's body.
+    expect(screen.getByRole('list', { name: 'Legend' }).closest('.cc-b')).toBeTruthy();
+    // A plot with no legend of its own (a bar list, a chart told to leave it out) keeps the slot's.
+    rerender(<ChartCard title="Cost" legend={<span>from the slot</span>}>{chart(false)}</ChartCard>);
+    expect(screen.getByText('from the slot').parentElement!.className).toBe('cc-legend');
+    rerender(<ChartCard title="Cost" legend={<span>from the slot</span>}><BarList label="Cost" format={money} rows={[{ key: 'a', label: 'fake-a', value: 2 }]} /></ChartCard>);
+    expect(screen.getByText('from the slot')).toBeTruthy();
+    // And back: a chart that draws its legend again takes the slot's place.
+    rerender(<ChartCard title="Cost" legend={<span>from the slot</span>}>{chart()}</ChartCard>);
+    expect(screen.queryByText('from the slot')).toBeNull();
+  });
+
+  it('gives the chart in it the table of its values', () => {
+    render(
+      <ChartCard title="Cost">
+        <LineChart series={[{ key: 'a', label: 'support.reply', points: [1, 2] }]} buckets={['Dec 26', 'Dec 27']} format={money} label="Cost by operation" />
+      </ChartCard>,
+    );
+    expect(within(screen.getByRole('table', { name: 'Cost by operation' })).getAllByRole('row')).toHaveLength(3);
   });
 
   it('spans both columns when asked, and passes its own props to the card', () => {

@@ -6,6 +6,8 @@ import { type ReactNode, useState } from 'react';
 import { ApiError } from '../api/client';
 import { count, delta, duration, money, NONE, percent, sig4 } from '../lib/format';
 import { ChartCard } from './ChartCard';
+import { axisText } from './charts/axis';
+import { LineChart, type LineSeries } from './charts/LineChart';
 import { Button, EmptyState, Field } from './kit';
 import { RadioCards } from './RadioCards';
 import { Snippet } from './Snippet';
@@ -80,13 +82,15 @@ function Templates() {
   );
 }
 
-// A stand-in plot in the text color: the real ones are the chart kit's.
-function Plot() {
-  return (
-    <svg viewBox="0 0 400 150" preserveAspectRatio="none" style={{ display: 'block', width: '100%', height: 150, color: 'var(--text-2)' }} aria-hidden="true">
-      <polyline points="0,120 60,96 120,104 180,60 240,72 300,34 360,48 400,22" fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
+// A small real chart: the card frames it, and the chart draws its own legend.
+const DAYS = ['Dec 21', 'Dec 22', 'Dec 23', 'Dec 24', 'Dec 25', 'Dec 26', 'Dec 27'];
+const COST: LineSeries[] = [
+  { key: 'support.reply', label: 'support.reply', points: [152.1, 166.32, 148.86, 160.2, 168.48, 176.14, 170.28] },
+  { key: 'support.classify', label: 'support.classify', points: [32.04, 34.56, 31.14, 33.3, 34.2, 36.1, 35.1] },
+  { key: '_other', label: 'Others', points: [14.2, 15.1, 13.8, 14.9, 15.6, 16.2, 15.9], tone: 'other' },
+];
+function Plot({ label }: { label: string }) {
+  return <LineChart series={COST} buckets={DAYS} format={money} axis={(v) => axisText(v, 'usd')} label={label} height={186} />;
 }
 
 function Charts() {
@@ -94,25 +98,26 @@ function Charts() {
   return (
     <>
       <div className="cgrid">
-        <ChartCard title="Cost" subtitle="By operation, last 7 days" onExpand={() => setSaid('Expanded Cost')}
-          legend={<><span>support.reply</span><span>support.classify</span><span>Others</span></>}>
-          <Plot />
+        <ChartCard title="Cost" subtitle="By operation, last 7 days" total={money(1444.1)} totalHref="#/kit/cards" onExpand={() => setSaid('Expanded Cost')}>
+          <Plot label="Cost by operation" />
         </ChartCard>
-        <ChartCard title="Error rate" subtitle="A link expands this one" expandHref="#/kit/cards"
-          actions={<Button size="xs" variant="ghost" onClick={() => setSaid('Removed Error rate')}>Remove</Button>}>
-          <Plot />
+        <ChartCard title="Cost, with an action" subtitle="A link expands this one" total={money(1444.1)} expandHref="#/kit/cards"
+          actions={<Button size="xs" variant="ghost" onClick={() => setSaid('Removed Cost')}>Remove</Button>}>
+          <Plot label="Cost by operation, with an action" />
         </ChartCard>
-        <ChartCard title="Latency p95" subtitle="Loading" loading onExpand={() => undefined}><Plot /></ChartCard>
+        <ChartCard title="Latency p95" subtitle="Loading" loading onExpand={() => undefined}>{null}</ChartCard>
         <ChartCard title="Fallback rate" subtitle="A failed request" error={new ApiError(429, 'too_many', 'Too many queries at once. Try again in a second.')}
           onRetry={() => setSaid('Tried Fallback rate again')}>
-          <Plot />
+          {null}
         </ChartCard>
         <ChartCard title="Tokens" subtitle="Nothing to draw"
           empty={<EmptyState className="sm" icon="chart" title="No calls in this range">Send a call and its tokens chart here.</EmptyState>}>
-          <Plot />
+          {null}
         </ChartCard>
-        <ChartCard title="No subtitle, no expand"><Plot /></ChartCard>
-        <ChartCard title="Calls" subtitle="A card that spans both columns" span={2} onExpand={() => setSaid('Expanded Calls')}><Plot /></ChartCard>
+        <ChartCard title="No subtitle, no total, no expand"><Plot label="Cost by operation, bare" /></ChartCard>
+        <ChartCard title="Cost" subtitle="A card that spans both columns" span={2} total={money(1444.1)} onExpand={() => setSaid('Expanded Cost, wide')}>
+          <Plot label="Cost by operation, wide" />
+        </ChartCard>
       </div>
       <p className="muted" role="status" style={{ margin: '10px 0 0', fontSize: 13 }}>{said}</p>
     </>
@@ -146,7 +151,7 @@ export const kit: { title: string; render(): ReactNode }[] = [
     title: 'TemplateGrid alone',
     render: () => <TemplateGrid label="Start from a template" templates={[{ key: 'chat', title: 'Chat reply', hint: 'Answers a person in a few sentences.', icon: 'prompt' }, { key: 'classify', title: 'Classifier', hint: 'Picks one label, with no thinking and a cache.', icon: 'label' }]} onPick={() => undefined} />,
   },
-  { title: 'ChartCard: plot and legend, actions, loading, failed, empty, bare, spanning', render: () => <Charts /> },
+  { title: 'ChartCard: a chart with its total, actions, loading, failed, empty, bare, spanning', render: () => <Charts /> },
   {
     title: 'StatTile: a link, good, bad, plain, nothing to show, loading',
     render: () => (

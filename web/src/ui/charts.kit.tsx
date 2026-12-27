@@ -1,96 +1,202 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The kit page's charts: LineChart and BarList, each state once, and the series colors.
+// The kit page's charts: the chart widget whole, a LineChart, a BarChart or a BarList in its ChartCard with one
+// legend, and then each state of the charts once and the series colors.
 import { type ReactNode, useState } from 'react';
-import { count, duration, money, percent } from '../lib/format';
+import { count, duration, money, percent, tokens } from '../lib/format';
+import { ChartCard } from './ChartCard';
+import { axisText } from './charts/axis';
+import { BarChart } from './charts/BarChart';
 import { BarList } from './charts/BarList';
-import { LineChart, type LineSeries, seriesClass } from './charts/LineChart';
+import { LineChart, type LineSeries } from './charts/LineChart';
+import { EmptyState } from './kit';
 
 const DAYS = ['Dec 21', 'Dec 22', 'Dec 23', 'Dec 24', 'Dec 25', 'Dec 26', 'Dec 27'];
 const HOURS = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'];
+// The plot of a chart in a card: 150px between the top gridline and the floor, and the x labels under it.
+const H = 186;
+// Where a link of these specimens leads: nowhere but this page.
+const HERE = '#/kit/charts';
+const sum = (values: (number | null)[]) => values.reduce<number>((a, v) => a + (v ?? 0), 0);
+
+const SPEND = [468, 502.8, 456, 489.6, 517.8, 534, 511.92];
+const BEFORE = [455.4, 471, 462.6, 459, 480.6, 498, 485.88];
+// Each series' row in the tooltip leads to its calls on that day, and its name in the legend to its own page.
+const op = (key: string, points: number[]): LineSeries => ({ key, label: key, points, link: HERE, href: (p) => `${HERE}?operation=${p.key}&day=${p.index}` });
 const COST: LineSeries[] = [
-  { key: 'support.reply', label: 'support.reply', points: [132.1, 140.4, 128.0, 151.9, 137.2, 144.02, 96.4] },
-  { key: 'agents.plan', label: 'agents.plan', points: [81.5, 84.2, 78.9, 88.0, 83.3, 90.1, 52.7] },
-  { key: 'search.rerank', label: 'search.rerank', points: [58.0, 55.1, 60.4, 53.9, 57.7, 61.33, 30.2] },
-  { key: 'support.classify', label: 'support.classify', points: [36.6, 37.9, 34.2, 38.8, 35.5, 34.21, 21.0] },
-  { key: '_other', label: '10 others', points: [17.4, 16.2, 18.9, 15.8, 17.7, 18.4, 9.1], tone: 'other' },
+  op('support.reply', [152.1, 166.32, 148.86, 160.2, 168.48, 176.14, 170.28]),
+  op('agents.plan', [89.82, 91.8, 85.5, 91.62, 101.16, 96.74, 89.1]),
+  op('search.rerank', [54.18, 57.96, 52.38, 56.52, 58.86, 61.93, 59.04]),
+  op('support.classify', [32.04, 34.56, 31.14, 33.3, 34.2, 36.1, 35.1]),
+  { key: '_other', label: '10 others', points: [140.04, 152.1, 138.06, 147.6, 155.34, 162.84, 158.94], tone: 'other', href: () => HERE },
 ];
-// The eighth has a long name: the tooltip cuts it with an ellipsis, the legend wraps it.
-const EIGHT: LineSeries[] = Array.from({ length: 8 }, (_, i) => ({
-  key: `op-${i + 1}`, label: i === 7 ? 'series 8, with a name too long for the tooltip to hold' : `series ${i + 1}`, points: DAYS.map((_, d) => 90 - i * 10 + ((d * (i + 3)) % 7)),
-}));
+// The same series with nowhere to lead: a click on a point selects instead.
+const PLAIN: LineSeries[] = COST.map((s) => ({ key: s.key, label: s.label, points: s.points, tone: s.tone }));
+const CALLS = [3412, 3690, 3377, 3581, 3742, 3678, 3937];
+const TOKENS_IN = [88e6, 95e6, 86e6, 92e6, 98e6, 100e6, 98.1e6];
+const TOKENS_OUT = [9.2e6, 10.4e6, 8.9e6, 9.6e6, 10.1e6, 10.3e6, 9.3e6];
+const MODELS = [
+  { key: 'large-1', label: 'large-1', value: 2200.38, mono: true },
+  { key: 'small-2', label: 'small-2', value: 548.75, mono: true },
+  { key: 'small-1', label: 'small-1', value: 366.22, mono: true },
+  { key: 'embed-1', label: 'embed-1', value: 209.27, mono: true },
+  { key: 'rerank-1', label: 'rerank-1', value: 96.1, mono: true },
+  { key: '_other', label: '2 others', value: 59.4 },
+];
+
 const RATE: LineSeries[] = [{ key: 'error', label: 'Error rate', points: [0.012, 0.014, 0.011, 0.03, 0.071, 0.064, 0.022, 0.016, 0.012], tone: 'fail' }];
 const P95: LineSeries[] = [{ key: 'p95', label: 'p95 latency', points: [4200, 4400, null, null, 5100, null, 4600, 4300, 4450] }];
+// The last has a long name with no space in it: the tooltip cuts it with an ellipsis, the legend wraps it.
+const TEN: LineSeries[] = Array.from({ length: 10 }, (_, i) => ({
+  key: `op-${i + 1}`, label: i === 9 ? 'series-10-with-a-name-too-long-for-the-tooltip-to-hold-and-no-space-to-break-it-at' : `series ${i + 1}`,
+  points: DAYS.map((_, d) => 110 - i * 10 + ((d * (i + 3)) % 7)),
+}));
+const TONES: LineSeries[] = [
+  { key: 'one', label: 'A series', points: [62, 66, 61, 70, 68, 73, 71] },
+  { key: 'before', label: 'compare, the time before', points: [58, 60, 63, 61, 66, 64, 69], tone: 'compare' },
+  { key: 'rest', label: 'other, the folded rest', points: [30, 28, 33, 31, 29, 34, 32], tone: 'other' },
+  { key: 'ok', label: 'ok, passing', points: [88, 90, 87, 91, 92, 90, 93], tone: 'ok' },
+  { key: 'fail', label: 'fail, failing', points: [8, 6, 11, 7, 5, 9, 4], tone: 'fail' },
+];
 
-// Frame is a stand-in for the card a chart sits in (the kit's ChartCard): the well, and a title.
-function Frame({ title, children }: { title: string; children: ReactNode }) {
+// Whole is a dashboard's cards: each chart in its ChartCard, which has the title, the subtitle, the total and
+// the expand control, while the chart draws the one legend.
+function Whole() {
+  const [said, setSaid] = useState('');
+  const expand = (title: string) => () => setSaid(`Expanded ${title}`);
   return (
-    <div className="kit-frame well pad">
-      <h3 style={{ margin: '0 0 12px', fontSize: 13.5, fontWeight: 600 }}>{title}</h3>
-      {children}
-    </div>
+    <>
+      <div className="cgrid">
+        <ChartCard title="Spend per day" subtitle="Dollars, against the 7 days before" total={money(sum(SPEND))} totalHref={HERE} onExpand={expand('Spend per day')}>
+          <LineChart
+            label="Spend per day, last 7 days against the 7 days before"
+            series={[
+              { key: 'now', label: 'Last 7 days', points: SPEND, fill: true },
+              { key: 'before', label: 'Previous 7 days', points: BEFORE, tone: 'compare', value: money(sum(BEFORE)) },
+            ]}
+            buckets={DAYS}
+            format={money}
+            axis={(v) => axisText(v, 'usd')}
+            height={H}
+            tooltipHref={() => HERE}
+            tooltipLabel={(p) => `View ${count(CALLS[p.index])} calls`}
+          />
+        </ChartCard>
+        <ChartCard title="Cost by operation" subtitle="Dollars per day, top 4 and the rest" total={money(sum(COST.flatMap((s) => s.points)))} totalHref={HERE} expandHref={HERE}>
+          <LineChart
+            label="Cost by operation per day"
+            series={COST}
+            buckets={DAYS}
+            format={money}
+            axis={(v) => axisText(v, 'usd')}
+            height={H}
+            tooltipHref={() => HERE}
+            tooltipLabel={(p) => `View ${count(CALLS[p.index])} calls`}
+          />
+        </ChartCard>
+        <ChartCard title="Tokens in and out per day" subtitle="Tokens, input under output" total={tokens(sum(TOKENS_IN) + sum(TOKENS_OUT))} totalHref={HERE} onExpand={expand('Tokens in and out per day')}>
+          <BarChart
+            label="Tokens in and out per day"
+            series={[
+              { key: 'in', label: 'Input', points: TOKENS_IN, value: tokens(sum(TOKENS_IN)) },
+              { key: 'out', label: 'Output', points: TOKENS_OUT, value: tokens(sum(TOKENS_OUT)), tone: 'other' },
+            ]}
+            buckets={DAYS}
+            format={tokens}
+            height={H}
+            tooltipHref={() => HERE}
+            tooltipLabel={(p) => `View ${count(CALLS[p.index])} calls`}
+          />
+        </ChartCard>
+        <ChartCard title="Cost by model" subtitle="Dollars, last 7 days" total={money(sum(MODELS.map((m) => m.value)))} totalHref={HERE} onExpand={expand('Cost by model')}>
+          <BarList label="Cost by model" format={money} tall rows={MODELS.map((m) => ({ ...m, href: HERE }))} />
+        </ChartCard>
+        <ChartCard title="Cache savings per day" subtitle="Dollars saved by the cache, per day"
+          empty={<EmptyState className="sm" icon="chart" title="No cached calls in this range">Turn the response cache on for an operation and its savings chart here.</EmptyState>}>
+          {null}
+        </ChartCard>
+        <ChartCard title="Latency p95" subtitle="Seconds per day, by model" loading onExpand={expand('Latency p95')}>{null}</ChartCard>
+      </div>
+      <p className="muted" role="status" style={{ margin: '10px 0 0', fontSize: 13 }}>{said}</p>
+    </>
   );
 }
-const GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,420px),1fr))', gap: 14 } as const;
 
 function Clickable() {
   const [picked, setPicked] = useState<{ key: string; day: string }>();
   return (
-    <Frame title={picked ? `Picked ${picked.key} on ${picked.day}` : 'Click a point: the table would select its series'}>
-      <LineChart series={COST} buckets={DAYS} format={money} label="Cost by operation, clickable" selected={picked?.key} onPoint={(key, day) => setPicked({ key, day })} />
-    </Frame>
+    <ChartCard title="Cost by operation" subtitle={picked ? `Picked ${picked.key} on ${picked.day}` : 'Click a point: the table beside a chart selects its series'}>
+      <LineChart series={PLAIN} buckets={DAYS} format={money} label="Cost by operation, clickable" height={H} open selected={picked?.key} onPoint={(key, day) => setPicked({ key, day })} />
+    </ChartCard>
   );
 }
 
 export const kit: { title: string; render(): ReactNode }[] = [
   {
-    title: 'LineChart: the top series and the rest, the last day still open; one selected',
+    title: 'A chart in its ChartCard, one legend: a comparison line, the top series and the rest, stacked bars, a bar list, nothing to draw, loading',
+    render: () => <Whole />,
+  },
+  {
+    title: 'LineChart: a threshold over a failing series, gaps, and a point to click with the last day still open',
     render: () => (
-      <div style={GRID}>
-        <Frame title="Cost by operation"><LineChart series={COST} buckets={DAYS} format={money} label="Cost by operation" open /></Frame>
+      <div className="cgrid">
+        <ChartCard title="Error rate" subtitle="Last 9 hours, the last one still open">
+          <LineChart series={RATE} buckets={HOURS} format={percent} label="Error rate" threshold={{ value: 0.05, label: `Threshold ${percent(0.05)}` }} height={H} open />
+        </ChartCard>
+        <ChartCard title="p95 latency" subtitle="Hours with no calls left out">
+          <LineChart series={P95} buckets={HOURS} format={duration} label="p95 latency" height={H} />
+        </ChartCard>
         <Clickable />
+        <ChartCard title="Calls by outcome" subtitle="Per day, today so far">
+          <BarChart
+            label="Calls by outcome per day"
+            series={[
+              { key: 'ok', label: 'Success', points: [3310, 3602, 3301, 3471, 3655, 3598, 1204] },
+              { key: 'error', label: 'Error', points: [102, 88, 76, 110, 87, 80, 31], tone: 'fail' },
+            ]}
+            buckets={DAYS}
+            format={count}
+            axis={tokens}
+            height={H}
+            open
+          />
+        </ChartCard>
       </div>
     ),
   },
   {
-    title: 'LineChart: a threshold, a failing series, a fixed height, no legend; and gaps',
+    title: 'The series colors: eight by place, a ninth and a tenth dashed in the first two again, and the tones',
     render: () => (
-      <div style={GRID}>
-        <Frame title="Error rate, last 9 hours">
-          <LineChart series={RATE} buckets={HOURS} format={percent} label="Error rate" threshold={{ value: 0.05, label: `Threshold ${percent(0.05)}` }} height={168} legend={false} open />
-        </Frame>
-        <Frame title="p95 latency, hours with no calls left out">
-          <LineChart series={P95} buckets={HOURS} format={duration} label="p95 latency" height={168} />
-        </Frame>
+      <div className="cgrid">
+        <ChartCard title="Ten series" subtitle="Data colors only: none is the violet of selection, amber, red or green">
+          <LineChart series={TEN} buckets={DAYS} format={count} label="Ten series" />
+        </ChartCard>
+        <ChartCard title="Tones" subtitle="A comparison, the folded rest, passing and failing">
+          <LineChart series={TONES} buckets={DAYS} format={count} label="Tones" />
+        </ChartCard>
       </div>
     ),
   },
   {
-    title: 'The series colors: eight by place, then Others, passing and failing',
+    title: 'BarList: ranked keys, rows that lead to their calls and rows that do not, a failing one, one with nothing, a long name',
     render: () => (
-      <div style={GRID}>
-        <Frame title="Eight series"><LineChart series={EIGHT} buckets={DAYS} format={count} label="Eight series" /></Frame>
-        <Frame title="Tones">
-          <ul className="ch-legend" aria-label="Tones">
-            {(['other', 'ok', 'fail'] as const).map((tone) => <li key={tone}><i className={seriesClass({ tone }, 0)} /><span>{tone}</span></li>)}
-          </ul>
-        </Frame>
-      </div>
-    ),
-  },
-  {
-    title: 'BarList: ranked keys, one linked, one with nothing',
-    render: () => (
-      <div style={GRID}>
-        <Frame title="Spend by vendor">
+      <div className="cgrid">
+        <ChartCard title="Spend by vendor" subtitle="Dollars, last 7 days" total={money(2853.02)}>
           <BarList label="Spend by vendor" format={money} rows={[
-            { key: 'fake-a', label: 'fake-a', value: 1902.4, href: '#/kit/charts' },
-            { key: 'fake-b', label: 'fake-b', value: 722.18 },
+            { key: 'fake-a', label: 'fake-a', value: 1902.4, href: HERE },
+            { key: 'fake-b', label: 'fake-b', value: 722.18, href: HERE },
             { key: 'fake-c', label: 'fake-c', value: 228.44 },
             { key: 'fake-d', label: 'fake-d-with-a-long-name-that-is-cut', value: 0 },
           ]} />
-        </Frame>
+        </ChartCard>
+        <ChartCard title="Errors by model" subtitle="Failed calls, last 7 days" total={count(574)}>
+          <BarList label="Errors by model" format={count} rows={[
+            { key: 'large-1', label: 'large-1', value: 412, tone: 'fail', mono: true, href: HERE },
+            { key: 'small-2', label: 'small-2', value: 131, tone: 'fail', mono: true, href: HERE },
+            { key: 'embed-1', label: 'embed-1', value: 31, tone: 'fail', mono: true, href: HERE },
+          ]} />
+        </ChartCard>
       </div>
     ),
   },
