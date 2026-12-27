@@ -5,9 +5,11 @@
 // its buckets, its alerts, the explain against the ledger, the bounds of a hard budget and the
 // spend that bypassed it. ?bucket=<bucket> shows one bucket in the summary and the chart, and ?edit opens the
 // budget's editor for an admin, so a reload keeps the sheet and Back closes it. Each part loads on its own, so one
-// that fails leaves the others. The parts are the kit's: the chart is a LineChart in a ChartCard, the buckets a
-// brief DataTable, the query behind the explain a folded Section.
-import { Fragment, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+// that fails leaves the others. The parts are the kit's: the chart is a LineChart in a ChartCard, as a dashboard
+// draws one (a title that names what is counted, a subtitle, expand, the legend under the plot), the buckets a
+// brief DataTable, the query behind the explain a folded Section. A name the budget counts is a link wherever the
+// page writes it outside a row that is a link itself.
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import { count, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -16,14 +18,17 @@ import { can, useSession } from '../../session/session';
 import { ChartCard } from '../../ui/ChartCard';
 import { Chip } from '../../ui/Chip';
 import { type Column, DataTable } from '../../ui/DataTable';
+import { EntityLink } from '../../ui/EntityLink';
+import { termOf } from '../../ui/filter';
 import { Section } from '../../ui/form';
 import { Button, Card, CardHeader, EmptyState, ErrorState, PageHeader } from '../../ui/kit';
-import { Meter as KitMeter } from '../../ui/Meter';
 import { SearchField } from '../../ui/SearchField';
 import { toast } from '../../ui/Toast';
-import { amount, badge, blocks, type BudgetLevel, type BudgetSpec, type BudgetStatus, dateTime, fillTone, ticks, usedText } from '../budgets/budgets';
+import { amount, badge, blocks, type BudgetLevel, type BudgetSpec, type BudgetStatus, dateTime, dayIn, fillTone, scopeParts, ticks, usedText } from '../budgets/budgets';
 import { BudgetEditor } from '../budgets/BudgetForm';
-import { BudgetMark, TYPE_WORD } from '../budgets/Budgets';
+import { BudgetBar, BudgetMark, named, ScopeName, TYPE_WORD } from '../budgets/Budgets';
+import { adhocHref } from '../dashboards/adhoc';
+import { DEFAULT_RANGE } from '../dashboards/address';
 import { isNotBuilt } from '../registry/registry';
 import {
   alertWords, amountOf, bucketMatches, bucketParts, type BudgetAlertList, type BudgetBucket, type BudgetExplain, type BudgetPreview, burnPoints, chartLabel, delivery,
@@ -35,18 +40,59 @@ const message = (e: unknown) => (e instanceof ApiError ? e.message : 'Something 
 const missing = (e: unknown) => e instanceof ApiError && e.status === 404 && e.code === 'not_found' && !isNotBuilt(e);
 
 // BucketName is a bucket in words, each value in mono: tenant `t-new`, or "no tenant" for an empty value
-// (bucketText); the name as the API writes it, tenant=t-new, is on hover.
-function BucketName({ bucket }: { bucket: string }) {
+// (bucketText); the name as the API writes it, tenant=t-new, is on hover. With link, a value that has a page or
+// calls of its own (a tenant, an operation, a caller) is the link to them, as the Budgets list draws a scope's
+// names; a row that is a link itself (the buckets table) draws it without.
+function BucketName({ bucket, link }: { bucket: string; link?: boolean }) {
+  const value = (d: string, v: string) => (link && named(d) ? <ScopeName field={d} name={v} /> : <span className="mono">{v}</span>);
   return (
     <span title={bucket}>
       {bucketParts(bucket).map(([d, v], i) => (
         <Fragment key={i}>
           {i > 0 && ', '}
-          {!d ? <span className="mono">{v}</span> : v ? <>{d} <span className="mono">{v}</span></> : `no ${d}`}
+          {!d ? <span className="mono">{v}</span> : v ? <>{d} {value(d, v)}</> : `no ${d}`}
         </Fragment>
       ))}
     </span>
   );
+}
+
+// Linked is a sentence about the budget with each name it counts drawn as that name's link (an operation, a
+// group, a model, a vendor, a tenant to its page, a caller to its calls). The words stay the sentence's own: the
+// explain answer writes it, so a name is found in it whole, never inside a longer one.
+function Linked({ text, spec }: { text: string; spec: BudgetSpec }) {
+  const links = new Map<string, ReactNode>();
+  for (const p of scopeParts(spec)) {
+    if (!named(p.field)) continue;
+    for (const n of p.names) if (!links.has(n)) links.set(n, <ScopeName field={p.field} name={n} />);
+  }
+  if (!links.size) return <>{text}</>;
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const names = [...links.keys()].sort((a, b) => b.length - a.length).map(esc).join('|');
+  // One group, so split leaves the names at the odd places.
+  const parts = text.split(new RegExp(`(?<![\\w.@-])(${names})(?![\\w@-]|\\.\\w)`));
+  return <>{parts.map((t, i) => (i % 2 ? <Fragment key={i}>{links.get(t)}</Fragment> : t))}</>;
+}
+
+// The measure a budget's metric is on a dashboard. Tokens have none: no one measure adds every kind of token.
+const MEASURE: Partial<Record<string, string>> = { usd: 'cost_usd', calls: 'calls' };
+// The burn chart's title names what the budget counts.
+const BURN_TITLE: Record<string, string> = { usd: 'Spend in this window', calls: 'Calls in this window', tokens: 'Tokens in this window' };
+const HOUR = 3_600_000;
+const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
+
+// expandHref opens what the chart counts large, as a chart of the Overview dashboard: the budget's measure over
+// its window so far, filtered to what it counts (and to the bucket shown), a line for each key it splits by, or
+// for each of the first kind of thing it names.
+function expandHref(st: BudgetStatus, bucket: string, now: number): string | undefined {
+  const measure = MEASURE[st.spec.metric ?? 'usd'];
+  if (!measure) return undefined;
+  const parts = scopeParts(st.spec).filter((p) => p.field && p.names.length);
+  const terms = parts.map((p) => termOf({ key: p.field!, op: 'eq', values: p.names, negate: p.kind.startsWith('not ') }));
+  for (const [d, v] of bucket ? bucketParts(bucket) : []) if (d && v) terms.push(termOf({ key: d, op: 'eq', values: [v] }));
+  const until = Math.min(st.resets_at ? Date.parse(st.resets_at) : Infinity, Math.floor(now / HOUR) * HOUR + HOUR);
+  const by = st.spec.split_by?.[0] ?? parts.find((p) => !p.kind.startsWith('not '))?.field ?? 'operation';
+  return adhocHref({ name: 'overview', range: DEFAULT_RANGE, since: iso(Date.parse(st.window_start)), until: iso(until), where: terms.join(' ') }, { measure, by });
 }
 
 // pageHref is the budget's page as the address writes it: with ?bucket= it shows that bucket, and with edit the
@@ -205,13 +251,10 @@ export function Budget({ name, query }: { name: string; query: URLSearchParams }
   );
 }
 
-// Meter is a used share as the kit's Meter, with a tick at each alert_at, as on the list: red once spent only when the
-// budget blocks. Its color is the state's, the one the mark beside it shows.
+// Meter is a used share as the list's bar (BudgetBar), with a tick at each alert_at: grey, tinted only past the
+// first alert mark, red there once spent only when the budget blocks.
 function Meter({ used, at, label, blocking, state }: { used: number; at: number[]; label: string; blocking: boolean; state: BudgetLevel }) {
-  return (
-    <KitMeter className="bud-bar" value={used} label={label} text={`${percent(used)} used`}
-      tone={fillTone(used, at, blocking, state) || undefined} ticks={at.map((f) => ({ at: f }))} />
-  );
+  return <BudgetBar used={used} at={at} label={label} tone={fillTone(used, at, blocking, state)} />;
 }
 
 function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus; asked: string | null; explain?: BudgetExplain }) {
@@ -221,16 +264,16 @@ function Summary({ name, st, asked, explain }: { name: string; st: BudgetStatus;
   return (
     <Card className="bdt-sum">
       <div className="bdt-sum-main">
-        <p className="bdt-sentence">{sentence(st, explain)}</p>
+        <p className="bdt-sentence"><Linked text={sentence(st, explain)} spec={st.spec} /></p>
         <ul className="bdt-facts">
           <li>{limitText(st)}</li>
           <li>Window: {windowText(st.spec)}</li>
           {resets && <li>{resets}</li>}
-          {st.spec.switch_to && <li>When spent, calls run on {st.spec.switch_to}</li>}
+          {st.spec.switch_to && <li>When spent, calls run on <EntityLink kind="model" name={st.spec.switch_to} preview={false} /></li>}
         </ul>
         {asked && (
           <p className="bdt-asked">
-            <span>Bucket <BucketName bucket={asked} /></span>
+            <span>Bucket <BucketName bucket={asked} link /></span>
             <a className="link" href={href('budget', name)}>Show all buckets</a>
           </p>
         )}
@@ -250,11 +293,15 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
   const points = burnPoints(focus.status, preview.data, now, focus.bucket);
   const line = forecastLine(focus.status, now);
   const caption = focus.why === 'closest' ? 'the next bucket forecast to run out' : focus.why === 'most' ? 'the most used bucket' : '';
+  const m = st.spec.metric ?? 'usd';
+  // The limit's line is the budget's own tone: red for one that blocks, amber for one that lets the calls through.
   return (
-    <ChartCard className="bdt-burn" title="Spend in this window" total={amountOf(st.spec.metric, focus.status.spent)}>
+    <ChartCard className={blocks(st.spec) ? 'bdt-burn' : 'bdt-burn soft'} title={BURN_TITLE[m] ?? BURN_TITLE.usd}
+      subtitle={`Running total since ${dayIn(st.window_start, st.spec.timezone)}, against the limit of ${amountOf(st.spec.metric, focus.status.limit)}`}
+      total={amountOf(st.spec.metric, focus.status.spent)} expandHref={expandHref(st, focus.bucket, now)}>
       {caption && (
         <p className="bdt-caption">
-          Showing <BucketName bucket={focus.bucket} />, {caption}.
+          Showing <BucketName bucket={focus.bucket} link />, {caption}.
           {focus.why === 'closest' && <RanOut names={focus.ranOut} more={focus.moreRanOut} />}
         </p>
       )}
@@ -284,7 +331,7 @@ function Burn({ st, asked, preview, now }: { st: BudgetStatus; asked: string | n
 // RanOut names the buckets that already ran out beside the one the chart shows, which is forecast to:
 // " tenant t-new and tenant t-sw already ran out." Nothing when none did.
 function RanOut({ names, more }: { names: string[]; more: number }) {
-  const parts = names.map((n) => <BucketName key={n} bucket={n} />);
+  const parts = names.map((n) => <BucketName key={n} bucket={n} link />);
   if (more > 0) parts.push(<span key={'\u0000more'}>{parts.length ? `${count(more)} more` : `${count(more)} ${more === 1 ? 'bucket' : 'buckets'}`}</span>);
   if (!parts.length) return null;
   return (
@@ -442,7 +489,7 @@ function Alerts({ r, notify }: { r: ReturnType<typeof useApi<BudgetAlertList>>; 
             <div className="bdt-ev-b">
               <div className="bdt-ev-k">{alertWords(a)}{a.mode === 'observe' && <Chip size="sm">{TYPE_WORD.observe}</Chip>}</div>
               <div className="bdt-ev-m">
-                {a.bucket && <BucketName bucket={a.bucket} />}
+                {a.bucket && <BucketName bucket={a.bucket} link />}
                 <span>{amount(a.metric, a.spent)} of {amountOf(a.metric, a.limit)}</span>
               </div>
               <div className={`bdt-ev-d ${d.tone}`}>{d.text}</div>
@@ -480,8 +527,9 @@ function ExplainBody({ e, metric }: { e: BudgetExplain; metric?: BudgetSpec['met
   };
   return (
     <div className="bdt-explain">
-      {/* The counter is bobr's running count; the ledger is a fresh sum of the calls it counts (the SQL below). */}
-      <p className={isZero(e.drift) ? 'bdt-drift ok' : 'bdt-drift warn'}>
+      {/* The counter is bobr's running count; the ledger is a fresh sum of the calls it counts (the SQL below). A
+          count that matches is plain text; only one that is apart is a warning. */}
+      <p className={isZero(e.drift) ? 'bdt-drift' : 'bdt-drift warn'}>
         {isZero(e.drift)
           ? `bobr's running count, ${amountOf(metric, e.counter)}, matches a fresh sum of the calls it counts.`
           : `bobr's running count is ${amountOf(metric, e.counter)}, and a fresh sum of the calls it counts is ${amountOf(metric, e.ledger)}: `
