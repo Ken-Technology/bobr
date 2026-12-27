@@ -17,7 +17,7 @@ import { Peek } from '../../ui/Peek';
 import { toast } from '../../ui/Toast';
 import { formatValue, OTHER } from '../analytics/analytics';
 import { groupCalls } from '../calls/calls';
-import { callColumns, callId } from '../calls/columns';
+import { callColumns, callDay, callId } from '../calls/columns';
 import { traceMeasure } from '../traces/list';
 import { DashChart } from './DashChart';
 import { subtitleOf } from './DashGrid';
@@ -125,10 +125,12 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
             <div className="dash-pk-h">
               <h2>Series</h2>
               <span className="dash-pk-sub">{top > 0 ? `The top ${count(top)} and the rest` : ''}</span>
-              <Segmented size="sm" label="Compare" value={open.compare} onChange={(compare) => onOpen({ ...open, compare })}
-                options={[{ value: 'previous', label: 'Window before' }, { value: 'week', label: 'Week earlier' }]} />
-              <Segmented size="sm" label="Order" value={open.order} onChange={(order) => onOpen({ ...open, order })}
-                options={[{ value: 'value', label: 'Value' }, { value: 'change', label: 'Change' }]} />
+              <span className="dash-pk-ctl">
+                <Segmented size="sm" label="Compare" value={open.compare} onChange={(compare) => onOpen({ ...open, compare })}
+                  options={[{ value: 'previous', label: 'Window before' }, { value: 'week', label: 'Week earlier' }]} />
+                <Segmented size="sm" label="Order" value={open.order} onChange={(order) => onOpen({ ...open, order })}
+                  options={[{ value: 'value', label: 'Value' }, { value: 'change', label: 'Change' }]} />
+              </span>
             </div>
             <ListBody className="card" label="Series" loading={table.loading} rows={4} error={table.error} onRetry={reload}>
               <DataTable label="Series" rows={rows} columns={columns} rowKey={(r) => (r.all ? ' all' : r.key)}
@@ -150,12 +152,13 @@ export function ChartPeek({ dashboard: d, chart: c, scope, now, open, onOpen, on
                 {/* count is given only as 0, for the empty state: a count over 0 would draw the list's footer. */}
                 <ListBody className="card" label="Calls behind this chart" noun={['call', 'calls']} loading={calls.loading} rows={5} error={calls.error} onRetry={calls.reload}
                   count={found.length === 0 ? 0 : undefined}
-                  empty={{ icon: 'calls', title: 'No calls behind this chart', body: 'No call of the range matches what the chart counts.',
+                  empty={{ icon: 'calls', title: `No calls behind ${row ? row.label : 'this chart'}`, body: 'No call of the range matches what the chart counts.',
                     link: { label: 'Open the call list', href: list.href } }}>
-                  {/* A call's name is its own link (the column's), so the row opens the call by a press, as the call list's rows do. */}
+                  {/* As in the call list: the calls sit under their day, so a start is its time alone, and a call's name
+                      is its own link (the column's), so a press on the row opens the call. */}
                   <DataTable label="Calls behind this chart" rows={found} rowKey={(g) => callId(g) || String(found.indexOf(g))}
-                    onRowClick={(g) => { if (callId(g)) navigate(callHref(callId(g))); }}
-                    columns={callColumns({ now, href: callHref }).filter((col) => CALL_COLUMNS.includes(col.key))} />
+                    groupBy={(g) => callDay(g, now)} onRowClick={(g) => { if (callId(g)) navigate(callHref(callId(g))); }}
+                    columns={callColumns({ now, href: callHref, days: true }).filter((col) => CALL_COLUMNS.includes(col.key))} />
                 </ListBody>
               </div>
             )}

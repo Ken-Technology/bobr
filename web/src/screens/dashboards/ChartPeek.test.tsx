@@ -82,10 +82,12 @@ describe('a chart opened large', () => {
     expect(peek().getByRole('heading', { level: 2, name: 'Calls behind this chart' })).toBeTruthy();
     expect(peek().getByRole('link', { name: 'See all calls' }).getAttribute('href')).toBe(all);
     const found = within(peek().getByRole('table', { name: 'Calls behind this chart' }));
-    expect(found.getAllByRole('row').slice(1)).toHaveLength(2);
-    // The headers and the cells are the call list's own columns.
+    // The headers and the cells are the call list's own columns, and as there the calls sit under their day: a
+    // start is its time alone.
     expect(heads(found)).toEqual(['Status', 'Operation', 'Started (UTC)', 'Duration', 'Cost', 'Model', 'Vendor']);
+    expect(found.getAllByRole('row').slice(1).map((r) => (within(r).queryByRole('rowheader') ?? r).textContent)).toEqual(['Today, Nov 24', 'support.reply', 'search.embed']);
     expect(found.getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/calls/call-1');
+    expect(found.getByTitle('Nov 24, 01:00:00 UTC').textContent).toBe('01:00:00');
     // The plot's own table of values is there for a screen reader, named by the chart.
     expect(peek().getByRole('table', { name: 'Cost' })).toBeTruthy();
   });
@@ -93,7 +95,7 @@ describe('a chart opened large', () => {
   it('opens a call from its row', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
     const found = within(peek().getByRole('table', { name: 'Calls behind this chart' }));
-    await user.click(found.getAllByRole('row')[2]);
+    await user.click(found.getByRole('link', { name: 'search.embed' }).closest('tr')!.querySelector('td:last-child')!);
     expect(location.hash).toBe('#/calls/call-2');
   });
 
@@ -166,6 +168,29 @@ describe('a chart opened large', () => {
     await user.click(peek().getByRole('button', { name: 'Close' }));
     expect(location.hash).toBe('#/dashboards/cost-and-tokens?group=vendor');
     expect(screen.queryByRole('complementary', { name: /./ })).toBeNull();
+  });
+
+  it('steps with the J and K keys without a new history entry, and Escape closes it', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/dashboards/cost-and-tokens?chart=cost_usd&order=change' });
+    const entries = history.length;
+    await user.keyboard('j');
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?chart=cost_per_call_usd');
+    expect(await screen.findByRole('complementary', { name: 'Cost per call' })).toBeTruthy();
+    expect(peek().getByText('2 of 6')).toBeTruthy();
+    await user.keyboard('k');
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens?chart=cost_usd');
+    // Back leaves the chart: it never replays each one a person stepped through.
+    expect(history.length).toBe(entries);
+    await user.keyboard('{Escape}');
+    expect(location.hash).toBe('#/dashboards/cost-and-tokens');
+    expect(screen.queryByRole('complementary', { name: /./ })).toBeNull();
+  });
+
+  it('names the chosen line in the empty list behind it', async () => {
+    const none: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: (req) => ({ body: { calls: (req.query.get('q') ?? '') ? [] : [call(1, 'support.reply')], next_cursor: '' } }) };
+    const { user } = await renderSettled({ routes: [none, ...analyticsFixtures()], hash: '#/dashboards/cost-and-tokens?chart=cost_usd' });
+    await user.click(within(lines()[0]).getAllByText(/^\$/, { selector: '.dtbl-v' })[0]);
+    expect(await peek().findByText('No calls behind support.reply')).toBeTruthy();
   });
 
   it('has the range in its own bar, and stays open when the range changes', async () => {
