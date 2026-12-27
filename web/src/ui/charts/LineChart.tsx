@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // LineChart is the app's line plot: one line per series over the buckets, in the series colors, with a
-// legend under it. A missing value is a gap. A threshold is a dashed red line across. A last bucket still
-// open (today, this hour) is joined by a dashed segment, so its part of a bucket does not read as a drop.
+// legend under it. A missing value is a gap, and a value with a gap on both sides a dot. A threshold is a
+// dashed red line across. A last bucket still open (today, this hour) is joined by a dashed segment, so its
+// part of a bucket does not read as a drop.
 // Hovering shows a hairline at the nearest bucket and a tooltip with every series' value there. A click on
 // a point calls onPoint with its series (the selected one, else the line nearest the pointer) and its
 // bucket; on a touch screen the first tap shows the bucket and a second tap there clicks it. The caller
 // words everything: the values (format), the y labels (axis), the x labels (tick), the tooltip's heading (when).
-import { type MouseEvent, type ReactElement, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, type ReactElement, useLayoutEffect, useRef, useState } from 'react';
 import { axisTicks, niceMax } from './scale';
 import '../../styles/charts.css';
 
@@ -19,13 +20,17 @@ export interface LineSeries { key: string; label: string; points: (number | null
 const R = 6;
 const T = 10;
 const B = 26;
+// The tooltip is 180px wide at least and TIP at most, and sits GAP from the hairline.
+const TIP = 280;
+const GAP = 16;
 
 // seriesClass is a series' color class: ch-s1 to ch-s8 by its place, the ninth starting over, or its tone's.
 export function seriesClass(s: { tone?: LineSeries['tone'] }, i: number): string {
   return s.tone ? `ch-${s.tone}` : `ch-s${(i % 8) + 1}`;
 }
 
-// path draws values as one line, broken where a value is missing; a lone point is a dot.
+// path draws values as one line, broken where a value is missing. A value alone draws nothing here: it is
+// a dot (lone).
 function path(values: (number | null)[], x: (i: number) => number, y: (v: number) => number): string {
   let out = '';
   let pen = false;
@@ -35,10 +40,15 @@ function path(values: (number | null)[], x: (i: number) => number, y: (v: number
       return;
     }
     const p = `${x(i).toFixed(1)},${y(v).toFixed(1)}`;
-    out += pen ? `L${p}` : `M${p}${(values[i + 1] ?? null) === null ? 'h0' : ''}`;
+    out += pen ? `L${p}` : `M${p}`;
     pen = true;
   });
   return out;
+}
+
+// lone is the places of the values with no value on either side: a line cannot show them, so each is a dot.
+function lone(values: (number | null)[]): number[] {
+  return values.flatMap((v, i) => (v !== null && (values[i - 1] ?? null) === null && (values[i + 1] ?? null) === null ? [i] : []));
 }
 
 export function LineChart({ series, buckets, format, threshold, height, label, axis = format, tick = (b) => b, when = tick, open, selected, onPoint, legend = true }: {
@@ -97,7 +107,7 @@ export function LineChart({ series, buckets, format, threshold, height, label, a
   const has = selected !== undefined && series.some((s) => s.key === selected);
   // The selected line is drawn last, so it sits on top.
   const drawn = has ? [...ranked.filter((r) => r.s.key !== selected), ...ranked.filter((r) => r.s.key === selected)] : ranked;
-  const classOf = (key: string, cls: string) => `ch-line ${cls}${has ? (key === selected ? ' ch-selected' : ' ch-faded') : ''}`;
+  const classOf = (key: string, cls: string, mark = 'ch-line') => `${mark} ${cls}${has ? (key === selected ? ' ch-selected' : ' ch-faded') : ''}`;
   // With the last bucket open, each line is solid up to the bucket before it and dashed from there.
   const tail = open && n > 1 ? n - 1 : n;
 
@@ -128,9 +138,14 @@ export function LineChart({ series, buckets, format, threshold, height, label, a
     const v = r.s.points[h] ?? null;
     return v === null ? [] : [{ ...r, v }];
   }).sort((a, b) => b.v - a.v);
-  // The tooltip sits 16px right of the hairline, or 196px left of it near the right edge. In a plot too
-  // narrow for either it keeps to the right edge, over the hairline, so it is not cut off.
-  const tipLeft = (cx: number) => (cx + 212 <= W ? cx + 16 : cx >= 196 ? cx - 196 : Math.max(0, W - 196));
+  // The tooltip sits right of the hairline, or left of it near the right edge, and is never wider than the
+  // room on its side, so a long name is cut and not the tooltip. In a plot with no room for its least width
+  // on either side it keeps to the right edge, over the hairline.
+  const tipAt = (cx: number): CSSProperties => {
+    if (cx + GAP + 196 <= W) return { left: cx + GAP, maxWidth: Math.min(TIP, W - cx - GAP) };
+    const end = cx >= 196 ? cx - GAP : W;
+    return { left: end, maxWidth: Math.min(TIP, end), transform: 'translateX(-100%)' };
+  };
   return (
     <div className="ch">
       <div className="ch-plot" ref={box}>
@@ -159,6 +174,9 @@ export function LineChart({ series, buckets, format, threshold, height, label, a
           {tail < n && drawn.filter(({ s }) => (s.points[n - 1] ?? null) !== null).map(({ s, cls }) => (
             <path key={s.key} data-open={s.key} className={`${classOf(s.key, cls)} ch-open`} d={path(s.points.map((v, j) => (j >= tail - 1 ? v : null)), x, y)} />
           ))}
+          {drawn.flatMap(({ s, cls }) => lone(s.points).map((i) => (
+            <circle key={`${s.key} ${i}`} data-dot={s.key} className={classOf(s.key, cls, 'ch-dot')} cx={x(i)} cy={y(s.points[i]!)} r={3} />
+          )))}
           {h !== null && <line className="ch-hair" x1={x(h)} x2={x(h)} y1={T} y2={y(0)} />}
           <rect
             className={onPoint ? 'ch-hit ch-click' : 'ch-hit'}
@@ -178,7 +196,7 @@ export function LineChart({ series, buckets, format, threshold, height, label, a
           />
         </svg>
       </div>
-      <div className={h === null ? 'ch-tip' : 'ch-tip on'} style={h === null ? undefined : { left: tipLeft(x(h)), top: 18 }} aria-hidden="true">
+      <div className={h === null ? 'ch-tip' : 'ch-tip on'} style={h === null ? undefined : { ...tipAt(x(h)), top: 18 }} aria-hidden="true">
         {h !== null && (
           <>
             <div className="d">{when(buckets[h])}{open && h === n - 1 ? ', so far' : ''}</div>

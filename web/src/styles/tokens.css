@@ -26,16 +26,17 @@
   --ease:cubic-bezier(.2,.8,.2,1);
   --sans:'Inter',ui-sans-serif,system-ui,sans-serif;
   --mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
-  /* chart series: ink first, then the hues; red and green only say failing and passing */
+  /* chart series: ink first, then the hues; red and green only say failing and passing, so no numbered
+     series is near them (7 is blue, 8 orchid). Each is 3:1 on the well, in both themes. */
   --series-1:var(--text-2);
   --series-2:color-mix(in srgb,var(--violet) 85%,var(--surface));
-  --series-3:color-mix(in srgb,var(--amber-dot) 75%,var(--amber));
+  --series-3:color-mix(in srgb,var(--amber-dot) 55%,var(--amber));
   --series-4:color-mix(in srgb,var(--violet) 60%,var(--green-dot));
   --series-5:color-mix(in srgb,var(--violet-2) 60%,var(--violet));
   --series-6:color-mix(in srgb,var(--red-dot) 50%,var(--violet));
-  --series-7:color-mix(in srgb,var(--red-dot) 50%,var(--amber-dot));
-  --series-8:color-mix(in srgb,var(--green-dot) 60%,var(--green));
-  --series-other:var(--faint);--series-ok:var(--green-dot);--series-fail:var(--red-dot);
+  --series-7:#2b7fd0;
+  --series-8:#90589d;
+  --series-other:var(--faint);--series-ok:color-mix(in srgb,var(--green-dot) 40%,var(--green));--series-fail:var(--red-dot);
   /* what dims the page under a sheet or the palette, and the surface of a sheet */
   --scrim:rgba(20,18,16,.24);--sheet:var(--surface);
 }
@@ -65,8 +66,8 @@
   --series-4:color-mix(in srgb,var(--green-dot) 50%,var(--violet-2));
   --series-5:var(--violet);
   --series-6:color-mix(in srgb,var(--red-dot) 50%,var(--violet-2));
-  --series-7:color-mix(in srgb,var(--red-dot) 50%,var(--amber-dot));
-  --series-8:var(--green-dot);
+  --series-7:#5aaeff;
+  --series-8:#b85fdc;
   --series-other:var(--faint);--series-ok:var(--green-dot);--series-fail:var(--red-dot);
   --scrim:rgba(0,0,0,.45);--sheet:#221d19;
 }
