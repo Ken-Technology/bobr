@@ -7,34 +7,77 @@
 //
 // dock "foot" is the bar under its list in place of above it: the page draws it after the list (after the
 // ListBody, as the last thing of the box that scrolls or of the page's column), and it sticks to the bottom
-// there with its border on top, on one line that scrolls sideways when the actions do not fit. A toast that
-// waits is lifted over it (styles/toast.css), so the two never overlap.
-import { type ReactElement, type ReactNode, useState } from 'react';
+// there with its border on top. Like the bar above a list it wraps: actions that do not fit one line take the
+// next, so on a phone every action and Clear are on the screen. A toast that waits is lifted over it
+// (styles/toast.css) by the height the bar says it has (--bulk-h on the page's root), so the two never overlap.
+//
+// An action that cannot run now is greyed, and the bar says why in words on a line of its own: a tooltip is
+// not read on a phone, nor by a person who does not think to hover a grey button.
+import { type ReactElement, type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { BulkResult } from '../lib/changeSets';
 import { count } from '../lib/format';
 import { Button, type IconName } from './kit';
 import { dismissApplied, SetApplied } from './SetApplied';
 import '../styles/bulk.css';
 
-// A button of the bar. disabled is the reason it cannot run now: it greys the button and is its tooltip.
+// A button of the bar. disabled is the reason it cannot run now: it greys the button, is its tooltip, and is
+// said in the bar as text.
 export interface BulkAction { key: string; label: string; icon?: IconName; danger?: boolean; disabled?: string; run(): void }
+
+// whysOf are the reasons the bar says, in the actions' order: one line a reason, however many actions it greys.
+// A lone reason is the sentence itself; with several, each names the actions it is about ("Change role, Set
+// quota: Pick only keys").
+function whysOf(actions: BulkAction[]): { reason: string; text: string }[] {
+  const by = new Map<string, string[]>();
+  for (const a of actions) {
+    if (!a.disabled) continue;
+    by.set(a.disabled, [...(by.get(a.disabled) ?? []), a.label]);
+  }
+  return [...by].map(([reason, labels]) => ({ reason, text: by.size === 1 ? reason : `${labels.join(', ')}: ${reason}` }));
+}
 
 // BulkBar draws nothing with no row ticked. A danger action (Delete) comes after the others, with a red label.
 export function BulkBar({ count: n, noun, actions, onClear, dock }: { count: number; noun: string; actions: BulkAction[]; onClear(): void; dock?: 'foot' }): ReactElement | null {
+  const id = useId();
+  const bar = useRef<HTMLDivElement>(null);
+  const docked = dock === 'foot' && n > 0;
+  // A docked bar says how high it is, on the page's root, for the toast that is lifted over it: it is 48px on
+  // one line and more when its actions wrap or it says why one is off.
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (!docked || !el) return;
+    const root = document.documentElement.style;
+    const say = () => root.setProperty('--bulk-h', `${el.offsetHeight}px`);
+    say();
+    const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(say) : undefined;
+    watch?.observe(el);
+    return () => {
+      watch?.disconnect();
+      root.removeProperty('--bulk-h');
+    };
+  }, [docked]);
   if (n === 0) return null;
   const plain = actions.filter((a) => !a.danger);
   const danger = actions.filter((a) => a.danger);
+  const whys = whysOf([...plain, ...danger]);
+  const whyId = (reason: string) => `${id}-why-${whys.findIndex((w) => w.reason === reason)}`;
   const button = (a: BulkAction) => (
     <Button key={a.key} size="sm" variant="outline" icon={a.icon} className={a.danger ? 'bulk-danger' : undefined}
-      disabled={Boolean(a.disabled)} title={a.disabled || undefined} onClick={a.run}>{a.label}</Button>
+      disabled={Boolean(a.disabled)} title={a.disabled || undefined} aria-describedby={a.disabled ? whyId(a.disabled) : undefined}
+      onClick={a.run}>{a.label}</Button>
   );
   return (
-    <div className={dock === 'foot' ? 'bulk-bar foot' : 'bulk-bar'} role="group" aria-label={`Selected ${noun}`}>
+    <div ref={bar} className={dock === 'foot' ? 'bulk-bar foot' : 'bulk-bar'} role="group" aria-label={`Selected ${noun}`}>
       <span className="bulk-n">{count(n)} selected</span>
       {plain.map(button)}
       {plain.length > 0 && danger.length > 0 && <span className="bulk-div" aria-hidden="true" />}
       {danger.map(button)}
       <Button size="sm" variant="ghost" className="bulk-clear" onClick={onClear}>Clear</Button>
+      {whys.length > 0 && (
+        <p className="bulk-why">
+          {whys.map((w) => <span key={w.reason} id={whyId(w.reason)}>{w.text}</span>)}
+        </p>
+      )}
     </div>
   );
 }

@@ -368,6 +368,38 @@ describe('DataTable', () => {
     expect(screen.getAllByRole('columnheader')).toHaveLength(3);
   });
 
+  it('falls back to a small whole empty state, and warns the developer whose table has none of its own', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    function QuotaList() {
+      return <DataTable rows={[]} columns={COLUMNS} rowKey={key} label="Tenant quotas" />;
+    }
+    const { container, rerender } = render(<QuotaList />);
+    // An icon, the title and one sentence with the list's name: not a bare "No tenant quotas".
+    const empty = container.querySelector('.dtbl-empty .empty')!;
+    expect(empty.className).toBe('empty sm');
+    expect(empty.querySelector('.empty-i svg')).not.toBeNull();
+    expect(empty.querySelector('.empty-t')!.textContent).toBe('No tenant quotas');
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('Nothing is listed under Tenant quotas yet.');
+    // The warning names the table and the component that drew it, once: a second draw says nothing new.
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toMatch(/^DataTable "Tenant quotas" has no rows and no empty state of its own.*QuotaList/s);
+    rerender(<QuotaList />);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    // A table with no name says so without one.
+    warn.mockClear();
+    rerender(<DataTable rows={[]} columns={COLUMNS} rowKey={key} label="" />);
+    expect(container.querySelector('.empty-t')!.textContent).toBe('Nothing here yet');
+    expect(container.querySelector('.empty-b')!.textContent).toBe('This list is empty.');
+
+    // One with its own empty state, or with rows, warns nothing.
+    warn.mockClear();
+    rerender(<DataTable rows={[]} columns={COLUMNS} rowKey={key} label="Budget buckets" empty="No buckets yet." />);
+    rerender(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Fresh operations" />);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it('draws a footer under the rows', () => {
     render(<DataTable rows={OPS} columns={COLUMNS} rowKey={key} label="Operations" footer="5 operations" />);
     expect(screen.getByText('5 operations').closest('tfoot')).not.toBeNull();
@@ -1247,5 +1279,17 @@ describe('DataTable, the refreshed row', () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
     const peek = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/peek.css`, 'utf8');
     expect(peek).toMatch(/\.peek-list\{[^}]*overflow:auto/);
+  });
+
+  it('tints a ticked row and the open row violet under the pointer too, in every table', async () => {
+    const css = await sheet();
+    // A row that opens turns grey under the pointer. That rule is one class heavier than the tint's, so a row
+    // ticked by a click, with the pointer still on it, drew grey where the row ticked before it drew violet.
+    expect(css).toContain('.dtbl .dtbl-row.click:hover{background:var(--hover)}');
+    expect(css).toContain('.dtbl .dtbl-row.sel,.dtbl .dtbl-row.sel.click:hover{background:var(--violet-row)}');
+    expect(css).toContain('.dtbl .dtbl-row.on,.dtbl .dtbl-row.on.click:hover{background:var(--violet-row)}');
+    // The tint's rules come after the pointer's, and no rule paints a ticked row with another color.
+    expect(css.indexOf('.dtbl-row.sel.click:hover')).toBeGreaterThan(css.indexOf('.dtbl .dtbl-row.click:hover{'));
+    expect(css.match(/\.dtbl-row\.(?:sel|on)[^{]*\{[^}]*background:[^;}]*/g)!.every((r) => r.endsWith('var(--violet-row)'))).toBe(true);
   });
 });
