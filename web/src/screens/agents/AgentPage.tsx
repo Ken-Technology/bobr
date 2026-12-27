@@ -41,14 +41,14 @@ import { type QueryResult, useQuery } from '../analytics/analytics';
 import { grantWords } from '../keys/grants';
 import { keyActions } from '../keys/KeysBulk';
 import { authors, stampFull } from '../keys/KeysTable';
-import { ROLES } from '../keys/NewKey';
+import { roleLabel, ROLES } from '../keys/NewKey';
 import { atLimitWords, limitText, perWindow, type Quota, useQuotas } from '../keys/quota';
 import { kindOf, type Spender, weekStart } from '../keys/spenders';
 import { callerLink } from '../spend/data';
 import { useAll } from '../tenants/tenants';
 import { type TraceSummary, traceTokens } from '../traces/list';
 import {
-  callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, formerNames, OPS_LIMIT, recentTraceIds, renamedTo, roleWord, tileSpec,
+  callerTerm, callsByOperation, callsHref, chartHref, dailySpend, dayLabel, errorsSpec, formerNames, OPS_LIMIT, recentTraceIds, renamedTo, tileSpec,
   tilesOf, twoWeeksStart,
 } from './agent';
 import { clientLabel } from './clients';
@@ -412,8 +412,9 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
   } else {
     const role = ROLES.find((r) => r.role === key.role);
     const may: Facts = [
-      // The role's word on its own line, over the sentence that says what the role may do.
-      ['Role', <><div><Chip outline size="sm">{roleWord(key.role)}</Chip></div><div>{role?.text}</div></>],
+      // The role's word (the roles table's, as every screen writes it) on its own line, over the sentence that says
+      // what the role may do.
+      ['Role', <><div><Chip outline size="sm">{roleLabel(key.role)}</Chip></div><div>{role?.text}</div></>],
       ...(key.client ? [['Client', clientLabel(key.client)] as Facts[number]] : []),
       ...(key.tenant ? [['Tenant', <EntityLink kind="tenant" name={key.tenant} variant="tag" />] as Facts[number]] : []),
       ['Grants', key.grants?.length ? <ul className="agp-grants">{key.grants.map((g) => <li key={g}>{grantWords(g)}</li>)}</ul> : 'No extra grants.'],

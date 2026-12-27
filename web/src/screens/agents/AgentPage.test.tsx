@@ -9,6 +9,7 @@ import { navigate } from '../../shell/route';
 import { renderSettled } from '../../test/render';
 import { analyticsFixtures } from '../analytics/fixtures';
 import { keyFixtures } from '../keys/fixtures';
+import { ROLES } from '../keys/NewKey';
 import { fixtures as spendFixtures } from '../spend/fixtures';
 import { chartHref } from './agent';
 import { callerQuery } from './fixtures';
@@ -376,6 +377,15 @@ describe("an agent's page", () => {
     expect(quota.querySelector('.qt-bar, .agp-bar')).toBeNull();
     expect(within(quota).getByRole('link', { name: /quota\.caller\.support-bot/ }).getAttribute('href')).toMatch(/^#\/budget\//);
     expect(within(quota).getAllByRole('button').map((b) => b.textContent)).toEqual(['Set quota', 'Remove quota']);
+  });
+
+  it("writes a key's role with the word the roles table has for it", async () => {
+    for (const r of ROLES) {
+      await renderSettled({ routes: [oneKey({ role: r.role }), ...traced([]), ...all()], hash: '#/agents/shop-web' });
+      const role = within(card('What it may do')).getByText('Role').nextElementSibling!;
+      expect([...role.children].map((el) => el.textContent), r.role).toEqual([r.label, r.text]);
+      cleanup();
+    }
   });
 
   it("draws the quota's meter grey, amber from its alert on and red past its limit", async () => {
