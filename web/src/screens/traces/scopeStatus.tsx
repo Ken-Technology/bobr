@@ -35,7 +35,7 @@ const TRACES = '/admin/v1/traces';
 const FAILING_PAGE = 200; // the most the trace list answers in one page
 
 // Q_MAX is how long one read's list of ids may be: the filter text is 2048 characters at most, and it also holds
-// the status and a user's term.
+// the status.
 const Q_MAX = 1500;
 const KEY = { session_id: 'session', user_id: 'user' } as const;
 const termFor = (by: keyof typeof KEY, ids: string[]) => termOf({ key: KEY[by], op: 'eq', values: ids });
@@ -51,11 +51,11 @@ function partOf(by: keyof typeof KEY, ids: string[]): string[] {
 interface Read { key: string; traces: TraceSummary[]; settled: ReadonlySet<string>; part: string[]; cursor?: string }
 
 // useFailing reads the failing traces of rows, grouped by the field of a trace that names a row (its session
-// or its user). window is the rows' own range (since, until), and q narrows the read further (a user's page). It
-// asks only for the rows that have errors, by their ids, as many in one read as the filter's text holds, and for
-// a next page only while a row of the read is not accounted for. It asks nothing while no row has an error.
-export function useFailing(by: keyof typeof KEY, window: Query, rows: Scoped[], q = ''): Failing {
-  const key = JSON.stringify([by, window, q]);
+// or its user). window is the time the server summed the rows over (since, until). It asks only for the rows that
+// have errors, by their ids, as many in one read as the filter's text holds, and for a next page only while a row
+// of the read is not accounted for. It asks nothing while no row has an error.
+export function useFailing(by: keyof typeof KEY, window: Query, rows: Scoped[]): Failing {
+  const key = JSON.stringify([by, window]);
   const [read, setRead] = useState<Read>({ key, traces: [], settled: new Set(), part: [] });
   const now: Read = read.key === key ? read : { key, traces: [], settled: new Set(), part: [] };
   const groups = useMemo(() => {
@@ -82,7 +82,7 @@ export function useFailing(by: keyof typeof KEY, window: Query, rows: Scoped[], 
     asked.current = ask;
     const settled = new Set([...now.settled, ...part]);
     api.get<{ traces: TraceSummary[]; next_cursor?: string }>(TRACES, {
-      q: [termFor(by, part), q, 'status:error'].filter(Boolean).join(' '), ...window, order: NEWEST, limit: FAILING_PAGE, cursor,
+      q: `${termFor(by, part)} status:error`, ...window, order: NEWEST, limit: FAILING_PAGE, cursor,
     }).then(
       (a) => asked.current === ask && setRead({
         key, traces: [...now.traces, ...a.traces], part, cursor: a.next_cursor || undefined, settled: a.next_cursor ? now.settled : settled,

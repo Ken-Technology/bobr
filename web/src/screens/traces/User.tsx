@@ -21,13 +21,13 @@ export function User({ id }: { id: string }) {
   const { data, error, reload } = useApi<UserDetail>(`/admin/v1/users/${encodeURIComponent(id)}`);
   const now = useNow(id);
   // The user's traces in the trace list, from their first time on: the list's own range is 24 hours.
-  const mine = termOf({ key: 'user', op: 'eq', values: [id] });
-  const traces = (more = '') => listHref({ q: mine + more, since: data?.user.first_at });
-  // The user's failing traces, from their first one on: once for the user's own status, by its user, and once
-  // for the sessions' in the table, by their session. Neither asks anything while nothing failed.
-  const window = { since: data?.user.first_at };
+  const traces = (more = '') => listHref({ q: termOf({ key: 'user', op: 'eq', values: [id] }) + more, since: data?.user.first_at });
+  // The failing traces while the user was active, which is the time the server sums the user and the sessions
+  // over: once for the user's own status, by its user, and once for the sessions' in the table, by their session,
+  // whoever's trace it is, as a session's count holds them all. Neither asks anything while nothing failed.
+  const window = data ? { since: data.user.first_at, until: new Date(Date.parse(data.user.last_at) + 1).toISOString() } : {};
   const own = useFailing('user_id', window, data ? [{ id, errors: data.user.errors }] : []);
-  const inSessions = useFailing('session_id', window, (data?.sessions ?? []).map((s) => ({ id: s.session_id, errors: s.errors })), mine);
+  const inSessions = useFailing('session_id', window, (data?.sessions ?? []).map((s) => ({ id: s.session_id, errors: s.errors })));
   let body;
   if (error) {
     body = <ErrorState own error={error} onRetry={reload} />;

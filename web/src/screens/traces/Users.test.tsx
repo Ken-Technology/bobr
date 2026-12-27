@@ -272,11 +272,13 @@ describe('users', () => {
     const rows = rowsOf(screen.getByRole('table', { name: 'Sessions' }));
     expect((await within(rows[0]).findByRole('img', { name: 'Recovered' })).getAttribute('data-tone')).toBe('warn');
     expect(within(rows[1]).getByRole('img', { name: 'No errors' })).toBeTruthy();
-    // The reads are this user's failing traces, and those of their one session with an error, from their first
-    // trace on.
+    // The reads are this user's failing traces, and those of their one session with an error. A session's count holds
+    // every trace of it while the user was active, whoever's it is, so its read is not narrowed to this user.
     const asked = calls.filter((c) => c.path === '/admin/v1/traces');
+    const until = new Date(Date.parse(U7.last_at) + 1).toISOString();
+    expect(asked.map((c) => c.query.get('until'))).toEqual([until, until]);
     expect(asked.map((c) => [c.query.get('q'), c.query.get('since')])).toEqual([
-      ['user:user-7 status:error', '2026-11-23T12:00:00Z'], ['session:sess-42 user:user-7 status:error', '2026-11-23T12:00:00Z'],
+      ['user:user-7 status:error', '2026-11-23T12:00:00Z'], ['session:sess-42 status:error', '2026-11-23T12:00:00Z'],
     ]);
   });
 
