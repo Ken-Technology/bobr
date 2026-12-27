@@ -48,6 +48,8 @@ const ALL = [STATE, NAME, STARTED, TOOK, TOKENS, COST, STEPS, MODEL];
 // BRIEF is the columns of a list in half a page.
 const BRIEF = [STATE, NAME, STARTED, TOOK];
 const NEWEST: Sort = { key: 'at', dir: 'desc' };
+// LEAD is the columns of the specimens that show what leads a row: with the status, and without it (its slice).
+const LEAD = [STATE, NAME, TOOK, STEPS];
 
 // An operation over a period: its totals are plain numbers at the right, red only when one is the row's problem.
 interface Op { name: string; state: 'ok' | 'fail'; model: string; p50: number; calls: number; errors: number; usd: number }
@@ -461,6 +463,42 @@ export const kit: { title: string; render(): ReactNode }[] = [
           </It>
           <It note="the page's own bug: only what did not load, never the program's words (Cannot read properties of undefined)">
             <ListBody label="Traces" error={new TypeError("Cannot read properties of undefined (reading 'map')")} onRetry={() => undefined} />
+          </It>
+        </div>
+      </>
+    ),
+  },
+  {
+    title: 'DataTable: what leads a row',
+    render: () => (
+      <>
+        <p className="muted" style={{ margin: '0 0 12px', fontSize: 12.5, maxWidth: 760 }}>
+          A list keeps no room for a column it does not have. With a checkbox and a status, the status sits right after the
+          box, at one x on every list. With one of the two, the name follows it. With neither, the name starts at the
+          list&apos;s edge.
+        </p>
+        <div className="kit-row">
+          <It note="a checkbox and a status: the box 20px in, the status 44px, the name 76px">
+            <ListBody label="Traces" count={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD} rowKey={id} label="Traces" selected={new Set([RUNS[1].id])} onSelect={() => undefined} />
+            </ListBody>
+          </It>
+          <It note="a status and no checkbox: the status at the list's edge, the name after it, no gutter before it">
+            <ListBody label="Traces" count={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD} rowKey={id} label="Traces" />
+            </ListBody>
+          </It>
+        </div>
+        <div className="kit-row">
+          <It note="a checkbox and no status: the name follows the box">
+            <ListBody label="Traces" count={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD.slice(1)} rowKey={id} label="Traces" selected={new Set([RUNS[1].id])} onSelect={() => undefined} />
+            </ListBody>
+          </It>
+          <It note="neither: the name starts where the list does, under its header">
+            <ListBody label="Traces" count={3}>
+              <DataTable rows={RUNS.slice(0, 3)} columns={LEAD.slice(1)} rowKey={id} label="Traces" />
+            </ListBody>
           </It>
         </div>
       </>
