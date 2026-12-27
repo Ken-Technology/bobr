@@ -22,20 +22,10 @@
    carry after it; the kit's only-phone shows it and hide-phone takes the wide screen's figure away. */
 .rg .mb-phone{align-items:center;gap:6px;font-variant-numeric:tabular-nums}
 
-/* One pick among a few, each a card; the picked one has a violet ring, as it is a selection. */
-.mb-choice{display:flex;flex-direction:column;gap:6px;margin:0;padding:0;border:0}
-.mb-choice legend{margin-bottom:6px;padding:0;font-size:12.5px;font-weight:500;color:var(--text-2)}
-.mb-opt{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);cursor:pointer}
-.mb-opt input{margin:2px 0 0}
-.mb-opt b{display:block;font-size:13px;font-weight:500}
-.mb-opt small{display:block;font-size:12.5px;color:var(--muted)}
-.mb-opt.on{box-shadow:inset 0 0 0 1.5px var(--violet);background:var(--violet-row)}
-
-/* The names a drawer was opened on. */
+/* The names a drawer was opened on, and a pick among a few (the kit's radio cards) under its label. */
 .mb-picked{display:flex;flex-direction:column;gap:6px}
 .mb-label{font-size:12.5px;font-weight:500;color:var(--text-2)}
 .mb-who{display:flex;flex-wrap:wrap;gap:6px}
 
-/* A muted line in a drawer, and an amber box. */
+/* A muted line in a drawer. A warning is the kit's note. */
 .mb-hint{margin:0;font-size:12.5px;color:var(--muted)}
-.mb-warn{margin:0;padding:10px 12px;border-radius:8px;background:var(--amber-bg);color:var(--text);font-size:13px}

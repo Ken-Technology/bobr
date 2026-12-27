@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Duplicate on a model's page: a dialog that asks for the new model's name and an optional note, copies
-// the model through POST /admin/v1/models/{name}/duplicate, and opens the copy's page.
+// the model through POST /admin/v1/models/{name}/duplicate, says so in a toast and opens the copy's page.
 import { type ReactElement, useEffect, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ModelSpec, WriteResult } from '../../api/types';
@@ -14,6 +14,7 @@ import { Dialog } from '../../ui/form';
 import { Button, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { useBehalf } from '../../ui/ObjectEditor';
+import { toast } from '../../ui/Toast';
 import { byName, type Registry, specOf } from './registry';
 
 const BAD_NAME = 'A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.';
@@ -81,6 +82,7 @@ export function DuplicateModelDialog({ r, from, onClose }: { r: Registry; from: 
     setError(undefined);
     try {
       await duplicateModel(from, name, note.trim(), behalf.value);
+      toast({ message: <ChangeLine text={`Duplicated the model \`${from}\` as \`${name}\`.`} /> });
       setOpening(name);
       r.reload();
     } catch (e) {

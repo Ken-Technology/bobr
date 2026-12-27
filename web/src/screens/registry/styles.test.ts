@@ -164,11 +164,12 @@ describe('registry stylesheets', () => {
     expect(await sheet('models-bulk.css')).toContain('.rg .mb-rate,.rg .mb-out{white-space:nowrap;font-variant-numeric:tabular-nums}');
   });
 
-  it("sets a phone's In cell at the left of its card, as Out and every other value are", async () => {
-    const p = phone(await sheet('models-bulk.css'));
-    expect(p).toContain('.rg .mb-price{align-items:flex-start}');
-    expect(p).toContain('.rg .mb-price small{text-align:left}');
-    expect(p).toContain('.rg .mb-rate{white-space:normal}');
+  // A phone row is two lines, so the wide screen's stacked price is not drawn there (the kit's hide-phone): the sheet
+  // has no phone rule for it, only the one-sentence price the kit's only-phone shows.
+  it("gives a phone's In cell one sentence for both prices, and no phone rule for the stacked figure", async () => {
+    const css = await sheet('models-bulk.css');
+    expect(css).toContain('.rg .mb-phone{align-items:center;gap:6px;font-variant-numeric:tabular-nums}');
+    expect(phone(css)).toBe('');
   });
 
   it('puts the Vendors list in the shared page, says Needs you in amber, and lets a row menu open past the table', async () => {
