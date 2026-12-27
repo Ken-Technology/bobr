@@ -5,7 +5,7 @@
 // one, whether the list calls it an agent or an API key. Its actions are the list's own drawers
 // (keys/KeysBulk.tsx), opened for this one key.
 import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 'react';
-import type { APIKey, Change, SpendReport } from '../../api/types';
+import type { APIKey, CallRow, Change, SpendReport } from '../../api/types';
 import type { BulkResult } from '../../lib/changeSets';
 import { ago, count, dateShort, money, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -40,6 +40,7 @@ import { type TraceSummary, traceTokens } from '../traces/list';
 import { callerTerm, dailySpend, errorsSpec, recentTraceIds, tileSpec, tilesOf, twoWeeksStart } from './agent';
 import { clientLabel } from './clients';
 import { keyState } from './columns';
+import { recentCalls, RecentCalls } from './RecentCalls';
 import './agent.css';
 
 const CRUMBS = [{ label: 'Agents', href: href('agents') }];
@@ -111,11 +112,16 @@ function traceColumns(now: Date): Column<TraceSummary>[] {
 
 const traceHref = (t: TraceSummary) => href('traces', 't', t.trace_id);
 
+type CallsRead = ReturnType<typeof useApi<{ calls: CallRow[] }>>;
+
 // RecentTraces is the last five traces the caller's calls carry: the newest calls name them, then the traces
-// are read by id. No trace is asked for when no call names one.
-function RecentTraces({ name, now }: { name: string; now: Date }) {
-  const calls = useApi<{ calls: { trace_id?: string }[] }>('/admin/v1/calls', { q: callerTerm(name), limit: 100 });
-  const ids = useMemo(() => recentTraceIds(calls.data?.calls ?? []), [calls.data]);
+// are read by id. No trace is asked for when no call names one. A call sent outside a trace has a trace id of
+// its own and is in no trace list, since a trace lists once a span was sent for it: when the agent has calls and
+// none of them a listed trace, the card is Recent calls and lists its latest calls instead. It never says there
+// are no traces of an agent that has calls.
+function RecentTraces({ name, now, calls }: { name: string; now: Date; calls: CallsRead }) {
+  const made = calls.data?.calls;
+  const ids = useMemo(() => recentTraceIds(made ?? []), [made]);
   const traces = useApi<{ traces: TraceSummary[] }>(ids.length ? '/admin/v1/traces' : null, { q: `trace_id:${ids.join(',')}` });
   const columns = useMemo(() => traceColumns(now), [now]);
   const error = calls.data ? traces.data ? undefined : traces.error : calls.error;
@@ -126,21 +132,26 @@ function RecentTraces({ name, now }: { name: string; now: Date }) {
     traces.reload();
   };
   const all = callerLink(name, now);
+  const listed = !loading && error === undefined;
+  // The calls stand in for the traces only once both reads have answered.
+  const asCalls = listed && rows.length === 0 && !!made?.length;
+  const title = asCalls ? 'Recent calls' : 'Recent traces';
   return (
     <section className="agp-block" aria-labelledby="agp-traces">
       <div className="agp-h">
-        <Icon name="trace" size={16} />
-        <h2 id="agp-traces">Recent traces</h2>
+        <Icon name={asCalls ? 'calls' : 'trace'} size={16} />
+        <h2 id="agp-traces">{title}</h2>
         <a className="qlink" href={all}>See its calls<Icon name="chevr" size={14} /></a>
       </div>
       <Card>
-        {loading || error !== undefined ? <ListBody label="Recent traces" loading={loading} rows={5} error={error} onRetry={again} />
+        {!listed ? <ListBody label="Recent traces" loading={loading} rows={5} error={error} onRetry={again} />
           : rows.length > 0 ? <DataTable label="Recent traces" rows={rows} columns={columns} rowKey={(t) => t.trace_id} rowHref={traceHref} />
-            : (
-              <EmptyState className="sm" icon="trace" title="No traces yet" action={<Button size="sm" href={all}>Open its calls</Button>}>
-                A trace shows here once this agent's calls carry a trace id.
-              </EmptyState>
-            )}
+            : asCalls ? <RecentCalls calls={made} now={now} />
+              : (
+                <EmptyState className="sm" icon="calls" title="No calls yet" action={<Button size="sm" href={all}>Open its calls</Button>}>
+                  Its calls and traces show here once this agent makes a call.
+                </EmptyState>
+              )}
       </Card>
     </section>
   );
@@ -198,7 +209,8 @@ function QuotaCard({ q, quotas, revoked, actions }: { q?: Quota; quotas: Quotas;
 
 // KeyCard is the key's own facts. Who made and who revoked it come from the key's change rows, as the list
 // reads them; without them the lines only lose their "by". round counts the page's writes: each reads them again.
-function KeyCard({ k, round, actions }: { k: APIKey; round: number; actions?: ReactNode }) {
+// called says the key has calls: with no last use beside them, the server has not written it yet, which is not never.
+function KeyCard({ k, round, called, actions }: { k: APIKey; round: number; called?: boolean; actions?: ReactNode }) {
   const changes = useAll<Change>('/admin/v1/changes', 'changes', { kind: 'key' });
   const { reload } = changes;
   useEffect(() => {
@@ -209,7 +221,7 @@ function KeyCard({ k, round, actions }: { k: APIKey; round: number; actions?: Re
   return (
     <FactCard title="Key" icon="key" actions={actions}>
       <Fact label="Prefix"><span className="mono">{k.prefix}…</span></Fact>
-      <Fact label="Last used">{k.last_used_at ? stampFull(k.last_used_at) : 'Never'}</Fact>
+      <Fact label="Last used">{k.last_used_at ? stampFull(k.last_used_at) : called ? 'Not recorded yet' : 'Never'}</Fact>
       <Fact label="Created">{stampFull(k.created_at)}{by(who?.created)}</Fact>
       {k.revoked_at && <Fact label="Revoked">{stampFull(k.revoked_at)}{by(who?.revoked)}</Fact>}
     </FactCard>
@@ -275,7 +287,11 @@ export function AgentPage({ name }: { name: string }): ReactElement {
     return a && <Button size="sm" variant={danger ? 'danger' : 'outline'} onClick={() => start(a)}>{a.label}</Button>;
   };
 
-  const state = key && keyState(key, quota, now);
+  // The caller's newest calls, read once the page has someone to show: the calls block lists them, and how many
+  // there are tells a key that just made its first call from one never used (keyState).
+  const calls = useApi<{ calls: CallRow[] }>(!admin || key ? '/admin/v1/calls' : null, { q: callerTerm(name), limit: 100 });
+  const made = useMemo(() => (calls.data ? recentCalls(calls.data.calls, 2).length : undefined), [calls.data]);
+  const state = key && keyState(key, quota, now, made);
   const waiting = admin && !list && keys.error === undefined;
   const header = (
     <PageHeader icon="bot" title={name} crumbs={CRUMBS} idChip={key?.id}
@@ -304,7 +320,7 @@ export function AgentPage({ name }: { name: string }): ReactElement {
       <>
         <Tiles name={name} since={since} now={now} />
         <Charts name={name} since={since} now={now} />
-        <RecentTraces name={name} now={now} />
+        <RecentTraces name={name} now={now} calls={calls} />
         <div className="agp-three">
           {key && (
             <FactCard title="What it may do" icon="shield" actions={button('role')}>
@@ -318,7 +334,7 @@ export function AgentPage({ name }: { name: string }): ReactElement {
           )}
           <QuotaCard q={quota} quotas={quotas} revoked={!!key?.revoked_at} actions={(act('quota') || act('unquota')) && <>{button('quota')}{button('unquota')}</>} />
           {key
-            ? <KeyCard k={key} round={round} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
+            ? <KeyCard k={key} round={round} called={!!made} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
             : <p className="agp-note">Only an admin sees an agent's key and role.</p>}
         </div>
       </>

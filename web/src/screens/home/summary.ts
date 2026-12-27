@@ -75,9 +75,10 @@ const WHY: Partial<Record<AgentStatus, Why>> = { blocked: { text: 'quota blocked
 
 // agentStatus is an agent's status from what Home has read: its key, and whether a spent quota blocks it. The
 // rule is the Agents list's (stateOf): blocked, never used, used in the last 15 minutes, quiet for more than a
-// week. label is the state with its fact, for the mark's name and tooltip.
-export function agentStatus(k: APIKey, blocked: boolean, now: Date): Pick<AgentRow, 'status' | 'label' | 'why'> {
-  const s = stateOf(k, blocked, now);
+// week. label is the state with its fact, for the mark's name and tooltip. calls is the agent's calls of the week:
+// with them, an agent whose last use the server has not written yet is active, as in the list.
+export function agentStatus(k: APIKey, blocked: boolean, now: Date, calls?: number): Pick<AgentRow, 'status' | 'label' | 'why'> {
+  const s = stateOf(k, blocked, now, calls);
   return { status: s.state, label: s.label, why: WHY[s.state] };
 }
 
@@ -87,7 +88,7 @@ export function agentRows(keys: APIKey[] | undefined, week: SpendReport | undefi
   const calls = byCaller(week, 'calls');
   const blocked = new Set((budgets?.budgets ?? []).flatMap(blockedCallers));
   return (keys ?? []).filter((k) => !k.revoked_at && kindOf(k) === 'agent')
-    .map((k): AgentRow => ({ name: k.name, client: k.client, calls: calls.of(k.name) ?? 0, cost: cost.of(k.name) ?? 0, ...agentStatus(k, blocked.has(k.name), now) }))
+    .map((k): AgentRow => ({ name: k.name, client: k.client, calls: calls.of(k.name) ?? 0, cost: cost.of(k.name) ?? 0, ...agentStatus(k, blocked.has(k.name), now, calls.of(k.name)) }))
     .sort((a, b) => b.cost - a.cost || (a.name < b.name ? -1 : 1));
 }
 

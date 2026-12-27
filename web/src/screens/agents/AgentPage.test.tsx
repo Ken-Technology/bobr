@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { renderSettled } from '../../test/render';
@@ -26,6 +26,19 @@ const TRACE = (n: number, over = {}) => ({
 const traced = (ids: string[]): FixtureRoute[] => [
   { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: ids.map((trace_id, i) => ({ call_id: `c${i}`, trace_id })), next_cursor: '' } }) },
   { method: 'GET', path: '/admin/v1/traces', reply: (req) => ({ body: { traces: (req.query.get('q') ?? '').replace('trace_id:', '').split(',').map((id, i) => TRACE(i + 1, { trace_id: id, status: i ? 'ok' : 'error' })) } }) },
+];
+// plain answers the two reads for an agent whose n calls ran outside any trace: each call carries a trace id of its
+// own, its call id, and the trace list holds none of them.
+const plain = (n: number): FixtureRoute[] => [
+  { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: {
+    calls: Array.from({ length: n }, (_, i) => ({
+      id: `r${i}`, call_id: `c${i}`, trace_id: `c${i}`, operation: 'demo.hello', model: 'fake-small', vendor: 'fake', caller: 'support-bot', status: 'ok',
+      attempt: 1, started_at: `2026-12-15T11:5${9 - i}:00Z`, ended_at: `2026-12-15T11:5${9 - i}:00.007Z`, latency_ms: 7, cost_usd: 0.0000032,
+      usage: { input_tokens: 9, output_tokens: 3 },
+    })),
+    next_cursor: '',
+  } }) },
+  { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [] } }) },
 ];
 // failing answers a request with a 500 while on() says so and when is true of it, else as the fixtures answer it:
 // the first route that matches a request answers it, so this one hands the rest on itself.
@@ -69,6 +82,20 @@ describe("an agent's page", () => {
     expect(header().querySelector('.btn.pri')).toBeNull();
     // The page keeps to the kit's column.
     expect(document.querySelector('.scroll > .content.agp')).toBeTruthy();
+  });
+
+  it('reads as active once it has a call, before its last use is written', async () => {
+    // ci-deploy has no last use in the demo. With no call it is not used yet.
+    await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/ci-deploy' });
+    expect(within(header()).getByText('Not used yet')).toBeTruthy();
+    expect(within(card('Key')).getByText('Never')).toBeTruthy();
+    cleanup();
+    // Its first call arrived: the server writes the last use to about a minute, the call is listed at once.
+    await renderSettled({ routes: [...plain(1), ...all()], hash: '#/agents/ci-deploy' });
+    expect(await within(header()).findByText('Active: made its first call')).toBeTruthy();
+    expect(within(header()).queryByText('Not used yet')).toBeNull();
+    expect(within(card('Key')).queryByText('Never')).toBeNull();
+    expect(within(card('Key')).getByText('Not recorded yet')).toBeTruthy();
   });
 
   it('draws four tiles from one query, the first two as links to the calls', async () => {
@@ -135,12 +162,50 @@ describe("an agent's page", () => {
     expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot/);
   });
 
-  it('says so when its calls carry no trace, and asks for none', async () => {
+  it('says what is true of an agent with no call yet, and asks for no trace', async () => {
     const { calls } = await renderSettled({ routes: [...traced([]), ...all()], hash: '#/agents/support-bot' });
-    expect(await screen.findByText('No traces yet')).toBeTruthy();
-    expect(screen.getByText("A trace shows here once this agent's calls carry a trace id.")).toBeTruthy();
+    expect(await screen.findByText('No calls yet')).toBeTruthy();
+    expect(screen.getByText('Its calls and traces show here once this agent makes a call.')).toBeTruthy();
+    expect(screen.queryByText(/carry a trace id/)).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Recent traces' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open its calls' }).getAttribute('href')).toMatch(/^#\/calls\?/);
     expect(calls.some((c) => c.path === '/admin/v1/traces')).toBe(false);
+  });
+
+  it('lists its latest calls as Recent calls when no trace is listed for them', async () => {
+    // A plain call has a trace id of its own, and the trace list holds a trace only once a span was sent for it:
+    // the card never says "No traces yet" about an agent that has calls.
+    const { calls } = await renderSettled({ routes: [...plain(7), ...all()], hash: '#/agents/support-bot' });
+    const table = within(await screen.findByRole('table', { name: 'Recent calls' }));
+    expect(screen.getByRole('heading', { name: 'Recent calls' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Recent traces' })).toBeNull();
+    expect(screen.queryByText('No traces yet')).toBeNull();
+    expect(screen.queryByText('No calls yet')).toBeNull();
+    // The five newest, as the calls come, each a link to its call; a call that failed and retried is one row.
+    expect(table.getAllByRole('link', { name: /^demo\.hello/ }).map((a) => a.getAttribute('href'))).toEqual(['#/calls/c0', '#/calls/c1', '#/calls/c2', '#/calls/c3', '#/calls/c4']);
+    const rows = table.getAllByRole('row').filter((r) => r.querySelector('td'));
+    expect(rows).toHaveLength(5);
+    expect(within(rows[0]).getByRole('img', { name: 'Success' })).toBeTruthy();
+    expect(rows[0].textContent).toContain('fake-small');
+    expect(rows[0].textContent).toContain('7 ms');
+    // The traces were asked for, and none is listed.
+    expect(calls.find((c) => c.path === '/admin/v1/traces')?.query.get('q')).toBe('trace_id:c0,c1,c2,c3,c4');
+    expect(screen.getByRole('link', { name: 'See its calls' }).getAttribute('href')).toMatch(/^#\/calls\?q=caller%3Asupport-bot/);
+  });
+
+  it('opens a call from its row in Recent calls', async () => {
+    const { user } = await renderSettled({ routes: [...plain(2), ...all()], hash: '#/agents/support-bot' });
+    const table = within(await screen.findByRole('table', { name: 'Recent calls' }));
+    await user.click(table.getAllByRole('row').filter((r) => r.querySelector('td'))[1]);
+    expect(window.location.hash).toBe('#/calls/c1');
+  });
+
+  it('keeps Recent traces when one of its calls has a listed trace', async () => {
+    const some: FixtureRoute = { method: 'GET', path: '/admin/v1/traces', reply: () => ({ body: { traces: [TRACE(1, { trace_id: 'c1' })] } }) };
+    await renderSettled({ routes: [some, ...plain(3), ...all()], hash: '#/agents/support-bot' });
+    const table = within(await screen.findByRole('table', { name: 'Recent traces' }));
+    expect(table.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['#/traces/t/c1']);
+    expect(screen.queryByRole('table', { name: 'Recent calls' })).toBeNull();
   });
 
   it('offers Try again when the traces cannot be read', async () => {
