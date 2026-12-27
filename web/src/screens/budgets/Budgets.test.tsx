@@ -216,11 +216,10 @@ describe('budgets screen', () => {
     // Under the bar, when it runs out and whose calls it blocks are a wide screen's lines.
     const phone = (await cssOf('budgets.css')).split('@media (max-width:767px)')[1];
     expect(phone).toMatch(/\.bud \.bud-out,\.bud \.bud-blocks\{display:none\}/);
-    // The second line is one line for every budget: the bar's cell takes what the window leaves and cuts what
-    // was spent there, and a long window is cut to leave it room.
-    expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row > td:has\(\.bud-used\)\{flex:1 1 0;min-width:170px\}/);
-    expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row > td:has\(> \.dtbl-cut\)\{max-width:calc\(100% - 178px\)\}/);
-    expect(phone).toMatch(/\.bud \.bud-used > \.bud-line\{flex:1 1 0\}/);
+    // The second line is one line for every budget: a long window is cut, and the bar with what was spent is
+    // as wide as that leaves at most, cut there.
+    expect(phone).toMatch(/\.bud \.dtbl \.dtbl-row td > \.dtbl-cut\{max-width:84px\}/);
+    expect(phone).toMatch(/\.bud \.bud-used\{[^}]*min-width:0;max-width:calc\(100vw - 172px\)\}/);
   });
 
   it('colors a bar by the state of its row, so a budget exactly at its alert mark is amber beside its amber mark', async () => {
