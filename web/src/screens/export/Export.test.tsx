@@ -57,9 +57,10 @@ describe('Settings > Export', () => {
     expect(screen.getByText(/Every object of this project as one YAML file/)).toBeTruthy();
     expect(screen.getByText('API keys and secret values are never in it, and neither are calls, traces, datasets or eval results.')).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
-    const tabs = within(header).getAllByRole('link').map((a) => a.textContent);
-    expect(tabs.slice(-2)).toEqual(['Export', 'History']);
-    expect(within(header).getByRole('link', { name: 'Export' }).getAttribute('aria-current')).toBe('page');
+    expect(within(header).getByRole('heading', { level: 1, name: 'Export' })).toBeTruthy();
+    const project = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('group', { name: 'Project' });
+    expect(within(project).getAllByRole('link').map((a) => a.textContent).slice(-2)).toEqual(['Export', 'History']);
+    expect(within(project).getByRole('link', { name: 'Export' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('downloads the YAML file', async () => {

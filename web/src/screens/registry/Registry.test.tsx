@@ -397,10 +397,12 @@ describe('registry: screens', () => {
     expect(screen.queryByText(SSO_LATER)).toBeNull(); // this server signs in with single sign-on
     expect(screen.getByRole('link', { name: 'Agents > API keys' }).getAttribute('href')).toBe('#/keys');
     const header = document.querySelector('header.hdr') as HTMLElement;
-    expect(within(header).getByRole('link', { name: 'Access' }).getAttribute('aria-current')).toBe('page');
-    // The section's tabs; the breadcrumb line above them has its own links.
-    expect(within(within(header).getByRole('navigation', { name: 'Settings' })).getAllByRole('link').map((a) => a.textContent))
-      .toEqual(['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']);
+    expect(within(header).getByRole('heading', { level: 1, name: 'Members and roles' })).toBeTruthy();
+    // Settings is a page of its own: its menu, beside the page, lists the section's pages.
+    const menu = screen.getByRole('navigation', { name: 'Settings' });
+    expect(within(menu).getByRole('link', { name: 'Members and roles' }).getAttribute('aria-current')).toBe('page');
+    expect(within(menu).getAllByRole('link').map((a) => a.textContent))
+      .toEqual(['General', 'Upstream changes', 'Export', 'History', 'Members and roles', 'Channels', 'Observability']);
     await user.click(within(header).getByRole('button', { name: 'Edit' }));
     const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expectFormFirst(drawer);

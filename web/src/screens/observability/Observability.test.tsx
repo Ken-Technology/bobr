@@ -111,20 +111,21 @@ const readUser: FixtureRoute = {
 const row = (name: string) => screen.findByRole('article', { name });
 const panel = (name: string) => screen.getByRole('complementary', { name });
 const putBody = (s: Server, i = 0) => JSON.parse(s.puts[i].body!);
-// toChannels goes from any Settings tab to Notifications, which is the channels page.
+// toChannels goes from any Settings page to Notifications > Channels, the channels page.
 const toChannels = async (user: { click(el: Element): Promise<void> }) => {
-  await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }));
+  await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Channels' }));
 };
 
 describe('observability', () => {
-  it('opens as Settings > Integrations, with Exporters and Ingest', async () => {
+  it('opens as Settings > Integrations > Observability, with Exporters and Ingest', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability' });
-    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy();
-    const side = screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!;
-    const line = within(side).getByRole('link', { name: 'Settings' });
-    expect(line.getAttribute('href')).toBe('#/settings');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Observability' })).toBeTruthy();
+    // Settings is a page of its own: its menu stands where the sidebar is.
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+    const group = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('group', { name: 'Integrations' });
+    const line = within(group).getByRole('link', { name: 'Observability' });
+    expect(line.getAttribute('href')).toBe('#/observability');
     expect(line.getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Integrations' }).getAttribute('aria-current')).toBe('page');
     const tabs = screen.getByRole('navigation', { name: 'Integrations' });
     expect([...tabs.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Exporters', '#/observability'], ['Ingest', '#/observability/ingest'],
@@ -132,13 +133,13 @@ describe('observability', () => {
     expect(tabs.querySelector('[aria-current="page"]')?.textContent).toBe('Exporters');
   });
 
-  it('opens the channels as Settings > Notifications, and sends the old address there', async () => {
+  it('opens the channels as Settings > Notifications > Channels, and sends the old address there', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability/channels' });
     await waitFor(() => expect(window.location.hash).toBe('#/channels'));
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
     expect(screen.getByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
-    const tab = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Channels' })).toBeTruthy();
+    const tab = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Channels' });
     expect(tab.getAttribute('aria-current')).toBe('page');
     expect(tab.getAttribute('href')).toBe('#/channels');
     expect(screen.queryByRole('navigation', { name: 'Notifications' })).toBeNull();

@@ -1,8 +1,8 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Settings > Integrations, #/observability: the exporters and the ingest. Its channels page,
-// #/channels, is Settings > Notifications.
+// Settings > Integrations > Observability, #/observability: the exporters and the ingest. Its channels
+// page, #/channels, is Settings > Notifications > Channels.
 import './observability.css';
 import type { ScreenDef } from '../../shell/screens';
 import { ChannelsPage } from './ChannelsPage';
