@@ -61,9 +61,11 @@ describe('item details', () => {
   it('marks a guess, a copied price and a price set by hand', () => {
     const version = byId('new_version:fake-b/small-1-1214:small-1');
     render(<ItemDetails item={version} />);
-    expect(screen.getByText('A guess from its name').getAttribute('title'))
-      .toBe('bobr matched the id by its name and a later stamp; no catalog names it the successor');
-    expect(screen.getByText('Price not confirmed').getAttribute('title')).toBe('Copied from the model it replaces until a catalog lists a price');
+    const guess = screen.getByText('A guess from its name');
+    expect([guess.className, guess.getAttribute('title')])
+      .toEqual(['chip sm ol', 'bobr matched the id by its name and a later stamp; no catalog names it the successor']);
+    const copied = screen.getByText('Price not confirmed');
+    expect([copied.className, copied.getAttribute('title')]).toEqual(['chip warn sm', 'Copied from the model it replaces until a catalog lists a price']);
     // The impact is small-1's calls and cost as its model page reads them; support.classify, lead.fit and support.draft run it.
     expect(impactText(version.impact!, false)).toMatch(/^3 operations use it: last week's [\d,]+ calls cost \$[\d,]+\.\d\d\.$/);
     expect(screen.getByText(impactText(version.impact!, false))).toBeTruthy();
@@ -81,6 +83,7 @@ describe('item details', () => {
     const { container } = render(<ItemDetails item={{ ...it0, touches: [{ kind: 'settings', name: 'project' }, { kind: 'family', name: 'swift' }] }} />);
     expect(container.querySelector('.ib-meta')?.textContent).toBe('Touchesproject settings; family swift');
     expect(screen.queryAllByRole('link')).toHaveLength(0);
+    expect(container.querySelector('.mono')).toBeNull(); // a name with no page is plain words
   });
 
   it('says what an item touches only when that names an object its sentence does not', () => {
@@ -104,7 +107,7 @@ describe('item details', () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const title = 'fake-a lowered the price of large-1: input $3.00 -> $2.40, output $15.00 -> $12.00 per 1M tokens. You set this price by hand.';
     const row = (await findTitle(title)).closest('tr') as HTMLElement;
-    expect(within(row).getByText('Price set by hand')).toBeTruthy();
+    expect(within(row).getByText('Price set by hand').className).toBe('chip sm ol');
     expect(row.querySelector('.ib-meta')?.textContent).toBe('Touchesoperations support.reply and agents.plan');
     expect(within(row).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     // The impact is large-1's calls and cost as its model page reads them, the fake-a calls at the new price.
@@ -119,22 +122,22 @@ describe('item details', () => {
     expect(guess.querySelectorAll('.ib-cost')).toHaveLength(1);
     expect(within(guess).getByRole('link', { name: 'support' }).getAttribute('href')).toBe('#/operations?group=support');
     const retiring = (await findTitle(/^mid-1 retires on/)).closest('tr') as HTMLElement;
-    expect(within(retiring).getByText('In 31 days').className).toContain('am');
+    expect(within(retiring).getByText('In 31 days').className).toBe('chip warn sm');
   });
 
-  it('marks an open item whose calls fail now with one red pill, and no other', async () => {
+  it('marks an open item whose calls fail now with one red chip, and no other', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     const key = (await findTitle(/^fake-c has refused/)).closest('tr') as HTMLElement;
-    const pill = within(key).getByText('Calls failing');
-    expect(pill.className).toBe('pill nt ib-red');
-    expect(pill.parentElement!.className).toBe('ib-marks');
+    const chip = within(key).getByText('Calls failing');
+    expect(chip.className).toBe('chip fail sm');
+    expect(chip.parentElement!.className).toBe('ib-marks');
     const alert = inboxItems(new Date()).find((i) => i.kind === 'alert')!;
     const row = (await findTitle(alert.title)).closest('tr') as HTMLElement;
-    expect(within(row).getByText('Firing').className).toBe('pill nt ib-red');
+    expect(within(row).getByText('Firing').className).toBe('chip fail sm');
     expect(screen.getAllByText('Calls failing')).toHaveLength(1);
   });
 
-  it('draws no failing pill on an item that is no longer open', () => {
+  it('draws no failing chip on an item that is no longer open', () => {
     const key = inboxItems(new Date()).find((i) => i.kind === 'vendor_key')!;
     render(<ItemDetails item={{ ...key, state: 'dismissed' }} />);
     expect(screen.queryByText('Calls failing')).toBeNull();
@@ -160,11 +163,10 @@ describe('item details, edges', () => {
     const base = byId('catalog_review:14');
     const { unmount } = render(<ItemDetails item={{ ...base, due: day(-3) }} />);
     const past = screen.getByText('3 days ago');
-    expect(past.className).toContain('nt');
-    expect(past.className).not.toContain('am');
+    expect(past.className).toBe('chip sm');
     unmount();
     render(<ItemDetails item={{ ...base, due: day(1) }} />);
-    expect(screen.getByText('Tomorrow').className).toContain('am');
+    expect(screen.getByText('Tomorrow').className).toBe('chip warn sm');
   });
 
   it('links each kind that has a page to that page, and opens no hover card', async () => {
@@ -182,6 +184,8 @@ describe('item details, edges', () => {
     expect(href('support-errors')).toBe('#/alerts/support-errors');
     expect(href('tone')).toBe('#/judges/tone');
     expect(href('run-q2')).toBe('#/evals/runs/run-q2');
+    // Only an id is in the code font: the model and the run.
+    expect([...document.querySelectorAll('.ib-meta .mono')].map((e) => e.textContent)).toEqual(['small-1', 'run-q2']);
     expect(screen.getAllByRole('link')).toHaveLength(6);
     expect(document.querySelector('.ib-meta')?.textContent)
       .toBe('Touchesmodel small-1; vendor fake-a; budget fake-a-monthly; alert support-errors; judge tone; run run-q2; override acme/support.reply');

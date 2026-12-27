@@ -23,6 +23,7 @@ const tabPaths = ALL_SECTIONS.flatMap((s) => s.tabs.map((t) => t.path));
 
 // PINS is each section and its tabs, one section per line: a task that adds a section or a tab changes its own line.
 const PINS: [string, string[]][] = [
+  ['Home', ['Home']],
   ['Inbox', ['Inbox']],
   ['Agents', ['API keys']],
   ['Operations', ['Operations', 'Prompts', 'Experiments']],
@@ -31,11 +32,12 @@ const PINS: [string, string[]][] = [
   ['Monitoring', ['Dashboards', 'Alerts']],
   ['Evals', ['Runs', 'Suites', 'Judges', 'Labels', 'Datasets']],
   ['Spend', ['Overview', 'Budgets', 'Tenants']],
-  ['Settings', ['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']],
+  ['Settings', ['General', 'Upstream changes', 'Export', 'History', 'Members and roles', 'Channels', 'Observability']],
 ];
 
 // GROUPS is the sidebar group of each section, one per line; a divider is drawn where it changes.
 const GROUPS: [string, number][] = [
+  ['Home', 1],
   ['Inbox', 1],
   ['Agents', 2],
   ['Operations', 2],
@@ -48,6 +50,7 @@ const GROUPS: [string, number][] = [
 
 // RANKS is each section's rank on the phone bar, one per line; the four lowest are on the bar.
 const RANKS: [string, number][] = [
+  ['Home', 1],
   ['Inbox', 2],
   ['Calls', 3],
   ['Agents', 4],
@@ -86,16 +89,19 @@ describe('sections', () => {
     expect(sectionOf('channels')?.key).toBe('settings');
   });
 
-  it("name the group of each of Settings' tabs", () => {
+  it("name the group of each of Settings' tabs, a group's tabs together", () => {
     expect(SETTINGS.tabs.map((t) => [t.path, t.group])).toEqual([
       ['settings', 'Project'],
       ['upstream', 'Project'],
+      ['export', 'Project'],
+      ['history', 'Project'],
       ['access', 'Access'],
       ['channels', 'Notifications'],
       ['observability', 'Integrations'],
-      ['export', 'Project'],
-      ['history', 'Project'],
     ]);
+    // The menu draws a heading where the group changes: no group comes back after another.
+    const groups = SETTINGS.tabs.map((t) => t.group);
+    expect(groups.filter((g, i) => g !== groups[i - 1])).toEqual(['Project', 'Access', 'Notifications', 'Integrations']);
   });
 
   it('give each tab its own path, and each tab a screen', () => {
@@ -109,10 +115,10 @@ describe('sections', () => {
 
   it('rank the phone bar, which holds the four lowest ranks in rank order', () => {
     expect(SECTIONS.filter((s) => s.bar !== undefined).map((s) => [s.label, s.bar]).sort((a, b) => (a[1] as number) - (b[1] as number))).toEqual(RANKS);
-    expect(phoneBar(SECTIONS).map((s) => s.label)).toEqual(['Inbox', 'Calls', 'Agents', 'Operations']);
-    // A fifth, lower rank pushes the highest one off the bar: no section changes when one is added.
-    const home = { key: 'home', label: 'Home', icon: 'bell' as const, bar: 1, tabs: [{ path: 'home', label: 'Home' }] };
-    expect(phoneBar([...SECTIONS, home]).map((s) => s.label)).toEqual(['Home', 'Inbox', 'Calls', 'Agents']);
+    expect(phoneBar(SECTIONS).map((s) => s.label)).toEqual(['Home', 'Inbox', 'Calls', 'Agents']);
+    // A lower rank pushes the highest one off the bar: no section changes when one is added.
+    const first = { key: 'first', label: 'First', icon: 'bell' as const, bar: 0, tabs: [{ path: 'first', label: 'First' }] };
+    expect(phoneBar([...SECTIONS, first]).map((s) => s.label)).toEqual(['First', 'Home', 'Inbox', 'Calls']);
   });
 
   it('open every address the app had', () => {

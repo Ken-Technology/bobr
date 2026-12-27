@@ -1,11 +1,11 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { api, ApiError, setTransport } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { fixtureTransport } from '../../fixtures/transport';
-import type { AlertList, AlertSpec } from './alerts';
+import { type AlertList, type AlertSpec, chartQuery, type QueryResult } from './alerts';
 import { fixtures } from './fixtures';
 
 interface Write { object: ApiObject; change: { version: number; before: unknown; after: unknown; reason: string }; changed?: boolean }
@@ -60,5 +60,18 @@ describe('alert writes (fixture)', () => {
     await api.send('DELETE', path('demo-gone'), undefined, { query: { expected_version: 1 } });
     expect(await names()).not.toContain('demo-gone');
     expect((await failure(api.get(path('demo-gone'))))?.status).toBe(404);
+  });
+});
+
+describe('the chart query under ?fixture=empty', () => {
+  afterEach(() => history.replaceState(null, '', '/'));
+
+  it('answers no rows for a chart one of the demo alerts draws', async () => {
+    const all = (await api.get<AlertList>('/admin/v1/alerts')).alerts;
+    const spec = all.find((a) => a.name === 'shop-latency')!.spec;
+    const q = chartQuery(spec, new Date());
+    expect((await api.send<QueryResult>('POST', '/admin/v1/query', q)).rows.length).toBeGreaterThan(0);
+    history.replaceState(null, '', '/?fixture=empty');
+    expect((await api.send<QueryResult>('POST', '/admin/v1/query', q)).rows).toEqual([]);
   });
 });

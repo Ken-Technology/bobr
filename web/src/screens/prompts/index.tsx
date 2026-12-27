@@ -13,7 +13,7 @@ export const screens: ScreenDef[] = [
   {
     path: 'prompts',
     render: (rest, query) => (
-      <div className="pr">{rest.length ? <Detail key={rest[0]} name={rest[0]} query={query} /> : <List query={query} />}</div>
+      <div className="pr">{rest.length ? <Detail key={rest[0]} name={rest[0]} query={query} /> : <List />}</div>
     ),
   },
 ];

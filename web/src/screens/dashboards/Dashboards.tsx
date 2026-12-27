@@ -1,38 +1,66 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Monitoring > Dashboards: #/dashboards is Overview, #/dashboards/<name> any other. This file finds the
-// dashboard an address names and builds the strip; Board draws it.
+// Monitoring > Dashboards: #/dashboards is Overview, #/dashboards/<name> any other, one of bobr's seven or
+// one of the project's own. This file finds the dashboard an address names and builds the strip; Board draws
+// a preset, OwnBoard one of the project's.
 import type { ReactElement } from 'react';
-import { href } from '../../shell/route';
+import { useApi } from '../../lib/useApi';
+import { can, useSession } from '../../session/session';
+import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
-import { EmptyState } from '../../ui/kit';
+import { EmptyState, ErrorState } from '../../ui/kit';
+import { viewWords } from '../../ui/ViewPicker';
+import type { ViewList } from '../analytics/analytics';
 import { addressOf, dashHref } from './address';
 import { Board } from './Board';
 import { DashTabs } from './DashTabs';
+import { NewDashboard, OwnBoard } from './Own';
 import { presetNamed, PRESETS } from './presets';
+import { storedOf } from './store';
 
 export function Dashboards({ rest, query }: { rest: string[]; query: URLSearchParams }): ReactElement {
+  const session = useSession();
+  const me = session.principal?.name ?? '';
   const a = addressOf(rest, query);
-  const d = presetNamed(a.name);
+  const list = useApi<ViewList>('/admin/v1/views');
+  const views = list.data?.views ?? [];
+  const stored = storedOf(views, me);
+  const preset = presetNamed(a.name);
+  const own = preset ? undefined : stored.find((s) => s.name === a.name);
   // Another dashboard opens with the same range and filter, its own grouping, and no chart open.
+  const link = (name: string) => dashHref({ ...a, name, group: undefined, chart: undefined });
   const tabs = (
     <DashTabs current={a.name}
-      tabs={PRESETS.map((p) => ({ name: p.name, label: p.label, href: dashHref({ ...a, name: p.name, group: undefined, chart: undefined }) }))} />
+      tabs={[
+        ...PRESETS.map((p) => ({ name: p.name, label: p.label, href: link(p.name) })),
+        ...stored.map((s) => ({ name: s.name, label: viewWords(s.name), href: link(s.name), own: true })),
+      ]}
+      end={list.data && (
+        <NewDashboard views={views} me={me} canShare={can(session, 'change')} onMade={(name) => {
+          list.reload();
+          navigate(link(name));
+        }} />
+      )} />
   );
-  if (!d) {
-    return (
-      <div className="dash">
-        <SectionHeader tab="dashboards" />
-        <div className="dash-bar">{tabs}</div>
-        <div className="dash-body">
-          <EmptyState icon="chart" title={`No dashboard named ${a.name}`} link={{ label: 'Open Overview', href: href('dashboards') }}>
-            It may have been renamed or deleted.
-          </EmptyState>
-        </div>
-      </div>
-    );
-  }
   // A key per dashboard, so one dashboard's answers never draw under another's name.
-  return <Board key={d.name} dashboard={d} address={a} tabs={tabs} />;
+  if (preset) return <Board key={preset.name} dashboard={preset} address={a} tabs={tabs} />;
+  if (own) {
+    return <OwnBoard key={own.name} stored={own} address={a} tabs={tabs} views={views} canEdit={!own.shared || can(session, 'change')} onChanged={list.reload} />;
+  }
+  return (
+    <div className="dash">
+      <SectionHeader tab="dashboards" />
+      <div className="dash-bar">{tabs}</div>
+      <div className="dash-body">
+        {list.error ? <ErrorState error={list.error} onRetry={list.reload} />
+          : list.loading ? <div className="dash-wait" role="status" aria-label="Loading the dashboard" />
+          : (
+            <EmptyState icon="chart" title={`No dashboard named ${a.name}`} link={{ label: 'Open Overview', href: href('dashboards') }}>
+              It may have been renamed or deleted.
+            </EmptyState>
+          )}
+      </div>
+    </div>
+  );
 }

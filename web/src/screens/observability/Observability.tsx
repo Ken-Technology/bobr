@@ -1,13 +1,14 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// Settings > Integrations: #/observability, Exporters (also #/observability/exporters) and
-// Ingest. Channels moved to Settings > Notifications (#/channels). Everything it shows and writes
-// lives in the settings object's observability field, plus the export status.
-import type { ReactNode } from 'react';
+// Settings > Integrations > Observability: #/observability, Exporters (also #/observability/exporters) and
+// Ingest, as the header's two tabs. Channels are Settings > Notifications > Channels (#/channels). Everything
+// it shows and writes lives in the settings object's observability field, plus the export status.
+import { type ReactNode, useState } from 'react';
+import { can, useSession } from '../../session/session';
 import { href } from '../../shell/route';
-import { SectionHeader, SubTabs } from '../../shell/SectionHeader';
-import { ErrorState } from '../../ui/kit';
+import { SectionHeader } from '../../shell/SectionHeader';
+import { Button, ErrorState, Tabs } from '../../ui/kit';
 import { Exporters } from './Exporters';
 import { Ingest } from './Ingest';
 import { useObservability } from './observability';
@@ -22,15 +23,22 @@ const TABS: { value: Tab; label: string; href: string }[] = [
 export function Observability({ tab }: { tab?: string }) {
   const value: Tab = tab === 'ingest' ? 'ingest' : 'exporters';
   const o = useObservability();
+  const admin = can(useSession(), 'admin');
+  // The exporter form that is open: {} for a new one, { name } to edit one. The header's button opens it.
+  const [edit, setEdit] = useState<{ name?: string } | null>(null);
   let body: ReactNode = null;
   if (o.error) body = <ErrorState error={o.error} onRetry={o.reload} />;
   else if (o.loading) body = null;
   else if (value === 'ingest') body = <Ingest o={o} />;
-  else body = <Exporters o={o} />;
+  else body = <Exporters o={o} edit={edit} onEdit={setEdit} />;
+  const loaded = !o.loading && !o.error;
   return (
     <div className="obs">
-      <SectionHeader tab="observability" />
-      <SubTabs label="Integrations" value={value} tabs={TABS} />
+      <SectionHeader
+        tab="observability"
+        tabs={<Tabs className="sec-tabs" role="navigation" aria-label="Observability" value={value} tabs={TABS} />}
+        actions={admin && loaded && value === 'exporters' && <Button variant="primary" onClick={() => setEdit({})}>New exporter</Button>}
+      />
       {body}
     </div>
   );

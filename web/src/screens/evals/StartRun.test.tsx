@@ -113,6 +113,10 @@ describe('Start a run', () => {
     await within(dialog).findByText('What will be tested');
     await user.click(button(dialog, 'Start run'));
     await waitFor(() => expect(location.hash).toMatch(/^#\/evals\/runs\/run-new-\d+$/));
+    // The new run's page says so, by the run's id.
+    const said = await screen.findByText(/^Started the run run-new-\d+\.$/);
+    expect(said.closest('.toast')).toBeTruthy();
+    expect(said.textContent).toBe(`Started the run ${location.hash.split('/').pop()}.`);
     const [preview, start] = starts(calls);
     expect(start.query.has('dry_run')).toBe(false);
     expect(start.body).toBe(preview.body);
@@ -300,6 +304,22 @@ describe('Start a run: what the form sends', () => {
     await user.click(button(dialog, 'Preview'));
     await within(dialog).findByText('What will be tested');
     expect(JSON.parse(starts(calls)[0].body!)).toEqual({ kind: 'run', suite: 'support-traces', candidates: ['recorded'] });
+  });
+
+  it('opens in a sheet, the form in sections and the preview under them', async () => {
+    const { user } = at('#/evals');
+    await user.click(await screen.findByRole('button', { name: 'Start a run' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start a run' });
+    expect(dialog.classList.contains('sht')).toBe(true);
+    // Drawn in the body, so a table cell's styles do not reach it from a suite's row.
+    expect(dialog.closest('.ev-page')).toBeNull();
+    expect(['The suite', 'What to test', 'Compare with', 'Cases and limits'].every((t) => within(dialog).getByRole('region', { name: t }))).toBe(true);
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeTruthy();
+    // The first field has the focus, not a term of a section's hint.
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByLabelText('Suite')));
+    await user.click(button(dialog, 'Preview'));
+    expect(await within(dialog).findByText('Pick a suite.')).toBeTruthy();
+    expect(screen.queryByText(/^Started the run /)).toBeNull();
   });
 
   it('closes on Cancel and sends nothing', async () => {

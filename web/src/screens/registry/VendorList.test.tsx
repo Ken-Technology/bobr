@@ -1,0 +1,217 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { renderSettled } from '../../test/render';
+import { fixtures as capacity } from '../capacity/fixtures';
+import { fixtures as catalog } from '../catalog/fixtures';
+import { fixtures as spend } from '../spend/fixtures';
+import { fixtures as upstream } from '../upstream/fixtures';
+import { fixtures as registry } from './fixtures';
+
+const all = [...upstream, ...registry, ...capacity, ...catalog, ...spend];
+const ABOUT = 'A vendor is an AI provider bobr sends calls to: its address, and the secret that holds its key.';
+
+// signedInAs answers /admin/v1/me with a person of role.
+const signedInAs = (role: 'read' | 'change' | 'admin'): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+// none answers the vendor list with no vendor, ahead of the registry fixtures.
+const none: FixtureRoute = { method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ body: [] }) };
+
+const page = () => document.querySelector('.rg') as HTMLElement;
+const table = () => screen.getByRole('table', { name: 'Vendors' });
+const heads = () => [...table().querySelectorAll('tr.dtbl-hd > th')].map((h) => h.textContent ?? '');
+// names is the vendor of each drawn row, in order.
+const names = () => [...table().querySelectorAll('tbody th.dtbl-title')].map((t) => t.textContent);
+const rowOf = (name: string) => within(table()).getByRole('link', { name }).closest('tr') as HTMLElement;
+// mark is the status mark of a vendor's row.
+const mark = (name: string) => rowOf(name).querySelector('td.dtbl-ic [role="img"]') as HTMLElement;
+const search = () => screen.getByRole('textbox', { name: 'Search vendors' }) as HTMLInputElement;
+const foot = () => document.querySelector('.lbody-foot [role="status"]')?.textContent;
+const emptyOf = (title: string) => screen.getByText(title).closest('.empty') as HTMLElement;
+
+describe('vendor list: the header, the toolbar and the table', () => {
+  it('has one button in the header, New vendor, filled and with no icon', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    const buttons = [...document.querySelectorAll('header.hdr .acts button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['New vendor']);
+    expect(buttons[0].classList.contains('pri')).toBe(true);
+    expect(buttons[0].querySelector('svg')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add from preset' })).toBeNull();
+    expect(page().querySelectorAll('.btn.pri')).toHaveLength(1);
+  });
+
+  it('draws one toolbar over a table that runs edge to edge, with the count at its foot', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    const bar = screen.getByRole('toolbar', { name: 'Vendors' });
+    expect(within(bar).getByRole('textbox', { name: 'Search vendors' })).toBeTruthy();
+    for (const name of ['Search help', 'Add filter', 'Columns', 'Row height: Comfortable']) expect(within(bar).getByRole('button', { name })).toBeTruthy();
+    expect(screen.queryByPlaceholderText('Filter vendors')).toBeNull();
+    // The toolbar is the page's own row, the table is in the list body, and no card or page column wraps it.
+    expect(bar.parentElement).toBe(page());
+    expect(table().classList.contains('sticky')).toBe(true);
+    expect(table().closest('.lbody')?.classList.contains('vb-list')).toBe(true);
+    expect(table().closest('.card')).toBeNull();
+    expect(table().closest('.content')).toBeNull();
+    expect(foot()).toBe('4 vendors');
+  });
+
+  it("opens each row on a status mark: how the last check of the vendor's model list went", async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    expect(heads()).toContain('Status');
+    expect(mark('fake-a').getAttribute('data-tone')).toBe('ok');
+    expect(mark('fake-a').getAttribute('aria-label')).toMatch(/^Checked /);
+    expect(mark('fake-c').getAttribute('data-tone')).toBe('fail');
+    expect(mark('fake-c').getAttribute('aria-label')).toMatch(/^Failed: the key was refused \(HTTP 401\)/);
+    expect([mark('fake-j').getAttribute('data-tone'), mark('fake-j').getAttribute('aria-label')]).toEqual(['none', 'No model list to check']);
+  });
+
+  it('draws the empty mark in every row when the checks cannot be read', async () => {
+    await renderSettled({ routes: [...registry, ...capacity, ...catalog, ...spend], hash: '#/vendors' });
+    expect([mark('fake-a').getAttribute('data-tone'), mark('fake-a').getAttribute('aria-label')]).toEqual(['none', 'No status']);
+    expect(names()).toEqual(['fake-a', 'fake-b', 'fake-c', 'fake-j']);
+  });
+
+  it('draws a vendor name as a plain link and the adapter as a tag, and keeps the seven columns', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    const link = screen.getByRole('link', { name: 'fake-a' });
+    expect([link.className, link.getAttribute('href')]).toEqual(['dtbl-link', '#/vendors/fake-a']);
+    expect(link.closest('th')?.querySelector('.mono')).toBeNull();
+    const tag = within(rowOf('fake-j')).getByText('mapped');
+    expect(['chip', 'ol'].every((c) => tag.classList.contains(c))).toBe(true);
+    for (const h of ['Adapter and host', 'Key and headers', 'Privacy', 'Price changes', 'Last change', 'Your models']) expect(heads()).toContain(h);
+    expect(heads().some((h) => h.startsWith('Vendor'))).toBe(true);
+    // The numbers sit at the right: Your models is the last column before the row menu.
+    expect(heads().indexOf('Your models')).toBeGreaterThan(heads().indexOf('Last change'));
+    expect(names()).toEqual(['fake-a', 'fake-b', 'fake-c', 'fake-j']);
+  });
+
+  it('says where each column goes on a phone: three are left off, two show their label, the menu ends the row', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors' });
+    const hidden = [...table().querySelectorAll('tr.dtbl-hd > th.hide-phone')].map((h) => h.textContent);
+    expect(hidden).toEqual(['Key and headers', 'Privacy', 'Price changes']);
+    const cells = [...rowOf('fake-a').children];
+    const at = (header: string) => cells[heads().indexOf(header)];
+    expect(at('Last change').classList.contains('dtbl-named')).toBe(true);
+    expect(at('Your models').classList.contains('dtbl-named')).toBe(true);
+    expect(at('Adapter and host').classList.contains('dtbl-named')).toBe(false);
+    expect(cells[cells.length - 1].classList.contains('dtbl-aside')).toBe(true);
+  });
+});
+
+describe('vendor list: search, filter, columns and row height', () => {
+  it('reads the filter from the address as before: the adapter as a chip, the text in the search field', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors?adapter=mapped&q=fake' });
+    expect(search().value).toBe('fake');
+    expect(screen.getByRole('button', { name: 'Remove filter: Adapter is mapped' })).toBeTruthy();
+    expect(names()).toEqual(['fake-j']);
+    expect(foot()).toBe('1 of 4 vendors');
+  });
+
+  it('searches the name and the base URL as it is typed, and writes the address it always wrote', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.type(search(), 'fake-j');
+    await waitFor(() => expect(names()).toEqual(['fake-j']));
+    await waitFor(() => expect(location.hash).toBe('#/vendors?q=fake-j'));
+  });
+
+  it('takes a typed adapter:mapped on Enter as a filter, which leaves the field for a chip', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.type(search(), 'adapter:mapped{Enter}');
+    await waitFor(() => expect(location.hash).toBe('#/vendors?adapter=mapped'));
+    await waitFor(() => expect(search().value).toBe(''));
+    await user.click(await screen.findByRole('button', { name: 'Remove filter: Adapter is mapped' }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors'));
+  });
+
+  it('says an adapter no vendor uses under the field, and filters nothing', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.type(search(), 'adapter:nope{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^Adapter takes /);
+    expect(names()).toHaveLength(4);
+  });
+
+  it('hides a column from the columns menu and keeps it hidden; the status, the name and the row menu stay', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const menu = await screen.findByRole('dialog', { name: 'Columns' });
+    for (const fixed of ['Status', 'Vendor', 'Actions']) expect((within(menu).getByRole('checkbox', { name: fixed }) as HTMLInputElement).disabled).toBe(true);
+    await user.click(within(menu).getByRole('checkbox', { name: 'Privacy' }));
+    expect(heads()).not.toContain('Privacy');
+    expect(localStorage.getItem('bobr-cols:vendors')).toContain('privacy');
+    expect(screen.getByRole('button', { name: 'Columns, 1 hidden' })).toBeTruthy();
+  });
+
+  it('lists no Actions column for a person with no row menu, and no New vendor', async () => {
+    const { user } = await renderSettled({ routes: [signedInAs('change'), ...all], hash: '#/vendors' });
+    expect(screen.queryByRole('button', { name: 'New vendor' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    expect(within(await screen.findByRole('dialog', { name: 'Columns' })).queryByRole('checkbox', { name: 'Actions' })).toBeNull();
+  });
+
+  it('draws the rows compact from the row-height menu, and keeps it', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.click(screen.getByRole('button', { name: 'Row height: Comfortable' }));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Compact' }));
+    expect(table().classList.contains('compact')).toBe(true);
+    expect(localStorage.getItem('bobr-density:vendors')).toContain('compact');
+  });
+
+  it('docks the bar of the ticked rows under the list', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors' });
+    await user.click(within(rowOf('fake-a')).getByRole('checkbox'));
+    const bar = screen.getByRole('group', { name: 'Selected vendors' });
+    expect(bar.className).toBe('bulk-bar foot');
+    expect(bar.previousElementSibling?.classList.contains('lbody')).toBe(true);
+  });
+});
+
+describe('vendor list: its states', () => {
+  it('says no vendor matches, with Clear filters, and keeps the toolbar', async () => {
+    const { user } = await renderSettled({ routes: all, hash: '#/vendors?q=nothing-like-this' });
+    expect(search().value).toBe('nothing-like-this');
+    await user.click(within(emptyOf('No vendors match')).getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(location.hash).toBe('#/vendors'));
+    await waitFor(() => expect(names()).toHaveLength(4));
+  });
+
+  it('gives an admin an empty list with New vendor one press away, and still one filled button', async () => {
+    const { user } = await renderSettled({ routes: [none, ...all], hash: '#/vendors' });
+    const empty = emptyOf('No vendors yet');
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    expect(empty.querySelector('.empty-b')?.textContent).toBe(ABOUT);
+    expect(screen.getByRole('toolbar', { name: 'Vendors' })).toBeTruthy();
+    const make = within(empty).getByRole('button', { name: 'New vendor' });
+    expect(make.classList.contains('pri')).toBe(false);
+    expect(page().querySelectorAll('.btn.pri')).toHaveLength(1);
+    await user.click(make);
+    const sheet = await screen.findByRole('dialog', { name: 'New vendor' });
+    expect(await within(sheet).findByRole('group', { name: 'Start from a preset' })).toBeTruthy();
+  });
+
+  it('tells a person who may not add a vendor who may', async () => {
+    await renderSettled({ routes: [signedInAs('change'), none, ...all], hash: '#/vendors' });
+    const empty = emptyOf('No vendors yet');
+    expect(empty.querySelector('.empty-b')?.textContent).toBe(`${ABOUT} An admin adds one with New vendor.`);
+    expect(within(empty).queryByRole('button')).toBeNull();
+  });
+
+  it('shows the same empty list on the emptied demo', async () => {
+    await renderSettled({ routes: all, hash: '#/vendors', search: '?fixture=empty' });
+    expect(within(emptyOf('No vendors yet')).getByRole('button', { name: 'New vendor' })).toBeTruthy();
+  });
+
+  it('says a list that did not load, with the way to try again', async () => {
+    const failing: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/vendor', reply: () => ({ status: 500, body: { error: { code: 'internal', message: 'the store is down' } } }),
+    };
+    await renderSettled({ routes: [failing, ...all], hash: '#/vendors' });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('the store is down');
+    expect(within(alert).getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByRole('table', { name: 'Vendors' })).toBeNull();
+  });
+});

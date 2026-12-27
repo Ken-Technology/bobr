@@ -109,36 +109,43 @@ const readUser: FixtureRoute = {
 };
 
 const row = (name: string) => screen.findByRole('article', { name });
-const panel = (name: string) => screen.getByRole('complementary', { name });
+// A form opens in a sheet and a confirm in a small dialog: both are dialogs.
+const panel = (name: string) => screen.getByRole('dialog', { name });
+// The page's one filled button is in its header; an emptied list has an outline one of the same name.
+const inHeader = (name: string) => waitFor(() => within(document.querySelector('header.hdr') as HTMLElement).getByRole('button', { name }));
 const putBody = (s: Server, i = 0) => JSON.parse(s.puts[i].body!);
-// toChannels goes from any Settings tab to Notifications, which is the channels page.
+// toChannels goes from any Settings page to Notifications > Channels, the channels page.
 const toChannels = async (user: { click(el: Element): Promise<void> }) => {
-  await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' }));
+  await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Channels' }));
 };
 
 describe('observability', () => {
-  it('opens as Settings > Integrations, with Exporters and Ingest', async () => {
+  it('opens as Settings > Integrations > Observability, with Exporters and Ingest', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability' });
-    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeTruthy();
-    const side = screen.getByRole('navigation', { name: 'Sections' }).closest('aside')!;
-    const line = within(side).getByRole('link', { name: 'Settings' });
-    expect(line.getAttribute('href')).toBe('#/settings');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Observability' })).toBeTruthy();
+    // Settings is a page of its own: its menu stands where the sidebar is.
+    expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
+    const group = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('group', { name: 'Integrations' });
+    const line = within(group).getByRole('link', { name: 'Observability' });
+    expect(line.getAttribute('href')).toBe('#/observability');
     expect(line.getAttribute('aria-current')).toBe('page');
-    expect(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Integrations' }).getAttribute('aria-current')).toBe('page');
-    const tabs = screen.getByRole('navigation', { name: 'Integrations' });
+    // Exporters and Ingest are the header's tabs: no second row is under it.
+    const tabs = within(document.querySelector('header.hdr') as HTMLElement).getByRole('navigation', { name: 'Observability' });
+    expect(document.querySelector('.subnav')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Integrations' })).toBeNull();
     expect([...tabs.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Exporters', '#/observability'], ['Ingest', '#/observability/ingest'],
     ]);
     expect(tabs.querySelector('[aria-current="page"]')?.textContent).toBe('Exporters');
   });
 
-  it('opens the channels as Settings > Notifications, and sends the old address there', async () => {
+  it('opens the channels as Settings > Notifications > Channels, and sends the old address there', async () => {
     renderWithApp({ routes: routes(server()), hash: '#/observability/channels' });
     await waitFor(() => expect(window.location.hash).toBe('#/channels'));
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
     expect(screen.getByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in its Send alerts to field.')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
-    const tab = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Notifications' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Channels' })).toBeTruthy();
+    const tab = within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Channels' });
     expect(tab.getAttribute('aria-current')).toBe('page');
     expect(tab.getAttribute('href')).toBe('#/channels');
     expect(screen.queryByRole('navigation', { name: 'Notifications' })).toBeNull();
@@ -153,9 +160,10 @@ describe('observability', () => {
     expect(local.textContent).toContain('2 dropped');
     expect(local.textContent).toContain('Content ref');
     expect(local.textContent).toContain('Sample 100%');
-    expect(local.querySelector('.st.ok')?.textContent).toBe('Healthy');
+    expect(within(local).getByRole('img', { name: 'Healthy' }).getAttribute('data-tone')).toBe('ok');
+    expect(local.querySelector('.st')).toBeNull();
     const tempo = await row('tempo');
-    expect(tempo.querySelector('.st.fail')?.textContent).toBe('Failing');
+    expect(within(tempo).getByRole('img', { name: 'Failing' }).getAttribute('data-tone')).toBe('fail');
     expect(tempo.textContent).toContain('the endpoint answered HTTP 401');
     expect(tempo.textContent).toContain('Content none');
     expect(tempo.textContent).toContain('Sample 25%');
@@ -175,12 +183,12 @@ describe('observability', () => {
   it('adding an exporter puts the whole spec with expected_version', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    await user.click(await screen.findByRole('button', { name: 'Add exporter' }));
+    await user.click(await inHeader('New exporter'));
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'jaeger');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'send to jaeger');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Create exporter' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s)).toEqual({
       spec: { ...SEED, observability: { ...SEED.observability, exporters: { ...SEED.observability.exporters, jaeger: { endpoint: 'http://jaeger:4318/v1/traces' } } } },
@@ -188,19 +196,20 @@ describe('observability', () => {
     });
     expect(s.puts[0].headers['X-Bobr-Reason']).toBe('send to jaeger');
     expect(await row('jaeger')).toBeTruthy();
-    expect(screen.queryByRole('complementary', { name: 'New exporter' })).toBeNull();
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Created the exporter jaeger.')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'New exporter' })).toBeNull();
   });
 
   it('the first write on a new project sends version 0', async () => {
     const s = server(0, {});
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     expect(await screen.findByText('No exporters yet')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Add exporter' }));
+    await user.click(await inHeader('New exporter'));
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'local');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://collector:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'first exporter');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Create exporter' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s)).toEqual({ spec: { observability: { exporters: { local: { endpoint: 'http://collector:4318/v1/traces' } } } }, expected_version: 0 });
   });
@@ -218,16 +227,17 @@ describe('observability', () => {
     await user.type(within(form).getByLabelText('Sample'), '2');
     await user.click(within(form).getByRole('radio', { name: /^full/ }));
     expect(form.textContent).toContain('call text leaves bobr');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
     expect(within(form).getByText('The sample is a number more than 0 and at most 1.')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
     expect(within(form).getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.clear(within(form).getByLabelText('Sample'));
     await user.type(within(form).getByLabelText('Sample'), '0.5');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(s.puts[0].headers).not.toHaveProperty('X-Bobr-Reason');
     expect(putBody(s).spec.observability.exporters.tempo).toEqual({ ...SEED.observability.exporters.tempo, content: 'full', sample: 0.5 });
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the exporter tempo.')).toBeTruthy();
   });
 
   it('delete removes the exporter', async () => {
@@ -241,6 +251,7 @@ describe('observability', () => {
     expect(putBody(s).spec.observability.exporters).toEqual({ local: SEED.observability.exporters.local });
     expect(putBody(s).spec.capture_days).toBe(14);
     await waitFor(() => expect(screen.queryByRole('article', { name: 'tempo' })).toBeNull());
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Deleted the exporter tempo.')).toBeTruthy();
   });
 
   it('a 409 reloads and says so', async () => {
@@ -252,10 +263,10 @@ describe('observability', () => {
     await user.type(within(form).getByLabelText('Note (optional)'), 'json please');
     await user.selectOptions(within(form).getByLabelText('Protocol'), 'http/json');
     const reads = calls.filter((c) => c.method === 'GET' && c.path === SETTINGS).length;
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
     expect(await within(form).findByText('The settings changed meanwhile. They have been reloaded; try again.')).toBeTruthy();
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === SETTINGS).length).toBe(reads + 1));
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
     await waitFor(() => expect(s.puts).toHaveLength(2));
     expect(putBody(s, 1).expected_version).toBe(5);
   });
@@ -269,6 +280,7 @@ describe('observability', () => {
     await user.clear(link);
     await user.click(within(card).getByRole('button', { name: 'Save link' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the trace link.')).toBeTruthy();
     expect(s.puts[0].headers).not.toHaveProperty('X-Bobr-Reason');
     expect('trace_url' in putBody(s).spec.observability).toBe(false);
   });
@@ -282,13 +294,13 @@ describe('observability', () => {
     s.hold = new Promise((r) => {
       release = r;
     }); // the reload after the first save does not answer yet
-    await user.click(screen.getByRole('button', { name: 'Add exporter' }));
+    await user.click(await inHeader('New exporter'));
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'jaeger');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'send to jaeger');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'New exporter' })).toBeNull());
+    await user.click(within(form).getByRole('button', { name: 'Create exporter' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New exporter' })).toBeNull());
     const card = link.closest('form')!;
     await user.clear(link);
     await user.type(within(card).getByLabelText('Note (optional)'), 'no trace tool');
@@ -305,26 +317,26 @@ describe('observability', () => {
   it('the add forms check the name', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    await user.click(await screen.findByRole('button', { name: 'Add exporter' }));
+    await user.click(await inHeader('New exporter'));
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://x:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'check the name');
     await user.type(within(form).getByLabelText('Name'), 'Bad Name');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Create exporter' }));
     expect(within(form).getByText('A name is 1 to 128 characters of a-z, 0-9, dot, dash and underscore, and starts with a letter or digit.')).toBeTruthy();
     await user.clear(within(form).getByLabelText('Name'));
     await user.type(within(form).getByLabelText('Name'), 'local');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Create exporter' }));
     expect(within(form).getByText('There is an exporter named local already.')).toBeTruthy();
     await user.click(within(form).getByRole('button', { name: 'Cancel' }));
 
     await toChannels(user);
-    await user.click(await screen.findByRole('button', { name: 'Add channel' }));
+    await user.click(await inHeader('New channel'));
     const ch = panel('New channel');
     await user.type(within(ch).getByLabelText('Name'), 'ops-hook');
     await user.type(within(ch).getByLabelText('URL'), 'https://hooks.example.com/other');
     await user.type(within(ch).getByLabelText('Note (optional)'), 'check the name');
-    await user.click(within(ch).getByRole('button', { name: 'Save' }));
+    await user.click(within(ch).getByRole('button', { name: 'Create channel' }));
     expect(within(ch).getByText('There is a channel named ops-hook already.')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
   });
@@ -332,26 +344,26 @@ describe('observability', () => {
   it('a name like constructor is only a name', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
-    await user.click(await screen.findByRole('button', { name: 'Add exporter' }));
+    await user.click(await inHeader('New exporter'));
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'constructor');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://c:4318/v1/traces');
     await user.type(within(form).getByLabelText('Note (optional)'), 'odd name');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Create exporter' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(Object.hasOwn(putBody(s).spec.observability.exporters, 'constructor')).toBe(true);
     // No process reported it, so its row has no health, not the counts of the built-in Object.
     const c = await row('constructor');
     expect(c.textContent).toContain('No process reported this exporter today');
-    expect(c.querySelector('.st')?.textContent).toBe('No data yet');
+    expect(within(c).getByRole('img', { name: 'No data yet' })).toBeTruthy();
 
     await toChannels(user);
-    await user.click(await screen.findByRole('button', { name: 'Add channel' }));
+    await user.click(await inHeader('New channel'));
     const ch = panel('New channel');
     await user.type(within(ch).getByLabelText('Name'), 'constructor');
     await user.type(within(ch).getByLabelText('URL'), 'https://hooks.example.com/c');
     await user.type(within(ch).getByLabelText('Note (optional)'), 'odd name');
-    await user.click(within(ch).getByRole('button', { name: 'Save' }));
+    await user.click(within(ch).getByRole('button', { name: 'Create channel' }));
     await waitFor(() => expect(s.puts).toHaveLength(2));
     expect(putBody(s, 1).spec.observability.channels.constructor).toEqual({ type: 'webhook', url: 'https://hooks.example.com/c' });
   });
@@ -359,9 +371,9 @@ describe('observability', () => {
   it('a disabled exporter is Off, and one no process reported has no data yet', async () => {
     const exporters = { ...SEED.observability.exporters, old: { endpoint: 'http://old:4318/v1/traces', disabled: true }, quiet: { endpoint: 'http://quiet:4318/v1/traces' } };
     renderWithApp({ routes: routes(server(4, { ...SEED, observability: { ...SEED.observability, exporters } })), hash: '#/observability' });
-    expect((await row('old')).querySelector('.st')?.textContent).toBe('Off');
+    expect(within(await row('old')).getByRole('img', { name: 'Off' }).getAttribute('data-tone')).toBe('off');
     const quiet = await row('quiet');
-    expect(quiet.querySelector('.st')?.textContent).toBe('No data yet');
+    expect(within(quiet).getByRole('img', { name: 'No data yet' }).getAttribute('data-tone')).toBe('none');
     expect(quiet.textContent).toContain('No process reported this exporter today');
   });
 
@@ -372,7 +384,7 @@ describe('observability', () => {
     await user.click(within(await row('local')).getByRole('button', { name: 'Edit' }));
     const form = panel('Edit exporter local');
     await user.type(within(form).getByLabelText('Note (optional)'), 'try it');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save exporter' }));
     expect(await within(form).findByText('observability.exporters.local.endpoint: the host is not allowed')).toBeTruthy();
   });
 
@@ -403,13 +415,13 @@ describe('observability', () => {
     expect(screen.queryByRole('button', { name: 'Send test' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add exporter' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New exporter' })).toBeNull();
     expect(screen.queryByLabelText('Trace link')).toBeNull();
     expect(screen.getByText('http://localhost:16686/trace/{trace_id}')).toBeTruthy();
     await toChannels(user);
     expect((await row('ops-hook')).textContent).toContain('https://hooks.example.com/bobr');
     expect(screen.queryByRole('button', { name: 'Send test' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add channel' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New channel' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
   });
 
@@ -449,6 +461,7 @@ describe('observability', () => {
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s)).toEqual({ spec: { ...SEED, observability: { ...SEED.observability, health_channel: 'team-slack' } }, expected_version: 4 });
     await waitFor(() => expect(screen.getByText(/Health notifications go to/).textContent).toBe('Health notifications go to team-slack.'));
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved where health notifications go.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Change' }));
     await user.selectOptions(within(panel('Health notifications')).getByLabelText('Send them to'), '');
     await user.click(within(panel('Health notifications')).getByRole('button', { name: 'Save' }));
@@ -460,20 +473,22 @@ describe('observability', () => {
   it('a slack channel needs a URL secret', async () => {
     const s = server();
     const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
-    await user.click(await screen.findByRole('button', { name: 'Add channel' }));
+    await user.click(await inHeader('New channel'));
     const form = panel('New channel');
     await user.type(within(form).getByLabelText('Name'), 'alerts-slack');
     await user.selectOptions(within(form).getByLabelText('Type'), 'slack');
     await user.type(within(form).getByLabelText('Note (optional)'), 'team alerts');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
-    expect(within(form).getByText('A Slack channel needs a URL secret.')).toBeTruthy();
+    // The filled button waits for the secret: a Slack channel has no URL field (channelSpec's own test reads the
+    // sentence it would answer).
+    expect(within(form).getByRole('button', { name: 'Create channel' })).toHaveProperty('disabled', true);
     expect(s.puts).toHaveLength(0);
     expect(form.textContent).not.toContain('bobr secret');
     await user.click(within(form).getByRole('combobox', { name: 'URL secret' }));
     await user.click(await within(form).findByRole('option', { name: /^alerts-slack-url/ }));
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Create channel' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s).spec.observability.channels['alerts-slack']).toEqual({ type: 'slack', url_ref: 'alerts-slack-url' });
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Created the channel alerts-slack.')).toBeTruthy();
   });
 
   it("deleting a channel an alert names shows the server's message", async () => {
@@ -609,7 +624,7 @@ describe('observability', () => {
     const hosts = within(form).getByRole('combobox', { name: 'Gateway hosts' });
     await user.type(hosts, 'https://bobr.example.com');
     await user.keyboard('{Enter}');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     expect(within(form).getByText('A gateway host is a host name only, like bobr.example.com: no scheme, port or path.')).toBeTruthy();
     expect(s.puts).toHaveLength(0);
     await user.click(within(form).getByRole('button', { name: 'Remove https://bobr.example.com' }));
@@ -618,12 +633,15 @@ describe('observability', () => {
     await user.type(within(form).getByRole('combobox', { name: 'Operation attributes' }), 'app.operation');
     await user.keyboard('{Enter}');
     await user.type(within(form).getByLabelText('Spans per minute, per process'), '1000');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s).spec.observability.ingest).toEqual({ gateway_hosts: ['bobr.example.com'], operation_attributes: ['app.operation'], max_spans_per_minute: 1000 });
     expect(putBody(s).spec.observability.channels).toEqual(SEED.observability.channels);
     await waitFor(() => expect(card.textContent).toContain('bobr.example.com'));
     expect(card.textContent).toContain('1,000');
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the ingest settings.')).toBeTruthy();
+    // Ingest has no filled button on the page: Edit is an outline one, and the header's "New exporter" is Exporters'.
+    expect(document.querySelector('.view .btn.pri')).toBeNull();
   });
 
   it('clearing every ingest field removes ingest, and a reader sees no Edit or Register', async () => {
@@ -633,7 +651,7 @@ describe('observability', () => {
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
     const form = panel('Ingest settings');
     await user.click(within(form).getByRole('button', { name: 'Remove bobr.example.com' }));
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s).spec.observability).not.toHaveProperty('ingest');
     cleanup();
@@ -661,17 +679,17 @@ describe('observability', () => {
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
     const form = panel('Ingest settings');
     await user.type(within(form).getByRole('combobox', { name: 'Gateway hosts' }), 'bobr.example.com');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     expect(within(form).getAllByText('Press Enter to add "bobr.example.com", or clear it.').length).toBeGreaterThan(0);
     expect(s.puts).toHaveLength(0);
     await user.click(within(form).getByRole('combobox', { name: 'Gateway hosts' }));
     await user.keyboard('{Enter}');
     await user.type(within(form).getByRole('combobox', { name: 'Operation attributes' }), 'app.operation');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     expect(within(form).getAllByText('Press Enter to add "app.operation", or clear it.').length).toBeGreaterThan(0);
     expect(s.puts).toHaveLength(0);
     await user.clear(within(form).getByRole('combobox', { name: 'Operation attributes' }));
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s).spec.observability.ingest).toEqual({ gateway_hosts: ['old.example.com', 'bobr.example.com'] });
   });
@@ -683,7 +701,7 @@ describe('observability', () => {
     await user.click(within(card).getByRole('button', { name: 'Edit' }));
     const form = panel('Ingest settings');
     await user.type(within(form).getByLabelText('Spans per minute, per process'), '500');
-    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    await user.click(within(form).getByRole('button', { name: 'Save ingest settings' }));
     await waitFor(() => expect(s.puts).toHaveLength(1));
     expect(putBody(s)).toEqual({ spec: { ...SEED, observability: { ...SEED.observability, ingest: { max_spans_per_minute: 500 } } }, expected_version: 4 });
   });
@@ -692,5 +710,85 @@ describe('observability', () => {
     renderWithApp({ routes: routes(server()), hash: '#/channels' });
     expect(await screen.findByText('Alerts and health notifications go to these. An alert rule picks its channels in its Notify field, a budget in '
       + 'its Send alerts to field.')).toBeTruthy();
+  });
+
+  it('opens a new channel in a sheet, whose filled button waits for a name and a URL', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
+    const hook = await row('ops-hook');
+    // A row starts with its status mark, then the name as plain text and the type in a chip.
+    expect(hook.querySelector('.obs-line')!.firstElementChild).toBe(within(hook).getByRole('img', { name: 'On' }));
+    expect(hook.querySelector('.obs-name')!.className).toBe('obs-name');
+    expect(hook.querySelector('.chip')!.textContent).toBe('webhook');
+    // One filled button on the page, the header's; the card has none of its own.
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    expect([...document.querySelectorAll('.view .btn.pri')].map((b) => [b.textContent, header.contains(b)])).toEqual([['New channel', true]]);
+    expect(screen.queryByRole('button', { name: 'Add channel' })).toBeNull();
+    await user.click(within(header).getByRole('button', { name: 'New channel' }));
+    const form = panel('New channel');
+    expect(form.className).toContain('sht');
+    expect(within(form).getByRole('heading', { level: 3, name: 'Channel' })).toBeTruthy();
+    const create = within(form).getByRole('button', { name: 'Create channel' });
+    expect(create).toHaveProperty('disabled', true);
+    await user.type(within(form).getByLabelText('Name'), 'pager');
+    expect(create).toHaveProperty('disabled', true);
+    await user.type(within(form).getByLabelText('URL'), 'https://hooks.example.com/pager');
+    expect(create).toHaveProperty('disabled', false);
+    await user.click(create);
+    await waitFor(() => expect(s.puts).toHaveLength(1));
+    expect(putBody(s).spec.observability.channels.pager).toEqual({ type: 'webhook', url: 'https://hooks.example.com/pager' });
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Created the channel pager.')).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'New channel' })).toBeNull();
+    expect(await row('pager')).toBeTruthy();
+  });
+
+  it('edits a channel in a sheet and deletes one in a small dialog, and says each in a toast', async () => {
+    const s = server();
+    const { user } = renderWithApp({ routes: routes(s), hash: '#/channels' });
+    await user.click(within(await row('team-slack')).getByRole('button', { name: 'Edit' }));
+    const form = panel('Edit channel team-slack');
+    expect(form.className).toContain('sht');
+    await user.click(within(form).getByRole('checkbox', { name: 'Disabled' }));
+    await user.click(within(form).getByRole('button', { name: 'Save channel' }));
+    const toasts = () => within(document.querySelector('.toasts') as HTMLElement);
+    expect(await toasts().findByText('Saved the channel team-slack.')).toBeTruthy();
+    expect(await within(await row('team-slack')).findByRole('img', { name: 'Off' })).toBeTruthy();
+    await user.click(within(await row('team-slack')).getByRole('button', { name: 'Delete' }));
+    const confirm = panel('Delete channel team-slack');
+    expect(confirm.className).not.toContain('sht');
+    await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+    expect(await toasts().findByText('Deleted the channel team-slack.')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'team-slack' })).toBeNull());
+  });
+
+  it('says what to do on an emptied page: an icon, a title, one sentence and one outline button', async () => {
+    const { user } = renderWithApp({ routes: routes(server(0, {})), hash: '#/channels' });
+    const none = (await screen.findByText('No channels yet')).closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i svg')).toBeTruthy();
+    expect(none.textContent).toContain('Add a webhook or a Slack channel to get notifications.');
+    expect(within(none).getByRole('button', { name: 'New channel' }).className).toBe('btn out');
+    await user.click(within(none).getByRole('button', { name: 'New channel' }));
+    expect(panel('New channel')).toBeTruthy();
+    await user.click(within(panel('New channel')).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Settings' })).getByRole('link', { name: 'Observability' }));
+    const exporters = (await screen.findByText('No exporters yet')).closest('.empty') as HTMLElement;
+    expect(exporters.querySelector('.empty-i svg')).toBeTruthy();
+    expect(exporters.textContent).toContain('Add one to send each call as spans to your trace tool.');
+    expect(within(exporters).getByRole('button', { name: 'New exporter' }).className).toBe('btn out');
+    // The trace link's Save link is an outline button: the page's one filled button is the header's.
+    expect(screen.getByRole('button', { name: 'Save link' }).className).toBe('btn out');
+    expect([...document.querySelectorAll('.view .btn.pri')].map((b) => b.textContent)).toEqual(['New exporter']);
+  });
+
+  it('holds the filled button of a new exporter until it has a name and an endpoint', async () => {
+    const { user } = renderWithApp({ routes: routes(server()), hash: '#/observability' });
+    await user.click(await inHeader('New exporter'));
+    const form = panel('New exporter');
+    const create = within(form).getByRole('button', { name: 'Create exporter' });
+    expect(create).toHaveProperty('disabled', true);
+    await user.type(within(form).getByLabelText('Name'), 'jaeger');
+    expect(create).toHaveProperty('disabled', true);
+    await user.type(within(form).getByLabelText('Endpoint'), 'http://jaeger:4318/v1/traces');
+    expect(create).toHaveProperty('disabled', false);
   });
 });

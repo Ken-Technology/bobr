@@ -10,7 +10,7 @@ const admin: Session = { status: 'signed-in', mode: 'oidc', principal: { project
 describe('the palette pages', () => {
   it('list every section, opening its first tab', () => {
     expect(pageItems(admin).filter((i) => !i.hint).map((i) => [i.label, i.href])).toEqual([
-      ['Inbox', '#/inbox'], ['Agents', '#/keys'], ['Operations', '#/operations'], ['Models', '#/models'], ['Calls', '#/calls'],
+      ['Home', '#/home'], ['Inbox', '#/inbox'], ['Agents', '#/keys'], ['Operations', '#/operations'], ['Models', '#/models'], ['Calls', '#/calls'],
       ['Monitoring', '#/dashboards'], ['Evals', '#/evals'], ['Spend', '#/spend'], ['Settings', '#/settings'],
     ]);
   });
@@ -20,7 +20,7 @@ describe('the palette pages', () => {
     expect(of('Monitoring')).toEqual([['Dashboards', '#/dashboards'], ['Alerts', '#/alerts']]);
     expect(of('Operations')).toEqual([['Prompts', '#/prompts'], ['Experiments', '#/experiments']]);
     expect(of('Agents')).toEqual([['API keys', '#/keys']]);
-    expect(of('Settings').map(([label]) => label)).toEqual(['Project', 'Upstream changes', 'Access', 'Notifications', 'Integrations', 'Export', 'History']);
+    expect(of('Settings').map(([label]) => label)).toEqual(['General', 'Upstream changes', 'Export', 'History', 'Members and roles', 'Channels', 'Observability']);
     // A tab named as its section is the section's own line.
     expect(of('Calls').map(([label]) => label)).toEqual(['Traces', 'Batch', 'Cache']);
   });

@@ -15,6 +15,15 @@
 .dash-sep{flex:none;width:1px;height:18px;margin:0 6px;background:var(--line)}
 .dash-tb{padding-top:0}
 
+/* the project's own dashboards: the strip's last item, the form that names one, a chart's own filter, a line
+   that says a save was refused, and the wait for the list */
+.dash-new{gap:5px}
+.dash-new svg{color:var(--faint)}
+.dash-form{display:flex;flex-direction:column;gap:16px;min-width:0}
+.dash-only{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
+.dash-err{color:var(--red);font-size:13px;overflow-wrap:anywhere}
+.dash-wait{min-height:120px}
+
 /* the body: the tiles and the grid scroll under the bar, and what stands in for them (nothing to show, a filter
    refused) sits in the middle of the room that is left */
 .dash-body{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding:6px 20px 56px}

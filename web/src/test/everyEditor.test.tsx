@@ -57,6 +57,20 @@ async function editor(user: UserEvent, name: string | RegExp, opens: string | Re
   return drawn(opens);
 }
 
+// start presses a New button, then a card of the template step it opens on, and returns the object editor once its
+// form is drawn.
+async function start(user: UserEvent, name: string, card: string, opens: RegExp): Promise<HTMLElement> {
+  await press(user, name);
+  await user.click(await within(await dialog(opens)).findByRole('button', { name: card }));
+  return drawn(opens);
+}
+
+// filled checks that a template's form opened under the name it suggests, and returns the editor.
+function filled(drawer: HTMLElement, name: string): HTMLElement {
+  expect(drawer.querySelector<HTMLInputElement>('.oe-name input')?.value).toBe(name);
+  return drawer;
+}
+
 // fromMenu opens a More menu (a list row's or a card's), chooses one of its rows, and returns the object editor it
 // opens, once its form is drawn.
 async function fromMenu(user: UserEvent, menu: string | RegExp, item: string, opens: string | RegExp): Promise<HTMLElement> {
@@ -69,7 +83,9 @@ const OP = /^operation support\.reply/;
 
 const PATHS: Path[] = [
   // Operations, groups, overrides, models, routes, vendors and the project settings: web/src/screens/registry.
-  { screen: 'registry', name: 'new operation', route: '#/operations', open: (u) => editor(u, 'New operation', /^New operation/) },
+  { screen: 'registry', name: 'new operation', route: '#/operations', open: (u) => start(u, 'New operation', 'Empty operation', /^New operation/) },
+  { screen: 'registry', name: 'new operation, from a template', route: '#/operations',
+    open: async (u) => filled(await start(u, 'New operation', 'Classifier', /^New operation/), 'tickets.classify') },
   { screen: 'registry', name: 'new group', route: '#/operations', open: (u) => editor(u, 'New group', /^New group/) },
   { screen: 'registry', name: 'edit a group, from its card menu', route: '#/operations',
     open: (u) => fromMenu(u, /^More for group/, 'Edit group', /group /) },
@@ -106,7 +122,13 @@ const PATHS: Path[] = [
       await u.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
       return dialog(/^Duplicate large-1/);
     } },
-  { screen: 'registry', name: 'new vendor', route: '#/vendors', open: (u) => editor(u, 'New vendor', /^New vendor/) },
+  { screen: 'registry', name: 'new vendor', route: '#/vendors',
+    open: async (u) => {
+      // New vendor opens the presets first; "Empty vendor" is the plain form.
+      await press(u, 'New vendor');
+      await press(u, 'Empty vendor', await dialog('New vendor'));
+      return drawn(/^New vendor/);
+    } },
   { screen: 'registry', name: 'edit a vendor, from its row menu', route: '#/vendors',
     open: (u) => fromMenu(u, 'More for vendor fake-a', 'Edit', /^vendor fake-a/) },
   { screen: 'registry', name: "a vendor's privacy, from its row menu", route: '#/vendors',
@@ -117,36 +139,61 @@ const PATHS: Path[] = [
     open: (u) => fromMenu(u, 'More for vendor fake-j', 'Mapping', /fake-j/) },
   { screen: 'registry', name: 'add a vendor from a preset', route: '#/vendors',
     open: async (u) => {
-      await press(u, 'Add from preset');
-      return waitFor(() => screen.queryByRole('dialog', { name: /preset/i }) ?? screen.getByRole('complementary', { name: /preset/i }));
+      await press(u, 'New vendor');
+      const panel = await dialog('New vendor');
+      await within(panel).findByRole('group', { name: 'Start from a preset' });
+      return panel;
     } },
   { screen: 'registry', name: 'continue from a preset into the vendor form', route: '#/vendors',
     open: async (u) => {
-      await press(u, 'Add from preset');
-      const panel = await aside('Add a vendor from a preset');
+      await press(u, 'New vendor');
+      const panel = await dialog('New vendor');
+      // The sheet opens on the presets as cards: a press on one shows its fields.
+      await press(u, 'groq', panel);
       await u.type(await within(panel).findByLabelText('Name'), 'fake-new');
       return editor(u, 'Continue', /^New vendor fake-new/, panel);
     } },
   { screen: 'registry', name: 'edit a vendor, from its page', route: '#/vendors/fake-a', open: (u) => editor(u, 'Edit vendor fake-a', /^vendor fake-a/) },
   { screen: 'registry', name: "a vendor's privacy, from its page", route: '#/vendors/fake-a',
-    open: (u) => editor(u, 'Edit privacy of vendor fake-a', /^vendor fake-a/) },
-  { screen: 'registry', name: "a mapped vendor's mapping, from its page", route: '#/vendors/fake-j', open: (u) => editor(u, 'Mapping of vendor fake-j', /fake-j/) },
+    open: (u) => fromMenu(u, 'More for vendor fake-a', 'Privacy', /^vendor fake-a/) },
+  { screen: 'registry', name: "a mapped vendor's mapping, from its page", route: '#/vendors/fake-j', open: (u) => fromMenu(u, 'More for vendor fake-j', 'Mapping', /fake-j/) },
   { screen: 'registry', name: "a vendor's price rule, from its page", route: '#/vendors/fake-a',
     open: (u) => pressThen(u, 'Change', /^Price changes at fake-a/) },
   { screen: 'registry', name: "rotate a vendor's key, from its page", route: '#/vendors/fake-a',
-    open: (u) => pressThen(u, 'Rotate key', /^Rotate key/) },
+    open: async (u) => {
+      await press(u, 'More for vendor fake-a');
+      await u.click(await screen.findByRole('menuitem', { name: 'Rotate key' }));
+      return dialog(/^Rotate key/);
+    } },
   { screen: 'registry', name: 'the project settings', route: '#/settings', open: (u) => editor(u, 'Edit', /settings/i) },
   { screen: 'registry', name: 'who signs in, from Access', route: '#/access', open: (u) => editor(u, 'Edit', /settings/i) },
 
   // Families: web/src/screens/families (FamilyEditor). Register: the operation form, opened from Settings > Integrations > Ingest.
   { screen: 'families', name: 'new family', route: '#/families', open: (u) => editor(u, 'New family', /^New family/) },
+  { screen: 'catalog', name: 'add a catalog model to the project', route: '#/catalog/acme/swift-4',
+    open: (u) => pressThen(u, 'Add to project', 'Add acme/swift-4 to the project') },
   { screen: 'observability', name: 'register an operation ingest saw', route: '#/observability/ingest',
     open: (u) => editor(u, 'Register shop-api.chat', /^New operation shop-api\.chat/) },
+  { screen: 'observability', name: 'new channel', route: '#/channels', open: (u) => pressThen(u, 'New channel', 'New channel') },
+  { screen: 'observability', name: 'new exporter', route: '#/observability', open: (u) => pressThen(u, 'New exporter', 'New exporter') },
+  { screen: 'observability', name: 'ingest settings', route: '#/observability/ingest', open: (u) => pressThen(u, 'Edit', 'Ingest settings') },
 
   // Budgets: web/src/screens/budgets and web/src/screens/budget.
-  { screen: 'budgets', name: 'new budget', route: '#/budgets', open: (u) => editor(u, 'New budget', /^New budget/) },
+  { screen: 'budgets', name: 'new budget', route: '#/budgets', open: (u) => start(u, 'New budget', 'Empty budget', /^New budget/) },
+  { screen: 'budgets', name: 'new budget, from a template', route: '#/budgets',
+    open: async (u) => filled(await start(u, 'New budget', 'Project cap, watch only', /^New budget/), 'project-monthly') },
   { screen: 'budgets', name: 'edit a budget', route: '#/budgets', open: (u) => editor(u, 'Edit fake-a-monthly', /^budget fake-a-monthly/) },
   { screen: 'budget', name: 'edit a budget, from its page', route: '#/budget/fake-a-monthly', open: (u) => editor(u, 'Edit', /^budget fake-a-monthly/) },
+
+  // The project's own dashboards: web/src/screens/dashboards. The chart sheet is a bare Sheet, the new dashboard a Dialog.
+  { screen: 'dashboards', name: 'add a chart', route: '#/dashboards/support-costs', open: (u) => pressThen(u, 'Add chart', 'Add chart') },
+  { screen: 'dashboards', name: 'edit a chart, from its card menu', route: '#/dashboards/support-costs',
+    open: async (u) => {
+      await press(u, 'More for Error rate');
+      await u.click(await screen.findByRole('menuitem', { name: 'Edit chart' }));
+      return dialog('Edit chart');
+    } },
+  { screen: 'dashboards', name: 'new dashboard', route: '#/dashboards', open: (u) => pressThen(u, 'New dashboard', 'New dashboard') },
 
   // Alerts: web/src/screens/alerts.
   { screen: 'alerts', name: 'new alert', route: '#/alerts', open: (u) => editor(u, 'New alert', /^New alert/) },
@@ -160,8 +207,15 @@ const PATHS: Path[] = [
     open: (u) => editor(u, 'Edit rubric', /^rubric tone/) },
 
   // Eval suites: web/src/screens/evals.
-  { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => editor(u, 'New suite', /^New suite/) },
+  { screen: 'evals', name: 'new suite', route: '#/suites', open: (u) => start(u, 'New suite', 'Empty suite', /^New suite/) },
+  { screen: 'evals', name: 'new suite, from a template', route: '#/suites',
+    open: async (u) => filled(await start(u, 'New suite', 'Exact answers', /^New suite/), 'classify-exact') },
   { screen: 'evals', name: 'edit a suite', route: '#/suites', open: (u) => editor(u, 'Edit support-quality', /^suite support-quality/) },
+  { screen: 'evals', name: 'start a run', route: '#/evals', open: (u) => pressThen(u, 'Start a run', 'Start a run') },
+
+  // Datasets: web/src/screens/datasets (NewDataset, and AddFile on a dataset's page).
+  { screen: 'datasets', name: 'new dataset', route: '#/datasets', open: (u) => pressThen(u, 'New dataset', 'New dataset') },
+  { screen: 'datasets', name: 'add cases from a file', route: '#/datasets/support-gold', open: (u) => pressThen(u, 'Add from a file', 'Add cases from a file') },
 
   // Judges: web/src/screens/judges (JudgeEditor).
   { screen: 'judges', name: 'new judge', route: '#/judges', open: (u) => editor(u, 'New judge', /^New judge/) },
