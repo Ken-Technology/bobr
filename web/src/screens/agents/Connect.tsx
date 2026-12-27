@@ -147,14 +147,19 @@ export function ConnectPage({ client }: { client: string }): ReactElement {
               <p>Pick the client. bobr makes its key, fills in its config and waits for its first call.</p>
             </div>
           </div>
-          {/* The card whose sheet is open is ringed under it. */}
-          <TemplateGrid label="Start from a client"
-            templates={CLIENTS.map((c) => ({ key: c.slug, title: c.title, hint: c.hint, icon: c.icon, on: picked?.slug === c.slug }))}
-            onPick={(slug) => navigate(connectHref(slug))}
-            scratch={{
-              label: JUST_A_KEY.title, hint: JUST_A_KEY.hint, icon: JUST_A_KEY.icon, on: picked?.slug === JUST_A_KEY.slug,
-              onPick: () => navigate(connectHref(JUST_A_KEY.slug)),
-            }} />
+          {/* The card whose sheet is open is ringed under it. "Just a key" is one choice among the clients' cards, so
+              it is the kit's card as they are, in a grid of its own beside theirs: the kit's card "from scratch" is
+              outlined in the stronger line at rest, which read as the picked one beside six quiet cards. */}
+          <div className="cn-pick">
+            <TemplateGrid label="Start from a client"
+              templates={CLIENTS.map((c) => ({ key: c.slug, title: c.title, hint: c.hint, icon: c.icon, on: picked?.slug === c.slug }))}
+              onPick={(slug) => navigate(connectHref(slug))} />
+            <div className="cn-key">
+              <TemplateGrid label="Start from scratch"
+                templates={[{ key: JUST_A_KEY.slug, title: JUST_A_KEY.title, hint: JUST_A_KEY.hint, icon: JUST_A_KEY.icon, on: picked?.slug === JUST_A_KEY.slug }]}
+                onPick={(slug) => navigate(connectHref(slug))} />
+            </div>
+          </div>
         </div>
       </div>
       {/* A sheet per client: another client's sheet starts with its own name and role, and never shows this one's key. */}

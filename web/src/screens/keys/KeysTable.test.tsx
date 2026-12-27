@@ -251,6 +251,9 @@ describe('agents, API keys and people', () => {
     const card = await screen.findByRole('dialog', { name: 'support-bot' });
     const rows = () => Object.fromEntries([...card.querySelectorAll('.hc-row')].map((r) => [r.children[0].textContent, r.children[1].textContent]));
     await waitFor(() => expect(rows()['Last failure']).toBe(`${errorWords('rate_limited')} on fake-a, 3 h ago`));
+    // The time keeps to one line: a card as narrow as this one would break it between the number and "ago".
+    expect(card.querySelector('time')!.className).toBe('ky-ct');
+    expect(await cssOf('keys.css')).toContain('.ky-ct{white-space:nowrap}');
     // The quota is the bar the row has, over the amounts the row's percent stands for, and what it does at its limit.
     expect(within(card).getByRole('meter', { name: 'support-bot quota used' }).className).toBe('mtr sm qt-bar');
     expect(rows()['Monthly quota']).toMatch(/^\$[\d,.]+ of \$3,000\.00$/);

@@ -178,7 +178,7 @@ function LastFailure({ name, former, now }: { name: string; former: string[]; no
   return (
     <>
       {what}{last.vendor ? ` on ${last.vendor}` : ''}
-      {last.started_at && <>, <time dateTime={last.started_at} title={dateTime(last.started_at)}>{ago(last.started_at, now)}</time></>}
+      {last.started_at && <>, <time className="ky-ct" dateTime={last.started_at} title={dateTime(last.started_at)}>{ago(last.started_at, now)}</time></>}
     </>
   );
 }
