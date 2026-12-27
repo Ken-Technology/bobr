@@ -220,6 +220,13 @@ describe('cache: responses', () => {
     expect(window.location.hash).toBe('#/cache?range=30d');
   });
 
+  it('asks for the dates of an address written by hand as times the server reads', async () => {
+    const { calls } = renderWithApp({ routes: [stats()], hash: '#/cache?since=2026-11-20&until=2026-11-22' });
+    await table();
+    expect([pageStats(calls)[0].query.get('since'), pageStats(calls)[0].query.get('until')]).toEqual(['2026-11-20T00:00:00Z', '2026-11-22T00:00:00Z']);
+    expect(within(bar()).getByRole('button', { name: 'Time range: Nov 20, 00:00 - Nov 22, 00:00 UTC' })).toBeTruthy();
+  });
+
   it('searches the operations by name in the address, and says when none matches', async () => {
     const { user } = renderWithApp({ routes: [stats()], hash: '#/cache?window=7d' });
     await table();
@@ -374,8 +381,10 @@ describe('cache: responses', () => {
     const dayRows = within(mix).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent));
     expect(dayRows).toHaveLength(8);
     expect(dayRows[7]).toEqual(['Nov 25', '2', '2', '1', '0', '0', '0']);
-    // The legend holds the range's totals, which a phone's row leaves out.
-    expect(within(panel).getByRole('list', { name: 'Legend' }).textContent).toContain('Bypasses, 10');
+    // The legend holds each part's total over the days the bars draw (eight days, one bypass each), which a
+    // phone's row leaves out. The range has no more days than the chart, so the card says nothing of a cut.
+    expect(within(panel).getByRole('list', { name: 'Legend' }).textContent).toContain('Bypasses, 8');
+    expect(within(panel).queryByText('Newest 30 days')).toBeNull();
 
     // The reasons are the kit's rows of a key and a value: the reason in words, then its count.
     const reasons = reasonsOf(panel);
@@ -386,6 +395,25 @@ describe('cache: responses', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Close' }));
     expect(window.location.hash).toBe('#/cache');
+  });
+
+  it('over a range longer than 30 days the chart says it holds the newest 30, and its legend sums those days', async () => {
+    renderWithApp({ routes: [stats(), resolve('tenant')], hash: '#/cache/support.reply?range=all' });
+    const panel = await peekOf('support.reply');
+    const card = within(panel).getByRole('region', { name: 'Daily status mix' });
+    const mix = await within(card).findByRole('table', { name: 'Daily status mix' });
+    const dayRows = within(mix).getAllByRole('row').slice(1).map((r) => [...r.children].map((c) => c.textContent));
+    expect(dayRows).toHaveLength(30);
+    expect([dayRows[0][0], dayRows[29][0]]).toEqual(['Oct 27', 'Nov 25']);
+    // The card says which days it draws, under its title.
+    expect(card.querySelector('.cc-t p')?.textContent).toBe('Newest 30 days');
+    // The bars are 30 days of two hits, two misses and one bypass, and the legend says their sums: not the
+    // whole range's 10 hits, 30 misses and 10 bypasses, which the line above the card and the list's row hold.
+    const legend = within(card).getByRole('list', { name: 'Legend' }).textContent;
+    expect(legend).toContain('Hits, 60');
+    expect(legend).toContain('Misses, 60');
+    expect(legend).toContain('Bypasses, 30');
+    expect(panel.querySelector('.cr-sum')?.textContent).toBe('50 calls · 25% hit rate · $4.50 saved');
   });
 
   it('walks the rows with Previous and Next in the order the table shows, in place of the address, and closes on Escape', async () => {
