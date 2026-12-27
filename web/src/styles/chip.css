@@ -30,11 +30,13 @@
 .chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border-radius:6px;background:var(--hover);color:var(--text-2);font-size:12.5px;line-height:1;white-space:nowrap;flex:none;font-variant-numeric:normal}
 .chip svg{color:var(--muted);margin-left:-1px}
 .chip.ok{background:var(--green-bg);color:var(--green)}
+/* run is the green of running, the one green of passing: bobr at work ("Catching up") */
+.chip.run{background:var(--green-bg);color:var(--green)}
 .chip.warn{background:var(--amber-bg);color:var(--amber)}
 /* the failing chip has its own pair of reds: the theme's in the light theme, a brighter red on a box that stands off
    the surface in the dark one (tokens.css) */
 .chip.fail{background:var(--red-chip-bg);color:var(--red-chip)}
-.chip.ok svg,.chip.warn svg,.chip.fail svg{color:inherit}
+.chip.ok svg,.chip.run svg,.chip.warn svg,.chip.fail svg{color:inherit}
 .chip.ol{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
 .chip.sm{height:20px;padding:0 6px;border-radius:5px;font-size:12px}
 .chip.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em}
