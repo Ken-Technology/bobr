@@ -3,10 +3,11 @@
 
 // TraceView is one trace's page, #/traces/t/<trace_id>: the header that names the trace, a line of its totals
 // (with what to know about the trace as chips at its end: its summary is not built yet, it was cut, it is
-// sensitive; each says its sentence on hover, on focus and on a press), and under them the split the trace also has beside its list (TraceBody): its steps at the left, as a tree, a
-// timeline, the step totals or the agent graph, and the picked step at the right. The address holds what is on
-// screen, so a link opens the same step: view= is the view (the tree has none), span= the step (a span id, a
-// call node id or a call id) and tab= that step's tab (Input has none). Each of them replaces the address, so
+// sensitive; each says its sentence on hover, on focus and on a press), and under them the split the trace also
+// has beside its list (TraceBody): its steps at the left, as a tree, a timeline, the step totals or the agent
+// graph, and the picked step at the right. The address holds what is on screen, so a link opens the same step:
+// view= is the view (the tree has none), span= the step (a span id, a call node id or a call id) and tab= that
+// step's tab (Input has none). Each of them replaces the address, so
 // Back leaves the trace; a run opened from the graph adds an entry, so Back returns to the graph.
 // Before the split the view was tab= (timeline, steps, graph) and a span= always opened the tree: such an
 // address still opens what it did.
@@ -21,10 +22,10 @@ import { Button, EmptyState, ErrorState, IconButton, PageHeader } from '../../ui
 import { countText } from '../../ui/listTools';
 import { StatusMark } from '../../ui/StatusIcon';
 import { STEP_TABS, type StepTab, stepTabOf } from '../calls/CallParts';
-import { EvalActions, SENSITIVE } from './evalActions';
+import { EvalActions, EvalReason } from './evalActions';
 import { at, traceTokens } from './list';
 import { SessionLink, UserLink } from './scopeLinks';
-import { copyLink, NO_STEPS, TraceBody, TraceFlag, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
+import { copyLink, NO_STEPS, TraceBody, type TraceLayout, TraceNotes, traceStatus } from './TraceBody';
 import { getTrace, type TraceDetail } from './traces';
 import './traces.css';
 
@@ -69,7 +70,7 @@ function Meta({ t }: { t: TraceDetail['trace'] }) {
       {t.session_id && <span className="tv-meta-k">Session <SessionLink id={t.session_id} /></span>}
       {t.tags?.map((tag) => <Chip key={tag} size="sm" outline>{tag}</Chip>)}
       <TraceNotes t={t} />
-      {t.sensitive && <TraceFlag icon="lock" label="Sensitive" help={SENSITIVE.trace} />}
+      <EvalReason subject="trace" sensitive={t.sensitive} />
     </div>
   );
 }

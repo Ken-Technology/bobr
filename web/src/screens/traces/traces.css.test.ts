@@ -33,6 +33,14 @@ describe('traces.css: a trace beside its list', () => {
     expect(css).not.toContain('.pk-meta');
   });
 
+  it('the timeline indents its label by the tree row\'s own step and cap, and leaves a failed step\'s red to its mark', async () => {
+    const css = await sheet();
+    expect(css).toContain('.traces-page :is(.tv-row,.tv-tm-row){--step:18px;--cap:10;--in:calc(min(var(--depth),var(--cap)) * var(--step))}');
+    expect(css).toMatch(/\.traces-page \.tv-main\{[^}]*padding:7px 8px 7px calc\(8px \+ var\(--in\)\)/);
+    expect(css).toMatch(/\.traces-page \.tv-tm-label\{[^}]*padding-left:var\(--in\)/);
+    expect(css).not.toMatch(/\.tv-tm-bar\{[^}]*--red/);
+  });
+
   it('a tree row keeps its cost at 1280px: the steps column is wide enough for four chips', async () => {
     const css = await sheet();
     expect(css).toContain('.trb-steps{display:flex;flex-direction:column;flex:0 0 292px;');

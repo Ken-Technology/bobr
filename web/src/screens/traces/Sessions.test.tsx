@@ -158,8 +158,32 @@ describe('sessions', () => {
     // One read for the page's rows: the traces the server calls an error, over the list's own range.
     const asked = calls.filter((c) => c.path === '/admin/v1/traces');
     expect(asked).toHaveLength(1);
-    expect([asked[0].query.get('q'), asked[0].query.get('limit'), asked[0].query.get('order')]).toEqual(['status:error', '200', '-started_at']);
+    // It names the sessions that have an error, so it never pages through the failing traces of all the others.
+    expect([asked[0].query.get('q'), asked[0].query.get('limit'), asked[0].query.get('order')])
+      .toEqual(['session:sess-42,sess-50,sess-77 status:error', '200', '-started_at']);
     expect(asked[0].query.get('since')).toBe(sent(calls)[0].query.get('since'));
+  });
+
+  it('reads the failing traces of many sessions in parts the filter can hold, and a session\'s next page only while it needs one', async () => {
+    // Sixty sessions whose ids are 36 characters: more than one filter text (2048 characters) holds. The first
+    // session's one failing trace is on the second page of its part.
+    const ids = Array.from({ length: 60 }, (_, i) => `${String(i).padStart(8, '0')}-0000-4000-8000-000000000000`);
+    const of = (i: number) => summary(100 + i, { session_id: ids[i], status: 'error', errors: 1, failed_steps: ['search'], root_status: 'ok' });
+    const routes: FixtureRoute[] = [
+      { method: 'GET', path: '/admin/v1/sessions', reply: () => ({ body: { sessions: ids.map((id) => session(id)) } }) },
+      { method: 'GET', path: '/admin/v1/traces', reply: (r) => {
+        const asked = ids.map((id, i) => [id, i] as const).filter(([id]) => r.query.get('q')!.includes(id)).map(([, i]) => i);
+        if (r.query.get('cursor')) return { body: { traces: [of(0)] } };
+        return { body: { traces: asked.filter((i) => i > 0).map(of), next_cursor: 'more' } };
+      } },
+    ];
+    const { calls } = renderWithApp({ routes, hash: '#/traces/sessions' });
+    const table = await screen.findByRole('table', { name: 'Sessions' });
+    await waitFor(() => expect(within(table).getAllByRole('img', { name: 'Recovered' })).toHaveLength(60));
+    const asked = calls.filter((c) => c.path === '/admin/v1/traces');
+    expect(asked.every((c) => c.query.get('q')!.length <= 2048)).toBe(true);
+    // The first part has a second page, for its first session; the second part's one page answers all of it.
+    expect(asked.map((c) => c.query.get('cursor'))).toEqual([null, 'more', null]);
   });
 
   it('a list with no error reads no trace, and a session waits as an empty ring while its traces are read', async () => {
@@ -584,13 +608,13 @@ describe('sessions', () => {
 });
 
 describe('sessions: eval actions', () => {
-  it('the header holds the two actions; with a sensitive trace it holds neither, and a line of the page says why', async () => {
+  it('the header holds the two actions; with a sensitive trace it holds neither, and a chip after its status says why', async () => {
     renderWithApp({ routes: [detail], hash: '#/traces/sessions/sess-42' });
     let header = (await screen.findByRole('heading', { name: 'sess-42' })).closest('header')!;
     for (const name of ['Add session to dataset', 'Send to labels']) {
       expect((await within(header).findByRole('button', { name })).getAttribute('aria-disabled')).toBeNull();
     }
-    expect(screen.queryByRole('note')).toBeNull();
+    expect(screen.queryByText('Sensitive')).toBeNull();
 
     const secret: FixtureRoute = {
       method: 'GET', path: '/admin/v1/sessions/sess-42',
@@ -599,11 +623,12 @@ describe('sessions: eval actions', () => {
     cleanup();
     renderWithApp({ routes: [secret, detail], hash: '#/traces/sessions/sess-42' });
     header = (await screen.findByRole('heading', { name: 'sess-42' })).closest('header')!;
-    // The sentence is words on the page, over the tiles. A button that could do nothing is not drawn.
-    const line = await screen.findByRole('note');
-    expect(line.textContent).toBe('Sensitive session: no dataset or label keeps its text');
-    expect(header.contains(line)).toBe(false);
-    expect(line.compareDocumentPosition(screen.getByRole('link', { name: 'Traces, 2' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The chip is the trace page's own, with the sentence as its description. A button that could do nothing is
+    // not drawn, and no banner stands over the tiles.
+    const chip = await within(header).findByText('Sensitive', { selector: '.chip' });
+    expect(document.getElementById(chip.closest('[tabindex="0"]')!.getAttribute('aria-describedby')!)!.textContent)
+      .toBe('Sensitive session: no dataset or label keeps its text');
+    expect(document.querySelector('.note')).toBeNull();
     expect(within(header).queryByRole('button')).toBeNull();
   });
 });

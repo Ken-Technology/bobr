@@ -15,7 +15,7 @@ import { entityHref, EntityLink } from '../../ui/EntityLink';
 import { termOf } from '../../ui/filter';
 import { HoverCard, type HoverCardRow } from '../../ui/HoverCard';
 import { at, listHref, type SessionDetail, type UserDetail } from './list';
-import { ErrorsMark } from './Sessions';
+import { ErrorsMark } from './scopeStatus';
 
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>;
 

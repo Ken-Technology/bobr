@@ -28,7 +28,7 @@
 .traces-page .graph-node > rect{fill:var(--surface);stroke:var(--line);stroke-width:1}
 .traces-page .graph-node:hover > rect{stroke:var(--faint)}
 .traces-page .graph-mark{overflow:visible}
-.traces-page .graph-mark > .si{display:flex}
+.traces-page .graph-mark > *{display:flex}
 .traces-page .graph-node > rect.graph-selected{stroke:var(--violet);stroke-width:2}
 .traces-page .graph-node:focus{outline:none}
 .traces-page .graph-node:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

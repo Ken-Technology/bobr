@@ -413,7 +413,9 @@ describe('trace list', () => {
     const head = within(rows()[0]).getByRole('rowheader');
     expect(head.querySelector('.tl-why')).toBeNull();
     expect(head.querySelector('.chip')).toBeNull();
-    expect(within(head).getByRole('link', { name: 'invoke_agent support-bot' }).getAttribute('title')).toBe('invoke_agent support-bot');
+    expect(within(head).getByRole('link', { name: 'invoke_agent support-bot' }).getAttribute('title'))
+      .toBe('invoke_agent support-bot. Failed step: execute_tool refund'); // the step is in the name's tooltip
+    expect(within(rows()[1]).getByRole('link', { name: 'invoke_agent shop-search' }).getAttribute('title')).toBe('invoke_agent shop-search');
     expect(within(rows()[0]).getByRole('img', { name: 'Recovered' })).toBeTruthy(); // the mark still says it
     // Closed, the list is the full one again, with the step after the name.
     await user.click(within(bar()).getByRole('button', { name: 'All traces · Last 24 hours' }));

@@ -26,8 +26,8 @@ export function User({ id }: { id: string }) {
   // The user's failing traces, from their first one on: once for the user's own status, by its user, and once
   // for the sessions' in the table, by their session. Neither asks anything while nothing failed.
   const window = { since: data?.user.first_at };
-  const own = useFailing('user_id', window, data ? [{ id, errors: data.user.errors, first_at: data.user.first_at }] : [], mine);
-  const inSessions = useFailing('session_id', window, (data?.sessions ?? []).map((s) => ({ id: s.session_id, errors: s.errors, first_at: s.first_at })), mine);
+  const own = useFailing('user_id', window, data ? [{ id, errors: data.user.errors }] : []);
+  const inSessions = useFailing('session_id', window, (data?.sessions ?? []).map((s) => ({ id: s.session_id, errors: s.errors })), mine);
   let body;
   if (error) {
     body = <ErrorState own error={error} onRetry={reload} />;
@@ -52,7 +52,7 @@ export function User({ id }: { id: string }) {
               <EmptyState icon="hist" title="No sessions for this user" action={<Button size="sm" href={traces()}>Traces of this user</Button>}>
                 Their traces were sent without a session id.
               </EmptyState>
-            )} columns={sessionColumns(now, (s) => inSessions({ id: s.session_id, errors: s.errors, first_at: s.first_at })).filter((c) => c.key !== 'user')} />
+            )} columns={sessionColumns(now, (s) => inSessions({ id: s.session_id, errors: s.errors })).filter((c) => c.key !== 'user')} />
           </Card>
         </div>
       </div>
@@ -60,7 +60,7 @@ export function User({ id }: { id: string }) {
   }
   return (
     <div className="tl">
-      <PageHeader icon="user" title={id} label={id} crumbs={CRUMBS} status={data && <ErrorsMark errors={data.user.errors} {...own({ id, errors: data.user.errors, first_at: data.user.first_at })} word />}
+      <PageHeader icon="user" title={id} label={id} crumbs={CRUMBS} status={data && <ErrorsMark errors={data.user.errors} {...own({ id, errors: data.user.errors })} word />}
         actions={data && <Button size="sm" href={traces()}>Traces of this user</Button>} />
       {body}
     </div>

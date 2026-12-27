@@ -7,7 +7,7 @@
 // session's failed traces, or its failed calls when no trace failed. The session's status is the worst of its
 // traces, as the trace list marks them: amber "Recovered" when the traces that failed went on, a red error when
 // one failed itself or a call outside any trace did (scopeStatus.tsx). A session with a sensitive trace has no
-// eval buttons in its header, which could do nothing, and says why in a line over the tiles (EvalReason).
+// eval buttons in its header, which could do nothing, and says why with a chip after its status (EvalReason).
 import type { CallRow } from '../../api/types';
 import { count, money, NONE, utcStamp } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
@@ -80,8 +80,6 @@ export function Session({ id }: { id: string }) {
     body = (
       <div className="scroll">
         <div className="content">
-          {/* Why the header has no eval button, in words on the page. */}
-          <EvalReason subject="session" sensitive={sensitive} />
           <div className="tiles tl-tiles">
             <StatTile label="Traces" value={count(s.traces)} href={s.traces > 0 ? traces() : undefined} />
             <StatTile label="Calls" value={count(s.calls)} />
@@ -131,7 +129,12 @@ export function Session({ id }: { id: string }) {
   return (
     <div className="tl">
       {/* The from-traces and enqueue routes take at most 100 ids: a longer session sends its first 100 by start. */}
-      <PageHeader icon="hist" title={id} label={id} crumbs={CRUMBS} status={data && <ErrorsMark errors={data.session.errors} traces={data.traces} word />} actions={data && (
+      <PageHeader icon="hist" title={id} label={id} crumbs={CRUMBS} status={data && (
+        <>
+          <ErrorsMark errors={data.session.errors} traces={data.traces} word />
+          <EvalReason subject="session" sensitive={sensitive} />
+        </>
+      )} actions={data && (
         <EvalActions subject="session" traceIds={byStart.slice(0, 100).map((t) => t.trace_id)}
           sensitive={sensitive} name={data.session.session_id} />
       )} />

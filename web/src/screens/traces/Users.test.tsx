@@ -111,7 +111,7 @@ describe('users', () => {
     expect((await within(rowsOf(table)[0]).findByRole('img', { name: 'Recovered' })).getAttribute('data-tone')).toBe('warn');
     expect(within(rowsOf(table)[1]).getByRole('img', { name: 'No errors' })).toBeTruthy();
     const asked = calls.filter((c) => c.path === '/admin/v1/traces');
-    expect(asked.map((c) => [c.query.get('q'), c.query.get('limit')])).toEqual([['status:error', '200']]);
+    expect(asked.map((c) => [c.query.get('q'), c.query.get('limit')])).toEqual([['user:user-7 status:error', '200']]);
   });
 
   it('a press on a row opens the user', async () => {
@@ -272,10 +272,12 @@ describe('users', () => {
     const rows = rowsOf(screen.getByRole('table', { name: 'Sessions' }));
     expect((await within(rows[0]).findByRole('img', { name: 'Recovered' })).getAttribute('data-tone')).toBe('warn');
     expect(within(rows[1]).getByRole('img', { name: 'No errors' })).toBeTruthy();
-    // The reads are this user's failing traces, from their first trace on.
+    // The reads are this user's failing traces, and those of their one session with an error, from their first
+    // trace on.
     const asked = calls.filter((c) => c.path === '/admin/v1/traces');
-    expect(asked.length).toBeGreaterThan(0);
-    for (const c of asked) expect([c.query.get('q'), c.query.get('since')]).toEqual(['user:user-7 status:error', '2026-11-23T12:00:00Z']);
+    expect(asked.map((c) => [c.query.get('q'), c.query.get('since')])).toEqual([
+      ['user:user-7 status:error', '2026-11-23T12:00:00Z'], ['session:sess-42 user:user-7 status:error', '2026-11-23T12:00:00Z'],
+    ]);
   });
 
   it('a user with no session says so and links to their traces', async () => {

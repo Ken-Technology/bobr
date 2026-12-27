@@ -7,18 +7,19 @@
 // the list is read only once the popover opens, and one that cannot be read says why there, with a way to try
 // again. A pick that worked closes the popover and says its answer in a toast; the API's error stays in the
 // popover. Neither is offered on anything sensitive: no dataset or label keeps its text, so the buttons could do
-// nothing, and a button that can do nothing is not drawn. The page says why in their place: a trace's page with a
-// "Sensitive" chip in its line of totals, a session's with a line over its tiles (EvalReason); both say SENSITIVE.
+// nothing, and a button that can do nothing is not drawn. The page says why with a "Sensitive" chip (EvalReason):
+// a trace's in its line of totals, a session's after its status.
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { api } from '../../api/client';
 import type { components } from '../../api/schema';
 import type { ApiObject } from '../../api/types';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { Button, ErrorState, Icon, type IconName } from '../../ui/kit';
+import { Button, ErrorState, type IconName } from '../../ui/kit';
 import { Popover, type PopoverButton } from '../../ui/Popover';
 import { countText } from '../../ui/listTools';
 import { toast } from '../../ui/Toast';
+import { TraceFlag } from './TraceBody';
 
 type S = components['schemas'];
 type Subject = 'trace' | 'session';
@@ -106,17 +107,18 @@ function Action({ label, icon, children }: { label: string; icon: IconName; chil
   );
 }
 
-// SENSITIVE is why a sensitive trace or session has no eval action, in the sentence the page says.
-export const SENSITIVE: Record<Subject, string> = {
+// SENSITIVE is why a sensitive trace or session has no eval action, in a sentence.
+const SENSITIVE: Record<Subject, string> = {
   trace: 'Sensitive trace: no dataset or label keeps its text',
   session: 'Sensitive session: no dataset or label keeps its text',
 };
 
-// EvalReason is why the two actions are missing, as a line of the page: the kit's note, with a lock. Nothing for
-// a trace or a session that is not sensitive.
+// EvalReason is why the two actions are missing: a chip with a lock that says its sentence on hover, on focus and
+// on a press, as the other things to know about a trace do (TraceFlag). Nothing for a trace or a session that is
+// not sensitive.
 export function EvalReason({ subject, sensitive }: { subject: Subject; sensitive: boolean }): ReactElement | null {
   if (!sensitive) return null;
-  return <p role="note" className="note ev-why"><Icon name="lock" size={14} /><span>{SENSITIVE[subject]}</span></p>;
+  return <TraceFlag icon="lock" label="Sensitive" help={SENSITIVE[subject]} />;
 }
 
 // EvalActions are the two buttons; nothing on anything sensitive, where neither could do a thing.

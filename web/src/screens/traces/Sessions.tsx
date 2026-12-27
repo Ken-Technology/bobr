@@ -119,7 +119,7 @@ const keyed = (word: string, fields: FilterField[]) => fields.some((f) => word.r
 // field settles them as one step of the history, and a key:value typed there joins the filter then.
 // failing answers a row's failing traces, for its status mark (useFailing): the rows are read by id, the row's
 // session or user id.
-export function useScopeList<T extends { errors: number; first_at: string }>(kind: Kind, query: URLSearchParams, o: {
+export function useScopeList<T extends { errors: number }>(kind: Kind, query: URLSearchParams, o: {
   path: string; fields: FilterField[]; local: ListField<T>[]; text(row: T): (string | undefined)[]; id(row: T): string;
 }) {
   const place = placeOf(query);
@@ -197,7 +197,7 @@ export function useScopeList<T extends { errors: number; first_at: string }>(kin
     },
   };
 
-  const scoped = (row: T) => ({ id: o.id(row), errors: row.errors, first_at: row.first_at });
+  const scoped = (row: T) => ({ id: o.id(row), errors: row.errors });
   const failed = useFailing(kind === 'sessions' ? 'session_id' : 'user_id', window, rows.map(scoped));
   const failing = (row: T) => failed(scoped(row));
 

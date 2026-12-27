@@ -36,8 +36,9 @@ describe('step detail: a span', () => {
     // What kind of step it is sits with the tags, so the measures keep the first line to themselves.
     expect(within(meta).queryByText('Model call')).toBeNull();
     const kind = within(s2.querySelector<HTMLElement>('.sd-tags')!).getByText('Model call');
-    expect([kind.classList.contains('chip'), kind.parentElement!.className]).toEqual([true, 'sd-kinds']);
-    // The header's icon says the same in its tooltip, for a column too narrow for the chip.
+    // It is a chip of the tags' own line, which wraps: none is cut at the edge of a narrow column.
+    expect([kind.classList.contains('chip'), kind.parentElement!.className]).toEqual([true, 'sd-tags']);
+    // The header's icon says the same in its tooltip.
     expect(s2.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call');
     await within(s2).findByText('Where is order 1234?');
     expect(s2.textContent).not.toContain('No status');
@@ -146,9 +147,10 @@ describe('step detail: a span', () => {
     expect(err.compareDocumentPosition(within(s5).getByRole('navigation', { name: 'Step sections' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const meta = s5.querySelector<HTMLElement>('.sd-meta')!;
     expect(within(meta).getByText('Error').getAttribute('data-tone')).toBe('fail');
-    // The time is the failed step's red chip, as in its row, with the reason beside it.
-    expect(within(meta).getByText('100 ms').closest('.chip')!.classList.contains('fail')).toBe(true);
-    expect(within(meta).getByText('PermissionDenied').classList.contains('fail')).toBe(true);
+    // The mark and its word say it once: the time and the reason are plain chips, as in the step's row.
+    expect(within(meta).getByText('100 ms').closest('.chip')).toBeTruthy();
+    expect(within(meta).getByText('PermissionDenied').classList.contains('chip')).toBe(true);
+    expect(meta.querySelector('.chip.fail')).toBeNull();
   });
 
   it('keeps the scores and comments on the page when the detail cannot be read, and says so once', async () => {
@@ -185,7 +187,7 @@ describe('step detail: a step that ran for no record', () => {
     const s3 = await open(user, 2, 'execute_tool lookup_order');
     expect(s3.querySelector('.sd-tags')).toBeNull();
     const meta = s3.querySelector<HTMLElement>('.sd-meta')!;
-    expect([...meta.children].map((c) => c.textContent)).toEqual(['Success', '150 ms', 'Tool']);
+    expect([meta.firstElementChild!.textContent, ...[...meta.querySelectorAll('.chip')].map((c) => c.textContent)]).toEqual(['Success', '150 ms', 'Tool']);
     expect(meta.querySelector('.sd-kinds')).toBeNull();
   });
 });
@@ -208,11 +210,12 @@ describe('step detail: a step that went through bobr', () => {
     expect(within(meta).getByText('fell back').classList.contains('warn')).toBe(true);
     const tags = panel.querySelector<HTMLElement>('.sd-tags')!;
     expect([...tags.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['support-bot', 'support.reply', 'large-1', 'fake-b']);
-    // The first line is the status and the measures alone. That it went through bobr, and what kind of step it
-    // is, follow the linked tags on the line under it, as plain chips.
-    expect([...meta.children].map((c) => c.textContent)).toEqual(['Success', '2.2 s', 'fell back', '4.8k tokens', '$0.03']);
-    const kinds = tags.lastElementChild!;
-    expect([kinds.className, [...kinds.children].map((c) => [c.textContent, c.className])]).toEqual(['sd-kinds', [['through bobr', 'chip'], ['Model call', 'chip']]]);
+    // The first line is the status and the measures alone, which go to the next line together when they do not
+    // fit beside it. That it went through bobr, and what kind of step it is, follow the linked tags on the line
+    // under it, as plain chips of that line.
+    expect([...meta.children].map((c) => c.className.split(' ').at(-1))).toEqual(['sd-st', 'chips']);
+    expect([...meta.lastElementChild!.children].map((c) => c.textContent)).toEqual(['2.2 s', 'fell back', '4.8k tokens', '$0.03']);
+    expect([...tags.children].slice(-2).map((c) => [c.textContent, c.className])).toEqual([['through bobr', 'chip'], ['Model call', 'chip']]);
     expect(panel.querySelector('.sd-h .sd-kind')!.getAttribute('title')).toBe('Model call, through bobr');
     expect(within(tags).getByRole('link', { name: 'fake-b' }).getAttribute('href')).toBe('#/vendors/fake-b');
   });

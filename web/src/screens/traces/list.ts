@@ -70,7 +70,7 @@ export type FailedTrace = Pick<TraceSummary, 'status' | 'name' | 'failed_steps' 
 // traces are the failing traces of the record that are at hand. One that failed itself makes it an error.
 // When every error is a failed step of a trace that went on, it recovered. Errors the traces at hand do not
 // account for are a failed call outside any trace, or a trace not read yet: undefined, and the caller says
-// which (ErrorsMark, Sessions.tsx).
+// which (ErrorsMark, scopeStatus.tsx).
 export function worstStatus(errors: number, traces: FailedTrace[] | undefined): 'ok' | 'recovered' | 'error' | undefined {
   if (errors <= 0) return 'ok';
   const failing = (traces ?? []).filter((t) => t.status === 'error');

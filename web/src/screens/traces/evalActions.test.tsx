@@ -198,12 +198,12 @@ describe('eval actions', () => {
     expect(calls.some((c) => c.path === '/admin/v1/eval/datasets' || c.path === '/admin/v1/objects/rubric')).toBe(false);
   });
 
-  it('a session with a sensitive trace has no eval button and says why over its tiles', async () => {
+  it('a session with a sensitive trace has no eval button and says why with the same chip, after its status', async () => {
     renderWithApp({ routes: [...routes(), ...fixtures], hash: '#/traces/sessions/sess-42' });
-    const line = await screen.findByRole('note');
-    expect(line.textContent).toBe('Sensitive session: no dataset or label keeps its text');
-    expect(line.compareDocumentPosition(document.querySelector('.tl-tiles')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await screen.findByRole('heading', { name: 'sess-42' });
+    const chip = await screen.findByText('Sensitive', { selector: '.chip' });
+    expect(chip.closest('header')).toBe(screen.getByRole('heading', { name: 'sess-42' }).closest('header'));
+    expect(document.getElementById(chip.closest('.term')!.getAttribute('aria-describedby')!)!.textContent)
+      .toBe('Sensitive session: no dataset or label keeps its text');
     for (const name of ['Add session to dataset', 'Send to labels']) expect(screen.queryByRole('button', { name })).toBeNull();
   });
 

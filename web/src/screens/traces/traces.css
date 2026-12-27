@@ -17,8 +17,8 @@
 .traces-page .tv-meta-k{display:inline-flex;align-items:baseline;gap:6px;min-width:0;margin-right:6px}
 /* a chip that says a sentence when asked is the kit's Term around the kit's chip: the chip is the word, so it
    takes no dotted line under it, and the focus ring follows the chip's corners */
-.traces-page .tv-flag{display:inline-flex}
-.traces-page .tv-flag > .term{display:inline-flex;border-radius:6px;text-decoration:none}
+.tv-flag{display:inline-flex}
+.tv-flag > .term{display:inline-flex;border-radius:6px;text-decoration:none}
 /* the graph's notes share one line of the kit's note and wrap */
 .traces-page .tv-notes-t{display:flex;flex-wrap:wrap;gap:2px 14px;min-width:0}
 /* the trace's id in the page's header is its first letters, as in the peek's bar, so the trace's name keeps the
@@ -95,11 +95,10 @@
 .traces-page .tv-tm-label{display:flex;align-items:center;gap:8px;min-width:0;padding-left:var(--in)}
 .traces-page .tv-tm-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .traces-page .tv-tm-ms{flex:none;color:var(--muted)}
-/* a bar is a thin pill on its track (3px is half the track, so its ends are round), in the ink of the first series; a
-   failed step's is red, and so is its status mark, not its name */
+/* a bar is a thin pill on its track (3px is half the track, so its ends are round), in the ink of the first series.
+   It says when a step ran; its status mark alone says that it failed */
 .traces-page .tv-tm-track{position:relative;height:6px;border-radius:99px;background:var(--track);overflow:hidden}
 .traces-page .tv-tm-bar{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--series-1)}
-.traces-page .tv-tm-row.failed .tv-tm-bar{background:var(--red-dot)}
 
 /* the step totals: the box the kit table's header sticks in */
 .traces-page .tv-st{overflow:auto;min-height:0}
@@ -128,10 +127,11 @@
 .traces-page.trb{flex-direction:row;min-width:0}
 .trb-steps{display:flex;flex-direction:column;flex:0 0 292px;min-width:0;min-height:0;border-right:1px solid var(--line)}
 .trb.all .trb-steps{flex:1;border-right:0}
-.trb-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;flex:none;min-height:44px;padding:6px 10px 6px 16px;font-size:13px;font-weight:600}
-/* what to know about the trace beside its list, as chips after the steps' title; two chips that do not fit the
-   title's line take the next. On a phone the steps are a menu, so the chips are a line over the step (.top) */
-.trb-notes{display:inline-flex;flex-wrap:wrap;gap:4px 6px;min-width:0;font-weight:400}
+.trb-head{display:flex;align-items:center;gap:6px 8px;flex:none;min-height:44px;padding:6px 10px 6px 16px;font-size:13px;font-weight:600}
+/* what to know about the trace beside its list, as chips between the steps' title and the view switch, which keeps
+   its place at the right: two chips that do not fit there stack. On a phone the steps are a menu, so the chips are
+   a line over the step (.top) */
+.trb-notes{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0;font-weight:400}
 .trb-notes.top{display:none}
 /* why the trace failed, in a sentence, over its steps */
 .trb-why{flex:none;margin:0;padding:0 14px 8px 16px;font-size:12px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
@@ -141,9 +141,9 @@
 .trp .trp-id{max-width:96px}
 /* the peek's body is one column, the steps and the step, which take all of it */
 .trp-col{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
-/* when the trace started, its user and its session are three facts of the bar: the kit's peek lays each out as a
+/* the trace's session, its user and when it started are three facts of the bar: the kit's peek lays each out as a
    part of the bar's own line, so a full bar drops them one at a time, the last first, and a phone gives them lines
-   of their own (styles/peek.css). The time is first, so it is the last to go. */
+   of their own (styles/peek.css). The time is last, so it goes first: the row beside the peek says it. */
 .trb-steps > :not(.trb-head,.trb-why){flex:1;min-height:0;overflow:auto}
 /* the picked step scrolls in its own box. The box has no padding, so the tabs that stay at its top draw their
    hairline from edge to edge; the step's parts are padded instead. The tabs take the peek's own surface. */
@@ -163,6 +163,9 @@
    1280px a row holds its time, its tokens and its cost whole */
 @media (min-width:768px) and (max-width:1279px){
   .trb-steps{flex-basis:264px}
+  /* the title and the view switch fill the line, so the chips take the next */
+  .trb-steps .trb-head{flex-wrap:wrap}
+  .trb-steps .trb-notes{order:1;flex-basis:100%}
   .trb-steps :is(.tv-row,.tv-tm-row){--step:14px}
 }
 /* under 1024px the picked step's box is narrower than a phone, so its rows of keys and values share it as they do
@@ -194,6 +197,8 @@
   .sd .tv-fb-fields{grid-template-columns:minmax(0,1fr)}
   .traces-page :is(.tv-row,.tv-tm-row){--step:9px;--cap:8}
   .traces-page .tv-meta{padding-left:14px;padding-right:14px}
+  /* the time starts a line of its own here, at the chips' edge */
+  .traces-page .tv-meta-at{margin-left:0}
   .traces-page .tv-tm-tick:nth-child(even){display:none}
   /* a trace opened from the list covers it. The picked step is the first thing on the screen: over it sit why
      the trace failed and the step picker, which names the step, says where it is among the steps, moves to the
@@ -221,9 +226,6 @@
   .panel.trp .pk-nav{display:none}
 }
 
-/* why a sensitive session has no eval actions: the kit's note (.note), a line over the session's tiles. A trace's
-   page says it with a chip in its line of totals */
-.tl .ev-why{margin:0 0 16px}
 /* an eval action's popover: its rows are the kit's; while they load it holds its height, and its empty line is padded */
 .ev-pop .ev-wait{min-height:36px}
 .ev-pop .ev-none{margin:0;padding:8px 10px;font-size:12.5px;overflow-wrap:anywhere}

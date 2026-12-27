@@ -87,8 +87,9 @@ export function stepStatus(row: StepRow, below = 0): { value: string; ended: boo
   return { value: 'recovered', ended: row.ended, label: `Recovered: ${countText(below, below, 'steps')} under it failed` };
 }
 
-// StepChips is a step's measures, in the order a narrow row keeps them: the time (red on a failed step),
-// why it failed or that a later attempt answered, the tokens and the cost. What bobr did on the way follows:
+// StepChips is a step's measures, in the order a narrow row keeps them: the time, why it failed or that a later
+// attempt answered, the tokens and the cost. The step's mark alone says that it failed: its time and its reason
+// are plain chips, not the same red two more times. What bobr did on the way follows:
 // the budget, through bobr, the cache; a narrow row drops those. With all, a step's own header, the budget and
 // the cache always show and "through bobr" is left out: the header says it with its tags (StepKind), so the
 // measures keep their line. size sm is the tree row's 20px chip.
@@ -98,8 +99,8 @@ export function StepChips({ row, size, all }: { row: StepRow; size?: 'md' | 'sm'
   const extra = all ? undefined : 'tv-x';
   return (
     <>
-      <DurationChip ms={row.ms} fail={row.failed} size={size} />
-      {row.reason && <Chip tone="fail" size={size} className="tv-why" title={row.reason}>{row.reason}</Chip>}
+      <DurationChip ms={row.ms} size={size} />
+      {row.reason && <Chip size={size} className="tv-why" title={row.reason}>{row.reason}</Chip>}
       {row.again && <Chip tone="warn" size={size}>{row.again}</Chip>}
       {row.tokens > 0 && <TokensChip n={row.tokens} size={size} />}
       {row.priced && <CostChip usd={row.costUsd} size={size} />}

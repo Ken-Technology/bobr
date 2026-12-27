@@ -193,19 +193,25 @@ function Matches({ t }: { t: TraceSummary }) {
   );
 }
 
+// failedTitle says the step a trace failed in and, when more failed, how many and their names.
+function failedTitle(t: TraceSummary): string | undefined {
+  const failed = failedIn(t);
+  if (!failed) return undefined;
+  const names = t.failed_steps.join(', ');
+  // A server that names the step counts the steps; an older one sends only their names.
+  if (!t.first_failed_step) return `Failed ${t.failed_steps.length === 1 ? 'step' : 'steps'}: ${names}`;
+  return failed.more ? `Failed in ${failed.step}. ${count(failed.more + 1)} steps failed: ${names}` : `Failed in ${failed.step}`;
+}
+
 // Failed is the step a trace failed in, as a red chip after its name in the full list; "+N" when more than one
-// step failed. A trace that recovered keeps it: it is why the trace is not a plain success. Its tooltip says the
-// step and, when more failed, how many and their names. Beside an open trace the list does not draw it: the
-// column is the name's there, and the open trace says the step.
+// step failed. A trace that recovered keeps it: it is why the trace is not a plain success. Its tooltip says all
+// of it (failedTitle). Beside an open trace the list does not draw it: the column is the name's there, the
+// name's tooltip says the step, and so does the open trace.
 function Failed({ t }: { t: TraceSummary }) {
   const failed = failedIn(t);
   if (!failed) return null;
-  const names = t.failed_steps.join(', ');
-  // A server that names the step counts the steps; an older one sends only their names.
-  const title = !t.first_failed_step ? `Failed ${t.failed_steps.length === 1 ? 'step' : 'steps'}: ${names}`
-    : failed.more ? `Failed in ${failed.step}. ${count(failed.more + 1)} steps failed: ${names}` : `Failed in ${failed.step}`;
   return (
-    <Chip size="sm" tone="fail" className="tl-why" title={title}>
+    <Chip size="sm" tone="fail" className="tl-why" title={failedTitle(t)}>
       {failed.more ? `${failed.step} +${count(failed.more)}` : failed.step}
     </Chip>
   );
@@ -343,7 +349,7 @@ export function TraceList({ query }: { query: URLSearchParams }): ReactElement {
       cell: (t) => (
         <>
           <span className="tl-name">
-            <a className="ent" href={peekHref(t.trace_id)} title={t.name || t.trace_id}>{t.name || t.trace_id}</a>
+            <a className="ent" href={peekHref(t.trace_id)} title={[t.name || t.trace_id, p.peek && failedTitle(t)].filter(Boolean).join('. ')}>{t.name || t.trace_id}</a>
             {!p.peek && <Failed t={t} />}
           </span>
           <Matches t={t} />
