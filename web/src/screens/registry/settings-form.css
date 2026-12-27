@@ -13,13 +13,9 @@
 .sf .sf-fields{display:flex;flex-direction:column;gap:16px;margin-top:12px}
 /* a row list's add button: its icon starts at the fields' left edge, the ghost button's padding hanging outside */
 .sf .rowlist-add{margin-left:-10px}
-/* With fold the blocks are sections of the sheet (ui Section), which carry their own space and line. The first
-   section of any form draws no line above it: after another section of the editor's form it needs one. */
+/* With fold the blocks are sections of the sheet (ui Section), which carry their own space and line: the line over
+   the first of them after the editor's own section, and the whole width of a closed fold, are the kit's. */
 .sf.sf-folds{gap:0}
-.sf.sf-folds:not(:first-child) > .sf-sec:first-child{border-top:1px solid var(--line)}
-/* A closed fold (FoldSection, in this form and in the operation form around it) is its title row alone, so the
-   title takes the sheet's whole width, not the 200px title column: "Storage, batch and budget" stays one line. */
-:is(.sf,.of) .sf-fold.sf-fold.fold.closed{grid-template-columns:minmax(0,1fr)}
 
 /* Prose, not figures: the app's tabular figures draw a hyphen as wide as a digit ("eu - west - 1"). */
 .sf :is(.sf-bd,.sf-what,.sf-note,.sf-src){font-variant-numeric:normal;font-feature-settings:"cv11" 1}
