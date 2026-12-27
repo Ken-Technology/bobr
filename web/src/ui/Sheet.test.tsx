@@ -395,7 +395,9 @@ describe('Sheet', () => {
     expect(phone).toContain('.sht > .ph-acts > *{flex:none}');
     // When the title needs the room (Sheet measures it: data-bar="short"), Cancel is its icon in a square and a
     // button drops the words it marked (SheetExtra). On a wide screen Cancel's icon is never drawn.
-    expect(css).toContain('.sht-ci{display:none}');
+    // The icon is hidden by a rule that outranks the one every icon is shown by (svg.i in tokens.css): a class
+    // alone would lose to it, and the full button would draw its icon and its word.
+    expect(css).toContain('.btn > svg.sht-ci{display:none}');
     expect(phone).toContain('.sht[data-bar="short"] > .ph-acts > .btn:has(> .sht-lbl){width:36px;padding:0}');
     expect(phone).toContain('.sht[data-bar="short"] > .ph-acts .sht-ci{display:block}');
     expect(phone).toContain('.sht[data-bar="short"] > .ph-acts .sht-lbl,.sht[data-bar="short"] > .ph-acts .sht-x{display:none}');

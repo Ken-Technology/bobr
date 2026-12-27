@@ -114,7 +114,9 @@ describe('BulkBar, docked at the foot of its list', () => {
     // It wraps, as the bar above a list does: on a phone every action and Clear are on the screen, and the reason
     // an action is off has its line. It was one line that scrolled sideways, with Clear off the screen at 390px.
     expect(foot).not.toMatch(/nowrap|overflow|height:48px/);
-    expect(css).toMatch(/\.bulk-bar\{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:48px;/);
+    // The bar is as tall as its lines: in a page that is a column of flex boxes it would else be squeezed back
+    // to its 48px, and the second line (the reason an action is off) would be drawn over the list.
+    expect(css).toMatch(/\.bulk-bar\{display:flex;flex-wrap:wrap;flex-shrink:0;align-items:center;gap:6px;min-height:48px;/);
     expect(css).toContain('.bulk-bar > .bulk-why{display:flex;flex-direction:column;gap:2px;flex:1 1 100%;margin:0;padding-bottom:4px;font-size:12.5px;line-height:1.4;color:var(--text-2)}');
     // rows scroll under it: the tint is drawn over the surface, as the tint alone is see-through in the dark theme
     expect(foot).toContain('background:linear-gradient(var(--violet-tint),var(--violet-tint)),var(--surface)');

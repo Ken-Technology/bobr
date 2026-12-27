@@ -8,7 +8,7 @@
 /* The bar sits inside the list's card, above the table: the count, the actions, then Clear at the right.
    A danger action (Delete) comes last, after a divider, with a red label. It wraps on a narrow screen. At the top of
    the card it takes the card's rounded corners: a card does not clip what it holds. */
-.bulk-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:48px;padding:7px 10px 7px 16px;background:var(--violet-tint);border-bottom:1px solid var(--line)}
+.bulk-bar{display:flex;flex-wrap:wrap;flex-shrink:0;align-items:center;gap:6px;min-height:48px;padding:7px 10px 7px 16px;background:var(--violet-tint);border-bottom:1px solid var(--line)}
 .bulk-bar:first-child{border-top-left-radius:inherit;border-top-right-radius:inherit}
 /* Docked (BulkBar dock "foot"): under the list in place of above it. It sticks to the bottom of the box that
    scrolls, with its border on top, and lines up with the table's first cell. It wraps as the bar above a list

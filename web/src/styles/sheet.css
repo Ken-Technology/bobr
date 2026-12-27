@@ -26,7 +26,7 @@
 .sht > .ph{display:block;grid-column:2;grid-row:1;align-self:center;min-width:0;height:auto;margin-left:8px;padding:0;border:0}
 .sht > .ph-acts{grid-column:3;grid-row:1;display:flex;align-items:center;gap:8px;margin:0 14px 0 8px}
 /* Cancel holds its icon for a phone whose title needs the button's room (below); elsewhere it is its word */
-.sht-ci{display:none}
+.btn > svg.sht-ci{display:none}
 /* the words of a bar button that a phone may leave out (SheetExtra) follow the button's first by a word space:
    they are a part of the button, and a button's parts are 6px apart */
 .btn > .sht-x{margin-left:-.2em}
