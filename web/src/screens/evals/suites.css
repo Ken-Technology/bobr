@@ -4,8 +4,6 @@
 /* The Suites tab (Suites.tsx). Every rule sits under .ev-page, the page's root; the moved parts (the last score,
    the trend, the judge chips) keep their rules in evals.css. The toolbar, the list's box, the table and the docked
    bulk bar are the kit's: nothing here names a class of theirs. */
-/* New suite in the empty state: its editor is drawn here, and must not take the empty state's centered, muted text */
-.ev-page .su-new{display:contents;text-align:left;font-size:14px;color:var(--text)}
 .ev-page .su-name{display:flex;flex-direction:column;gap:3px;min-width:0}
 .ev-page .su-link{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* the operation's tag under the name keeps its own width and the regular weight on a phone, where the name is medium */
