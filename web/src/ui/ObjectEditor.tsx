@@ -66,6 +66,10 @@ export interface ObjectEditorProps<S> {
   // thing has no version line: the version is the larger object's. The review still names it.
   newPart?: boolean;
   tag?: ReactNode; // drawn after a stored object's name in the title, outside the drawer's name: its group, say
+  // sub is a muted line beside the title while the form shows, the sheet's sub: where a new object came from
+  // ("From the template Support reply"). A stored object's version line comes first. It is no part of the
+  // dialog's name, the review step does not draw it, and a phone has no room for it.
+  sub?: ReactNode;
   // suggestedName fills a new object's Name field, which stays editable: a template's name. It is ignored
   // for a stored object and where name fixes the name.
   suggestedName?: string;
@@ -720,9 +724,10 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   // named for what they set, that and the word settings ("Project settings").
   const which = kind === 'settings' ? <>{isNew ? `New ${name} settings` : `${cap(name)} settings`}</>
     : <>{isNew ? `New ${noun}` : cap(noun)} <span className="mono">{name}</span></>;
-  // doneText is what the toast says after a write: "Created budget `team-a`.", "Saved the project settings."
+  // doneText is what the toast says after a write, with the article as every toast names its object: "Created
+  // the budget `team-a`.", "Saved the project settings."
   const doneText = (verb: 'Created' | 'Saved' | 'Deleted', of: string) =>
-    (kind === 'settings' ? `${verb} the ${of} settings.` : `${verb} ${noun} \`${of}\`.`);
+    (kind === 'settings' ? `${verb} the ${of} settings.` : `${verb} the ${noun} \`${of}\`.`);
   // A version 0 object was never written (the server reads settings that way before their first write).
   const stamped = base && base.version > 0 ? base : undefined;
   const title = inReview ? <span id={titleId} className="oe-title">Review changes</span> : (
@@ -817,6 +822,9 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       {stamped.updated_by && <> by {stamped.updated_by}</>}
     </span>
   ) : undefined;
+  // The caller's own line follows it: where a new object came from.
+  const subLine = !inReview && !nothing(p.sub) ? <span className="oe-sub">{p.sub}</span> : undefined;
+  const sub = versionLine && subLine ? <>{versionLine} {subLine}</> : versionLine ?? subLine;
 
   // The preview of the draft. Its function is called here, so one that returns nothing leaves the sheet whole,
   // and one that throws gets its own short line; what it returns is drawn inside a boundary with the same line.
@@ -833,7 +841,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   }
 
   return (
-    <Sheet initialFocus={base ? 'title' : 'field'} title={titled} sub={versionLine} onClose={requestClose}
+    <Sheet initialFocus={base ? 'title' : 'field'} title={titled} sub={sub} onClose={requestClose}
       cancelLabel={inReview ? 'Back' : editable ? 'Cancel' : 'Close'} onCancel={inReview ? back : undefined}
       more={inReview ? undefined : <MoreMenu items={moreItems} />} primary={primary} footer={footer} size={p.wide ? 'wide' : 'md'}
       className="oe oe-sheet" aria-labelledby={titleId} preview={preview}>
@@ -855,8 +863,11 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
               <div className="fsec-h"><h3 aria-hidden="true">Name</h3></div>
               <div className="fsec-body">
                 <Field label="Name" hint={p.nameHint ?? NAME_HINT} error={ctxError('name')} className="oe-name">
-                  <input className="input mono" value={name} autoComplete="off" spellCheck={false} readOnly={locked}
+                  {/* While a check runs the field takes no key, and keeps its look: readonly is how a field that
+                      only shows a value is drawn (form.css), which this one is not for the half second. */}
+                  <input className="input mono" value={name} autoComplete="off" spellCheck={false} readOnly={!editable}
                     onChange={(e) => {
+                      if (locked) return;
                       setName(e.target.value);
                       setNote(null);
                       setFieldErrors([]);

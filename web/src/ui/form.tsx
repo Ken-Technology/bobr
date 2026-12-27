@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { decimal } from '../lib/format';
+import { Chip } from './Chip';
 import { Button, Icon, IconButton } from './kit';
 import { NoteField } from './NoteField';
 import '../styles/form.css';
@@ -125,11 +126,14 @@ const decimals = (n: number) => (decimal(n).split('.')[1] ?? '').length;
 // never reports NaN: it takes only digits, a leading minus and, unless integer, one point. A value
 // outside min..max is kept and marked invalid, not clamped. above is an exclusive lower bound, for
 // "more than 0" (a limit, a price, a weight): a value at or below it is marked invalid the same way.
-// The arrow keys step it by step, within the bounds.
-export function NumberField({ value, onChange, unit, min, max, above, step, integer, placeholder, disabled, className, ...props }: {
+// The arrow keys step it by step, within the bounds. prefix is drawn inside the field before the number
+// ("$"), as unit is after it. readOnly only shows the value: its text can be selected and copied, and no
+// key changes it.
+export function NumberField({ value, onChange, unit, prefix, min, max, above, step, integer, placeholder, disabled, readOnly, className, ...props }: {
   value: number | null;
   onChange(v: number | null): void;
   unit?: string;
+  prefix?: string;
   min?: number;
   max?: number;
   above?: number;
@@ -137,7 +141,8 @@ export function NumberField({ value, onChange, unit, min, max, above, step, inte
   integer?: boolean;
   placeholder?: string;
   disabled?: boolean;
-} & Omit<HTMLAttributes<HTMLDivElement>, 'onChange'>): ReactElement {
+  readOnly?: boolean;
+} & Omit<HTMLAttributes<HTMLDivElement>, 'onChange' | 'prefix'>): ReactElement {
   const [a, rest] = named(props);
   const auto = useId();
   const id = a.id ?? auto;
@@ -167,13 +172,14 @@ export function NumberField({ value, onChange, unit, min, max, above, step, inte
   };
 
   return (
-    <div {...rest} className={cx('numf', bad && 'bad', disabled && 'off', className)} onMouseDown={(e) => {
+    <div {...rest} className={cx('numf', bad && 'bad', disabled && 'off', readOnly && 'ro', className)} onMouseDown={(e) => {
       rest.onMouseDown?.(e);
-      // A press on the unit goes to the input.
+      // A press on the prefix or the unit goes to the input.
       if (e.target === field.current || disabled) return;
       e.preventDefault();
       field.current?.focus();
     }}>
+      {prefix && <span className="numf-u pre" id={`${id}-pre`}>{prefix}</span>}
       <input
         ref={field}
         id={id}
@@ -187,17 +193,18 @@ export function NumberField({ value, onChange, unit, min, max, above, step, inte
         aria-valuemax={max}
         aria-label={a.label}
         aria-labelledby={a.labelledBy}
-        aria-describedby={ids(a.describedBy, unit && `${id}-unit`)}
+        aria-describedby={ids(a.describedBy, prefix && `${id}-pre`, unit && `${id}-unit`)}
         aria-invalid={bad || undefined}
         value={shown}
         placeholder={placeholder}
         disabled={disabled}
+        readOnly={readOnly}
         onChange={(e) => type(e.target.value)}
         onBlur={() => setText(showNumber(value))}
         onKeyDown={(e) => {
           if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
           e.preventDefault();
-          stepBy(e.key === 'ArrowUp' ? 1 : -1);
+          if (!readOnly) stepBy(e.key === 'ArrowUp' ? 1 : -1);
         }}
       />
       {unit && <span className="numf-u" id={`${id}-unit`}>{unit}</span>}
@@ -230,38 +237,77 @@ export function TextArea({ value, onChange, rows = 3, mono, placeholder, disable
 }
 
 // Section is one titled block of a form or of a detail: its title, a line that says what the fields are
-// for, then the fields. aside sits right of the title, for a count, a reset button, a format switch or a
-// copy button. With fold the title is a button that hides and shows the hint and the body; the body stays
-// drawn while closed, so a field keeps what was typed. defaultOpen (true) is the first state; open makes
-// the caller the keeper of the state, told of each press through onOpenChange.
-export function Section({ title, hint, aside, fold, defaultOpen = true, open, onOpenChange, children, className, ...rest }: {
-  title: string;
+// for, then the fields. title is text or a node (a name in the code font, a word with a Term). aside sits
+// right of the title, for a count, a reset button, a format switch or a copy button. With fold the title is
+// a button that hides and shows the hint and the body; the body stays drawn while closed, so a field keeps
+// what was typed. defaultOpen (true) is the first state; open makes the caller the keeper of the state, told
+// of each press through onOpenChange.
+//
+// number draws the section as a step: its place among the numbered sections around it, in a small disc
+// before the title. The stylesheet counts (a CSS counter), so a step that is not drawn takes no number, and
+// no caller writes a digit. The count starts over in each sheet, dialog and drawer; on a page, the element
+// around the steps carries the class fsec-steps.
+//
+// foldNote says what a closed fold holds ("2 set"), in a small chip after its title. It is drawn only while
+// the fold is closed, and it describes the title's button without being part of its name.
+//
+// A fold opens inside a read-only form too. A disabled fieldset (the object editor's, for a reader who may
+// not edit) turns every button inside it off, so there the title is a button by role, which no fieldset
+// reaches: what the fold holds can always be read.
+export function Section({ title, hint, aside, fold, defaultOpen = true, open, onOpenChange, number, foldNote, children, className, ...rest }: {
+  title: ReactNode;
   hint?: ReactNode;
   aside?: ReactNode;
   fold?: boolean;
   defaultOpen?: boolean;
   open?: boolean;
   onOpenChange?(open: boolean): void;
+  number?: boolean;
+  foldNote?: ReactNode;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, 'title'>): ReactElement {
   const id = useId();
+  const root = useRef<HTMLElement>(null);
   const [own, setOwn] = useState(defaultOpen);
+  // held: a disabled fieldset around the section holds its buttons off. Read after each draw, before the
+  // browser paints, as the editor turns its fieldset off and on (while a check runs).
+  const [held, setHeld] = useState(false);
+  useLayoutEffect(() => {
+    if (!fold) return;
+    const off = !!root.current?.closest('fieldset:disabled');
+    if (off !== held) setHeld(off);
+  });
   const shown = !fold || (open ?? own);
   const toggle = () => {
     if (open === undefined) setOwn(!shown);
     onOpenChange?.(!shown);
   };
+  const noted = fold && !shown && foldNote !== undefined && foldNote !== null && foldNote !== false && foldNote !== '';
+  const press = {
+    className: 'fsec-tg', 'aria-expanded': shown, 'aria-controls': `${id}-body`, 'aria-describedby': noted ? `${id}-note` : undefined, onClick: toggle,
+  };
+  const inside = (
+    <>
+      <Icon name="chev" size={14} />
+      {title}
+    </>
+  );
   return (
-    <section {...rest} className={cx('fsec', fold && 'fold', !shown && 'closed', className)} aria-labelledby={id}>
+    <section {...rest} ref={root} className={cx('fsec', fold && 'fold', !shown && 'closed', number && 'numbered', className)} aria-labelledby={id}>
       <div className="fsec-h">
         <h3 id={id}>
-          {fold ? (
-            <button type="button" className="fsec-tg" aria-expanded={shown} aria-controls={`${id}-body`} onClick={toggle}>
-              <Icon name="chev" size={14} />
-              {title}
-            </button>
-          ) : title}
+          {!fold ? title : held ? (
+            <span {...press} role="button" tabIndex={0} onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return;
+              // Space would scroll the form.
+              e.preventDefault();
+              toggle();
+            }}>
+              {inside}
+            </span>
+          ) : <button type="button" {...press}>{inside}</button>}
         </h3>
+        {noted && <Chip size="sm" id={`${id}-note`} className="fsec-note">{foldNote}</Chip>}
         {aside}
       </div>
       {hint && <div className="fsec-d" hidden={!shown}>{hint}</div>}
