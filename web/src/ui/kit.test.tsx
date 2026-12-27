@@ -419,6 +419,145 @@ describe('kit', () => {
     expect(await navigator.clipboard.readText()).toBe('key_4c1e');
   });
 
+  it('names the page by its label when the title holds more than the name, in the crumb line and for the shell', () => {
+    history.replaceState(null, '', '/#/evals/runs/run-q3');
+    const viewed = vi.fn();
+    const title = <><span className="mono">support-quality</span><span className="mono">run-q3</span></>;
+    const { container, rerender } = render(
+      <HeaderRoot.Provider value={{ viewed }}>
+        <PageHeader title={title} label="run-q3" crumbs={[{ label: 'Evals', href: '#/evals' }]} />
+      </HeaderRoot.Provider>,
+    );
+    expect(container.querySelector('.crumb-here')!.getAttribute('data-label')).toBe('run-q3');
+    expect(viewed.mock.calls).toEqual([[{ href: '#/evals/runs/run-q3', label: 'run-q3' }]]);
+    // The title is drawn whole all the same.
+    expect(container.querySelector('h1.title')!.textContent).toBe('support-qualityrun-q3');
+    // A label outranks a text title too, and the root is compared with it.
+    rerender(
+      <HeaderRoot.Provider value={{ viewed, root: { label: 'Evals', href: '#/evals' } }}>
+        <PageHeader title="All of the evals" label="Evals" />
+      </HeaderRoot.Provider>,
+    );
+    expect(container.querySelector('.hdr-crumbs')).toBeNull();
+    history.replaceState(null, '', '/');
+  });
+
+  it('draws two crumbs that open the same address without a React key warning', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { container } = render(<PageHeader title="Nightly answers"
+        crumbs={[{ label: 'Evals', href: '#/kit/rows' }, { label: 'Runs', href: '#/kit/rows' }]} />);
+      expect([...container.querySelectorAll('.hdr-crumbs a')].map((a) => a.textContent)).toEqual(['Evals', 'Runs']);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('ends the crumb line at its last link, with no dangling slash, while the page has no name', () => {
+    const line = (ui: ReactNode) => {
+      const { container, unmount } = render(ui);
+      const found = [...container.querySelector('.hdr-crumbs')!.children].map((c) => c.className);
+      unmount();
+      return found;
+    };
+    expect(line(<PageHeader title="" crumbs={[{ label: 'Models', href: '#/models' }]} />)).toEqual(['crumb']);
+    expect(line(<PageHeader title={<span />} crumbs={[{ label: 'Registry', href: '#/registry' }, { label: 'Models', href: '#/models' }]} />))
+      .toEqual(['crumb', 'sep', 'crumb']);
+    expect(line(<HeaderRoot.Provider value={{ root: { label: 'demo', href: '#/' } }}><PageHeader title="" /></HeaderRoot.Provider>))
+      .toEqual(['crumb-root']);
+    expect(line(<PageHeader title="large-1" crumbs={[{ label: 'Models', href: '#/models' }]} />)).toEqual(['crumb', 'sep', 'crumb-here']);
+  });
+
+  it('keeps the id of an id chip in a part of its own, so a long one is cut and the copy icon stays', () => {
+    render(<IdChip value="tr_8f3a61c2" />);
+    const chip = screen.getByRole('button', { name: 'Copy the id tr_8f3a61c2' });
+    expect([...chip.children].map((c) => `${c.tagName.toLowerCase()}.${c.getAttribute('class')}`)).toEqual(['span.idchip-v', 'svg.i s12']);
+    expect(chip.firstElementChild!.textContent).toBe('tr_8f3a61c2');
+  });
+
+  describe('an id chip', () => {
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const setClipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
+    const exec = (document as { execCommand?: unknown }).execCommand;
+    afterEach(() => {
+      vi.useRealTimers();
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+      (document as { execCommand?: unknown }).execCommand = exec;
+    });
+
+    it('says Copied in its tooltip as well as in its name, for 1.5 seconds', async () => {
+      vi.useFakeTimers();
+      setClipboard({ writeText: vi.fn(() => Promise.resolve()) });
+      render(<IdChip value="key_4c1e" label="key id" />);
+      const chip = screen.getByRole('button');
+      expect([chip.title, chip.getAttribute('aria-label')]).toEqual(['Copy the key id', 'Copy the key id key_4c1e']);
+      await act(async () => {
+        fireEvent.click(chip);
+      });
+      expect([chip.title, chip.getAttribute('aria-label')]).toEqual(['Copied', 'Copied key_4c1e']);
+      act(() => {
+        vi.advanceTimersByTime(1499);
+      });
+      expect(chip.title).toBe('Copied');
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect([chip.title, chip.getAttribute('aria-label')]).toEqual(['Copy the key id', 'Copy the key id key_4c1e']);
+    });
+
+    it('copies through a hidden field where the page has no clipboard, as on plain http', () => {
+      setClipboard(undefined);
+      let selected: string | undefined;
+      const execCommand = vi.fn(() => {
+        const field = document.activeElement as HTMLTextAreaElement;
+        selected = field.value.slice(field.selectionStart, field.selectionEnd);
+        return true;
+      });
+      (document as { execCommand?: unknown }).execCommand = execCommand;
+      render(<IdChip value="tr_8f3a61c2" />);
+      const chip = screen.getByRole('button');
+      chip.focus();
+      fireEvent.click(chip);
+      expect(execCommand.mock.calls).toEqual([['copy']]);
+      expect(selected).toBe('tr_8f3a61c2');
+      expect(chip.getAttribute('aria-label')).toBe('Copied tr_8f3a61c2');
+      expect(chip.querySelector('svg')!.innerHTML).not.toBe('');
+      // The field is gone and the focus is back on the chip.
+      expect(document.querySelector('textarea')).toBeNull();
+      expect(document.activeElement).toBe(chip);
+    });
+
+    it('falls back to the hidden field when the browser refuses the clipboard', async () => {
+      setClipboard({ writeText: vi.fn(() => Promise.reject(new Error('denied'))) });
+      const execCommand = vi.fn(() => true);
+      (document as { execCommand?: unknown }).execCommand = execCommand;
+      render(<IdChip value="tr_8f3a61c2" />);
+      fireEvent.click(screen.getByRole('button'));
+      expect(await screen.findByRole('button', { name: 'Copied tr_8f3a61c2' })).toBeTruthy();
+      expect(execCommand).toHaveBeenCalledTimes(1);
+    });
+
+    it('says Copy failed for 1.5 seconds when neither way copies', () => {
+      vi.useFakeTimers();
+      setClipboard(undefined);
+      for (const execCommand of [undefined, vi.fn(() => false), vi.fn(() => { throw new Error('no'); })]) {
+        (document as { execCommand?: unknown }).execCommand = execCommand;
+        const { unmount } = render(<IdChip value="tr_8f3a61c2" />);
+        const chip = screen.getByRole('button');
+        fireEvent.click(chip);
+        expect([chip.title, chip.getAttribute('aria-label')]).toEqual(['Copy failed', 'Copy failed tr_8f3a61c2']);
+        expect(chip.textContent).toBe('tr_8f3a61c2');
+        act(() => {
+          vi.advanceTimersByTime(1500);
+        });
+        expect([chip.title, chip.getAttribute('aria-label')]).toEqual(['Copy the id', 'Copy the id tr_8f3a61c2']);
+        unmount();
+      }
+    });
+  });
+
   it('draws an empty state as icon, title, one sentence, then the button and one quiet link', () => {
     const { container } = render(
       <EmptyState icon="pulse" title="No traces yet" action={<button type="button">Set up tracing</button>}

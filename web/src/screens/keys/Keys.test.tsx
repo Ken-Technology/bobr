@@ -37,13 +37,14 @@ const noQuotas: FixtureRoute = { method: 'GET', path: '/admin/v1/quotas', reply:
 const WHOLE_KEY = /bobr_[A-Za-z0-9]{40}/;
 
 describe('keys', () => {
-  it('opens under Spend > Keys and agents, with Connect an agent and New key in the header', async () => {
+  it('opens under Agents, with Connect an agent and New key in the header', async () => {
     renderWithApp({ routes: keyFixtures(), hash: '#/keys' });
     const side = await screen.findByRole('navigation', { name: 'Sections' });
-    expect(within(side).getByRole('link', { name: 'Spend' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('heading', { level: 1, name: 'Spend' })).toBeTruthy();
+    expect(within(side).getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
     const header = document.querySelector('header.hdr') as HTMLElement;
-    expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
+    // Agents has one tab, so the header draws no tab row.
+    expect(screen.queryByRole('navigation', { name: 'Agents' })).toBeNull();
     expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
     expect(within(header).getByRole('button', { name: 'New key' })).toBeTruthy();
     // No sub-tabs: the table is the whole page.
@@ -56,7 +57,7 @@ describe('keys', () => {
       expect(await screen.findByText('Only an admin sees which callers are keys.')).toBeTruthy();
       expect(screen.getByRole('table', { name: 'Keys and agents' })).toBeTruthy();
       const header = document.querySelector('header.hdr') as HTMLElement;
-      expect(within(header).getByRole('link', { name: 'Keys and agents' }).getAttribute('aria-current')).toBe('page');
+      expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeTruthy();
       expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
       expect(within(header).queryByRole('button', { name: 'New key' })).toBeNull();
       expect(reads(calls, '/admin/v1/keys')).toHaveLength(0);
@@ -64,10 +65,11 @@ describe('keys', () => {
     });
   }
 
-  it('is a tab of Spend', async () => {
+  it('opens from Agents in the sidebar, and is no tab of Spend', async () => {
     const { user } = renderWithApp({ routes: keyFixtures(), hash: '#/spend' });
     const tabs = await screen.findByRole('navigation', { name: 'Spend' });
-    await user.click(within(tabs).getByRole('link', { name: 'Keys and agents' }));
+    expect(within(tabs).queryByRole('link', { name: 'Keys and agents' })).toBeNull();
+    await user.click(within(screen.getByRole('navigation', { name: 'Sections' })).getByRole('link', { name: 'Agents' }));
     expect(window.location.hash).toBe('#/keys');
     expect(await shown()).toBeTruthy();
   });

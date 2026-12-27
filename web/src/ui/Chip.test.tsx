@@ -40,6 +40,12 @@ describe('the measure chips', () => {
     expect(chip.querySelector('svg')).not.toBeNull();
   });
 
+  it('says one token, not one tokens', () => {
+    render(<TokensChip n={1} />);
+    const chip = screen.getByText('1');
+    expect([chip.title, chip.textContent]).toEqual(['1 token', '1 token']);
+  });
+
   it('writes a cost as money with no icon, red when it is the row\'s problem', () => {
     const { rerender } = render(<CostChip usd={0.0042} />);
     expect(screen.getByText('$0.0042').className).toBe('chip');

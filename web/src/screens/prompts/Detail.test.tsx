@@ -56,6 +56,15 @@ describe('prompt detail', () => {
     await waitFor(() => expect(title.textContent).toBe('support/reply-systemtextproduction v1staging v2'));
   });
 
+  // The title holds the name, the type and the label chips; the crumb line, and the shell's list of viewed pages, name the prompt.
+  it("ends the crumb line with the prompt's name alone, not the name glued to its type and labels", async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts/billing%2Finvoice-note' });
+    await waitFor(() => expect(document.querySelector('.pr-title')!.textContent).toMatch(/^billing\/invoice-notetext./));
+    const line = document.querySelector('.hdr .hdr-crumbs')!;
+    const read = [...line.children].map((c) => c.getAttribute('data-label') ?? c.textContent).join(' ');
+    expect(read).toMatch(/(^| )Prompts \/ billing\/invoice-note$/);
+  });
+
   it('shows a version picked from the list, with its variables, examples and stats', async () => {
     const { user } = renderWithApp({ routes: promptFixtures(), hash: REPLY });
     await waitFor(() => expect(versionLink(1)).toBeTruthy());
