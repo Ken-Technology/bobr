@@ -356,7 +356,7 @@ function Placeholder({ path }: { path: string }) {
   return (
     <>
       <PageHeader title="Not found" />
-      <EmptyState title="Nothing here" action={<a className="link" href={href('inbox')}>Go to Inbox</a>} />
+      <EmptyState title="Nothing here" action={<a className="btn out sm" href={href('home')}>Go to Home</a>} />
     </>
   );
 }
