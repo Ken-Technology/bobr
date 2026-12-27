@@ -6,8 +6,10 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { renderWithApp } from '../../test/render';
 import type { FixtureRoute } from '../../fixtures/transport';
+import { NONE } from '../../lib/format';
 import { findScreen } from '../../shell/screens';
 import { fixtures as registry } from '../registry/fixtures';
+import { perCall } from './Detail';
 import { promptFixtures } from './fixtures';
 import { NOT_LOADED } from './shared/CodeEditor';
 
@@ -35,6 +37,19 @@ async function editorText(label: string): Promise<string> {
   return view!.state.doc.toString();
 }
 
+// cellsOf are a table row's cells as a person reads them on a wide screen: without the header a phone row
+// writes before a value (.dtbl-lbl), which a wide screen hides.
+function cellsOf(row: Element): string[] {
+  return [...row.querySelectorAll('th,td')].map((c) => {
+    const copy = c.cloneNode(true) as Element;
+    copy.querySelectorAll('.dtbl-lbl').forEach((l) => l.remove());
+    return copy.textContent ?? '';
+  });
+}
+
+// What a screen reader hears before the header's version chip.
+const SHOWN = 'The version shown: ';
+
 const versionLink = (n: number) => document.querySelector<HTMLAnchorElement>(`a.pr-ver[href$="version=${n}"]`)!;
 
 describe('prompt detail', () => {
@@ -53,10 +68,13 @@ describe('prompt detail', () => {
     expect(await editorText('Template')).toBe('You reply for {{product}}. The customer is {{customer_name}} on the {{plan}} plan.');
     // The header: the name alone in the title, then the version shown, the type and the label chips.
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('support/reply-system');
-    await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toBe('v3textproduction v1staging v2'));
-    // The version shown is a chip in the code font.
+    await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toBe(`${SHOWN}v3textproduction v1staging v2`));
+    // The version shown is a chip in the code font. What it is, is said to a screen reader in words, not in a tooltip.
     const chip = document.querySelector('.hdr .pr-hstate')!.firstElementChild!;
-    expect([chip.textContent, chip.classList.contains('chip'), chip.classList.contains('mono')]).toEqual(['v3', true, true]);
+    expect([chip.textContent, chip.classList.contains('chip'), chip.classList.contains('mono'), chip.getAttribute('title')]).toEqual([`${SHOWN}v3`, true, true, null]);
+    expect(chip.querySelector('.sr')!.textContent).toBe(SHOWN);
+    // The labels are names, not states: none is green.
+    expect(document.querySelectorAll('.hdr .pill.gr')).toHaveLength(0);
   });
 
   it("writes the name alone in the title and at the end of the breadcrumb line, under the project, the section and the list", async () => {
@@ -67,7 +85,7 @@ describe('prompt detail', () => {
     expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Operations', 'Prompts']);
     expect(within(nav).getByRole('link', { name: 'Prompts' }).getAttribute('href')).toBe('#/prompts');
     expect(nav.querySelector('.crumb-here')?.getAttribute('data-label')).toBe('billing/invoice-note');
-    await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toMatch(/^v\d+text/));
+    await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toMatch(/v\d+text/));
   });
 
   it('shows a version picked from the list, with its variables, examples and stats', async () => {
@@ -77,9 +95,13 @@ describe('prompt detail', () => {
     expect(window.location.hash).toBe(`${REPLY}?version=1`);
     await waitFor(async () => expect(await editorText('Template')).toBe(V1));
     // The header's chip follows the version shown.
-    expect(document.querySelector('.hdr .pr-hstate')!.firstElementChild!.textContent).toBe('v1');
+    expect(document.querySelector('.hdr .pr-hstate')!.firstElementChild!.textContent).toBe(`${SHOWN}v1`);
     const vars = screen.getByRole('table', { name: 'Variables' });
-    expect([...vars.querySelectorAll('tbody tr')].map((r) => r.textContent)).toEqual(['productYesThe product the customer uses', 'customer_nameYes']);
+    // The kit's table: a value there is none of is its dash, in every cell.
+    expect(vars.classList.contains('dtbl')).toBe(true);
+    expect([...vars.querySelectorAll('tbody tr')].map(cellsOf)).toEqual([
+      ['product', NONE, NONE, 'The product the customer uses'], ['customer_name', NONE, NONE, NONE],
+    ]);
     expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 1,200 calls, 12 errors (1.0%), $0.0020 per call, p50 950 ms');
 
     await user.click(versionLink(2));
@@ -87,11 +109,19 @@ describe('prompt detail', () => {
     expect(within(screen.getByRole('table', { name: 'Examples' })).getByText('product: Kite, customer_name: Lee')).toBeTruthy();
   });
 
-  it('shows a chat prompt one message at a time, and a placeholder by name', async () => {
+  it("shows a chat prompt one message at a time as the kit's message cards, and a placeholder by name", async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts/support%2Ftriage' });
-    expect(await editorText('Message 1, system')).toContain('Answer with one word.');
-    expect(await editorText('Message 3, user')).toBe('{{message}}');
-    expect(screen.getByText('{placeholder: history}')).toBeTruthy();
+    const messages = await screen.findByRole('group', { name: 'Messages' });
+    const cards = [...messages.querySelectorAll<HTMLElement>('.msg')];
+    expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Message 1, system', 'Message 3, user']);
+    expect(cards[0].textContent).toContain('System');
+    expect(cards[0].textContent).toContain('Answer with one word.');
+    expect(cards[1].textContent).toContain('{{message}}');
+    const slot = messages.querySelector('.pr-ph')!;
+    // Only a placeholder named messages takes the caller's messages; the page says what this one gets.
+    expect(slot.textContent).toBe('PlaceholderhistoryNothing fills this name at the gateway');
+    // The slot sits between the two messages, where the prompt holds it.
+    expect([...messages.children].map((c) => c.className.split(' ')[0])).toEqual(['msg', 'pr-ph', 'msg']);
   });
 
   it('shows a deleted version as deleted, with no link to open it', async () => {
@@ -101,14 +131,16 @@ describe('prompt detail', () => {
     const deleted = within(list).getByText('v2').closest('.pr-ver')!;
     expect(deleted.tagName).toBe('DIV');
     expect(deleted.className).toBe('pr-ver del');
-    expect(deleted.textContent).toContain('deleted');
+    // Deleted is a state: the kit's mark for what is off, with its word, and not an amber pill.
+    const mark = deleted.querySelector('.si-w')!;
+    expect([mark.getAttribute('data-tone'), mark.textContent, deleted.querySelector('.pill.am')]).toEqual(['off', 'Deleted', null]);
     expect(deleted.textContent).toContain('Not used yet');
     expect([...list.querySelectorAll('a.pr-ver')].map((a) => a.getAttribute('href'))).toEqual([
       '#/prompts/onboarding%2Fwelcome?version=3', '#/prompts/onboarding%2Fwelcome?version=1',
     ]);
   });
 
-  it('loads older versions with More', async () => {
+  it('loads older versions with Load more, as the kit names it', async () => {
     const paged: FixtureRoute = {
       method: 'GET',
       path: '/admin/v1/prompts/support%2Freply-system/versions',
@@ -119,10 +151,10 @@ describe('prompt detail', () => {
     };
     const { user, calls } = renderWithApp({ routes: [paged, ...promptFixtures()], hash: REPLY });
     const list = await screen.findByRole('region', { name: 'Versions' });
-    await user.click(await within(list).findByRole('button', { name: 'More' }));
+    await user.click(await within(list).findByRole('button', { name: 'Load more' }));
     expect(await within(list).findByText('Reason 1')).toBeTruthy();
     expect(calls.find((c) => c.query.get('before'))!.query.get('before')).toBe('2');
-    expect(within(list).queryByRole('button', { name: 'More' })).toBeNull();
+    expect(within(list).queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
   it('diffs two versions side by side, with what changed marked and both versions\' stats', async () => {
@@ -145,7 +177,7 @@ describe('prompt detail', () => {
     expect(changed('Version 2')).toBe('reply');
 
     const stats = screen.getByRole('table', { name: 'Stats of both versions' });
-    const row = (label: string) => [...within(stats).getByText(label).closest('tr')!.querySelectorAll('td')].map((td) => td.textContent);
+    const row = (label: string) => cellsOf(within(stats).getByText(label).closest('tr')!);
     expect(row('Cost per call')).toEqual(['Cost per call', '$0.0020', '$0.0030']);
     expect(row('Calls, 7 days')).toEqual(['Calls, 7 days', '1,200', '300']);
     expect(row('Errors per call')).toEqual(['Errors per call', '1.0%', '2.0%']);
@@ -163,12 +195,30 @@ describe('prompt detail', () => {
     }
   });
 
-  it('names the variables a version adds, and shows - for a version with no calls', async () => {
+  it("names the variables a version adds, and shows the table's dash, never a minus sign, where there is no value", async () => {
     renderWithApp({ routes: promptFixtures(), hash: `${REPLY}?tab=diff` });
-    const added = await screen.findByText('variables added');
+    const added = await screen.findByText('Variables added');
     expect(added.nextElementSibling!.textContent).toBe('plan');
+    const removed = screen.getByText('Variables removed').nextElementSibling!;
+    expect([removed.textContent, removed.className]).toEqual([NONE, 'none']);
     const stats = screen.getByRole('table', { name: 'Stats of both versions' });
-    expect([...within(stats).getByText('Cost per call').closest('tr')!.querySelectorAll('td')].map((td) => td.textContent)).toEqual(['Cost per call', '$0.0030', '-']);
+    expect(stats.classList.contains('dtbl')).toBe(true);
+    const cost = within(stats).getByText('Cost per call').closest('tr')!;
+    expect(cellsOf(cost)).toEqual(['Cost per call', '$0.0030', NONE]);
+    expect(cost.querySelectorAll('th,td')[2].querySelector('.none')).toBeTruthy();
+    expect(perCall(undefined, () => 'x')).toBe(NONE);
+  });
+
+  it("picks the versions to compare with the kit's select", async () => {
+    renderWithApp({ routes: promptFixtures(), hash: `${REPLY}?tab=diff` });
+    const to = await screen.findByLabelText('To');
+    expect([to.tagName, to.classList.contains('sel-in'), screen.getByLabelText('From').classList.contains('sel-in')]).toEqual(['SELECT', true, true]);
+  });
+
+  it('says there is nothing to compare for a prompt with one version, in a title with no period', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts/support%2Ftone?tab=diff' });
+    const title = await screen.findByText('Nothing to compare yet');
+    expect(title.closest('.empty')!.textContent).toContain('This prompt has one version.');
   });
 
   it('lists what uses the prompt, each operation linked', async () => {
@@ -193,7 +243,7 @@ describe('prompt detail', () => {
       await waitFor(() => expect(nav.textContent).toContain('production v1staging v2'));
       // The header keeps the name, the version and the type; it has no room for the labels.
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('support/reply-system');
-      await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toBe('v3text'));
+      await waitFor(() => expect(document.querySelector('.hdr .pr-hstate')?.textContent).toBe(`${SHOWN}v3text`));
       expect(document.querySelector('.hdr')!.querySelector('.tabs')).toBeNull();
       await user.click(within(nav).getByRole('link', { name: 'Used by' }));
       expect(window.location.hash).toBe(`${REPLY}?tab=bindings`);
@@ -203,21 +253,22 @@ describe('prompt detail', () => {
     }
   });
 
-  // Four columns squeeze a description to a word a line on a phone: each variable is a block instead.
-  it('shows each variable as a block on a phone, its name and default over its description', async () => {
-    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(max-width: 767px)', addEventListener() {}, removeEventListener() {} })));
-    try {
-      renderWithApp({ routes: promptFixtures(), hash: '#/prompts/billing%2Finvoice-note' });
-      const vars = await screen.findByRole('list', { name: 'Variables' });
-      expect(screen.queryByRole('table', { name: 'Variables' })).toBeNull();
-      const blocks = within(vars).getAllByRole('listitem');
-      expect(blocks.map((b) => [...b.children].map((c) => c.textContent))).toEqual([
-        ['invoice_idrequired', 'The invoice number'],
-        ['toneoptionaldefault plain'],
-      ]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  // Four columns squeeze a description to a word a line on a phone. The kit's table lays each row out there as its
+  // name with the Optional pill at its end, then the other cells under it, each after its header.
+  it("lists a version's variables in the kit's table, which a phone reads as a name and its lines", async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompts/billing%2Finvoice-note' });
+    const vars = await screen.findByRole('table', { name: 'Variables' });
+    expect(vars.classList.contains('dtbl')).toBe(true);
+    const rows = [...vars.querySelectorAll('tbody tr')];
+    expect(rows.map(cellsOf)).toEqual([
+      ['invoice_id', NONE, NONE, 'The invoice number'],
+      ['tone', 'Optional', 'plain', NONE],
+    ]);
+    // The pill is the row's end cell on a phone with no header before it; Default and Description carry theirs there.
+    const cells = [...rows[1].querySelectorAll('td')];
+    expect(cells[0].classList.contains('dtbl-aside')).toBe(true);
+    expect(cells.map((c) => [c.querySelector('.dtbl-lbl')!.textContent, c.classList.contains('dtbl-named')])).toEqual([['Optional', false], ['Default', true], ['Description', true]]);
+    expect(screen.queryByRole('list', { name: 'Variables' })).toBeNull();
   });
 
   it('links Edit to the editor, and Try to the playground at the version shown', async () => {
@@ -237,16 +288,33 @@ describe('prompt detail', () => {
     await waitFor(() => expect(screen.getByRole('link', { name: 'Try' }).getAttribute('href')).toBe('#/playground?prompt=support%2Freply-system&version=1'));
   });
 
-  it('says when the prompt does not exist', async () => {
+  it('says when the prompt does not exist, as a missing run does: the empty state with the way back, no tabs and no Edit', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts/support%2Fnope' });
-    expect(await screen.findByText('prompt support/nope does not exist')).toBeTruthy();
+    const box = (await screen.findByText('No prompt named support/nope')).closest('.empty') as HTMLElement;
+    expect(within(box).getByRole('link', { name: 'All prompts' }).getAttribute('href')).toBe('#/prompts');
+    // A person who may write prompts can start it from here.
+    expect(within(box).getByRole('link', { name: 'Start it as a new prompt' }).getAttribute('href')).toBe('#/prompt-edit/support%2Fnope');
+    expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
+    expect(document.querySelector('.hdr .tabs')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('offers a reader no way to start a prompt that does not exist', async () => {
+    const reader: FixtureRoute = { method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role: 'read' } }) };
+    renderWithApp({ routes: [reader, ...promptFixtures()], hash: '#/prompts/support%2Fnope' });
+    const box = (await screen.findByText('No prompt named support/nope')).closest('.empty') as HTMLElement;
+    expect(within(box).queryByRole('link', { name: 'Start it as a new prompt' })).toBeNull();
   });
 
   it('removes a label with an empty note, sent as no header', async () => {
     const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: '#/prompts/onboarding%2Fwelcome?tab=labels' });
     await user.click(await screen.findByRole('button', { name: 'Remove staging' }));
     expect(screen.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
-    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    // The kit's confirm dialog: named by its question, Cancel then the one button that removes.
+    const dialog = screen.getByRole('dialog', { name: 'Remove staging from onboarding/welcome?' });
+    expect([...dialog.querySelectorAll('.dlg-f button')].map((b) => b.textContent)).toEqual(['Cancel', 'Remove label']);
+    expect(dialog.textContent).toContain('Calls that ask for onboarding/welcome@staging will find no version.');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove label' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove staging' })).toBeNull());
     const del = calls.find((c) => c.method === 'DELETE')!;
     expect(del.path).toBe('/admin/v1/prompts/onboarding%2Fwelcome/labels/staging');
@@ -261,11 +329,11 @@ describe('prompt detail', () => {
     const { user, calls } = renderWithApp({ routes: promptFixtures(), hash: `${REPLY}?tab=labels` });
     await user.click(await screen.findByRole('button', { name: 'Remove production' }));
     await user.type(screen.getByLabelText('Note (optional)'), 'Clean up');
-    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await user.click(screen.getByRole('button', { name: 'Remove label' }));
     expect(await screen.findByText('operation support.reply binds support/reply-system@production')).toBeTruthy();
     expect(calls.find((c) => c.method === 'DELETE')!.headers['X-Bobr-Reason']).toBe('Clean up');
     // A refusal keeps the panel open and says no toast.
-    expect(screen.getByRole('complementary', { name: 'Remove production from support/reply-system' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Remove production from support/reply-system?' })).toBeTruthy();
     expect(screen.queryByText(/^Removed the label /)).toBeNull();
   });
 
@@ -286,9 +354,9 @@ describe('prompt detail', () => {
       expect(box.textContent).toContain('Calls that ask for this prompt by label find no version.');
       expect(screen.getAllByRole('button', { name: 'Move a label' })).toHaveLength(1);
       // The header holds the version and the type, and no label.
-      expect(document.querySelector('.hdr .pr-hstate')!.textContent).toBe('v1text');
+      expect(document.querySelector('.hdr .pr-hstate')!.textContent).toBe(`${SHOWN}v1text`);
       await user.click(within(box).getByRole('button', { name: 'Move a label' }));
-      expect(screen.getByRole('complementary', { name: /^Move a label of / })).toBeTruthy();
+      expect(screen.getByRole('dialog', { name: /^Move a label of / })).toBeTruthy();
     });
 
     it('offers a reader no button there', async () => {

@@ -820,7 +820,7 @@ describe('operation page in words', () => {
       "Runs the operation's settings.", 'Model small-1, Capture off', 'Cache set',
     ]);
     noJson(ab);
-    const type = () => [...document.querySelectorAll('.props > div')].find((d) => d.querySelector('dt')?.textContent === 'Type')?.querySelector('dd')?.textContent;
+    const type = () => [...document.querySelectorAll('header.hdr .hdr-facts .op-fl')].find((l) => l.textContent === 'Type')?.nextElementSibling?.textContent;
     expect(type()).toBe('Transcription (speech to text)');
     cleanup();
 

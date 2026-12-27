@@ -250,6 +250,12 @@ const PATHS: Path[] = [
 
   // Connect an agent, a client's sheet over the grid: web/src/screens/agents.
   { screen: 'agents', name: 'connect an agent', route: '#/agents?connect=claude-code', open: () => dialog('Connect Claude Code') },
+  // The prompt screens: web/src/screens/prompts, prompt-editor and playground.
+  { screen: 'prompts', name: "move a prompt's label", route: '#/prompts/support%2Freply-system?tab=labels',
+    open: (u) => pressThen(u, 'Move a label', 'Move a label of support/reply-system') },
+  { screen: 'prompt-editor', name: 'new prompt', route: '#/prompt-edit', open: () => dialog('New prompt') },
+  { screen: 'playground', name: 'load the variables from a call', route: '#/playground?prompt=support%2Freply-system&version=1&op=support.reply',
+    open: (u) => pressThen(u, 'Load from call', 'Load from a call of support.reply') },
 ];
 
 describe('every create and edit path opens on a form', () => {

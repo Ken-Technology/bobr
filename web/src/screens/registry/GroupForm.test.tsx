@@ -136,9 +136,9 @@ async function editGroup(user: UserEvent, group: string): Promise<HTMLElement> {
   return drawer;
 }
 
-// review presses Review changes, waits for the dry run's answer and returns the lines it says.
-async function review(user: UserEvent, drawer: HTMLElement): Promise<string[]> {
-  await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+// review presses Review changes (Review and create on a new group), waits for the dry run's answer and returns the lines it says.
+async function review(user: UserEvent, drawer: HTMLElement, label: 'Review changes' | 'Review and create' = 'Review changes'): Promise<string[]> {
+  await user.click(within(drawer).getByRole('button', { name: label }));
   await within(drawer).findByText(/dry run/);
   return linesOf(drawer);
 }
@@ -170,7 +170,7 @@ describe('group form', () => {
     await user.click(await within(drawer).findByRole('option', { name: /^small-1/ }));
     await user.selectOptions(within(drawer).getByRole('combobox', { name: 'Thinking' }), 'high');
 
-    const lines = await review(user, drawer);
+    const lines = await review(user, drawer, 'Review and create');
     expectWords(lines);
     expect(lines.join(' ')).toContain('small-1');
     const spec = { settings: { model: 'small-1', thinking: 'high' } };
@@ -240,7 +240,7 @@ describe('group form', () => {
     const { user, calls } = renderWithApp({ routes: serve(objects()), hash: '#/operations' });
     const drawer = await editGroup(user, 'support');
     await user.type(within(drawer).getByRole('spinbutton', { name: 'Max tokens' }), '-5');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review changes' }));
     expect(footerAlert(drawer)).toBe('Max tokens is a whole number, 0 or more.');
     expect(errorOf(drawer, 'max_tokens')).toBe('Max tokens is a whole number, 0 or more.');
     expect(puts(calls)).toHaveLength(0);
@@ -283,7 +283,7 @@ describe('group form', () => {
     const drawer = await screen.findByRole('dialog', { name: 'New group' });
     unfold(drawer);
     await user.type(within(drawer).getByLabelText('Name'), 'billing');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
+    await user.click(within(drawer).getByRole('button', { name: 'Review and create' }));
     // A new group's review reviews the group: nothing of it changes yet.
     const review = await screen.findByRole('dialog', { name: 'Review the group' });
     await within(review).findByText(/dry run/);
@@ -302,7 +302,7 @@ describe('group form', () => {
     await user.type(within(drawer).getByRole('combobox', { name: 'Owners' }), 'team-billing{Enter}');
     await review(user, drawer);
     await user.click(screen.getByRole('button', { name: 'Save group' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /^Review (changes|the group)$/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Review changes' })).toBeNull());
     expect(bodyOf(puts(calls).at(-1)!)).toEqual({
       spec: { owners: ['ana@example.com', 'team-billing'], future_top: { tier: 'gold' } },
       expected_version: 2,

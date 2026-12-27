@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The templates New operation starts from; OperationForm.tsx offers them as cards. A template is a filled form: it
-// sets the type and the settings that make the shape. It names no model (the group, the project defaults or the
+// sets the type and the settings that make the shape. Its card says one sentence, so the cards are even in height,
+// and has an icon of its own. It names no model (the group, the project defaults or the
 // person does) and no group (the editor sets it: the group it was opened for, else unsorted, where an operation
 // needs no group object). name is the name the form suggests, which stays editable; no name is one the demo uses.
 import type { OperationSpec } from '../../api/types';
@@ -14,6 +15,8 @@ export interface OperationTemplate {
   hint: string;
   icon: IconName;
   name: string;
+  // note is one sentence the form opened from the template says over its fields: what the card had no room for.
+  note?: string;
   initial: Omit<OperationSpec, 'group'>;
   // needs: the card can be picked only on a project that has a model of this type. Without one the operation's
   // calls have nothing to run on, so the card is drawn off and says what it needs.
@@ -34,17 +37,18 @@ export const OPERATION_TEMPLATES: OperationTemplate[] = [
     initial: { type: 'chat', settings: { thinking: 'none', max_tokens: 16, temperature: 0, cache: { response: true } } },
   },
   {
-    // It has no schema of its own: the Structured output suite template checks the shape.
-    key: 'extraction', title: 'Extraction', hint: 'Fields out of a text, as JSON. The Structured output suite template checks their shape.',
-    icon: 'table', name: 'docs.extract',
+    // It has no schema of its own: the Structured output suite template checks the shape, which its form says.
+    key: 'extraction', title: 'Extraction', hint: 'Fields out of a text, as JSON.', icon: 'braces', name: 'docs.extract',
+    note: 'An operation holds no schema: the Structured output suite template checks the shape of the fields.',
     initial: { type: 'chat', settings: { thinking: 'low', max_tokens: 2048, temperature: 0, cache: { response: true } } },
   },
   {
-    key: 'embedding', title: 'Embedding', hint: 'Text in, a vector out, for search.', icon: 'grid', name: 'docs.embed',
+    key: 'embedding', title: 'Embedding', hint: 'Text in, a vector out, for search.', icon: 'hash', name: 'docs.embed',
     initial: { type: 'embedding', settings: { cache: { response: true } } },
   },
   {
-    key: 'rerank', title: 'Rerank', hint: 'Orders results by how well they answer.', icon: 'filter', name: 'docs.rerank',
+    // The kit's list icon is named tree.
+    key: 'rerank', title: 'Rerank', hint: 'Orders results by how well they answer.', icon: 'tree', name: 'docs.rerank',
     initial: { type: 'rerank' },
   },
   {
@@ -52,7 +56,7 @@ export const OPERATION_TEMPLATES: OperationTemplate[] = [
     initial: { type: 'chat', settings: { thinking: 'high', max_tokens: 8192 } },
   },
   {
-    key: 'judge', title: 'Judge', hint: 'Grades an answer for an eval. Runs on a model of type evaluation.', icon: 'scale', name: 'evals.grade',
+    key: 'judge', title: 'Judge', hint: 'Grades an answer for an eval.', icon: 'scale', name: 'evals.grade',
     initial: { type: 'evaluation', settings: { thinking: 'low', max_tokens: 512, temperature: 0 } },
     needs: 'evaluation',
   },
