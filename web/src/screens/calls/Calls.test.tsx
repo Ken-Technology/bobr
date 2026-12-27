@@ -1626,6 +1626,21 @@ describe('call panel details', () => {
     expect(screen.getByText('left out for an input of about 500 tokens: fake-a small-1 (max_input_tokens 300)')).toBeTruthy();
   });
 
+  it("keeps a failed attempt's time plain beside its mark, and red only when it was slow, as in the list", async () => {
+    const S = '0193a1b2-0000-7000-8000-0000000000e1';
+    const S1 = row({ id: S, call_id: S, status: 'error', error_kind: 'rate_limit', http_status: 429, finish_reason: '', latency_ms: 180, cost_usd: 0 });
+    const S2 = row({ id: '0193a1b2-0000-7000-8000-0000000000e2', call_id: S, attempt: 2, latency_ms: 12000 });
+    renderWithApp({ routes: [{ method: 'GET', path: `/admin/v1/calls/${S}`, reply: () => ({ body: { call_id: S, attempts: [S1, S2] } }) }, ...detail], hash: `#/calls/${S}` });
+    const ledger = within(await screen.findByRole('region', { name: 'Attempts' }));
+    const chip = (text: string) => ledger.getByText(text).closest('.chip')!;
+    // The attempt's mark says that it failed: its time is a plain chip beside it, and only its reason is red.
+    expect(within(ledger.getByText('Attempt 1, tier 0').nextElementSibling as HTMLElement).getByText('Error').getAttribute('data-tone')).toBe('fail');
+    expect(chip('180 ms').classList.contains('fail')).toBe(false);
+    expect(chip('Rate limit (429)').classList.contains('fail')).toBe(true);
+    // A slow attempt's time is red by the list's own rule (5 s and up), whether it answered or not.
+    expect(chip('12 s').classList.contains('fail')).toBe(true);
+  });
+
   // The gateway keeps text only for an answer: a failed call's note says how it ended, not that capture was off.
   it('says a failed call failed, where an answered one had capture off', async () => {
     const failed: FixtureRoute[] = [
@@ -1848,7 +1863,7 @@ describe('call peek', () => {
     expect(within(first).getByRole('link', { name: 'fake-a' }).getAttribute('href')).toBe('#/vendors/fake-a');
     expect(within(first).getByText('a-large')).toBeTruthy();
     expect(within(first).getByText('Empty answer').classList.contains('fail')).toBe(true);
-    expect(within(first).getByText('180 ms').classList.contains('fail')).toBe(true);
+    expect(within(first).getByText('180 ms').classList.contains('fail')).toBe(false);   // its mark says that it failed
     const second = within(ledger).getByText('Attempt 2, tier 1').nextElementSibling as HTMLElement;   // tiers count from 0, as the list counts them
     expect(within(second).getByText('Success')).toBeTruthy();
     expect(within(second).getByText('Cut off at the token limit.')).toBeTruthy();
@@ -1999,8 +2014,9 @@ describe('call under a holder', () => {
 
   it("adds no second list of attempts, and keeps the attempts' own lines under Attributes", async () => {
     answer(D1, D2);
-    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} open={['attributes']} /></StepHolder.Provider></SessionProvider>);
-    const attributes = await screen.findByRole('region', { name: 'Attributes' });
+    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} tab="attributes" /></StepHolder.Provider></SessionProvider>);
+    const attributes = await screen.findByRole('tabpanel');
+    expect(attributes.getAttribute('data-step')).toBe('attributes');
     expect(screen.getByText("the trace's attempts")).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Attempts' })).toBeNull();
     expect(within(attributes).getByRole('heading', { name: 'Attempt notes' })).toBeTruthy();
@@ -2015,8 +2031,9 @@ describe('call under a holder', () => {
 
   it('draws no notes when no attempt has a line of its own', async () => {
     answer(D2);
-    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} open={['attributes']} /></StepHolder.Provider></SessionProvider>);
-    const attributes = await screen.findByRole('region', { name: 'Attributes' });
+    render(<SessionProvider><StepHolder.Provider value={held}><CallStep id={D} tab="attributes" /></StepHolder.Provider></SessionProvider>);
+    const attributes = await screen.findByRole('tabpanel');
+    expect(attributes.getAttribute('data-step')).toBe('attributes');
     expect(within(attributes).getByText('Tokens')).toBeTruthy();
     expect(within(attributes).queryByRole('heading', { name: /Attempt/ })).toBeNull();
   });

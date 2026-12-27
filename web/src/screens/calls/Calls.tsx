@@ -8,7 +8,8 @@
 //
 // It is built as the trace list is (screens/traces/TraceList.tsx), from the kit's parts and nothing of its own:
 //   PeekLayout     holds the toolbar and the list. The toolbar goes in its toolbar slot.
-//   Toolbar        the saved view, the range, the scope, the search, Add filter, then columns and row height.
+//   Toolbar        the scope, the saved view, the range, the search, Add filter, then columns and row height: the
+//                  kit's one order, in which the parts are written here too.
 //   ListBody       the list's skeleton, error, empty and filtered-empty states, its count and Load more.
 //   DataTable      the rows: the status mark first, the operation, then chips for one call's measures.
 //   CallPanel      the open call, the layout's peek: beside the list, and over it on a phone.
@@ -390,6 +391,8 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
   const toolbar = (
     <Toolbar label="Calls" end={<><ColumnsMenu {...cols.menu} /><LayoutMenu density={density} onDensity={setDensity} /></>}
       summary={`${viewName} · ${rangeName}`} onSummary={close}>
+      <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
+        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
       <ViewPicker views={saved.map((v) => ({ name: v.name, owner: v.owner, preset: isPreset(v) }))} me={me} canChange={can(session, 'change')}
         current={view} dirty={dirty} defaultLabel={ALL} onDefault={() => navigate(callHref(openId, []))} error={views.error}
         // A name is one view on every page, and the person's own opens before a shared one: a name another
@@ -420,8 +423,6 @@ export function Calls({ openId, query }: { openId?: string; query: URLSearchPara
       <RangeChip label="Time range" value={dates ? 'dates' : range.value} options={ranges}
         onCustom={(since, until) => go({ range: undefined, since, until })}
         onChange={(r) => r !== 'dates' && go({ range: r === '24h' ? undefined : r, since: undefined, until: undefined })} />
-      <Segmented<Show> className="pk-hide" label="Scope" value={show} onChange={setShow}
-        options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} />
       <Search q={place.q} error={refusedRange ? undefined : refusedLine(list.refused)} onApply={search} onOpen={openTyped} />
       {/* The field shows one term of the filter: that one has no chip. Another term of its shape is a chip. The
           builder's text starts with q, so a term has the place there it has in q. */}

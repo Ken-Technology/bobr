@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { messagesOf, StepFrame, StepHolder, StepSection, stepTabOf, TextSection } from './CallParts';
 import type { Turn } from './capture';
@@ -24,87 +24,68 @@ function frame(props: Partial<Parameters<typeof StepFrame>[0]> = {}) {
     </StepFrame>
   );
 }
-// fold is a section's own title button, which folds it: the jump link of a section with no count has the same name.
-const fold = (name: string) => within(screen.getByRole('region', { name })).getByRole('button', { name });
-const isOpen = (name: string) => fold(name).getAttribute('aria-expanded') === 'true';
-// The jump links are a nav, not tabs: every section stays on the page. A link's name starts with its section's
-// and may end with a count: "Input 3".
-const strip = () => screen.getByRole('navigation', { name: 'Step sections' });
-const tab = (name: string) => within(strip()).getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) });
-const tabs = () => within(strip()).getAllByRole('button').map((t) => t.textContent);
-// marked says a link is the one of the section being read.
-const marked = (name: string) => tab(name).getAttribute('aria-current');
+// The tabs are real tabs: one panel shows at a time. A tab's name starts with its panel's and may end with a
+// count: "Input 3".
+const strip = () => screen.getByRole('tablist', { name: 'Step sections' });
+const tab = (name: string) => within(strip()).getByRole('tab', { name: new RegExp(`^${name}( \\d+)?$`) });
+const tabs = () => within(strip()).getAllByRole('tab').map((t) => t.textContent);
+const picked = () => within(strip()).getAllByRole('tab').filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.textContent);
+const shown = () => screen.getAllByRole('tabpanel').map((p) => p.getAttribute('data-step'));
 
 describe('StepFrame', () => {
-  it('names the step, shows its chips, and opens Input and Output with Attributes and Feedback folded', () => {
+  it('names the step, shows its chips, and opens on Input with a count in each tab that has one', () => {
     render(frame());
     expect(screen.getByRole('heading', { name: 'support.reply', level: 2 })).toBeTruthy();
     expect(screen.getByText('1.2 s')).toBeTruthy();
-    // Every tab says how much its section holds, as its caller counted it. Input holds three cards (the thinking
-    // is folded away); Output is text the parser could not read, so it has no messages to count.
-    expect(tabs()).toEqual(['Input 3', 'Output', 'Attributes 4', 'Feedback 0']);
-    expect(['Input', 'Output', 'Attributes', 'Feedback'].map(isOpen)).toEqual([true, true, false, false]);
-    expect(marked('Input')).toBe('true');
+    // Every tab says how much its panel holds, as its caller counted it. Input holds three cards (the thinking
+    // is folded away); Output is text the parser could not read, so it has no messages to count; a tab that
+    // holds nothing to count has no number.
+    expect(tabs()).toEqual(['Input 3', 'Output', 'Attributes 4', 'Feedback']);
+    expect([shown(), picked()]).toEqual([['input'], ['Input 3']]);
   });
 
-  it('a tab opens its section, becomes the picked one and tells the caller', async () => {
+  it('shows the panel of the picked tab alone, untitled, and keeps the others mounted', async () => {
     const onTab = vi.fn();
     const user = userEvent.setup();
     render(frame({ onTab }));
+    // No row of links down one page, and no section under a tab with the tab's name.
+    expect(screen.queryByRole('navigation', { name: 'Step sections' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Input' })).toBeNull();
+    // What it holds and its format switch sit on a line over it.
+    expect(within(screen.getByRole('tabpanel')).getByText('3 messages')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'JSON' }));
     await user.click(tab('Attributes'));
-    expect(isOpen('Attributes')).toBe(true);
-    expect(marked('Attributes')).toBe('true');
-    expect(onTab).toHaveBeenCalledWith('attributes');
-    // A section folds by its own title too, whatever the tab says.
-    await user.click(fold('Attributes'));
-    expect(isOpen('Attributes')).toBe(false);
-    await user.click(tab('Attributes'));
-    expect(isOpen('Attributes')).toBe(true);
+    expect([shown(), picked()]).toEqual([['attributes'], ['Attributes 4']]);
+    expect(onTab).toHaveBeenLastCalledWith('attributes');
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tab('Attributes').id);
+    expect(screen.queryByRole('heading', { name: 'Attributes' })).toBeNull();
+    // Input was not drawn again: its format is the one that was picked.
+    await user.click(tab('Input'));
+    expect(screen.getByRole('button', { name: 'JSON' }).getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('brings the section of a pressed tab into view by scrolling the box that holds the step, and no other', async () => {
-    // jsdom lays nothing out: Feedback is said to sit 500px down the box.
-    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function top(this: Element) {
-      return { top: this.getAttribute('data-step') === 'feedback' ? 500 : 0 } as DOMRect;
-    });
-    try {
-      const user = userEvent.setup();
-      render(<div data-testid="page" style={{ overflowY: 'auto' }}><div data-testid="box" style={{ overflowY: 'auto', paddingTop: 16 }}>{frame()}</div></div>);
-      const box = screen.getByTestId('box');
-      await user.click(tab('Feedback'));
-      expect(isOpen('Feedback')).toBe(true);
-      // Under the box's padding, where the tabs stay.
-      expect(box.scrollTop).toBe(484);
-      // The picked tab again: its section may have been scrolled away since.
-      box.scrollTop = 0;
-      await user.click(tab('Feedback'));
-      expect(box.scrollTop).toBe(484);
-      expect(screen.getByTestId('page').scrollTop).toBe(0);
-    } finally {
-      rect.mockRestore();
-    }
-  });
-
-  it('opens the sections its caller lists, and always the one the tab names', () => {
-    const { unmount } = render(frame({ open: ['input', 'output', 'attributes', 'feedback'] }));
-    expect(['Input', 'Output', 'Attributes', 'Feedback'].map(isOpen)).toEqual([true, true, true, true]);
-    unmount();
-    render(frame({ tab: 'feedback' }));
-    expect(isOpen('Feedback')).toBe(true);
-    expect(marked('Feedback')).toBe('true');
-  });
-
-  it('shows the tab its caller holds, and opens a section when that tab changes', async () => {
+  it('shows the tab its caller holds, and moves by the arrow keys', async () => {
     const onTab = vi.fn();
     const user = userEvent.setup();
-    const { rerender } = render(frame({ tab: 'input', onTab }));
-    await user.click(tab('Feedback'));
-    expect(onTab).toHaveBeenCalledWith('feedback');
-    // The caller did not change tab, so Input stays the picked one.
-    expect(marked('Input')).toBe('true');
+    const { rerender } = render(frame({ tab: 'output', onTab }));
+    expect(shown()).toEqual(['output']);
+    tab('Output').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(onTab).toHaveBeenCalledWith('attributes');
+    expect(shown()).toEqual(['output']);   // the caller did not change it
     rerender(frame({ tab: 'attributes', onTab }));
-    expect(marked('Attributes')).toBe('true');
-    expect(isOpen('Attributes')).toBe(true);
+    expect(shown()).toEqual(['attributes']);
+  });
+
+  it('is one tab stop: the arrow keys move through the four tabs', async () => {
+    const user = userEvent.setup();
+    render(frame());
+    const all = within(strip()).getAllByRole('tab');
+    expect(all.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1]);
+    all[0].focus();
+    await user.keyboard('{ArrowRight}');
+    expect(document.activeElement).toBe(all[1]);
+    expect(shown()).toEqual(['output']);
   });
 
   it('draws no header line when its caller has a title of its own', () => {
@@ -113,7 +94,8 @@ describe('StepFrame', () => {
     expect(screen.getByText('1.2 s')).toBeTruthy();
   });
 
-  it('counts what each section holds, in its tab and on its title line', () => {
+  it('counts what each panel holds in its tab, and says it in words over the messages', async () => {
+    const user = userEvent.setup();
     render(
       <StepFrame icon="calls" title="chat">
         <TextSection tab="input" value={[{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'hi' }]} />
@@ -122,67 +104,14 @@ describe('StepFrame', () => {
         <StepSection tab="feedback" title="Feedback" count={0}><p>the scores</p></StepSection>
       </StepFrame>,
     );
-    expect(tabs()).toEqual(['Input 2', 'Output 1', 'Attributes 12', 'Feedback 0']);
-    // The count line is beside the title, not in it: the section keeps its name.
-    const input = screen.getByRole('region', { name: 'Input' });
-    expect(within(input).getByText('2 messages').classList.contains('sd-n')).toBe(true);
-    expect(within(screen.getByRole('region', { name: 'Output' })).getByText('1 message')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Attributes' })).getByText('12').classList.contains('sd-n')).toBe(true);
-    expect(within(screen.getByRole('region', { name: 'Feedback' })).getByText('0').classList.contains('sd-n')).toBe(true);
-  });
-
-  it('is a nav of four jump links, not tabs: each is a stop of its own, and a press still opens and scrolls its section', async () => {
-    // jsdom lays nothing out: Feedback is said to sit 500px down the box.
-    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function top(this: Element) {
-      return { top: this.getAttribute('data-step') === 'feedback' ? 500 : 0 } as DOMRect;
-    });
-    try {
-      const user = userEvent.setup();
-      render(<div data-testid="box" style={{ overflowY: 'auto', paddingTop: 16 }}>{frame()}</div>);
-      // Every section stays visible, so nothing here is a tab or selects one.
-      expect(screen.queryByRole('tablist')).toBeNull();
-      expect(screen.queryAllByRole('tab')).toHaveLength(0);
-      expect(strip().tagName).toBe('NAV');
-      const links = within(strip()).getAllByRole('button');
-      expect(links).toHaveLength(4);
-      expect(links.map((l) => [l.tagName, l.tabIndex, l.hasAttribute('aria-selected')])).toEqual(Array(4).fill(['BUTTON', 0, false]));
-      // Only the link of the section being read says so.
-      expect(links.map((l) => l.getAttribute('aria-current'))).toEqual(['true', null, null, null]);
-      // Tab reaches each in turn; the arrow keys move nothing.
-      links[0].focus();
-      for (const next of links.slice(1)) {
-        await user.tab();
-        expect(document.activeElement).toBe(next);
-      }
-      await user.keyboard('{ArrowRight}');
-      expect(document.activeElement).toBe(links[3]);
-      expect(marked('Input')).toBe('true');
-      // Enter on the focused link opens its section and brings it under the links.
-      await user.keyboard('{Enter}');
-      expect(isOpen('Feedback')).toBe(true);
-      expect(marked('Feedback')).toBe('true');
-      expect(screen.getByTestId('box').scrollTop).toBe(484);
-    } finally {
-      rect.mockRestore();
-    }
-  });
-
-  it('marks the tab of the section under the tabs as its box scrolls, as anchors of one scroller do', () => {
-    // jsdom lays nothing out: the sections are said to start at these places in the box.
-    const tops: Record<string, number> = { input: 40, output: -300, attributes: 20, feedback: 600 };
-    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function top(this: Element) {
-      return { top: tops[this.getAttribute('data-step') ?? ''] ?? 0, bottom: 0 } as DOMRect;
-    });
-    try {
-      render(<div data-testid="box" style={{ overflowY: 'auto' }}>{frame({ open: ['input', 'output', 'attributes', 'feedback'] })}</div>);
-      expect(marked('Input')).toBe('true');
-      // Output has passed the tabs and Attributes has reached them: Attributes is the one being read.
-      fireEvent.scroll(screen.getByTestId('box'));
-      expect(marked('Attributes')).toBe('true');
-      expect(marked('Input')).toBeNull();
-    } finally {
-      rect.mockRestore();
-    }
+    expect(tabs()).toEqual(['Input 2', 'Output 1', 'Attributes 12', 'Feedback']);
+    expect(within(screen.getByRole('tabpanel')).getByText('2 messages').classList.contains('sd-n')).toBe(true);
+    await user.click(tab('Output'));
+    expect(within(screen.getByRole('tabpanel')).getByText('1 message')).toBeTruthy();
+    // A panel with a count and no words for it, and no tools, has no line over what it holds.
+    await user.click(tab('Attributes'));
+    expect(screen.getByRole('tabpanel').querySelector('.sd-panel-h')).toBeNull();
+    expect(screen.getByRole('tabpanel').textContent).toBe('the facts');
   });
 
   it('draws its tags on a line of their own under the chips, and shortens nothing it copies', async () => {
@@ -219,42 +148,16 @@ describe('StepFrame', () => {
   });
 });
 
-describe('StepFrame that switches', () => {
-  const picked = () => screen.getAllByRole('tab').filter((t) => t.getAttribute('aria-selected') === 'true').map((t) => t.textContent);
-  const shown = () => screen.getAllByRole('tabpanel').map((p) => p.getAttribute('data-step'));
-
-  it('shows the section of the picked tab alone, untitled, and keeps the others mounted', async () => {
-    const onTab = vi.fn();
+describe('StepSection alone', () => {
+  it('folds under its own title, with its count beside it', async () => {
     const user = userEvent.setup();
-    render(frame({ switching: true, onTab }));
-    expect(screen.queryByRole('navigation', { name: 'Step sections' })).toBeNull();
-    // A tab that holds nothing to count has no number.
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Input 3', 'Output', 'Attributes 4', 'Feedback']);
-    expect(shown()).toEqual(['input']);
-    expect(screen.queryByRole('region', { name: 'Input' })).toBeNull();
-    // What it holds and its format switch sit on a line over it.
-    expect(within(screen.getByRole('tabpanel')).getByText('3 messages')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'JSON' }));
-    await user.click(screen.getByRole('tab', { name: 'Attributes 4' }));
-    expect([shown(), picked()]).toEqual([['attributes'], ['Attributes 4']]);
-    expect(onTab).toHaveBeenLastCalledWith('attributes');
-    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { name: 'Attributes 4' }).id);
-    // Input was not drawn again: its format is the one that was picked.
-    await user.click(screen.getByRole('tab', { name: 'Input 3' }));
-    expect(screen.getByRole('button', { name: 'JSON' }).getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('shows the tab its caller holds, and moves by the arrow keys', async () => {
-    const onTab = vi.fn();
-    const user = userEvent.setup();
-    const { rerender } = render(frame({ switching: true, tab: 'output', onTab }));
-    expect(shown()).toEqual(['output']);
-    screen.getByRole('tab', { name: 'Output' }).focus();
-    await user.keyboard('{ArrowRight}');
-    expect(onTab).toHaveBeenCalledWith('attributes');
-    expect(shown()).toEqual(['output']);   // the caller did not change it
-    rerender(frame({ switching: true, tab: 'attributes', onTab }));
-    expect(shown()).toEqual(['attributes']);
+    render(<StepSection tab="attributes" title="Attributes" count={4}><p>the facts</p></StepSection>);
+    const section = screen.getByRole('region', { name: 'Attributes' });
+    expect(within(section).getByText('4').classList.contains('sd-n')).toBe(true);
+    const fold = within(section).getByRole('button', { name: 'Attributes' });
+    const before = fold.getAttribute('aria-expanded');
+    await user.click(fold);
+    expect(fold.getAttribute('aria-expanded')).not.toBe(before);
   });
 });
 
