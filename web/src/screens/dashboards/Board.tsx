@@ -17,7 +17,7 @@ import type { Rest } from '../../ui/charts/fold';
 import { termOf } from '../../ui/filter';
 import { Button, EmptyState } from '../../ui/kit';
 import { StatTile } from '../../ui/StatTile';
-import { columnOf, drillQuery, formatValue, totalOf } from '../analytics/analytics';
+import { columnOf, drillQuery, formatValue, totalOf, useFailedAttempts } from '../analytics/analytics';
 import { FIRST_CALL } from '../calls/SendCall';
 import { kindOf } from '../keys/spenders';
 import { callsHref, type DashAddress, dashHref, GROUP_OPTIONS } from './address';
@@ -43,6 +43,20 @@ export interface AdHoc {
 }
 
 const VS: Record<string, string> = { '24h': 'vs the 24 hours before', '7d': 'vs the 7 days before', '30d': 'vs the 30 days before' };
+
+// The measures that count the calls that ended failed or refused. Their link, the call list, filters attempts, so it
+// lists every call with an attempt that failed, also one the next vendor then answered.
+const ENDED_FAILED = new Set(['error_rate', 'failed_calls']);
+
+// DashTile is one tile over the grid, a link to the calls behind its number (drill). Under an error rate it also
+// says how many calls that list holds, since those are more than the rate counts: "+0.3% vs the 7 days before · 96
+// calls with a failed attempt", one line of text, so it wraps as one. The count is asked with the dashboard's own
+// questions and the tile waits for it, so the row does not grow after it is drawn.
+function DashTile({ measure, drill, ...tile }: Omit<Parameters<typeof StatTile>[0], 'href'> & { measure: string; drill: { q: string; since: string; until: string } }) {
+  const listed = useFailedAttempts(ENDED_FAILED.has(measure) ? drill : null);
+  if (!listed.n || tile.value === NONE || tile.loading) return <StatTile {...tile} loading={tile.loading || listed.loading} href={callsHref(drill)} />;
+  return <StatTile {...tile} delta={undefined} hint={[tile.delta?.text, tile.hint].filter(Boolean).join(' ') + (tile.delta || tile.hint ? ' · ' : '') + listed.words} href={callsHref(drill)} />;
+}
 // How a comparison names the range and the window before it in a chart's legend. A fixed window has no such words.
 const WORDS: Record<string, [string, string]> = {
   '24h': ['Last 24 hours', 'Previous 24 hours'], '7d': ['Last 7 days', 'Previous 7 days'], '30d': ['Last 30 days', 'Previous 30 days'],
@@ -173,11 +187,11 @@ export function Board({ dashboard: d, address: a, tabs, actions, cardActions, em
                     // one (a request that failed, a window before with nothing in it) the tile says no "vs".
                     const change = t && t.value !== null && t.previous ? delta((t.value - t.previous) / t.previous) : undefined;
                     return (
-                      <StatTile key={m} label={c?.title ?? m} loading={!res || res.loading}
+                      <DashTile key={m} measure={m} label={c?.title ?? m} loading={!res || res.loading}
                         value={t && res?.data ? formatValue(t.value, columnOf(res.data, m).unit) : NONE}
                         delta={change ? { text: change, tone: 'neutral' } : undefined}
                         hint={!change ? undefined : a.since && a.until ? 'vs the window before' : (VS[a.range] ?? 'vs the window before')}
-                        href={callsHref(drillQuery({ where, by: [], keys: [], measure: m, since: scope.since, until: scope.until }))} />
+                        drill={drillQuery({ where, by: [], keys: [], measure: m, since: scope.since, until: scope.until })} />
                     );
                   })}
                 </div>

@@ -366,6 +366,25 @@ export function drillHref(o: Drill): string {
   return `#/calls?q=${e(q)}&since=${e(since)}&until=${e(until)}`;
 }
 
+// An error rate counts the calls that ended failed or refused, and the call list has no filter for how a call
+// ended: GET /admin/v1/calls filters attempts. So the link of an error rate lists every call with an attempt that
+// failed, also one the next vendor then answered, and the number under the rate says so. failedAttemptSpec counts
+// those calls for the list's own filter and window (drillQuery, with its -status:ok): at the attempts grain calls
+// is the distinct calls of the attempts that pass the filter. failedAttemptWords writes the count.
+export function failedAttemptSpec(o: { q: string; since: string; until?: string }): QuerySpec {
+  return { grain: 'attempts', measures: ['calls'], where: o.q, since: o.since, ...(o.until ? { until: o.until } : {}) };
+}
+
+export const failedAttemptWords = (n: number): string => `${count(n)} ${n === 1 ? 'call' : 'calls'} with a failed attempt`;
+
+// useFailedAttempts is that count for a link, n, and its words, once it is read: none for no link (null), while it
+// loads (loading) and when it could not be read, where the tile keeps what it said before.
+export function useFailedAttempts(o: { q: string; since: string; until?: string } | null): { n?: number; words?: string; loading: boolean } {
+  const res = useQuery(o === null ? null : failedAttemptSpec(o));
+  const n = res.data?.totals.values[0];
+  return typeof n === 'number' ? { n, words: failedAttemptWords(n), loading: false } : { loading: res.loading };
+}
+
 // buckets lists every bucket start in [since, until) for the interval, in RFC 3339 UTC, from the
 // start of the bucket since is in (a window of a saved view need not start on one).
 export function buckets(since: string, until: string, interval: Interval): string[] {

@@ -58,7 +58,8 @@ export function callsHref(name: string, former: string[], now: Date, o: { week?:
   return callsLink(m.start, m.end, { q });
 }
 
-// The page's three charts, and what each is on a dashboard: one measure by one dimension.
+// The page's three charts, and what each is on a dashboard: one measure by one dimension. errors is the card
+// "Failed attempts by vendor": the measure errors counts attempts, where the Error rate tile counts calls.
 export type AgentChart = 'spend' | 'calls' | 'errors';
 const CHARTS: Record<AgentChart, { measure: string; by: string }> = {
   spend: { measure: 'cost_usd', by: 'caller' },
@@ -81,7 +82,8 @@ export function renamedTo(changes: Change[], former: string): string | undefined
 
 // The tiles in their order. change is how a tile writes what moved: a share of the value before (spend, calls),
 // or the difference itself, in points for a rate and in seconds for a time, as Home's tiles write theirs. worseUp:
-// more of it is bad news, so a rise is red and a fall green. Spend and calls are neither.
+// more of it is bad news, so a rise is red and a fall green. Spend and calls are neither. Error rate is of calls:
+// the share that ended failed or refused, whatever number of their attempts failed.
 const TILES: { measure: string; label: string; write(v: number): string; change?: 'pts' | 's'; worseUp: boolean }[] = [
   { measure: 'cost_usd', label: 'Spend, 7 days', write: money, worseUp: false },
   { measure: 'calls', label: 'Calls, 7 days', write: count, worseUp: false },
@@ -94,7 +96,8 @@ export function tileSpec(name: string, since: string, former: string[] = []): Qu
   return { grain: 'calls', measures: TILES.map((t) => t.measure), where: callerTerm(name, former), since, compare: 'previous' };
 }
 
-// errorsSpec is the caller's failed attempts by vendor.
+// errorsSpec is the caller's failed attempts by vendor, the card "Failed attempts by vendor": a call counts once
+// for each of its attempts that failed, also when the next vendor answered it.
 export function errorsSpec(name: string, since: string, former: string[] = []): QuerySpec {
   return { measures: ['errors'], by: ['vendor'], where: `${callerTerm(name, former)} ${FAILED}`, since };
 }
