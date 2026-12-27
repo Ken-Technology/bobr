@@ -9,6 +9,7 @@ import { ChartCard } from '../ChartCard';
 import { Panel } from '../kit';
 import { Peek } from '../Peek';
 import { Sheet } from '../Sheet';
+import { ChartRest } from './frame';
 import { LineChart, type LineSeries, seriesClass } from './LineChart';
 
 const DAYS = ['Nov 18', 'Nov 19', 'Nov 20', 'Nov 21', 'Nov 22', 'Nov 23', 'Nov 24'];
@@ -108,18 +109,59 @@ describe('LineChart', () => {
     expect(Number(name.getAttribute('y'))).toBeCloseTo(Number(thr.getAttribute('y1')) - 4, 1);
   });
 
-  it('keeps the threshold label clear of a band label at the same height: it goes under its line', () => {
+  it('keeps the threshold label over its line and clear of a band label at the same height: the band says its name inside its edge', () => {
     // The band's top and the threshold are one value, so both labels would sit at the right end of one line.
-    draw({ band: { from: 200, to: 600, label: 'Baseline' }, threshold: { value: 600, label: 'Threshold 600' } });
+    draw({ series: [SERIES[2]], band: { from: 200, to: 600, label: 'Baseline' }, threshold: { value: 600, label: 'Threshold 600' } });
     const thr = screen.getByLabelText('Threshold 600');
     const name = thr.nextElementSibling!;
     const band = plot().querySelector('text.ch-band-t')!;
-    expect(Number(name.getAttribute('y'))).toBeCloseTo(Number(thr.getAttribute('y1')) + 13, 1);
-    expect(Math.abs(Number(name.getAttribute('y')) - Number(band.getAttribute('y')))).toBeGreaterThanOrEqual(12);
+    expect(Number(name.getAttribute('y'))).toBeCloseTo(Number(thr.getAttribute('y1')) - 4, 1);
+    expect(Number(band.getAttribute('y'))).toBeCloseTo(Number(thr.getAttribute('y1')) + 13, 1);
     // Apart, each keeps its place over its own line.
-    draw({ label: 'Apart', band: { from: 200, to: 600, label: 'Baseline' }, threshold: { value: 1100, label: 'Threshold 1,100' } });
+    draw({ label: 'Apart', series: [SERIES[2]], band: { from: 200, to: 600, label: 'Baseline' }, threshold: { value: 1100, label: 'Threshold 1,100' } });
     const far = screen.getByLabelText('Threshold 1,100');
     expect(Number(far.nextElementSibling!.getAttribute('y'))).toBeCloseTo(Number(far.getAttribute('y1')) - 4, 1);
+    const apart = screen.getByRole('img', { name: 'Apart' });
+    expect(Number(apart.querySelector('text.ch-band-t')!.getAttribute('y'))).toBeCloseTo(Number(apart.querySelector('rect.ch-band')!.getAttribute('y')) - 5, 1);
+  });
+
+  it('keeps a band label off the threshold line that is its top edge, also when the threshold label has risen over a series', () => {
+    // Spend that climbs through its limit near the end: the right end of the line is crossed, over it and under it.
+    draw({ series: [{ key: 'spent', label: 'Spent', points: [0, 0, 0, 100, 200, 350, 700] }], band: { from: 250, to: 500, label: 'Alerts at 50% and 80%' }, threshold: { value: 500, label: 'Limit 500' } });
+    const thr = screen.getByLabelText('Limit 500');
+    expect(Number(thr.nextElementSibling!.getAttribute('y'))).toBeLessThan(Number(thr.getAttribute('y1')) - 4);
+    const band = plot().querySelector('text.ch-band-t')!;
+    expect(Number(band.getAttribute('y'))).toBeCloseTo(Number(thr.getAttribute('y1')) + 13, 1);
+    // Inside its edge the series would cross it at the right end, so it starts at the left end, where none does.
+    expect([band.getAttribute('x'), band.getAttribute('text-anchor')]).toEqual(['48', 'start']);
+    // Crossed at both ends, it stays at the right.
+    draw({ label: 'Both', series: [{ key: 'flat', label: 'Flat', points: [470, 470, 470, 470, 470, 470, 700] }], band: { from: 250, to: 500, label: 'Baseline' }, threshold: { value: 500, label: 'Limit 500' } });
+    const both = screen.getByRole('img', { name: 'Both' }).querySelector('text.ch-band-t')!;
+    expect([both.getAttribute('x'), both.getAttribute('text-anchor')]).toEqual(['710', 'end']);
+  });
+
+  it('lifts the threshold label over a series that crosses its line at the end', () => {
+    draw({ series: [{ key: 'rate', label: 'rate', points: [0, 0, 0, 0, 0, 0, 700] }], threshold: { value: 450, label: 'Threshold 450' } });
+    const thr = screen.getByLabelText('Threshold 450');
+    const name = thr.nextElementSibling!;
+    // It still ends where the line does, and its baseline is over the series' last point.
+    const end = Number(line('rate').getAttribute('d')!.split(',').at(-1));
+    expect(name.getAttribute('x')).toBe(thr.getAttribute('x2'));
+    expect(Number(name.getAttribute('y'))).toBeLessThanOrEqual(end - 4);
+    expect(Number(name.getAttribute('y'))).toBeGreaterThan(end - 7);
+  });
+
+  it('draws the threshold in the tone its caller passes, and red when it passes none', () => {
+    draw({ threshold: { value: 2000, label: 'Limit 2,000', tone: 'warn' } });
+    const warn = screen.getByLabelText('Limit 2,000');
+    expect(warn.getAttribute('style')).toContain('var(--amber-dot)');
+    expect(warn.nextElementSibling!.getAttribute('style')).toContain('var(--amber)');
+    cleanup();
+    draw({ threshold: { value: 2000, label: 'Limit 2,000' } });
+    expect(screen.getByLabelText('Limit 2,000').getAttribute('style')).toBeNull();
+    cleanup();
+    draw({ threshold: { value: 2000, label: 'Limit 2,000', tone: 'fail' } });
+    expect(screen.getByLabelText('Limit 2,000').getAttribute('style')).toBeNull();
   });
 
   it('never writes a y label twice: a gridline whose label repeats one under it has none', () => {
@@ -155,6 +197,91 @@ describe('LineChart', () => {
     // With nothing over zero there is no line to tell apart, and the legend is all that names the chart.
     draw({ series: [flat('tools.route'), flat('tools.extract')] });
     expect(items().map((li) => li.textContent)).toEqual(['tools.route', 'tools.extract']);
+  });
+
+  it('counts the rest of a chart whose maker says what is in it, and leaves the legend of any other as it is', () => {
+    const flat: LineSeries = { key: 'tools.route', label: 'tools.route', points: [0, 0, 0, 0, 0, 0, 0] };
+    const rest = (label: string) => (label === 'Calls per day' ? { sums: true as const, names: ['tools.route', 'docs.answer', 'shop.search'], places: ['support.reply', 'tools.route', 'support.classify'] } : undefined);
+    const { rerender } = render(<ChartRest.Provider value={rest}><LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" /></ChartRest.Provider>);
+    const items = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+    expect(items().map((li) => li.textContent)).toEqual(['support.reply', 'support.classify', '3 others']);
+    expect(items()[2].getAttribute('title')).toBe('tools.route, docs.answer, shop.search');
+    // One name may be cut to keep the legend on one row: it is whole in its title.
+    expect(items()[0].getAttribute('title')).toBe('support.reply');
+    expect(items().map((li) => li.querySelector('i')!.className)).toEqual(['ch-s1', 'ch-s3', 'ch-other']);
+    expect([...plot().closest('.ch')!.querySelectorAll('thead th')].map((th) => th.textContent)).toEqual(['Time', 'support.reply', 'support.classify', '3 others']);
+    // A chart nobody spoke for keeps "Others" and "+N more".
+    rerender(<ChartRest.Provider value={() => undefined}><LineChart series={[...SERIES, flat]} buckets={DAYS} format={count} label="Calls per day" /></ChartRest.Provider>);
+    expect(items().map((li) => li.textContent)).toEqual(['support.reply', 'support.classify', 'Others', '+1 more']);
+  });
+
+  it('keeps a legend with a rest on one row where its plot is wide, the last name giving way first, and wraps it in a narrow one', () => {
+    const rest = () => ({ sums: true as const, names: ['docs.answer', 'shop.search'], places: [] });
+    const chart = <ChartRest.Provider value={rest}><LineChart series={SERIES} buckets={DAYS} format={count} label="Calls per day" /></ChartRest.Provider>;
+    const legend = () => screen.getByRole('list', { name: 'Legend' });
+    sized(462);
+    render(chart);
+    expect(legend().style.flexWrap).toBe('nowrap');
+    const [first, second, others] = [...legend().children] as HTMLElement[];
+    expect([first.style.flexShrink, second.style.flexShrink, others.style.flex]).toEqual(['', '999', '0 0 auto']);
+    expect(second.querySelector('span')!.style.textOverflow).toBe('ellipsis');
+    cleanup();
+    sized(326);
+    render(chart);
+    expect(legend().style.flexWrap).toBe('');
+    cleanup();
+    // A chart with no rest to count wraps as it did.
+    sized(462);
+    draw();
+    expect(legend().style.flexWrap).toBe('');
+  });
+
+  it('draws the rest of a rate under the named lines, a thin gray line each, with one name in the legend and their own in the tooltip', () => {
+    place();
+    const many = Array.from({ length: 16 }, (_, i): LineSeries => ({ key: `op${i}`, label: `op${i}`, points: DAYS.map(() => i + 1), href: () => `#/calls?op=${i}` }));
+    const { container } = render(<ChartRest.Provider value={() => ({ sums: false, top: 4 })}><LineChart series={many} buckets={DAYS} format={count} label="Calls per day" /></ChartRest.Provider>);
+    const items = within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['op0', 'op1', 'op2', 'op3', '12 others']);
+    expect(items[4].getAttribute('title')).toBe(many.slice(4).map((s) => s.label).join(', '));
+    const paths = [...plot().querySelectorAll('path[data-series]')];
+    expect(paths.map((p) => p.getAttribute('class'))).toEqual([...Array<string>(12).fill('ch-line ch-other'), 'ch-line ch-s1', 'ch-line ch-s2', 'ch-line ch-s3', 'ch-line ch-s4']);
+    fireEvent.pointerMove(hit(), { clientX: 300 });
+    const rows = [...container.querySelectorAll('.ch-tip.on .r')];
+    // The named ones first, then the largest of the rest: the tooltip is no longer than any other.
+    expect(rows.map((r) => r.textContent)).toEqual(['op34', 'op23', 'op12', 'op01', 'op1516', 'op1415', 'op1314', 'op1213', 'op1112', 'op1011', 'op910']);
+    expect(rows[4].getAttribute('href')).toBe('#/calls?op=15');
+    expect(container.querySelector('.ch-tip.on .ch-more')!.textContent).toBe('5 more');
+  });
+
+  it('names the bucket that is still open by its length: in the reading, and in the legend of a chart told by its stroke', () => {
+    const days = ['2026-11-22T00:00:00Z', '2026-11-23T00:00:00Z', '2026-11-24T00:00:00Z'];
+    const hours = ['2026-11-24T08:00:00Z', '2026-11-24T09:00:00Z', '2026-11-24T10:00:00Z'];
+    const weeks = ['2026-11-09T00:00:00Z', '2026-11-16T00:00:00Z', '2026-11-23T00:00:00Z'];
+    const one: LineSeries[] = [{ key: 'calls', label: 'Last 3 days', points: [3, 4, 1] }];
+    const read = (buckets: string[], p: Partial<Parameters<typeof LineChart>[0]> = {}) => {
+      cleanup();
+      const { container } = draw({ series: one, buckets, open: true, tick: (b) => b.slice(5, 10), ...p });
+      fireEvent.keyDown(plot(), { key: 'End' });
+      return container.querySelector('.ch-tip.on .d')!.textContent;
+    };
+    const items = () => within(screen.getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent);
+    expect(read(days)).toBe('Today so far, 11-24');
+    expect(items()).toEqual(['Last 3 days', 'Today so far']);
+    // The hidden table names the row by its date, as the others.
+    expect([...document.querySelectorAll('tbody th')].at(-1)!.textContent).toBe('11-24, so far');
+    // An hour is read by its own time.
+    expect(read(hours, { tick: (b) => b.slice(11, 16) })).toBe('10:00, so far');
+    expect(items()).toEqual(['Last 3 days', 'This hour so far']);
+    expect(read(weeks)).toBe('This week so far, 11-23');
+    // The key is of the dashed step: none without one, and none where colors tell the series apart.
+    expect(read(days, { open: false })).toBe('11-24');
+    expect(items()).toEqual(['Last 3 days']);
+    read(days, { series: [{ key: 'calls', label: 'Last 3 days', points: [3, 4, null] }] });
+    expect(items()).toEqual(['Last 3 days']);
+    read(days, { series: [one[0], { key: 'b', label: 'b', points: [1, 1, 1] }] });
+    expect(items()).toEqual(['Last 3 days', 'b']);
+    // Buckets that are no times say nothing of their length: the bucket keeps its own name.
+    expect(read(['one', 'two', 'three'], { tick: undefined })).toBe('three, so far');
   });
 
   it('dashes the way into a bucket that is still open', () => {
