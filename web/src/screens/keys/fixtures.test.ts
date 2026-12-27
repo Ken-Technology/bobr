@@ -94,3 +94,42 @@ describe('the demo key rename route', () => {
     expect(callerNow('ci-deploy')).toBe('ci-deploy');
   });
 });
+
+describe('the demo key client', () => {
+  it('keeps the client a key is made for, on the key and in its change row', async () => {
+    const made = await post<{ key: string; api_key: APIKey }>('/admin/v1/keys', { name: 'coder', role: 'call', client: 'claude-code' });
+    expect(made.api_key).toMatchObject({ name: 'coder', role: 'call', client: 'claude-code' });
+    expect((await byName('coder'))?.client).toBe('claude-code');
+    const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'key', name: 'coder' });
+    expect(log.changes[0].after).toEqual({ name: 'coder', role: 'call', client: 'claude-code' });
+  });
+
+  it('leaves the client out of a key made without one', async () => {
+    const made = await post<{ api_key: APIKey }>('/admin/v1/keys', { name: 'plain', role: 'call' });
+    expect('client' in made.api_key).toBe(false);
+    const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'key', name: 'plain' });
+    expect(log.changes[0].after).toEqual({ name: 'plain', role: 'call' });
+  });
+
+  it('refuses a client the server refuses', async () => {
+    const rule = "a key client is 1-64 characters of a-z, 0-9, '.', '_' and '-', starting with a letter or digit";
+    for (const client of ['Claude Code', '-cli', 'a'.repeat(65)]) {
+      expect(await refused('/admin/v1/keys', { name: 'odd', role: 'call', client })).toMatchObject({ status: 400, message: rule });
+    }
+    expect(await byName('odd')).toBeUndefined();
+  });
+
+  it('seeds three agents with a client and changes no key into an agent', async () => {
+    const keys = await api.get<APIKey[]>('/admin/v1/keys');
+    expect(keys.filter((k) => k.client).map((k) => [k.name, k.role, k.client])).toEqual([
+      ['ci-deploy', 'change', 'codex'], ['triage-agent', 'change', 'cursor'], ['support-bot', 'change', 'claude-code'],
+    ]);
+    // A rename and a role change keep it, on the key and on both sides of each change row.
+    await post('/admin/v1/keys/key-7/rename', { to: 'support-agent' });
+    await post('/admin/v1/keys/update', { ids: ['key-7'], role: 'call' });
+    expect((await byName('support-agent'))?.client).toBe('claude-code');
+    const log = await api.get<ChangeList>('/admin/v1/changes', { kind: 'key', name: 'support-agent' });
+    expect(log.changes.slice(0, 2).flatMap((c) => [c.before, c.after]).map((v) => (v as { client?: string } | undefined)?.client))
+      .toEqual(['claude-code', 'claude-code', 'claude-code', 'claude-code']);
+  });
+});

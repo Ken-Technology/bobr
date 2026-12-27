@@ -713,7 +713,7 @@ func (s *PG) LoadSnapshot(ctx context.Context, project string) (*core.Snapshot, 
 			var hash, role, grants string
 			var k core.APIKey
 			if err := keys.Scan(&hash, &k.ID, &k.Project, &k.Name, &role, &k.Prefix, &k.CreatedAt, &k.RevokedAt,
-				&k.Tenant, &grants); err != nil { // tenancy: the key's tenant and grants, in keyColumns' order
+				&k.Tenant, &grants, &k.Client); err != nil { // the key's tenant, grants and client, in keyColumns' order
 				return err
 			}
 			k.Role, k.CreatedAt, k.Grants = core.Role4Key(role), k.CreatedAt.UTC(), splitGrants(grants)
