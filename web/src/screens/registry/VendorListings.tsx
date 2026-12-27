@@ -223,7 +223,7 @@ function AddModelsDialog({ vendor, rows, from, onClose, onAdded }: {
   const fromOptions = [{ value: '', label: 'Nothing: build it from the catalog' }, ...from.map((m) => ({ value: m, label: m }))];
   return (
     <Dialog
-      title={many ? <>Add {count(rows.length)} models from <span className="mono">{vendor}</span></> : <>Add <span className="mono">{rows[0].id}</span> from <span className="mono">{vendor}</span></>}
+      title={many ? <>Add {count(rows.length)} models from {vendor}</> : <>Add <span className="mono">{rows[0].id}</span> from {vendor}</>}
       onClose={onClose}
       actions={
         <>
