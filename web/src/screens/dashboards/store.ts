@@ -4,25 +4,30 @@
 // The project's own dashboards. One is a saved view of page "dashboard": its name, who owns it (the
 // project, or one person) and its charts. bobr's seven presets are not stored, and their names are reserved.
 // A dashboard is named as every saved view is: ui/ViewPicker's viewSlug keeps it, viewWords shows it.
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import { viewWords } from '../../ui/ViewPicker';
-import type { SavedView } from '../analytics/analytics';
+import type { SavedView, ViewList } from '../analytics/analytics';
 import { type Dashboard, type DashboardChart, keyed, PRESET_NAMES } from './presets';
 
 // The most charts a dashboard holds: the server refuses a 25th.
 export const MAX_CHARTS = 24;
 
 // Stored is a dashboard as it is kept. shared is the project's: everyone sees it, and who may change the
-// project may change it. One that is not shared is the person's own.
-export interface Stored { name: string; shared: boolean; charts: DashboardChart[] }
+// project may change it. One that is not shared is the person's own. updatedAt is the updated_at it was read
+// with, as the server wrote it: a save that names it is refused when the dashboard was stored again since.
+// One that was never read (a new one, a deleted one put back) has none, and its save replaces what is there.
+export interface Stored { name: string; shared: boolean; charts: DashboardChart[]; updatedAt?: string }
+
+// stored is a view of page dashboard as the page holds it. A dashboard saved with no chart comes back with no
+// charts key.
+const stored = (v: SavedView): Stored => ({ name: v.name, shared: v.owner === '', charts: v.charts ?? [], updatedAt: v.updated_at });
 
 // storedOf are the dashboards a person sees, in the list's order: the project's and their own. Their own of
 // a name stands in for the project's of that name. A view that took a preset's name is not shown.
 export function storedOf(views: SavedView[], me: string): Stored[] {
   const seen = views.filter((v) => v.page === 'dashboard' && (v.owner === '' || v.owner === me) && !PRESET_NAMES.includes(v.name));
   const mine = new Set(seen.filter((v) => v.owner === me).map((v) => v.name));
-  // A dashboard saved with no chart comes back with no charts key.
-  return seen.filter((v) => v.owner === me || !mine.has(v.name)).map((v) => ({ name: v.name, shared: v.owner === '', charts: v.charts ?? [] }));
+  return seen.filter((v) => v.owner === me || !mine.has(v.name)).map(stored);
 }
 
 // dashboardOf is a stored dashboard as the page draws one: its name in words, each chart with its own
@@ -49,9 +54,104 @@ export function nameProblem(name: string, shared: boolean, views: SavedView[], m
 
 const pathOf = (s: Pick<Stored, 'name' | 'shared'>): string => `/admin/v1/views/${encodeURIComponent(s.name)}${s.shared ? '?shared=true' : ''}`;
 
-// saveDashboard stores the dashboard with these charts, replacing what it held. A dashboard has no query.
-export function saveDashboard(s: Stored): Promise<unknown> {
-  return api.send('PUT', pathOf(s), { page: 'dashboard', query: {}, charts: s.charts });
+// saveDashboard stores the dashboard with these charts, replacing what it held, and answers the view as stored.
+// A dashboard has no query. With updatedAt the server replaces only the dashboard that was read, and answers 409
+// when it was stored or deleted since.
+export function saveDashboard(s: Stored): Promise<SavedView> {
+  return api.send<SavedView>('PUT', pathOf(s), {
+    page: 'dashboard', query: {}, charts: s.charts, ...(s.updatedAt ? { expected_updated_at: s.updatedAt } : {}),
+  });
+}
+
+// A Change is one change to a dashboard's charts: the list after it, from the list the dashboard holds now. It
+// throws the sentence for the person when it cannot be made on that list.
+export type Change = (now: DashboardChart[]) => DashboardChart[];
+
+// Outdated is a change that was not made because someone else stored the dashboard first: what the page shows
+// is no longer what is stored, and the message says what stood in the way.
+export class Outdated extends Error {}
+
+// ordered is a value with the keys of every object in it sorted, so two charts that hold the same compare equal
+// whatever order their keys came in.
+function ordered(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(ordered);
+  if (typeof v !== 'object' || v === null) return v;
+  return Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, ordered(x)]));
+}
+const like = (a: DashboardChart, b: DashboardChart): boolean => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
+
+// placeOf is where chart is in charts: at the place it was when it is still there, else the first place that
+// holds a chart like it, else -1. A chart has no id, so it is found by what it is.
+export function placeOf(charts: DashboardChart[], chart: DashboardChart, was: number): number {
+  return charts[was] && like(charts[was], chart) ? was : charts.findIndex((c) => like(c, chart));
+}
+
+function found(now: DashboardChart[], chart: DashboardChart, was: number): number {
+  const i = placeOf(now, chart, was);
+  if (i < 0) throw new Error(`The chart ${chart.title} is no longer on the dashboard: someone else changed or removed it.`);
+  return i;
+}
+function room(now: DashboardChart[]): void {
+  if (now.length >= MAX_CHARTS) throw new Error(`The dashboard holds ${MAX_CHARTS} charts now, the most it can: someone else added to it.`);
+}
+
+// The changes a page makes, each to one chart: chart is the chart as the page showed it and was its place then.
+// added puts a new chart last.
+export const added = (chart: DashboardChart): Change => (now) => {
+  room(now);
+  return [...now, chart];
+};
+// replaced puts next where chart is.
+export const replaced = (chart: DashboardChart, was: number, next: DashboardChart): Change => (now) => {
+  const i = found(now, chart, was);
+  return now.map((c, j) => (j === i ? next : c));
+};
+// removed takes chart away.
+export const removed = (chart: DashboardChart, was: number): Change => (now) => {
+  const i = found(now, chart, was);
+  return now.filter((_, j) => j !== i);
+};
+// shifted moves chart one place: by -1 earlier, by 1 later.
+export const shifted = (chart: DashboardChart, was: number, by: -1 | 1): Change => (now) => {
+  const i = found(now, chart, was);
+  if (i + by < 0 || i + by >= now.length) throw new Error(`The chart ${chart.title} is the ${by < 0 ? 'first' : 'last'} chart now.`);
+  return moved(now, i, i + by);
+};
+// putBack puts a removed chart back at its place, or at the end of a list that has grown shorter since.
+export const putBack = (chart: DashboardChart, at: number): Change => (now) => {
+  room(now);
+  return [...now.slice(0, at), chart, ...now.slice(at)];
+};
+
+// changeDashboard makes one change to the dashboard s, as the page read it, and answers it as stored. The save
+// names the updated_at that was read, so when someone else stored the dashboard first the server refuses it
+// (409) instead of dropping their charts. The dashboard is then read again, the same change made on what it
+// holds now, and saved once more. Only when that cannot be done is the person told, with an Outdated: the
+// dashboard is gone, the change has nothing to be made on, or it was stored yet again in between. Any other
+// refusal is thrown as it came.
+export async function changeDashboard(s: Stored, change: Change): Promise<Stored> {
+  try {
+    return stored(await saveDashboard({ ...s, charts: change(s.charts) }));
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 409) throw e;
+  }
+  const label = viewWords(s.name);
+  const { views } = await api.get<ViewList>('/admin/v1/views');
+  // The list holds the project's views and the person's own, so a view with an owner is theirs.
+  const now = views.find((v) => v.page === 'dashboard' && v.name === s.name && (v.owner === '') === s.shared);
+  if (!now) throw new Outdated(`The dashboard ${label} was deleted since this page read it.`);
+  let charts: DashboardChart[];
+  try {
+    charts = change(now.charts ?? []);
+  } catch (e) {
+    throw new Outdated(e instanceof Error ? e.message : `The dashboard ${label} was changed by someone else.`);
+  }
+  try {
+    return stored(await saveDashboard({ ...stored(now), charts }));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) throw new Outdated(`Someone else changed the dashboard ${label} at the same moment. Try again.`);
+    throw e;
+  }
 }
 
 export function deleteDashboard(s: Pick<Stored, 'name' | 'shared'>): Promise<unknown> {

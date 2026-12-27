@@ -43,6 +43,8 @@ const calls1: DashboardChart = { title: 'Calls', type: 'line', span: 1, query: {
 const shared = (name: string, charts: DashboardChart[]): SavedView =>
   ({ project: 'demo', name, owner: '', page: 'dashboard', query: {}, ...(charts.length ? { charts } : {}), updated_at: '2026-11-20T09:00:00Z', updated_by: 'ana@example.com' });
 const withViews = (...views: SavedView[]): FixtureRoute[] => [...viewFixtures(views), ...analyticsFixtures()];
+// The same over one list the test keeps: what it changes there is what someone else stored since the page read it.
+const overViews = (views: SavedView[]): FixtureRoute[] => [...viewFixtures(views), ...analyticsFixtures()];
 
 describe("the project's own dashboards", () => {
   beforeEach(() => {
@@ -197,6 +199,72 @@ describe("the project's own dashboards", () => {
     await user.click(within(toasts.getByText('Removed the chart Cost by model.').closest<HTMLElement>('.toast')!).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(cards()).toEqual(['Cost by model', 'Calls by vendor']));
     expect(writes(calls).at(-1)![3]!.map((c) => c.title)).toEqual(['Cost by model', 'Calls by vendor']);
+  });
+
+  it("keep the other person's chart when two people change the project's dashboard at once", async () => {
+    const x: DashboardChart = { title: 'Errors', type: 'number', span: 1, query: { measures: ['errors'] } };
+    const views = [shared('team', [calls1])];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/team' });
+    expect(cards()).toEqual(['Calls']);
+    // Someone else adds a chart while this page still shows one.
+    const theirs = (charts: DashboardChart[], at: string) => {
+      const i = views.findIndex((v) => v.name === 'team');
+      views[i] = { ...views[i], charts, updated_at: at, updated_by: 'bo@example.com' };
+    };
+    theirs([calls1, x], '2026-11-24T10:00:00Z');
+    await user.click(screen.getByRole('button', { name: 'Add chart' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Add chart' }));
+    await pick(user, sheet, 'Metric', 'Cost');
+    await user.click(sheet.getByRole('button', { name: 'Add chart' }));
+    // The save with what the page read is refused, the list read again, and the chart added to what it holds now.
+    await waitFor(() => expect(cards()).toEqual(['Calls', 'Errors', 'Cost']));
+    expect(writes(calls).map((w) => w[3]!.map((c) => c.title))).toEqual([['Calls', 'Cost'], ['Calls', 'Errors', 'Cost']]);
+    // The person is told what they did, and nothing of the second try.
+    expect(await screen.findByText('Added the chart Cost.')).toBeTruthy();
+    expect(document.querySelector('.toast.err')).toBeNull();
+
+    // A move follows its chart to where it is now, and the focus with it.
+    theirs([x, calls1, views[0].charts![2]], '2026-11-24T10:05:00Z');
+    await menu(user, 'More for Cost', 'Move earlier');
+    await waitFor(() => expect(cards()).toEqual(['Errors', 'Cost', 'Calls']));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More for Cost' })));
+
+    // Undo puts its chart back among the charts the dashboard holds by then, the other person's too.
+    await menu(user, 'More for Calls', 'Remove chart');
+    await waitFor(() => expect(cards()).toEqual(['Errors', 'Cost']));
+    theirs([views[0].charts![0]], '2026-11-24T10:10:00Z');
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!);
+    await user.click(within(toasts.getByText('Removed the chart Calls.').closest<HTMLElement>('.toast')!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(cards()).toEqual(['Errors', 'Calls']));
+    expect(await screen.findByText('Put back the chart Calls.')).toBeTruthy();
+  });
+
+  it('say so, and show the dashboard as it is now, when a change cannot be made on what someone else stored', async () => {
+    const views = [shared('team', [calls1, { ...calls1, title: 'Calls again', span: 2 }])];
+    const { calls, user } = await renderSettled({ routes: overViews(views), hash: '#/dashboards/team' });
+    // Someone else removed the chart this page is about to remove.
+    views[0] = { ...views[0], charts: [views[0].charts![1]], updated_at: '2026-11-24T10:00:00Z' };
+    await menu(user, 'More for Calls', 'Remove chart');
+    const toast = await screen.findByText('The chart Calls is no longer on the dashboard: someone else changed or removed it.');
+    expect(toast.closest('.toast')!.className).toContain('err');
+    // Nothing was stored over theirs, and the page draws what the dashboard holds.
+    expect(writes(calls)).toHaveLength(1);
+    expect(views[0].charts!.map((c) => c.title)).toEqual(['Calls again']);
+    await waitFor(() => expect(cards()).toEqual(['Calls again']));
+
+    // An edit of a chart that is gone says so in its sheet, which stays open with what was typed.
+    await menu(user, 'More for Calls again', 'Edit chart');
+    const sheet = within(await screen.findByRole('dialog', { name: 'Edit chart' }));
+    views[0] = { ...views[0], charts: [calls1], updated_at: '2026-11-24T10:05:00Z' };
+    await user.clear(sheet.getByRole('textbox', { name: 'Title' }));
+    await user.type(sheet.getByRole('textbox', { name: 'Title' }), 'Renamed');
+    await user.click(sheet.getByRole('button', { name: 'Save chart' }));
+    expect((await sheet.findByRole('alert')).textContent).toBe('The chart Calls again is no longer on the dashboard: someone else changed or removed it.');
+    expect((sheet.getByRole('textbox', { name: 'Title' }) as HTMLInputElement).value).toBe('Renamed');
+    // Behind the sheet the page already draws what the dashboard holds.
+    await user.click(sheet.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(cards()).toEqual(['Calls']));
+    expect(views[0].charts).toEqual([calls1]);
   });
 
   it('make a new dashboard under a name of its own, and start it empty', async () => {
