@@ -3,7 +3,7 @@
 
 // Connect an agent: #/agents?connect= is a grid of clients, and #/agents?connect=<client> that client's sheet
 // over it: its role, a key made in place under a name and an optional note and shown once, the client's config
-// with the address and the key filled in, the skills, and a wait until the agent is seen.
+// with the address and the key filled in, a wait until the agent is seen, and the skills.
 import { type ReactElement, useEffect, useId, useState } from 'react';
 import { api } from '../../api/client';
 import type { APIKey, Role4Key } from '../../api/types';
@@ -21,7 +21,7 @@ import { FirstCall } from '../quickstart/FirstCall';
 import { CreateKeyButton, KeyStep, type KeyStepState, type MadeKey, toastKeyCreated } from '../quickstart/KeyStep';
 import { POLL_MS, useFirstCall } from '../quickstart/useFirstCall';
 import { Skills } from './Agents';
-import { clientOf, CLIENTS, type ConnectClient, ENV_TAB, JUST_A_KEY, suggestName } from './clients';
+import { clientOf, CLIENTS, type ConnectClient, ENV_TAB, firstTab, JUST_A_KEY, suggestName } from './clients';
 import './agents.css';
 
 const CRUMBS = [{ label: 'Agents', href: href('agents') }];
@@ -104,13 +104,9 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
       </Section>
       {c.where && (
         <Section number title="Config" hint={c.where}>
-          {/* The key is in the Shell tab alone, so only that tab says "Shown once". */}
-          <Snippet label="Config" tabs={[ENV_TAB, ...c.tabs]} value={tab} onChange={setTab} values={values} once={made && tab === ENV_TAB.value ? 'key' : undefined} />
-        </Section>
-      )}
-      {c.skills && (
-        <Section number title="Skills" hint="What the server teaches an agent, and the command that installs it.">
-          <Skills preset={c.skills} />
+          {/* The key is in the first tab alone (Shell, or the client's one command under the line that sets the
+              key), so only that tab says "Shown once". */}
+          <Snippet label="Config" tabs={[firstTab(c), ...c.tabs]} value={tab} onChange={setTab} values={values} once={made && tab === ENV_TAB.value ? 'key' : undefined} />
         </Section>
       )}
       {admin && (
@@ -124,6 +120,13 @@ function ConnectSheet({ client: c }: { client: ConnectClient }) {
               <FirstCall wait={wait} hint={`Checks every 3 seconds for a call from ${made.name}.`} />
             </div>
           )}
+        </Section>
+      )}
+      {/* After the wait, which is the step that follows the config: the skills are more to read, and above it they
+          put the wait below the fold. */}
+      {c.skills && (
+        <Section number title="Skills" hint="What the server teaches an agent, and the command that installs it.">
+          <Skills preset={c.skills} />
         </Section>
       )}
     </Sheet>

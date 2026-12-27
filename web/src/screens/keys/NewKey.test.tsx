@@ -18,6 +18,9 @@ const me = (role: string): FixtureRoute => ({
   method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
 });
 
+// roleMade is the sentence of the card that says a made key's role: its line and what the role may do.
+const roleMade = (dialog: HTMLElement) => [...dialog.querySelectorAll('.rp-made p')].map((el) => el.textContent).join(' ');
+
 // The toasts' own box: a list's footer count is a status too.
 const toasts = () => document.querySelector('.toasts') as HTMLElement;
 
@@ -33,9 +36,10 @@ describe('new key', () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     await user.click(screen.getByRole('button', { name: 'New key' }));
     const dialog = screen.getByRole('dialog', { name: 'New key' });
-    // A sheet of two sections, with one filled button: the app's one label for making a key.
+    // A sheet of sections, with one filled button: the app's one label for making a key. The tenant of a call
+    // key is a section of its own, after the role it belongs to.
     expect(dialog.classList.contains('sht')).toBe(true);
-    expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Key', 'Role']);
+    expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Key', 'Role', 'Tenant']);
     expect([...dialog.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Create a key']);
     // Four roles, least to most, as the kit's stacked cards, each its word over its line; call is the default.
     const roles = within(dialog).getByRole('radiogroup', { name: 'Role' });
@@ -51,7 +55,9 @@ describe('new key', () => {
 
     await user.type(within(dialog).getByLabelText('Key name'), 'ci-runner');
     await user.click(within(dialog).getByRole('radio', { name: 'Read' }));
+    // Only a call key is bound to a tenant: the section goes with the field.
     expect(within(dialog).queryByLabelText('Tenant (optional)')).toBeNull();
+    expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Key', 'Role']);
     await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
     // Shown once, as Connect an agent and the quickstart show a key: a read-only field, Copy key and the amber note.
     const key = (await within(dialog).findByRole('textbox', { name: 'Key' })) as HTMLInputElement;
@@ -66,7 +72,7 @@ describe('new key', () => {
     expect(within(dialog).queryByRole('button', { name: 'Create a key' })).toBeNull();
     // The role is the key's now: the cards and the fields that went with them are gone.
     expect(within(dialog).queryByRole('radiogroup', { name: 'Role' })).toBeNull();
-    expect(within(dialog).getByText("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.")).toBeTruthy();
+    expect(roleMade(dialog)).toBe("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.");
     expect(within(dialog).queryByLabelText('Note (optional)')).toBeNull();
     // Nothing is left to cancel: the outline button reads Close, as the chevron does, and the filled one Done.
     expect(within(dialog).queryByRole('button', { name: 'Cancel' })).toBeNull();
@@ -165,6 +171,11 @@ describe('new key', () => {
     const dialog = screen.getByRole('dialog', { name: 'New key' });
     await user.type(within(dialog).getByLabelText('Key name'), 'shop-web');
     const tenant = within(dialog).getByLabelText('Tenant (optional)');
+    // Its own section, which says what a tenant does to the key; it does not hang under the role cards.
+    const section = within(dialog).getByRole('region', { name: 'Tenant' });
+    expect(section.contains(tenant)).toBe(true);
+    expect(within(dialog).getByRole('region', { name: 'Role' }).contains(tenant)).toBe(false);
+    expect(within(section).getAllByText('Binds the key to one tenant: it then calls for that tenant only.')).toHaveLength(1);
     expect(tenant.getAttribute('placeholder')).toBe('tenant-a');
     await user.type(tenant, 'tenant-a');
     const note = within(dialog).getByLabelText('Note (optional)');
@@ -326,7 +337,7 @@ describe('new key', () => {
     await user.click(within(dialog).getByRole('radio', { name: 'Call' }));
     await act(async () => answer!());
     expect(JSON.parse(posts(calls)[0].body!)).toEqual({ name: 'ops-admin', role: 'admin' });
-    expect(await within(dialog).findByText("This key's role is Admin. Everything, including vendors, keys, secrets, project settings and members.")).toBeTruthy();
+    await waitFor(() => expect(roleMade(dialog)).toBe("This key's role is Admin. Everything, including vendors, keys, secrets, project settings and members."));
     expect(within(dialog).queryByText(/This key's role is Call/)).toBeNull();
   });
 
@@ -347,7 +358,7 @@ describe('new key', () => {
     await user.type(within(dialog).getByLabelText('Key name'), 'ops-admin');
     await user.click(within(dialog).getByRole('radio', { name: 'Admin' }));
     await user.click(within(dialog).getByRole('button', { name: 'Create a key' }));
-    expect(await within(dialog).findByText("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.")).toBeTruthy();
+    await waitFor(() => expect(roleMade(dialog)).toBe("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail."));
   });
 
   it('turns the name, the tenant and the role cards off while the create runs, and on again after a refusal', async () => {

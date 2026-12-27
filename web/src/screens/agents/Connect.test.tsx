@@ -27,6 +27,8 @@ const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' &
 const sentKey = (calls: ApiRequest[]) => JSON.parse(posts(calls)[0].body!) as unknown;
 // para finds the paragraph whose whole text is text, across the code spans in it.
 const para = (root: HTMLElement, text: string) => within(root).getByText((_, el) => el?.tagName === 'P' && el.textContent === text);
+// roleMade is the sentence of the card that says a made key's role: its line and what the role may do.
+const roleMade = (sheet: HTMLElement) => [...sheet.querySelectorAll('.rp-made p')].map((el) => el.textContent).join(' ');
 // The sections of a sheet, by their titles, in the order they show. Each is a numbered step of the kit.
 const sections = (sheet: HTMLElement) => [...sheet.querySelectorAll('section.fsec')].map((s) => [s.querySelector('h3')!.textContent, s.classList.contains('numbered')]);
 
@@ -133,9 +135,11 @@ describe('connect an agent: the sheet', () => {
     const config = within(sheet).getByRole('region', { name: 'Config' });
     expect(within(config).getByText(c.where!)).toBeTruthy();
     const snippet = within(config).getByRole('group', { name: 'Config' });
-    // The first tab is the shell's, the one place a key goes; the rest are the client's files.
-    expect(within(snippet).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Shell', ...c.tabs.map((t) => t.label)]);
-    expect(within(snippet).getByRole('tabpanel').textContent).toBe('export BOBR_KEY=<your key>');
+    // The first tab is the shell's, the one place a key goes; the rest are the client's files. A client with a
+    // command of its own has it there, under the line that sets the key: the tab is then the Command.
+    expect(within(snippet).getAllByRole('tab').map((t) => t.textContent)).toEqual([c.command ? 'Command' : 'Shell', ...c.tabs.map((t) => t.label)]);
+    expect(within(snippet).getByRole('tabpanel').textContent!.split('\n')[0]).toBe('export BOBR_KEY=<your key>');
+    expect(within(snippet).getByRole('tabpanel').textContent!.includes('\n')).toBe(!!c.command);
     for (const t of c.tabs) {
       await user.click(within(snippet).getByRole('tab', { name: t.label }));
       const text = within(snippet).getByRole('tabpanel').textContent!;
@@ -179,7 +183,48 @@ describe('connect an agent: the sheet', () => {
     expect(JSON.parse(within(sheet).getByRole('tabpanel').textContent!)).toEqual({
       mcpServers: { bobr: { type: 'http', url: `${location.origin}/mcp`, headers: { Authorization: 'Bearer ${BOBR_KEY}' } } },
     });
-    expect(within(sheet).getByText('Set the key where Claude Code runs, and put the file at the project root.')).toBeTruthy();
+    expect(within(sheet).getByText('Run the command at the project root, or put the file there. The address and the key are filled in.')).toBeTruthy();
+  });
+
+  it('gives Claude Code one command to copy: it sets the key and adds the server, and the key is never an argument of claude', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    const snippet = within(sheet).getByRole('group', { name: 'Config' });
+    // The command is the tab that shows, before the file it writes.
+    expect(within(snippet).getAllByRole('tab').map((t) => [t.textContent, t.getAttribute('aria-selected')])).toEqual([['Command', 'true'], ['.mcp.json', 'false']]);
+    const lines = () => within(snippet).getByRole('tabpanel').textContent!.split('\n');
+    expect(lines()).toEqual([
+      'export BOBR_KEY=<your key>',
+      'claude mcp add --transport http \\',
+      '  --scope project \\',
+      `  bobr ${location.origin}/mcp \\`,
+      "  --header 'Authorization: Bearer ${BOBR_KEY}'",
+    ]);
+    expect(within(snippet).getByRole('button', { name: /^Copy/ })).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await within(sheet).findByRole('textbox', { name: 'Key' });
+    // Filled in: the key on the line that sets it, marked as shown once. The command reads it from there, in single
+    // quotes, so no shell puts the key on claude's command line and .mcp.json holds no key (docs/mcp.md).
+    expect(lines()[0]).toBe(`export BOBR_KEY=${DEMO_KEY}`);
+    expect(lines().slice(1).join('\n')).not.toContain(DEMO_KEY);
+    expect(within(snippet).getByRole('tabpanel').querySelector('mark.once')!.textContent).toBe(DEMO_KEY);
+    expect(within(snippet).getByText('Shown once')).toBeTruthy();
+  });
+
+  it('says what was made in a card of its own once the key exists: a check, the role and what it may do', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await within(sheet).findByRole('textbox', { name: 'Key' });
+    const card = within(sheet).getByRole('region', { name: 'Role' }).querySelector('.rp-made') as HTMLElement;
+    // Not the grey note of a hint: a card with the passing mark first, said once.
+    expect(card.classList.contains('note')).toBe(false);
+    expect(card.firstElementChild).toBe(within(card).getByRole('img', { name: 'Role set' }));
+    expect([...card.querySelectorAll('p')].map((el) => el.textContent)).toEqual([
+      "This key's role is Change.", 'Also change the registry: models, operations, prompts, experiments, evals and alerts.',
+    ]);
+    // The role is said once: no tag repeats its word.
+    expect(card.querySelector('.chip')).toBeNull();
   });
 
   it('gives any MCP client the address as the whole of its HTTP tab', async () => {
@@ -207,7 +252,7 @@ describe('connect an agent: the sheet', () => {
     expect(within(await screen.findByRole('dialog', { name: 'Create a key' })).getByRole('textbox', { name: 'Note (optional)' })).toBeTruthy();
   });
 
-  it('makes the key for its client with the picked role, and fills it into the Shell tab only', async () => {
+  it('makes the key for its client with the picked role, and fills it into the first tab only', async () => {
     const { user, calls } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
     const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
     const name = within(sheet).getByRole('textbox', { name: 'Key name' }) as HTMLInputElement;
@@ -245,12 +290,12 @@ describe('connect an agent: the sheet', () => {
     expect(within(sheet).getByRole('button', { name: 'Copy key' })).toBeTruthy();
     expect(within(sheet).getByText('This key is shown once. Copy it now.')).toBeTruthy();
     expect(sheet.textContent).toContain(`export BOBR_KEY=${secret}`);
-    // In the Shell tab the key is marked as the value shown once, and the tab says so.
+    // In the first tab the key is marked as the value shown once, and the tab says so.
     expect(within(sheet).getByRole('tabpanel').querySelector('mark.once')!.textContent).toBe(secret);
     expect(within(sheet).getByText('Shown once')).toBeTruthy();
     // The role is locked to what the key was made with, and the file still reads the key from the environment.
     expect(within(sheet).queryByRole('radiogroup', { name: 'Role' })).toBeNull();
-    expect(para(within(sheet).getByRole('region', { name: 'Role' }), "This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.")).toBeTruthy();
+    expect(roleMade(sheet)).toBe("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.");
     await user.click(within(sheet).getByRole('tab', { name: '.mcp.json' }));
     expect(within(sheet).getByRole('tabpanel').textContent).not.toContain(secret);
     expect(within(sheet).getByRole('tabpanel').textContent).toContain('Bearer ${BOBR_KEY}');
@@ -269,8 +314,16 @@ describe('connect an agent: the sheet', () => {
   it('numbers the sections a client has, as steps of the kit', async () => {
     await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
     expect(sections(await screen.findByRole('dialog', { name: 'Connect Claude Code' }))).toEqual([
-      ['Role', true], ['Name and key', true], ['Config', true], ['Skills', true], ['First call', true],
+      ['Role', true], ['Name and key', true], ['Config', true], ['First call', true], ['Skills', true],
     ]);
+  });
+
+  it('keeps the wait for the first call right under the config: the skills follow it', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    const [config, first, skills] = ['Config', 'First call', 'Skills'].map((name) => within(sheet).getByRole('region', { name }));
+    expect(config.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(first.compareDocumentPosition(skills) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('gives an SDK no skills, and starts it on call', async () => {
@@ -482,7 +535,7 @@ describe('connect an agent: the sheet', () => {
     expect((within(sheet).getByRole('radio', { name: 'Admin' }) as HTMLInputElement).checked).toBe(true);
     await act(async () => answer!());
     expect(sentKey(calls)).toEqual({ name: 'claude-code-ana', role: 'admin', client: 'claude-code' });
-    expect(await within(sheet).findByText("This key's role is Admin. Everything, including vendors, keys, secrets, project settings and members.")).toBeTruthy();
+    await waitFor(() => expect(roleMade(sheet)).toBe("This key's role is Admin. Everything, including vendors, keys, secrets, project settings and members."));
     expect(within(sheet).queryByText(/This key's role is Call/)).toBeNull();
   });
 
@@ -502,7 +555,7 @@ describe('connect an agent: the sheet', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Create a key' });
     expect((within(sheet).getByRole('radio', { name: 'Call' }) as HTMLInputElement).checked).toBe(true);
     await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
-    expect(await within(sheet).findByText("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail.")).toBeTruthy();
+    await waitFor(() => expect(roleMade(sheet)).toBe("This key's role is Read. Also read everything: the registry, spend, calls and the audit trail."));
     // A key that may do more than call is an agent's: Done leaves for Agents, not for API keys.
     await user.click(within(sheet).getByRole('button', { name: 'Done' }));
     expect(location.hash).toBe('#/agents');
@@ -532,7 +585,9 @@ describe('connect an agent: the sheet', () => {
     expect(within(sheet).queryByRole('button', { name: 'Create a key' })).toBeNull();
     expect(within(sheet).queryByRole('button', { name: 'Done' })).toBeNull();
     expect(within(sheet).getByRole('button', { name: 'Cancel' })).toBeTruthy();
-    expect(within(sheet).getByRole('tabpanel').textContent).toBe('export BOBR_KEY=<your key>');
+    // The command is theirs to read too, with the place of the key an admin gives them.
+    expect(within(sheet).getByRole('tabpanel').textContent!.split('\n').map((l) => l.split(' ')[0])).toEqual(['export', 'claude', '', '', '']);
+    expect(within(sheet).getByRole('tabpanel').textContent).toContain('export BOBR_KEY=<your key>\n');
     expect(await within(sheet).findByText('bobr-model-switch')).toBeTruthy();
     // The keys stay an admin's: the sheet reads none, and waits for nothing.
     expect(calls.some((c) => c.path === '/admin/v1/keys' || c.path === '/admin/v1/calls')).toBe(false);

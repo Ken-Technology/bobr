@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // FirstCall draws one wait for a first call (useFirstCall): a pulse and a hint while it waits, then the call that
-// arrived, with what it ran on, how long it took, what it cost and the link to it. The block is one live region,
-// so a screen reader hears the arrival. The call's status is the kit's mark (StatusMark), its operation a linked
-// name, its model and vendor tags, its latency and cost the kit's measure chips: nothing here reads a status
+// arrived, with what it ran on, how long it took and what it cost. The block is one live region, so a screen
+// reader hears the arrival. The call's status is the kit's mark (StatusMark), its operation, model and vendor the
+// kit's tags, each a link with its card, its latency and cost the kit's measure chips: nothing here reads a status
 // word or writes a number itself.
 import type { ReactElement, ReactNode } from 'react';
-import { NONE, utcTime } from '../../lib/format';
+import { utcTime } from '../../lib/format';
 import { href } from '../../shell/route';
 import { CostChip, DurationChip } from '../../ui/Chip';
 import { EntityLink } from '../../ui/EntityLink';
@@ -19,8 +19,16 @@ import './quickstart.css';
 const HINT = 'Checks every 3 seconds. Run the snippet in your terminal.';
 
 // hint is the line under "Waiting for the first call...": what the person does to send it. first is false in a
-// project that already has calls: the wait is then for "the call", not the first one.
-export function FirstCall({ wait, hint = HINT, first = true }: { wait: FirstCallWait; hint?: ReactNode; first?: boolean }): ReactElement {
+// project that already has calls: the wait is then for "the call", not the first one. Once the call arrived the
+// line says the asking has stopped, then after, what the caller knows comes next ("Home updates when you close
+// this sheet."). link is the card's own "Open the call": a caller whose bar holds that button says false, so the
+// way to the call is on the screen once.
+// The card is headed "Call" and the call's id: a call always has an id, and not always an operation. It arrived
+// a moment ago by what the wait is, so the card says "just now" and reads no clock; the title holds when the call
+// started, as the server wrote it.
+export function FirstCall({ wait, hint = HINT, first = true, after, link = true }: {
+  wait: FirstCallWait; hint?: ReactNode; first?: boolean; after?: ReactNode; link?: boolean;
+}): ReactElement {
   const call = wait.call;
   const id = call ? call.call_id || call.id || '' : '';
   return (
@@ -31,24 +39,34 @@ export function FirstCall({ wait, hint = HINT, first = true }: { wait: FirstCall
           <b>{call ? (first ? 'The first call arrived' : 'The call arrived') : first ? 'Waiting for the first call...' : 'Waiting for the call...'}</b>
           {!call && <small>{hint}</small>}
           {!call && wait.error && <small>Could not check for calls: {wait.error.message}</small>}
+          {call && <small>Stopped checking.{after ? <> {after}</> : null}</small>}
         </span>
       </div>
       {call && (
         <div className="qs-call">
           <div className="qs-call-h">
             <StatusMark value={call.status} />
-            <span className="qs-call-op">{call.operation ? <EntityLink kind="operation" name={call.operation} /> : NONE}</span>
+            <b className="qs-call-n">Call</b>
             {id && <IdChip value={id} label="call id" />}
             <span className="qs-sp" />
-            {call.started_at && <small>Started {utcTime(call.started_at)} UTC</small>}
+            <small>
+              {call.started_at
+                ? <time dateTime={call.started_at} title={`Started ${utcTime(call.started_at)} UTC`}>Arrived just now</time>
+                : 'Arrived just now'}
+            </small>
           </div>
           <div className="qs-call-m">
+            {call.operation && <EntityLink kind="operation" name={call.operation} variant="tag" />}
             {call.model && <EntityLink kind="model" name={call.model} variant="tag" />}
             {call.vendor && <EntityLink kind="vendor" name={call.vendor} variant="tag" />}
             {call.latency_ms !== undefined && <DurationChip ms={call.latency_ms} />}
             {call.cost_usd !== undefined && <CostChip usd={call.cost_usd} />}
-            <span className="qs-sp" />
-            {id && <a className="qlink" href={href('calls', id)}>Open the call</a>}
+            {link && id && (
+              <>
+                <span className="qs-sp" />
+                <a className="qlink" href={href('calls', id)}>Open the call</a>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -1,28 +1,35 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// New key: a sheet with a name, an optional note, a role and a tenant for a call key. The key is made by the
-// app's one key step (screens/quickstart/KeyStep.tsx), shown once, then gone with the sheet. The sheet is in
-// the address (?new on its list), so a reload keeps it and Back closes it. This file also holds the roles a key
-// can have, with the one word and the one sentence the app says for each, and the picker every sheet that makes
-// a key draws them with.
+// New key: a sheet with a name, an optional note, a role and, in a section of its own, a tenant for a call key.
+// The key is made by the app's one key step (screens/quickstart/KeyStep.tsx), shown once, then gone with the
+// sheet. The sheet is in the address (?new on its list), so a reload keeps it and Back closes it. This file also
+// holds the roles a key can have, with the one word and the one sentence the app says for each, and the picker
+// every sheet that makes a key draws them with.
 import { type ReactElement, useId, useState } from 'react';
 import type { Role4Key } from '../../api/types';
 import { can, useSession } from '../../session/session';
 import { closeSheet, navigate } from '../../shell/route';
 import { Section } from '../../ui/form';
-import { Button, Field, Icon } from '../../ui/kit';
+import { Button, Field } from '../../ui/kit';
 import { RadioCards } from '../../ui/RadioCards';
 import { Sheet } from '../../ui/Sheet';
+import { StatusMark } from '../../ui/StatusIcon';
 import { CreateKeyButton, KeyStep, type KeyStepState, type MadeKey, toastKeyCreated } from '../quickstart/KeyStep';
+import './newkey.css';
 
 // ROLES are the roles a key can have, least to most: role is what the API calls it, label the word a person
-// reads, text what it may do. Every list, page and sheet that names a role reads it here.
-export const ROLES: { role: Role4Key; label: string; text: string }[] = [
-  { role: 'call', label: 'Call', text: 'Make AI calls only. For an app that calls models through bobr.' },
-  { role: 'read', label: 'Read', text: 'Also read everything: the registry, spend, calls and the audit trail.' },
-  { role: 'change', label: 'Change', text: 'Also change the registry: models, operations, prompts, experiments, evals and alerts.' },
-  { role: 'admin', label: 'Admin', text: 'Everything, including vendors, keys, secrets, project settings and members.' },
+// reads, text what it may do. may is the one thing the role adds to the roles before it, as a line of a checklist:
+// a key may do its own role's line and every line above it. Every list, page and sheet that names a role reads it
+// here.
+export const ROLES: { role: Role4Key; label: string; text: string; may: string }[] = [
+  { role: 'call', label: 'Call', text: 'Make AI calls only. For an app that calls models through bobr.', may: 'Make AI calls' },
+  { role: 'read', label: 'Read', text: 'Also read everything: the registry, spend, calls and the audit trail.', may: 'Read the registry, spend, calls and the audit trail' },
+  {
+    role: 'change', label: 'Change', text: 'Also change the registry: models, operations, prompts, experiments, evals and alerts.',
+    may: 'Change models, operations, prompts, experiments, evals and alerts',
+  },
+  { role: 'admin', label: 'Admin', text: 'Everything, including vendors, keys, secrets, project settings and members.', may: 'Manage vendors, keys, secrets, project settings and members' },
 ];
 
 // roleLabel is a role's word: "Change" for change. A role this app does not know reads as the server wrote it.
@@ -38,12 +45,24 @@ const ROLE_CARDS_OFF = ROLE_CARDS.map((c) => ({ ...c, disabled: c.hint }));
 
 // RolePicker is the one way a new key's role is picked: the four roles as stacked cards, each its word over its
 // sentence. made is the role of the key once it exists: a key's role is set when it is made, so the cards give
-// way to a line that says it. Its caller passes the role the server answered for the key, never the picked card:
-// the two differ when a card is pressed after the request left. off turns the cards off, the picked one still
-// picked: the caller sets it while the create runs, so no press changes what the form says was asked for.
+// way to a card that says what was made: the passing mark, the role in a line of its own and under it what the
+// role may do. The role is said once, so no tag repeats its word. Its caller passes the role the server answered
+// for the key, never the picked card: the two differ when a card is pressed after the request left. off turns the
+// cards off, the picked one still picked: the caller sets it while the create runs, so no press changes what the
+// form says was asked for.
 export function RolePicker({ value, onChange, made, off }: { value: Role4Key; onChange(role: Role4Key): void; made?: Role4Key; off?: boolean }): ReactElement {
   const set = ROLES.find((r) => r.role === made);
-  if (set) return <p className="note"><Icon name="shield" size={14} /><span>This key's role is {set.label}. {set.text}</span></p>;
+  if (set) {
+    return (
+      <div className="rp-made">
+        <StatusMark value="ok" label="Role set" />
+        <div className="rp-made-t">
+          <p>This key's role is {set.label}.</p>
+          <p>{set.text}</p>
+        </div>
+      </div>
+    );
+  }
   return <RadioCards<Role4Key> label="Role" value={value} onChange={onChange} options={off ? ROLE_CARDS_OFF : ROLE_CARDS} />;
 }
 
@@ -100,13 +119,17 @@ export function NewKeyDialog({ onClose, onCreated }: { onClose(): void; onCreate
         {/* The line names the made key's own role. While the create runs, what was sent stays what is shown: the
             cards are off and the tenant is read-only. */}
         <RolePicker value={role} onChange={setRole} made={made?.role} off={state.busy} />
-        {role === 'call' && !made && (
-          <Field label="Tenant (optional)" hint="Binds the key to one tenant: it then calls for that tenant only.">
+      </Section>
+      {/* Only a call key is bound to a tenant. It is a choice of its own, so it is a section of its own and does
+          not hang under the role cards; its sentence is the section's. */}
+      {role === 'call' && !made && (
+        <Section title="Tenant" hint="Binds the key to one tenant: it then calls for that tenant only.">
+          <Field label="Tenant (optional)">
             <input className="input mono" value={tenant} placeholder="tenant-a" autoComplete="off" spellCheck={false} readOnly={state.busy}
               onChange={(e) => setTenant(e.target.value)} />
           </Field>
-        )}
-      </Section>
+        </Section>
+      )}
     </Sheet>
   );
 }
