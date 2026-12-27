@@ -16,7 +16,7 @@
 // is the list with that variable's peek, which says for each prompt whether it requires the variable, its default
 // and its description. That is where a default that differs is spelled out: the cell says "Differs" and nothing
 // waits on a hover. J and K walk the rows as the table orders them.
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { downloadText } from '../../lib/download';
 import { count, NONE } from '../../lib/format';
@@ -39,8 +39,8 @@ import { Toolbar } from '../../ui/Toolbar';
 import { KeyValues } from '../../ui/ValueRows';
 import { PromptParts } from '../prompts/PromptParts';
 import {
-  defaultOf, descriptionOf, many, needWords, optionalWords, type PromptVariableList, type PromptVariableUse, promptHref, requiredIn,
-  variablesCsv,
+  defaultOf, descriptionOf, many, needWords, optionalWords, type PromptVariableList, type PromptVariableUse, promptHref, promptText,
+  requiredIn, variablesCsv,
 } from './variables';
 
 const ROUTE = '/admin/v1/prompt-variables';
@@ -61,6 +61,24 @@ const byName = (a: PromptVariableUse, b: PromptVariableUse) => (a.name < b.name 
 // PromptRef is one version of a prompt as a link to it: the prompt's tag, with the version in grey after the name.
 function PromptRef({ p }: { p: { prompt: string; version: number } }) {
   return <Chip icon="prompt" outline href={promptHref(p)}>{p.prompt} <span className="mono pv-ver">v{p.version}</span></Chip>;
+}
+
+// Room is how many prompts a row's Used by cell names before it counts the rest, and where the count leads: two
+// in the list, one beside an open peek, which leaves the cell half the room. A row is then one line whatever uses
+// its variable, and the variable's peek lists every prompt.
+const Room = createContext<{ shown: number; more: (name: string) => string }>({ shown: 2, more: (name) => href('prompt-variables', name) });
+
+function UsedBy({ v }: { v: PromptVariableUse }) {
+  const { shown, more } = useContext(Room);
+  const rest = v.prompts.slice(shown).map(promptText);
+  return (
+    <span className="pr-used">
+      {v.prompts.slice(0, shown).map((p) => <PromptRef key={p.prompt} p={p} />)}
+      {rest.length > 0 && (
+        <Chip href={more(v.name)} title={rest.join(', ')} aria-label={`${rest.length} more: ${rest.join(', ')}. Open ${v.name}`}>+{rest.length}</Chip>
+      )}
+    </span>
+  );
 }
 
 // A variable's name keeps the code font: it is an identifier a template writes. The columns start as the prompt's
@@ -90,7 +108,7 @@ const COLUMNS: Column<PromptVariableUse>[] = [
     header: 'Used by',
     phoneLabel: true,
     keep: true, // beside an open peek the list keeps the name, Required or Optional and the prompts
-    cell: (v) => <span className="pr-used">{v.prompts.map((p) => <PromptRef key={p.prompt} p={p} />)}</span>,
+    cell: (v) => <UsedBy v={v} />,
   },
   { key: 'description', header: 'Description', phoneLabel: true, cell: (v) => descriptionOf(v) || <span className="none pv-nodesc">{NONE}</span> },
 ];
@@ -211,6 +229,13 @@ export function PromptVariables({ open }: { open?: string } = {}) {
     const at = query.toString();
     return (name === undefined ? href('prompt-variables') : href('prompt-variables', name)) + (at ? `?${at}` : '');
   };
+  // What a row's Used by cell has room for, and where its count leads: the variable's peek, on the filter shown.
+  const search = query.toString();
+  const narrow = open !== undefined;
+  const room = useMemo(() => ({
+    shown: narrow ? 1 : 2,
+    more: (name: string) => href('prompt-variables', name) + (search ? `?${search}` : ''),
+  }), [narrow, search]);
   // Previous and Next walk the rows as the table draws them, in place of the address; a name the table does not
   // list has neither.
   const ordered = inOrder(shown, sort);
@@ -249,9 +274,11 @@ export function PromptVariables({ open }: { open?: string } = {}) {
             action: <Button href={href('prompts')}>All prompts</Button>,
           }}>
           {shown.length > 0 && (
-            <DataTable label="Variables" rows={shown} columns={cols.columns} rowKey={(v) => v.name} sort={sort} onSort={setSort}
-              stickyHeader density={density}
-              onRowClick={(v) => navigate(to(v.name))} rowHref={(v) => to(v.name)} activeKey={open} />
+            <Room.Provider value={room}>
+              <DataTable label="Variables" rows={shown} columns={cols.columns} rowKey={(v) => v.name} sort={sort} onSort={setSort}
+                stickyHeader density={density}
+                onRowClick={(v) => navigate(to(v.name))} rowHref={(v) => to(v.name)} activeKey={open} />
+            </Room.Provider>
           )}
         </ListBody>
       </PeekLayout>

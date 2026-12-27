@@ -220,6 +220,9 @@ describe('playground', () => {
     // vendor and the whole id as text, where a tooltip held it.
     const table = await within(panel).findByRole('table', { name: 'Calls' });
     expect(cellsOf(table)).toEqual([['When', 'Model', 'Vendor', 'Call'], ['2 h ago', 'large-1', 'fake-a', CAPTURED]]);
+    // The model and the vendor are names, in the text face; only the call's id is in the code font.
+    expect([...table.querySelectorAll('tbody th, tbody td')].map((td) => td.classList.contains('mono') || td.querySelector('.mono') !== null))
+      .toEqual([false, false, false, true]);
     expect(panel.textContent).not.toContain(short(SENSITIVE));
     // A sensitive call is never offered, even when its row claims a capture.
     expect(panel.textContent).not.toContain(short(SENSITIVE_CAPTURED));

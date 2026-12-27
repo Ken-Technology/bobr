@@ -287,6 +287,8 @@ describe('prompt detail', () => {
     expect(cells[0].classList.contains('dtbl-aside')).toBe(true);
     expect(cells.map((c) => [c.querySelector('.dtbl-lbl')!.textContent, c.classList.contains('dtbl-named')])).toEqual([['Required', false], ['Default', true], ['Description', true]]);
     expect(screen.queryByRole('list', { name: 'Variables' })).toBeNull();
+    // One error is one error: the line counts in the singular too.
+    await waitFor(() => expect(screen.getByText(/^Last 7 days:/).textContent).toBe('Last 7 days: 42 calls, 1 error (2.4%), $0.0012 per call, p50 800 ms'));
   });
 
   it('links Edit to the editor, and Try to the playground at the version shown', async () => {

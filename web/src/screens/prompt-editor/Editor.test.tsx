@@ -341,6 +341,10 @@ describe('prompt editor', () => {
     expect(table.classList.contains('dtbl')).toBe(true);
     // An inferred variable is required: the table says so in the word and under the header the declared ones have.
     expect(cellsOf(table)).toEqual([['Name', 'Required'], ['message', 'Required']]);
+    // On a phone the word is at the right of the name, as on the prompt's page.
+    expect(table.querySelector('tbody td')!.classList.contains('dtbl-aside')).toBe(true);
+    // Required starts where the declared table has it, not halfway across the card.
+    expect(await cssOf('prompt-editor.css')).toContain('.pe .pe-vars .dtbl[aria-label="Variables"] th:first-child{width:230px}');
     expect(screen.getByText('Inferred from the template. Declare them to make one optional, give it a default or describe it.')).toBeTruthy();
     await user.click(button('Declare variables'));
     expect(variableNames()).toEqual(['message']);

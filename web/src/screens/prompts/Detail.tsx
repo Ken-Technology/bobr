@@ -8,6 +8,7 @@
 // and confirm dialog (Remove a label).
 import { useState } from 'react';
 import { api, ApiError } from '../../api/client';
+import { howMany } from '../../lib/changeSets';
 import { ago, count, duration, money, NONE, percent } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
@@ -172,7 +173,7 @@ function VersionView({ v, stats, onPromote }: { v: PromptVersion; stats?: Prompt
       {examples.length > 0 && <DataTable label="Examples" rows={examples} columns={EXAMPLE_COLUMNS} rowKey={byName} />}
       <p className="muted pr-plain pr-vstats">
         {stats && stats.calls > 0
-          ? `Last 7 days: ${count(stats.calls)} calls, ${count(stats.errors)} errors (${percent(stats.errors / stats.calls)}), ${money(stats.cost_usd / stats.calls)} per call, p50 ${duration(stats.p50_ms)}`
+          ? `Last 7 days: ${howMany(stats.calls, 'call')}, ${howMany(stats.errors, 'error')} (${percent(stats.errors / stats.calls)}), ${money(stats.cost_usd / stats.calls)} per call, p50 ${duration(stats.p50_ms)}`
           : 'No calls in the last 7 days.'}
       </p>
     </Card>

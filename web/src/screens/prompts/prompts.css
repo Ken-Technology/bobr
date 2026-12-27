@@ -85,6 +85,9 @@
   .pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-badges):not(.dtbl-nil){order:5;flex:0 0 100%}
   .pr .dtbl[aria-label="Prompts"] .dtbl-row > td:has(.pr-used):not(.dtbl-nil){order:6;flex:0 0 100%}
   .pr .dtbl[aria-label="Prompts"] .dtbl-row > :is(td:has(.pr-badges),td:has(.pr-used)){align-items:center;margin-right:0}
+  /* A chat prompt's message wraps on a phone as a text prompt's template does: a template is read whole, not
+     scrolled sideways a line at a time. */
+  .pr .pr-msgs pre.msg-code{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:visible}
   .pr .pr-split,.pr .pr-diff{grid-template-columns:minmax(0,1fr)}
   .pr .pr-cell-name{max-width:100%}
   .pr .pr-hused{margin-left:0}

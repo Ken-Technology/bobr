@@ -47,6 +47,20 @@ describe('Prompts > Variables', () => {
     vi.restoreAllMocks();
   });
 
+  it('keeps a row one line: beside an open peek Used by names one prompt and counts the rest', async () => {
+    renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables/product?label=latest' });
+    const product = (await screen.findByText('product', { selector: 'th a' })).closest('tr') as HTMLElement;
+    const used = product.querySelector('.pr-used') as HTMLElement;
+    expect([...used.children].map((c) => c.textContent)).toEqual(['onboarding/welcome v3', '+1']);
+    // The count says what it leaves out and opens the variable's peek, which lists every prompt, on the filter shown.
+    const more = within(used).getByRole('link', { name: '1 more: support/reply-system v3. Open product' });
+    expect(more.getAttribute('href')).toBe('#/prompt-variables/product?label=latest');
+    expect(more.getAttribute('title')).toBe('support/reply-system v3');
+    // A variable one prompt uses has no count.
+    const tone = screen.getByText('tone', { selector: 'th a' }).closest('tr') as HTMLElement;
+    expect([...tone.querySelector('.pr-used')!.children].map((c) => c.textContent)).toEqual(['billing/invoice-note v1']);
+  });
+
   it('lists every variable with the prompts that use it', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompt-variables' });
     await screen.findByText('invoice_id');
@@ -422,7 +436,8 @@ describe('Prompts > Variables', () => {
     const css = await cssOf('variables.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toMatch(/\.pv \.dtbl-aside \.dtbl-lbl\{display:none\}/);
-    expect(phone).toMatch(/\.pv \.dtbl-row > td:has\(\.pv-nodesc\)\{display:none\}/);
+    // The rule outweighs the kit's, which draws every labelled line (.dtbl:is(...) .dtbl-row > .dtbl-named:not(.dtbl-nil)).
+    expect(phone).toContain('.pv .dtbl .dtbl-row > td.dtbl-named:has(.pv-nodesc):not(.dtbl-nil){display:none}');
     expect(phone).not.toContain('pv-req');
   });
 });

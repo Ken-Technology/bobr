@@ -138,6 +138,10 @@ describe('prompts bulk', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Delete' }));
     const drawer = screen.getByRole('dialog', { name: 'Delete · 2 prompts' });
     expect(within(drawer).getByText('support/triage is still bound by operation support.classify. Bind another prompt there first, or untick it.')).toBeTruthy();
+    // A prompt's name is a name: the text face, as its row in the list has it.
+    const names = [...drawer.querySelectorAll('.pr-bulk-names li')];
+    expect(names.map((li) => li.textContent)).toEqual(['support/tone', 'support/triage']);
+    expect(names.some((li) => li.classList.contains('mono'))).toBe(false);
     expect((within(drawer).getByRole('button', { name: 'Review changes' }) as HTMLButtonElement).disabled).toBe(true);
   });
 

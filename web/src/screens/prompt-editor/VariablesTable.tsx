@@ -26,10 +26,11 @@ function without(v: PromptVariable): PromptVariable {
   return out;
 }
 
-// An inferred variable is required: the word, under the header a declared one's switch has.
+// An inferred variable is required: the word, under the header a declared one's switch has, and on a phone at
+// the right of the name, as the prompt's page has it.
 const INFERRED: Column<string>[] = [
   { key: 'name', header: 'Name', mono: true, cell: (name) => name },
-  { key: 'required', header: 'Required', phoneLabel: false, cell: () => needWord({}) },
+  { key: 'required', header: 'Required', phone: 'end', phoneLabel: false, cell: () => needWord({}) },
 ];
 
 export function VariablesTable({ spec, onChange }: {
