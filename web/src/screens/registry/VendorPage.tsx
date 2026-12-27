@@ -236,9 +236,9 @@ function LimitsAndLoad({ r, name }: { r: Registry; name: string }) {
 }
 
 // VendorPage is one vendor. Edit is the page's filled button, named as on the operation's and the model's pages;
-// Privacy, Mapping, Rotate key and Rename are in the More menu before it. A person who may edit vendors gets them: Edit and Privacy open the vendor form
-// (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted from the form leaves the
-// page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
+// Privacy, Mapping, Rotate key and Rename are in the More menu before it. A person who may edit vendors gets
+// them: Edit and Privacy open the vendor form (VendorForm.tsx), Privacy on its Privacy section. A vendor deleted
+// from the form leaves the page for the list. Rotate key and Rename are the list's bulk actions for this one vendor (VendorsBulk.tsx); a
 // renamed vendor's page opens under its new name, and so does an address that names one of its former names.
 export function VendorPage({ r, name }: { r: Registry; name: string }) {
   const session = useSession();

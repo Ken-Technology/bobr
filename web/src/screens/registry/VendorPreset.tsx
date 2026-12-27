@@ -118,8 +118,8 @@ export function presetCard(p: Preset): { key: string; title: string; hint: strin
 }
 
 // VendorPresetPanel is the New vendor sheet. It is one sheet through both steps: the presets as cards, then the
-// picked preset's fields with Back (to the cards, for another preset) and Continue in the sheet's bar. Continue hands the vendor's name and its spec
-// to onContinue, which opens the vendor form on them. onScratch is "Empty vendor": the caller closes the sheet
+// picked preset's fields with Back (to the cards, for another preset) and Continue in the sheet's bar. Continue
+// hands the vendor's name and its spec to onContinue, which opens the vendor form on them. onScratch is "Empty vendor": the caller closes the sheet
 // and opens the plain form. It is offered in every state, so the plain form never waits on the presets.
 export function VendorPresetPanel({ onClose, onContinue, onScratch }: {
   onClose(): void; onContinue(name: string, spec: VendorSpec): void; onScratch(): void;
