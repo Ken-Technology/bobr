@@ -1010,6 +1010,8 @@ describe('observability', () => {
     const line = await screen.findByText('Health did not load: the status store is down');
     expect(line.closest('.note')!.className).toBe('note warn');
     expect(document.querySelector('.obs-err')).toBeNull();
+    // No health was read, so no row says that no process reported it: that would be a claim about today.
+    expect(document.querySelector('.dtbl')!.textContent).not.toContain('No process reported');
     cleanup();
     renderWithApp({ routes: [failing, ...routes(server())], hash: '#/observability/ingest' });
     expect((await screen.findByText('The funnel did not load: the status store is down')).closest('.note')!.className).toBe('note warn');

@@ -106,16 +106,18 @@ export function Exporters({ o, edit, onEdit, editHref }: {
   }
 
   // under is what a row says under itself, across the table: that no process reported it, its last error with when
-  // it was (in the failing red only while it is failing), and a test that failed.
+  // it was (in the failing red only while it is failing), and a test that failed. That no process reported it is
+  // said only once the health was read: before, and when it did not load, the page does not know.
   const under = (r: Row) => {
     const test = tests.of(r.name);
     const failing = stateOf(r).tone === 'fail';
     const h = r.health;
+    const silent = !h && o.status !== undefined;
     const last = h?.last_error_at ? `Last error ${ago(h.last_error_at)}${h.last_error ? `: ${h.last_error}` : ''}` : h?.last_error ? `Last error: ${h.last_error}` : undefined;
-    if (h && !last && !test.text) return undefined;
+    if (!silent && !last && !test.text) return undefined;
     return (
       <div className="obs-under">
-        {!h && <p className="obs-quiet">No process reported this exporter today.</p>}
+        {silent && <p className="obs-quiet">No process reported this exporter today.</p>}
         {last && <p className={failing ? 'obs-last fail' : 'obs-last'}>{last}</p>}
         <TestLine ok={test.ok} text={test.text} />
       </div>
