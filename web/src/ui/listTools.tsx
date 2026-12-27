@@ -42,6 +42,7 @@
 // empty and filtered, with the value's chip to remove.
 import { useMemo, useRef, useState } from 'react';
 import { count as n } from '../lib/format';
+import { lookup } from '../lib/lookup';
 import { replaceHash } from '../shell/route';
 import { type Filter, type Filters, isFilterNumber, parseTerm, splitTerms, termOf } from './filter';
 import type { FilterField } from './FilterBuilder';
@@ -88,7 +89,7 @@ function valueOf(field: FilterField, typed: string): string {
   if (!field.values || field.values.includes(typed)) return typed;
   const norm = (s: string) => s.toLowerCase().replace(/_/g, ' ').trim();
   const want = norm(typed);
-  return field.values.find((v) => norm(v) === want || (field.words?.[v] !== undefined && norm(field.words[v]) === want)) ?? typed;
+  return field.values.find((v) => norm(v) === want || norm(lookup(field.words, v) ?? v) === want) ?? typed;
 }
 
 // oneOf writes a list of choices: "a", "a or b", "a, b or c".
@@ -112,7 +113,7 @@ function termFor(token: string, field: FilterField, listed: boolean): Filter | s
   if (field.number && (f.op === 'prefix' || f.values.some((v) => v !== '' && !isFilterNumber(v)))) return `${field.label} takes a number.`;
   const values = f.values.map((v) => valueOf(field, v));
   if (listed && f.op === 'eq' && field.values?.length && values.some((v) => v !== '' && !field.values!.includes(v))) {
-    return `${field.label} takes ${oneOf(field.values.map((v) => field.words?.[v] ?? v))}.`;
+    return `${field.label} takes ${oneOf(field.values.map((v) => lookup(field.words, v) ?? v))}.`;
   }
   for (const v of values) {
     const why = v === '' ? undefined : field.check?.(v);
