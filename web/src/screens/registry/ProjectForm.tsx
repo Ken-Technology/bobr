@@ -1,12 +1,13 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The project settings form: one ObjectEditor over settings/project, drawn from sections. The Settings page's
-// Edit opens every section, in PROJECT_ORDER; a caller can open some of them with sections (Settings > Access
-// opens the members and what only admins may change). Every section writes through patch, so the other
-// sections' fields and observability, which the Integrations and Notifications pages edit, are written back as
-// they were. This file draws members, access, retention and the webhook; ProjectBlocks.tsx draws the defaults
-// and the A/B, tests, batch, catalog, prompt and cache blocks. Styled by project-form.css.
+// The project settings form: the sections of settings/project, each a title, a hint and its fields. Settings >
+// General (../settings/General.tsx) draws most of them as a form on its page. The two it does not draw, the
+// members and what only admins may change, are a sheet: ProjectEditor, one ObjectEditor over settings/project,
+// which Members and roles opens with its Edit. Every section writes through patch, so the other sections' fields
+// and observability, which the Integrations and Notifications pages edit, are written back as they were. This
+// file draws members, access, retention and the webhook; ProjectBlocks.tsx draws the defaults and the A/B, tests,
+// batch, catalog, prompt and cache blocks. Styled by project-form.css.
 import './project-form.css';
 import { type ReactElement, type ReactNode, useId, useMemo, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
@@ -261,13 +262,14 @@ export const PROJECT_SECTIONS: Record<ProjectSection, ProjectSectionDef> = {
   },
 };
 
-// The order the full editor draws them in.
-export const PROJECT_ORDER: ProjectSection[] = ['defaults', 'members', 'access', 'retention', 'webhook', 'ab', 'tests', 'batch', 'catalog', 'prompts', 'cache'];
+// SHEET_SECTIONS are the sections the sheet draws when it is given none: the two with no form on a page, the
+// members and what only admins may change. Every other section is on Settings > General.
+export const SHEET_SECTIONS: ProjectSection[] = ['members', 'access'];
 
 // An ObjectEditor of kind settings, name "project" (always that name: the server reads settings/project as
 // existing, version 0 and {}, before its first write), noun "project settings", drawing the sections given, or
-// every section in PROJECT_ORDER. Its title is "Project settings", in sentence case, not the noun and the name.
-// The settings are never deleted, so onDeleted is never called and the More menu offers no Delete.
+// the sheet's own two. Its title is "Project settings", in sentence case, not the noun and the name. The
+// settings are never deleted, so onDeleted is never called and the More menu offers no Delete.
 export function ProjectEditor(p: {
   object?: ApiObject;
   name?: string;
@@ -279,7 +281,7 @@ export function ProjectEditor(p: {
   const session = useSession();
   const admin = can(session, 'admin');
   const me = session.principal?.kind === 'user' ? session.principal.name : undefined;
-  const sections = p.sections ?? PROJECT_ORDER;
+  const sections = p.sections ?? SHEET_SECTIONS;
   return (
     <ObjectEditor<SettingsSpec> kind="settings" noun="project settings" name={p.name ?? 'project'} object={p.object} initial={{}}
       title="Project settings"

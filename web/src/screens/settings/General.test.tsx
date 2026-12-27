@@ -7,7 +7,7 @@ import type { ApiRequest } from '../../api/client';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
-import { PROJECT_ORDER, PROJECT_SECTIONS } from '../registry/ProjectForm';
+import { PROJECT_SECTIONS, SHEET_SECTIONS } from '../registry/ProjectForm';
 import { GENERAL_SECTIONS } from './General';
 
 const obj = (kind: string, name: string, spec: unknown, version = 1) => ({
@@ -84,8 +84,10 @@ describe('Settings > General', () => {
     renderWithApp({ routes, hash: '#/settings' });
     const f = await form();
     expectFormFirst(f);
-    // Every section of the project settings but the two Members and roles opens, in the form's order.
-    expect(GENERAL_SECTIONS).toEqual(PROJECT_ORDER.filter((s) => s !== 'members' && s !== 'access'));
+    // Every section of the project settings is on this page or in the sheet Members and roles opens, and none on
+    // both: the page draws all but the sheet's two.
+    expect(SHEET_SECTIONS).toEqual(['members', 'access']);
+    expect([...GENERAL_SECTIONS, ...SHEET_SECTIONS].sort()).toEqual(Object.keys(PROJECT_SECTIONS).sort());
     expect([...f.querySelectorAll(':scope > .fsec > .fsec-h h3')].map((h) => h.textContent)).toEqual([
       'Defaults for every operation', 'Capture and retention', 'Config change webhook', 'A/B experiments', 'Tests and evals', 'Batch jobs',
       'Model catalog', 'Prompt rules', 'Cache limits',

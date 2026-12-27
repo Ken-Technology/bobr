@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Settings > Access > Members and roles, #/access: who signs in to the project and with which role. Keys and
-// agents are under Agents. Edit opens the project settings form (ProjectForm.tsx) on the members and on what only
+// agents are under Agents. Edit opens the project settings sheet (ProjectForm.tsx): the members and what only
 // admins may change. With no member yet, the empty list's Add members is that button, filled, and the header draws
 // no Edit beside it.
 import { useState } from 'react';
@@ -12,7 +12,7 @@ import { href } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { Chip } from '../../ui/Chip';
 import { Button, Card, CardHeader, EmptyState, ErrorState } from '../../ui/kit';
-import { ProjectEditor, type ProjectSection, ROLE_LABEL } from './ProjectForm';
+import { ProjectEditor, ROLE_LABEL } from './ProjectForm';
 import { editRole, type Registry, specOf } from './registry';
 
 // Member is a members key in words: an email as it is; "@example.com", which matches every email at that
@@ -25,9 +25,6 @@ function Member({ who }: { who: string }) {
 // SSO_LATER is the Members card's note on a server that signs in with API keys only (no OpenID
 // Connect): members sign in with their work account, which this server does not offer yet.
 const SSO_LATER = 'This server signs in with API keys only. The members list applies once single sign-on is set up.';
-
-// ACCESS_SECTIONS are the parts of the project settings Edit opens here.
-const ACCESS_SECTIONS: ProjectSection[] = ['members', 'access'];
 
 export function AccessPage({ r }: { r: Registry }) {
   const session = useSession();
@@ -84,7 +81,7 @@ export function AccessPage({ r }: { r: Registry }) {
         actions={admin && !r.loading && !r.error && !adds && <Button size="sm" onClick={() => setEditing(true)}>Edit</Button>}
       />
       {body}
-      {editing && <ProjectEditor object={r.settings} sections={ACCESS_SECTIONS} onClose={() => setEditing(false)} onSaved={() => r.reload()} />}
+      {editing && <ProjectEditor object={r.settings} onClose={() => setEditing(false)} onSaved={() => r.reload()} />}
     </>
   );
 }

@@ -32,9 +32,10 @@ import { PROJECT_SECTIONS, type ProjectContext, type ProjectSection } from '../r
 import type { Registry } from '../registry/registry';
 import './settings.css';
 
-// GENERAL_SECTIONS are the sections the page draws, in the order of the full form. They are written out, not
-// read from the form's own order: this file and the form's load each other, so the form's lists are read only
-// while a page draws.
+// GENERAL_SECTIONS are the sections the page draws, in the order it draws them: every section of the project
+// settings but the two the sheet of Members and roles holds (SHEET_SECTIONS in registry/ProjectForm.tsx). They are
+// written out, not read from the form's lists: this file and the form's load each other, so the form's lists are
+// read only while a page draws.
 export const GENERAL_SECTIONS: ProjectSection[] = ['defaults', 'retention', 'webhook', 'ab', 'tests', 'batch', 'catalog', 'prompts', 'cache'];
 
 const READ_ONLY = 'You can read these settings. Changing them needs the admin role.';
