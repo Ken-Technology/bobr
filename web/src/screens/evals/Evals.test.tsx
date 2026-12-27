@@ -239,13 +239,17 @@ describe('evals list', () => {
     const { calls, user } = at('#/evals', [paged(many)]);
     await runRow('run-050');
     expect(runIds()).toHaveLength(50);
+    // While older runs remain the footer says how many are loaded: these may not be all of them.
+    expect(screen.getByText('50 loaded')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Show older runs' }));
     await runRow('run-100');
     expect(runIds()).toEqual(many.slice(0, 100).map((r) => r.id));
+    expect(screen.getByText('100 loaded')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Show older runs' }));
     await runRow('run-120');
     expect(runIds()).toHaveLength(120);
     expect(screen.queryByRole('button', { name: 'Show older runs' })).toBeNull();
+    expect(screen.getByText('120 runs')).toBeTruthy();
     expect(listCalls(calls).map((c) => c.query.get('cursor'))).toEqual([null, 'run-050', 'run-100']);
     expect(listCalls(calls).every((c) => c.query.get('limit') === '50')).toBe(true);
   });
@@ -318,13 +322,14 @@ describe('evals list', () => {
     expect(localStorage.getItem('bobr-cols:eval-runs')).toContain('kind');
   });
 
-  it('draws a run as a row that opens it, the id plain, and counts the runs loaded', async () => {
+  it('draws a run as a row that opens it, the id plain, and counts the runs', async () => {
     at('#/evals');
     const row = await runRow('run-q2');
     const title = within(row).getByRole('rowheader');
     expect(title.querySelector('.mono')).toBeNull();
     expect(title.querySelector('a')!.getAttribute('href')).toBe('#/evals/runs/run-q2');
-    expect(screen.getByText('9 loaded')).toBeTruthy();
+    // Every run is here, so the footer counts them; the server gives no total.
+    expect(screen.getByText('9 runs')).toBeTruthy();
   });
 
   it('lists no suites: they have a tab of their own', async () => {

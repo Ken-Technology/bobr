@@ -3,7 +3,8 @@
 
 // The Runs tab at #/evals: every run, newest first, 50 at a time, with the operation it tested, its result, what
 // it cost and its status. It is built as the Traces list is: one toolbar, the kit's table with the status mark
-// first, and ListBody for loading, error, empty and the count. The filters (suite, operation, kind, status) are
+// first, and ListBody for loading, error, empty and the count ("50 loaded" while older runs remain, since the
+// server gives no total, then "120 runs"). The filters (suite, operation, kind, status) are
 // added in the toolbar and live in the hash query under their keys, so a filtered list is a link:
 // #/evals?operation=support.reply. The server filters and pages the list: "Show older runs" adds the next 50, and
 // a new filter starts over. The suites have a tab of their own (Suites.tsx).
@@ -151,6 +152,7 @@ export function Evals(): ReactElement {
         error={pages.first.error ?? pages.error}
         onRetry={pages.first.error ? pages.first.reload : pages.more}
         count={rows.length}
+        noun={['run', 'runs']}
         filtered={filtered}
         onClear={() => navigate(address.clear)}
         empty={{
