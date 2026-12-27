@@ -245,7 +245,7 @@ export function History({ query }: { query: URLSearchParams }): ReactElement {
       icon: tools.filtered ? 'filter' : 'hist',
       title: tools.filtered ? `None of the newest ${newest} changes match` : `bobr made none of the newest ${newest} changes`,
       body: pages?.more !== undefined ? <div className="dlg-err" role="alert">Could not load more changes.</div> : 'Older changes are not loaded yet.',
-      action: <Button held={busy} onClick={() => void more()}>Load more</Button>,
+      action: <Button held={busy} onClick={() => void more()}>Search older rows</Button>,
       // Clearing the filters keeps whose changes the list shows: the switch is the list's scope, no filter.
       link: tools.filtered ? { label: 'Clear filters', href: tools.clearHref } : undefined,
     };

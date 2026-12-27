@@ -694,7 +694,7 @@ describe('inbox', () => {
     const review = await within(drawer).findByRole('list', { name: 'What changes' });
     // The server names the new model from the id fake-a lists.
     expect(review.querySelector('.bulk-obj')?.textContent).toBe('fake-a-nimbus-2');
-    expect(within(review).getByText('Created the model.')).toBeTruthy();
+    expect(within(review).getByText('Creates the model.')).toBeTruthy();
     await user.type(within(drawer).getByRole('textbox'), 'try nimbus-2');
     await user.click(within(drawer).getByRole('button', { name: 'Apply 1 change' }));
     expect(await screen.findByText('Applied 1 item.')).toBeTruthy();

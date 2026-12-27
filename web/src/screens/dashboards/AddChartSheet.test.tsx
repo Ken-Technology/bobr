@@ -44,11 +44,14 @@ describe('the sheet that adds a chart', () => {
     const card = within(preview()).getByRole('heading', { level: 3, name: 'New chart' }).closest('section.cc')!;
     const empty = card.querySelector('.cc-state > .empty')!;
     expect(empty.querySelector('.empty-t')!.textContent).toBe('No metric yet');
-    expect(empty.querySelector('.empty-b')!.textContent).toBe('Pick a metric to see the chart here.');
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('The chart shows here once it has one.');
     expect(empty.querySelector('.empty-i svg')).toBeTruthy();
     // It is said once.
     expect(within(preview()).getAllByText(/metric/i)).toHaveLength(2);
     expect(sent).toEqual([]);
+    // Its button goes to the field that is missing.
+    await user.click(within(preview()).getByRole('button', { name: 'Pick a metric' }));
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Metric' }));
     await user.click(screen.getByRole('combobox', { name: 'Metric' }));
     await user.click(await screen.findByRole('option', { name: 'Cost' }));
     expect(await within(preview()).findByRole('heading', { level: 3, name: 'Cost' })).toBeTruthy();

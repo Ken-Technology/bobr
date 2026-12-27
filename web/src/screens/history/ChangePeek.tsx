@@ -159,7 +159,7 @@ export function SetPeek({ id, set: listed, listHref, onUndo, ...moves }: {
       menu={canUndo && set ? [{ key: 'undo', label: 'Undo', icon: 'undo', run: () => onUndo(set) }] : undefined}>
       {set && <KeyValues plain rows={facts} aria-label="About this change set" />}
       {missing ? <Missing what={`change set ${id}`} listHref={listHref} />
-        : d.error !== undefined ? <ErrorState error={d.error} onRetry={d.reload} /> : d.data && <ReviewList result={d.data} describe={changeWords} />}
+        : d.error !== undefined ? <ErrorState error={d.error} onRetry={d.reload} /> : d.data && <ReviewList result={d.data} describe={changeWords} done />}
     </Peek>
   );
 }

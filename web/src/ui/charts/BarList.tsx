@@ -11,10 +11,11 @@ import '../../styles/charts.css';
 // label names the list. A row with href is one link, name, bar and value, with a chevron that shows on
 // hover: it leads to what is behind the number (the calls). A value of 0 or less has no bar. A value of null
 // is no value (a key the measure cannot be read for): no bar, and the faint dash in place of a number, never
-// format's word for 0. tone fail draws the bar in the failing red, mono writes the name in the code face (a
-// model's id), and tall gives the rows more height, for a card with a few rows beside a plot.
+// format's word for 0. title is the link's tooltip, for a list behind it that is not what the number counts. tone
+// fail draws the bar in the failing red, mono writes the name in the code face (a model's id), and tall gives the
+// rows more height, for a card with a few rows beside a plot.
 export function BarList({ rows, format, label, tall }: {
-  rows: { key: string; label: string; value: number | null; href?: string; tone?: 'fail'; mono?: boolean }[];
+  rows: { key: string; label: string; value: number | null; href?: string; title?: string; tone?: 'fail'; mono?: boolean }[];
   format(v: number): string;
   label: string;
   tall?: boolean;
@@ -35,7 +36,7 @@ export function BarList({ rows, format, label, tall }: {
         return (
           <li key={r.key}>
             {r.href
-              ? <a className="hb-row" href={r.href} aria-label={`${r.label}, ${r.value === null ? 'no value' : format(r.value)}`}>{cells}<Icon name="chevr" size={12} className="go" /></a>
+              ? <a className="hb-row" href={r.href} title={r.title} aria-label={`${r.label}, ${r.value === null ? 'no value' : format(r.value)}`}>{cells}<Icon name="chevr" size={12} className="go" /></a>
               : <div className="hb-row">{cells}</div>}
           </li>
         );

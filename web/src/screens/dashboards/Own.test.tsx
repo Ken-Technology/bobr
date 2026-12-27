@@ -176,7 +176,7 @@ describe("the project's own dashboards", () => {
     const preview = within(sheet.getByRole('complementary', { name: 'Preview' }));
     // Nothing is picked yet: the filled button waits for a metric, and the preview says so.
     expect(sheet.getByRole('button', { name: 'Add chart' })).toHaveProperty('disabled', true);
-    expect(preview.getByText('Pick a metric to see the chart here.')).toBeTruthy();
+    expect(preview.getByText('The chart shows here once it has one.')).toBeTruthy();
     await pick(user, sheet, 'Metric', 'Error rate');
     expect(shown(sheet, 'Group by')).toBe('Nothing');
     expect(await preview.findByRole('heading', { level: 3, name: 'Error rate' })).toBeTruthy();

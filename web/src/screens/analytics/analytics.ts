@@ -377,6 +377,11 @@ export function failedAttemptSpec(o: { q: string; since: string; until?: string 
 
 export const failedAttemptWords = (n: number): string => `${count(n)} ${n === 1 ? 'call' : 'calls'} with a failed attempt`;
 
+// listsFailed says whether the call list behind a measure is that one, the attempts that failed: a link to it then
+// says so (FAILED_CALLS), since the calls it lists are not the number the chart draws.
+export const listsFailed = (measure: string): boolean => lookup(FAILS, measure) === '-status:ok';
+export const FAILED_CALLS = 'calls with a failed attempt';
+
 // useFailedAttempts is that count for a link, n, and its words, once it is read: none for no link (null), while it
 // loads (loading) and when it could not be read, where the tile keeps what it said before.
 export function useFailedAttempts(o: { q: string; since: string; until?: string } | null): { n?: number; words?: string; loading: boolean } {

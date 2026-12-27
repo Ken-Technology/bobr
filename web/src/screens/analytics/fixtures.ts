@@ -754,7 +754,8 @@ function viewProblem(input: ViewInput): string {
 // refuses, 409, a dashboard over a view of one query of the same owner and name and the reverse, with
 // expected_updated_at a view that is no longer the one that was read, and with expected_absent a view that is
 // stored. Each write stores a later updated_at. A DELETE takes shared and expected_updated_at in its query, as the
-// app sends them, refuses, 409, a view that is no longer the one that was read, and answers the view it deleted.
+// app sends them, refuses, 409, a view that is no longer the one that was read and one of the project's that the
+// person has none of, and answers the view it deleted.
 export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] {
   const forbidden = (message: string) => ({ status: 403, body: { error: { code: 'forbidden', message } } });
   const conflict = (message: string) => ({ status: 409, body: { error: { code: 'conflict', message } } });
@@ -822,6 +823,9 @@ export function viewFixtures(views: SavedView[] = startViews()): FixtureRoute[] 
         }
         if (owner === '' && isPreset(name)) return forbidden('presets cannot be deleted');
         const i = views.findIndex((v) => v.name === name && v.owner === owner);
+        if (i < 0 && views.some((v) => v.name === name && v.owner === '')) {
+          return conflict(`view ${name} is the project's shared view, not your own: send the delete with shared=true`);
+        }
         if (i < 0) return { status: 404, body: { error: { code: 'not_found', message: `no view ${name}` } } };
         if (readAt && Date.parse(readAt) !== Date.parse(views[i].updated_at ?? '')) return moved(name);
         const [view] = views.splice(i, 1);

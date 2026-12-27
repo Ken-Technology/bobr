@@ -221,7 +221,9 @@ describe('prompt detail', () => {
   it('says there is nothing to compare for a prompt with one version, in a title with no period', async () => {
     renderWithApp({ routes: promptFixtures(), hash: '#/prompts/support%2Ftone?tab=diff' });
     const title = await screen.findByText('Nothing to compare yet');
-    expect(title.closest('.empty')!.textContent).toContain('This prompt has one version.');
+    const empty = title.closest('.empty') as HTMLElement;
+    expect(empty.textContent).toContain('This prompt has one version.');
+    expect(within(empty).getByRole('link', { name: 'Edit the prompt' }).getAttribute('href')).toBe('#/prompt-edit/support%2Ftone');
   });
 
   it('lists what uses the prompt, each operation linked', async () => {
