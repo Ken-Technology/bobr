@@ -9,10 +9,12 @@
 // folds and the pick, which every view shares. focus is the address's ?span=<id>: it picks the step whose
 // span id, call node id or call id is <id> and opens the folds that hide it. On a phone the column gives way
 // to a step picker ("Step 3 of 6", previous and next, and the steps as its menu), so the picked step is the
-// first thing on the screen.
+// first thing on the screen. Escape closes that menu before it closes anything around the trace.
 // The tree is one tab stop. Up and Down move between its rows, Home and End go to the first and the last,
 // Left folds the steps under a row or goes to its parent, Right unfolds them or goes to the first of them,
-// and Enter picks the row.
+// and Enter picks the row. On a "more" row Enter, Space and Right show the steps it holds back, and the focus
+// is on the first of them. Each row says where it is in the tree (TreeRow).
+// traceStatus is the trace's one status, for whatever names the trace: the peek's bar, the page's header.
 import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -110,6 +112,38 @@ function aroundOf(detail: TraceDetail): Map<string, Around> {
   return out;
 }
 
+// traceStatus is the trace's status as its root step's row marks it, so the trace and the first row of its tree
+// never say two things. bobr counts a trace as failed when any step in it failed. When no top step failed itself
+// and steps under them did, the trace went on after them: it recovered, in the mark and the words of its root
+// row (stepStatus). In every other case the trace's own status stands.
+export function traceStatus(detail: TraceDetail): { value: string; ended: boolean; label?: string } {
+  const rows = buildTree(detail, new Set(['', ...detail.spans.map((s) => s.span_id)])).filter((i): i is StepItem => i.kind !== 'more').map((i) => ({ depth: i.depth, row: rowOf(i) }));
+  const tops = rows.filter((r) => !r.depth);
+  const below = rows.filter((r) => r.depth && r.row.failed).length;
+  if (!tops.length || !below || tops.some((r) => r.row.failed)) return { value: detail.trace.status, ended: true };
+  return stepStatus(tops[0].row, below);
+}
+
+// placesOf is where each row on screen is in the tree, for a screen reader: its level, from 1, and for a step
+// its place among the steps under its parent and how many they are. The steps a "show N more" row holds back
+// are counted; that row, and the one of a folded step, has a level only.
+function placesOf(rows: TreeItem[], shut: Set<string>): { level: number; pos?: number; size?: number }[] {
+  const out: { level: number; pos?: number; size?: number }[] = rows.map((r) => ({ level: r.depth + 1 }));
+  // Rows are depth first: the siblings being read at each depth, until a row above them ends the group.
+  const groups: { at: number[]; held: number }[] = [];
+  const end = (depth: number) => {
+    for (const g of groups.splice(depth)) for (const i of g?.at ?? []) out[i].size = g.at.length + g.held;
+  };
+  rows.forEach((r, i) => {
+    end(r.depth + 1);
+    const g = (groups[r.depth] ??= { at: [], held: 0 });
+    if (r.kind !== 'more') out[i].pos = g.at.push(i);
+    else if (!shut.has(r.parent)) g.held += r.hidden;
+  });
+  end(0);
+  return out;
+}
+
 // whyOf says in a sentence why the trace failed: its first failing step and what it said.
 function whyOf(detail: TraceDetail): string | undefined {
   const [first, ...more] = detail.failing ?? [];
@@ -182,8 +216,23 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   const more = item ? around.get(idOf(item)) : undefined;
   const step: Step | undefined = span ? { kind: 'span', traceId, trace, span, item, agent: more?.agent, below: more?.below }
     : sel?.kind === 'call' ? { kind: 'call', callId: sel.callId, traceUrl, item, agent: more?.agent } : undefined;
-  // On a phone the steps are the menu of the step picker.
+  // Step totals and the graph take the whole body: neither shows one step, so neither has the step picker.
+  const whole = view === 'graph' || view === 'steps';
+  // On a phone the steps are the menu of the step picker. While it is open Escape closes it and nothing else:
+  // the key is used up before the peek around the trace hears it, and the focus goes back to the picker.
   const [menu, setMenu] = useState(false);
+  const picker = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu || whole) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
+      setMenu(false);
+      picker.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [menu, whole]);
   const pick = (to: TreeItem) => {
     const s = selectionOf(to);
     setPicked(s);
@@ -199,6 +248,22 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   }, [stepKey]);
 
   const unfold = (parent: string) => (shut.has(parent) ? setShut((o) => new Set([...o].filter((id) => id !== parent))) : setOpen((o) => new Set(o).add(parent)));
+  // A "more" row leaves the tree as it unfolds, and the first step it held back takes its place: the focus
+  // goes there, not to the page.
+  const tree = useRef<HTMLUListElement>(null);
+  const revealed = useRef<number | null>(null);
+  const showMore = (i: number) => {
+    const at = rows[i];
+    if (at.kind !== 'more') return;
+    revealed.current = i;
+    unfold(at.parent);
+  };
+  useLayoutEffect(() => {
+    const i = revealed.current;
+    if (i === null) return;
+    revealed.current = null;
+    tree.current?.querySelectorAll<HTMLButtonElement>('.tv-main')[i]?.focus();
+  }, [rows]);
   // kids says a row has steps under it, shown or folded away.
   const kids = (i: number) => {
     const at = rows[i];
@@ -220,7 +285,8 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
       if (id && kids(i) && !shut.has(id)) setShut((o) => new Set(o).add(id));
       else for (to = i - 1; to >= 0 && rows[to].depth >= at.depth; to--);
     } else if (e.key === 'ArrowRight') {
-      if (id && shut.has(id)) unfold(id);
+      if (at.kind === 'more') showMore(i);
+      else if (id && shut.has(id)) unfold(id);
       else if (kids(i)) to = i + 1;
     } else return;
     e.preventDefault();
@@ -231,25 +297,27 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   const at = rows.findIndex(isSel);
   const stop = at >= 0 ? at : 0;
   const stepsId = useId();
+  const places = useMemo(() => placesOf(rows, shut), [rows, shut]);
   let steps: ReactNode;
   if (view === 'timeline') steps = <Timeline detail={detail} selected={isSel} onSelect={pick} below={(i) => around.get(idOf(i))?.below ?? 0} />;
   else if (view === 'steps') steps = <Steps steps={detail.steps} onTree={() => onView('tree')} />;
   else if (view === 'graph') steps = <Graph traceId={traceId} onOpenStep={onOpenStep} />;
   else {
     steps = (
-      <ul className="tv-tree" aria-label="Steps" onKeyDown={onTreeKey}>
+      <ul ref={tree} className="tv-tree" aria-label="Steps" onKeyDown={onTreeKey}>
         {rows.map((r, i) => (
           <TreeRow
             key={keyOfRow(r)}
             item={r}
             selected={isSel(r)}
             onSelect={() => pick(r)}
-            onMore={unfold}
+            onMore={() => showMore(i)}
             below={r.kind === 'more' ? undefined : around.get(idOf(r))?.below}
             kids={kids(i)}
             open={r.kind === 'span' && !shut.has(r.span.span_id)}
             stop={i === stop}
             folded={r.kind === 'more' && shut.has(r.parent)}
+            place={places[i]}
           />
         ))}
       </ul>
@@ -262,8 +330,6 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
   const n = item ? list.indexOf(item) : -1;
   const row = item && rowOf(item);
   const why = whyOf(detail);
-  // Step totals and the graph take the whole body: neither shows one step.
-  const whole = view === 'graph' || view === 'steps';
   // The graph needs two steps, counted as the callers count them.
   const graph = detail.spans.length + detail.calls.length >= 2;
   const views = VIEWS.filter((v) => (v.value !== 'steps' || totals) && (v.value !== 'graph' || graph));
@@ -279,7 +345,7 @@ export function TraceBody({ traceId, detail, view, onView, totals, focus, tab, o
       {why && <p className="trb-why top">{why}</p>}
       {!whole && row && (
         <div className="trb-pick">
-          <button type="button" className="trb-pick-b" aria-expanded={menu} aria-controls={stepsId} onClick={() => setMenu(!menu)}>
+          <button ref={picker} type="button" className="trb-pick-b" aria-expanded={menu} aria-controls={stepsId} onClick={() => setMenu(!menu)}>
             <StatusMark {...stepStatus(row, more?.below)} />
             <b><StepName row={row} /></b>
             <small>{`Step ${count(n + 1)} of ${count(list.length)}`}</small>
