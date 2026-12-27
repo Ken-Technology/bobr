@@ -111,8 +111,16 @@ const readUser: FixtureRoute = {
 const row = (name: string) => screen.findByRole('article', { name });
 // A form opens in a sheet and a confirm in a small dialog: both are dialogs.
 const panel = (name: string) => screen.getByRole('dialog', { name });
-// The page's one filled button is in its header; an emptied list has an outline one of the same name.
+// The page's one filled button is in its header; an emptied list has it in its empty state, and the header then
+// draws none (filled).
 const inHeader = (name: string) => waitFor(() => within(document.querySelector('header.hdr') as HTMLElement).getByRole('button', { name }));
+// filled is the page's one filled button, wherever it stands.
+const filled = (name: string) => waitFor(() => {
+  const all = [...document.querySelectorAll<HTMLElement>('.view .btn.pri')];
+  expect(all.map((b) => b.textContent)).toEqual([name]);
+  return all[0];
+});
+const toasts = () => within(document.querySelector('.toasts') as HTMLElement);
 const putBody = (s: Server, i = 0) => JSON.parse(s.puts[i].body!);
 // toChannels goes from any Settings page to Notifications > Channels, the channels page.
 const toChannels = async (user: { click(el: Element): Promise<void> }) => {
@@ -171,13 +179,27 @@ describe('observability', () => {
     expect(screen.getByLabelText('Trace link')).toHaveProperty('value', 'http://localhost:16686/trace/{trace_id}');
   });
 
-  it('send test shows the answer', async () => {
+  it('says a sent test in a toast, and a failed one in its row', async () => {
     const { user, calls } = renderWithApp({ routes: routes(server()), hash: '#/observability' });
     await user.click(within(await row('local')).getByRole('button', { name: 'Send test' }));
-    expect(await within(await row('local')).findByText('Sent: HTTP 200')).toBeTruthy();
+    expect(await toasts().findByText('Sent a test to the exporter local. It answered HTTP 200.')).toBeTruthy();
+    expect((await row('local')).querySelector('.obs-test')).toBeNull();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/admin/v1/otel/exporters/local/test')).toBe(true);
     await user.click(within(await row('tempo')).getByRole('button', { name: 'Send test' }));
     expect(await within(await row('tempo')).findByText('Failed: the endpoint refused the headers')).toBeTruthy();
+    expect(toasts().queryByText(/tempo/)).toBeNull();
+  });
+
+  it('repeats no title inside a card: the page header says Observability and Channels', async () => {
+    const { user } = renderWithApp({ routes: routes(server()), hash: '#/observability' });
+    await row('local');
+    expect(document.querySelectorAll('.obs .card-h')).toHaveLength(0);
+    expect(screen.getByText('Each call goes out as OpenTelemetry spans to every exporter. Counts are for today, in UTC.').className).toBe('obs-note obs-lead');
+    await toChannels(user);
+    await row('ops-hook');
+    expect(document.querySelectorAll('.obs .card-h')).toHaveLength(0);
+    expect(screen.getByText(/^Alerts and health notifications go to these\./).className).toBe('obs-note obs-lead');
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Channels']);
   });
 
   it('adding an exporter puts the whole spec with expected_version', async () => {
@@ -204,7 +226,7 @@ describe('observability', () => {
     const s = server(0, {});
     const { user } = renderWithApp({ routes: routes(s), hash: '#/observability' });
     expect(await screen.findByText('No exporters yet')).toBeTruthy();
-    await user.click(await inHeader('New exporter'));
+    await user.click(await filled('New exporter'));
     const form = panel('New exporter');
     await user.type(within(form).getByLabelText('Name'), 'local');
     await user.type(within(form).getByLabelText('Endpoint'), 'http://collector:4318/v1/traces');
@@ -435,9 +457,19 @@ describe('observability', () => {
     expect(slack.textContent).toContain('URL in secret slack-url');
     expect(screen.getByText(/Health notifications go to/).textContent).toBe('Health notifications go to ops-hook.');
     await user.click(within(hook).getByRole('button', { name: 'Send test' }));
-    expect(await within(hook).findByText('Sent: HTTP 200')).toBeTruthy();
+    expect(await toasts().findByText('Sent a test to the channel ops-hook. It answered HTTP 200.')).toBeTruthy();
+    expect(hook.querySelector('.obs-test')).toBeNull();
     await user.click(within(slack).getByRole('button', { name: 'Send test' }));
     expect(await within(slack).findByText('the channel answered HTTP 404')).toBeTruthy();
+  });
+
+  it('names no channel that is not there: a health channel that is gone reads as nowhere', async () => {
+    const spec = { observability: { channels: { 'team-slack': SEED.observability.channels['team-slack'] }, health_channel: 'ops-hook' } };
+    renderWithApp({ routes: routes(server(4, spec)), hash: '#/channels' });
+    expect((await screen.findByText(/^Health notifications/)).textContent)
+      .toBe('Health notifications are not sent anywhere: the channel picked for them is gone.');
+    expect(screen.getByRole('button', { name: 'Pick a channel' })).toBeTruthy();
+    expect(document.querySelector('.obs-health')?.textContent).not.toContain('ops-hook');
   });
 
   it('says when health notifications go nowhere, with no command', async () => {
@@ -761,12 +793,18 @@ describe('observability', () => {
     await waitFor(() => expect(screen.queryByRole('article', { name: 'team-slack' })).toBeNull());
   });
 
-  it('says what to do on an emptied page: an icon, a title, one sentence and one outline button', async () => {
-    const { user } = renderWithApp({ routes: routes(server(0, {})), hash: '#/channels' });
+  it('says what to do on an emptied page: an icon, a title, one sentence and the one filled button', async () => {
+    // The settings still name a health channel, as after its channel was deleted.
+    const { user } = renderWithApp({ routes: routes(server(4, { observability: { health_channel: 'ops-hook' } })), hash: '#/channels' });
     const none = (await screen.findByText('No channels yet')).closest('.empty') as HTMLElement;
     expect(none.querySelector('.empty-i svg')).toBeTruthy();
     expect(none.textContent).toContain('Add a webhook or a Slack channel to get notifications.');
-    expect(within(none).getByRole('button', { name: 'New channel' }).className).toBe('btn out');
+    // The empty state's button is the page's filled one: the header draws no second New channel.
+    expect(within(none).getByRole('button', { name: 'New channel' }).className).toBe('btn pri');
+    expect(screen.getAllByRole('button', { name: 'New channel' })).toHaveLength(1);
+    // Nothing on the page names a channel, or says where health notifications go: there is none to pick.
+    expect(document.querySelector('.view')?.textContent).not.toContain('ops-hook');
+    expect(screen.queryByText(/Health notifications/)).toBeNull();
     await user.click(within(none).getByRole('button', { name: 'New channel' }));
     expect(panel('New channel')).toBeTruthy();
     await user.click(within(panel('New channel')).getByRole('button', { name: 'Cancel' }));
@@ -774,8 +812,9 @@ describe('observability', () => {
     const exporters = (await screen.findByText('No exporters yet')).closest('.empty') as HTMLElement;
     expect(exporters.querySelector('.empty-i svg')).toBeTruthy();
     expect(exporters.textContent).toContain('Add one to send each call as spans to your trace tool.');
-    expect(within(exporters).getByRole('button', { name: 'New exporter' }).className).toBe('btn out');
-    // The trace link's Save link is an outline button: the page's one filled button is the header's.
+    expect(within(exporters).getByRole('button', { name: 'New exporter' }).className).toBe('btn pri');
+    expect(screen.getAllByRole('button', { name: 'New exporter' })).toHaveLength(1);
+    // The trace link's Save link is an outline button: the page's one filled button is the empty state's.
     expect(screen.getByRole('button', { name: 'Save link' }).className).toBe('btn out');
     expect([...document.querySelectorAll('.view .btn.pri')].map((b) => b.textContent)).toEqual(['New exporter']);
   });

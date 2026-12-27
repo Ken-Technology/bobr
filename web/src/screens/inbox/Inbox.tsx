@@ -3,7 +3,8 @@
 
 // The inbox, #/inbox: what needs a decision (open), what bobr applied by itself (auto_applied) and what a person
 // dismissed, each a tab of the header; the toolbar's switch shows one group and Add filter one kind, all three kept
-// in the address; rows select, then apply or dismiss in bulk. What an action did is said in a toast.
+// in the address; rows select, then apply or dismiss in bulk from the bar docked at the list's foot. What an action
+// did is said in a toast.
 // It is built the way a list page is built, from the kit's parts: SectionHeader with its tabs, Toolbar, BulkBar,
 // ListBody (the skeleton, the error, the empty states, the count and Load more) and DataTable, edge to edge.
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -87,22 +88,23 @@ function Unrouted({ ids, prices }: { ids: number; prices: number }) {
   );
 }
 
-// EMPTY is what each tab says when it holds nothing: an icon, a title, one sentence and one way on.
+// EMPTY is what each tab says when it holds nothing: an icon, a title, one sentence and one way on, the page's one
+// filled button. The first two lead to the rules, so the header's Rules is not drawn beside them (headerRules).
 const EMPTY: Record<InboxState, ListEmpty> = {
   open: {
     icon: 'check-circle', title: 'All caught up',
     body: 'Nothing needs a decision now: bobr lists here what changed outside it and what needs one.',
-    action: <Button href={href('upstream')}>See the rules</Button>,
+    action: <Button variant="primary" href={href('upstream')}>See the rules</Button>,
   },
   auto_applied: {
     icon: 'sync', title: 'bobr has applied nothing by itself',
     body: 'A change your rules let bobr apply by itself is listed here, with its undo.',
-    action: <Button href={href('upstream')}>Set the rules</Button>,
+    action: <Button variant="primary" href={href('upstream')}>Set the rules</Button>,
   },
   dismissed: {
     icon: 'inbox', title: 'Nothing dismissed',
     body: 'An item you dismiss moves here, and Restore puts it back under Needs you while its cause lasts.',
-    action: <Button href={inboxHref({})}>Back to Needs you</Button>,
+    action: <Button variant="primary" href={inboxHref({})}>Back to Needs you</Button>,
   },
 };
 
@@ -288,9 +290,14 @@ export function Inbox({ query }: { query: URLSearchParams }) {
     ? state === 'open' ? `${things(total ?? 0)} a decision, newest first. Nothing changes until you pick an action.` : LEDE[state]
     : undefined;
 
+  // The header's Rules, unless the tab's empty state already leads there with the page's filled button.
+  const headerRules = bare && state !== 'dismissed' ? undefined : <Button size="sm" href={href('upstream')}>Rules</Button>;
+  // why is the reason Apply is off, as text: the bar says it only in a tooltip, which a phone has none of.
+  const why = selectable && state === 'open' && picked.length > 0 && !busy && !applyable ? NO_APPLY : undefined;
+
   return (
     <div className="ib">
-      <SectionHeader tab="inbox" actions={<Button size="sm" href={href('upstream')}>Rules</Button>}
+      <SectionHeader tab="inbox" actions={headerRules}
         tabs={(
           <Tabs className="sec-tabs" role="navigation" aria-label="Inbox states" value={state}
             // A count is drawn as the header draws a tab's (shell/SectionHeader.tsx): after the label, in the class
@@ -320,8 +327,6 @@ export function Inbox({ query }: { query: URLSearchParams }) {
           {data?.truncated && <p className="ib-warn">{cutText(kind)}</p>}
         </div>
       )}
-      {/* The bar stays over the list while it scrolls, so Apply and Dismiss are in view from any ticked row. */}
-      {selectable && <BulkBar count={picked.length} noun="items" actions={actions} onClear={() => setSelected(NO_IDS)} />}
       <ListBody className="ib-list" label="Items" noun={['item', 'items']} loading={!data && page.loading}
         error={page.error} onRetry={page.reload}
         count={rows.length} total={total}
@@ -333,6 +338,10 @@ export function Inbox({ query }: { query: URLSearchParams }) {
         {unrouted}
       </ListBody>
       {rows.length === 0 && unrouted}
+      {why && <p className="ib-why" role="note">{why}</p>}
+      {/* The bar of the ticked rows is docked under the list (the kit's dock "foot"), as on the other lists: it stays
+          in view while the list scrolls, and ticking a row moves nothing. */}
+      {selectable && <BulkBar count={picked.length} noun="items" actions={actions} onClear={() => setSelected(NO_IDS)} dock="foot" />}
       {applying && <ApplyDrawer items={applying} onClose={() => setApplying(undefined)} onApplied={applied} />}
     </div>
   );

@@ -17,10 +17,11 @@ import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink } from '../../ui/EntityLink';
 import { ConfirmDialog } from '../../ui/form';
 import { Button, Card, CardHeader, ErrorState, Segmented } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { specOf } from '../registry/registry';
 import { inboxHref } from '../inbox/links';
 import { followsCatalogPrices, noPriceWhy } from '../registry/VendorsBulk';
-import { type Rule, type RuleKind, RULE_KINDS, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
+import { type Rule, type RuleKind, RULE_KINDS, RULE_SHORT, RULE_WORDS, RULES, ruleOf, ruleSentence, withProjectRule } from './rules';
 import { SourcesCard } from './Sources';
 import { SEP, STATS, type Stats, statParts } from './sources';
 import { VendorRulesDialog } from './VendorRules';
@@ -87,6 +88,7 @@ export function UpstreamPage() {
       // No settings object yet: version 0 creates it.
       await writeObject('settings', 'project', withProjectRule(spec, pending.kind, pending.rule),
         { expectedVersion: project?.version ?? 0, reason: note || undefined });
+      toast(`Changed the rule for ${labelOf(pending.kind).toLowerCase()} to ${RULE_SHORT[pending.rule]}.`);
       close();
     } catch (e) {
       // conflict is a version conflict: the reload gives the next try the new version and spec. A 409

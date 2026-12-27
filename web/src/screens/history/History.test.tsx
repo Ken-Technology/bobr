@@ -115,6 +115,7 @@ describe('Settings > History', () => {
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'wrong group');
     await user.click(within(dialog).getByRole('button', { name: 'Undo 2 changes' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Undid 2 changes. One entry in history.')).toBeTruthy();
     const undos = calls.filter((c) => c.path === '/admin/v1/change-sets/12/revert');
     expect(undos.map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(undos[1].headers['X-Bobr-Reason']).toBe('wrong group');
@@ -130,7 +131,10 @@ describe('Settings > History', () => {
 
   it('says when ?set= names no set', async () => {
     await renderSettled({ routes: routes(), hash: '#/history?set=99' });
-    expect(screen.getByText('No change set 99.')).toBeTruthy();
+    const none = screen.getByText('No change set 99').closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(none).getByText('The link may be old, or the set may belong to another project.')).toBeTruthy();
+    expect(within(none).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['All changes', '#/history', 'btn pri']]);
   });
 
   it('keeps only what bobr changed by itself with ?actor=upstream', async () => {
@@ -155,6 +159,7 @@ describe('Settings > History', () => {
     await user.type(within(dialog).getByLabelText('Note (optional)'), 'too early');
     await user.click(within(dialog).getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Reverted the change to the model small-1.')).toBeTruthy();
     expect(reverts(calls).map((c) => c.query.get('dry_run'))).toEqual(['true', null]);
     expect(reverts(calls)[1].headers['X-Bobr-Reason']).toBe('too early');
     await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/changes')).toHaveLength(2));
@@ -432,13 +437,20 @@ describe('Settings > History: the rest of what it says', () => {
 
   it('says when there is nothing to list', async () => {
     await renderSettled({ routes: [pageOf({ changes: [], next_cursor: '', change_sets: [] })], hash: '#/history' });
-    expect(screen.getByText('No changes yet.')).toBeTruthy();
+    // The kit's empty state: an icon, a title with no period, a sentence and one filled way on.
+    const none = screen.getByText('No changes yet').closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(none).getByText('Every change to this project is listed here, with who made it and a way to revert it.')).toBeTruthy();
+    expect(within(none).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['Go to Operations', '#/operations', 'btn pri']]);
   });
 
   it('says when bobr changed nothing by itself, on the whole list or on the page read', async () => {
     const people = { changes: [PAGE.changes[2]], next_cursor: '', change_sets: [] };
     await renderSettled({ routes: [pageOf(people)], hash: '#/history?actor=upstream' });
-    expect(screen.getByText('bobr has changed nothing on its own yet.')).toBeTruthy();
+    const none = screen.getByText('bobr has changed nothing on its own yet').closest('.empty') as HTMLElement;
+    expect(none.querySelector('.empty-i svg')).not.toBeNull();
+    expect(within(none).getByText('What bobr applies by itself under your upstream rules is listed here.')).toBeTruthy();
+    expect(within(none).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['See the rules', '#/upstream', 'btn pri']]);
     cleanup();
     // A full page of people's changes, with more after it.
     const full = Array.from({ length: 50 }, (_, i) => change(400 - i, 'model', 'small-1', { price: { input: i } }, { price: { input: i + 1 } }, { actor: 'bo@example.com' }));

@@ -398,13 +398,23 @@ describe('inbox', () => {
   it('draws no filled button of the page: each row draws its actions as outlines', async () => {
     renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
     await screen.findByRole('table', { name: 'Inbox' });
-    // A row's first action keeps the class its own file gives it; its box is the one the stylesheet draws as
-    // outlines (styles.test.ts).
-    const filled = [...document.querySelectorAll('.btn.pri')];
-    expect(filled.length).toBeGreaterThan(0);
-    expect(filled.every((b) => b.parentElement?.className === 'ib-acts ib-outline')).toBe(true);
-    expect(document.querySelector('.hdr .btn.pri')).toBeNull();
+    // The box asks for outlines and each action draws one: no button is filled and then repainted by a stylesheet.
+    expect(document.querySelectorAll('.ib .btn.pri')).toHaveLength(0);
+    expect(within(rowOf(PRICE)).getByRole('button', { name: 'Use this price' }).className).toBe('btn out sm');
+    expect(within(rowOf(PRICE)).getByRole('button', { name: 'Always follow' }).className).toBe('btn out sm');
     expect(document.querySelectorAll('.ib-acts:not(.ib-outline)')).toHaveLength(0);
+  });
+
+  it('docks the bar of the ticked rows at the foot of the list, as the other lists do', async () => {
+    const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
+    const table = await screen.findByRole('table', { name: 'Inbox' });
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    const top = () => [...header.parentElement!.children].indexOf(header);
+    await user.click(within(rowOf(PRICE)).getByRole('checkbox'));
+    expect(bar().className).toBe('bulk-bar foot');
+    // It comes after the list, so ticking a row moves nothing above it.
+    expect(table.compareDocumentPosition(bar()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(top()).toBe(0);
   });
 
   it('says a dismiss in a toast with Undo, and a second dismiss takes the place of the first', async () => {
@@ -513,12 +523,16 @@ describe('inbox', () => {
     ['#/inbox', 'All caught up', 'Nothing needs a decision now: bobr lists here what changed outside it and what needs one.', 'See the rules', '#/upstream'],
     ['#/inbox?state=auto_applied', 'bobr has applied nothing by itself', 'A change your rules let bobr apply by itself is listed here, with its undo.', 'Set the rules', '#/upstream'],
     ['#/inbox?state=dismissed', 'Nothing dismissed', 'An item you dismiss moves here, and Restore puts it back under Needs you while its cause lasts.', 'Back to Needs you', '#/inbox'],
-  ])('says %s holds nothing with an icon, a title, one sentence and one action', async (hash, title, body, action, to) => {
+  ])('says %s holds nothing with an icon, a title, one sentence and one filled action', async (hash, title, body, action, to) => {
     renderWithApp({ hash, routes: inboxRoutes([]) });
     const empty = (await screen.findByText(title)).closest('.empty') as HTMLElement;
     expect(empty.querySelector('.empty-i svg')).not.toBeNull();
+    expect(title.endsWith('.')).toBe(false);
     expect(within(empty).getByText(body)).toBeTruthy();
-    expect(within(empty).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([[action, to, 'btn out']]);
+    expect(within(empty).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([[action, to, 'btn pri']]);
+    // The page's one filled button is the empty state's, and the header draws no second way to the same page.
+    expect(document.querySelectorAll('.btn.pri')).toHaveLength(1);
+    expect(screen.queryAllByRole('link', { name: 'Rules' }).map((a) => a.getAttribute('href'))).toEqual(to === '#/upstream' ? [] : ['#/upstream']);
     // An empty tab stands alone: no toolbar, no table, no lede. The header keeps its tabs.
     expect(screen.queryByRole('toolbar', { name: 'Inbox' })).toBeNull();
     expect(screen.queryByRole('table', { name: 'Inbox' })).toBeNull();
@@ -601,7 +615,7 @@ describe('inbox', () => {
     expect((within(bar()).getByRole('button', { name: 'Apply' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('says why a greyed Apply takes nothing, in its tooltip, until a ticked item has an action it carries out', async () => {
+  it('says why a greyed Apply takes nothing, on the page and in its tooltip, until a ticked item has an action it carries out', async () => {
     const VERSION = 'fake-b lists small-1-1214, which looks like a newer version of small-1 (a guess from its name).';
     const NO_APPLY = 'None of the selected items has an action Apply can take here: open each one, or dismiss them.';
     const { user } = renderWithApp({ hash: '#/inbox', routes: inboxRoutes() });
@@ -610,10 +624,14 @@ describe('inbox', () => {
     const apply = within(bar()).getByRole('button', { name: 'Apply' }) as HTMLButtonElement;
     expect(apply.disabled).toBe(true);
     expect(apply.getAttribute('title')).toBe(NO_APPLY);
+    // A phone has no tooltip: the sentence is on the page too, right over the bar, while Apply is off.
+    const why = screen.getByText(NO_APPLY);
+    expect([why.className, why.getAttribute('role'), why.nextElementSibling === bar()]).toEqual(['ib-why', 'note', true]);
     await user.click(within(rowOf(PRICE)).getByRole('checkbox'));
     const two = within(bar()).getByRole('button', { name: 'Apply' }) as HTMLButtonElement;
     expect(two.disabled).toBe(false);
     expect(two.getAttribute('title')).toBeNull();
+    expect(screen.queryByText(NO_APPLY)).toBeNull();
     expect(screen.getByText('2 selected')).toBeTruthy();
   });
 

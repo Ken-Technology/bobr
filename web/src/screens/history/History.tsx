@@ -16,12 +16,13 @@ import { ago, count } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { navigate } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ReviewList } from '../../ui/BulkDrawer';
 import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
 import { type EntityKind, EntityLink } from '../../ui/EntityLink';
 import { Button, Card, EmptyState, ErrorState, Segmented } from '../../ui/kit';
+import { toast } from '../../ui/Toast';
 import { UndoSetDialog } from '../../ui/UndoSet';
 import { Actor, Avatar, changeWords, entryWords } from '../registry/Changes';
 import { RevertChangeDialog } from './RevertChange';
@@ -82,6 +83,7 @@ function OneChange({ c, bare, onReverted }: { c: Change; bare?: boolean; onRever
         <RevertChangeDialog c={c} onClose={() => setReverting(false)}
           onReverted={() => {
             setReverting(false);
+            toast(`Reverted the change to the ${c.kind.replace(/_/g, ' ')} ${c.name}.`);
             onReverted();
           }} />
       )}
@@ -177,6 +179,9 @@ function SetEntry({ set, kind, detail: read, open: opened = false, onUndone }: {
         <UndoSetDialog id={set.id} title={set.title} onClose={() => setUndoing(false)}
           onUndone={(res) => {
             setUndoing(false);
+            // The kit's words for an undone set (ui/SetApplied.tsx).
+            const undid = `Undid ${howMany(res.changes.length, 'change')}.`;
+            toast(res.change_set ? `${undid} One entry in history.` : undid);
             onUndone(res);
           }} />
       )}
@@ -234,13 +239,29 @@ function AllChanges({ upstream }: { upstream: boolean }) {
   const sets = new Map(pages.sets.map((s): [number, ChangeSet] => [s.id, s]));
   const setOf = (c: Change) => (c.change_set ? sets.get(c.change_set) : undefined);
   const shown = upstream ? pages.changes.filter((c) => (setOf(c) ?? c).actor_kind === 'system') : pages.changes;
-  const empty = !upstream ? 'No changes yet.'
-    : pages.next ? `bobr made none of the newest ${count(pages.changes.length)} changes.` : 'bobr has changed nothing on its own yet.';
+  // Nothing to list, and no page left to read: the kit's empty state, with one way on. With more pages to read,
+  // a line says what the pages read so far hold, over Load more.
+  if (shown.length === 0 && !pages.next) {
+    return (
+      <>
+        {filter}
+        {upstream ? (
+          <EmptyState icon="hist" title="bobr has changed nothing on its own yet" action={<Button variant="primary" href={href('upstream')}>See the rules</Button>}>
+            What bobr applies by itself under your upstream rules is listed here.
+          </EmptyState>
+        ) : (
+          <EmptyState icon="hist" title="No changes yet" action={<Button variant="primary" href={href('operations')}>Go to Operations</Button>}>
+            Every change to this project is listed here, with who made it and a way to revert it.
+          </EmptyState>
+        )}
+      </>
+    );
+  }
   return (
     <>
       {filter}
       <Card className="hs-list">
-        {shown.length === 0 && <p className="rg-note hs-empty">{empty}</p>}
+        {shown.length === 0 && upstream && <p className="rg-note hs-empty">bobr made none of the newest {count(pages.changes.length)} changes.</p>}
         {rowsOf(shown, setOf).map((r) => ('set' in r
           ? <SetEntry key={`set-${r.set.id}`} set={r.set} kind={r.c.kind} onUndone={() => setTick((t) => t + 1)} />
           : r.alone.length === 1
@@ -261,7 +282,13 @@ function AllChanges({ upstream }: { upstream: boolean }) {
 function OneSet({ id }: { id: number }) {
   const d = useApi<ChangeSetDetail>(`/admin/v1/change-sets/${id}`);
   const all = <a className="link" href={historyHref()}>All changes</a>;
-  if (d.error instanceof ApiError && d.error.status === 404) return <EmptyState title={`No change set ${id}.`} action={all} />;
+  if (d.error instanceof ApiError && d.error.status === 404) {
+    return (
+      <EmptyState icon="hist" title={`No change set ${id}`} action={<Button variant="primary" href={historyHref()}>All changes</Button>}>
+        The link may be old, or the set may belong to another project.
+      </EmptyState>
+    );
+  }
   const bar = <div className="hs-bar">{all}</div>;
   if (d.error !== undefined) return <>{bar}<ErrorState error={d.error} onRetry={d.reload} /></>;
   if (!d.data) return bar;

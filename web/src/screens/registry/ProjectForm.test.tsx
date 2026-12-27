@@ -201,7 +201,7 @@ describe('project settings form', () => {
     const real = puts(writes).at(-1)!;
     expect(real.headers['X-Bobr-Reason']).toBeUndefined();
     expect(bodyOf(real)).toEqual({ spec, expected_version: 3 });
-    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comread', 'ana@example.comadmin', 'bo@example.comchange']));
+    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comRead', 'ana@example.comAdmin', 'bo@example.comChange']));
 
     const again = await open(user);
     await user.click(button(section(again, 'Members'), 'Remove row 3'));
@@ -210,14 +210,16 @@ describe('project settings form', () => {
     const last = puts(writes).at(-1)!;
     expect(last.headers['X-Bobr-Reason']).toBe('Bo left');
     expect(bodyOf(last)).toEqual({ spec: STORED, expected_version: 4 });
-    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comread', 'ana@example.comadmin']));
+    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comRead', 'ana@example.comAdmin']));
   });
 
   it('writes settings/project at version 0 and asks no name when no settings are stored', async () => {
     const { routes, writes } = serve({ settings: null });
     const { user } = renderWithApp({ routes, hash: '#/access' });
-    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
-    const drawer = await open(user);
+    expect(await screen.findByText('No one can sign in to this project yet')).toBeTruthy();
+    // With no member the empty list's Add members opens the editor, and the header draws no Edit beside it.
+    await user.click(screen.getByRole('button', { name: 'Add members' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Project settings' });
     expectFormFirst(drawer);
     expect(within(drawer).queryByLabelText('Name')).toBeNull();
     const members = section(drawer, 'Members');
@@ -230,7 +232,7 @@ describe('project settings form', () => {
     expect(real.path).toBe('/admin/v1/objects/settings/project');
     expect(real.headers['X-Bobr-Reason']).toBe('Open the app to the team');
     expect(bodyOf(real)).toEqual({ spec: { members: { '@example.com': 'read' } }, expected_version: 0 });
-    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comread']));
+    await waitFor(() => expect(memberRows()).toEqual(['Anyone at example.comRead']));
   });
 
   it('lowercases a member as typed, and refuses a key the server would refuse or a key listed twice before any request', async () => {
@@ -382,7 +384,8 @@ describe('project settings form', () => {
       cleanup();
     }
     renderWithApp({ routes: serve({ role: 'change', settings: null }).routes, hash: '#/access' });
-    expect(await screen.findByText('No one can sign in to this project yet.')).toBeTruthy();
+    expect(await screen.findByText('No one can sign in to this project yet')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add members' })).toBeNull();
   });
 });

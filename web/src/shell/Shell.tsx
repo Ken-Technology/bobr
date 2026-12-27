@@ -12,7 +12,7 @@ import { count } from '../lib/format';
 import { usePhone } from '../lib/usePhone';
 import { backHref, rememberBack, SettingsMenu, SettingsPicker } from '../screens/settings/SettingsMenu';
 import { type Session, useSession } from '../session/session';
-import { EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
+import { Button, EmptyState, HeaderRoot, Icon, IconButton, type IconName, Kbd, Mark, PageHeader, Segmented } from '../ui/kit';
 import { toast } from '../ui/Toast';
 import { ShellPalette } from './palette';
 import { remember } from './recent';
@@ -343,20 +343,22 @@ function MoreSheet({ sections, onClose, onEscape, onSearch }: { sections: Sectio
   );
 }
 
-// Placeholder is the page for a path no screen claims: a tab with no screen yet, or nothing.
+// Placeholder is the page for a path no screen claims: a tab with no screen yet, or nothing. Both are the kit's
+// empty state: an icon, a title, one sentence, and the page's one filled button, which leads home.
 function Placeholder({ path }: { path: string }) {
+  const home = <Button variant="primary" href={href('home')}>Go to Home</Button>;
   if (sectionOf(path)) {
     return (
       <>
         <SectionHeader tab={path} />
-        <EmptyState title="Not in this build yet" />
+        <EmptyState icon="info" title="Not in this build yet" action={home}>This build of bobr does not draw this page yet.</EmptyState>
       </>
     );
   }
   return (
     <>
-      <PageHeader title="Not found" />
-      <EmptyState title="Nothing here" action={<a className="btn out sm" href={href('home')}>Go to Home</a>} />
+      <PageHeader icon="search" title="Not found" />
+      <EmptyState icon="search" title="Nothing here" action={home}>No page has this address. The link may be old, or mistyped.</EmptyState>
     </>
   );
 }

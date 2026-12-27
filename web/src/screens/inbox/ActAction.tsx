@@ -26,7 +26,7 @@ export function actOn(id: string, action: ActName, note?: string, onBehalfOf?: s
 }
 
 const UNDO = 'bobr puts back what this change replaced, as one change in history. This item will not open again. If something changed the same object since, bobr changes nothing and says what changed.';
-const UNDONE = 'Undone. bobr put back what the change replaced.';
+const UNDONE = 'Undid the change. bobr put back what it replaced.';
 
 const price = (p?: Price) => (p ? priceText([p]) : 'no price');
 const modelOf = (it: InboxItem) => it.model ?? it.subject.name;
@@ -114,7 +114,7 @@ function title(it: InboxItem, action: ActName): string {
 function doneText(it: InboxItem, after: InboxItem, action: ActName): string {
   switch (action) {
     case 'apply_price': return `Applied the new price to ${modelOf(it)}.`;
-    case 'follow_price': return `${modelOf(it)} now follows the price at ${it.vendor ?? 'its vendor'}.`;
+    case 'follow_price': return `Set ${modelOf(it)} to follow the price at ${it.vendor ?? 'its vendor'}.`;
     case 'add_model': return `Added ${after.new_model ?? addedOf(it)}. Nothing uses it yet.`;
     case 'apply_limits': return `Applied the new limits to ${modelOf(it)}.`;
     case 'undo': return UNDONE;
@@ -122,7 +122,7 @@ function doneText(it: InboxItem, after: InboxItem, action: ActName): string {
 }
 
 // Act is one action's button and, once clicked, its dialog. A refusal shows in the dialog, which stays open.
-function Act({ action, item, canChange, notify, done }: ActionProps & { action: ActName }) {
+function Act({ action, item, canChange, notify, done, outline }: ActionProps & { action: ActName }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -169,7 +169,7 @@ function Act({ action, item, canChange, notify, done }: ActionProps & { action: 
     setError(undefined);
     setOpen(true);
   };
-  const variant = action === 'undo' ? 'ghost' : item.actions[0] === action ? 'primary' : 'outline';
+  const variant = action === 'undo' ? 'ghost' : item.actions[0] === action && !outline ? 'primary' : 'outline';
   return (
     <>
       <Button size="sm" variant={variant} onClick={show}>{words}</Button>

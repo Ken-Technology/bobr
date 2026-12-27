@@ -583,7 +583,7 @@ describe('tenants', () => {
     expect(screen.getByText('A call names its tenant in the X-Bobr-Tenant header.')).toBeTruthy();
   });
 
-  it('says a tenant quota that blocks is Blocked with no budget link: only Keys and agents names the budget', async () => {
+  it('says a tenant quota that blocks is Blocking, as a budget is, with no budget link: only Keys and agents names the budget', async () => {
     const blocked: FixtureRoute = {
       method: 'GET', path: '/admin/v1/quotas',
       reply: () => ({ body: { quotas: [{
@@ -591,7 +591,7 @@ describe('tenants', () => {
       }] } }),
     };
     renderWithApp({ routes: [blocked, ...routes()], hash: '#/tenants' });
-    await waitFor(() => expect(listRow('acme').querySelector('.qt-over')?.textContent).toBe('Blocked'));
+    await waitFor(() => expect(listRow('acme').querySelector('.qt-over')?.textContent).toBe('Blocking'));
     expect(within(listRow('acme')).queryByRole('link', { name: 'quota.tenant.acme' })).toBeNull();
   });
 });

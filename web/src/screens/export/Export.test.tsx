@@ -92,12 +92,14 @@ describe('Settings > Export', () => {
 
   it('says when a project has nothing to export', async () => {
     renderWithApp({ routes: [exportRoute([])], hash: '#/export' });
-    const none = (await screen.findByText('This project has no objects yet.')).closest('.empty') as HTMLElement;
+    const none = (await screen.findByText('No objects yet')).closest('.empty') as HTMLElement;
     expect(screen.queryByRole('button', { name: 'Download registry' })).toBeNull();
-    // The empty page says what to do: an icon, one sentence and one action.
+    // The empty page says what to do: an icon, a title with no period, one sentence and one action, the page's
+    // filled button.
     expect(none.querySelector('.empty-i svg')).toBeTruthy();
     expect(none.textContent).toContain('The file holds every vendor, model, operation and budget once the project has one.');
-    expect(within(none).getByRole('link', { name: 'Go to Operations' }).getAttribute('href')).toBe('#/operations');
+    expect(within(none).getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href'), a.className])).toEqual([['Go to Operations', '#/operations', 'btn pri']]);
+    expect(document.querySelectorAll('.view .btn.pri')).toHaveLength(1);
   });
 
   it('downloads every prompt variable as CSV from its own card', async () => {
