@@ -32,4 +32,18 @@ describe('SectionHeader', () => {
     expect(await screen.findByRole('navigation', { name: 'States' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: 'Models' })).toBeNull();
   });
+
+  it("names a Settings page by its own label under the project and Settings crumbs, with no row of the section's tabs", async () => {
+    page.tab = 'access';
+    renderWithApp({ hash: '#/access' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Members and roles' })).toBeTruthy();
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    const crumbs = within(header).getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getAllByRole('link').map((a) => a.textContent)).toEqual(['demo', 'Settings']);
+    expect(within(crumbs).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('#/settings');
+    expect(header.querySelector('.sec-tabs')).toBeNull();
+    expect(within(header).queryByRole('link', { name: 'History' })).toBeNull();
+    // A page's own tabs still draw.
+    expect(within(header).getByRole('navigation', { name: 'States' })).toBeTruthy();
+  });
 });
