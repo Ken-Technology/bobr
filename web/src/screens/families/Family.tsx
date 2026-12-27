@@ -153,8 +153,8 @@ export function FamilyPage({ name }: { name: string }) {
   // The family's state, as the list's mark and its words. The mark carries the name, so a screen reader says the
   // state once, and a phone keeps the mark and leaves the words out.
   const state = spec && status.data ? familyState(spec, status.data) : undefined;
-  // Revert is in the More menu at all times, off with its reason while the family has no move that stands. Delete ends
-  // the menu, in red.
+  // Revert is in the More menu at all times, off with its reason while the family has no move that stands. Delete
+  // ends the menu, in red.
   const revertable = last?.status === 'moved' ? last : undefined;
   // While the page shows an error it draws no dialog, so it offers no button that opens one.
   const header = (

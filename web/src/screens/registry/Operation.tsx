@@ -541,9 +541,9 @@ export function OperationPage({ r, name, tab }: { r: Registry; name: string; tab
     { value: 'changes' as const, label: 'Changes', href: href('operations', name, 'changes') },
   ];
   // The header: the crumb line (the shell's project, then Operations, then this name), the name, its version as a
-  // chip that opens the Changes tab, the tabs, and for an editor the More menu, which holds Rename and Delete, then the page's
-  // one filled button, Edit, as the model's and the vendor's pages have them. Under the bar is the line of facts,
-  // a chip each: the version is not one of them, the chip beside the name says it.
+  // chip that opens the Changes tab, the tabs, and for an editor the More menu, which holds Rename and Delete, then
+  // the page's one filled button, Edit, as the model's and the vendor's pages have them. Under the bar is the line
+  // of facts, a chip each: the version is not one of them, the chip beside the name says it.
   const spec = o && opView(r, o).spec;
   const header = (
     <PageHeader

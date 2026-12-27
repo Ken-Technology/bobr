@@ -9,7 +9,8 @@
 // one fills the vendor form (VendorForm.tsx), which Edit and Privacy in a row's More menu open too; Mapping in
 // the menu opens the Mapping drawer (VendorMapping.tsx). Ticked rows get the bulk actions of VendorsBulk.tsx.
 // A row is one line: a long value is cut and whole in its tooltip, and the privacy claims past the first are a
-// count. Under 1280px the least needed columns are left out by width, so the list does not scroll sideways. The order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
+// count. Under 1280px the least needed columns are left out by width, so the list does not scroll sideways. The
+// order is in the address (?order=-models), as the filter is, and a created vendor opens its page.
 import { useMemo, useState } from 'react';
 import type { ApiObject, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';

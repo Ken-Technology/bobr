@@ -4,9 +4,9 @@
 // The catalog list, #/catalog, built the way the Traces list is (screens/traces/TraceList.tsx): the section header,
 // one toolbar (the search, Add filter, then columns and row height) and the list's body with the table. Families
 // and Review are tabs of Models beside Catalog (shell/sections.ts), the one way to them: the toolbar draws no
-// switch of its own. The server filters the list and pages it by cursor, fifty identities at a time, so the address is the
-// state: each field's value under its key, the free text under q and the order under order. What changed in the
-// last week is one line above the toolbar that unfolds.
+// switch of its own. The server filters the list and pages it by cursor, fifty identities at a time, so the
+// address is the state: each field's value under its key, the free text under q and the order under order. What
+// changed in the last week is one line above the toolbar that unfolds.
 //
 // The server orders the list and takes no order of a person's choosing, so Released and Context sort in the
 // browser, once the whole list is here (no page left to load): a sort of the fifty rows of one page would put

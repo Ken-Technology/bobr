@@ -368,9 +368,9 @@ export function ModelPage({ r, name }: { r: Registry; name: string }) {
   const fact = (label: string, value: ReactNode, title?: string) => <Chip title={title}><span className="faint">{label}</span>{value}</Chip>;
   // The header is the page's name and state, as the operation and trace pages have theirs: the upstream state in
   // words, the catalog identity as the id chip, the facts on the kit's line under the bar, and for an editor the
-  // one filled button, Edit, after a More menu with the rest. Delete ends the menu. The duplicate dialog rides with the header, so it
-  // stays open whatever the page under it draws: a reload that fails after the copy is made must not close it
-  // before it opens the copy's page.
+  // one filled button, Edit, after a More menu with the rest, which Delete ends. The duplicate dialog rides with
+  // the header, so it stays open whatever the page under it draws: a reload that fails after the copy is made must
+  // not close it before it opens the copy's page.
   const header = (
     <>
       <PageHeader
