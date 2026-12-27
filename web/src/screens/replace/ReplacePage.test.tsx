@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { ThinkingLevel } from '../../api/types';
 import type { FixtureRoute } from '../../fixtures/transport';
 import type { BulkResult } from '../../lib/changeSets';
+import { navigate } from '../../shell/route';
 import { renderSettled } from '../../test/render';
 import { fixtures as registry } from '../registry/fixtures';
 import type { ModelFacts, ReplaceRef, ReplaceRequest } from './replace';
@@ -588,6 +589,46 @@ describe('Replace page: the header, the empty states and the toast', () => {
     await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
     await screen.findByRole('status', { name: '2 changes applied' });
     expect(toasts()).toEqual(['Replaced large-1 with small-2.']);
+  });
+
+  // An apply the server answers only once the test lets it: the person has time to leave first.
+  // left is true once the address leaveTo is drawn: the flow that applied is gone by then.
+  async function slowApply(leaveTo: string, left: () => boolean) {
+    const s = server([REPLY, PLAN]);
+    let answer = () => {};
+    const waited = new Promise<void>((done) => { answer = done; });
+    const held: FixtureRoute = {
+      method: 'POST', path: '/admin/v1/models/replace',
+      reply: async (req, match) => {
+        if (req.query.get('dry_run') !== 'true') await waited;
+        return s.route.reply(req, match);
+      },
+    };
+    const { user } = await renderSettled({ hash: '#/replace?from=large-1&to=small-2', routes: [held, SPEND, ...registry] });
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    act(() => navigate(leaveTo));
+    // The address is read on its own event, so the answer waits for the new one to be drawn.
+    await waitFor(() => expect(left()).toBe(true));
+    await act(async () => {
+      answer();
+      await waited;
+    });
+    await waitFor(() => expect(s.sent.filter((x) => !x.dry)).toHaveLength(1));
+  }
+
+  it('says a replacement that was answered after the person left, with no Undo that would open nothing', async () => {
+    // Another screen: the flow is gone, so nothing could draw the undo dialog.
+    await slowApply('#/models', () => screen.queryByRole('heading', { level: 1, name: 'Models' }) !== null);
+    await waitFor(() => expect(toasts()).toEqual(['Replaced large-1 with small-2.']));
+    expect(within(toastHost()).queryByRole('button', { name: /^Undo/ })).toBeNull();
+  });
+
+  it('gives no Undo either when the person moved on to another new model before the answer', async () => {
+    // The same screen to the toast host, but another flow: the one that applied is gone.
+    await slowApply('#/replace?from=large-1&to=small-3', () => (screen.getByRole('combobox', { name: 'New model' }) as HTMLInputElement).value === 'small-3');
+    await waitFor(() => expect(toasts()).toEqual(['Replaced large-1 with small-2.']));
+    expect(within(toastHost()).queryByRole('button', { name: /^Undo/ })).toBeNull();
+    expect(screen.queryByRole('status', { name: '2 changes applied' })).toBeNull();
   });
 
   it('says a single change in a plain toast, with no Undo', async () => {
