@@ -51,7 +51,8 @@ export function Chart({ name, spec, errorText = (m) => m }: { name: string; spec
 // legend shows only when the alert splits by a key; without one the single line is named by the measure. A
 // point's value in the tooltip is the measure's own, also with compare: a point on the line is not a
 // percent change. The tooltip's heading carries the date: the chart spans 24 hours, so its first and its last
-// hour are the same time of day.
+// hour are the same time of day. The chart stands outside a chart card, so it asks for the table of its values
+// itself (table): a row per hour, for a screen reader.
 function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; open: boolean; lines: Line[] }) {
   const threshold = spec.compare ? undefined : spec.condition.value;
   const unit = unitOf(spec.measure);
@@ -65,6 +66,7 @@ function Plot({ spec, hours, open, lines }: { spec: AlertSpec; hours: string[]; 
         axis={(v) => axisText(v, unit)}
         tick={(b) => timeOfDay(b).slice(0, 5)}
         when={(b) => `${dateShort(b)}, ${timeOfDay(b).slice(0, 5)}`}
+        table
         threshold={threshold === undefined ? undefined : { value: threshold, label: `Threshold ${valueText(threshold, spec)}` }}
         height={168}
         open={open}

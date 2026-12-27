@@ -2,17 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The kit page's group "toolbar": a list's toolbar with every part the real one (saved view, range, scope,
-// search, Add filter, columns and row height), the same toolbar beside an open peek, and the search field
-// alone. A screenshot cannot click, so the address names what to open: #/kit/toolbar?open=toolbar.
+// search, Add filter, columns and row height), the same toolbar beside an open peek, the search field alone, and
+// the toolbar over a list the browser filters itself (useListTools). A screenshot cannot click, so the address
+// names what to open: #/kit/toolbar?open=toolbar. The filtered list keeps its filter in the kit page's own
+// address: #/kit/toolbar?status=failing, or ?q=no-such-thing for the list with nothing left.
 import { type ReactNode, useState } from 'react';
+import { count, money } from '../lib/format';
+import { useRoute } from '../shell/route';
+import { Chip } from './Chip';
 import { useColumns, useDensity } from './columns';
 import { ColumnsMenu, LayoutMenu } from './ColumnsMenu';
-import type { Column } from './DataTable';
+import { type Column, DataTable } from './DataTable';
 import { FilterBuilder } from './FilterBuilder';
 import { Auto, FIELDS } from './filter.kit';
 import { Segmented } from './kit';
+import { ListBody } from './ListBody';
+import { type ListField, useListTools } from './listTools';
 import { RangeChip } from './RangeChip';
 import { SearchField } from './SearchField';
+import { StatusIcon } from './StatusIcon';
 import { Toolbar } from './Toolbar';
 import { ViewPicker, viewWords } from './ViewPicker';
 
@@ -74,6 +82,69 @@ function Search({ start, error, picker, help }: { start: string; error?: string;
   );
 }
 
+// An operation of an invented project, with its totals over a week.
+interface Op { name: string; state: 'healthy' | 'failing' | 'off'; group: string; model: string; calls: number; usd: number }
+
+const OPS: Op[] = [
+  { name: 'support.reply', state: 'healthy', group: 'support', model: 'large-1', calls: 1204, usd: 1142.33 },
+  { name: 'support.classify', state: 'healthy', group: 'support', model: 'small-1', calls: 648, usd: 236.53 },
+  { name: 'support.summarize', state: 'healthy', group: 'support', model: 'small-2', calls: 91, usd: 12.4 },
+  { name: 'support.embed', state: 'healthy', group: 'support', model: 'embed-1', calls: 5020, usd: 3.1 },
+  { name: 'search.rerank', state: 'failing', group: 'search', model: 'small-2', calls: 310, usd: 41.2 },
+  { name: 'search.embed', state: 'healthy', group: 'search', model: 'embed-1', calls: 8800, usd: 5.5 },
+  { name: 'search.answer', state: 'off', group: 'search', model: 'large-1', calls: 0, usd: 0 },
+  { name: 'agents.review', state: 'failing', group: 'agents', model: 'large-1', calls: 24, usd: 172.75 },
+  { name: 'agents.plan', state: 'healthy', group: 'agents', model: 'large-2', calls: 12, usd: 88.01 },
+  { name: 'docs.answer', state: 'healthy', group: 'docs', model: 'small-1', calls: 100, usd: 9.99 },
+  { name: 'docs.embed', state: 'off', group: 'docs', model: 'embed-1', calls: 0, usd: 0 },
+  { name: 'billing.extract', state: 'failing', group: 'billing', model: 'small-1', calls: 7, usd: 0.42 },
+];
+
+const STATE_WORD = { healthy: 'Healthy', failing: 'Failing', off: 'Off' } as const;
+const STATE_TONE = { healthy: 'ok', failing: 'fail', off: 'off' } as const;
+
+// The fields a person filters the list by, each with the way to read it off a row. A constant, so the filtered
+// rows are the same array until the rows or the filter change.
+const OP_FIELDS: ListField<Op>[] = [
+  { key: 'status', label: 'Status', values: ['healthy', 'failing', 'off'], words: STATE_WORD, first: 'failing', negatable: true, get: (o) => o.state },
+  { key: 'group', label: 'Group', values: [...new Set(OPS.map((o) => o.group))], negatable: true, many: true, get: (o) => o.group },
+  { key: 'model', label: 'Model', ops: ['eq', 'prefix'], negatable: true, many: true, get: (o) => o.model },
+  { key: 'calls', label: 'Calls', number: true, format: (v) => count(Number(v)), get: (o) => o.calls },
+  { key: 'spend', label: 'Spend', number: true, format: (v) => money(Number(v)), get: (o) => o.usd },
+];
+// What the plain words search: the name, and the model a person would look an operation up by.
+const opText = (o: Op) => [o.name, o.model];
+const OP_NOUN = ['operation', 'operations'] as const;
+
+const OP_COLS: Column<Op>[] = [
+  { key: 'state', header: <span role="img" aria-label="Status" />, label: 'Status', icon: true, cell: (o) => <StatusIcon tone={STATE_TONE[o.state]} label={STATE_WORD[o.state]} /> },
+  { key: 'name', header: 'Name', cell: (o) => o.name, sort: (a, b) => a.name.localeCompare(b.name) },
+  { key: 'model', header: 'Model', cell: (o) => <Chip outline icon="model" href={`#/models/${o.model}`}><span className="mono">{o.model}</span></Chip> },
+  { key: 'group', header: 'Group', cell: (o) => o.group, phone: 'hide' },
+  { key: 'calls', header: 'Calls, 7 d', cell: (o) => count(o.calls), align: 'right', sort: (a, b) => a.calls - b.calls, phoneLabel: true },
+  { key: 'usd', header: 'Spend, 7 d', cell: (o) => money(o.usd), align: 'right', sort: (a, b) => a.usd - b.usd, phone: 'end' },
+];
+
+// FilteredList is a list page whose rows the browser filters: the hook reads the filter from the address the
+// page is on, and gives the toolbar's two controls and the list's body their props.
+function FilteredList() {
+  const route = useRoute();
+  const tools = useListTools({ path: [route.path, ...route.rest].join('/'), rows: OPS, fields: OP_FIELDS, text: opText, noun: OP_NOUN, keep: ['open'] });
+  return (
+    // A frame with a height, as a page gives its list: the list scrolls inside its body, and the panels of the
+    // toolbar open over it. The 1px keeps the frame's own line clear of the footer's fill.
+    <div className="kit-frame" style={{ display: 'flex', flexDirection: 'column', height: 452, padding: 1 }}>
+      <Toolbar label="Operations">
+        <SearchField {...tools.search} placeholder="Search operations" help />
+        <FilterBuilder {...tools.builder} />
+      </Toolbar>
+      <ListBody label="Operations" {...tools.body}>
+        <DataTable label="Operations" rows={tools.rows} columns={OP_COLS} rowKey={(o) => o.name} stickyHeader />
+      </ListBody>
+    </div>
+  );
+}
+
 export const kit: { title: string; render(): ReactNode }[] = [
   {
     title: 'Toolbar',
@@ -128,6 +199,21 @@ export const kit: { title: string; render(): ReactNode }[] = [
         <Auto id="search-help" note="Help for the typed grammar behind the info button; Enter or leaving the field commits the text">
           <div style={{ width: 300, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 7 }}><Search start="" picker help /></div>
         </Auto>
+      </div>
+    ),
+  },
+  {
+    title: 'Toolbar over a list the browser filters',
+    render: () => (
+      <div className="kit-row">
+        <div className="kit-it grow">
+          <FilteredList />
+          <small>
+            Twelve rows, all loaded: useListTools filters them in the page. The search narrows as it is typed, a typed key:value becomes a chip on
+            Enter, and the footer counts what is left. The filter is in this page&apos;s address: try ?status=failing, or ?q=no-such-thing for
+            the list with nothing left
+          </small>
+        </div>
       </div>
     ),
   },

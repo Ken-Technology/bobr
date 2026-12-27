@@ -22,7 +22,6 @@ type RenderResult = paths['/admin/v1/prompts/render']['post']['responses'][200][
 type PromptType = PromptSpec['type'];
 
 const NO_ROLE = 'Saving needs a key with role change or admin';
-const NO_CHANGES = 'No changes yet';
 const BAD_NAME = 'Use segments of a-z, 0-9, ., _ and - joined by /';
 const SEGMENT = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 const TYPES: { value: PromptType; label: string }[] = [{ value: 'text', label: 'Text' }, { value: 'chat', label: 'Chat' }];
@@ -188,7 +187,7 @@ function Draft({ name }: { name: string }) {
   // prompt. A new prompt has nothing stored yet.
   const unchanged = !!base?.version && canonical(shownExamples(draft)) === canonical(base.spec);
   const save = (
-    <Button variant="primary" size="sm" disabled={!allowed || unchanged} title={!allowed ? NO_ROLE : unchanged ? NO_CHANGES : undefined} onClick={() => setSaving(true)}>Save</Button>
+    <Button variant="primary" size="sm" disabled={!allowed || unchanged} title={!allowed ? NO_ROLE : undefined} onClick={() => setSaving(true)}>Save</Button>
   );
 
   return (

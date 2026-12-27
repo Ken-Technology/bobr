@@ -70,6 +70,11 @@ describe('sections', () => {
     expect([tab('keys').icon, tab('alerts').icon, tab('calls').icon]).toEqual(['key', 'bell', undefined]);
   });
 
+  it("draw Spend with the dollar sign, as the mock's sidebar, and Traces with the trace where it is listed apart from Calls", () => {
+    expect(SECTIONS.find((x) => x.key === 'spend')!.icon).toBe('dollar');
+    expect(SECTIONS.find((x) => x.key === 'calls')!.tabs.find((t) => t.path === 'traces')!.icon).toBe('trace');
+  });
+
   it('sit in three groups', () => {
     expect(SECTIONS.map((s) => [s.label, s.group])).toEqual(GROUPS);
   });
