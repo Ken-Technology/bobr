@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { type FormEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { count } from '../lib/format';
 import { type Facet, type Filter, isFilterNumber, parseTerm, splitTerms, termOf, withoutTerm, withTerm } from './filter';
 import { Select } from './form';
 import { ICONS } from './icons';
@@ -213,7 +214,10 @@ export function FilterBuilder({ fields, value, onChange, label = 'Add filter', i
               setOpen(true);
             }}>
             <Icon name={ADD} size={14} />
-            {label}
+            {/* On a phone, in a toolbar, the button is its icon and how many filters there are (filterbuilder.css):
+                the label stays its name, and the chips under the toolbar say what the count is of. */}
+            <span className="fbld-l">{label}</span>
+            {drawn.length > 0 && <span className="fbld-n" aria-hidden="true">{count(drawn.length)}</span>}
           </button>
           {open && field && op && (
             <div ref={pop} className={side === 'end' ? 'fbld-pop end' : 'fbld-pop'} style={typeof side === 'number' ? { left: side } : undefined}
