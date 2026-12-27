@@ -128,6 +128,11 @@ describe('changes', () => {
     ]);
   });
 
+  it('reads a key named constructor as added or removed, by the side that holds it', () => {
+    expect(changedPaths({ exporters: {} }, { exporters: { constructor: { url: 'a' } } })).toEqual([{ path: 'exporters.constructor.url', after: 'a' }]);
+    expect(changedPaths({ exporters: { constructor: { url: 'a' } } }, { exporters: {} })).toEqual([{ path: 'exporters.constructor.url', before: 'a' }]);
+  });
+
   it('compares arrays whole', () => {
     expect(changedPaths({ x: [1, 2] }, { x: [1, 3] })).toEqual([{ path: 'x', before: [1, 2], after: [1, 3] }]);
     expect(changedPaths({ x: [1, 2] }, { x: [1, 2] })).toEqual([]);
