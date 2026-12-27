@@ -238,6 +238,8 @@ const PATHS: Path[] = [
 
   // New key: web/src/screens/keys.
   { screen: 'keys', name: 'new key', route: '#/keys', open: (u) => pressThen(u, 'New key', 'New key') },
+
+  // Connect an agent, a client's sheet over the grid: web/src/screens/agents.
   { screen: 'agents', name: 'connect an agent', route: '#/agents?connect=claude-code', open: () => dialog('Connect Claude Code') },
 ];
 
