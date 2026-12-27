@@ -457,6 +457,19 @@ describe('Popover: inside a box that scrolls or clips', () => {
     lay({ top: 0, bottom: 768, left: 600, right: 1000 }, { top: 100, bottom: 130 }, 100, new DOMRect(640, 136, 220, 100));
     expect(await opened(<div className="box" style={{ overflowX: 'auto' }}>{menu()}</div>)).toEqual(['pop', '']);
   });
+
+  it('keeps a menu in the bar of a floating peek inside the peek, which hides what leaves it', async () => {
+    // The chart peek floats over its dashboard, placed by the page and with its overflow hidden (kit.css, .panel):
+    // the range menu at the right end of its bar was cut by 10px at the peek's side, as it was kept inside the
+    // window only. A peek from 400px to 900px, and a 220px menu that would end at 980px: it ends 8px inside.
+    lay({ top: 10, bottom: 758, left: 400, right: 900 }, { top: 20, bottom: 50 }, 114, new DOMRect(760, 56, 220, 114));
+    const peek = (
+      <div className="box" style={{ position: 'absolute', overflow: 'hidden' }}>
+        <div className="ph">{menu()}</div>
+      </div>
+    );
+    expect(await opened(peek)).toEqual(['pop', '-88px']);
+  });
 });
 
 describe('Popover: opened by its caller', () => {
