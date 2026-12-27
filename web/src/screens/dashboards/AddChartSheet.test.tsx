@@ -1,0 +1,65 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { type ApiRequest, setTransport } from '../../api/client';
+import { fixtureTransport } from '../../fixtures/transport';
+import { analyticsFixtures } from '../analytics/fixtures';
+import { AddChart } from './AddChart';
+import type { DashboardChart } from './presets';
+
+const COST: DashboardChart = { title: 'Cost by operation', type: 'line', span: 1, query: { measures: ['cost_usd'], by: ['operation'] } };
+// open draws the sheet over the demo's own answers, and records what it asks.
+function open(p: Partial<Parameters<typeof AddChart>[0]> = {}) {
+  const sent: ApiRequest[] = [];
+  const answer = fixtureTransport(analyticsFixtures());
+  setTransport((req) => {
+    sent.push(req);
+    return answer(req);
+  });
+  render(<AddChart address={{ name: 'support-costs', range: '7d', where: '' }} views={[]} onSave={() => Promise.resolve()} onClose={() => undefined} {...p} />);
+  return { sent, user: userEvent.setup() };
+}
+const preview = () => screen.getByRole('complementary', { name: 'Preview' });
+
+describe('the sheet that adds a chart', () => {
+  it('names the dashboard the chart is added to, when it is told', () => {
+    open({ dashboard: 'Support costs' });
+    const sheet = screen.getByRole('dialog', { name: 'Add a chart to Support costs' });
+    // The button keeps its short name.
+    expect(within(sheet).getByRole('button', { name: 'Add chart' })).toBeTruthy();
+  });
+
+  it('keeps its short title without one, and its own for a chart being changed', () => {
+    open();
+    expect(screen.getByRole('dialog', { name: 'Add chart' })).toBeTruthy();
+    open({ dashboard: 'Support costs', editing: COST });
+    expect(screen.getByRole('dialog', { name: 'Edit chart' })).toBeTruthy();
+  });
+
+  it('shows the card with the kit\'s empty state in it until a metric is picked, and asks nothing', async () => {
+    const { sent, user } = open();
+    const card = within(preview()).getByRole('heading', { level: 3, name: 'New chart' }).closest('section.cc')!;
+    const empty = card.querySelector('.cc-state > .empty')!;
+    expect(empty.querySelector('.empty-t')!.textContent).toBe('No metric yet');
+    expect(empty.querySelector('.empty-b')!.textContent).toBe('Pick a metric to see the chart here.');
+    expect(empty.querySelector('.empty-i svg')).toBeTruthy();
+    // It is said once.
+    expect(within(preview()).getAllByText(/metric/i)).toHaveLength(2);
+    expect(sent).toEqual([]);
+    await user.click(screen.getByRole('combobox', { name: 'Metric' }));
+    await user.click(await screen.findByRole('option', { name: 'Cost' }));
+    expect(await within(preview()).findByRole('heading', { level: 3, name: 'Cost' })).toBeTruthy();
+    expect(preview().querySelector('.empty')).toBeNull();
+  });
+
+  it('draws the chart as its card will be: the top 4 and the count of the rest, with no link', async () => {
+    open({ editing: COST });
+    const legend = () => within(within(preview()).getByRole('list', { name: 'Legend' })).getAllByRole('listitem').map((li) => li.textContent);
+    await waitFor(() => expect(legend()).toHaveLength(5));
+    expect(legend()[4]).toMatch(/^\d+ others$/);
+    expect(within(preview()).queryAllByRole('link')).toEqual([]);
+  });
+});
