@@ -73,9 +73,9 @@ export function useOpUse(name: string | undefined): { use: OpUse; unread: boolea
   return { use: name === undefined ? {} : useIn(day.data, name), unread: day.error !== undefined };
 }
 
-// callsOf is the call list behind an operation's numbers: its calls of the same 24 hours, the ones that did not end
-// ok alone (failed, as every error rate of the app opens its calls), or the highest of a column first (sort, as the
-// call list writes it).
+// callsOf is the call list behind an operation's numbers: its calls of the same 24 hours, or the highest of a column
+// first (sort, as the call list writes it). failed is the filter every error rate of the app opens: the calls with an
+// attempt that failed or was refused, so also a call the next vendor then answered, which the rate does not count.
 export function callsOf(name: string, o: { failed?: boolean; sort?: 'duration' | 'cost' } = {}, now: number = Date.now()): string {
   return filterHref('calls', {
     q: [operationIs(name), o.failed && '-status:ok'].filter(Boolean).join(' '), since: dayStart(now), sort: o.sort ? `-${o.sort}` : '',

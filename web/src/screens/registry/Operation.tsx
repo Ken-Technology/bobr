@@ -115,8 +115,8 @@ function ABTest({ r, v, onEdit }: { r: Registry; v: OpView; onEdit?: () => void 
   );
 }
 
-// ModelCard shows the model, as the tag the list draws, that the operation names, or the family it names and the model that family
-// runs now, and the vendors that serve it.
+// ModelCard shows the model the operation names, as the tag the list draws, or the family it names and the model that
+// family runs now, and the vendors that serve it.
 function ModelCard({ v, run, onChange }: { v: OpView; run: Served; onChange?: () => void }) {
   const m = v.settings.model;
   const name = run.model;
