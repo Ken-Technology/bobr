@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
+import { Panel } from './kit';
 import { ViewPicker, viewWords } from './ViewPicker';
 
 const VIEWS = [
@@ -217,5 +218,45 @@ describe('ViewPicker', () => {
     expect(within(panel).queryByRole('button', { name: 'My costs' })).toBeNull();
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps Escape and the arrows after a press on a group label or the line above Save, inside a drawer that stays open', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Panel title="Calls" onClose={onClose}>
+        <ViewPicker views={VIEWS} me="ana" canChange onPick={pick} current="weekly-errors" onSave={async () => undefined} />
+      </Panel>,
+    );
+    for (const part of ['Presets and shared', 'Yours', 'separator'] as const) {
+      const panel = await open(user);
+      const target = part === 'separator' ? within(panel).getByRole('separator') : within(panel).getByText(part);
+      await user.click(target);
+      // The focus stays in the popover, on the panel itself.
+      expect(document.activeElement).toBe(panel);
+      await user.keyboard('{ArrowDown}');
+      expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Cost by operation' }));
+      await user.click(target);
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog', { name: 'Saved views' })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'View: Weekly errors' }));
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a row its full name as a title, and its text a box that ends in an ellipsis, for a 100-character name', async () => {
+    const user = userEvent.setup();
+    const long = `slow-${'support-reply-'.repeat(6)}over-2s-now`;
+    expect(long).toHaveLength(100);
+    render(<ViewPicker views={[...VIEWS, { name: long, owner: 'ana' }]} me="ana" canChange onPick={pick} onDelete={async () => undefined} current={long} />);
+    const panel = await open(user);
+    const row = within(panel).getByRole('button', { name: viewWords(long) });
+    expect(row.title).toBe(long);
+    expect(row.querySelector('.views-name')!.textContent).toBe(viewWords(long));
+    // The question that takes the row's place names the view in full too.
+    await user.click(within(panel).getByRole('button', { name: `Delete ${long}` }));
+    expect(within(panel).getByText(`Delete ${viewWords(long)}?`).title).toBe(long);
   });
 });

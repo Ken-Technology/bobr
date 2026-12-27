@@ -33,19 +33,24 @@ function Auto({ id, note, children }: { id: string; note: string; children: Reac
 const RANGES = [['1h', 'Last hour'], ['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']]
   .map(([value, label]) => ({ value, label }));
 
-function Range({ custom }: { custom?: boolean }) {
-  const [value, setValue] = useState(custom ? '1 Dec to 7 Dec' : '24h');
+// The custom range is a page's own: two date fields on one line and Apply, which goes under them when the panel
+// is too narrow for the three.
+function Range({ custom, value: first = custom ? '1 Dec to 7 Dec' : '24h', options = RANGES }: { custom?: boolean; value?: string; options?: typeof RANGES }) {
+  const [value, setValue] = useState(first);
   return (
-    <RangeChip value={value} options={RANGES} onChange={setValue}
-      custom={custom ? (
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+    <RangeChip value={value} options={options} onChange={setValue}
+      custom={custom && (
+        <>
           <input className="input" type="date" aria-label="From" defaultValue="2026-12-01" />
           <input className="input" type="date" aria-label="To" defaultValue="2026-12-07" />
           <Button size="sm" onClick={() => setValue('1 Dec to 7 Dec')}>Apply</Button>
-        </div>
-      ) : undefined} />
+        </>
+      )} />
   );
 }
+
+// A label a person typed, too long for the panel.
+const LONG = [...RANGES, { value: 'long', label: 'Since support.reply moved from fake-a to large-1 and the nightly comparison against the older version began' }];
 
 interface Row { name: string }
 const cell = () => null;
@@ -72,11 +77,11 @@ export const kit: { title: string; render(): ReactNode }[] = [
           <Popover label="Group by" button={(b) => <Button {...b}>Group by</Button>}>
             {(close) => (
               <>
-                <div className="pop-lbl">Group by</div>
-                <button type="button" role="menuitem" className="menu-row on" data-autofocus="" onClick={close}>Operation<Icon name="check" size={14} className="tick" /></button>
+                <div className="pop-lbl" role="presentation">Group by</div>
+                <button type="button" role="menuitem" className="menu-row on" data-autofocus="" onClick={close}><span className="pop-t">Operation</span><Icon name="check" size={14} className="tick" /></button>
                 <button type="button" role="menuitem" className="menu-row" onClick={close}>Model</button>
                 <button type="button" role="menuitem" className="menu-row" disabled>Tenant</button>
-                <div className="pop-sep" />
+                <div className="pop-sep" role="separator" />
                 <button type="button" role="menuitem" className="menu-row" onClick={close}><Icon name="x" size={14} />No grouping</button>
               </>
             )}
@@ -96,6 +101,8 @@ export const kit: { title: string; render(): ReactNode }[] = [
       <div className="kit-row">
         <Auto id="range" note="the chosen range on the chip; the list with a tick on it"><Range /></Auto>
         <Auto id="range-custom" note="a custom range: the caller's text on the chip, its fields under the list"><Range custom /></Auto>
+        <Auto id="range-long" note="a row too long for the panel ends in an ellipsis; its title has all of it"><Range value="long" options={LONG} /></Auto>
+        <Auto id="range-none" note="no range chosen: the label alone"><Range value="" /></Auto>
       </div>
     ),
   },

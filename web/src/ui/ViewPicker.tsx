@@ -100,7 +100,7 @@ function Save({ views, me, canChange, onSave, close, back }: Pick<Props, 'views'
       )}
       {message && <p className="views-err" role="alert">{message}</p>}
       <div className="views-foot">
-        {replace && <span>Replace {name}?</span>}
+        {replace && <span title={name}>Replace {name}?</span>}
         <Button size="sm" variant="ghost" onClick={replace ? () => setReplace(false) : back}>Cancel</Button>
         <Button size="sm" variant="primary" type="submit" disabled={busy}>{replace ? 'Replace' : 'Save'}</Button>
       </div>
@@ -123,8 +123,7 @@ function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, 
   const currentShared = current !== undefined && !mine.some((v) => v.name === current);
 
   // A button that had the focus and is gone (a closed question, the form's Cancel, a deleted row) leaves the focus
-  // on the page, where Escape and the arrow keys no longer reach the popover: it goes back to where it came from,
-  // else to the open view's row.
+  // on the page, out of the popover: it goes back to where it came from, else to the open view's row.
   useEffect(() => {
     const p = box.current;
     if (!p || (document.activeElement && document.activeElement !== document.body)) return;
@@ -149,14 +148,14 @@ function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, 
 
   const group = (title: string, items: View[], isShared: boolean, deletable: boolean, empty: string) => (
     <fieldset className="views-group" aria-label={title}>
-      <div className="pop-lbl">{title}</div>
+      <div className="pop-lbl" role="presentation">{title}</div>
       {!items.length && <p className="views-none">{empty}</p>}
       {items.map((v) => {
         const id = `${isShared ? 'shared' : 'mine'}:${v.name}`;
         const on = v.name === current && isShared === currentShared;
         return ask === id ? (
           <div key={id} className="views-confirm">
-            <span>Delete {viewWords(v.name)}?</span>
+            <span title={v.name}>Delete {viewWords(v.name)}?</span>
             <Button size="xs" variant="primary" disabled={busy} onClick={() => remove(v, isShared)}>Delete</Button>
             <Button size="xs" variant="ghost" autoFocus onClick={() => setAsk(undefined)}>Cancel</Button>
           </div>
@@ -192,7 +191,7 @@ function Body({ views, me, canChange, current, error, onPick, onSave, onDelete, 
       </div>
       {onSave && (
         <>
-          <div className="pop-sep" />
+          <div className="pop-sep" role="separator" />
           <button type="button" className="menu-row" data-back="save" onClick={() => {
             back.current = 'save';
             setSaving(true);

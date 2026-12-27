@@ -64,4 +64,13 @@ describe('ColumnsMenu', () => {
     await user.type(search, 'zzz');
     expect(screen.getByText('No column matches.')).toBeTruthy();
   });
+
+  it('says so when the table has no columns at all', async () => {
+    const user = userEvent.setup();
+    render(<ColumnsMenu columns={[]} hidden={new Set()} onToggle={() => undefined} onReset={() => undefined} />);
+    await user.click(screen.getByRole('button', { name: 'Columns' }));
+    const panel = screen.getByRole('dialog', { name: 'Columns' });
+    expect(within(panel).getByText('No columns.')).toBeTruthy();
+    expect(within(panel).queryByText('No column matches.')).toBeNull();
+  });
 });

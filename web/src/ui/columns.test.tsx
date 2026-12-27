@@ -75,4 +75,46 @@ describe('useColumns', () => {
     const { result } = renderHook(() => useColumns('t-odd', COLS));
     expect(keys(result.current.columns)).toEqual(['state', 'name', 'model', 'took', 'cost']);
   });
+
+  it('names a column with an empty header by its key, and never hides it: it holds a row\'s actions', () => {
+    const cols: Col[] = [
+      { key: 'name', header: 'Name', cell },
+      { key: 'model', header: 'Model', cell },
+      { key: 'more', header: '', cell },
+      { key: 'edit', header: '  ', cell },
+      { key: 'open', header: null, cell },
+      { key: 'copy', header: '', label: 'Copy', cell },
+      { key: 'pin', header: <i />, label: '', cell },
+    ];
+    localStorage.setItem('bobr-cols:t-blank', '["more","edit","open","copy"]');
+    const { result } = renderHook(() => useColumns('t-blank', cols));
+    expect(result.current.menu.columns).toEqual([
+      { key: 'name', label: 'Name', fixed: true },
+      { key: 'model', label: 'Model', fixed: false },
+      { key: 'more', label: 'more', fixed: true },
+      { key: 'edit', label: 'edit', fixed: true },
+      { key: 'open', label: 'open', fixed: true },
+      { key: 'copy', label: 'Copy', fixed: false }, // named, so it can hide
+      { key: 'pin', label: 'pin', fixed: false }, // an icon header draws something
+    ]);
+    expect(keys(result.current.columns)).toEqual(['name', 'model', 'more', 'edit', 'open', 'pin']);
+    act(() => result.current.menu.onToggle('more'));
+    expect(keys(result.current.columns)).toEqual(['name', 'model', 'more', 'edit', 'open', 'pin']);
+  });
+
+  it('counts every toggle of one update, each on what the one before it stored', () => {
+    const { result } = renderHook(() => useColumns('t-twice', COLS));
+    act(() => {
+      result.current.menu.onToggle('model');
+      result.current.menu.onToggle('took');
+    });
+    expect(localStorage.getItem('bobr-cols:t-twice')).toBe('["model","took"]');
+    expect(keys(result.current.columns)).toEqual(['state', 'name', 'cost']);
+    act(() => {
+      result.current.menu.onToggle('model');
+      result.current.menu.onToggle('state');
+      result.current.menu.onToggle('state');
+    });
+    expect(keys(result.current.columns)).toEqual(['state', 'name', 'model', 'cost']);
+  });
 });
