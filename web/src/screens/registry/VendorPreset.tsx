@@ -254,7 +254,7 @@ function PresetFields({ presets, adapters, start, go: leave, onContinue }: {
       </Section>
       {info?.dialects && form.dialect && (
         <Section title="Dialect" hint="How an OpenAI-compatible host differs from OpenAI. Each field starts at the preset's value.">
-          <div className="vf-row vf-two-up">
+          <div className="vf-col">
             {(Object.keys(DIALECT_LABEL) as (keyof Dialect)[]).map((k) => {
               const value = form.dialect![k];
               const options = DIALECT[k].map(([v, label]) => ({ value: v, label }));

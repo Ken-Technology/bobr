@@ -329,7 +329,7 @@ export function VendorPage({ r, name }: { r: Registry; name: string }) {
       <div className="scroll">
         <div className="content">
           {done && <SetApplied message={done.message} result={done.result} onClose={() => setDone(undefined)} onUndone={undone} />}
-          <div className="two rg-top">
+          <div className="two rg-first">
             <Connection v={v} />
             <Prices r={r} o={o} />
           </div>

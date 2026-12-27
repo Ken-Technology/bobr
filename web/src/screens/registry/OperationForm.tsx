@@ -408,7 +408,10 @@ export function OperationEditor(p: {
 }
 
 // PrivacyEditor is the drawer the operation page's "Privacy and picks" card opens: the settings form's privacy
-// block on the operation. Every other field of the operation is written back as it is stored.
+// block on the operation, as a section of the sheet (its title and hint beside the fields, as the operation's own
+// sheet draws its sections). Every other field of the operation is written back as it is stored. It has no
+// preview beside the form: which vendors qualify is the server's check of the stored operation, and the review
+// step is where a draft is checked.
 export function PrivacyEditor({ r, object, onClose, onSaved }: {
   r: Registry; object: ApiObject; onClose(): void; onSaved(saved: ApiObject): void;
 }): ReactElement {
@@ -422,7 +425,7 @@ export function PrivacyEditor({ r, object, onClose, onSaved }: {
         onClose();
       }}>
       {(draft, set, ctx) => (
-        <SettingsForm value={draft.settings} level="operation" sections={['privacy']} inherited={inherited} admin={admin} disabled={ctx.readOnly}
+        <SettingsForm value={draft.settings} level="operation" sections={['privacy']} fold inherited={inherited} admin={admin} disabled={ctx.readOnly}
           path="settings" errorFor={ctx.errorFor} stored={ctx.stored?.settings ?? {}} onChange={(s) => set(patch(draft, { settings: s }))} />
       )}
     </ObjectEditor>

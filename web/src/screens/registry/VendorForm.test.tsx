@@ -329,6 +329,14 @@ describe('vendor form', () => {
     expect(select('Image inputs').value).toBe('image_url');
     expect([...select('Fast mode').options].map((o) => o.textContent)).toEqual(['Not set: the host has no fast mode (default)', 'In providerOptions.gateway']);
     expect(drawer.textContent).not.toMatch(/reasoning_effort|include_usage|top_level/);
+    // Each dialect select has a row of its own, so its picked words are never cut; none sits in a row of two or three.
+    for (const label of ['Thinking field', 'Fast mode', 'Chat upstream']) {
+      expect(select(label).closest('.vf-col')).toBeTruthy();
+      expect(select(label).closest('.vf-row, .vf-two')).toBeNull();
+    }
+    // The privacy levels are a row each for the same reason.
+    expect(select('Zero data retention').closest('.vf-two')).toBeNull();
+    expect(select('No training').closest('.vf-two')).toBeNull();
 
     await user.selectOptions(within(drawer).getByLabelText('Adapter'), 'anthropic');
     expect(within(drawer).queryByRole('heading', { name: 'Dialect' })).toBeNull();
