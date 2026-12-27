@@ -443,7 +443,7 @@ describe('the operations list', () => {
     const form = await screen.findByRole('dialog', { name: 'New group' });
     await user.type(within(form).getByLabelText('Name'), 'billing');
     await user.click(within(form).getByRole('button', { name: REVIEW }));
-    const review = await screen.findByRole('dialog', { name: REVIEW });
+    const review = await screen.findByRole('dialog', { name: 'Review changes' });
     await within(review).findByText(/dry run/);
     await user.click(within(review).getByRole('button', { name: 'Create group' }));
     await waitFor(() => expect(window.location.hash).toBe('#/operations?group=billing'));

@@ -83,6 +83,7 @@ describe('new operation: start from a template', () => {
     expect(name.readOnly).toBe(false);
     // Beside the title, outside the dialog's name: which template filled the form.
     expect(drawer.querySelector('.oe-sub')?.textContent).toBe('From the template Classifier');
+    expect(drawer.querySelector('.of p.note')).toBeNull();
     // The template filled every required field, so the filled button is live before anything is typed.
     expect(go(drawer).disabled).toBe(false);
     // The form took the step's place, so the focus is in its first field.
@@ -103,6 +104,17 @@ describe('new operation: start from a template', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Create operation' }));
     await waitFor(() => expect(toasts()).toContain('Created the operation mail.classify.'));
     expect(puts(calls).at(-1)!.query.has('dry_run')).toBe(false);
+  });
+
+  it('says in the form Extraction filled which suite template checks the shape, as one note under its first fields', async () => {
+    const { user, grid } = await openGrid();
+    // The card itself says one sentence, as every card does.
+    expect(within(grid).getByRole('button', { name: 'Extraction' }).querySelector('small')?.textContent).toBe('Fields out of a text, as JSON.');
+    await user.click(within(grid).getByRole('button', { name: 'Extraction' }));
+    const drawer = await form();
+    const note = drawer.querySelector('.of p.note');
+    expect(note?.textContent).toBe('An operation holds no schema: the Structured output suite template checks the shape of the fields.');
+    expect(note?.querySelector('svg')).toBeTruthy();
   });
 
   it('opens the empty form from the scratch card, where Review and create waits for a name and a group', async () => {
