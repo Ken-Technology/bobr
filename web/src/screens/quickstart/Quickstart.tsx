@@ -23,8 +23,8 @@ import './quickstart.css';
 // QUICKSTART is the sheet's address.
 export const QUICKSTART = '#/quickstart';
 
-// Today's address of the connect-an-agent flow.
-const CONNECT = '#/keys/connect';
+// Connect an agent, the flow for a coding agent: its grid of clients.
+const CONNECT = '#/agents?connect=';
 
 // Quick is one open quickstart: what was picked, the key made here, the snippet as it shows, and the wait.
 interface Quick {

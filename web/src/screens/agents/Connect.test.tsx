@@ -1,0 +1,446 @@
+// Copyright 2026 The bobr Authors
+// SPDX-License-Identifier: Apache-2.0
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import type { ApiRequest } from '../../api/client';
+import type { FixtureRoute } from '../../fixtures/transport';
+import { navigate } from '../../shell/route';
+import { renderSettled } from '../../test/render';
+import { analyticsFixtures } from '../analytics/fixtures';
+import { fixtures as spendFixtures } from '../spend/fixtures';
+import { CLIENTS } from './clients';
+import { agentFixtures, DEMO_KEY } from './fixtures';
+
+const me = (role: string): FixtureRoute => ({
+  method: 'GET', path: '/admin/v1/me', reply: () => ({ body: { project: 'demo', name: 'bo@example.com', kind: 'user', role } }),
+});
+
+// No call arrives unless a test answers one: the sheet's wait asks for the made key's calls every 3 seconds.
+const noCall: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [], next_cursor: '' } }) };
+
+// agentFixtures is the key store and the skills; the rest is what the Agents list reads after Done. The
+// signed-in person of the base fixtures is the admin ana@example.com.
+const routes = () => [...agentFixtures(), ...spendFixtures, ...analyticsFixtures(), noCall];
+
+const posts = (calls: ApiRequest[]) => calls.filter((c) => c.method === 'POST' && c.path === '/admin/v1/keys');
+const sentKey = (calls: ApiRequest[]) => JSON.parse(posts(calls)[0].body!) as unknown;
+// para finds the paragraph whose whole text is text, across the code spans in it.
+const para = (root: HTMLElement, text: string) => within(root).getByText((_, el) => el?.tagName === 'P' && el.textContent === text);
+// The sections of a sheet, by their titles, in the order they show. Each is a numbered step of the kit.
+const sections = (sheet: HTMLElement) => [...sheet.querySelectorAll('section.fsec')].map((s) => [s.querySelector('h3')!.textContent, s.classList.contains('numbered')]);
+
+describe('connect an agent: the grid', () => {
+  it('opens as a page with a grid of clients', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
+    const side = screen.getByRole('navigation', { name: 'Sections' });
+    expect(within(side).getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { level: 1, name: 'Connect an agent' })).toBeTruthy();
+    // The line over the title reads "demo / Agents / Connect an agent".
+    const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(within(crumbs).getByRole('link', { name: 'Agents' }).getAttribute('href')).toBe('#/agents');
+    expect(crumbs.textContent).toMatch(/demo.*Agents.*Connect an agent/);
+    expect(screen.getByRole('heading', { level: 2, name: 'What is connecting?' })).toBeTruthy();
+    expect(screen.getByText('Pick the client. bobr makes its key, fills in its config and waits for its first call.')).toBeTruthy();
+
+    const grid = screen.getByRole('group', { name: 'Start from a client' });
+    expect(within(grid).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual([
+      'Claude Code', 'Codex', 'Cursor', 'opencode', 'Any MCP client', 'OpenAI-compatible SDK',
+    ]);
+    // A card is named by its title and described by its hint.
+    expect(within(grid).getByRole('button', { name: 'Codex' }).textContent).toContain('A key and the MCP server, in ~/.codex/config.toml.');
+    const scratch = within(screen.getByRole('group', { name: 'Start from scratch' })).getByRole('button', { name: 'Just a key' });
+    expect(scratch.textContent).toContain('Name it, pick its role and use it where you like.');
+
+    // A pick is the page's action: its one button is the outline link back, and nothing is filled.
+    const header = document.querySelector('header.hdr') as HTMLElement;
+    const cancel = within(header).getByRole('link', { name: 'Cancel' });
+    expect([cancel.getAttribute('href'), cancel.className]).toEqual(['#/agents', 'btn out sm']);
+    expect(document.querySelector('.btn.pri')).toBeNull();
+    // The page's column is the kit's, and no sheet is open.
+    expect(grid.closest('.content')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The grid lists nothing: it reads no keys.
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('is where the old panel\'s address lands, with what else the address held', async () => {
+    await renderSettled({ routes: routes(), hash: '#/keys/connect?from=mail' });
+    expect(location.hash).toBe('#/agents?from=mail&connect=');
+    expect(screen.getByRole('heading', { level: 1, name: 'Connect an agent' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Start from a client' })).toBeTruthy();
+  });
+
+  it('shows the grid alone for a client it does not know', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=nope' });
+    expect(screen.getByRole('group', { name: 'Start from a client' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('picks a client from the grid and opens its sheet at its own address', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
+    const grid = screen.getByRole('group', { name: 'Start from a client' });
+    expect(within(grid).getAllByRole('button').map((b) => b.querySelector('b')?.textContent)).toEqual(CLIENTS.map((c) => c.title));
+    await user.click(within(grid).getByRole('button', { name: 'Cursor' }));
+    expect(location.hash).toBe('#/agents?connect=cursor');
+    expect(await screen.findByRole('dialog', { name: 'Connect Cursor' })).toBeTruthy();
+  });
+
+  it('opens "Just a key" from the scratch card', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=' });
+    await user.click(screen.getByRole('button', { name: 'Just a key' }));
+    expect(location.hash).toBe('#/agents?connect=key');
+    expect(await screen.findByRole('dialog', { name: 'Create a key' })).toBeTruthy();
+  });
+
+  it('is the same page for someone who is not an admin', async () => {
+    const { calls } = await renderSettled({ routes: [me('read'), ...routes()], hash: '#/agents?connect=' });
+    expect(within(screen.getByRole('group', { name: 'Start from a client' })).getAllByRole('button')).toHaveLength(6);
+    expect(screen.getByRole('button', { name: 'Just a key' })).toBeTruthy();
+    expect(calls.some((c) => c.path === '/admin/v1/keys')).toBe(false);
+  });
+});
+
+describe('connect an agent: the sheet', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each(CLIENTS.map((c) => [c.slug, c] as const))('%s: its config holds the address and reads the key from BOBR_KEY', async (_slug, c) => {
+    const { user } = await renderSettled({ routes: routes(), hash: `#/agents?connect=${c.slug}` });
+    const sheet = await screen.findByRole('dialog', { name: c.sheet });
+    const config = within(sheet).getByRole('region', { name: 'Config' });
+    expect(within(config).getByText(c.where!)).toBeTruthy();
+    const snippet = within(config).getByRole('group', { name: 'Config' });
+    // The first tab is the shell's, the one place a key goes; the rest are the client's files.
+    expect(within(snippet).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Shell', ...c.tabs.map((t) => t.label)]);
+    expect(within(snippet).getByRole('tabpanel').textContent).toBe('export BOBR_KEY=<your key>');
+    for (const t of c.tabs) {
+      await user.click(within(snippet).getByRole('tab', { name: t.label }));
+      const text = within(snippet).getByRole('tabpanel').textContent!;
+      expect(text).toContain(c.slug === 'openai-sdk' ? `${location.origin}/v1` : `${location.origin}/mcp`);
+      expect(text).toContain('BOBR_KEY');
+      expect(text).not.toMatch(/bobr_[A-Za-z0-9]/);
+      expect(text).not.toContain('{{');
+      // The filled address is marked as bobr's own.
+      expect(within(snippet).getByRole('tabpanel').querySelector('mark')!.textContent).toBe(c.slug === 'openai-sdk' ? location.origin : `${location.origin}/mcp`);
+    }
+    // The wait's sentence is the client's own.
+    expect(within(within(sheet).getByRole('region', { name: 'First call' })).getByText(c.start)).toBeTruthy();
+  });
+
+  it('gives Claude Code the .mcp.json form, at the project root', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    await user.click(within(sheet).getByRole('tab', { name: '.mcp.json' }));
+    // The .mcp.json form docs/mcp.md gives: the key stays off the command line and out of ~/.claude.json.
+    expect(JSON.parse(within(sheet).getByRole('tabpanel').textContent!)).toEqual({
+      mcpServers: { bobr: { type: 'http', url: `${location.origin}/mcp`, headers: { Authorization: 'Bearer ${BOBR_KEY}' } } },
+    });
+    expect(within(sheet).getByText('Set the key where Claude Code runs, and put the file at the project root.')).toBeTruthy();
+  });
+
+  it('gives any MCP client the address as the whole of its HTTP tab', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=mcp' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect an MCP client' });
+    await user.click(within(sheet).getByRole('tab', { name: 'HTTP' }));
+    expect(within(sheet).getByRole('tabpanel').textContent).toBe(`POST ${location.origin}/mcp\nAuthorization: Bearer $BOBR_KEY`);
+  });
+
+  it('makes the key for its client with the picked role, and fills it into the Shell tab only', async () => {
+    const { user, calls } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    const name = within(sheet).getByRole('textbox', { name: 'Key name' }) as HTMLInputElement;
+    expect(name.value).toBe('claude-code-ana');
+    const roles = within(sheet).getByRole('radiogroup', { name: 'Role' });
+    // The four roles, least to most, each with its sentence; an MCP client starts on change.
+    expect(within(roles).getAllByRole('radio').map((r) => [(r as HTMLInputElement).value, (r as HTMLInputElement).checked])).toEqual([
+      ['call', false], ['read', false], ['change', true], ['admin', false],
+    ]);
+    expect(within(roles).getByRole('radio', { name: 'change' }).getAttribute('aria-describedby')).toBe(
+      within(roles).getByText('Also change the registry: models, operations, prompts, experiments, evals and alerts.').id,
+    );
+    expect(sheet.textContent).toContain('export BOBR_KEY=<your key>');
+    expect(within(sheet).queryByText('Shown once')).toBeNull();
+    // Nothing is made yet: no filled button, and the outline button cancels.
+    expect(within(sheet).queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(sheet.querySelector('.btn.pri')).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    await user.click(within(roles).getByRole('radio', { name: 'read' }));
+    await user.clear(name);
+    await user.type(name, 'claude-code-bo');
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    const secret = ((await within(sheet).findByRole('textbox', { name: 'Key' })) as HTMLInputElement).value;
+    expect(secret).toBe(DEMO_KEY);
+    expect(posts(calls)).toHaveLength(1);
+    expect(sentKey(calls)).toEqual({ name: 'claude-code-bo', role: 'read', client: 'claude-code' });
+    // The old panel's key form took a note; this one takes none, so no reason travels with the request.
+    expect(posts(calls)[0].headers).not.toHaveProperty('X-Bobr-Reason');
+    // Shown once, with its copy button and the warning.
+    expect(within(sheet).getByRole('button', { name: 'Copy key' })).toBeTruthy();
+    expect(within(sheet).getByText('This key is shown once. Copy it now.')).toBeTruthy();
+    expect(sheet.textContent).toContain(`export BOBR_KEY=${secret}`);
+    // In the Shell tab the key is marked as the value shown once, and the tab says so.
+    expect(within(sheet).getByRole('tabpanel').querySelector('mark.once')!.textContent).toBe(secret);
+    expect(within(sheet).getByText('Shown once')).toBeTruthy();
+    // The role is locked to what the key was made with, and the file still reads the key from the environment.
+    expect(within(sheet).queryByRole('radiogroup', { name: 'Role' })).toBeNull();
+    expect(para(within(sheet).getByRole('region', { name: 'Role' }), "This key's role is read.")).toBeTruthy();
+    await user.click(within(sheet).getByRole('tab', { name: '.mcp.json' }));
+    expect(within(sheet).getByRole('tabpanel').textContent).not.toContain(secret);
+    expect(within(sheet).getByRole('tabpanel').textContent).toContain('Bearer ${BOBR_KEY}');
+    expect(within(sheet).queryByText('Shown once')).toBeNull();
+    // Once the key exists the outline button closes: the chevron is named Close too. Done is the one filled button.
+    expect(within(sheet).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(within(sheet).getAllByRole('button', { name: 'Close' })).toHaveLength(2);
+    expect([...sheet.querySelectorAll('.btn.pri')].map((b) => b.textContent)).toEqual(['Done']);
+    // The key lives in the sheet only: not in a storage, not in the address.
+    const stored = [localStorage, sessionStorage].flatMap((s) => Object.keys(s).map((k) => s.getItem(k) ?? ''));
+    expect(stored.some((v) => v.includes(secret))).toBe(false);
+    expect(location.href).not.toContain(secret);
+  });
+
+  it('numbers the sections a client has, as steps of the kit', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    expect(sections(await screen.findByRole('dialog', { name: 'Connect Claude Code' }))).toEqual([
+      ['Role', true], ['Name and key', true], ['Config', true], ['Skills', true], ['First call', true],
+    ]);
+  });
+
+  it('gives an SDK no skills, and starts it on call', async () => {
+    await renderSettled({ routes: routes(), hash: '#/agents?connect=openai-sdk' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect an OpenAI-compatible SDK' });
+    expect(sections(sheet)).toEqual([['Role', true], ['Name and key', true], ['Config', true], ['First call', true]]);
+    expect(within(sheet).getByRole('radio', { name: 'call' })).toHaveProperty('checked', true);
+    expect(within(sheet).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Shell', 'Python', 'TypeScript']);
+  });
+
+  it('leaves the client out of a key made from "Just a key", which starts on call', async () => {
+    const { user, calls } = await renderSettled({ routes: routes(), hash: '#/agents?connect=key' });
+    const sheet = await screen.findByRole('dialog', { name: 'Create a key' });
+    expect(sections(sheet)).toEqual([['Role', true], ['Name and key', true], ['First call', true]]);
+    expect(within(sheet).getByText('Make one call with the key.')).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await within(sheet).findByRole('textbox', { name: 'Key' });
+    expect(sentKey(calls)).toEqual({ name: 'agent-key', role: 'call' });
+    expect(within(sheet).queryByRole('region', { name: 'Config' })).toBeNull();
+    expect(within(sheet).queryByRole('region', { name: 'Skills' })).toBeNull();
+    // A key that only calls, made for no client, is an API key: Done lands on the list that holds it.
+    await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+    expect(location.hash).toBe('#/keys');
+    expect(await within(document.querySelector('.toasts') as HTMLElement).findByText('Saved the key agent-key. It lists as active after its first call.')).toBeTruthy();
+    expect(await within(await screen.findByRole('table', { name: 'API keys' })).findByText('agent-key')).toBeTruthy();
+  });
+
+  it('says a taken name under the field, and makes nothing', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    const name = within(sheet).getByRole('textbox', { name: 'Key name' });
+    await user.clear(name);
+    await user.type(name, 'support-bot');
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    const note = await within(sheet).findByText('A key named support-bot already exists. Choose another name.');
+    expect(name.getAttribute('aria-describedby')).toContain(note.id);
+    expect(name.getAttribute('aria-invalid')).toBe('true');
+    expect(within(sheet).queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(within(sheet).getByRole('radiogroup', { name: 'Role' })).toBeTruthy();
+  });
+
+  it('waits for the key it made, and says Connected once the key was used', async () => {
+    const stored = { id: 'key-new', project: 'demo', name: 'codex-ana', role: 'change', prefix: 'bobr_x', created_at: '2026-12-27T10:00:00Z', client: 'codex' };
+    const makes: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: () => ({ status: 201, body: { key: 'bobr_secret', api_key: stored } }) };
+    let used = false;
+    const list: FixtureRoute = { method: 'GET', path: '/admin/v1/keys', reply: () => ({ body: [used ? { ...stored, last_used_at: '2026-12-27T10:00:05Z' } : stored] }) };
+    const { user, calls } = await renderSettled({ routes: [makes, list, ...routes()], hash: '#/agents?connect=codex' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });
+    const first = within(sheet).getByRole('region', { name: 'First call' });
+    expect(within(first).getByText('Start Codex and ask it for anything that goes through bobr.')).toBeTruthy();
+    expect(within(first).getByText('The wait starts once the key is made.')).toBeTruthy();
+    // Nothing is asked before there is a key to wait for.
+    expect(calls.some((c) => c.path === '/admin/v1/calls' || c.path === '/admin/v1/keys')).toBe(false);
+    used = true;
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    const said = await within(first).findByText('Connected. The key was used.');
+    // The kit's status mark, in a live line: no dot-and-word of this screen's own.
+    expect(said.classList.contains('si-w')).toBe(true);
+    expect(said.getAttribute('data-tone')).toBe('ok');
+    expect(said.closest('[role="status"]')!.classList.contains('cn-live')).toBe(true);
+    // Beside it, the wait for the first call of that key.
+    await waitFor(() => expect(calls.some((c) => c.path === '/admin/v1/calls' && c.query.get('q') === 'caller:codex-ana')).toBe(true));
+    expect(within(first).getByText('Waiting for the first call...')).toBeTruthy();
+    expect(within(first).getByText('Checks every 3 seconds for a call from codex-ana.')).toBeTruthy();
+    expect(within(first).queryByText('The wait starts once the key is made.')).toBeNull();
+  });
+
+  it('draws the live line empty until the key was used, and then the first call that arrived', async () => {
+    const call = { id: 'c-1', call_id: 'c-1', operation: 'support.reply', status: 'ok', model: 'large-1', vendor: 'fake-a', caller: 'codex-ana', started_at: '2026-12-27T10:00:06Z', latency_ms: 420, cost_usd: 0.0012 };
+    const arrives: FixtureRoute = { method: 'GET', path: '/admin/v1/calls', reply: () => ({ body: { calls: [call], next_cursor: '' } }) };
+    const { user } = await renderSettled({ routes: [arrives, ...routes()], hash: '#/agents?connect=codex' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    const first = within(sheet).getByRole('region', { name: 'First call' });
+    expect(await within(first).findByText('The first call arrived')).toBeTruthy();
+    expect(within(first).getByRole('link', { name: 'Open the call' }).getAttribute('href')).toBe('#/calls/c-1');
+    // The demo's key list gives a made key no last use: the line is on the page, with nothing said.
+    const live = first.querySelector('.cn-live') as HTMLElement;
+    expect([live.getAttribute('role'), live.textContent]).toEqual(['status', '']);
+  });
+
+  it('Done goes to Agents, says the key is saved, and the list holds it with its client', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=codex' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    const done = await within(sheet).findByRole('button', { name: 'Done' });
+    expect(done.classList.contains('pri')).toBe(true);
+    await user.click(done);
+    expect(location.hash).toBe('#/agents');
+    // A list's footer count is a status too: the toast is the one in the toasts' own box.
+    const toasts = document.querySelector('.toasts') as HTMLElement;
+    expect(await within(toasts).findByText('Saved the key codex-ana. It lists as active after its first call.')).toBeTruthy();
+    const table = await screen.findByRole('table', { name: 'Agents' });
+    const row = (await within(table).findByText('codex-ana')).closest('tr')!;
+    expect(within(row).getByText('Codex')).toBeTruthy();
+    // Leaving dropped the key: the list shows its first characters only.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.body.innerHTML).not.toContain(DEMO_KEY);
+  });
+
+  // Before a key is made the outline button is Cancel and the chevron is the one button named Close.
+  it.each(['Cancel', 'Close', 'Escape'])('%s goes to Agents and says nothing', async (leave) => {
+    const { user, calls } = await renderSettled({ routes: routes(), hash: '#/agents?connect=codex' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });
+    if (leave === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(within(sheet).getByRole('button', { name: leave }));
+    await waitFor(() => expect(location.hash).toBe('#/agents'));
+    expect(await screen.findByRole('table', { name: 'Agents' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText(/^Saved the key/)).toBeNull();
+    expect(posts(calls)).toHaveLength(0);
+  });
+
+  it('Close after the key is made keeps the key and says nothing', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=cursor' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Cursor' });
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await within(sheet).findByRole('textbox', { name: 'Key' });
+    // The outline button, the second of the two named Close.
+    await user.click(within(sheet).getAllByRole('button', { name: 'Close' }).find((b) => b.classList.contains('btn'))!);
+    await waitFor(() => expect(location.hash).toBe('#/agents'));
+    expect(await within(await screen.findByRole('table', { name: 'Agents' })).findByText('cursor-ana')).toBeTruthy();
+    expect(screen.queryByText(/^Saved the key/)).toBeNull();
+    expect(document.body.innerHTML).not.toContain(DEMO_KEY);
+  });
+
+  it('starts another client\'s sheet with its own name and role, and never this one\'s key', async () => {
+    const { user } = await renderSettled({ routes: routes(), hash: '#/agents?connect=codex' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Codex' });
+    await user.click(within(sheet).getByRole('button', { name: 'Create a key' }));
+    await within(sheet).findByRole('textbox', { name: 'Key' });
+    act(() => navigate('#/agents?connect=openai-sdk'));
+    const next = await screen.findByRole('dialog', { name: 'Connect an OpenAI-compatible SDK' });
+    expect((within(next).getByRole('textbox', { name: 'Key name' }) as HTMLInputElement).value).toBe('openai-sdk-ana');
+    expect(within(next).getByRole('radio', { name: 'call' })).toHaveProperty('checked', true);
+    expect(document.body.innerHTML).not.toContain(DEMO_KEY);
+  });
+
+  it('shows someone who is not an admin the config and the skills, and no way to make a key', async () => {
+    const { calls } = await renderSettled({ routes: [me('change'), ...routes()], hash: '#/agents?connect=claude-code' });
+    const sheet = await screen.findByRole('dialog', { name: 'Connect Claude Code' });
+    expect(within(sheet).getByText('Ask an admin for a key, then set it as $BOBR_KEY.')).toBeTruthy();
+    // Three steps, numbered 1 to 3: no role to pick and no wait.
+    expect(sections(sheet)).toEqual([['Name and key', true], ['Config', true], ['Skills', true]]);
+    expect(within(sheet).queryByRole('region', { name: 'Role' })).toBeNull();
+    expect(within(sheet).queryByRole('region', { name: 'First call' })).toBeNull();
+    expect(within(sheet).queryByRole('textbox', { name: 'Key name' })).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'Create a key' })).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(within(sheet).getByRole('tabpanel').textContent).toBe('export BOBR_KEY=<your key>');
+    expect(await within(sheet).findByText('bobr-model-switch')).toBeTruthy();
+    // The keys stay an admin's: the sheet reads none, and waits for nothing.
+    expect(calls.some((c) => c.path === '/admin/v1/keys' || c.path === '/admin/v1/calls')).toBe(false);
+  });
+});
+
+describe('connect an agent: the skills', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const open = async (extra: FixtureRoute[] = [], slug = 'codex', title = 'Connect Codex') => {
+    const app = await renderSettled({ routes: [...extra, ...routes()], hash: `#/agents?connect=${slug}` });
+    const sheet = await screen.findByRole('dialog', { name: title });
+    return { ...app, skills: within(sheet).getByRole('region', { name: 'Skills' }) };
+  };
+
+  it("lists the skills with the install command, the client's own preset picked first", async () => {
+    const { user, skills } = await open();
+    expect(await within(skills).findByText('bobr-model-switch')).toBeTruthy();
+    expect(within(skills).getByText('bobr-spend-review')).toBeTruthy();
+    expect(within(skills).getByText(/^Move one operation to another model/)).toBeTruthy();
+    expect(within(skills).getByText(/^Read a month of spend/)).toBeTruthy();
+    // A skill's version is the kit's chip, in the code font.
+    expect(within(skills).getAllByText('0.0.0-demo').map((v) => v.className)).toEqual(['chip mono', 'chip mono']);
+    expect(within(skills).getByText('bobr skills install --agent codex')).toBeTruthy();
+
+    const agents = within(skills).getByRole('group', { name: 'Agent' });
+    expect(within(agents).getAllByRole('button').map((b) => b.textContent)).toEqual(['claude', 'codex', 'cursor', 'opencode', 'gemini']);
+    expect(within(agents).getByRole('button', { name: 'codex' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(within(agents).getByRole('button', { name: 'opencode' }));
+    expect(within(skills).getByText('bobr skills install --agent opencode')).toBeTruthy();
+    expect(within(skills).queryByText('bobr skills install --agent codex')).toBeNull();
+    expect(para(skills, 'Run it in the project the agent works in, or add --global for every project.')).toBeTruthy();
+    expect(para(skills, 'An agent that only has MCP reads a skill with the skills_list and skills_show tools.')).toBeTruthy();
+  });
+
+  it('starts any MCP client on the claude preset', async () => {
+    const { skills } = await open([], 'mcp', 'Connect an MCP client');
+    expect(within(skills).getByText('bobr skills install --agent claude')).toBeTruthy();
+  });
+
+  it('copies the install command', async () => {
+    const { user, skills } = await open();
+    // user-event puts its own clipboard on navigator; watch its writeText.
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    const button = within(skills).getByRole('button', { name: 'Copy the install command' });
+    await user.click(button);
+    expect(write).toHaveBeenCalledWith('bobr skills install --agent codex');
+    expect(button.textContent).toBe('Copied');
+    // A screen reader hears what a sighted person sees.
+    expect(button.getAttribute('aria-label')).toBe('Copied the install command');
+  });
+
+  it('asks the person to copy by hand when the browser refuses', async () => {
+    const { user, skills } = await open();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'));
+    await user.click(within(skills).getByRole('button', { name: 'Copy the install command' }));
+    expect(await within(skills).findByText('Select the text and copy it.')).toBeTruthy();
+  });
+
+  it('says when the server carries no skills', async () => {
+    const none: FixtureRoute = { method: 'GET', path: '/admin/v1/skills', reply: () => ({ body: { skills: [] } }) };
+    const { skills } = await open([none]);
+    expect(await within(skills).findByText('This server carries no skills.')).toBeTruthy();
+    expect(within(skills).getByText('bobr skills install --agent codex')).toBeTruthy();
+  });
+
+  it('shows an error and retries when the skills do not load', async () => {
+    let fail = true;
+    const flaky: FixtureRoute = {
+      method: 'GET',
+      path: '/admin/v1/skills',
+      reply: () => (fail
+        ? { status: 500, body: { error: { code: 'internal', message: 'the skills did not load' } } }
+        : { body: { skills: [{ name: 'bobr-one', description: 'One skill.', version: '1.0.0', sha256: 'ab' }] } }),
+    };
+    const { calls, user, skills } = await open([flaky]);
+    expect(await within(skills).findByText('the skills did not load')).toBeTruthy();
+    fail = false;
+    await user.click(within(skills).getByRole('button', { name: 'Try again' }));
+    expect(await within(skills).findByText('bobr-one')).toBeTruthy();
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/admin/v1/skills')).toHaveLength(2);
+  });
+
+  it.each([['openai-sdk', 'Connect an OpenAI-compatible SDK'], ['key', 'Create a key']])('%s has no skills, and reads none', async (slug, title) => {
+    const { calls } = await renderSettled({ routes: routes(), hash: `#/agents?connect=${slug}` });
+    const sheet = await screen.findByRole('dialog', { name: title });
+    expect(within(sheet).queryByRole('region', { name: 'Skills' })).toBeNull();
+    expect(calls.some((c) => c.path === '/admin/v1/skills')).toBe(false);
+  });
+});

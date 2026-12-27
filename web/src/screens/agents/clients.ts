@@ -1,8 +1,10 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// The clients a key can be made for: what a key's `client` holds, and the words and the icon a list shows for
-// it. Connect an agent offers these; a key made elsewhere (the CLI, the API) may hold any other slug.
+// The clients a key can be made for: what a key's `client` holds, the words and the icon a list shows for it,
+// and what Connect an agent hands each one: its card in the grid, its config files and the sentences of its
+// sheet. A key made elsewhere (the CLI, the API) may hold any other slug.
+import type { Role4Key } from '../../api/types';
 import type { IconName } from '../../ui/Icon';
 
 export const CLIENT_LABEL: Record<string, string> = {
@@ -26,4 +28,105 @@ const CLIENT_ICON: Record<string, IconName> = {
 
 export function clientIcon(client: string): IconName {
   return CLIENT_ICON[client] ?? 'plug';
+}
+
+// The presets of `bobr skills install --agent`, in their order: skillset.Agents in internal/skillset/skillset.go.
+export const PRESETS = ['claude', 'codex', 'cursor', 'opencode', 'gemini'] as const;
+export type Preset = (typeof PRESETS)[number];
+
+export interface ConnectClient {
+  slug: string;
+  title: string; // its card in the grid
+  sheet: string; // its sheet's title
+  hint: string;
+  icon: IconName;
+  role: Role4Key; // the role the sheet starts on
+  where?: string; // the sentence over the config; a client without one has no Config section
+  tabs: { value: string; label: string; filename?: string; code: string }[]; // after the Shell tab
+  skills?: Preset; // a client that speaks MCP installs the skills with this preset
+  start: string; // the sentence over the wait
+}
+
+// The first tab of every config: the one place the key is filled in. Each file below reads it from BOBR_KEY
+// where the agent runs, so the key is never in a file of the project or on a command line that a shell or a
+// client keeps (docs/mcp.md).
+export const ENV_TAB = { value: 'env', label: 'Shell', code: 'export BOBR_KEY={{key}}' } as const;
+
+const json = (o: unknown) => JSON.stringify(o, null, 2);
+const ask = (who: string) => `Start ${who} and ask it for anything that goes through bobr.`;
+
+// One client per card of the grid, in its order. {{mcp}} is the MCP server's address and {{base}} the
+// gateway's. Each MCP file is the HTTP form of the client's section in docs/mcp.md.
+export const CLIENTS: ConnectClient[] = [
+  // https://code.claude.com/docs/en/mcp. Not `claude mcp add --header`: that puts the key on the command
+  // line and in ~/.claude.json in plain text (docs/mcp.md); Claude Code expands ${BOBR_KEY} itself.
+  {
+    slug: 'claude-code', title: 'Claude Code', sheet: 'Connect Claude Code', icon: clientIcon('claude-code'), role: 'change', skills: 'claude',
+    hint: 'A key and the MCP server, in .mcp.json at the project root.',
+    where: 'Set the key where Claude Code runs, and put the file at the project root.',
+    tabs: [{ value: 'file', label: '.mcp.json', filename: '.mcp.json', code: json({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } }) }],
+    start: ask('Claude Code'),
+  },
+  // https://developers.openai.com/codex/mcp
+  {
+    slug: 'codex', title: 'Codex', sheet: 'Connect Codex', icon: clientIcon('codex'), role: 'change', skills: 'codex',
+    hint: 'A key and the MCP server, in ~/.codex/config.toml.',
+    where: 'Set the key where Codex runs, and add the block to its config.',
+    tabs: [{ value: 'file', label: 'config.toml', filename: '~/.codex/config.toml', code: '[mcp_servers.bobr]\nurl = "{{mcp}}"\nbearer_token_env_var = "BOBR_KEY"' }],
+    start: ask('Codex'),
+  },
+  // https://cursor.com/docs/mcp
+  {
+    slug: 'cursor', title: 'Cursor', sheet: 'Connect Cursor', icon: clientIcon('cursor'), role: 'change', skills: 'cursor',
+    hint: 'A key and the MCP server, in .cursor/mcp.json.',
+    where: 'Set the key where Cursor runs, and put the file in the project.',
+    tabs: [{ value: 'file', label: 'mcp.json', filename: '.cursor/mcp.json', code: json({ mcpServers: { bobr: { url: '{{mcp}}', headers: { Authorization: 'Bearer ${env:BOBR_KEY}' } } } }) }],
+    start: ask('Cursor'),
+  },
+  // https://opencode.ai/docs/mcp-servers/
+  {
+    slug: 'opencode', title: 'opencode', sheet: 'Connect opencode', icon: clientIcon('opencode'), role: 'change', skills: 'opencode',
+    hint: 'A key and the MCP server, in opencode.json.',
+    where: 'Set the key where opencode runs, and put the file in the project.',
+    tabs: [{
+      value: 'file', label: 'opencode.json', filename: 'opencode.json',
+      code: json({ $schema: 'https://opencode.ai/config.json', mcp: { servers: { bobr: { type: 'remote', url: '{{mcp}}', oauth: false, headers: { Authorization: 'Bearer {env:BOBR_KEY}' } } } } }),
+    }],
+    start: ask('opencode'),
+  },
+  {
+    slug: 'mcp', title: 'Any MCP client', sheet: 'Connect an MCP client', icon: clientIcon('mcp'), role: 'change', skills: 'claude',
+    hint: "A key and the MCP server's address to paste where the client asks.",
+    where: 'The server speaks Streamable HTTP and takes the key as a static header.',
+    tabs: [{ value: 'http', label: 'HTTP', code: 'POST {{mcp}}\nAuthorization: Bearer $BOBR_KEY' }],
+    start: 'Connect the client and ask it for anything that goes through bobr.',
+  },
+  {
+    slug: 'openai-sdk', title: 'OpenAI-compatible SDK', sheet: 'Connect an OpenAI-compatible SDK', icon: clientIcon('openai-sdk'), role: 'call',
+    hint: 'A key and the gateway address to set as the base URL.',
+    where: 'Set the key where the app runs, and point the SDK at the gateway.',
+    tabs: [
+      { value: 'python', label: 'Python', code: 'import os\nfrom openai import OpenAI\n\nclient = OpenAI(base_url="{{base}}/v1", api_key=os.environ["BOBR_KEY"])' },
+      { value: 'ts', label: 'TypeScript', code: 'import OpenAI from "openai";\n\nconst client = new OpenAI({ baseURL: "{{base}}/v1", apiKey: process.env.BOBR_KEY });' },
+    ],
+    start: 'Run the app and make one call.',
+  },
+];
+
+// JUST_A_KEY is the grid's scratch card: a key with no client, used wherever its owner likes.
+export const JUST_A_KEY: ConnectClient = {
+  slug: 'key', title: 'Just a key', sheet: 'Create a key', icon: 'key', role: 'call', tabs: [],
+  hint: 'Name it, pick its role and use it where you like.', start: 'Make one call with the key.',
+};
+
+// clientOf is the client an address names, or undefined for none: the grid alone.
+export function clientOf(slug: string | null): ConnectClient | undefined {
+  return [...CLIENTS, JUST_A_KEY].find((c) => c.slug === slug);
+}
+
+// suggestName is the name a new agent's sheet starts with: the client and who connects it, "claude-code-ana".
+export function suggestName(slug: string, principal: string): string {
+  if (slug === JUST_A_KEY.slug) return 'agent-key';
+  const who = principal.split('@')[0].toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+  return who ? `${slug}-${who}` : slug;
 }

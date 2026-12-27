@@ -25,7 +25,13 @@ describe('redirects', () => {
   });
 
   it('leave every other address alone', () => {
-    for (const h of ['#/spend', '#/keys', '#/keys/connect', '#/alerts/spend-high', '#/catalog/acme/swift-3']) expect(to(h)).toBeUndefined();
+    for (const h of ['#/spend', '#/keys', '#/alerts/spend-high', '#/catalog/acme/swift-3']) expect(to(h)).toBeUndefined();
+  });
+
+  it('send the old connect panel to the connect flow, keeping the query', () => {
+    expect(to('#/keys/connect')).toBe('#/agents?connect=');
+    expect(to('#/keys/connect?from=mail')).toBe('#/agents?from=mail&connect=');
+    expect(to('#/keys')).toBeUndefined();
   });
 
   // An old address is the app's move, not the person's: it replaces the entry the tab is on, and asks no

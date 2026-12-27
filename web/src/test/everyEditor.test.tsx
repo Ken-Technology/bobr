@@ -238,6 +238,7 @@ const PATHS: Path[] = [
 
   // New key: web/src/screens/keys.
   { screen: 'keys', name: 'new key', route: '#/keys', open: (u) => pressThen(u, 'New key', 'New key') },
+  { screen: 'agents', name: 'connect an agent', route: '#/agents?connect=claude-code', open: () => dialog('Connect Claude Code') },
 ];
 
 describe('every create and edit path opens on a form', () => {

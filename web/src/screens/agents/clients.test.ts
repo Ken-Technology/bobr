@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from 'vitest';
-import { CLIENT_LABEL, clientLabel } from './clients';
+import { fillSnippet } from '../../ui/Snippet';
+import { CLIENT_LABEL, clientIcon, clientLabel, clientOf, CLIENTS, ENV_TAB, JUST_A_KEY, suggestName } from './clients';
 
 describe('clients', () => {
   it('names the six clients a key can be made for', () => {
@@ -19,5 +20,60 @@ describe('clients', () => {
 
   it('keeps every slug inside what a key may store', () => {
     for (const slug of Object.keys(CLIENT_LABEL)) expect(slug).toMatch(/^[a-z0-9][a-z0-9._-]{0,63}$/);
+  });
+});
+
+describe('the clients of the connect flow', () => {
+  it("are the six a key can be made for, in the grid's order, each with its words and its icon", () => {
+    expect(CLIENTS.map((c) => c.slug)).toEqual(Object.keys(CLIENT_LABEL));
+    expect(CLIENTS.map((c) => c.title)).toEqual(['Claude Code', 'Codex', 'Cursor', 'opencode', 'Any MCP client', 'OpenAI-compatible SDK']);
+    for (const c of CLIENTS) expect(c.hint.endsWith('.') && c.start.endsWith('.') && c.tabs.length > 0).toBe(true);
+    // A card and a row of the Agents list draw the same mark for a client.
+    for (const c of CLIENTS) expect(c.icon).toBe(clientIcon(c.slug));
+  });
+
+  it('start an MCP client on change with its skills, and an SDK on call without', () => {
+    expect(CLIENTS.filter((c) => c.role === 'change').map((c) => c.slug)).toEqual(['claude-code', 'codex', 'cursor', 'opencode', 'mcp']);
+    expect(CLIENTS.map((c) => c.skills)).toEqual(['claude', 'codex', 'cursor', 'opencode', 'claude', undefined]);
+    expect(clientOf('openai-sdk')?.role).toBe('call');
+  });
+
+  it('fill the address into every file and never the key', () => {
+    const values = { mcp: 'https://bobr.example/mcp', base: 'https://bobr.example', key: 'bobr_secret' };
+    for (const c of CLIENTS) {
+      for (const t of c.tabs) {
+        const text = fillSnippet(t.code, values);
+        expect(text).toContain('https://bobr.example');
+        expect(text).toContain('BOBR_KEY');
+        expect(text).not.toContain('bobr_secret');
+        expect(text).not.toContain('{{');
+      }
+    }
+    expect(fillSnippet(ENV_TAB.code, values)).toBe('export BOBR_KEY=bobr_secret');
+  });
+
+  it("keep each client's way of reading the key", () => {
+    const file = (slug: string, tab = 0) => clientOf(slug)!.tabs[tab].code;
+    expect(JSON.parse(file('claude-code'))).toEqual({ mcpServers: { bobr: { type: 'http', url: '{{mcp}}', headers: { Authorization: 'Bearer ${BOBR_KEY}' } } } });
+    expect(file('codex')).toBe('[mcp_servers.bobr]\nurl = "{{mcp}}"\nbearer_token_env_var = "BOBR_KEY"');
+    expect(JSON.parse(file('cursor')).mcpServers.bobr.headers.Authorization).toBe('Bearer ${env:BOBR_KEY}');
+    expect(JSON.parse(file('opencode')).mcp.servers.bobr.headers.Authorization).toBe('Bearer {env:BOBR_KEY}');
+    expect(file('mcp')).toBe('POST {{mcp}}\nAuthorization: Bearer $BOBR_KEY');
+    expect(file('openai-sdk')).toContain('base_url="{{base}}/v1"');
+  });
+
+  it('know "Just a key", and nothing of an unknown or empty slug', () => {
+    expect(clientOf('key')).toBe(JUST_A_KEY);
+    expect(JUST_A_KEY.where).toBeUndefined();
+    expect(clientOf('')).toBeUndefined();
+    expect(clientOf(null)).toBeUndefined();
+    expect(clientOf('nope')).toBeUndefined();
+  });
+
+  it('suggest a name from the client and the member', () => {
+    expect(suggestName('claude-code', 'ana@example.com')).toBe('claude-code-ana');
+    expect(suggestName('codex', 'Ana Lee')).toBe('codex-ana-lee');
+    expect(suggestName('cursor', '')).toBe('cursor');
+    expect(suggestName('key', 'ana@example.com')).toBe('agent-key');
   });
 });
