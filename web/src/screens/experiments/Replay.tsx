@@ -14,7 +14,7 @@ import { andList } from '../../lib/describeChange';
 import { count, money } from '../../lib/format';
 import { useObjects } from '../../lib/objects';
 import { href, navigate } from '../../shell/route';
-import { NumberField, Section } from '../../ui/form';
+import { NumberField, Section, Select } from '../../ui/form';
 import { Button, ErrorState, Field } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { useBehalf } from '../../ui/ObjectEditor';
@@ -117,12 +117,10 @@ export function ReplayPanel({ name, phase, operation, onClose, onStarted }: {
       }}>
         <Section title="What to replay" hint={<>A suite that tests <span className="mono">{operation}</span>, run on calls captured in this phase.</>}>
           <Field label="Suite" hint={`The suites that test ${operation}.`}>
-            <select className="input mono" value={picked} onChange={(e) => {
-              setSuite(e.target.value);
+            <Select className="mono" value={picked} options={fits.map((s) => ({ value: s, label: s }))} onChange={(v) => {
+              setSuite(v);
               setPlan(undefined);
-            }}>
-              {fits.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
+            }} />
           </Field>
           <Field label="Calls to replay" hint="Taken from the calls captured in this phase, split evenly across the arms.">
             <NumberField value={sample} integer min={1} max={MAX_SAMPLE} onChange={(v) => {
