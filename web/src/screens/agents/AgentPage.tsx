@@ -220,12 +220,12 @@ type Quotas = ReturnType<typeof useQuotas>;
 
 // QuotaCard is the caller's quota: what it spent as the card's large amount, over the kit's meter (amber from
 // the quota's alert on, red past its limit, as in the list) and what the limit is and does. Its head says when the
-// quota's window starts again. A quota is a budget, and the budget list is the read that holds that time, so it
-// is asked only for a caller with a quota and written as the budget's own page writes it ("Resets Jan 1, 00:00
-// UTC"). Without an answer the head says nothing of it: the card is whole without the line.
-function QuotaCard({ q, quotas, revoked, actions }: { q?: Quota; quotas: Quotas; revoked: boolean; actions?: ReactNode }) {
-  const budgets = useApi<BudgetList>(q ? '/admin/v1/budgets' : null);
-  const budget = q && budgets.data?.budgets?.find((b) => b.name === q.budget);
+// quota's window starts again. A quota is a budget, and the budget list is the read that holds that time
+// (budgets, which the page reads for a caller with a quota and again with each of its writes), written as the
+// budget's own page writes it ("Resets Jan 1, 00:00 UTC"). Without an answer the head says nothing of it: the
+// card is whole without the line.
+function QuotaCard({ q, quotas, budgets, revoked, actions }: { q?: Quota; quotas: Quotas; budgets?: BudgetList; revoked: boolean; actions?: ReactNode }) {
+  const budget = q && budgets?.budgets?.find((b) => b.name === q.budget);
   const resets = budget ? resetsText(budget) : null;
   if (!quotas.data) {
     return (
@@ -357,15 +357,20 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
   const formerKey = key ? formerNames(changes.items, key.name).join('\n') : '';
   const former = useMemo(() => (formerKey ? formerKey.split('\n') : NO_NAMES), [formerKey]);
   const quota = quotas.of('caller', name);
+  // The budget list says when the quota's window starts again: asked only for a key with a quota, and again
+  // with the quota, whose change (a day for a month) moves that time.
+  const budgets = useApi<BudgetList>(key && quota ? '/admin/v1/budgets' : null);
   const live = !!key && !key.revoked_at;
   const row = useMemo<Spender | undefined>(() => key && { id: key.id, name: key.name, kind: kindOf(key), role: key.role, key }, [key]);
   const { reload: reloadKeys } = keys;
   const { reload: reloadQuotas } = quotas;
   const { reload: reloadChanges } = changes;
+  const { reload: reloadBudgets } = budgets;
   const reload = () => {
     reloadKeys();
     reloadQuotas();
     reloadChanges();
+    reloadBudgets();
   };
   // The list's actions, with a rename that takes the page to the new name before the toast says it. One the
   // key cannot take (Remove quota with no quota) is left out.
@@ -450,7 +455,7 @@ function KeyPage({ name, onMove }: { name: string; onMove(from: string, to: stri
             {may}
             {bound.length > 0 && <KeyValues plain rows={bound} />}
           </FactCard>
-          <QuotaCard q={quota} quotas={quotas} revoked={!!key.revoked_at} actions={(act('quota') || act('unquota')) && <>{button('quota')}{button('unquota')}</>} />
+          <QuotaCard q={quota} quotas={quotas} budgets={budgets.data} revoked={!!key.revoked_at} actions={(act('quota') || act('unquota')) && <>{button('quota')}{button('unquota')}</>} />
           <KeyCard k={key} changes={changes.items} called={!!callCount} actions={act('rename') && <>{button('rename')}{button('revoke', true)}</>} />
         </div>
       </>

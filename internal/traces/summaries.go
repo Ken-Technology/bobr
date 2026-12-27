@@ -358,22 +358,37 @@ var refreshBudget = 4 * time.Second
 const ScanBatch = 200
 
 // RefreshRound is one round of the job observability.traces: RefreshTraces(ctx, 1000) until it answers
-// fewer than 1000, an error, or refreshBudget has passed since the round began. While the round has time left and
+// fewer than 1000 or refreshBudget has passed since the round began. While the round has time left and
 // no mark is waiting, it reads the next ScanBatch summaries stored before root_status existed (ScanTraceSummaries),
 // which marks those that have none, and rebuilds them the same way, batch after batch. So the earlier summaries
 // are rebuilt only in the time the traces coming in leave, and a round is never longer for them.
+//
+// A trace that cannot be rebuilt is the round's error, the first one, returned when the round ends, and does not
+// end it: RefreshTraces has rebuilt the others and marked that one again, so it fails on every round, and a round
+// that stopped there would never read the earlier summaries after the batch that marked it. Four things end the
+// round with the error at once: marks still waiting (the traces coming in go first, on the next round), a refresh
+// that failed with no mark taken (no trace failed: the database did, and reading on would only add marks), a read
+// of the earlier summaries that fails, and a context that has ended.
 func RefreshRound(ctx context.Context, st core.Store) error {
 	start := time.Now()
+	var failed error
 	for {
 		n, err := st.RefreshTraces(ctx, RefreshLimit)
-		if err != nil || time.Since(start) >= refreshBudget {
-			return err
+		if failed == nil {
+			failed = err
+		}
+		if time.Since(start) >= refreshBudget || ctx.Err() != nil || err != nil && (n == 0 || n == RefreshLimit) {
+			return failed
 		}
 		if n == RefreshLimit {
 			continue // marks are waiting: the traces coming in go first
 		}
-		if done, err := st.ScanTraceSummaries(ctx, ScanBatch); err != nil || done {
-			return err
+		done, err := st.ScanTraceSummaries(ctx, ScanBatch)
+		if failed == nil {
+			failed = err
+		}
+		if err != nil || done {
+			return failed
 		}
 	}
 }

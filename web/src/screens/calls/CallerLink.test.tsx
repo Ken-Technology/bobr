@@ -14,10 +14,12 @@ describe('CallerLink', () => {
   it("opens an API key's agent, and for a caller with no page the calls it made, in the same look", () => {
     render(<><CallerLink name="ci-bot" /><CallerLink name="ana@example.com" /><CallerLink name="evals" /></>);
     expect(link('ci-bot')).toEqual(['#/agents/ci-bot', 'ent', 'Agent ci-bot']);
-    expect(link('ana@example.com')[0]).toBe('#/calls?q=caller%3Aana%40example.com');
+    // The calls are listed over all time, as every link into Calls from a record is: a job of last week names a
+    // caller whose calls the list's own last 24 hours would not hold.
+    expect(link('ana@example.com')[0]).toBe('#/calls?q=caller%3Aana%40example.com&range=all');
     expect(link('ana@example.com').slice(1)).toEqual(['ent', 'Calls by ana@example.com']);
     // bobr's own work is no agent, though its name reads like one.
-    expect(link('evals')[0]).toBe('#/calls?q=caller%3Aevals');
+    expect(link('evals')[0]).toBe('#/calls?q=caller%3Aevals&range=all');
   });
 
   it('is an outlined tag with an icon in a header', () => {
