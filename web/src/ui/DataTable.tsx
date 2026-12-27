@@ -50,6 +50,20 @@ function cx(...names: (string | false | undefined)[]): string {
   return names.filter(Boolean).join(' ');
 }
 
+// nothing is a value React draws as nothing, or the 0 and '' a caller's `cond && <X />` leaves: no sub-row for it.
+const nothing = (v: ReactNode): boolean => v === undefined || v === null || typeof v === 'boolean' || v === '' || v === 0;
+
+// emptyLine is what a table with no rows says by default: "No" and its label. The label starts in lower case only
+// when its first word is a plain capitalized one ("Operations", "Load now"), so "API keys" and "iOS builds" stay as
+// they are; with no label there is nothing to name.
+function emptyLine(label: string): string {
+  const name = label.trim();
+  if (!name) return 'Nothing here yet';
+  const [a, b = ''] = name;
+  const plain = a !== a.toLowerCase() && b !== b.toUpperCase();
+  return `No ${plain ? a.toLowerCase() + name.slice(a.length) : name}`;
+}
+
 // runs splits the columns into runs of neighbours with the same group; a column with no group is its own run.
 function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }[] {
   const out: { group?: string; columns: Column<R>[] }[] = [];
@@ -76,9 +90,11 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // is sortable when it has sort; with serverSort that function is not called. subRows draws what it returns in a row
 // of its own under the row, across the table. rowHref makes the row's title a real link, so the browser can open it
 // in a new tab, and a plain click on the row goes there; with onRowClick as well, a plain click on the row or on its
-// link opens it in place (a peek) and the link's address is for a new tab. The title is the first column that is
-// not an icon column. Beside an open peek (styles: [data-peek]) a table with a kept column keeps only what it marks
-// with data-keep: the kept columns, the title, the icon, the checkbox and the lines that span the table.
+// link opens it in place (a peek) and the link's address is for a new tab. A row rowHref gives no address ('' too)
+// has no link, and without onRowClick it does not open. The title is the first column that is not an icon column;
+// when its cell is text, the cell's tooltip holds it for where the styles cut it short. Beside an open peek (styles:
+// [data-peek]) a table with a kept column keeps only what it marks with data-keep: the kept columns, the title, the
+// icon, the checkbox, the header of a group with a kept column and the lines that span the table.
 export function DataTable<R>(p: {
   rows: R[]; columns: Column<R>[]; rowKey(row: R): string; label: string;
   sort?: Sort; onSort?(s: Sort): void;
@@ -135,6 +151,14 @@ export function DataTable<R>(p: {
   const keeps = columns.some((c) => c.keep);
   const whole = keeps ? '' : undefined; // the checkbox, and a cell that spans the table
   const kept = (c: Column<R>) => (keeps && (c.keep || c.icon || c === columns[titleAt]) ? '' : undefined);
+  // The row of group names stays beside a peek only when a group has a kept column: then every cell over a kept
+  // column stays, so the row's top line is whole. Otherwise none is marked and the styles give the line to the
+  // header row under it.
+  const keptRun = (g: { columns: Column<R>[] }) => g.columns.some((c) => kept(c) === '');
+  const groupRow = !!groups?.some((g) => g.group && keptRun(g));
+  const keptGroup = (g: { columns: Column<R>[] }) => (groupRow && keptRun(g) ? '' : undefined);
+  // hrefOf is the row's address; an empty one is none.
+  const hrefOf = (row: R) => rowHref?.(row) || undefined;
 
   function sortBy(c: Column<R>) {
     const next: Sort = sort?.key === c.key ? { key: c.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'asc' };
@@ -173,7 +197,7 @@ export function DataTable<R>(p: {
   }
 
   function rowClick(e: ReactMouseEvent<HTMLTableRowElement>, row: R) {
-    const to = onRowClick ? undefined : rowHref?.(row);
+    const to = onRowClick ? undefined : hrefOf(row);
     if (!onRowClick && to === undefined) return;
     const own = (e.target as Element).closest(OWN_CLICK);
     if (own && e.currentTarget.contains(own)) return;
@@ -229,14 +253,14 @@ export function DataTable<R>(p: {
         <thead>
           {groups && (
             <tr className="dtbl-grp">
-              {selectable && <td />}
+              {selectable && <td data-keep={groupRow ? '' : undefined} />}
               {groups.map((g, i) =>
                 g.group ? (
-                  <th key={i} scope="colgroup" colSpan={g.columns.length} className={cx(g.columns.every((c) => c.hidePhone) && 'hide-phone')}>
+                  <th key={i} scope="colgroup" colSpan={g.columns.length} data-keep={keptGroup(g)} className={cx(g.columns.every((c) => c.hidePhone) && 'hide-phone')}>
                     {g.group}
                   </th>
                 ) : (
-                  <td key={i} colSpan={g.columns.length} />
+                  <td key={i} colSpan={g.columns.length} data-keep={keptGroup(g)} />
                 ),
               )}
             </tr>
@@ -284,11 +308,11 @@ export function DataTable<R>(p: {
             const isSel = !!selected?.has(key);
             const titleId = `${id}-t${i}`;
             const sub = p.subRows?.(row);
-            const to = rowHref?.(row);
+            const to = hrefOf(row);
             return (
               <Fragment key={key}>
                 <tr
-                  className={cx('dtbl-row', isSel && 'sel', key === activeKey && 'on')}
+                  className={cx('dtbl-row', (onRowClick || to !== undefined) && 'click', isSel && 'sel', key === activeKey && 'on')}
                   aria-current={key === activeKey ? 'true' : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
                   onClick={(onRowClick || rowHref) && ((e) => rowClick(e, row))}
@@ -308,9 +332,10 @@ export function DataTable<R>(p: {
                   {columns.map((c, j) => {
                     const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', c.hidePhone && 'hide-phone', j !== titleAt && c.phoneAside && 'dtbl-aside');
                     if (j === titleAt) {
-                      const name = cellOrNone(c.cell(row));
+                      const cell = c.cell(row);
+                      const name = cellOrNone(cell);
                       return (
-                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls)}>
+                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls)} title={typeof cell === 'string' && name === cell ? cell : undefined}>
                           {to === undefined ? name : (
                             <a className="dtbl-link" href={to} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
                           )}
@@ -329,7 +354,7 @@ export function DataTable<R>(p: {
                     );
                   })}
                 </tr>
-                {sub !== undefined && sub !== null && (
+                {!nothing(sub) && (
                   <tr className="dtbl-sub">
                     <td colSpan={span} data-keep={whole}>{sub}</td>
                   </tr>
@@ -339,7 +364,7 @@ export function DataTable<R>(p: {
           })}
           {sorted.length === 0 && (
             <tr className="dtbl-empty">
-              <td colSpan={span} data-keep={whole}>{p.empty ?? <EmptyState title={`No ${p.label.charAt(0).toLowerCase()}${p.label.slice(1)}`} />}</td>
+              <td colSpan={span} data-keep={whole}>{p.empty ?? <EmptyState title={emptyLine(p.label)} />}</td>
             </tr>
           )}
           {left > 0 && (
