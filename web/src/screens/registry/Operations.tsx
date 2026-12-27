@@ -461,7 +461,7 @@ export function OperationList({ r, query }: { r: Registry; query: URLSearchParam
         {...tools.body} filtered={tools.filtered && !emptyGroup} empty={empty} footer={totals(rows, use, shown !== undefined)}>
         <DataTable label="Operations" rows={rows} columns={cols.columns} rowKey={nameOf} stickyHeader density={density}
           // The line over the list names the one group it shows; otherwise each group has its row.
-          groupBy={shown === undefined ? (v) => bands.get(v.spec.group) ?? '' : undefined}
+          groupBy={shown === undefined ? (v) => bands.get(v.spec.group) ?? '' : undefined} groupFold="operations" groups={shown === undefined && !tools.filtered ? [...bands.values()] : undefined}
           serverSort sort={sort} onSort={(s) => navigate(filterHref('operations', { ...Object.fromEntries(query), order: orderOf(s) }))}
           rowHref={(v) => href('operations', v.name)}
           selected={canEdit ? sel.selected : undefined} onSelect={canEdit ? sel.onSelect : undefined} />

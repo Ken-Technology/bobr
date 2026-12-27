@@ -115,6 +115,11 @@ span.fsec-tg{cursor:pointer;user-select:none}
 .btabs::-webkit-scrollbar{display:none}
 .btabs .tab{flex:none;height:36px;margin-bottom:0}
 .btabs .tab:focus-visible{outline-offset:-2px}
+/* a tab's count (ButtonTabs count): 6px after the label, faint and lighter, and in the tab's own color on the
+   picked tab, as a page tab's count is (shell.css) */
+.btabs .tab{gap:6px}
+.btabs .tab .n{font-size:12.5px;font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}
+.btabs .tab.on .n{color:inherit;opacity:.75}
 
 /* rows: key and value pairs, and rows the caller draws */
 .kvr,.rowlist{display:flex;flex-direction:column;gap:8px;min-width:0}

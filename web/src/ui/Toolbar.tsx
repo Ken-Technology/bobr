@@ -10,6 +10,11 @@ import '../styles/toolbar.css';
 // chips sit on a line of their own under the controls. An end that holds nothing draws no box. Extra props go
 // to the element.
 //
+// A phone has its own order, the same on every list whatever order the page wrote (styles/toolbar.css): the
+// scope switch, the search on a line of its own, the view and the range, then Add filter with its label, and
+// last what a page keeps in end. The columns menu and the row height are not drawn there, and neither is an end
+// box left empty.
+//
 // Beside an open peek, which is under any ancestor marked data-peek, only the search stays: the end box and
 // every part with the class pk-hide are gone (the view picker, the range chip, the search field's picker and
 // help, Add filter and its chips mark themselves; a screen marks its scope switch), and summary, a muted line

@@ -440,7 +440,7 @@ describe('tenancy: the operation form', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Save operation' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     // The editor's toast says what was saved, once, and the card's Edit has the focus back.
-    expect([...document.querySelectorAll('.toasts [role="status"]')].map((el) => el.textContent)).toContain('Saved the operation support.private.');
+    expect([...document.querySelectorAll('.toasts [role="status"]')].map((el) => el.textContent)).toContain('Saved the privacy and picks of support.private.');
     expect(document.querySelector('.rg-done')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit privacy and picks of support.private' }));
     return lines;

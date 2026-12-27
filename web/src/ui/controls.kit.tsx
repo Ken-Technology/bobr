@@ -2,10 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The kit page's group "controls": the button in its variants, a button that is a link, the pill's tones, a note
-// line, the switch in its two sizes and a More menu with a row that is off. Each entry shows every state once.
+// line, the switch in its two sizes, tabs that switch in place with their counts, the progress bar and a More menu
+// with a row that is off. Each entry shows every state once.
 import { type ReactNode, useState } from 'react';
+import { count } from '../lib/format';
+import { ButtonTabs } from './form';
 import { Button, Icon, Pill, Segmented } from './kit';
 import { MoreMenu } from './MoreMenu';
+import { Progress } from './Progress';
 
 function It({ note, children }: { note: string; children: ReactNode }) {
   return (
@@ -70,6 +74,17 @@ function Menu() {
         </span>
       </It>
     </div>
+  );
+}
+
+// Parts are the parts of a call as tabs that switch in place, each with how many things it holds.
+function Parts() {
+  const [part, setPart] = useState('input');
+  return (
+    <ButtonTabs label="Parts of the call" value={part} onChange={setPart} tabs={[
+      { value: 'input', label: 'Input', count: 4 }, { value: 'output', label: 'Output', count: 1 },
+      { value: 'attributes', label: 'Attributes' }, { value: 'feedback', label: 'Feedback', count: 0 },
+    ]} />
   );
 }
 
@@ -152,5 +167,31 @@ export const kit: { title: string; render(): ReactNode }[] = [
     ),
   },
   { title: 'Segmented: the default and the small size', render: () => <Switches /> },
+  {
+    title: 'ButtonTabs with counts',
+    render: () => (
+      <div className="kit-row">
+        <It note="tabs that switch a view in place take a count per tab, drawn as a page tab's is: faint after the label, in the tab's color on the picked tab, and no number for a zero (Feedback) or for a tab that gives none (Attributes)">
+          <Parts />
+        </It>
+      </div>
+    ),
+  },
+  {
+    title: 'Progress',
+    render: () => (
+      <div className="kit-row">
+        {[{ done: 38, of: 100, note: 'a value of its max: 38 of 100 rows' }, { done: 0, of: 100, note: 'nothing yet: the track alone' }, { done: 100, of: 100, note: 'all of it' }].map((b) => (
+          <It key={b.note} note={`${b.note}. A progressbar named by its label, neutral: a status beside it says how it goes.`}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: 260, maxWidth: '100%' }}>
+              <Progress value={b.done} max={b.of} label="Rows done" />
+              <span className="muted" style={{ fontSize: 12.5, whiteSpace: 'nowrap' }}>{count(b.done)} of {count(b.of)}</span>
+            </div>
+          </It>
+        ))}
+      </div>
+    ),
+  },
+
   { title: 'MoreMenu with a row that is off', render: () => <Menu /> },
 ];

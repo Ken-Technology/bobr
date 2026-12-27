@@ -55,19 +55,34 @@ describe('Toolbar', () => {
     expect(ONE).not.toMatch(/tb-chips|\.pop |\.tb \.input/);
   });
 
-  it('on a phone puts the search on the first line, alone, and folds the controls after it, each 36px high', async () => {
+  it('has one order on a phone for every list: the scope, the search alone, then the view, the range and Add filter', async () => {
     const css = await look();
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    // the search and its error come before every control, whatever the toolbar's own order
+    // The scope switch is the first line, whatever the page's own order; one wider than the line scrolls inside itself.
+    expect(phone).toContain('.tb > .seg{order:-3;max-width:100%;overflow-x:auto;scrollbar-width:none}');
+    // The search and its error are the next, alone on their line.
     expect(phone).toContain('.tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}');
     expect(phone).toContain('.tb > .srch-err{order:-1}');
-    // the scope switch is as high as the buttons beside it: 32px segments in its 2px rim
+    // The scope switch is as high as the buttons beside it: 32px segments in its 2px rim.
     expect(phone).toContain('.tb .seg button{height:32px}');
-    expect(phone).toContain('.tb > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}');
-    // the controls keep the toolbar's one order: nothing but the search is moved
-    expect(phone.replace('.tb > .srch{order:-2', '').replace('.tb > .srch-err{order:-1', '')).not.toMatch(/\.tb[^{]*\{[^}]*order:/);
-    // a wide screen is as it was
-    expect(css.slice(0, css.indexOf('@media (max-width:767px)'))).toContain('.tb .seg button{height:26px}');
+    // Then the view and the range, in the page's order, and Add filter after them wherever the page wrote it
+    // (Operations writes it first); what a page keeps in its end box is last. Nothing else is moved.
+    expect(phone).toContain('.tb > .fbld-wrap{order:1}');
+    expect(phone).toContain('.tb > .tb-r{order:2}');
+    expect(phone.match(/\.tb[^{}]*\{[^}]*order:/g)).toHaveLength(5);
+    // The chips' line stays under every control.
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    expect(fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/filterbuilder.css`, 'utf8')).toContain('.tb > .tb-chips{flex:1 1 100%;order:9;margin-top:2px}');
+    // A wide screen is as it was: no order there.
+    const wide = css.slice(0, css.indexOf('@media (max-width:767px)'));
+    expect(wide).toContain('.tb .seg button{height:26px}');
+    expect(wide).not.toMatch(/\.tb > \.(seg|srch|fbld-wrap|tb-r)\{[^}]*order:/);
+  });
+
+  it('draws no end box on a phone once the columns menu and the row height are not drawn there', async () => {
+    const css = await look();
+    expect(css.slice(css.indexOf('@media (max-width:767px)'))).toContain('.tb-r:empty{display:none}');
   });
 
   it('draws no end box without end controls, and keeps a class of its own', () => {

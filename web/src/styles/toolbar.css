@@ -57,18 +57,24 @@ div.tb > :is(.btn,.input,.numf),div.tb > .combo > .combo-box,div.tb > :is(.pop-w
 .srch-gram code,.srch-more code{padding:1px 5px;white-space:nowrap;border-radius:5px;background:var(--well);font-family:var(--mono);font-size:12px;color:var(--text)}
 .srch-more{margin:2px 0 0;padding:8px 10px 2px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.5;color:var(--muted)}
 
-/* A phone: the search is the first line, alone. The controls follow it in the toolbar's one order (view, range,
-   scope, filter, then columns and row height at the right) and fold onto as few lines as they need, each 36px
-   high: the scope switch too, with 32px segments in its 2px rim, and Add filter as its icon and its count
-   (filterbuilder.css). A scope switch wider than the line scrolls sideways inside itself. */
+/* A phone has one order for every list, whatever the page's own: the scope switch is the first line; the search
+   the second, alone; then the saved view and the range, and Add filter with its label, in the toolbar's order,
+   folding onto as few lines as they need. Each is 36px high: the scope switch too, with 32px segments in its 2px
+   rim, and one wider than the line scrolls sideways inside itself. The columns menu and the row height are not
+   drawn here (ui/ColumnsMenu.tsx), where every row is the phone row, so an end box that held only them is gone. */
 @media (max-width:767px){
   .tb{padding:10px 12px 10px 16px}
+  .tb > .seg{order:-3;max-width:100%;overflow-x:auto;scrollbar-width:none}
   .tb > .srch{order:-2;flex:1 1 100%;max-width:none;height:36px}
   .tb > .srch-err{order:-1}
+  /* Add filter follows the view and the range wherever the page wrote it, and what a page keeps in its end box
+     comes last; the chips' line (order 9) is under them all */
+  .tb > .fbld-wrap{order:1}
+  .tb > .tb-r{order:2}
+  .tb-r:empty{display:none}
   .tb .seg button{height:32px}
   /* the one height is 36px here, the search's: the wide screen's rule would hold a button at 30px */
   div.tb > :is(.btn,.input,.numf),div.tb > .combo > .combo-box,div.tb > :is(.pop-wrap,.fbld-wrap) > .btn{height:36px}
-  .tb > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
   /* a finger needs more than 22px: the picker and the help take presses around them */
   .srch-field select{inset:-8px -4px;width:calc(100% + 8px);height:calc(100% + 16px)}
   .srch-q{position:relative}

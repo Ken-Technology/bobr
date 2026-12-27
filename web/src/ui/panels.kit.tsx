@@ -81,7 +81,6 @@ function Detail({ short }: { short?: boolean }) {
 function PeekBesideList({ size, bar, start = 0 }: { size: 'md' | 'wide'; bar?: boolean; start?: number | null }) {
   const [at, setAt] = useState<number | undefined>(start ?? undefined);
   const [text, setText] = useState('');
-  const [copied, setCopied] = useState(false);
   const row = at === undefined ? undefined : TRACES[at];
   const peek = row && at !== undefined ? (
     <Peek
@@ -92,13 +91,13 @@ function PeekBesideList({ size, bar, start = 0 }: { size: 'md' | 'wide'; bar?: b
       idChip={row.id}
       meta={row.started}
       expandHref="#/kit/panels"
-      onCopyLink={() => setCopied(true)}
+      // The screen copies and answers the clipboard's promise; the peek says "Copied the link." itself.
+      onCopyLink={() => navigator.clipboard.writeText(location.href)}
       onClose={() => setAt(undefined)}
       onPrev={at > 0 ? () => setAt(at - 1) : undefined}
       onNext={at < TRACES.length - 1 ? () => setAt(at + 1) : undefined}
     >
       <Detail short={size === 'md' || bar} />
-      {copied && <p className="muted" style={{ fontSize: 12.5 }}>The screen copies the address and says so in a toast.</p>}
     </Peek>
   ) : undefined;
   const toolbar = bar ? (

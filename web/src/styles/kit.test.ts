@@ -256,6 +256,16 @@ describe('kit.css: one look on every screen', () => {
   });
 });
 
+describe('kit.css: the batch lanes', () => {
+  it('marks every lane in a neutral color: a lane is told by its label, never by violet, amber or green', async () => {
+    const css = await sheet('kit.css');
+    const lanes = [...css.matchAll(/\.lane-(\w+)\{--lane:var\((--[\w-]+)\)\}/g)].map((m) => [m[1], m[2]]);
+    expect(lanes).toEqual([['sync', '--text-2'], ['flex', '--muted'], ['batch', '--line-strong']]);
+    // No rule anywhere in the sheet gives a lane another color.
+    expect(css.match(/--lane:[^;}]*/g)).toHaveLength(3);
+  });
+});
+
 describe('the ring of a field', () => {
   it('is drawn by form.css alone: kit.css and combobox.css keep no ring of their own under it', async () => {
     // form.css draws the ring of every field at rest, with the focus and with a problem, from :root, so it

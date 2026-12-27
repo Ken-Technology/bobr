@@ -127,10 +127,12 @@ a.ent:hover,a.ent:focus-visible,a.ent[aria-describedby]{text-decoration:underlin
 .pill.am{background:var(--amber-bg);color:var(--amber)}
 .pill.gr{background:var(--green-bg);color:var(--green)}
 .pill.nt{background:var(--sel);color:var(--text-2)}
-/* the batch lanes, one colour each for every batch screen: sync the accent, flex amber, batch green */
-.lane-sync{--lane:var(--violet)}
-.lane-flex{--lane:var(--amber-dot)}
-.lane-batch{--lane:var(--green-dot)}
+/* the batch lanes, for every batch screen: three neutral marks, a darker one for the lane that answers sooner.
+   A lane is told by its label, which stands beside every mark: violet is for selection, amber for a warning and
+   green for what is running or passing, and a lane is none of those. */
+.lane-sync{--lane:var(--text-2)}
+.lane-flex{--lane:var(--muted)}
+.lane-batch{--lane:var(--line-strong)}
 .st{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text-2);white-space:nowrap}
 .st::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--faint);flex:none}
 .st.ok::before{background:var(--green-dot)}

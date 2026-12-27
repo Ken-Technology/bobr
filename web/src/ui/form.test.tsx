@@ -588,6 +588,21 @@ describe('ButtonTabs', () => {
     expect(screen.getByRole('tab', { name: 'JSON' }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('draws a tab\'s count after its label, as a page tab does: none for a zero or for a tab that gives none', async () => {
+    render(<ButtonTabs label="Parts" value="input" onChange={() => undefined}
+      tabs={[{ value: 'input', label: 'Input', count: 1204 }, { value: 'feedback', label: 'Feedback', count: 0 }, { value: 'attributes', label: 'Attributes' }]} />);
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((t) => t.querySelector('.n')?.textContent)).toEqual(['1,204', undefined, undefined]);
+    // The count is part of the tab's name, after a space.
+    expect(tabs.map((t) => t.textContent)).toEqual(['Input 1,204', 'Feedback', 'Attributes']);
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/form.css`, 'utf8');
+    // Faint and lighter than the label, and in the tab's own color on the picked tab, as a page tab's count is.
+    expect(css).toContain('.btabs .tab .n{font-size:12.5px;font-weight:400;color:var(--faint);font-variant-numeric:tabular-nums}');
+    expect(css).toContain('.btabs .tab.on .n{color:inherit;opacity:.75}');
+  });
+
   it('scrolls inside itself to keep the picked tab in view', () => {
     const tabs = [{ value: 'overview', label: 'Overview' }, { value: 'send', label: 'Send traces out' }, { value: 'notify', label: 'Notify people' }];
     const { rerender } = render(<ButtonTabs label="Settings" value="overview" onChange={() => undefined} tabs={tabs} />);

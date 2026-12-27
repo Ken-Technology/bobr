@@ -17,13 +17,14 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { count, NONE } from '../lib/format';
 import { navigate } from '../shell/route';
-import { allColumns } from './columns';
+import { allColumns, useFolds } from './columns';
 import { Button, EmptyState, Icon } from './kit';
 import '../styles/datatable.css';
 
@@ -65,6 +66,9 @@ export interface Column<R> {
   // The title column's: what follows the name on its line, outside the row's link (a pill, a chip, a small
   // button). The name is cut with an ellipsis to make room; this part never is. Nothing for a row draws nothing.
   after?(row: R): ReactNode;
+  // Its cells stay on one line on a wide screen (a time, a row of chips), so the column is as wide as its longest
+  // cell and the table scrolls sideways when the columns need more than the page. A phone row wraps as always.
+  nowrap?: boolean;
   // Off until a person turns it on in the list's columns menu: read by ui/columns.ts's useColumns, which leaves
   // the column out. A DataTable given the column draws it.
   hidden?: boolean;
@@ -72,7 +76,8 @@ export interface Column<R> {
 
 // RowGroup is a group row with more than a word: its label, how many rows the group holds (a muted number after
 // the label) and what sits at its right end (a small action, a menu). Rows with the same key share one group row;
-// a key of '' draws none.
+// a key of '' draws none. A list that folds its groups (groupFold) draws a chevron before the label, and one that
+// passes every group it has (groups) gets the row of a group with no rows too.
 export interface RowGroup { key: string; label: ReactNode; count?: number; end?: ReactNode }
 
 export interface Sort { key: string; dir: 'asc' | 'desc' }
@@ -140,6 +145,25 @@ function reveal(row: HTMLElement, table: HTMLTableElement) {
 // A click on these inside a row is theirs, not the row's.
 const OWN_CLICK = 'a,button,input,select,textarea,label,.dtbl-ck';
 
+// CONTROL is what takes the focus inside a row: its link, a cell's link or button, its checkbox.
+const CONTROL = 'a[href],button,input,select,textarea,[tabindex]';
+// OVER is what a control opens over the row: it keeps its own keys and its own tab stops.
+const OVER = '[role="dialog"],[role="menu"],[role="listbox"]';
+// TYPING keeps the arrow keys: they move its caret or its choice.
+const TYPING = 'input:not([type="checkbox"]):not([type="radio"]),select,textarea,[contenteditable=""],[contenteditable="true"],[role="textbox"],[role="combobox"]';
+
+// stopOf is a row's one tab stop: the row itself when it opens in place, else the link in its name. A row that
+// does not open has none.
+function stopOf(tr: Element | null): HTMLElement | null {
+  if (!(tr instanceof HTMLElement)) return null;
+  return tr.getAttribute('tabindex') === '0' ? tr : tr.querySelector<HTMLElement>(':scope > .dtbl-title .dtbl-link');
+}
+
+// controlsOf are the controls inside a row in the order drawn, without what one of them opened over it.
+function controlsOf(tr: Element): HTMLElement[] {
+  return [...tr.querySelectorAll<HTMLElement>(CONTROL)].filter((el) => !el.closest(OVER));
+}
+
 function cx(...names: (string | false | undefined)[]): string {
   return names.filter(Boolean).join(' ');
 }
@@ -191,6 +215,9 @@ export function lowerLabel(label: string): string {
   return plain ? a.toLowerCase() + name.slice(a.length) : name;
 }
 
+// keyOf is the key of what groupBy answered: rows with the same one share a group row.
+const keyOf = (g: string | RowGroup): string => (typeof g === 'object' ? g.key : g);
+
 // runs splits the columns into runs of neighbours with the same group; a column with no group is its own run.
 function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }[] {
   const out: { group?: string; columns: Column<R>[] }[] = [];
@@ -207,6 +234,15 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 // span, across the tables that share a range). canSelect leaves a row out: its box is off, and the header box and
 // a Shift+click span skip it, also a span that began in another table of the range: that one ticks drawn rows only.
 // onRowClick makes a row a button (Enter and Space too) and activeKey marks the open one.
+//
+// A row that opens is one tab stop, as a grid's row is: the row itself with onRowClick, else the link in its name
+// (rowHref). Tab goes from row to row, so 46 calls are 46 stops, not one for every link, chip and box in them.
+// From the stop the right and left arrows go through what the row holds, in the order drawn (its checkbox, its
+// link, a cell's link, its menu), and the up and down arrows go to the row above or below from anywhere in it.
+// Enter on a control is the control's. A text field in a row keeps its arrows, and so does a menu a control
+// opened. A table whose rows do not open is left as it is: every control in it is a stop.
+// When another row opens while the focus is in the list (J, K or the peek's arrows moved the open row), the focus
+// goes to the open row, so one row is marked and not two. A focus outside the list (in the peek) stays there.
 // On a phone each row is two lines: the status icon, the title and one end cell, then the other cells as they draw
 // on a wide screen, each after its column's header: "Steps 6" (Column.phone says where a cell goes, phoneLabel
 // false leaves the header to a screen reader). A title that is text is one line, cut with an ellipsis, with all
@@ -214,7 +250,12 @@ function runs<R>(columns: Column<R>[]): { group?: string; columns: Column<R>[] }
 //
 // density "compact" draws 36px rows in place of 44px ones. groupBy draws a muted row with the value it gives above
 // each run of rows that share it (a day, a prefix), in the order drawn; '' draws none. It may answer a RowGroup
-// in place of the text: the row then shows the label, a count and something at its right end. rowClass adds a
+// in place of the text: the row then shows the label, a count and something at its right end. groupFold is the
+// name the list's folded groups are kept under (ui/columns.ts's useFolds, as its hidden columns are): with it a
+// group row starts with a chevron, a button named by the group, that folds the group's rows away, and the fold is
+// still there after a reload. A folded group's rows are not drawn, so the header box does not tick them. groups
+// is every group the list has, in the order it draws them: a group with no rows then still has its row, where
+// that order puts it, without a chevron; a list with groups and no rows draws them and no empty line. rowClass adds a
 // class to a row: dtbl-dim is the kit's, for a row that is off (a paused alert, a revoked key). brief is a short
 // table in a card (Home's summaries): on a phone it has no header and each row is one line (the icon, the name,
 // the other cells without their labels, the end cell), and it never has a sticky header or a footer. When activeKey changes, its
@@ -249,6 +290,7 @@ export function DataTable<R>(p: {
   serverSort?: boolean; subRows?(row: R): ReactNode | undefined; rowHref?(row: R): string | undefined;
   rowTitle?(row: R): string | undefined;
   density?: 'comfortable' | 'compact'; groupBy?(row: R): string | RowGroup;
+  groupFold?: string; groups?: RowGroup[];
   rowClass?(row: R): string | undefined; brief?: boolean;
 }): ReactElement {
   const { rows, columns, rowKey, onSelect, onRowClick, activeKey, rowHref } = p;
@@ -272,7 +314,14 @@ export function DataTable<R>(p: {
     const sign = desc ? -1 : 1;
     return [...rows].sort((a, b) => sign * by(a, b));
   }, [rows, by, desc]);
-  const shown = useMemo(() => (!paged && sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit, paged]);
+  const paging = useMemo(() => (!paged && sorted.length > limit ? sorted.slice(0, limit) : sorted), [sorted, limit, paged]);
+  // A folded group's rows are not drawn: shown are the rows that are.
+  const { groupBy } = p;
+  const [folded, setFold] = useFolds(p.groupFold);
+  const folds = p.groupFold !== undefined && groupBy !== undefined;
+  const hides = folds && folded.size > 0;
+  // With nothing folded the rows are the same list, whatever groupBy is this time.
+  const shown = useMemo(() => (hides && groupBy ? paging.filter((r) => !folded.has(keyOf(groupBy(r)))) : paging), [hides, paging, folded, groupBy]);
   const keys = useMemo(() => shown.map(rowKey), [shown, rowKey]);
   // refused are the shown keys canSelect leaves out; pickable the others, the ones the header box ticks.
   const { canSelect } = p;
@@ -379,24 +428,39 @@ export function DataTable<R>(p: {
     onRowClick(row);
   }
 
-  // Enter and Space open the focused row; the up and down arrows move to the row above or below, over a sub-row.
+  // Enter and Space open the focused row. The arrows move the focus: up and down to the stop of the row above or
+  // below, over a sub-row and a group row, and right and left through the row's own controls, the row first when
+  // it is the stop. A control that is not drawn (a phone leaves a cell out) is stepped over.
   function rowKeyDown(e: KeyboardEvent<HTMLTableRowElement>, row: R) {
-    if (!onRowClick || e.target !== e.currentTarget) return;
-    if (e.key === 'Enter' || e.key === ' ') {
+    const tr = e.currentTarget;
+    const at = e.target as HTMLElement;
+    if (at === tr && onRowClick && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       onRowClick(row);
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      return;
+    }
+    const stop = stopOf(tr);
+    if (!stop || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (at !== tr && (at.matches(TYPING) || at.closest(OVER))) return;
+    let line: (HTMLElement | null)[] = [];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const step = e.key === 'ArrowDown' ? 'nextElementSibling' : 'previousElementSibling';
-      let to = e.currentTarget[step];
-      while (to && !to.classList.contains('dtbl-row')) to = to[step];
-      if (to instanceof HTMLElement) {
-        e.preventDefault();
-        to.focus();
-      }
+      for (let to = tr[step]; to; to = to[step]) if (to.classList.contains('dtbl-row')) line.push(stopOf(to));
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const all = [...(stop === tr ? [tr] : []), ...controlsOf(tr)];
+      const i = all.indexOf(at);
+      line = i < 0 ? [] : e.key === 'ArrowRight' ? all.slice(i + 1) : all.slice(0, i).reverse();
+    } else return;
+    for (const to of line) {
+      if (!to || (to as HTMLButtonElement).disabled) continue;
+      to.focus();
+      if (document.activeElement !== to) continue;
+      e.preventDefault();
+      return;
     }
   }
 
-  const left = sorted.length - shown.length;
+  const left = sorted.length - paging.length;
   const selId = `${id}-sel`;
 
   // The open row is brought into view when another row opens, and when it arrives with a later page.
@@ -405,11 +469,166 @@ export function DataTable<R>(p: {
   useEffect(() => {
     if (!activeShown || !table.current) return;
     const row = table.current.querySelector<HTMLElement>(':scope > tbody > tr[aria-current="true"]');
-    if (row) reveal(row, table.current);
+    if (!row) return;
+    reveal(row, table.current);
+    // The focus goes with the open row when it was in the list, on another row or on a control inside one.
+    const from = document.activeElement?.closest('tr.dtbl-row');
+    if (from && from !== row && from.parentElement === row.parentElement) stopOf(row)?.focus();
   }, [activeKey, activeShown]);
-  let band: string | undefined;
+  // One tab stop a row: in a row that opens, everything but its stop leaves the tab order. The cells are the
+  // caller's to draw, so this is done to what they drew, after each draw.
+  useLayoutEffect(() => {
+    for (const tr of table.current?.querySelectorAll<HTMLElement>(':scope > tbody > tr.dtbl-row') ?? []) {
+      const stop = stopOf(tr);
+      if (!stop) continue;
+      for (const el of controlsOf(tr)) if (el !== stop && el.tabIndex >= 0) el.tabIndex = -1;
+    }
+  });
   // A brief table is short and sits in a card: nothing scrolls under a header there.
   const sticky = p.stickyHeader && !p.brief;
+
+  // drawRow is one row and, under it, what subRows gives.
+  const drawRow = (row: R, i: number): ReactNode => {
+    const key = keys[i];
+    const isSel = !!selected?.has(key);
+    const titleId = `${id}-t${i}`;
+    const sub = p.subRows?.(row);
+    const to = hrefOf(row);
+    return (
+      <Fragment key={key}>
+        <tr
+          className={cx('dtbl-row', (onRowClick || to !== undefined) && 'click', isSel && 'sel', key === activeKey && 'on', p.rowClass?.(row))}
+          aria-current={key === activeKey ? 'true' : undefined}
+          tabIndex={onRowClick ? 0 : undefined}
+          onClick={(onRowClick || rowHref) && ((e) => rowClick(e, row))}
+          onKeyDown={onRowClick || to !== undefined ? (e) => rowKeyDown(e, row) : undefined}
+        >
+          {selectable && (
+            <td className="dtbl-ck" data-keep={whole} onClick={(e) => e.target === e.currentTarget && toggle(key, e.shiftKey)}>
+              <input
+                type="checkbox"
+                aria-labelledby={`${selId} ${titleId}`}
+                checked={isSel}
+                disabled={refused.has(key)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) => toggle(key, (e.nativeEvent as MouseEvent).shiftKey === true)}
+              />
+            </td>
+          )}
+          {columns.map((c, j) => {
+            const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', c.nowrap && 'dtbl-nw', place[j] === 'hide' && 'hide-phone', place[j] === 'end' && 'dtbl-aside');
+            const cell = c.icon && j !== titleAt ? undefined : c.cell(row);
+            const shownCell = cellOrNone(cell);
+            const nil = shownCell !== cell;
+            const text = typeof cell === 'string' && !nil ? cell : undefined;
+            // The title's text is one line, and another column's when it says so; its tooltip holds all of it.
+            const isCut = text !== undefined && (c.cut ?? (j === titleAt || c.maxWidth !== undefined));
+            // What is not text is held to the column's maxWidth and drawn as the caller made it.
+            const held = text === undefined && !nil && c.maxWidth !== undefined;
+            const cut = (isCut || held) && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
+            if (j === titleAt) {
+              const name = shownCell;
+              const after = c.after?.(row);
+              // The page's own tooltip for the row takes the place of the name's.
+              const tip = p.rowTitle?.(row) || undefined;
+              if (!nothing(after)) {
+                // The name and what follows it share a line: the name is the box that is cut, and the
+                // row's link, and the checkbox is named by it alone.
+                return (
+                  <th key={c.key} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, 'dtbl-has-after')} style={cut}>
+                    <div className="dtbl-name">
+                      {to === undefined ? <span id={titleId} className="dtbl-n" title={tip ?? text}>{name}</span> : (
+                        <a id={titleId} className="dtbl-link dtbl-n" href={to} title={tip ?? text} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                      )}
+                      <span className="dtbl-after">{after}</span>
+                    </div>
+                  </th>
+                );
+              }
+              return (
+                <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut', held && 'dtbl-held')} style={cut} title={to === undefined ? tip ?? text : tip ? undefined : text}>
+                  {to === undefined ? name : (
+                    <a className="dtbl-link" href={to} title={tip} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
+                  )}
+                </th>
+              );
+            }
+            if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
+            // Text with a hyphen in it is a name ("chunk-2"), not a number: it keeps the narrow hyphen, which
+            // the tabular figures of a value cell would widen. A number column, at the right, keeps its figures.
+            const word = text !== undefined && c.align !== 'right' && text.includes('-');
+            // A phone shows the header before a second-line value unless the column says no.
+            const named = c.phoneLabel ?? (place[j] === 'line' && headed(c.header));
+            return (
+              <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named', nil && 'dtbl-nil') || undefined} style={cut}>
+                <span className="dtbl-lbl">
+                  {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
+                  {c.header}
+                </span>
+                <div className={cx('dtbl-v', isCut && 'dtbl-cut', held && 'dtbl-held', word && 'dtbl-word')} title={isCut ? text : undefined}>{shownCell}</div>
+              </td>
+            );
+          })}
+        </tr>
+        {!nothing(sub) && (
+          <tr className="dtbl-sub">
+            <td colSpan={span} data-keep={whole}>{sub}</td>
+          </tr>
+        )}
+      </Fragment>
+    );
+  };
+
+  // bandRow is a group's row: the text groupBy gave, or a RowGroup's label, count and end. A list that folds its
+  // groups starts the row with the chevron, a button named by the group's label; a group with no rows has none
+  // to fold and keeps the chevron's room, so the labels line up.
+  const bandRow = (group: string | RowGroup, n: number, has: boolean): ReactNode => {
+    const g = typeof group === 'object' ? group : undefined;
+    const text = typeof group === 'object' ? group.label : group;
+    const shut = folds && has && folded.has(keyOf(group));
+    const labelId = `${id}-g${n}`;
+    return (
+      <tr key={`band ${n}`} className={cx('dtbl-band', shut && 'folded', !has && 'dtbl-band-none')}>
+        <td colSpan={span} data-keep={whole}>
+          {g || folds ? (
+            <div className="dtbl-band-in">
+              {folds && (has ? (
+                <button type="button" className="dtbl-fold" aria-expanded={!shut} aria-labelledby={labelId} onClick={() => setFold(keyOf(group), !shut)}>
+                  <Icon name={shut ? 'chevr' : 'chev'} size={14} />
+                </button>
+              ) : <span className="dtbl-fold" aria-hidden="true" />)}
+              <span id={labelId} className="dtbl-band-l">{text}</span>
+              {g?.count !== undefined && <span className="dtbl-band-n">{count(g.count)}</span>}
+              {g && !nothing(g.end) && <span className="dtbl-band-end">{g.end}</span>}
+            </div>
+          ) : text}
+        </td>
+      </tr>
+    );
+  };
+
+  // The body in the order drawn: a group row over each run of rows that share a group, the rows of a group that
+  // is not folded, and the groups with no rows where the list's own order (groups) puts them: before the first
+  // group that follows them there, and the rest after the last row, once every row is drawn.
+  const body: ReactNode[] = [];
+  const order = p.groups?.map((g) => g.key) ?? [];
+  const filled = new Set(p.groups && groupBy ? sorted.map((r) => keyOf(groupBy(r))) : []);
+  const bare = (p.groups ?? []).map((g, at) => ({ g, at })).filter(({ g }) => g.key && !filled.has(g.key));
+  let band: string | undefined;
+  let bands = 0;
+  let drawn = 0;
+  for (const row of paging) {
+    const group = groupBy?.(row);
+    const gk = group === undefined ? undefined : keyOf(group);
+    if (group !== undefined && gk && gk !== band) {
+      const at = order.indexOf(gk);
+      while (bare.length && at >= 0 && bare[0].at < at) body.push(bandRow(bare.shift()!.g, bands++, false));
+      body.push(bandRow(group, bands++, true));
+    }
+    band = gk;
+    if (hides && gk !== undefined && folded.has(gk)) continue;
+    body.push(drawRow(row, drawn++));
+  }
+  if (left === 0) while (bare.length) body.push(bandRow(bare.shift()!.g, bands++, false));
 
   return (
     <div className={cx('dtbl-wrap', !sticky && 'x')}>
@@ -477,113 +696,8 @@ export function DataTable<R>(p: {
           </tr>
         </thead>
         <tbody>
-          {shown.map((row, i) => {
-            const key = keys[i];
-            const isSel = !!selected?.has(key);
-            const titleId = `${id}-t${i}`;
-            const sub = p.subRows?.(row);
-            const to = hrefOf(row);
-            const group = p.groupBy?.(row);
-            const groupKey = typeof group === 'string' ? group : group?.key;
-            const banded = groupKey !== band && !!groupKey;
-            band = groupKey;
-            return (
-              <Fragment key={key}>
-                {banded && (
-                  <tr className="dtbl-band">
-                    <td colSpan={span} data-keep={whole}>
-                      {typeof group === 'object' ? (
-                        <div className="dtbl-band-in">
-                          <span className="dtbl-band-l">{group.label}</span>
-                          {group.count !== undefined && <span className="dtbl-band-n">{count(group.count)}</span>}
-                          {!nothing(group.end) && <span className="dtbl-band-end">{group.end}</span>}
-                        </div>
-                      ) : group}
-                    </td>
-                  </tr>
-                )}
-                <tr
-                  className={cx('dtbl-row', (onRowClick || to !== undefined) && 'click', isSel && 'sel', key === activeKey && 'on', p.rowClass?.(row))}
-                  aria-current={key === activeKey ? 'true' : undefined}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  onClick={(onRowClick || rowHref) && ((e) => rowClick(e, row))}
-                  onKeyDown={onRowClick && ((e) => rowKeyDown(e, row))}
-                >
-                  {selectable && (
-                    <td className="dtbl-ck" data-keep={whole} onClick={(e) => e.target === e.currentTarget && toggle(key, e.shiftKey)}>
-                      <input
-                        type="checkbox"
-                        aria-labelledby={`${selId} ${titleId}`}
-                        checked={isSel}
-                        disabled={refused.has(key)}
-                        onChange={(e: ChangeEvent<HTMLInputElement>) => toggle(key, (e.nativeEvent as MouseEvent).shiftKey === true)}
-                      />
-                    </td>
-                  )}
-                  {columns.map((c, j) => {
-                    const cls = cx(c.align === 'right' && 'r', c.mono && 'mono', place[j] === 'hide' && 'hide-phone', place[j] === 'end' && 'dtbl-aside');
-                    const cell = c.icon && j !== titleAt ? undefined : c.cell(row);
-                    const shownCell = cellOrNone(cell);
-                    const nil = shownCell !== cell;
-                    const text = typeof cell === 'string' && !nil ? cell : undefined;
-                    // The title's text is one line, and another column's when it says so; its tooltip holds all of it.
-                    const isCut = text !== undefined && (c.cut ?? (j === titleAt || c.maxWidth !== undefined));
-                    // What is not text is held to the column's maxWidth and drawn as the caller made it.
-                    const held = text === undefined && !nil && c.maxWidth !== undefined;
-                    const cut = (isCut || held) && c.maxWidth ? ({ '--cut': c.maxWidth } as CSSProperties) : undefined;
-                    if (j === titleAt) {
-                      const name = shownCell;
-                      const after = c.after?.(row);
-                      // The page's own tooltip for the row takes the place of the name's.
-                      const tip = p.rowTitle?.(row) || undefined;
-                      if (!nothing(after)) {
-                        // The name and what follows it share a line: the name is the box that is cut, and the
-                        // row's link, and the checkbox is named by it alone.
-                        return (
-                          <th key={c.key} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, 'dtbl-has-after')} style={cut}>
-                            <div className="dtbl-name">
-                              {to === undefined ? <span id={titleId} className="dtbl-n" title={tip ?? text}>{name}</span> : (
-                                <a id={titleId} className="dtbl-link dtbl-n" href={to} title={tip ?? text} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
-                              )}
-                              <span className="dtbl-after">{after}</span>
-                            </div>
-                          </th>
-                        );
-                      }
-                      return (
-                        <th key={c.key} id={titleId} scope="row" data-keep={kept(c)} className={cx('dtbl-title', cls, isCut && 'dtbl-cut', held && 'dtbl-held')} style={cut} title={to === undefined ? tip ?? text : tip ? undefined : text}>
-                          {to === undefined ? name : (
-                            <a className="dtbl-link" href={to} title={tip} tabIndex={onRowClick ? -1 : undefined} onClick={(e) => linkClick(e, row)}>{name}</a>
-                          )}
-                        </th>
-                      );
-                    }
-                    if (c.icon) return <td key={c.key} data-keep={kept(c)} className={cx('dtbl-ic', cls)}>{c.cell(row)}</td>;
-                    // Text with a hyphen in it is a name ("chunk-2"), not a number: it keeps the narrow hyphen, which
-                    // the tabular figures of a value cell would widen. A number column, at the right, keeps its figures.
-                    const word = text !== undefined && c.align !== 'right' && text.includes('-');
-                    // A phone shows the header before a second-line value unless the column says no.
-                    const named = c.phoneLabel ?? (place[j] === 'line' && headed(c.header));
-                    return (
-                      <td key={c.key} data-keep={kept(c)} className={cx(cls, named && 'dtbl-named', nil && 'dtbl-nil') || undefined} style={cut}>
-                        <span className="dtbl-lbl">
-                          {c.group && twice.has(c.header) && <span className="dtbl-lg">{c.group} </span>}
-                          {c.header}
-                        </span>
-                        <div className={cx('dtbl-v', isCut && 'dtbl-cut', held && 'dtbl-held', word && 'dtbl-word')} title={isCut ? text : undefined}>{shownCell}</div>
-                      </td>
-                    );
-                  })}
-                </tr>
-                {!nothing(sub) && (
-                  <tr className="dtbl-sub">
-                    <td colSpan={span} data-keep={whole}>{sub}</td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-          {sorted.length === 0 && (
+          {body}
+          {sorted.length === 0 && bands === 0 && (
             <tr className="dtbl-empty">
               <td colSpan={span} data-keep={whole}>{p.empty ?? (warnNoEmpty(p.label), <FallbackEmpty label={p.label} />)}</td>
             </tr>
@@ -592,7 +706,7 @@ export function DataTable<R>(p: {
             <tr className="dtbl-more">
               <td colSpan={span} data-keep={whole}>
                 <div>
-                  <span>{count(shown.length)} of {count(sorted.length)} shown</span>
+                  <span>{count(paging.length)} of {count(sorted.length)} shown</span>
                   <Button size="xs" onClick={() => setLimit((n) => n + PAGE)}>Show {count(Math.min(PAGE, left))} more</Button>
                 </div>
               </td>

@@ -418,7 +418,7 @@ export function PrivacyEditor({ r, object, onClose, onSaved }: {
   const spec = specOf<OperationSpec>(object);
   const inherited = inheritedFor(r, { level: 'operation', group: spec.group });
   return (
-    <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} initial={spec} onClose={onClose}
+    <ObjectEditor<OperationSpec> kind="operation" noun="operation" object={object} initial={spec} onClose={onClose} savedNoun="privacy and picks of"
       onSaved={(saved) => {
         onSaved(saved);
         onClose();
