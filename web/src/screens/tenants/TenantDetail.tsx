@@ -362,7 +362,7 @@ export function TenantDetail({ tenant }: { tenant: string }) {
       />
       <div className="scroll">
         <div className="content tn-page">
-          <div className="tiles">
+          <div className="tiles tn-tiles">
             <StatTile label={SPEND_WORD.all} value={total ? money(total.cost_usd) : NONE} loading={!answered(payer)} href={calls} />
             <StatTile label="Calls, 30 days" value={total ? count(total.calls) : NONE} loading={!answered(payer)} href={calls} />
             <StatTile label={SPEND_WORD.operator} value={total ? money(paidBy('operator')) : NONE} loading={!answered(payer)} />

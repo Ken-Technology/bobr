@@ -533,7 +533,7 @@ describe('spend', () => {
   it("starts the breakdown's footer where its rows start", async () => {
     const css = await cssOf('spend.css');
     // A row of a table in a card starts 16px in; the list body's footer is drawn for a list at the page's edge, 20px.
-    expect(css).toMatch(/\.spend \.sp-bd \.lbody-foot\{padding-left:16px\}/);
+    expect(css).toMatch(/@media \(min-width:768px\)\{\s*\.spend \.sp-bd > div > \[role="status"\]:first-child\{margin-left:-4px\}/);
   });
 
   it('writes a fall with a real minus sign, in the headline and in the vs column', async () => {

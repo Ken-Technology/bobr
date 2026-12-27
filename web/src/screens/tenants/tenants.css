@@ -24,7 +24,7 @@
    $2,000.00 a month · Resets Jan 1") and no more. Its bar is as wide as the tile, and its line sits 2px under the
    label's, where a figure starts */
 .tn .tn-page{display:flex;flex-direction:column;gap:16px}
-.tn .tn-page > .tiles{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,2fr)}
+.tn .tn-tiles{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,2fr)}
 .tn .tn-q{gap:6px;margin-top:6px}
 .tn .tn-q .qt-bar{max-width:none}
 .tn .tn-q-when::before{content:"\00b7";margin:0 6px}
@@ -41,11 +41,11 @@
 
 /* narrower, the four figures keep a row of their own and the quota takes half of the next */
 @media (max-width:1099px){
-  .tn .tn-page > .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .tn .tn-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
   .tn .tn-quota{grid-column:span 2}
 }
 @media (max-width:767px){
-  .tn .tn-page > .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tn .tn-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
   .tn .tn-notes{padding:10px 16px 0}
   .tn .tn-two{grid-template-columns:minmax(0,1fr)}
   .tn .tn-acts{justify-content:flex-start}
