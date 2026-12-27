@@ -308,7 +308,9 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
   const [away, setAway] = useState<string>();
   const [deleting, setDeleting] = useState<{ busy: boolean; error?: string }>({ busy: false });
   // focusNext is the footer button that takes the focus once the next render draws it, after an answer
-  // that removed or turned off the one that had it.
+  // that removed or turned off the one that had it. When that button is off itself (Review changes with
+  // nothing left to review) or not drawn, the sheet's title takes it: the focus never falls to the page
+  // behind the sheet.
   const [focusNext, setFocusNext] = useState<string | null>(null);
   // broken: the form could not draw the stored spec, so nothing in it can change: the review still runs, for
   // bobr to say what is wrong.
@@ -405,7 +407,8 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
 
   useEffect(() => {
     if (!focusNext) return;
-    inSheet(focusNext)?.focus();
+    const next = inSheet(focusNext);
+    (next && !next.matches(':disabled') ? next : inSheet('.ph-t'))?.focus();
     setFocusNext(null);
   }, [focusNext]);
 
@@ -608,7 +611,8 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     p.onSaved(saved);
   }
 
-  // loadLatest reads the object as it is now and puts the person's edits on top of it.
+  // loadLatest reads the object as it is now and puts the person's edits on top of it. When the latest
+  // version already holds them (someone saved the same change), it says so: there is nothing to review.
   async function loadLatest() {
     if (!base || busy !== null) return;
     setBusy('load');
@@ -634,7 +638,9 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
       return;
     }
     const latestSpec = latest.spec as unknown as S;
-    setDraft(rebase(start, draft, latestSpec));
+    const rebased = rebase(start, draft, latestSpec);
+    const already = specKey(rebased) === specKey(latestSpec);
+    setDraft(rebased);
     setStart(latestSpec);
     setBase(latest);
     setConflict(null);
@@ -644,7 +650,8 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     setBroken(false);
     setFocusNext('.oe-go');
     const by = [latest.updated_at && `changed ${dateShort(latest.updated_at)}`, latest.updated_by && `by ${latest.updated_by}`].filter(Boolean).join(' ');
-    setNote({ tone: 'muted', text: `Loaded version ${latest.version}${by ? `, ${by}` : ''}. Your changes are on top of it: review them again.` });
+    const then = already ? 'It already holds your changes: nothing is left to save.' : 'Your changes are on top of it: review them again.';
+    setNote({ tone: 'muted', text: `Loaded version ${latest.version}${by ? `, ${by}` : ''}. ${then}` });
   }
 
   // recreate turns the draft of a deleted object into a new object of the same name, to review and create.

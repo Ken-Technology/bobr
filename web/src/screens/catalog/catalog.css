@@ -39,15 +39,18 @@
 .ct .ct-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 24px;margin:0;padding:6px 16px 16px;font-size:13.5px}
 .ct .ct-facts dt{font-size:12px;color:var(--muted)}
 .ct .ct-facts dd{margin:2px 0 0;font-weight:500;overflow-wrap:anywhere}
-.ct .ct-offer{grid-template-columns:minmax(0,96px) minmax(0,1.1fr) 68px 68px 72px 60px minmax(16ch,auto) 108px minmax(0,1.3fr) 76px;padding:6px 16px}
+.ct .ct-offer{grid-template-columns:minmax(0,96px) minmax(0,.7fr) 68px 68px 72px 60px minmax(16ch,auto) 108px minmax(0,1.7fr) 76px;column-gap:10px;padding:6px 16px}
 .ct .ct-offer > *{min-width:0;overflow-wrap:anywhere}
 .ct .ct-offer > :nth-child(7){white-space:nowrap}
 .ct .ct-offer > :nth-child(n+3):nth-child(-n+6){text-align:right}
 .ct .ct-offer.th{padding:0 16px}
-/* ten columns: under 1120px the table scrolls sideways inside its card rather than crushing Id and Retires.
-   1120px is the least at which "2026-12-14, successor acme/swift-3" is two lines */
+/* ten columns fit the card at 1280px (1004px, less with a scrollbar beside the page): Retires is the day and then the
+   successor, each on its own line, and the successor is cut with an ellipsis where the column is narrow (its hover
+   holds all of it). Under 960px the table scrolls sideways inside its card rather than crushing Id and Retires */
 .ct .ct-offers{overflow-x:auto}
-.ct .ct-offers > .ct-tr{min-width:1120px}
+.ct .ct-offers > .ct-tr{min-width:960px}
+.ct .ct-ret > *{display:block}
+.ct .ct-cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ct .ct-names{margin:0;padding:4px 16px 16px;list-style:none;display:flex;flex-direction:column;gap:8px;font-size:13.5px}
 .ct .ct-note .ct-names{padding:0}
 .ct .ct-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px;overflow-wrap:anywhere}
@@ -86,6 +89,7 @@
   .ct .ct-offer{grid-template-columns:1fr 1fr;gap:10px 16px;padding:12px 14px}
   .ct .ct-offer > :nth-child(n+3):nth-child(-n+6){text-align:left}
   .ct .ct-offer > :nth-child(7){white-space:normal}
+  .ct .ct-cut{white-space:normal}
   .ct .ct-offer > [data-label]::before{content:attr(data-label);display:block;margin-bottom:1px;font-size:12px;color:var(--muted)}
   .ct .ct-tl li{grid-template-columns:84px 12px minmax(0,1fr);row-gap:0;padding:6px 0}
   .ct .ct-tl-end{grid-column:3;justify-content:flex-start}
