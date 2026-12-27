@@ -36,6 +36,9 @@ export interface ProjectSectionDef {
   hint: string;
   // draw returns elements, not hooks: a part that needs state is a component of its own.
   draw(draft: SettingsSpec, set: (next: SettingsSpec) => void, ctx: ProjectContext): ReactNode;
+  // keys are the keys of the section's block that it draws a field for, when the block holds others too: a page
+  // that counts what the section sets counts these alone. Absent means every key of the block.
+  keys?: readonly string[];
   // problem is the section's check before the dry run: one problem or a list, each a message or
   // { field, message } naming a data-field the section draws. stored is the saved spec the draft is based
   // on, for a rule that lets through what the server already took.
