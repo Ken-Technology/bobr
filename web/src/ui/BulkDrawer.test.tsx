@@ -347,6 +347,12 @@ describe('ReviewList', () => {
 });
 
 describe('reviewItems', () => {
+  it('says what the write will do, and of a set the history shows what it did', () => {
+    const set = { changes: [change('support.reply', { group: 'support' }, { group: 'sales' })] };
+    expect(reviewItems(set)[0].lines).toEqual(['Changes the group to `sales` (was `support`).']);
+    expect(reviewItems(set, undefined, true)[0].lines).toEqual(['Changed the group to `sales` (was `support`).']);
+  });
+
   it('lists each object with its sentences', () => {
     const items = reviewItems(DRY);
     expect(items.map((i) => [i.kind, i.name])).toEqual([['operation', 'support.reply'], ['operation', 'agents.plan']]);
@@ -356,13 +362,13 @@ describe('reviewItems', () => {
 
   it('puts a rename first', () => {
     const [item] = reviewItems({ changes: [change('support.answer', { group: 'support' }, { group: 'support' }, { renamed_from: 'support.reply' } as Partial<Change>)] });
-    expect(item.lines[0]).toBe('Renamed from `support.reply`.');
+    expect(item.lines[0]).toBe('Renames it from `support.reply`.');
     expect(item.lines).toHaveLength(1);
   });
 
   it('says deleted and created when there are no fields to compare', () => {
     const items = reviewItems({ changes: [change('old.op', { group: 'support' }, null), change('new.op', null, {})] });
-    expect(items[0].lines).toEqual(['Deleted the operation.']);
+    expect(items[0].lines).toEqual(['Deletes the operation.']);
     expect(items[1].lines.length).toBeGreaterThan(0);
   });
 
@@ -375,7 +381,7 @@ describe('reviewItems', () => {
   it('keeps what describe says of a deleted object', () => {
     const [item] = reviewItems({ changes: [change('ci-bot', { name: 'ci-bot', role: 'change' }, null, { kind: 'key' } as Partial<Change>)] },
       (c) => (c.kind === 'key' && c.after === null ? ['Revoked.'] : undefined));
-    expect(item.lines).toEqual(['Revoked.']);
+    expect(item.lines).toEqual(['Revokes it.']);
   });
 });
 

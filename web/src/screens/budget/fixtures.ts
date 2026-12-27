@@ -8,7 +8,7 @@
 // ledger: its buckets are the split's own sums, and its alerts fired when the ledger's calls crossed each line.
 // Only fixtures mode and the tests import this file.
 import { PERSON } from '../../fixtures/demo';
-import { BORN, lastCallOf } from '../../fixtures/ledger';
+import { BORN } from '../../fixtures/ledger';
 import type { FixtureRoute } from '../../fixtures/transport';
 import { type BudgetLevel, type BudgetPreviewBucket, type BudgetSpec, type BudgetStatus, scopeWords, ticks } from '../budgets/budgets';
 import {
@@ -230,30 +230,30 @@ function ownDetail(row: BudgetStatus, now: number): Detail {
   return { status, buckets, explain: explainOf(status, status.spent, status.spent) };
 }
 
-// ownAlerts are the alerts of the demo's own budgets, newest first: one for each alert line and each limit a
-// bucket crossed in its window, at the call that crossed it, the forecast of the budget that has one, and for the
-// person a quota blocks the call that used it up and a call refused since.
+// ownAlerts are the alerts of the demo's own budgets and quotas, newest first: one for each alert line and each
+// limit a bucket crossed in its window, at the call that crossed it, the forecast of the budget that has one, and for
+// the person a quota blocks a call refused since.
 function ownAlerts(rows: BudgetStatus[], now: number): BudgetAlert[] {
   const list: Omit<BudgetAlert, 'id' | 'project'>[] = [];
   for (const row of rows) {
     const { spec } = row;
     const base = { budget: row.name, def_hash: row.def_hash, window_start: row.window_start, metric: spec.metric, mode: spec.mode };
     const sent = (at: string) => (spec.notify?.length ? { delivered_at: iso(Date.parse(at) + 3000) } : {});
-    if (row.name.startsWith('quota.')) {
-      const used = spec.hard && row.spent >= row.limit ? lastCallOf(spec.match?.caller?.[0] ?? '', now) : undefined;
-      if (!used || spec.match?.caller?.[0] !== PERSON) continue;
-      const refused = iso((Date.parse(used) + now) / 2);
-      list.push({ ...base, bucket: '', kind: 'exhausted', fraction: 0, spent: row.spent, limit: row.limit, fired_at: used });
-      list.push({ ...base, bucket: '', kind: 'blocked', fraction: 0, spent: row.spent, limit: row.limit, fired_at: refused });
-      continue;
-    }
+    // A quota counts the calls the operator paid, as its spend on Budgets does (operatorSpend).
+    const quota = row.name.startsWith('quota.');
+    const counts = quota ? { ...spec, match: { ...spec.match, payer: ['operator' as const] } } : spec;
     if (row.state === 'counting') continue;
-    for (const [bucket, counts] of counted(spec, Date.parse(row.window_start), now, now).buckets) {
-      const b = replayed(bucket, counts, spec);
+    for (const [bucket, calls] of counted(counts, Date.parse(row.window_start), now, now).buckets) {
+      const b = replayed(bucket, calls, spec);
       for (const c of b.crossed) {
         list.push({ ...base, bucket, kind: 'threshold', fraction: c.fraction, spent: Math.round(c.fraction * b.limit * 1e6) / 1e6, limit: b.limit, fired_at: c.at, ...sent(c.at) });
       }
-      if (b.exhausted_at) list.push({ ...base, bucket, kind: 'exhausted', fraction: 0, spent: b.limit, limit: b.limit, fired_at: b.exhausted_at, ...sent(b.exhausted_at) });
+      if (!b.exhausted_at) continue;
+      list.push({ ...base, bucket, kind: 'exhausted', fraction: 0, spent: b.limit, limit: b.limit, fired_at: b.exhausted_at, ...sent(b.exhausted_at) });
+      if (quota && spec.hard && spec.match?.caller?.[0] === PERSON) {
+        const refused = iso((Date.parse(b.exhausted_at) + now) / 2);
+        list.push({ ...base, bucket, kind: 'blocked', fraction: 0, spent: row.spent, limit: b.limit, fired_at: refused, ...sent(refused) });
+      }
     }
     if (row.forecast) {
       list.push({

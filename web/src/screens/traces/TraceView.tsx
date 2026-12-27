@@ -124,10 +124,10 @@ export function TraceView({ traceId }: { traceId: string }) {
     body = (
       <TraceBody key={traceId} traceId={traceId} detail={current.data} view={view} totals sections={SECTIONS} focus={span ?? ''} tab={tab}
         onView={(v) => replaceHash(addressOf(traceId, { view: v, span, tab }))}
-        onStep={(id) => replaceHash(addressOf(traceId, { view, span: id }))}
+        onStep={(id) => replaceHash(addressOf(traceId, { view, span: id, tab }))}
         onTab={(t) => replaceHash(addressOf(traceId, { view, span, tab: t }))}
         // A run of the graph is a step of the tree: a new entry, so Back returns to the graph.
-        onOpenStep={(id) => navigate(addressOf(traceId, { span: id }))} />
+        onOpenStep={(id) => navigate(addressOf(traceId, { span: id, tab }))} />
     );
   }
   return (

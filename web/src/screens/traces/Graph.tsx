@@ -20,7 +20,7 @@
 // draws any.
 import { type KeyboardEvent, type PointerEvent, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { components } from '../../api/schema';
-import { count, duration, money, tokens } from '../../lib/format';
+import { count, duration, money, NONE, tokens } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { Section } from '../../ui/form';
 import { Button, ErrorState, Icon, Kbd, Panel, Segmented } from '../../ui/kit';
@@ -104,8 +104,9 @@ function firstSeen(g: TraceGraph, l: Layout): string {
   return g.nodes.find((v) => v.errors > 0)?.id ?? l.nodes.find((n) => n.layer === 0)?.id ?? '';
 }
 
-// Said is what a node says of its step: its name, and its cost when the step has one to show.
-export interface Said { name: string; cost?: number }
+// Said is what a node says of its step: its name, and its cost when the step has one to show. none says the step is
+// a call with no cost recorded, which the node's panel writes as a dash.
+export interface Said { name: string; cost?: number; none?: boolean }
 
 // saidOf reads that as the tree does. The name is the row's of its first run, with the model it called when
 // every run called the same. The cost of a step that ran once is its row's (a call's own, else the span's with
@@ -118,8 +119,9 @@ export function saidOf(v: GraphNode, rows?: Map<string, StepRow>): Said {
   if (!first) return { name: v.name, cost: v.subtree_cost_usd > 0 ? v.subtree_cost_usd : undefined };
   const model = found.every((r) => r.model === first.model) ? first.model : undefined;
   const name = model ? `${first.name} ${model}` : first.name;
-  if (v.count === 1) return { name, cost: first.priced ? first.costUsd : undefined };
-  return { name, cost: v.subtree_cost_usd > 0 || found.some((r) => r.priced) ? v.subtree_cost_usd : undefined };
+  const none = v.subtree_cost_usd === 0 && found.every((r) => r.node && !r.priced);
+  if (v.count === 1) return { name, none, cost: first.priced ? first.costUsd : undefined };
+  return { name, none, cost: v.subtree_cost_usd > 0 || found.some((r) => r.priced) ? v.subtree_cost_usd : undefined };
 }
 
 const labelOf = (v: GraphNode, said: Said) =>
@@ -166,7 +168,7 @@ function Node({ v, said, mark, at, selected, onSelect }: { v: GraphNode; said: S
 function NodePanel({ v, said, onClose, onOpenStep }: { v: GraphNode; said: Said; onClose(): void; onOpenStep(id: string): void }) {
   const rows: [string, string][] = [
     ['Type', v.type], ['Runs', count(v.count)], ['Errors', count(v.errors)], ['Total time', duration(v.total_ms)],
-    ['p95 time', duration(v.p95_ms)], ['Cost', money(said.cost ?? v.subtree_cost_usd)], ['Own cost', money(v.cost_usd)],
+    ['p95 time', duration(v.p95_ms)], ['Cost', said.none ? NONE : money(said.cost ?? v.subtree_cost_usd)], ['Own cost', said.none ? NONE : money(v.cost_usd)],
     ['Input tokens', tokens(v.input_tokens)], ['Output tokens', tokens(v.output_tokens)],
     ['Most runs under one parent', count(v.max_in_parent)], ['Most in a row', count(v.max_in_a_row)], ['Loop', v.loop ? 'Yes' : 'No'],
   ];

@@ -654,7 +654,11 @@ describe('evals list', () => {
     at('#/evals?q=run-07', [paged(many)]);
     const none = (await screen.findByText('No match in the 50 runs loaded')).closest('.empty') as HTMLElement;
     expect(none.textContent).toContain('The search looks in the runs loaded so far.');
-    await user.click(within(none).getByRole('button', { name: 'Load more' }));
+    // One button and one quiet link.
+    expect([...none.querySelectorAll('.empty-a > *')].map((a) => a.textContent)).toEqual(['Search older rows', 'Clear filters']);
+    expect(none.querySelectorAll('button')).toHaveLength(1);
+    expect(within(none).getByRole('link', { name: 'Clear filters' }).getAttribute('href')).toBe('#/evals');
+    await user.click(within(none).getByRole('button', { name: 'Search older rows' }));
     await runRow('run-070');
     expect(runIds()).toHaveLength(10);
     expect(counted()).toBe('10 of 100 runs loaded');

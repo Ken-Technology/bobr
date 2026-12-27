@@ -14,7 +14,7 @@ import { axisText } from '../../ui/charts/axis';
 import { LineChart, seriesClass } from '../../ui/charts/LineChart';
 import { ChartCard } from '../../ui/ChartCard';
 import { Icon } from '../../ui/kit';
-import { drillHref } from '../analytics/analytics';
+import { drillHref, FAILED_CALLS, listsFailed } from '../analytics/analytics';
 import {
   type AlertSpec, buckets, chartQuery, firedRuns, firedWords, formatValue, iso, lastHourOpen, lastWords, type Line, measureTitle, measureWords, minutesOf,
   OVER, type QueryResult, seriesFrom, unitOf, valueText,
@@ -193,7 +193,7 @@ function Fired({ spec, answer }: { spec: AlertSpec; answer: ChartAnswer }): Reac
           <p className="al-fired-l">
             <a className="qlink" target="_blank" rel="noreferrer"
               href={drillHref({ where: spec.where, by: spec.by && last.key ? [spec.by] : [], keys: spec.by && last.key ? [last.key] : [], measure: spec.measure, since: hours[last.from], until })}>
-              View the calls from {hm(hours[last.from])} to {hm(until)}<Icon name="arrow" size={12} />
+              View the {listsFailed(spec.measure) ? FAILED_CALLS : 'calls'} from {hm(hours[last.from])} to {hm(until)}<Icon name="arrow" size={12} />
             </a>
           </p>
         </>
