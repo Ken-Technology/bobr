@@ -16,7 +16,7 @@ const files = {
 
 // ALLOWED is file -> reason. A later file that must show JSON adds its line here, with a reason of a kind above.
 export const ALLOWED: Record<string, string> = {
-  '../screens/agents/Agents.tsx': 'the MCP setup files an agent client reads',
+  '../screens/agents/clients.ts': 'the MCP setup files an agent client reads',
   '../screens/evals/suite.ts': "a schema check's JSON Schema, in its code field",
   '../screens/registry/VendorForm.tsx': "a privacy rule's request body, in its code field",
   '../screens/registry/VendorMapping.tsx':

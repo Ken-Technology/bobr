@@ -83,7 +83,7 @@ describe('the quickstart sheet', () => {
     ]);
     const agent = within(s).getByRole('link', { name: 'An agent' });
     // It is the kit's outline button as a link, never a violet link.
-    expect([agent.getAttribute('href'), agent.classList.contains('link'), agent.classList.contains('out')]).toEqual(['#/keys/connect', false, true]);
+    expect([agent.getAttribute('href'), agent.classList.contains('link'), agent.classList.contains('out')]).toEqual(['#/agents?connect=', false, true]);
     expect(group.querySelectorAll('label svg')).toHaveLength(5);
     await waitFor(() => expect(code(s)).toContain('"model": "large-1"'));
     expect(code(s)).toContain(`curl ${location.origin}/v1/chat/completions`);

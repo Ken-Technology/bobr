@@ -39,8 +39,6 @@
 .qs-key-line{margin:0;font-size:12.5px;line-height:1.45;color:var(--muted)}
 .qs-key-ok{display:inline-flex;align-items:center;gap:6px;height:32px;font-size:13px;color:var(--text-2);white-space:nowrap}
 .qs-key-row > button{margin-bottom:1px}
-/* a field a person cannot type in sits on the well, as the design's does; the kit has no such rule yet */
-.qs-key .input:read-only{background:var(--well);color:var(--text-2)}
 .qs-note{display:flex;align-items:flex-start;gap:8px;margin:0;padding:9px 12px;border-radius:8px;background:var(--amber-bg);font-size:13px;line-height:1.45;color:var(--amber)}
 .qs-note > svg{flex:none;margin-top:2px}
 

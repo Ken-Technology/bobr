@@ -12,6 +12,7 @@ import type { Role4Key } from '../../api/types';
 import { NAME } from '../../lib/objects';
 import { formerNameProblem } from '../../lib/renames';
 import { can, useSession } from '../../session/session';
+import { copyByField } from '../../ui/copyByField';
 import { Button, Field, Icon, IconButton } from '../../ui/kit';
 import { StatusIcon } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
@@ -53,7 +54,6 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   const [name, setName] = useState(defaultName);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const secret = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -72,21 +72,14 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
   }, [made]);
 
   if (made) {
-    // Where the page has no clipboard (plain http), the field itself is selected and copied.
+    // Where the page has no clipboard (plain http) or the browser refused it, the kit's hidden field copies.
     const copy = async () => {
-      const field = secret.current;
-      if (!field) return;
       let ok = false;
       try {
-        await navigator.clipboard.writeText(field.value);
+        await navigator.clipboard.writeText(made.secret);
         ok = true;
       } catch {
-        field.select();
-        try {
-          ok = document.execCommand('copy');
-        } catch {
-          ok = false;
-        }
+        ok = copyByField(made.secret);
       }
       // One toast call per sentence, each a literal: Toast.wording.test.ts reads them.
       if (ok) toast('Copied the key.');
@@ -102,7 +95,7 @@ export function KeyStep({ made, onMade, defaultName = 'quickstart', role = 'call
         </div>
         <div className="qs-key-row" ref={keyRow}>
           <Field className="qs-key-f" label="Key">
-            <input ref={secret} className="input mono" readOnly value={made.secret} spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
+            <input className="input mono" readOnly value={made.secret} spellCheck={false} onFocus={(e) => e.currentTarget.select()} />
           </Field>
           <IconButton icon="copy" label="Copy key" onClick={() => void copy()} />
         </div>

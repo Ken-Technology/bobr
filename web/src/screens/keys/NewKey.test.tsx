@@ -10,7 +10,7 @@ import { analyticsFixtures } from '../analytics/fixtures';
 import { agentFixtures } from '../agents/fixtures';
 import { DEMO_KEY } from './fixtures';
 
-// agentFixtures is the key store and the skills the connect panel reads.
+// agentFixtures is the key store and the skills Connect an agent reads.
 const routes = () => [...agentFixtures(), ...analyticsFixtures()];
 
 const me = (role: string): FixtureRoute => ({
@@ -234,80 +234,36 @@ describe('new key', () => {
 });
 
 describe('connect an agent', () => {
-  it('opens over the table from its button, and Escape goes back to #/keys', async () => {
+  it('is a link of the API keys tab to the flow of its own, beside New key', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/keys' });
     // One row of tabs, the section's: the header holds the two actions.
     expect(screen.getAllByRole('navigation').filter((n) => n.getAttribute('aria-label') === 'Agents')).toHaveLength(1);
     const header = document.querySelector('header.hdr') as HTMLElement;
-    expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/keys/connect');
+    expect(within(header).getByRole('link', { name: 'Connect an agent' }).getAttribute('href')).toBe('#/agents?connect=');
     expect(within(header).getByRole('button', { name: 'New key' })).toBeTruthy();
     await user.click(within(header).getByRole('link', { name: 'Connect an agent' }));
-    const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
-    expect(await within(panel).findByText(`${location.origin}/mcp`)).toBeTruthy();
-    expect(within(panel).getByText('Skills')).toBeTruthy();
-    expect(within(panel).getByText('Create an agent key')).toBeTruthy();
-    expect(table()).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(window.location.hash).toBe('#/keys'));
+    // The flow is a page: the grid of clients, with no table under it and no panel over one.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Connect an agent' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Start from a client' })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull();
-    expect(table()).toBeTruthy();
+    expect(screen.queryByRole('table')).toBeNull();
   });
 
-  it('closes from its close button', async () => {
-    const { user } = await renderSettled({ routes: routes(), hash: '#/keys/connect' });
-    const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
-    await user.click(within(panel).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/keys'));
-    expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull();
-  });
-
-  it('lists an agent key the server made after the panel was closed while it was creating', async () => {
-    let answer: (() => void) | undefined;
-    const store = routes();
-    const create = store.find((r) => r.method === 'POST' && r.path === '/admin/v1/keys')!;
-    const held: FixtureRoute = {
-      method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(create.reply(req, m)); }),
-    };
-    const { user } = await renderSettled({ routes: [held, ...store], hash: '#/keys/connect' });
-    const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
-    await user.type(within(panel).getByLabelText('Name'), 'late-agent');
-    await user.type(within(panel).getByLabelText('Note (optional)'), 'for the release agent');
-    await user.click(within(panel).getByRole('button', { name: 'Create key' }));
-    await waitFor(() => expect(answer).toBeDefined());
-    await user.click(within(panel).getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull());
-    answer!();
-    // A change key is an agent's: Agents lists it once the server has made it.
-    await openTab(user, 'Agents');
-    await waitFor(() => expect(within(table('Agents')).getByText('late-agent')).toBeTruthy());
-    expect(document.body.textContent).not.toContain(DEMO_KEY);
-  });
-
-  it('opens from the filled button of #/agents, which is the list of agents now and no move to the panel', async () => {
+  it('opens from the filled button of #/agents, which is the list of agents', async () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     expect(table('Agents')).toBeTruthy();
     expect(window.location.hash).toBe('#/agents');
-    expect(screen.queryByRole('complementary', { name: 'Connect an agent' })).toBeNull();
     const header = document.querySelector('header.hdr') as HTMLElement;
-    await user.click(within(header).getByRole('link', { name: 'Connect an agent' }));
-    expect(await screen.findByRole('complementary', { name: 'Connect an agent' })).toBeTruthy();
-    expect(window.location.hash).toBe('#/keys/connect');
+    const link = within(header).getByRole('link', { name: 'Connect an agent' });
+    expect(link.classList.contains('pri')).toBe(true);
+    await user.click(link);
+    expect(window.location.hash).toBe('#/agents?connect=');
+    expect(await screen.findByRole('group', { name: 'Start from a client' })).toBeTruthy();
   });
 
   it('shows no New key to someone who is not an admin', async () => {
     await renderSettled({ routes: [me('read'), ...routes()], hash: '#/keys' });
     expect(screen.queryByRole('button', { name: 'New key' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Connect an agent' })).toBeTruthy();
-  });
-
-  it('still tells someone who is not an admin to ask one for a key, with no New key under it', async () => {
-    const { calls } = await renderSettled({ routes: [me('change'), ...routes()], hash: '#/keys/connect' });
-    const panel = await screen.findByRole('complementary', { name: 'Connect an agent' });
-    expect(await within(panel).findByText(`${location.origin}/mcp`)).toBeTruthy();
-    expect(within(panel).getByText(/Ask an admin for a/).textContent).toBe('Ask an admin for a change key for your agent.');
-    expect(within(panel).queryByText('Create an agent key')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'New key' })).toBeNull();
-    // The callers' table under it reads spend only: the keys stay an admin's.
-    expect(calls.some((c) => c.method === 'GET' && c.path === '/admin/v1/keys')).toBe(false);
   });
 });
