@@ -66,7 +66,7 @@ A model with no thinking control takes no level, and a model whose only level is
 
 In the web app, the operation and override forms apply the same rule before they send anything: **Review changes** waits, with a line under the field that names the levels the model has, until the level is one of them or cleared. A level the setting already had on that model is not held.
 
-Every place the app shows a level says what is sent. A form's select, and a playground column's, offer the levels of the model the setting runs on, each in its first vendor's word when that vendor sends the level as it is, else in bobr's word, so two choices never read the same. The Operations list, and a run's What was tested, add `not sent` after a level the model in force takes none of, and `sent as High` after one it rounds.
+Every place the app shows a level says what is sent. A form's select, and a playground column's, offer the levels of the model the setting runs on, each in its first vendor's word when that vendor sends the level as it is, else in bobr's word, so two choices never read the same. The Operations list's Thinking column, which its columns menu turns on, and a run's What was tested, add `not sent` after a level the model in force takes none of, and `sent as High` after one it rounds.
 
 Where a setting reaches several models, nothing is refused: the project defaults, a group, an override that sets no model of its own, an override or a variant that names only its model and takes the operation's level, and a change to a model or a family. The write's answer lists each setting it leaves asking for a level its model lacks under `warnings`, each named `thinking_level`, with what is sent instead. A dry run shows the same list before anything is written.
 

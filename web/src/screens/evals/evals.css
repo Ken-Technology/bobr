@@ -18,7 +18,8 @@
 .ev-page .ev-sn .muted{font-size:12px}
 .ev-page .ev-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ev-page .ev-ls{display:flex;flex-direction:column;min-width:0;border-radius:6px}
-.ev-page .ev-ls:hover b{color:var(--violet)}
+/* violet is for selection and focus: a hovered result underlines its score */
+.ev-page .ev-ls:hover b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
 .ev-page .ev-ls b{font-weight:500}
 .ev-page .ev-lsv{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
 .ev-page .ev-lsc{font-size:12px}
@@ -37,7 +38,8 @@
 .ev-page .ev-trend{display:block;flex:none;overflow:visible}
 .ev-page .ev-tl{fill:none;stroke:var(--line);stroke-width:1}
 .ev-page .ev-ti{stroke:var(--muted);stroke-width:1}
-.ev-page .ev-tp circle{fill:var(--violet)}
+/* the points are the text's grey: violet is for selection and focus */
+.ev-page .ev-tp circle{fill:var(--text-2)}
 
 /* recent runs */
 .ev-page .ev-rr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) 120px minmax(0,1.2fr) 88px;gap:14px;align-items:center;min-height:40px;padding:0 16px;border-top:1px solid var(--line);font-size:13.5px}

@@ -10,7 +10,7 @@
 // it was. DialectFields and PrivacyClaimFields are exported for a route entry's own dialect and claim. Styled
 // by vendor-form.css.
 import './vendor-form.css';
-import { type ReactElement, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import type { ApiObject, ModelSpec, VendorSpec } from '../../api/types';
 import { count } from '../../lib/format';
@@ -296,6 +296,9 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
   listError: unknown;
 }): ReactElement {
   const err = ctx.errorFor;
+  // named: a problem names one of a fold's fields. The kit's Section then opens the fold, closed at first as a block
+  // most vendors leave alone, so the editor can show the field; its chip says, while it is closed, that it holds something.
+  const named = (fields: string[]) => fields.some((f) => err(f) !== undefined);
   const info = adapters.find((a) => a.name === draft.adapter);
   const auth = draft.auth || 'header';
   const shown = shownFor(draft);
@@ -387,7 +390,7 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
         <PrivacyClaimFields value={draft.privacy} at="privacy" errorFor={err} onChange={(next) => up({ privacy: nonEmpty(next) })} />
       </Section>
 
-      <Fold title="Catalog" hint="How the model catalog knows this vendor." badge={draft.catalog && 'Set'} fields={CATALOG_FIELDS} ctx={ctx}>
+      <Section fold defaultOpen={false} title="Catalog" hint="How the model catalog knows this vendor." foldNote={draft.catalog && 'Set'} problem={named(CATALOG_FIELDS)}>
         <div className="vf-row">
           <Field label="Provider" hint="The catalog provider whose offers it serves." data-field="catalog.provider" error={err('catalog.provider')}>
             <input className="input mono" value={c.provider ?? ''} autoComplete="off" spellCheck={false}
@@ -420,9 +423,9 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
           data-field="catalog.map" error={err('catalog.map')}>
           <KeyValueRows value={c.map ?? EMPTY} keyLabel="Listed id" valueLabel="Identity" addLabel="Add an id" onChange={(r) => setCatalog({ map: nonEmpty(r) })} />
         </Field>
-      </Fold>
+      </Section>
 
-      <Fold title="Upstream changes" badge={draft.upstream && 'Set'} fields={UPSTREAM_FIELDS} ctx={ctx}
+      <Section fold defaultOpen={false} title="Upstream changes" foldNote={draft.upstream && 'Set'} problem={named(UPSTREAM_FIELDS)}
         hint="What bobr does with a change it finds at this vendor. A kind on the project's rule follows the project settings.">
         <div className="vf-two">
           {RULE_KINDS.map((k) => (
@@ -432,9 +435,9 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
             </Field>
           ))}
         </div>
-      </Fold>
+      </Section>
 
-      <Fold title="Batch" badge={draft.batch && 'On'} fields={BATCH_FIELDS} ctx={ctx}
+      <Section fold defaultOpen={false} title="Batch" foldNote={draft.batch && 'On'} problem={named(BATCH_FIELDS)}
         hint="The vendor's batch API: cheaper, slower calls in bulk. Without it, batch jobs skip this vendor's Batch entries in a model's route.">
         <div data-field="batch">
           <Switch label="Takes batch jobs" checked={draft.batch !== undefined} onChange={(on) => up({ batch: on ? ctx.stored?.batch ?? {} : undefined })} />
@@ -464,13 +467,13 @@ function VendorFields({ draft, set, ctx, adapters, listError }: {
             ) : null}
           </>
         )}
-      </Fold>
+      </Section>
 
-      <Fold title="Traces" hint="How this vendor's calls are named in the spans bobr exports." badge={draft.otel_provider && 'Set'} fields={['otel_provider']}
-        ctx={ctx}>
+      <Section fold defaultOpen={false} title="Traces" hint="How this vendor's calls are named in the spans bobr exports." foldNote={draft.otel_provider && 'Set'}
+        problem={named(['otel_provider'])}>
         {text('otel_provider', 'Span provider name',
           "The gen_ai.provider.name of this vendor's spans, like openai or aws.bedrock. Empty means the adapter's name.", draft.adapter)}
-      </Fold>
+      </Section>
     </>
   );
 }
@@ -626,21 +629,4 @@ export function PrivacyClaimFields({ value, onChange, at, errorFor, disabled }: 
       )}
     </>
   );
-}
-
-// Fold is the kit's folded Section, closed at first, for a block most vendors leave alone. It opens when a problem
-// names one of its fields, so the editor can show that field. badge says, while it is closed, that the block holds
-// something.
-function Fold({ title, hint, badge, fields, ctx, children }: {
-  title: string;
-  hint: string;
-  badge?: string;
-  fields: string[];
-  ctx: FormContext<VendorSpec>;
-  children: ReactNode;
-}): ReactElement {
-  const [open, setOpen] = useState(false);
-  const named = fields.some((f) => ctx.errorFor(f) !== undefined);
-  if (named && !open) setOpen(true);
-  return <Section title={title} hint={hint} fold open={open || named} onOpenChange={setOpen} foldNote={badge}>{children}</Section>;
 }

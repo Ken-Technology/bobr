@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { ApiError } from '../api/client';
 import { Section } from './form';
 import { Chip } from './Chip';
-import { Button, EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
+import { Button, CardHeader, EmptyState, ErrorState, Field, HeaderRoot, IdChip, Mark, PageHeader, Panel, Pill, Segmented, Tabs } from './kit';
 
 // Ask stands in for a Dialog: drawn in the body, outside the panel and its page, with the focus on its field.
 function Ask({ title, children }: { title: string; children: ReactNode }) {
@@ -300,6 +300,109 @@ describe('kit', () => {
     expect(document.activeElement).toBe(search);
   });
 
+  // ListPage is a page with a header and a list whose rows each open a modal panel: from the row's Edit button, or
+  // from the start, as from an address. The panel can delete its row, and can turn every Edit button off the page.
+  function ListPage({ names = ['fake-a', 'fake-b'], start, rowsFocus = false }: { names?: string[]; start?: string; rowsFocus?: boolean }) {
+    const [rows, setRows] = useState(names);
+    const [editing, setEditing] = useState<string | undefined>(start);
+    const [locked, setLocked] = useState(false);
+    return (
+      <section className="view">
+        <header className="hdr"><h1 className="title">Budgets</h1></header>
+        <table className="dtbl">
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r} className="dtbl-row" tabIndex={rowsFocus ? 0 : undefined} aria-label={rowsFocus ? `Row ${r}` : undefined}>
+                <td><a className="dtbl-link" href={`#/budget/${r}`}>{r}</a></td>
+                <td>{!locked && <button type="button" onClick={() => setEditing(r)}>Edit {r}</button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {editing && (
+          <Panel title={`Budget ${editing}`} modal onClose={() => setEditing(undefined)}>
+            <input aria-label="Limit" />
+            <button type="button" onClick={() => {
+              setRows(rows.filter((r) => r !== editing));
+              setEditing(undefined);
+            }}>Delete</button>
+            <button type="button" onClick={() => setLocked(true)}>Lock the list</button>
+          </Panel>
+        )}
+      </section>
+    );
+  }
+
+  it('puts the focus on the first row left when a modal panel closes after its opener left the page, never on the body', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ListPage />);
+    await user.click(screen.getByRole('button', { name: 'Edit fake-b' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'fake-b' })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'fake-a' }));
+    // The last row deleted: the page's heading takes it.
+    await user.click(screen.getByRole('button', { name: 'Edit fake-a' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const heading = screen.getByRole('heading', { level: 1, name: 'Budgets' });
+    expect(document.activeElement).toBe(heading);
+    expect(heading.getAttribute('tabindex')).toBe('-1');
+    unmount();
+  });
+
+  it('puts it there too when a modal panel opened from its address closes', async () => {
+    const user = userEvent.setup();
+    render(<ListPage start="fake-b" />);
+    expect(document.activeElement).toBe(screen.getByLabelText('Limit'));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.querySelector('[inert]')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'fake-a' }));
+  });
+
+  it('puts it on the row of an opener that left, when the row is still there and takes the focus', async () => {
+    const user = userEvent.setup();
+    render(<ListPage rowsFocus />);
+    await user.click(screen.getByRole('button', { name: 'Edit fake-b' }));
+    await user.click(screen.getByRole('button', { name: 'Lock the list' }));
+    expect(screen.queryByRole('button', { name: 'Edit fake-b' })).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('row', { name: 'Row fake-b' }));
+  });
+
+  it('keeps the focus in the panel below when a panel over it closes after its opener left', async () => {
+    const user = userEvent.setup();
+    function Page() {
+      const [vendor, setVendor] = useState(false);
+      const [step, setStep] = useState(1);
+      return (
+        <section className="view">
+          <header className="hdr"><h1 className="title">Models</h1></header>
+          <table className="dtbl"><tbody><tr className="dtbl-row"><td><a className="dtbl-link" href="#/models/large-1">large-1</a></td></tr></tbody></table>
+          <Panel title="New model" modal onClose={() => undefined}>
+            {step === 1 ? <button type="button" onClick={() => setVendor(true)}>New vendor</button> : <p>The vendor is fake-a.</p>}
+          </Panel>
+          {vendor && (
+            <Panel title="New vendor" modal onClose={() => setVendor(false)}>
+              <button type="button" onClick={() => {
+                setStep(2);
+                setVendor(false);
+              }}>Save</button>
+            </Panel>
+          )}
+        </section>
+      );
+    }
+    render(<Page />);
+    await user.click(screen.getByRole('button', { name: 'New vendor' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const below = screen.getByRole('dialog', { name: 'New model' });
+    expect(screen.getAllByRole('dialog')).toEqual([below]);
+    // The page behind is still inert, so its first row could not take it: the open panel's title does.
+    expect(document.activeElement).toBe(below.querySelector('.ph-t'));
+  });
+
   it('gives the focus back to what opened a loading panel when the form drawn in its place closes', async () => {
     const user = userEvent.setup();
     // The test says when the loading ends, so no timer races its checks.
@@ -392,6 +495,72 @@ describe('kit', () => {
       expect(held.getAttribute('tabindex')).toBe('held' in off ? '0' : null);
     }
     expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('moves the focus to the checked radio of a group, not to the group\'s first radio', () => {
+    const { unmount } = render(
+      <Panel title="Connect an agent" modal onClose={() => undefined}>
+        <div role="radiogroup" aria-label="Role">
+          <input type="radio" name="role" aria-label="call" defaultChecked={false} />
+          <input type="radio" name="role" aria-label="change" defaultChecked />
+          <input type="radio" name="role" aria-label="admin" defaultChecked={false} />
+        </div>
+        <input aria-label="Name" />
+      </Panel>,
+    );
+    // Tab lands on the picked radio of a group, and so does the sheet's first focus: the arrows then move from it.
+    expect(document.activeElement).toBe(screen.getByLabelText('change'));
+    unmount();
+    // A group with nothing picked yet, and a radio with no name, take the focus as the first field did.
+    render(
+      <Panel title="Connect an agent" modal onClose={() => undefined}>
+        <input type="radio" name="role" aria-label="call" /><input type="radio" name="role" aria-label="change" />
+      </Panel>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('call'));
+    cleanup();
+    // Another group's checked radio is not this group's, and a checked radio nobody can see is passed over.
+    render(
+      <Panel title="Connect an agent" modal onClose={() => undefined}>
+        <input type="radio" name="unit" aria-label="request" />
+        <div hidden><input type="radio" name="unit" aria-label="tenant" defaultChecked /></div>
+        <input type="radio" name="role" aria-label="change" defaultChecked />
+      </Panel>,
+    );
+    expect(document.activeElement).toBe(screen.getByLabelText('request'));
+  });
+
+  it('draws a danger button as a ghost button with red text and a red ground under the pointer', async () => {
+    const { container } = render(<Button variant="danger" size="sm">Revoke</Button>);
+    expect(container.firstElementChild!.className).toBe('btn gh dng sm');
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Tokens only, so both themes have it. Not the class danger: that is the filled red button of a dialog (form.css).
+    expect(css).toContain('.btn.gh.dng{color:var(--red)}');
+    expect(css).toContain('.btn.gh.dng:hover,.btn.gh.dng[aria-haspopup][aria-expanded="true"]{background:var(--red-bg);color:var(--red)}');
+    // One that is off is grey as any ghost button that is off: the rules for that come after, at the same weight.
+    expect(css.indexOf('.btn.gh.dng:hover')).toBeLessThan(css.indexOf('.btn.gh:disabled,.btn.gh[aria-disabled="true"]{color:'));
+    expect(css.indexOf('.btn.gh.dng:hover')).toBeLessThan(css.indexOf('.btn.gh:disabled:hover,.btn.gh[aria-disabled="true"]:hover{background:transparent}'));
+    // As a link too.
+    render(<Button variant="danger" href="#/keys">Revoke</Button>);
+    expect(screen.getByRole('link', { name: 'Revoke' }).className).toBe('btn gh dng');
+  });
+
+  it('draws a card header\'s icon before its title, outside the heading\'s name', async () => {
+    const { container, rerender } = render(<CardHeader title="Quota" icon="shield"><button type="button">Edit</button></CardHeader>);
+    const head = container.firstElementChild!;
+    expect(Array.from(head.children).map((el) => el.tagName.toLowerCase())).toEqual(['svg', 'h2', 'span', 'button']);
+    expect(head.firstElementChild!.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'Quota' })).toBeTruthy();
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const css = fs.readFileSync(`${(import.meta as ImportMeta & { dirname: string }).dirname}/../styles/kit.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // Muted, never squeezed, 8px before the title where the header's other parts are 10px apart.
+    expect(css).toContain('.card-h > svg:first-child{flex:none;margin-right:-2px;color:var(--muted)}');
+    // Without one the header is as it was.
+    rerender(<CardHeader title="Quota" />);
+    expect(Array.from(container.firstElementChild!.children).map((el) => el.tagName.toLowerCase())).toEqual(['h2', 'span']);
   });
 
   it('keeps a button without an address a button', () => {

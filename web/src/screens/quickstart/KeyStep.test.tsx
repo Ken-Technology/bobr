@@ -193,6 +193,54 @@ describe('KeyStep', () => {
     expect(posts()).toHaveLength(0);
   });
 
+  it("says its caller's line for a key the person already has, and none when its caller has none", async () => {
+    const first = mount({ ownKeyLine: 'A key you already have works too: the Config reads it from $BOBR_KEY.' });
+    await nameField();
+    expect(screen.getByText('A key you already have works too: the Config reads it from $BOBR_KEY.')).toBeTruthy();
+    expect(screen.queryByText(/snippet/)).toBeNull();
+    cleanup();
+    void first;
+    mount({ ownKeyLine: null });
+    await nameField();
+    expect(screen.queryByText(/A key you already have/)).toBeNull();
+    expect(document.querySelector('.qs-key-line')).toBeNull();
+  });
+
+  it('tells its caller that the key exists, also when the step was closed while the create ran, and hands no secret over then', async () => {
+    // answer is set when the request reaches the route; it lets the server make the key.
+    let answer: (() => void) | undefined;
+    const made = keyRoutes()[0];
+    const held: FixtureRoute = { method: 'POST', path: '/admin/v1/keys', reply: (req, m) => new Promise((r) => { answer = () => r(made.reply(req, m)); }) };
+    history.replaceState(null, '', '/');
+    setTransport(fixtureTransport([held, ...baseFixtures()]));
+    const user = userEvent.setup();
+    const onMade = vi.fn();
+    const onCreated = vi.fn();
+    const view = render(<SessionProvider><KeyStep onMade={onMade} onCreated={onCreated} defaultName="late-key" /></SessionProvider>);
+    await nameField();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(answer).toBeDefined());
+    view.unmount();
+    answer!();
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    // Only the name: the secret is shown once, by a step that is still open.
+    expect(onCreated.mock.calls[0]).toEqual(['late-key']);
+    expect(onMade).not.toHaveBeenCalled();
+  });
+
+  it('tells its caller that the key exists when the step is still open, once, beside handing the key over', async () => {
+    history.replaceState(null, '', '/');
+    setTransport(fixtureTransport([...keyRoutes(), ...baseFixtures()]));
+    const user = userEvent.setup();
+    const onMade = vi.fn();
+    const onCreated = vi.fn();
+    render(<SessionProvider><KeyStep onMade={onMade} onCreated={onCreated} /></SessionProvider>);
+    await nameField();
+    await user.click(screen.getByRole('button', { name: 'Create a key' }));
+    await waitFor(() => expect(onMade).toHaveBeenCalledWith({ name: 'quickstart', secret: SECRET }));
+    expect(onCreated.mock.calls).toEqual([['quickstart']]);
+  });
+
   it('copies the key and says so in a sentence', async () => {
     const { user } = mount();
     await nameField();

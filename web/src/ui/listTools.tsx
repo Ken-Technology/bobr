@@ -39,9 +39,11 @@
 // changes. A chip added, changed or removed in the builder, and Clear filters, are each a step of the history.
 import { useMemo, useRef, useState } from 'react';
 import { count as n } from '../lib/format';
+import { lookup } from '../lib/lookup';
 import { replaceHash } from '../shell/route';
 import { type Filter, type Filters, isFilterNumber, parseTerm, splitTerms, termOf } from './filter';
 import type { FilterField } from './FilterBuilder';
+import { oneOf as oneRow } from './ListBody';
 import { useListFilter } from './listFilter';
 
 // ListValue is what a field reads off a row: one value, several (an operation's models), or none.
@@ -84,7 +86,7 @@ function valueOf(field: FilterField, typed: string): string {
   if (!field.values || field.values.includes(typed)) return typed;
   const norm = (s: string) => s.toLowerCase().replace(/_/g, ' ').trim();
   const want = norm(typed);
-  return field.values.find((v) => norm(v) === want || (field.words?.[v] !== undefined && norm(field.words[v]) === want)) ?? typed;
+  return field.values.find((v) => norm(v) === want || norm(lookup(field.words, v) ?? v) === want) ?? typed;
 }
 
 // oneOf writes a list of choices: "a", "a or b", "a, b or c".
@@ -106,7 +108,7 @@ function termFor(token: string, field: FilterField): Filter | string {
   if (field.number && (f.op === 'prefix' || f.values.some((v) => v !== '' && !isFilterNumber(v)))) return `${field.label} takes a number.`;
   const values = f.values.map((v) => valueOf(field, v));
   if (f.op === 'eq' && field.values?.length && values.some((v) => v !== '' && !field.values!.includes(v))) {
-    return `${field.label} takes ${oneOf(field.values.map((v) => field.words?.[v] ?? v))}.`;
+    return `${field.label} takes ${oneOf(field.values.map((v) => lookup(field.words, v) ?? v))}.`;
   }
   for (const v of values) {
     const why = v === '' ? undefined : field.check?.(v);
@@ -209,9 +211,10 @@ export function fromAddress(filters: Filters, q: string, fields: FilterField[]):
 }
 
 // countText is a list's count in words: "40 operations", or "12 of 40 operations" when a filter hides some.
-// noun is the list's word, as one string or as [one, many]; with a filter it follows the total, as ListBody's does.
+// noun is the list's word, as [one, many] or as one string, the word for many, whose word for one is read from it
+// as ListBody reads it ("operations" is "1 operation"); with a filter it follows the total, as ListBody's does.
 export function countText(shown: number, total: number, noun: string | readonly [one: string, many: string]): string {
-  const [one, many] = typeof noun === 'string' ? [noun, noun] : noun;
+  const [one, many] = typeof noun === 'string' ? [oneRow(noun), noun] : noun;
   const word = total === 1 ? one : many;
   return shown >= total ? `${n(total)} ${word}` : `${n(shown)} of ${n(total)} ${word}`;
 }

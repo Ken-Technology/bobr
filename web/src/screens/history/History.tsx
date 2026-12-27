@@ -16,7 +16,7 @@ import { ago, count } from '../../lib/format';
 import { editRole } from '../../lib/objects';
 import { useApi } from '../../lib/useApi';
 import { can, useSession } from '../../session/session';
-import { navigate } from '../../shell/route';
+import { href, navigate } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { ReviewList } from '../../ui/BulkDrawer';
 import { ChangeLine, nameBreaks } from '../../ui/ChangeLine';
@@ -234,22 +234,45 @@ function AllChanges({ upstream }: { upstream: boolean }) {
   const sets = new Map(pages.sets.map((s): [number, ChangeSet] => [s.id, s]));
   const setOf = (c: Change) => (c.change_set ? sets.get(c.change_set) : undefined);
   const shown = upstream ? pages.changes.filter((c) => (setOf(c) ?? c).actor_kind === 'system') : pages.changes;
-  const empty = !upstream ? 'No changes yet.'
-    : pages.next ? `bobr made none of the newest ${count(pages.changes.length)} changes.` : 'bobr has changed nothing on its own yet.';
+  const failed = pages.more !== undefined && 'Could not load more changes.';
+  // What an empty list says, and the one way on: to where a change is made, to the page that says what bobr
+  // changes on its own, or to the older changes when bobr made none of those read so far.
+  let empty: ReactElement;
+  if (!upstream) {
+    empty = (
+      <EmptyState icon="hist" title="No changes yet" action={<Button href={href('operations')}>Open Operations</Button>}>
+        A change to an operation, a model or any other object of this project lists here, with its revert.
+      </EmptyState>
+    );
+  } else if (pages.next) {
+    empty = (
+      <EmptyState icon="hist" title={`bobr made none of the newest ${count(pages.changes.length)} changes`}
+        action={<Button disabled={busy} onClick={() => void more()}>Load more</Button>}>
+        {failed ? <span className="rg-err" role="alert">{failed}</span> : 'Older changes are not loaded yet.'}
+      </EmptyState>
+    );
+  } else {
+    empty = (
+      <EmptyState icon="sync" title="bobr has changed nothing on its own yet" action={<Button href={href('upstream')}>Open Upstream changes</Button>}>
+        What your rules let bobr apply by itself lists here, with its revert.
+      </EmptyState>
+    );
+  }
   return (
     <>
       {filter}
       <Card className="hs-list">
-        {shown.length === 0 && <p className="rg-note hs-empty">{empty}</p>}
+        {shown.length === 0 && empty}
         {rowsOf(shown, setOf).map((r) => ('set' in r
           ? <SetEntry key={`set-${r.set.id}`} set={r.set} kind={r.c.kind} onUndone={() => setTick((t) => t + 1)} />
           : r.alone.length === 1
             ? <OneChange key={r.alone[0].id} c={r.alone[0]} onReverted={() => setTick((t) => t + 1)} />
             : <Block key={`block-${r.alone[0].id}`} changes={r.alone} onReverted={() => setTick((t) => t + 1)} />))}
-        {pages.next && (
+        {/* An empty list offers Load more in its empty state. */}
+        {pages.next && shown.length > 0 && (
           <div className="rg-more">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => void more()}>Load more</Button>
-            {pages.more !== undefined && <span className="rg-err">Could not load more changes.</span>}
+            {failed && <span className="rg-err">{failed}</span>}
           </div>
         )}
       </Card>

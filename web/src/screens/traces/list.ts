@@ -5,9 +5,10 @@
 // and users, the trace and span measures Analytics offers, and the drill-through from an Analytics row
 // to the trace list. The app never parses the trace filter: it only writes terms with termOf.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Query } from '../../api/client';
+import { api, ApiError, type Query } from '../../api/client';
 import type { components } from '../../api/schema';
 import { utcStamp, utcWhen } from '../../lib/format';
+import { lookup } from '../../lib/lookup';
 import { href } from '../../shell/route';
 import type { Sort } from '../../ui/DataTable';
 import { BYS, type Filter, measureLabel, OTHER, type QuerySpec, termOf, type Unit } from '../analytics/analytics';
@@ -174,9 +175,11 @@ export function dayOf(t: string, now: Date): string {
   return day === utcDay(now.getTime() - DAY) ? `Yesterday, ${date}` : date;
 }
 
-// usePaged reads a list route's pages: the first for a new query (the rows shown stay until it
-// answers, and stay when it is refused, with no next page: theirs belongs to the old query), the next
-// on more(). An answer to an older request is dropped.
+// usePaged reads a list route's pages: the first for a new query, the next on more(). The rows shown stay
+// until a new query's first page answers. They stay too when the server refuses the query (400: a filter it
+// cannot read), with no next page, as theirs belongs to the old query; the page says the refusal. Any other
+// failure of a first page takes them away: they answered another query, and the error stands in their place.
+// A later page that fails keeps the rows. An answer to an older request is dropped.
 export function usePaged<T>(path: string, query: Query, field: string) {
   const key = JSON.stringify([path, query]);
   const [page, setPage] = useState<{ rows: T[]; next: string; loading: boolean; error?: unknown; failed?: string }>(
@@ -189,7 +192,9 @@ export function usePaged<T>(path: string, query: Query, field: string) {
       (a) => seq.current === id && setPage((p) => ({
         rows: [...(cursor ? p.rows : []), ...((a[field] as T[] | undefined) ?? [])], next: String(a.next_cursor ?? ''), loading: false,
       })),
-      (error: unknown) => seq.current === id && setPage((p) => ({ ...p, next: cursor ? p.next : '', loading: false, error, failed: cursor })),
+      (error: unknown) => seq.current === id && setPage((p) => ({
+        ...p, rows: cursor || (error instanceof ApiError && error.status === 400) ? p.rows : [], next: cursor ? p.next : '', loading: false, error, failed: cursor,
+      })),
     );
     // key holds path and query, so a new load comes only when one of them changes.
   }, [key]);
@@ -290,7 +295,7 @@ export function traceDrillHref(o: {
     if (Object.hasOwn(STEP, dim)) narrow(key, dim);
     else if (key !== OTHER) terms.push(term({ key: dim, op: 'eq', values: [key] }, traceKey(grain, dim)));
   });
-  terms.push(MEASURE_TERMS[o.measure] ?? '');
+  terms.push(lookup(MEASURE_TERMS, o.measure) ?? '');
   if (o.bucket) narrow(o.bucket.start, o.bucket.interval);
   return listHref({ q: [...new Set(terms.filter(Boolean))].join(' '), since, until });
 }

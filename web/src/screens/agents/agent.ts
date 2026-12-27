@@ -2,15 +2,34 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // What an agent's page asks the server, and how it reads the answers.
-import type { SpendRow } from '../../api/types';
+import type { Change, SpendRow } from '../../api/types';
 import { count, dateShort, delta, duration, money, NONE, percent } from '../../lib/format';
 import { termOf } from '../../ui/filter';
 import type { QueryResult, QuerySpec } from '../analytics/analytics';
 
 const DAY = 86_400_000;
 
-// callerTerm is the filter term of one caller's calls: "caller:support-bot".
-export const callerTerm = (name: string): string => termOf({ key: 'caller', op: 'eq', values: [name] });
+// callerTerm is the filter term of one caller's calls: "caller:support-bot". former are the names a renamed key had
+// (formerNames): a call keeps the name its key had when it was made, and the query and the call list match a
+// caller as written, so the term names each, any of which matches: "caller:helper-bot,support-bot". The spend
+// report needs none of it: the server reads a former name there as the key's own.
+export const callerTerm = (name: string, former: string[] = []): string => termOf({ key: 'caller', op: 'eq', values: [name, ...former] });
+
+// formerNames are the names the key called name had, newest rename first, from the key change rows. The server
+// moves a key's rows to its new name, so each rename of it reads name with the name before in renamed_from; a key
+// renamed back has its own name there, which is no former name. No other key can take one: the server refuses it.
+export function formerNames(changes: Change[], name: string): string[] {
+  const out: string[] = [];
+  for (const c of changes) {
+    if (c.kind === 'key' && c.name === name && c.renamed_from && c.renamed_from !== name && !out.includes(c.renamed_from)) out.push(c.renamed_from);
+  }
+  return out;
+}
+
+// renamedTo is the name the key once called former has now, or undefined when no key was renamed from it.
+export function renamedTo(changes: Change[], former: string): string | undefined {
+  return changes.find((c) => c.kind === 'key' && c.renamed_from === former && c.name !== former)?.name;
+}
 
 // The tiles in their order. change is how a tile writes what moved: a share of the value before (spend, calls),
 // or the difference itself, in points for a rate and in seconds for a time, as Home's tiles write theirs. worseUp:
@@ -23,13 +42,13 @@ const TILES: { measure: string; label: string; write(v: number): string; change?
 ];
 
 // tileSpec is the four tiles in one query. error_rate and call_latency_p95_ms read calls, so the grain is calls.
-export function tileSpec(name: string, since: string): QuerySpec {
-  return { grain: 'calls', measures: TILES.map((t) => t.measure), where: callerTerm(name), since, compare: 'previous' };
+export function tileSpec(name: string, since: string, former: string[] = []): QuerySpec {
+  return { grain: 'calls', measures: TILES.map((t) => t.measure), where: callerTerm(name, former), since, compare: 'previous' };
 }
 
 // errorsSpec is the caller's failed attempts by vendor.
-export function errorsSpec(name: string, since: string): QuerySpec {
-  return { measures: ['errors'], by: ['vendor'], where: `${callerTerm(name)} -status:ok`, since };
+export function errorsSpec(name: string, since: string, former: string[] = []): QuerySpec {
+  return { measures: ['errors'], by: ['vendor'], where: `${callerTerm(name, former)} -status:ok`, since };
 }
 
 export interface Tile { label: string; value: string; delta?: { text: string; tone: 'ok' | 'fail' | 'neutral' }; hint?: string }

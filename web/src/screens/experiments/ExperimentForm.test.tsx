@@ -13,7 +13,7 @@ import { SessionProvider } from '../../session/session';
 import { expectFormFirst } from '../../test/formFirst';
 import { renderWithApp } from '../../test/render';
 import { fixtures as registry } from '../registry/fixtures';
-import { ExperimentForm } from './ExperimentForm';
+import { EditExperiment, ExperimentForm } from './ExperimentForm';
 import { formFixtures } from './fixtures.form';
 import { listFixtures } from './fixtures.list';
 import { pageFixtures } from './fixtures.page';
@@ -529,5 +529,31 @@ describe('experiment form', () => {
     expect(after).toEqual({ ...before, version: stored.version + 1, spec });
     expect(await rowOf('reply-thinking', 'state=running')).toBeTruthy();
     expect(await rowOf('reply-thinking', 'state=draft')).toBeUndefined();
+  });
+});
+
+describe("an experiment's place while it is read", () => {
+  it("is the editor's own sheet: the same title, width and class before and after the experiment is read", async () => {
+    let fail = true;
+    const stored = { kind: 'experiment', name: 'tone-test', version: 3, spec: { operation: 'support.reply', primary: { metric: 'cost_per_call' }, mde: 0.05 } };
+    const flaky: FixtureRoute = {
+      method: 'GET', path: '/admin/v1/objects/experiment/tone-test',
+      reply: () => (fail ? { status: 500, body: { error: { code: 'internal', message: 'the store is out of reach' } } } : { body: stored }),
+    };
+    setTransport(fixtureTransport([flaky, ...routes(), ...baseFixtures()]));
+    const user = userEvent.setup();
+    render(<SessionProvider><EditExperiment name="tone-test" onClose={() => undefined} onSaved={() => undefined} /></SessionProvider>);
+    // shape is what a person sees of the sheet's frame: its title as drawn (ids aside), and its class.
+    const shape = (d: HTMLElement) => ({ title: d.querySelector('h2.sht-t')?.innerHTML.replace(/ id="[^"]*"/g, ''), className: d.className });
+    const waiting = await screen.findByRole('dialog', { name: 'experiment tone-test' });
+    await within(waiting).findByText(/the store is out of reach/);
+    const before = shape(waiting);
+    expect(waiting.querySelector("h2.sht-t")?.textContent).toBe("experiment tone-test");
+    expect(before.className.split(' ')).toEqual(expect.arrayContaining(['sht', 'wide', 'oe', 'oe-sheet']));
+    fail = false;
+    await user.click(within(waiting).getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('combobox', { name: 'Operation' }, SLOW);
+    expect(shape(await screen.findByRole('dialog', { name: 'experiment tone-test' }))).toEqual(before);
+    cleanup();
   });
 });

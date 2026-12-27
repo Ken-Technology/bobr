@@ -118,7 +118,7 @@ describe('quotas on agents, API keys and people', () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'ci-deploy');
     await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · ci-deploy' });
     await user.type(within(dialog).getByLabelText('Quota'), '0.0001');
     const hold = () => dialog.querySelector('.qt-hold');
     await waitFor(() => expect(hold()).not.toBeNull());
@@ -136,7 +136,7 @@ describe('quotas on agents, API keys and people', () => {
     const { user } = await renderSettled({ routes: routes(), hash: '#/agents' });
     await tick(user, 'support-bot');
     await user.click(within(bar()).getByRole('button', { name: 'Set quota' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · support-bot' });
     expect((within(dialog).getByLabelText('Quota') as HTMLInputElement).value).toBe('3000');
     expect(within(dialog).getByRole('button', { name: 'Switch to a cheaper model' }).getAttribute('aria-pressed')).toBe('true');
     expect((within(dialog).getByRole('combobox', { name: 'Switch to' }) as HTMLInputElement).value).toContain('small-1');
@@ -146,7 +146,7 @@ describe('quotas on agents, API keys and people', () => {
     const { calls, user } = await renderSettled({ routes: routes(), hash: '#/people' });
     await tick(user, 'ana@example.com', 'People');
     await user.click(within(bar('people')).getByRole('button', { name: 'Set quota' }));
-    const dialog = screen.getByRole('dialog', { name: 'Set quota · 1 caller' });
+    const dialog = screen.getByRole('dialog', { name: 'Set quota · ana@example.com' });
     await user.clear(within(dialog).getByLabelText('Quota'));
     await user.type(within(dialog).getByLabelText('Quota'), '20');
     await user.click(within(dialog).getByRole('button', { name: 'Switch to a cheaper model' }));
@@ -192,7 +192,7 @@ describe('quotas on agents, API keys and people', () => {
     await tick(user, 'ci-deploy');
     await user.click(within(bar()).getByRole('button', { name: 'Remove quota' }));
     // ci-deploy has no quota: only support-bot's goes.
-    const dialog = screen.getByRole('dialog', { name: 'Remove quota · 1 caller' });
+    const dialog = screen.getByRole('dialog', { name: 'Remove quota · support-bot' });
     expect(within(dialog).queryByLabelText('On behalf of')).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'Review changes' }));
     const changes = await within(dialog).findByRole('list', { name: 'What changes' });
@@ -204,7 +204,7 @@ describe('quotas on agents, API keys and people', () => {
     // A person acts for themselves: neither the dry run nor the write says on whose behalf.
     expect(posts.map((c) => c.headers['X-Bobr-On-Behalf-Of'])).toEqual([undefined, undefined]);
     expect(JSON.parse(posts[1].body!)).toEqual({
-      title: 'Remove the quota of 1 caller', writes: [{ kind: 'budget', name: 'quota.caller.support-bot', delete: true }],
+      title: 'Remove the quota of support-bot', writes: [{ kind: 'budget', name: 'quota.caller.support-bot', delete: true }],
     });
     // Another caller keeps its quota.
     await user.click(within(screen.getByRole('navigation', { name: 'Agents' })).getByRole('link', { name: /^API keys/ }));
