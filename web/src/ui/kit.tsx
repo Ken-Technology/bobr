@@ -279,7 +279,8 @@ export const HeaderRoot = createContext<{
 //   icons  the filled button is drawn as its icon, when it has one; its words stay in the page as its name.
 // A button that opens a layer of its own (aria-haspopup), one the page wrapped, and anything that is no Button
 // are never folded: they are drawn as they are. A bar that already has a More menu folds nothing into a second
-// one. When the title is cut at every step, the last step leaves it the most room, and the ellipsis is what is
+// one, and when a plain button stands beside that menu it has no icons step either: a folded bar hides the plain
+// buttons, and no menu would hold that one. When the title is cut at every step, the last step leaves it the most room, and the ellipsis is what is
 // left. When no step brings the actions to the title's line, the bar takes the first step that puts them on a
 // line with the id chip or the status: whole, when they share one as the page wrote them, and folded when only
 // that brings them up from a line of their own. The bar measures itself after each draw, and again when its
@@ -443,7 +444,10 @@ export function PageHeader({ icon, title, label: named, viewedAs, crumbs, tabs, 
     const step = (more: Partial<Look>) => steps.push({ ...steps[steps.length - 1], ...more });
     if (plain.length) step({ acts: 'more' });
     if (worded) step({ bare: true });
-    if (box && iconPri(box)) step({ acts: 'icons' });
+    // A folded bar hides its plain buttons (styles/kit.css), so the icons step is offered only when More holds
+    // them or there are none: never beside a menu of the page's own, where a plain button would only vanish.
+    const loose = !!box && plain.length === 0 && box.querySelector(FOLDS) !== null;
+    if (box && iconPri(box) && !loose) step({ acts: 'icons' });
     const was = MARKS.map((m) => el.getAttribute(m));
     // The first step that fits is the bar's look; else the last one that cuts the title, which leaves it the
     // most room.
