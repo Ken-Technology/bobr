@@ -80,7 +80,8 @@ async function openNew(user: UserEvent): Promise<HTMLElement> {
 // openEdit presses Edit judge and waits for the stored judge's form: the drawer first shows a panel of the
 // same name while the judge loads, and the form replaces that element.
 async function openEdit(user: UserEvent, name: string): Promise<HTMLElement> {
-  await user.click(await screen.findByRole('button', { name: 'Edit judge' }));
+  // The header's: a judge that runs nowhere offers the same editor again where its numbers would be.
+  await user.click((await screen.findAllByRole('button', { name: 'Edit judge' }))[0]);
   return waitFor(() => {
     const drawer = screen.getByRole('dialog', { name: `judge ${name}` });
     if (!drawer.querySelector('fieldset.oe-fields')) throw new Error(`The form of judge ${name} is not drawn yet.`);
