@@ -195,7 +195,7 @@ describe('Toolbar', () => {
       { key: 'note', header: 'Note', cell: () => 'x' },
     ];
     // List is a list page as a screen builds it: the toolbar, then its table, both named Operations.
-    function List({ start = '', onClear, filters }: { start?: string; onClear?(): void; filters?: number }) {
+    function List({ start = '', onClear, filters, pageSwitch }: { start?: string; onClear?(): void; filters?: number; pageSwitch?: boolean }) {
       const [scope, setScope] = useState('all');
       const [range, setRange] = useState('24h');
       const [q, setQ] = useState('');
@@ -203,7 +203,7 @@ describe('Toolbar', () => {
       const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
       return (
         <div className="view">
-          <Toolbar label="Operations" onClear={onClear} filters={filters} end={<LayoutMenu density={density} onDensity={setDensity} />}>
+          <Toolbar label="Operations" onClear={onClear} filters={filters} pageSwitch={pageSwitch} end={<LayoutMenu density={density} onDensity={setDensity} />}>
             <RangeChip value={range} options={RANGES} onChange={setRange} />
             <Segmented label="Scope" value={scope} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Errors' }]} onChange={setScope} />
             <SearchField value={q} onChange={setQ} placeholder="Search operations" />
@@ -238,6 +238,43 @@ describe('Toolbar', () => {
       expect(screen.getByRole('button', { name: 'Filters' }).textContent).toBe('Filters');
       rerender(<List filters={1} />);
       expect(screen.getByRole('button', { name: 'Filters, 1 set' }).textContent).toBe('Filters1');
+    });
+
+    it('keeps a switch between pages on the page: a row of its own over the search, not in the Filters sheet and not counted', async () => {
+      onPhone();
+      const user = userEvent.setup();
+      render(<List pageSwitch start="status:failed" />);
+      const tb = screen.getByRole('toolbar', { name: 'Operations' });
+      expect(tb.className).toBe('tb fold');
+      // The switch, then the search and Filters; the parts of the sheet follow, drawn by nothing.
+      const row = () => [...tb.children].map((c) => (c as HTMLElement).dataset.slot ?? c.className);
+      expect(row()).toEqual(['pages', 'search', 'btn out tb-f', 'range', 'filter']);
+      expect(within(tb).getByRole('group', { name: 'Scope' })).not.toBeNull();
+      // It is drawn, the whole width of the toolbar, so the search starts the next line. The rule stands after
+      // the one that hides every part but the search, and weighs the same.
+      const phone = (await look()).split('@media (max-width:767px)')[1];
+      const hide = phone.indexOf('.tb.fold > .tb-p:not([data-slot="search"]){display:none}');
+      const show = phone.indexOf('.tb.fold > .tb-p[data-slot="pages"]{display:flex;flex:1 1 100%;min-width:0}');
+      expect(hide).toBeGreaterThan(-1);
+      expect(show).toBeGreaterThan(hide);
+      // Which page is open is no filter: the count is the chip's alone.
+      await user.click(within(tb).getByRole('button', { name: 'Filters, 1 set' }));
+      const sheet = screen.getByRole('dialog', { name: 'Filters' });
+      expect([...sheet.querySelectorAll('.tbs-l')].map((l) => l.textContent)).toEqual(['Time range', 'Filters', 'Sort', 'Row height']);
+      expect(within(sheet).queryByRole('group', { name: 'Scope' })).toBeNull();
+      // Under the open sheet the switch is still the toolbar's first part.
+      expect(row()).toEqual(['pages', 'search', 'btn out tb-f']);
+      await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+      // A press on it is the page's to take, as on a wide screen.
+      await user.click(within(tb).getByRole('button', { name: 'Errors' }));
+      expect(within(tb).getByRole('button', { name: 'Errors' }).getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('a switch between pages stands first on a wide screen, where a scope stands', () => {
+      render(<List pageSwitch start="status:failed" />);
+      const tb = screen.getByRole('toolbar', { name: 'Operations' });
+      expect(tb.className).toBe('tb');
+      expect([...tb.querySelectorAll<HTMLElement>(':scope > .tb-p')].map((p) => p.dataset.slot)).toEqual(['pages', 'range', 'search', 'filter']);
     });
 
     it('opens a sheet with every other part under its name, each applied as it changes, with Clear filters and Done', async () => {

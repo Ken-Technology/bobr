@@ -99,13 +99,15 @@ div.tb > .tb-p > :is(.btn,.input,.numf),div.tb > .tb-p > .combo > .combo-box,div
    count of what is set. Every other part is in the sheet the button opens, and is drawn by nothing until then
    (the filter's chips are still counted from it). Each control is 36px high: a scope switch too, with 32px
    segments in its 2px rim, and one wider than its line scrolls sideways inside itself. A toolbar with no search
-   wraps as a wide one does, in the same order. */
+   wraps as a wide one does, in the same order. A switch between pages (Toolbar pageSwitch) is navigation and
+   stays on the page: its box takes a whole line over the search. */
 @media (max-width:767px){
   .tb{padding:10px 12px 10px 16px}
   .tb > .tb-p > .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
   .tb > .tb-p > .srch{flex:1 1 0;min-width:0;max-width:none;height:36px}
   .tb.fold{flex-wrap:wrap}
   .tb.fold > .tb-p:not([data-slot="search"]){display:none}
+  .tb.fold > .tb-p[data-slot="pages"]{display:flex;flex:1 1 100%;min-width:0}
   .tb.fold > .tb-f{display:inline-flex;flex:none}
   .tb-fn{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;margin-right:-4px;padding:0 5px;border-radius:99px;background:var(--fill);color:var(--on-fill);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
   .tb-r:empty{display:none}

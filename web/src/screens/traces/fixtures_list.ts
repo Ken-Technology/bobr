@@ -285,6 +285,8 @@ export const listFixtures: FixtureRoute[] = [
     reply: (req) => {
       const match = sessionMatcher(req.query.get('q') ?? '');
       if (typeof match === 'string') return { status: 400, body: { error: { code: 'invalid', message: match } } };
+      const time = badTime(req.query);
+      if (time) return { status: 400, body: { error: { code: 'invalid', message: time } } };
       return page(SESSIONS.filter((s) => match(s) && inWindow(s.last_at, req.query)), req.query, 'sessions');
     },
   },
@@ -296,7 +298,15 @@ export const listFixtures: FixtureRoute[] = [
       return s ? { body: sessionDetail(s) } : notFound(`session ${decodeURIComponent(m![1])} is not stored`);
     },
   },
-  { method: 'GET', path: '/admin/v1/users', reply: (req) => page(USERS.filter((u) => inWindow(u.last_at, req.query)), req.query, 'users') },
+  {
+    method: 'GET',
+    path: '/admin/v1/users',
+    reply: (req) => {
+      const time = badTime(req.query);
+      if (time) return { status: 400, body: { error: { code: 'invalid', message: time } } };
+      return page(USERS.filter((u) => inWindow(u.last_at, req.query)), req.query, 'users');
+    },
+  },
   {
     method: 'GET',
     path: /^\/admin\/v1\/users\/([^/]+)$/,

@@ -44,10 +44,12 @@ describe('the demo trace filter', () => {
 });
 
 describe('the demo trace list', () => {
-  it('refuses a since or an until that is no RFC 3339 time, in the server\'s sentence', async () => {
-    const route = listFixtures.find((r) => r.path === '/admin/v1/traces')!;
+  // The sessions and the users routes read the two times as the traces route does (internal/api/sessions.go).
+  it.each(['traces', 'sessions', 'users'])('refuses a since or an until of %s that is no RFC 3339 time, in the server\'s sentence', async (list) => {
+    const path = `/admin/v1/${list}`;
+    const route = listFixtures.find((r) => r.path === path)!;
     const ask = async (query: Record<string, string>) => {
-      const r = await route.reply({ method: 'GET', path: '/admin/v1/traces', query: new URLSearchParams(query), headers: {} }, null);
+      const r = await route.reply({ method: 'GET', path, query: new URLSearchParams(query), headers: {} }, null);
       return [r.status ?? 200, (r.body as { error?: { message: string } }).error?.message];
     };
     expect(await ask({ since: '2026-11-20' })).toEqual([400, 'since must be an RFC 3339 time, like 2026-01-02T15:04:05Z']);
