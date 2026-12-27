@@ -63,6 +63,9 @@ type TraceStore interface {
 	MarkMediaUploaded(ctx context.Context, project, id string, sealed []byte, at time.Time) error
 	// RefreshTraces recomputes up to limit summaries of traces_dirty, oldest marks first, and answers how many. Task 45.
 	RefreshTraces(ctx context.Context, limit int) (n int, err error)
+	// ScanTraceSummaries reads the next limit summaries stored before root_status existed, in key order, marks
+	// dirty each that has none, so RefreshTraces rebuilds it, and answers done when none is left to read.
+	ScanTraceSummaries(ctx context.Context, limit int) (done bool, err error)
 	// GetTrace answers a trace's summary from traces, or built on the spot (Stale) when it is not there yet. Task 45.
 	GetTrace(ctx context.Context, project, traceID string) (*TraceSummary, error)
 	// DeleteTracesBefore deletes up to batch traces that started before before, with their spans, comments and
