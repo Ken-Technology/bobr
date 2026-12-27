@@ -1,0 +1,34 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* Home: blocks stacked in one column of 1064px at most. A block is a heading row over its content. */
+.hm{display:flex;flex-direction:column;flex:1;min-height:0}
+.hm-stack{display:flex;flex-direction:column;gap:28px;max-width:1064px;margin:0 auto;padding:24px 20px 56px}
+.hm-blk{display:flex;flex-direction:column;gap:10px;min-width:0}
+.hm-blk-h{display:flex;align-items:center;gap:8px;min-height:28px}
+.hm-blk-h h2{margin:0;font-size:14px;font-weight:600;white-space:nowrap}
+.hm-blk-h > svg{flex:none;color:var(--muted)}
+.hm-sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hm-blk-h .qlink{flex:none;margin-left:auto}
+
+/* Needs you: one row per inbox item, its buttons at the right. */
+.hm-items{margin:0;padding:0;list-style:none}
+.hm-it{display:flex;align-items:flex-start;gap:12px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--line)}
+.hm-it:last-child{border-bottom:0}
+.hm-it-i{display:flex;flex:none;margin-top:2px}
+.hm-it-t{flex:1;min-width:0;font-size:13.5px;line-height:1.5;color:var(--text)}
+.hm-it-s{margin:0;overflow-wrap:anywhere}
+.hm-it-t small{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
+.hm-it-a{flex:none}
+.hm-it-a > div{display:flex;align-items:center;gap:6px;white-space:nowrap}
+/* The Inbox draws an item's first action filled. Home's one filled thing is the next step of Get started, so
+   here that action is the outline button. */
+.hm-it-a .btn.pri{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);color:var(--text)}
+.hm-it-a .btn.pri:hover{background:var(--hover)}
+
+@media (max-width:767px){
+  .hm-stack{padding:18px 16px 40px}
+  .hm-it{flex-wrap:wrap}
+  .hm-it-a{flex-basis:100%;padding-left:28px}
+  .hm-it-a > div{flex-wrap:wrap}
+}

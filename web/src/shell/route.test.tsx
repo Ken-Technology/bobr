@@ -58,7 +58,7 @@ describe('route', () => {
 
   it('reads a path, its rest and its query', () => {
     expect(parseHash('#/calls/abc?status=error')).toMatchObject({ path: 'calls', rest: ['abc'] });
-    expect(parseHash('').path).toBe('inbox');
+    expect(parseHash('').path).toBe('home');
   });
 
   it('holds a change of the address back while a guard says so, and no screen draws it', async () => {
