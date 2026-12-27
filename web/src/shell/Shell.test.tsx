@@ -613,6 +613,8 @@ describe('shell', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Theme' })).toBeNull();
     expect(document.documentElement.classList.contains('light')).toBe(false);
+    // The app listens to the device from an effect, which runs a moment after the page is drawn.
+    await waitFor(() => expect(device.listeners.size).toBeGreaterThan(0));
     device.light = true;
     act(() => device.listeners.forEach((fn) => fn()));
     expect(document.documentElement.classList.contains('light')).toBe(true);
@@ -700,7 +702,8 @@ describe('shell', () => {
     found.screen = { path: 'probe', over: (route) => (route.path === 'sheet' ? 'probe' : undefined), render: () => <Page /> };
     renderWithApp({ hash: '#/probe' });
     const page = await screen.findByText('The page');
-    expect(drawn.times).toBe(1);
+    // The text is on the page before React has run the page's effect, which is what counts a draw.
+    await waitFor(() => expect(drawn.times).toBe(1));
     act(() => navigate('#/sheet'));
     await waitFor(() => expect(location.hash).toBe('#/sheet'));
     await act(async () => {});
