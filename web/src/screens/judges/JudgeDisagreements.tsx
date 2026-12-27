@@ -12,7 +12,8 @@ import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { href } from '../../shell/route';
 import { type Column, DataTable } from '../../ui/DataTable';
-import { Card, ErrorState, Pill, Status } from '../../ui/kit';
+import { Card, ErrorState, Pill } from '../../ui/kit';
+import { StatusMark } from '../../ui/StatusIcon';
 import type { JudgeOverview } from './judges';
 import '../../styles/entity.css';
 import './judge-disagreements.css';
@@ -97,7 +98,7 @@ function columns(run: string, manyQuestions: boolean): Column<Disagreement>[] {
       ),
     },
     { key: 'people', header: 'People said', cell: (d) => <span className="jdg-v">{d.people_choice}</span> },
-    { key: 'judge', header: 'Judge said', cell: (d) => <Status tone="fail">{d.judge_choice}</Status> },
+    { key: 'judge', header: 'Judge said', cell: (d) => <StatusMark tone="fail" word={d.judge_choice} /> },
     { key: 'why', header: 'Why', width: '30%', cell: (d) => (d.reason ? <span className="jdg-why">{d.reason}</span> : '') },
     {
       key: 'case', header: 'Case',

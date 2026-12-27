@@ -111,11 +111,11 @@ describe('new rubric', () => {
     expect(rubricObjects.some((r) => r.name === 'refund-check')).toBe(true);
   });
 
-  it('is on Labels with no queue open, beside the empty state, for the change role', async () => {
+  it('is on Labels with no queue open, in the empty state, for the change role', async () => {
     const empty: FixtureRoute = { method: 'GET', path: '/admin/v1/eval/labels', reply: () => ({ body: { queues: [] } }) };
     renderWithApp({ hash: '#/labels', routes: labelsAt([empty, asPerson('change')]) });
-    expect(await screen.findByText('Nothing to label')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'New rubric' })).toBeTruthy();
+    const none = (await screen.findByText('No label queues yet')).closest('.empty') as HTMLElement;
+    expect(within(none).getByRole('button', { name: 'New rubric' })).toBeTruthy();
   });
 
   it('is on the queue page too, which #/labels opens when one queue is open', async () => {
@@ -251,8 +251,10 @@ describe('new rubric', () => {
     await user.type(drawer.querySelector('.oe-name input') as HTMLElement, 'broken');
     await user.type(input(question(drawer, 0), 'textbox', 'Question'), 'Is it helpful?');
     await type(user, input(question(drawer, 0), 'textbox', 'Name'), '');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    expect(within(footer(drawer)).getByRole('alert').textContent).toBe('Question 1 has no name.');
+    // A question's name is required: the filled button waits for it, and says so.
+    const go = within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    expect(go.title).toBe('Fill in the required fields first.');
 
     await user.type(input(question(drawer, 0), 'textbox', 'Name'), 'helpful');
     await type(user, input(question(drawer, 0), 'textbox', 'Answer 2'), 'yes');

@@ -135,9 +135,19 @@ describe('new judge', () => {
     const { user, calls } = renderWithApp({ hash: '#/judges', routes: routes() });
     const drawer = await openNew(user);
     await user.type(within(drawer).getByLabelText('Name'), 'reply-check');
-    await user.click(within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }));
-    expect(await within(drawer).findByText('Pick a rubric.')).toBeTruthy();
-    expect(within(drawer).getByText('Pick a model.')).toBeTruthy();
+    // The rubric and what grades are required: the filled button waits for them, and says so.
+    const go = within(drawer).getByRole('button', { name: /^Review (changes|and create)$/ }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    expect(go.title).toBe('Fill in the required fields first.');
+    await pick(user, drawer, 'Rubric', 'helpful');
+    expect(go.disabled).toBe(true);
+    await user.click(button(drawer, 'A panel of 2 to 5 models'));
+    await pick(user, drawer, 'Models in the panel', 'large-1');
+    await user.type(within(drawer).getByRole('spinbutton', { name: 'Temperature' }), '3');
+    expect(go.disabled).toBe(false);
+    await user.click(go);
+    expect(await within(drawer).findByText('Pick 2 to 5 different models for the panel.')).toBeTruthy();
+    expect(within(drawer).getByText('Temperature: use a number from 0 to 2.')).toBeTruthy();
     expect(puts(calls)).toHaveLength(0);
   });
 
