@@ -564,6 +564,12 @@ describe('prompt editor', () => {
     expect(input('Message 1 placeholder').value).toBe('messages');
     // The rows are drawn again after a move: the focus stays on the button of the row that moved.
     expect(document.activeElement).toBe(button('Move message 2 down'));
+    // The field says what its name gets: the caller's messages, or nothing under any other name.
+    const says = () => document.getElementById(input('Message 1 placeholder').getAttribute('aria-describedby')!)!.textContent;
+    expect(says()).toBe("The caller's messages go here");
+    await user.type(input('Message 1 placeholder'), '2');
+    expect(says()).toBe("Nothing fills this name at the gateway: name it messages to take the caller's messages");
+    await user.type(input('Message 1 placeholder'), '{Backspace}');
     expect((await editorOf('Message 2')).state.doc.toString()).toBe('Sort the message into billing, bug or question.');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Message 3 role' }), 'assistant');
     const { body } = await save(user, calls, 'Caller messages first');

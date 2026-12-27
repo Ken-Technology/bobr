@@ -118,8 +118,9 @@ describe('prompt detail', () => {
     expect(cards[0].textContent).toContain('Answer with one word.');
     expect(cards[1].textContent).toContain('{{message}}');
     const slot = messages.querySelector('.pr-ph')!;
-    expect(slot.textContent).toBe("PlaceholderhistoryThe caller's messages go here");
-    // The slot sits between the two messages, where the caller's messages go.
+    // Only a placeholder named messages takes the caller's messages; the page says what this one gets.
+    expect(slot.textContent).toBe('PlaceholderhistoryNothing fills this name at the gateway');
+    // The slot sits between the two messages, where the prompt holds it.
     expect([...messages.children].map((c) => c.className.split(' ')[0])).toEqual(['msg', 'pr-ph', 'msg']);
   });
 

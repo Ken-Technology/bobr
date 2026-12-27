@@ -159,7 +159,8 @@ function VersionView({ v, stats, onPromote }: { v: PromptVersion; stats?: Prompt
               <div key={`${v.version}-${i}`} className="pr-ph">
                 <span className="pr-ph-t">Placeholder</span>
                 <span className="mono">{m.placeholder}</span>
-                <span className="muted">The caller's messages go here</span>
+                {/* Only the placeholder named messages takes the caller's messages: the gateway fills no other. */}
+                <span className="muted">{m.placeholder === 'messages' ? "The caller's messages go here" : 'Nothing fills this name at the gateway'}</span>
               </div>
             ) : (
               <MessageCard key={`${v.version}-${i}`} role={m.role ?? 'user'} text={m.content ?? ''} format="code" aria-label={`Message ${i + 1}, ${m.role}`} />

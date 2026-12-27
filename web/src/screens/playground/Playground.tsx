@@ -203,7 +203,6 @@ export function Playground({ query }: { query: URLSearchParams }) {
   // Why a header button is off, in words beside it: who may not run, the column that cannot, the limit of columns.
   const full = entries.length >= MAX_COLUMNS;
   const runWhy = !allowed ? NO_ROLE : busy ? undefined : held;
-  const reasons = [runWhy, full ? FULL : undefined].filter(Boolean).join('. ');
 
   return (
     <>
@@ -213,9 +212,16 @@ export function Playground({ query }: { query: URLSearchParams }) {
         title="Playground"
         actions={(
           <>
-            {reasons && <span className="pg-why" id={why}>{reasons}</span>}
-            <Button size="sm" disabled={full} aria-describedby={full ? why : undefined} onClick={addColumn}>Add column</Button>
-            <Button size="sm" variant="primary" disabled={!allowed || busy || !ready} aria-describedby={runWhy ? why : undefined} onClick={() => void runAll()}>
+            {/* Each reason is its own line of text, so a button is described by its own alone. */}
+            {(runWhy || full) && (
+              <span className="pg-why">
+                {runWhy && <span id={`${why}-run`}>{runWhy}</span>}
+                {runWhy && full && '. '}
+                {full && <span id={`${why}-add`}>{FULL}</span>}
+              </span>
+            )}
+            <Button size="sm" disabled={full} aria-describedby={full ? `${why}-add` : undefined} onClick={addColumn}>Add column</Button>
+            <Button size="sm" variant="primary" disabled={!allowed || busy || !ready} aria-describedby={runWhy ? `${why}-run` : undefined} onClick={() => void runAll()}>
               {busy ? 'Running' : 'Run'}
             </Button>
           </>
@@ -251,7 +257,7 @@ export function Playground({ query }: { query: URLSearchParams }) {
             <Card>
               <CardHeader title="Messages" />
               <div className="pg-body" ref={messagesBox} role="group" aria-label="Messages">
-                <p className="pg-note">Sent with every column's call, after its prompt.</p>
+                <p className="pg-note">Sent with every column's call, as the caller's messages.</p>
                 {messages.map((m, i) => (
                   <div key={i} className="pg-msg">
                     <Select<Role> className="pg-role" aria-label={`Message ${i + 1} role`} value={m.role} options={ROLES} onChange={(role) => setMessage(i, { ...m, role })} />

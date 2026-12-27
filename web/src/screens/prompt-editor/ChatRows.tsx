@@ -93,14 +93,17 @@ export function ChatRows({ messages, onChange }: {
                 <input
                   className="input mono"
                   aria-label={`Message ${n} placeholder`}
-                  aria-describedby={m.placeholder === CALLER ? `${hint}-${i}` : undefined}
+                  aria-describedby={`${hint}-${i}`}
                   value={m.placeholder}
                   autoComplete="off"
                   spellCheck={false}
                   readOnly={!onChange}
                   onChange={(e) => set(i, { placeholder: e.target.value })}
                 />
-                {m.placeholder === CALLER && <span className="field-hint" id={`${hint}-${i}`}>The caller's messages go here</span>}
+                {/* The gateway fills the placeholder named messages and removes any other. */}
+                <span className="field-hint" id={`${hint}-${i}`}>
+                  {m.placeholder === CALLER ? "The caller's messages go here" : `Nothing fills this name at the gateway: name it ${CALLER} to take the caller's messages`}
+                </span>
               </div>
             ) : (
               <TemplateEditor label={`Message ${n}`} value={m.content ?? ''} onChange={onChange && ((content) => set(i, { ...m, content }))} />
