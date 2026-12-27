@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { filterRows, readListText } from '../../ui/listTools';
 import { statusOf } from '../../ui/status';
 import {
-  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, firedRuns, firedWords, formatValue, lastChange, lastHourOpen,
-  measureTitle, minutesOf, minutesWords, scopeOf, scopeOne, seconds, sentence, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, stateWord, valueText,
-  windowWords, worstState,
+  type AlertSpec, type AlertState, type AlertStatus, alertFields, alertText, buckets, chartQuery, firedRuns, firedWords, formatValue, inStatus, lastChange,
+  lastHourOpen, measureTitle, minutesOf, minutesWords, scopeOf, scopeOne, seconds, sentence, seriesFrom, sortAlerts, stateKey, stateOf, stateTally, stateWord,
+  STATUS_FILTERS, STATUS_SENTENCE, type StatusFilter, statusFilter, valueText, valueTone, windowWords, worstState,
 } from './alerts';
 
 const spec = (over: Partial<AlertSpec>): AlertSpec => ({ measure: 'error_rate', window: '5m', condition: { op: '>', value: 0.2 }, ...over });
@@ -255,23 +255,23 @@ describe('the list filter', () => {
   it('reads a scope one way: the whole project, one record, a pattern of them, or the filter as written', () => {
     expect(scopeOf(undefined)).toBeUndefined();
     expect(scopeOf('  ')).toBeUndefined();
-    // One record: its kind in a word, and the name the list links.
-    expect(scopeOf('operation:support.reply')).toEqual({ noun: 'Operation', kind: 'operation', name: 'support.reply' });
-    expect(scopeOf('vendor:fake-a')).toEqual({ noun: 'Vendor', kind: 'vendor', name: 'fake-a' });
-    expect(scopeOf('model:large-1')).toEqual({ noun: 'Model', kind: 'model', name: 'large-1' });
+    // One record: its kind in a word, lower case as every screen writes it, and the name the list links.
+    expect(scopeOf('operation:support.reply')).toEqual({ noun: 'operation', kind: 'operation', name: 'support.reply' });
+    expect(scopeOf('vendor:fake-a')).toEqual({ noun: 'vendor', kind: 'vendor', name: 'fake-a' });
+    expect(scopeOf('model:large-1')).toEqual({ noun: 'model', kind: 'model', name: 'large-1' });
     // A pattern is the same words in the plural, the pattern as it is written.
-    expect(scopeOf('operation:legacy.*')).toEqual({ noun: 'Operations', pattern: 'legacy.*' });
-    expect(scopeOf('vendor:fake-*')).toEqual({ noun: 'Vendors', pattern: 'fake-*' });
+    expect(scopeOf('operation:legacy.*')).toEqual({ noun: 'operations', pattern: 'legacy.*' });
+    expect(scopeOf('vendor:fake-*')).toEqual({ noun: 'vendors', pattern: 'fake-*' });
     // Anything else is the filter as written.
     for (const where of ['-operation:a', 'operation:a,b', 'operation:a.*,b.*', 'operation:a vendor:b', 'tenant:acme', 'operation:', '-operation:legacy.*']) {
-      expect(scopeOf(where)).toEqual({ noun: 'Filter', filter: where });
+      expect(scopeOf(where)).toEqual({ noun: 'filter', filter: where });
     }
   });
 
   it('counts the states the footer names as the marks show them, leaving out the ones no alert is in', () => {
     // Two rows carry the firing mark, one of them muted: the footer counts both and says so.
     expect(all.filter((a) => stateOf(a, NOW).status === 'firing').map((a) => a.name)).toEqual(['Shop-Errors', 'cost-spike']);
-    expect(stateTally(all, NOW)).toBe('2 firing, 1 of them muted, 1 off');
+    expect(stateTally(all, NOW)).toBe('2 firing, 1 of them muted, 1 pending, 1 off');
     expect(stateTally([firing, idle], NOW)).toBe('1 firing');
     expect(stateTally([idle], NOW)).toBe('');
     // Every firing alert muted, and one that is muted without firing.
@@ -279,6 +279,36 @@ describe('the list filter', () => {
     const hushed = status({ name: 'hushed', spec: spec({ muted_until: '2026-11-25T15:00:00Z' }), states: [st('ok')] });
     expect(stateTally([firing, hushed], NOW)).toBe('1 firing, 1 muted');
     expect(stateTally([firing, muted, hushed, off], NOW)).toBe('2 firing, 1 of them muted, 1 more muted, 1 off');
+    // The amber mark has its word too, after the firing ones; a pending alert that is muted is counted as muted.
+    const pending = status({ name: 'slow', states: [st('pending')] });
+    const quiet = status({ name: 'quiet', spec: spec({ muted_until: '2026-11-25T15:00:00Z' }), states: [st('pending')] });
+    expect(stateTally([firing, pending, off], NOW)).toBe('1 firing, 1 pending, 1 off');
+    expect(stateTally([pending, quiet], NOW)).toBe('1 pending, 1 muted');
+  });
+
+  it('the status switch reads the mark: a muted alert that fires is under Firing, and anything else is every alert', () => {
+    expect(STATUS_FILTERS).toEqual(['all', 'firing', 'pending', 'ok', 'off']);
+    expect([null, '', 'loud', 'muted', 'firing', 'pending', 'ok', 'off'].map(statusFilter)).toEqual(['all', 'all', 'all', 'all', 'firing', 'pending', 'ok', 'off']);
+    const pending = status({ name: 'slow', states: [st('pending')] });
+    const fine = status({ name: 'fine', states: [st('ok')] });
+    // idle has no series: its mark is the empty ring, which only All shows.
+    const rows = [firing, muted, fine, off, pending, idle];
+    const under = (f: StatusFilter) => rows.filter((a) => inStatus(a, f, NOW)).map((a) => a.name);
+    expect(under('all')).toHaveLength(6);
+    expect(under('firing')).toEqual([firing.name, muted.name]);
+    expect(under('pending')).toEqual(['slow']);
+    expect(under('ok')).toEqual(['fine']);
+    expect(under('off')).toEqual([off.name]);
+    // Every option but All says what it means.
+    expect(Object.keys(STATUS_SENTENCE)).toEqual(['firing', 'pending', 'ok', 'off']);
+  });
+
+  it('a value has the tone of the state it was read in, and none for an alert that is off', () => {
+    expect(valueTone(firing)).toBe('fail');
+    expect(valueTone(status({ name: 'slow', states: [st('pending')] }))).toBe('warn');
+    expect(valueTone(status({ name: 'fine', states: [st('ok')] }))).toBe('neutral');
+    expect(valueTone(status({ name: 'gone', spec: spec({ disabled: true }), states: [st('firing')] }))).toBe('neutral');
+    expect(valueTone(status({ name: 'empty', states: [] }))).toBe('neutral');
   });
 
   it('says each state in the kit\'s words', () => {

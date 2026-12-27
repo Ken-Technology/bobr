@@ -1,19 +1,21 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-// One alert's peek, beside the list: its state and rule, its details, a 24-hour chart with the threshold, its
-// events, and for the change role mute and disable in its body and Edit in its bar. Its details start with what
-// the alert's row showed, under the list's own names and drawn by the same parts (cells.tsx): the value now with
-// its count of series, the last change, the scope and the channels. Its bar has Copy link, as every peek has. Every
-// write is a PUT of the whole object with an optional note (writeAlert), and ends in a toast that says what it did. Edit reads the
-// object again and opens the alert form (AlertEditor) over the peek; a save reloads the list and the events, and
-// Delete, in the form's More menu, closes the peek. The page keeps the Edit sheet in the address (editing and
-// onEditing), so a reload opens it again; without them the peek keeps it itself.
+// One alert's peek, beside the list. From the top: its state and severity, with mute and disable for the change
+// role at the end of that line (Mute is one menu of the three spans); its rule as a sentence; a 24-hour chart with
+// the threshold; its details; its events. The details start with what the alert's row showed, under the list's own
+// names and drawn by the same parts (cells.tsx): the value now with its count of series, the last change, the scope
+// and the channels. The last change says which state it left and which it entered, and the value at that moment,
+// from the newest event; each event says the same of its own change. Its bar has Copy link, as every peek has, and
+// Edit. Every write is a PUT of the whole object with an optional note (writeAlert), and ends in a toast that says
+// what it did. Edit reads the object again and opens the alert form (AlertEditor) over the peek; a save reloads the
+// list and the events, and Delete, in the form's More menu, closes the peek. The page keeps the Edit sheet in the
+// address (editing and onEditing), so a reload opens it again; without them the peek keeps it itself.
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../../api/client';
 import type { ApiObject } from '../../api/types';
 import { code } from '../../lib/describeChange';
-import { ago, dateTime } from '../../lib/format';
+import { ago, count, dateTime } from '../../lib/format';
 import { can, useSession } from '../../session/session';
 import { ChangeLine } from '../../ui/ChangeLine';
 import { ChartCard } from '../../ui/ChartCard';
@@ -22,6 +24,7 @@ import { Section } from '../../ui/form';
 import { Button, EmptyState, Icon } from '../../ui/kit';
 import { NoteField } from '../../ui/NoteField';
 import { Peek } from '../../ui/Peek';
+import { Popover } from '../../ui/Popover';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
 import { KeyValues } from '../../ui/ValueRows';
@@ -32,7 +35,7 @@ import {
   type AlertEvent, type AlertEventList, type AlertSpec, type AlertStatus, EVENTS_PAGE, iso, isMuted, lastChange, MAX_ALERTS, measureTitle, MIN_CALLS,
   MUTE_HOURS, objectPath, sentence, stateOf, stateWord, valueText, windowWords, worstSeries, writeAlert, writeError,
 } from './alerts';
-import { Channels, type ChannelTypes, Scope, useChannelTypes, Value } from './cells';
+import { Channels, type ChannelTypes, Scope, useChannelTypes, Value, ValueChip } from './cells';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -117,18 +120,7 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
             </EmptyState>
           )
         ) : (
-          <>
-            <Summary a={alert} types={types} />
-            {unread && <p className="field-err al-err" role="alert">{unread}</p>}
-            {changer && <Actions a={alert} onDone={reload} />}
-            {/* The chart sits in the kit's chart card, as the sheet's preview does. */}
-            <ChartCard title={`${measureTitle(alert.spec.measure)} by hour`} subtitle="The last 24 hours">
-              <Chart name={alert.name} spec={alert.spec} />
-            </ChartCard>
-            <Section className="al-sec" title="Events">
-              <Events name={alert.name} spec={alert.spec} tick={tick} />
-            </Section>
-          </>
+          <Opened a={alert} types={types} changer={changer} unread={unread} tick={tick} onDone={reload} />
         )}
       </Peek>
       {/* The alert form is a modal sheet over the peek. After a 409 it offers the latest version itself. A save
@@ -148,34 +140,24 @@ export function AlertPanel({ name, alert, loaded, position, onPrev, onNext, onCl
   );
 }
 
-function Summary({ a, types }: { a: AlertStatus; types: ChannelTypes }) {
+// Opened is the body of an alert that exists. The events are read here, once: the list of them is the page's last
+// part, and the newest one says what the last change was.
+function Opened({ a, types, changer, unread, tick, onDone }: {
+  a: AlertStatus; types: ChannelTypes; changer: boolean; unread?: string; tick: number; onDone(): void;
+}) {
   const s = a.spec;
   const now = new Date();
   const muted = isMuted(s, now);
-  const last = lastChange(a.states ?? []);
-  const details: [string, ReactNode][] = [
-    // What the row showed, under the list's names: an alert with no series has neither a value nor a last change.
-    ...(worstSeries(a.states ?? []) ? [['Value', <Value a={a} />] as [string, ReactNode]] : []),
-    // Within a day it reads as the row did ("1 h ago"), with the minute after it; older, ago is a date already.
-    ...(last ? [['Last change', (
-      <time dateTime={last}>
-        {now.getTime() - Date.parse(last) < DAY ? <>{ago(last, now)}<span className="al-at">{dateTime(last)}</span></> : dateTime(last)}
-      </time>
-    )] as [string, ReactNode]] : []),
-    ['Scope', <Scope where={s.where} />],
-    ['By', s.by || 'one series'],
-    ['Minimum calls', String(s.min_calls ?? MIN_CALLS)],
-    ['Holds for', s.for ? windowWords(s.for) : 'fires at once'],
-    ['Repeats', s.repeat ? `every ${windowWords(s.repeat).replace(/^1 /, '')}` : 'never'],
-    // Each channel opens Settings > Notifications: a channel has no page of its own.
-    ['Channels', <Channels names={s.notify ?? []} types={types} wrap />],
-  ];
+  const events = useEvents(a.name, tick);
+  const actions = useActions(a, onDone);
   return (
     <>
       <div className="al-top">
         <State a={a} now={now} />
         <Chip>{s.severity === 'critical' ? 'Critical' : 'Warning'}</Chip>
+        {changer && actions.buttons}
       </div>
+      {changer && actions.form}
       <p className="al-words">{sentence(s)}</p>
       {/* The kit's note lines: a warning for a filter the alert cannot run with, a plain one for the rest. */}
       {(a.where_error || a.over_limit || muted) && (
@@ -185,17 +167,67 @@ function Summary({ a, types }: { a: AlertStatus; types: ChannelTypes }) {
           {muted && <p className="note"><Icon name="info" size={14} /><span>Muted until {dateTime(s.muted_until!)}: {s.mute_reason || 'no reason given'}</span></p>}
         </div>
       )}
-      <KeyValues plain className="al-kv" aria-label="Details" rows={details} />
+      {unread && <p className="field-err al-err" role="alert">{unread}</p>}
+      {/* The chart sits in the kit's chart card, as the sheet's preview does, over the rule's rows. */}
+      <ChartCard title={`${measureTitle(s.measure)} by hour`} subtitle="The last 24 hours">
+        <Chart name={a.name} spec={s} />
+      </ChartCard>
+      <Details a={a} types={types} newest={events.page.events[0]} />
+      <Section className="al-sec" title="Events">
+        <Events spec={s} {...events} />
+      </Section>
     </>
   );
+}
+
+// LastChange is when the alert's state last changed. With the newest event of that moment it says the change
+// itself: the state left, the state entered and the value then, as the event's own line does. Within a day the time
+// reads as the row's did ("1 h ago"), with the minute in its tooltip; older, ago is a date already.
+function LastChange({ at, event, spec, now }: { at: string; event?: AlertEvent; spec: AlertSpec; now: Date }) {
+  const recent = now.getTime() - Date.parse(at) < DAY;
+  // The newest event is this change when it is of the same minute: the list answers a little before the events.
+  const change = event && Math.abs(Date.parse(event.at) - Date.parse(at)) < 60_000 ? event : undefined;
+  return (
+    <span className="al-last">
+      {change && (
+        <span className="al-change">
+          {stateWord(change.from)} to {stateWord(change.to)} at <ValueChip value={change.value} spec={spec} />
+        </span>
+      )}
+      <time dateTime={at} title={recent ? dateTime(at) : undefined} className={change ? 'al-at' : undefined}>
+        {recent ? (change ? ago(at, now) : <>{ago(at, now)}<span className="al-at">{dateTime(at)}</span></>) : dateTime(at)}
+      </time>
+    </span>
+  );
+}
+
+function Details({ a, types, newest }: { a: AlertStatus; types: ChannelTypes; newest?: AlertEvent }) {
+  const s = a.spec;
+  const now = new Date();
+  const last = lastChange(a.states ?? []);
+  const details: [string, ReactNode][] = [
+    // What the row showed, under the list's names: an alert with no series has neither a value nor a last change.
+    ...(worstSeries(a.states ?? []) ? [['Value', <Value a={a} />] as [string, ReactNode]] : []),
+    ...(last ? [['Last change', <LastChange at={last} event={newest} spec={s} now={now} />] as [string, ReactNode]] : []),
+    ['Scope', <Scope where={s.where} />],
+    ['By', s.by || 'one series'],
+    ['Minimum calls', count(s.min_calls ?? MIN_CALLS)],
+    ['Holds for', s.for ? windowWords(s.for) : 'fires at once'],
+    ['Repeats', s.repeat ? `every ${windowWords(s.repeat).replace(/^1 /, '')}` : 'never'],
+    // Each channel opens in Settings > Notifications: a channel has no page of its own.
+    ['Channels', <Channels names={s.notify ?? []} types={types} wrap />],
+  ];
+  return <KeyValues plain className="al-kv" aria-label="Details" rows={details} />;
 }
 
 // done is what the toast says once the write is saved, the alert's name in backticks: "Muted the alert `x` for 1 hour."
 interface Act { title: string; done: string; change(reason: string): Partial<AlertSpec> }
 
-// Actions are mute, unmute, disable and enable. Each write takes an optional note first, and a toast says what
+// useActions are mute, unmute, disable and enable, as two parts of the alert's first lines: the buttons, at the end
+// of the line that says its state, and under it the form of the one picked. Mute is one button over a menu of the
+// spans (1, 4 and 24 hours), not a button for each. Each write takes an optional note first, and a toast says what
 // it did. The note's Save is an outline button: the page's one filled button is New alert, in its header.
-function Actions({ a, onDone }: { a: AlertStatus; onDone(): void }) {
+function useActions(a: AlertStatus, onDone: () => void): { buttons: ReactNode; form: ReactNode } {
   const [act, setAct] = useState<Act | null>(null);
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string>();
@@ -231,36 +263,51 @@ function Actions({ a, onDone }: { a: AlertStatus; onDone(): void }) {
 
   const muted = isMuted(a.spec, new Date());
   const named = `the alert ${code(a.name)}`;
-  return (
+  const mute = (h: number): Act => {
+    const span = `${h} hour${h === 1 ? '' : 's'}`;
+    return {
+      title: `Mute for ${span}`,
+      done: `Muted ${named} for ${span}.`,
+      // The note is the mute's reason when there is one; an empty note sends none.
+      change: (r) => ({ muted_until: iso(Date.now() + h * HOUR), mute_reason: r || undefined }),
+    };
+  };
+  const buttons = (
+    <div className="al-acts al-acts-top">
+      {muted ? (
+        <Button size="sm" onClick={() => open({ title: 'Unmute', done: `Unmuted ${named}.`, change: () => ({ muted_until: null, mute_reason: '' }) })}>Unmute</Button>
+      ) : (
+        <Popover label="Mute for" role="menu" button={(b) => (
+          <button type="button" className="btn out sm pick" {...b}>
+            Mute
+            <Icon name="chev" size={14} className="pick-chev" />
+          </button>
+        )}>
+          {(close) => (
+            <>
+              <div className="pop-lbl" role="presentation">Mute for</div>
+              {MUTE_HOURS.map((h) => (
+                <button key={h} type="button" className="menu-row" role="menuitem"
+                  onClick={() => {
+                    close();
+                    open(mute(h));
+                  }}>
+                  <span className="pop-t">{h} hour{h === 1 ? '' : 's'}</span>
+                </button>
+              ))}
+            </>
+          )}
+        </Popover>
+      )}
+      {a.spec.disabled ? (
+        <Button size="sm" onClick={() => open({ title: 'Enable', done: `Turned on ${named}.`, change: () => ({ disabled: false }) })}>Enable</Button>
+      ) : (
+        <Button size="sm" onClick={() => open({ title: 'Disable', done: `Turned off ${named}.`, change: () => ({ disabled: true }) })}>Disable</Button>
+      )}
+    </div>
+  );
+  const form = (act || failed) && (
     <div className="al-actions">
-      <div className="al-acts">
-        {muted ? (
-          <Button size="sm" onClick={() => open({ title: 'Unmute', done: `Unmuted ${named}.`, change: () => ({ muted_until: null, mute_reason: '' }) })}>Unmute</Button>
-        ) : (
-          MUTE_HOURS.map((h) => {
-            const span = `${h} hour${h === 1 ? '' : 's'}`;
-            return (
-              <Button
-                key={h}
-                size="sm"
-                onClick={() => open({
-                  title: `Mute for ${span}`,
-                  done: `Muted ${named} for ${span}.`,
-                  // The note is the mute's reason when there is one; an empty note sends none.
-                  change: (r) => ({ muted_until: iso(Date.now() + h * HOUR), mute_reason: r || undefined }),
-                })}
-              >
-                Mute {h} h
-              </Button>
-            );
-          })
-        )}
-        {a.spec.disabled ? (
-          <Button size="sm" onClick={() => open({ title: 'Enable', done: `Turned on ${named}.`, change: () => ({ disabled: false }) })}>Enable</Button>
-        ) : (
-          <Button size="sm" onClick={() => open({ title: 'Disable', done: `Turned off ${named}.`, change: () => ({ disabled: true }) })}>Disable</Button>
-        )}
-      </div>
       {act && (
         <form className="al-form" aria-label={act.title} onSubmit={(e) => void save(e)}>
           <p className="al-form-t">{act.title}</p>
@@ -274,12 +321,13 @@ function Actions({ a, onDone }: { a: AlertStatus; onDone(): void }) {
       {failed && <p className="field-err al-err" role="alert">{failed}</p>}
     </div>
   );
+  return { buttons, form };
 }
 
 interface Page { events: AlertEvent[]; more: boolean; loading: boolean; error?: unknown }
 
-// Events are the newest 20 changes, then 20 more each time, before the last one shown.
-function Events({ name, spec, tick }: { name: string; spec: AlertSpec; tick: number }) {
+// useEvents reads the newest 20 changes, then 20 more each time load is asked for the ones before an id.
+function useEvents(name: string, tick: number): { page: Page; load(before?: number): void } {
   const [page, setPage] = useState<Page>({ events: [], more: false, loading: true });
   const seq = useRef(0);
 
@@ -303,6 +351,14 @@ function Events({ name, spec, tick }: { name: string; spec: AlertSpec; tick: num
     };
   }, [load, tick]);
 
+  return { page, load };
+}
+
+// Events are the changes as useEvents read them, the newest first. Each is one change of one series: the mark of
+// the state it entered, "<from> to <to>" in plain words, the series when the alert splits, and the time at the
+// row's end; under it the value at that moment, as the chip the list draws, against the threshold, and what each
+// channel answered. The chip is plain: the mark has said the state, and red is for what fails now.
+function Events({ spec, page, load }: { spec: AlertSpec; page: Page; load(before?: number): void }) {
   const last = page.events.at(-1);
   return (
     <>
@@ -311,19 +367,19 @@ function Events({ name, spec, tick }: { name: string; spec: AlertSpec; tick: num
           {page.events.map((e) => (
             <li key={e.id} className="al-ev">
               <div className="al-ev1">
-                <span className="al-when">{dateTime(e.at)}</span>
+                {/* The words are printed, so the mark is hidden from a screen reader. */}
+                <StatusMark value={e.to} of="alert" size={14} word={`${stateWord(e.from)} to ${stateWord(e.to)}`} className="al-ev-c" />
                 {/* A series is a name (a vendor, an operation) in the text face; only a model's id is in the code font. */}
-                {spec.by && <span className={spec.by === 'model' ? 'mono' : undefined}>{e.series || '(none)'}</span>}
-                <span>{stateWord(e.from)} to {stateWord(e.to)}</span>
+                {spec.by && <span className={spec.by === 'model' ? 'mono al-ev-s' : 'al-ev-s'}>{e.series || '(none)'}</span>}
+                <time className="al-when al-ev-t" dateTime={e.at}>{dateTime(e.at)}</time>
               </div>
-              <div className="al-ev2">{valueText(e.value, spec)} against {valueText(e.threshold, spec)}</div>
-              {Object.keys(e.channels ?? {}).length > 0 && (
-                <div className="al-ev3">
-                  {Object.entries(e.channels).map(([ch, said]) => (
-                    <span key={ch} className={said && said !== 'ok' ? 'al-ch al-warn' : 'al-ch'}>{said ? `${ch}: ${said}` : ch}</span>
-                  ))}
-                </div>
-              )}
+              <div className="al-ev2">
+                <ValueChip value={e.value} spec={spec} />
+                <span>against {valueText(e.threshold, spec)}</span>
+                {Object.entries(e.channels ?? {}).map(([ch, said]) => (
+                  <span key={ch} className={said && said !== 'ok' ? 'al-ch al-warn' : 'al-ch'}>{said ? `${ch}: ${said}` : ch}</span>
+                ))}
+              </div>
             </li>
           ))}
         </ol>

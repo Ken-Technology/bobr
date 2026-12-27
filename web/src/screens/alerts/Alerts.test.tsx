@@ -114,6 +114,11 @@ const chips = () => [...document.querySelectorAll('.fchip')].map((c) => c.textCo
 const search = () => screen.getByRole('textbox', { name: 'Search alerts' }) as HTMLInputElement;
 // toasts is what each toast on the page says. The list's footer is a status too, so the toasts are found in their own box.
 const toasts = () => [...document.querySelectorAll('.toasts .toast-m')].map((x) => x.textContent);
+// muteFor opens the panel's Mute menu and picks a span: "1 hour", "4 hours", "24 hours".
+async function muteFor(user: ReturnType<typeof renderWithApp>['user'], p: ReturnType<typeof within>, span: string) {
+  await user.click(p.getByRole('button', { name: 'Mute' }));
+  await user.click(p.getByRole('menuitem', { name: span }));
+}
 
 describe('alerts table', () => {
   beforeEach(() => {
@@ -140,20 +145,23 @@ describe('alerts table', () => {
     const rule = within(row).getByText('Error rate is over 50% in the last 5 minutes');
     expect(rule.className).toContain('dtbl-cut');
     expect(rule.getAttribute('title')).toBe('Error rate is over 50% in the last 5 minutes');
-    // A filter that is one operation reads "Operation support.reply": the kind in the secondary tone and the
-    // name a link to its page, in the text face. No chip and no box around it.
+    // A filter that is one operation reads "operation support.reply": the kind lower case, in the secondary tone,
+    // and the name a link to its page, in the text face. No chip and no box around it.
     const op = within(row).getByRole('link', { name: 'support.reply' });
     expect(op.getAttribute('href')).toBe('#/operations/support.reply');
     expect(op.className).toBe('ent');
     const scope = op.closest('.al-scope')!;
-    expect(scope.textContent).toBe('Operation support.reply');
-    expect(scope.querySelector('.al-scope-k')!.textContent).toBe('Operation');
+    expect(scope.textContent).toBe('operation support.reply');
+    expect(scope.querySelector('.al-scope-k')!.textContent).toBe('operation');
     expect(scope.closest('.chip')).toBeNull();
-    // The value is a plain number, also while the alert fires: the row's mark says that once.
-    expect(row.querySelector('.dtbl-bad')).toBeNull();
-    // The value and how many series there are share one line.
-    expect(within(row).getByText('62%').className).toBe('al-value');
-    expect(within(row).getByText('62%').textContent).toBe('62%2 series');
+    // The value is the kit's measure chip, red while the alert fires, and the last thing in its cell: the chips of
+    // the column end on one edge. How many series there are is the quiet note before it.
+    const value = row.querySelector('.al-value')!;
+    expect(value.textContent).toBe('2 series62%');
+    expect(within(row).getByText('62%').className).toBe('chip fail');
+    expect(value.lastElementChild).toBe(within(row).getByText('62%'));
+    expect(value.firstElementChild!.className).toBe('al-sub');
+    expect(value.closest('td')!.className).toContain('r');
     expect(row.querySelector('.al-when')!.textContent).toBe('12 min ago');
     // The channels stay on the row's one line: the kit's chips that do not wrap.
     expect(within(row).getByText('ops-hook').closest('.chips')!.className).toBe('chips one al-chans');
@@ -162,30 +170,37 @@ describe('alerts table', () => {
     expect([more.textContent, more.getAttribute('title'), more.getAttribute('aria-label'), more.getAttribute('href')])
       .toEqual(['+1', 'Also pager. Open Notifications', 'and 1 more: pager', '#/channels']);
     expect(more).toBe(row.querySelector('.al-chans')!.lastElementChild);
-    // Each channel is a link to Settings > Notifications.
+    // Each channel is the tag of a record, as every screen draws one: outlined, a link to the channel in Settings >
+    // Notifications. The "+1" chip has the same outline.
     for (const channel of ['ops-hook', 'pager']) {
       const chip = within(row).getByText(channel).closest('a')!;
-      expect(chip.getAttribute('href')).toBe('#/channels');
-      expect(chip.className).toBe('chip');
+      expect(chip.getAttribute('href')).toBe(`#/channels?edit=${channel}`);
+      expect(chip.className).toBe('chip ol');
     }
+    expect(more.className).toBe('chip ol al-rest');
     expect(row.textContent).toContain('12 min ago');
 
     const latency = rowOf(t, 'shop-latency');
     expect(within(latency).getByRole('img', { name: 'Pending' }).getAttribute('data-tone')).toBe('warn');
     expect(latency.textContent).toContain('Latency p95 is over 3.0 s in the last 10 minutes');
     expect(latency.textContent).toContain('Whole project');
-    expect(latency.textContent).toContain('3.4 s');
-    expect(latency.querySelector('.dtbl-bad')).toBeNull();
+    // A time is the chip with the clock, amber while the alert is pending; one series has no note before it.
+    const time = within(latency).getByText('3.4 s');
+    expect(time.className).toBe('chip warn');
+    expect(time.querySelectorAll('svg')).toHaveLength(1);
+    expect(latency.querySelector('.al-value')!.textContent).toBe('3.4 s');
     expect(latency.textContent).not.toContain('series');
-    expect(within(latency).getByText('Inbox only')).toBeTruthy();
-    // Any other filter shows as written, the one part in the code font, after the word Filter.
+    // Inbox only is no record: a chip with the same outline, and no link.
+    expect(within(latency).getByText('Inbox only').className).toBe('chip ol');
+    expect(within(latency).getByText('Inbox only').closest('a')).toBeNull();
+    // Any other filter shows as written, the one part in the code font, after the word filter.
     const written = within(rowOf(t, 'bad-filter')).getByText('operation:');
     expect(written.className).toBe('mono al-scope-f');
-    expect(written.closest('.al-scope')!.textContent).toBe('Filter operation:');
+    expect(written.closest('.al-scope')!.textContent).toBe('filter operation:');
     expect(written.closest('.chip')).toBeNull();
     // The footer counts the firing marks the rows carry: two, one of them on a muted alert.
     expect(t.getAllByRole('img', { name: /^Firing/ })).toHaveLength(2);
-    expect(foot()).toEqual(['7 alerts', '2 firing, 1 of them muted, 1 off']);
+    expect(foot()).toEqual(['7 alerts', '2 firing, 1 of them muted, 1 pending, 1 off']);
     // The tab counts the alerts, as every tab over a list does, not the ones firing; the status header is for a
     // screen reader only.
     expect(within(screen.getByRole('navigation', { name: 'Monitoring' })).getByRole('link', { name: 'Alerts 7' }).getAttribute('aria-current')).toBe('page');
@@ -202,32 +217,79 @@ describe('alerts table', () => {
     renderWithApp({ routes: routes({ list: [SUPPORT, LEGACY, MODEL] }), hash: '#/alerts' });
     const t = await table();
     const scopeOf = (name: string) => rowOf(t, name).querySelector('.al-scope')!;
-    expect(scopeOf('legacy-check').textContent).toBe('Operations legacy.*');
+    expect(scopeOf('legacy-check').textContent).toBe('operations legacy.*');
     expect(scopeOf('legacy-check').querySelector('.mono, .chip, a')).toBeNull();
-    expect(scopeOf('support-errors').textContent).toBe('Operation support.reply');
+    expect(scopeOf('support-errors').textContent).toBe('operation support.reply');
     // A model's name is a name: the kit's link sets it in the text face, as everywhere.
-    expect(scopeOf('model-latency').textContent).toBe('Model large-1');
+    expect(scopeOf('model-latency').textContent).toBe('model large-1');
     expect(within(rowOf(t, 'model-latency')).getByRole('link', { name: 'large-1' }).className).toBe('ent');
     // Both shapes share the classes, so one never sits in a box the other lacks.
     expect(scopeOf('legacy-check').className).toBe(scopeOf('support-errors').className);
   });
 
-  it('draws each channel chip with the icon of its type, and Inbox only with the inbox', async () => {
+  it('draws each channel as the tag of a record, its type in the tooltip, and Inbox only with the inbox', async () => {
     renderWithApp({ routes: [SETTINGS, ...routes()], hash: '#/alerts' });
     const t = await table();
     const row = rowOf(t, 'support-errors');
-    await waitFor(() => expect(within(row).getByText('ops-hook').closest('a')!.querySelector('svg')).not.toBeNull());
+    await waitFor(() => expect(within(row).getByText('ops-hook').closest('a')!.getAttribute('title')).toContain('Webhook'));
     for (const [channel, type] of [['ops-hook', 'Webhook'], ['pager', 'Slack channel']]) {
       const chip = within(row).getByText(channel).closest('a')!;
       expect(chip.querySelectorAll('svg')).toHaveLength(1);
-      expect(chip.getAttribute('title')).toBe(`${type}. Open Notifications`);
+      expect(chip.getAttribute('title')).toBe(`${type}. Open the channel`);
     }
-    // The two types have two icons.
+    // The icon is the kind's, a channel's, whatever its type: one shape for a chip that links to a record.
     const drawn = (channel: string) => within(row).getByText(channel).closest('a')!.querySelector('svg')!.innerHTML;
-    expect(drawn('ops-hook')).not.toBe(drawn('pager'));
+    expect(drawn('ops-hook')).toBe(drawn('pager'));
     expect(within(rowOf(t, 'shop-latency')).getByText('Inbox only').querySelector('svg')).not.toBeNull();
     // One channel, or none, has nothing to fold.
     expect(rowOf(t, 'shop-latency').querySelector('.al-rest')).toBeNull();
+  });
+
+  it('narrows the list by the status switch, in the address, beside the search and the filters', async () => {
+    const FINE: AlertStatus = { ...LATENCY, name: 'fine', states: [st('fine', '', 'ok', 900, before(40))] };
+    const { user } = renderWithApp({ routes: routes({ list: [...ALL, FINE] }), hash: '#/alerts' });
+    const t = await table();
+    const bar = within(screen.getByRole('toolbar', { name: 'Alerts' }));
+    const sw = within(bar.getByRole('group', { name: 'Filter by status' }));
+    // Each option counts the rows of its mark: a muted alert that fires is under Firing, as its red mark says.
+    expect(sw.getAllByRole('button').map((b) => b.textContent)).toEqual(['All 8', 'Firing 2', 'Pending 1', 'OK 1', 'Off 1']);
+    expect(sw.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('true');
+    // The amber mark's word is said, with what it means in the option's tooltip.
+    expect(sw.getByRole('button', { name: /^Pending/ }).getAttribute('title')).toBe('Pending: the rule holds, and has not held for as long as it must to fire.');
+
+    await user.click(sw.getByRole('button', { name: /^Firing/ }));
+    expect(window.location.hash).toBe('#/alerts?status=firing');
+    expect(listed(t)).toEqual(['support-errors', 'cost-spike']);
+    // Under the switch the footer is the count alone, of the rows shown.
+    expect(foot()).toEqual(['2 of 8 alerts']);
+
+    // A filter narrows the switch's rows and its counts, and the switch stays through it.
+    await user.type(search(), 'cost');
+    await waitFor(() => expect(listed(t)).toEqual(['cost-spike']));
+    expect(window.location.hash).toBe('#/alerts?status=firing&q=cost');
+    expect(sw.getAllByRole('button').map((b) => b.textContent)).toEqual(['All 1', 'Firing 1', 'Pending 0', 'OK 0', 'Off 0']);
+    // A row opens with both kept, and the switch leaves the page beside an open alert: only the search stays.
+    expect(t.getByRole('link', { name: 'cost-spike' }).getAttribute('href')).toBe('#/alerts/cost-spike?status=firing&q=cost');
+
+    await user.click(sw.getByRole('button', { name: /^Off/ }));
+    expect(window.location.hash).toBe('#/alerts?status=off&q=cost');
+    // No row is off and holds "cost": the filtered empty state, whose Clear filters takes the switch away too.
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(window.location.hash).toBe('#/alerts');
+    expect(listed(t)).toHaveLength(8);
+  });
+
+  it('reads the switch from the address, beside a filter by state', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts?status=pending&state=pending' });
+    const t = await table();
+    expect(listed(t)).toEqual(['shop-latency']);
+    expect(chips()).toEqual(['State is Pending']);
+  });
+
+  it('a status in the address the switch does not have is every alert', async () => {
+    renderWithApp({ routes: routes(), hash: '#/alerts?status=loud' });
+    expect(listed(await table())).toHaveLength(7);
+    expect(foot()[0]).toBe('7 alerts');
   });
 
   it('shows muted, off, not evaluated, bad filter and OK, each as the one status mark', async () => {
@@ -259,8 +321,10 @@ describe('alerts table', () => {
     // An alert whose series are fine reads OK, not the word of a call that succeeded.
     expect(mark('fine', 'OK').getAttribute('data-tone')).toBe('ok');
     expect(within(rowOf(t, 'support-errors')).queryByText('Muted')).toBeNull();
-    // No value is red: a number of this list is plain.
-    expect(screen.getByRole('table', { name: 'Alerts' }).querySelector('.dtbl-bad')).toBeNull();
+    // A value is red only on a row that fires, muted or not; one that is off keeps a plain chip.
+    expect([...screen.getByRole('table', { name: 'Alerts' }).querySelectorAll('.chip.fail')].map((c) => c.textContent)).toEqual(['62%', '80%']);
+    expect(rowOf(t, 'old-check').querySelector('.al-value .chip')!.className).toBe('chip');
+    expect(rowOf(t, 'fine').querySelector('.al-value .chip')!.className).toBe('chip');
     // An alert with no series has no value: the table's dash.
     expect(rowOf(t, 'new-check').querySelectorAll('.none').length).toBeGreaterThan(0);
     // No dot-and-word and no pill for a state: the kit's old Status draws .st and its Pill .pill.
@@ -478,23 +542,26 @@ describe('alert panel', () => {
     // The first rows are what the alert's row showed, under the list's own column names.
     expect([...rows.querySelectorAll('dt')].map((k) => k.textContent)).toEqual(['Value', 'Last change', 'Scope', 'By', 'Minimum calls', 'Holds for', 'Repeats', 'Channels']);
     const said = (key: string) => [...rows.querySelectorAll('dt')].find((k) => k.textContent === key)!.nextElementSibling as HTMLElement;
-    // The value now with its count of series, and when the state last changed: how long ago, then the minute.
-    expect(said('Value').textContent).toBe('62%2 series');
-    expect(said('Value').querySelector('.dtbl-bad')).toBeNull();
+    // The value now, the list's chip after its count of series, and when the state last changed: how long ago, then
+    // the minute. The newest event here is of another minute, so the row says the time alone.
+    expect(said('Value').textContent).toBe('2 series62%');
+    expect(said('Value').querySelector('.chip')!.className).toBe('chip fail');
     expect(said('Last change').textContent).toBe(`12 min ago${dateTime(before(12))}`);
     expect(said('Last change').querySelector('time')!.getAttribute('datetime')).toBe(before(12));
     // The scope is the list's: the kind, then the operation as a link to its page.
-    expect(said('Scope').textContent).toBe('Operation support.reply');
+    expect(said('Scope').textContent).toBe('operation support.reply');
     expect(within(said('Scope')).getByRole('link', { name: 'support.reply' }).getAttribute('href')).toBe('#/operations/support.reply');
     expect(rows.querySelector('.mono')).toBeNull();
     const details = rows.textContent!;
     for (const s of ['vendor', '20', '2 minutes', '4 hours']) expect(details).toContain(s);
-    // Each channel in Details is the list's chip, a link to Settings > Notifications.
+    // Each channel in Details is the list's tag, a link to the channel in Settings > Notifications.
     expect([...said('Channels').querySelectorAll('a')].map((c) => `${c.className}:${c.textContent}:${c.getAttribute('href')}`))
-      .toEqual(['chip:ops-hook:#/channels', 'chip:pager:#/channels']);
+      .toEqual(['chip ol:ops-hook:#/channels?edit=ops-hook', 'chip ol:pager:#/channels?edit=pager']);
     // The chart sits in the kit's chart card, and the events in a section of the kit's.
     const card = p.getByRole('heading', { name: 'Error rate by hour' }).closest('.cc')!;
     expect(card.textContent).toContain('The last 24 hours');
+    // The chart is over the rule's rows: a person sees what happened before the settings.
+    expect(card.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(p.getByRole('heading', { name: 'Events' }).closest('.fsec')).not.toBeNull();
 
     const thr = await p.findByText('Threshold 50%');
@@ -529,8 +596,14 @@ describe('alert panel', () => {
     expect(events.getAllByRole('listitem')).toHaveLength(20);
     const first = events.getAllByRole('listitem')[0];
     expect(first.textContent).toContain('fake-a');
-    expect(first.textContent).toContain('Pending to Firing');
-    expect(first.textContent).toContain('62% against 50%');
+    // An event says which state it left and which it entered beside the mark of the one entered, which the words
+    // make silent, and the value at that moment as the list's chip, plain: the mark has said the state.
+    const change = within(first).getByText('Pending to Firing');
+    expect([change.className, change.getAttribute('data-tone')]).toEqual(['si-w al-ev-c', 'fail']);
+    expect(change.querySelector('.si')!.getAttribute('aria-hidden')).toBe('true');
+    expect(within(first).getByText('62%').className).toBe('chip');
+    expect(first.querySelector('.al-ev2')!.textContent).toContain('62%against 50%');
+    expect(first.querySelector('time')!.getAttribute('datetime')).toBe(before(80));
     expect(within(first).getByText('ops-hook: ok').className).not.toContain('al-warn');
     expect(within(first).getByText('pager: HTTP 503').className).toContain('al-warn');
     // An empty answer is a channel with nothing to say, not a failure.
@@ -541,6 +614,23 @@ describe('alert panel', () => {
 
     await user.click(p.getByRole('button', { name: 'Close' }));
     expect(window.location.hash).toBe('#/alerts');
+  });
+
+  it('the last change says which state to which and the value then, from the event of that minute', async () => {
+    // The newest event is the change the list dates the alert's state from.
+    const changed: AlertEvent = { ...event(120), id: 121, from: 'pending', to: 'firing', value: 0.58, at: before(12) };
+    const events: FixtureRoute = { method: 'GET', path: /^\/admin\/v1\/alerts\/([^/]+)\/events$/, reply: () => ({ body: { events: [changed, event(119)] } }) };
+    renderWithApp({ routes: [events, ...routes()], hash: '#/alerts/support-errors' });
+    const p = await panel();
+    const rows = p.getByLabelText('Details');
+    const last = [...rows.querySelectorAll('dt')].find((k) => k.textContent === 'Last change')!.nextElementSibling as HTMLElement;
+    await waitFor(() => expect(last.querySelector('.al-change')).not.toBeNull());
+    // The states in the kit's words, the value at that moment as the list's chip, then how long ago, quiet, with
+    // the minute in its tooltip.
+    expect(last.querySelector('.al-change')!.textContent).toBe('Pending to Firing at 58%');
+    expect(within(last).getByText('58%').className).toBe('chip');
+    const time = last.querySelector('time')!;
+    expect([time.textContent, time.getAttribute('datetime'), time.getAttribute('title'), time.className]).toEqual(['12 min ago', before(12), dateTime(before(12)), 'al-at']);
   });
 
   it('load more sends before', async () => {
@@ -659,11 +749,15 @@ describe('alert panel', () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
 
-    // The app mutes for 1 hour up to 24 hours, nothing longer.
-    const mutes = p.getAllByRole('button', { name: /^Mute / }).map((b) => b.textContent);
-    expect(mutes).toEqual(['Mute 1 h', 'Mute 4 h', 'Mute 24 h']);
+    // Mute is one button, at the end of the line that says the state, over a menu of the spans: the app mutes for
+    // 1 hour up to 24 hours, nothing longer.
+    const acts = screen.getByRole('complementary', { name: 'support-errors' }).querySelector('.al-top > .al-acts')!;
+    expect(within(acts as HTMLElement).getAllByRole('button').map((b) => b.textContent)).toEqual(['Mute', 'Disable']);
+    await user.click(p.getByRole('button', { name: 'Mute' }));
+    expect(within(p.getByRole('menu', { name: 'Mute for' })).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['1 hour', '4 hours', '24 hours']);
 
-    await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
+    await user.click(p.getByRole('menuitem', { name: '1 hour' }));
+    expect(p.queryByRole('menu')).toBeNull();
     await user.type(p.getByLabelText('Note (optional)'), 'quiet night');
     const listsBefore = lists(calls).length;
     // The page's one filled button is New alert: the note's Save is an outline button.
@@ -710,7 +804,7 @@ describe('alert panel', () => {
   it('a mute with an empty note is sent with no header and no mute reason', async () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
-    await user.click(p.getByRole('button', { name: 'Mute 4 h' }));
+    await muteFor(user, p, '4 hours');
     expect(p.getByLabelText('Note (optional)').getAttribute('placeholder')).toBe('Why, for whoever reads the history');
     await user.click(p.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
@@ -724,7 +818,7 @@ describe('alert panel', () => {
   it('a note of only spaces is sent as none, and is no mute reason', async () => {
     const { calls, user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();
-    await user.click(p.getByRole('button', { name: 'Mute 1 h' }));
+    await muteFor(user, p, '1 hour');
     await user.type(p.getByLabelText('Note (optional)'), '   ');
     await user.click(p.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
@@ -748,7 +842,7 @@ describe('alert panel', () => {
     const conflict = () => ({ status: 409, body: { error: { code: 'conflict', message: 'alert support-errors is at version 8, not 7' } } });
     const { calls, user } = renderWithApp({ routes: routes({ put: conflict }), hash: '#/alerts/support-errors' });
     const p = await panel();
-    await user.click(p.getByRole('button', { name: 'Mute 24 h' }));
+    await muteFor(user, p, '24 hours');
     await user.type(p.getByLabelText('Note (optional)'), 'deploy');
     const listsBefore = lists(calls).length;
     await user.click(p.getByRole('button', { name: 'Save' }));
@@ -800,7 +894,7 @@ describe('alert panel', () => {
     expect(p.getByText(/Muted until .*: planned backfill/)).toBeTruthy();
     expect(await p.findByText(/percent change against the previous window/)).toBeTruthy();
     expect(p.queryByText(/^Threshold/)).toBeNull(); // a compare alert's threshold is a change, so no line
-    expect(p.queryByRole('button', { name: /^Mute / })).toBeNull();
+    expect(p.queryByRole('button', { name: 'Mute' })).toBeNull();
     await user.click(p.getByRole('button', { name: 'Unmute' }));
     await user.type(p.getByLabelText('Note (optional)'), 'backfill done');
     await user.click(p.getByRole('button', { name: 'Save' }));
@@ -831,7 +925,7 @@ describe('alert panel', () => {
     renderWithApp({ routes: [READER, ...routes()], hash: '#/alerts/support-errors' });
     const p = await panel();
     await p.findByRole('list', { name: 'Events' });
-    for (const name of ['Mute 1 h', 'Disable', 'Edit', 'Unmute', 'Enable']) expect(p.queryByRole('button', { name })).toBeNull();
+    for (const name of ['Mute', 'Disable', 'Edit', 'Unmute', 'Enable']) expect(p.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New alert' })).toBeNull();
   });
 
@@ -1109,7 +1203,7 @@ describe('alert panel', () => {
     const p = await panel('cost-spike');
     const top = screen.getByRole('complementary', { name: 'cost-spike' }).querySelector('.al-top')!;
     // The state is said once: the mark and its words. No amber pill repeats it beside the red mark.
-    expect([...top.children].map((c) => `${c.className}:${c.textContent}`)).toEqual(['si-w:Firing, muted', 'chip:Warning']);
+    expect([...top.children].map((c) => `${c.className}:${c.textContent}`)).toEqual(['si-w:Firing, muted', 'chip:Warning', 'al-acts al-acts-top:UnmuteDisable']);
     expect(top.querySelector('.chip.warn')).toBeNull();
     // Details says where the alert goes when it names no channel.
     expect(p.getByLabelText('Details').textContent).toContain('Inbox only');
