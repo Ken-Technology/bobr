@@ -5,6 +5,7 @@
 // project, or one person) and its charts. bobr's seven presets are not stored, and their names are reserved.
 // A dashboard is named as every saved view is: ui/ViewPicker's viewSlug keeps it, viewWords shows it.
 import { api, ApiError } from '../../api/client';
+import type { components } from '../../api/schema';
 import { viewWords } from '../../ui/ViewPicker';
 import type { SavedView, ViewList } from '../analytics/analytics';
 import { type Dashboard, type DashboardChart, keyed, PRESET_NAMES } from './presets';
@@ -14,8 +15,9 @@ export const MAX_CHARTS = 24;
 
 // Stored is a dashboard as it is kept. shared is the project's: everyone sees it, and who may change the
 // project may change it. One that is not shared is the person's own. updatedAt is the updated_at it was read
-// with, as the server wrote it: a save that names it is refused when the dashboard was stored again since.
-// One that was never read (a new one, a deleted one put back) has none, and its save replaces what is there.
+// with, as the server wrote it: a save or a delete that names it is refused when the dashboard was stored again
+// since. One that was never read (a new one, a deleted one put back) has none: createDashboard stores it, and only
+// when no dashboard of the name is there.
 export interface Stored { name: string; shared: boolean; charts: DashboardChart[]; updatedAt?: string }
 
 // stored is a view of page dashboard as the page holds it. A dashboard saved with no chart comes back with no
@@ -64,6 +66,30 @@ export function saveDashboard(s: Stored): Promise<SavedView> {
   return api.send<SavedView>('PUT', pathOf(s), {
     page: 'dashboard', query: {}, charts: s.charts, ...(s.updatedAt ? { expected_updated_at: s.updatedAt } : {}),
   });
+}
+
+// Taken is a dashboard that was not made because its name was taken since the page read the list: the message
+// says what has the name now.
+export class Taken extends Error {}
+
+// createDashboard stores a dashboard that is not there yet: a new one, or a deleted one put back. The server
+// stores it only when no view of that name and owner exists (expected_absent), so a dashboard someone else made
+// under the name since this page read the list keeps its charts: a view has no history to bring them back from.
+// Refused (409), the list is read again to say what has the name, with a Taken.
+export async function createDashboard(s: Pick<Stored, 'name' | 'shared' | 'charts'>): Promise<SavedView> {
+  try {
+    return await api.send<SavedView>('PUT', pathOf(s), { page: 'dashboard', query: {}, charts: s.charts, expected_absent: true });
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 409) throw e;
+  }
+  const label = viewWords(s.name);
+  const { views } = await api.get<ViewList>('/admin/v1/views');
+  // The list holds the project's views and the person's own, so a view with an owner is theirs.
+  const now = views.find((v) => v.name === s.name && (v.owner === '') === s.shared);
+  if (now && now.page !== 'dashboard') {
+    throw new Taken(`${label} is ${now.page === 'analytics' ? 'a saved chart view' : `a view of the ${now.page} page`} now. Pick another name.`);
+  }
+  throw new Taken(`A dashboard named ${label} exists now.`);
 }
 
 // A Change is one change to a dashboard's charts: the list after it, from the list the dashboard holds now. It
@@ -157,8 +183,23 @@ export async function changeDashboard(s: Stored, change: Change): Promise<Stored
   }
 }
 
-export function deleteDashboard(s: Pick<Stored, 'name' | 'shared'>): Promise<unknown> {
-  return api.send('DELETE', pathOf(s));
+// Deleted is what a delete answers: the view as it was stored when it went, which is what an Undo puts back.
+export type Deleted = components['schemas']['ViewDeleted'];
+
+// deleteDashboard deletes the dashboard and answers it as it was stored. With updatedAt the server deletes only the
+// dashboard that was read: when someone stored it again since, it stays (409) and the person is told, with an
+// Outdated, so a delete never takes a chart with it that the page did not show.
+export async function deleteDashboard(s: Pick<Stored, 'name' | 'shared'> & { updatedAt?: string }): Promise<Deleted> {
+  try {
+    return await api.send<Deleted>('DELETE', pathOf({ name: s.name, shared: false }), undefined, {
+      query: { shared: s.shared ? 'true' : undefined, expected_updated_at: s.updatedAt },
+    });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) {
+      throw new Outdated(`Someone changed the dashboard ${viewWords(s.name)} since this page read it. Look at what it holds now, then delete it again.`);
+    }
+    throw e;
+  }
 }
 
 // moved is the list with the item at from put at to; a place outside the list leaves it as it is.

@@ -17,19 +17,22 @@ import { type DashAddress, dashHref } from './address';
 import { type AdHoc, Board } from './Board';
 import { type ChartDef, type DashboardChart, keyed } from './presets';
 import {
-  added, type Change, changeDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, nameProblem, Outdated, placeOf, putBack, removed, replaced, saveDashboard,
-  shifted, type Stored,
+  added, type Change, changeDashboard, createDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, nameProblem, Outdated, placeOf, putBack, removed, replaced,
+  shifted, type Stored, Taken,
 } from './store';
 
 const said = (e: unknown, fallback: string): string => (e instanceof Error ? e.message : fallback);
 
 // New dashboard asks for a name, and who sees it, on a small dialog: one field is no sheet's worth. A person
-// types plain words; the store keeps viewSlug of them and every page shows viewWords of that.
-export function NewDashboard({ views, me, canShare, onMade }: {
+// types plain words; the store keeps viewSlug of them and every page shows viewWords of that. The name is checked
+// against the list the page read, and the server stores the dashboard only when the name is still free: when
+// someone took it since, the dialog says so and the list is read again, so the page shows what has it.
+export function NewDashboard({ views, me, canShare, onMade, onChanged }: {
   views: SavedView[];
   me: string;
   canShare: boolean; // the person may change the project, so may make a dashboard everyone sees
   onMade(name: string): void;
+  onChanged?(): void; // the list is not what the page read: read it again
 }): ReactElement {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
@@ -50,7 +53,7 @@ export function NewDashboard({ views, me, canShare, onMade }: {
     const problem = nameProblem(name, shared && canShare, views, me);
     if (problem) return setError(problem);
     setBusy(true);
-    saveDashboard({ name, shared: shared && canShare, charts: [] }).then(() => {
+    createDashboard({ name, shared: shared && canShare, charts: [] }).then(() => {
       setBusy(false);
       close();
       // The address first, then the word: the toast is read on the page it leads to.
@@ -59,6 +62,7 @@ export function NewDashboard({ views, me, canShare, onMade }: {
     }, (e: unknown) => {
       setBusy(false);
       setError(said(e, 'The dashboard was not created.'));
+      if (e instanceof Taken) onChanged?.();
     });
   };
   return (
@@ -212,26 +216,37 @@ export function OwnBoard({ stored: read, address, tabs, views, canEdit, onChange
   const add = (
     <Button variant="primary" icon="plus" disabled={full} title={full ? `A dashboard holds at most ${MAX_CHARTS} charts.` : undefined} onClick={() => setAdding(-1)}>Add chart</Button>
   );
+  // remove deletes the dashboard as the page last stored or read it: the delete names that updated_at, so when a
+  // colleague stored it again since, nothing is deleted, the dialog says so and the list is read again, and the
+  // person decides on what the dashboard holds now.
   const remove = () => {
     setBusy(true);
-    deleteDashboard(stored).then(() => {
+    setError('');
+    const was = held.current;
+    deleteDashboard(was).then((gone) => {
       // The address first, then the word: the toast is read on the page it leads to. Overview keeps the range and the filter.
       navigate(dashHref({ ...address, name: 'overview', group: undefined, chart: undefined, add: undefined, edit: undefined }));
       onChanged();
+      // What the server deleted, as it was stored: Undo puts back that, not the list this page held.
+      const charts = gone.view ? gone.view.charts ?? [] : was.charts;
       toast({
         message: `Deleted the dashboard ${label}.`,
         action: {
           label: 'Undo',
-          // Put back as a new dashboard, with the charts it last held: there is none to have been stored since.
-          run: () => void saveDashboard({ name: stored.name, shared: stored.shared, charts: held.current.charts }).then(() => {
+          // Put back as a new dashboard: when someone made one under the name since, theirs stays and the page shows it.
+          run: () => void createDashboard({ name: was.name, shared: was.shared, charts }).then(() => {
             onChanged();
             toast(`Put back the dashboard ${label}.`);
-          }, (e: unknown) => toast({ message: said(e, 'The dashboard was not put back.'), tone: 'fail' })),
+          }, (e: unknown) => {
+            if (e instanceof Taken) onChanged();
+            toast({ message: e instanceof Taken ? `${e.message} The deleted one was not put back.` : said(e, 'The dashboard was not put back.'), tone: 'fail' });
+          }),
         },
       });
     }, (e: unknown) => {
       setBusy(false);
       setError(said(e, 'The dashboard was not deleted.'));
+      if (e instanceof Outdated) onChanged();
     });
   };
 

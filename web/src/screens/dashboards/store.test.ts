@@ -8,8 +8,8 @@ import type { SavedView } from '../analytics/analytics';
 import { viewFixtures } from '../analytics/fixtures';
 import type { DashboardChart } from './presets';
 import {
-  added, changeDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed, replaced, saveDashboard, shifted,
-  type Stored, storedOf, takenElsewhere,
+  added, changeDashboard, createDashboard, dashboardOf, deleteDashboard, MAX_CHARTS, moved, nameProblem, Outdated, placeOf, putBack, removed, replaced,
+  saveDashboard, shifted, type Stored, storedOf, Taken, takenElsewhere,
 } from './store';
 
 const ME = 'ana@example.com';
@@ -68,12 +68,52 @@ describe("the project's own dashboards", () => {
     await deleteDashboard({ name: 'mine', shared: false });
     // One that was read names the updated_at it was read with, as it came: the server refuses the save when it moved.
     await saveDashboard({ name: 'mine', shared: false, charts: [chart], updatedAt: '2026-11-24T00:00:00.123456Z' });
+    // A new one says so: the server stores it only when no dashboard of the name is there.
+    await createDashboard({ name: 'support team', shared: true, charts: [] });
+    // A delete names the updated_at that was read too, in the address, beside shared for the project's.
+    await deleteDashboard({ name: 'support team', shared: true, updatedAt: '2026-11-24T00:00:00.123456+01:00' });
     expect(sent.map((r) => [r.method, r.path, r.query.toString(), r.body ? JSON.parse(r.body) : undefined])).toEqual([
       ['PUT', '/admin/v1/views/support%20team?shared=true', '', { page: 'dashboard', query: {}, charts: [chart] }],
       ['PUT', '/admin/v1/views/mine', '', { page: 'dashboard', query: {}, charts: [] }],
       ['DELETE', '/admin/v1/views/mine', '', undefined],
       ['PUT', '/admin/v1/views/mine', '', { page: 'dashboard', query: {}, charts: [chart], expected_updated_at: '2026-11-24T00:00:00.123456Z' }],
+      ['PUT', '/admin/v1/views/support%20team?shared=true', '', { page: 'dashboard', query: {}, charts: [], expected_absent: true }],
+      ['DELETE', '/admin/v1/views/support%20team', 'shared=true&expected_updated_at=2026-11-24T00%3A00%3A00.123456%2B01%3A00', undefined],
     ]);
+  });
+
+  it('are made only under a name no one took since the list was read, and say what has it now', async () => {
+    // The list this page read had no Team; someone else stored the project's dashboard Team, with a chart, since.
+    const stored = [view('team', '', 'dashboard', [chart]), view('errs', ME, 'traces')];
+    setTransport(fixtureTransport(viewFixtures(stored)));
+    const refused = await createDashboard({ name: 'team', shared: true, charts: [] }).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(Taken);
+    expect((refused as Error).message).toBe('A dashboard named Team exists now.');
+    // Their chart is still there: nothing was stored over it.
+    expect(stored[0].charts).toEqual([chart]);
+    // A view of another page that took the name is named as what it is.
+    const other = await createDashboard({ name: 'errs', shared: false, charts: [] }).catch((e: unknown) => e);
+    expect(other).toBeInstanceOf(Taken);
+    expect((other as Error).message).toBe('Errs is a view of the traces page now. Pick another name.');
+    // A free name is stored, and one's own beside the project's of the same name.
+    expect((await createDashboard({ name: 'new-one', shared: true, charts: [] })).owner).toBe('');
+    expect((await createDashboard({ name: 'team', shared: false, charts: [chart] })).owner).toBe(ME);
+  });
+
+  it('are deleted only as they were read, and the delete answers what was stored', async () => {
+    const stored = [view('team', '', 'dashboard', [chart])];
+    setTransport(fixtureTransport(viewFixtures(stored)));
+    const mine = storedOf(stored, ME)[0];
+    // Someone else adds a chart: the delete that names what this page read is refused, and both charts stay.
+    stored[0] = { ...stored[0], charts: [chart, { ...chart, title: 'Errors' }], updated_at: '2026-11-24T00:05:00Z', updated_by: 'bo@example.com' };
+    const refused = await deleteDashboard(mine).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(Outdated);
+    expect((refused as Error).message).toBe('Someone changed the dashboard Team since this page read it. Look at what it holds now, then delete it again.');
+    expect(stored[0].charts).toHaveLength(2);
+    // Read again, it is deleted, and the answer holds both charts: what an Undo puts back.
+    const gone = await deleteDashboard(storedOf(stored, ME)[0]);
+    expect(gone.view?.charts?.map((c) => c.title)).toEqual(['Calls', 'Errors']);
+    expect(stored).toEqual([]);
   });
 
   it('move a chart to another place', () => {
