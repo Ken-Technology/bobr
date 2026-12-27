@@ -60,7 +60,7 @@ export interface CallColumnsOptions {
 export function callColumns({ href, days, open, onToggle }: CallColumnsOptions): Column<CallGroup>[] {
   return [
     // The icon column is as narrow as its icon, so its header is for a screen reader and the columns menu.
-    { key: 'status', header: <span className="calls-sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
+    { key: 'status', header: <span className="sr">Status</span>, label: 'Status', icon: true, keep: true, hideable: false,
       cell: (g) => <StatusMark value={g.latest.status} /> },
     { key: 'operation', header: 'Operation', keep: true, hideable: false,
       cell: (g) => {

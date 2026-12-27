@@ -6,7 +6,6 @@
 .calls-page{display:flex;flex-direction:column;flex:1;min-height:0}
 /* the list: the kit's toolbar, list body and table, as on Traces. A call's name is one line, cut with an ellipsis
    at 320px (its tooltip holds all of it), so one long operation cannot push the other columns off the screen. */
-.calls-page .calls-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .calls-page .calls-name{display:flex;align-items:center;gap:8px;min-width:0}
 .calls-page .calls-name > :first-child{min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .calls-page .calls-lk{display:inline-flex;flex:none;color:var(--muted)}
