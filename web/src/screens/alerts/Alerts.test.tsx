@@ -747,6 +747,27 @@ describe('alert panel', () => {
     expect(screen.queryByRole('button', { name: 'New alert' })).toBeNull();
   });
 
+  it("has the bar every peek has: Copy link, which copies the alert's address, and none for a name no alert has", async () => {
+    const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
+    const p = await panel();
+    const bar = [...(await screen.findByRole('complementary', { name: 'support-errors' })).querySelectorAll('.ph button')].map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    // Back (drawn where the peek covers its list), Previous and Next, then the alert's own action, Copy link and Close.
+    expect(bar).toEqual(['Back to the list', 'Previous', 'Next', 'Edit', 'Copy link', 'Close']);
+    const written: string[] = [];
+    vi.spyOn(navigator.clipboard, 'writeText').mockImplementation((text) => {
+      written.push(text);
+      return Promise.resolve();
+    });
+    await user.click(p.getByRole('button', { name: 'Copy link' }));
+    expect(await screen.findByText('Copied the link.')).toBeTruthy();
+    expect(written).toEqual([window.location.href]);
+    expect(written[0]).toMatch(/#\/alerts\/support-errors$/);
+    window.location.hash = '#/alerts/ghost';
+    const gone = await screen.findByRole('complementary', { name: 'ghost' });
+    expect(await within(gone).findByText('No alert named ghost')).toBeTruthy();
+    expect(within(gone).queryByRole('button', { name: 'Copy link' })).toBeNull();
+  });
+
   it('edit opens the alert form over the panel', async () => {
     const { user } = renderWithApp({ routes: routes(), hash: '#/alerts/support-errors' });
     const p = await panel();

@@ -21,6 +21,7 @@ import { type KeyboardEvent, type ReactElement, type ReactNode, useEffect, useId
 import type { ApiObject, SettingsSpec } from '../../api/types';
 import { count } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { copyText } from '../../ui/copyByField';
 import { Icon, IconButton, Segmented } from '../../ui/kit';
 import { StatusMark } from '../../ui/StatusIcon';
 import { toast } from '../../ui/Toast';
@@ -50,13 +51,12 @@ const VIEWS: { value: TraceLayout; label: ReactNode; title: string }[] = [
 // NO_STEPS is what a trace with no step stored says, on its page and beside its list.
 export const NO_STEPS = { title: 'No steps yet', body: 'Steps are stored as they arrive, so a trace that just started can be empty for a moment.' };
 
-// copyLink puts the address of the page on the clipboard and says so, or says it could not.
+// copyLink puts the address of the page on the clipboard and says so, or says it could not: by the kit's copy, which
+// falls back on a field nobody sees where the page has no clipboard (plain http) or the browser refused it.
 export function copyLink() {
   const done = () => toast('Copied the link to this trace.');
   const failed = () => toast({ message: 'Could not copy the link. Copy it from the address bar.', tone: 'fail' });
-  const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
-  if (!clipboard?.writeText) failed();
-  else clipboard.writeText(location.href).then(done, failed);
+  void copyText(location.href).then((ok) => (ok ? done() : failed()));
 }
 
 // TraceNotes says what to know before trusting a trace's numbers: its summary was built on the read, because the

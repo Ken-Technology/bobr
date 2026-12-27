@@ -221,6 +221,29 @@ describe('Peek', () => {
     expect(onCopyLink).toHaveBeenCalledTimes(1);
   });
 
+  it('draws its menu, the actions it is given as data, as small buttons before Copy link', async () => {
+    const user = userEvent.setup();
+    const edit = vi.fn();
+    render(
+      <Peek title="support-errors" onClose={nothing} link actions={<button type="button">Mute</button>}
+        menu={[{ key: 'edit', label: 'Edit', run: edit }, { key: 'revert', label: 'Revert', icon: 'undo', run: nothing, disabled: true, reason: 'Only an admin can revert.' }]}>
+        x
+      </Peek>,
+    );
+    const bar = document.querySelector<HTMLElement>('.peek .ph')!;
+    expect([...bar.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Mute', 'Edit', 'Revert', 'Copy link', 'Close']);
+    // In the bar an action is its word, as a screen's own button there is: the icon is the menu row's.
+    const button = within(bar).getByRole('button', { name: 'Edit' });
+    expect(button.className).toBe('btn out sm');
+    expect(within(bar).getByRole('button', { name: 'Revert' }).querySelector('svg')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    await user.click(button);
+    expect(edit).toHaveBeenCalledTimes(1);
+    // One that is off says why.
+    const off = within(bar).getByRole('button', { name: 'Revert' }) as HTMLButtonElement;
+    expect([off.disabled, off.title]).toEqual([true, 'Only an admin can revert.']);
+  });
+
   it('draws an id that is a node as it is, and leaves out what it was not given', () => {
     const { rerender } = render(<Peek title="A cached answer" onClose={nothing} idChip={<IdChip value="key_4c1e9a02" label="key id" />}>x</Peek>);
     expect(screen.getByRole('button', { name: 'Copy the key id key_4c1e9a02' }).parentElement!.className).toBe('pk-id');
@@ -249,18 +272,16 @@ describe('Peek', () => {
     expect(document.querySelector('.peek .ph .pk-meta')).toBeNull();
   });
 
-  it('gives way in order when the bar is narrow: keys, the facts last first, the id chip, the position, action labels, and the title last', async () => {
+  it('gives way in order when the bar is narrow: the facts last first, the keys, the id chip, the position, action labels, and the title last', async () => {
     const css = await sheet('peek.css');
     // The title's place is a size container: what goes follows the peek's own width, not the window's.
     expect(css).toMatch(/\.peek \.ph-t\{display:flex;align-items:center;gap:2px;flex:1 1 0;min-width:min\(240px,50%\);[^}]*container-type:inline-size/);
-    // A 452px peek beside its list (its title's place is about 370px) keeps the position, "2 of 46": the keys go
-    // first, under 520px; the facts and the id chip under 340px; the position only under 280px.
+    // No width takes the keys: K and J stand beside Previous and Next in every peek whose bar has room for them, a
+    // 452px peek beside its list too, where a rule by width (under 520px) hid them whatever the title's length.
+    // The facts and the id chip go under 340px, the position only under 280px.
     const wide = css.slice(css.indexOf('@media (min-width:768px){\n  @container'));
     expect(wide.slice(0, wide.indexOf('\n}\n') + 2)).toBe([
       '@media (min-width:768px){',
-      '  @container (max-width:519px){',
-      '    .pk-keys{display:none}',
-      '  }',
       '  @container (max-width:339px){',
       '    .pk-meta,.pk-id{display:none}',
       '  }',
@@ -269,11 +290,17 @@ describe('Peek', () => {
       '  }',
       '}',
     ].join('\n'));
+    expect(css).not.toMatch(/@container[^{]*\{\s*\.pk-keys/);
+    // A key is whole or gone, as a fact is: its box is 1px wider than the key, so the bar's rounding does not take
+    // it, and it gives way as soon as the bar is short of room, a million times before the id chip and the title
+    // do and a million times after the facts. So the title is never cut while a key shows.
+    expect(css).toContain('.pk-keys{flex:0 1000000 23px;font-weight:400}');
+    expect(css).toContain('.pk-keys > *{width:20px;padding:0;margin:0 4px 0 -2px}');
     expect(css).not.toContain('@container (max-width:439px)');
     // The facts are parts of one line that wraps what does not fit onto a line that is not shown: each is whole
     // or gone, the last first, so the time (the first) is the last to go. The box gives way before the id chip.
     expect(css).toContain('.pk-go{display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;flex:0 1 auto;height:28px;min-width:0;overflow:hidden}');
-    expect(css).toContain('.pk-meta{flex-shrink:1000000}');
+    expect(css).toContain('.pk-meta{flex-shrink:1000000000000}');
     expect(css).toContain('.pk-meta > span{display:contents;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}');
     expect(css).toContain('.pk-meta > span > *{flex:none;margin-left:8px}');
     // The id chip is cut down to 56px before the title is cut at all, and the title may be cut to nothing.
@@ -287,15 +314,18 @@ describe('Peek', () => {
     expect(await sheet('kit.css')).toMatch(/\.ibtn\{[^}]*flex:none\}/);
   });
 
-  it('gives a phone a bar of two lines: the id and the meta under the title, text actions whole and 36px tall', async () => {
+  it('gives a phone a bar of two lines: the id and the meta under the title, and a text action on the title\'s line, whole and 36px tall', async () => {
     const css = await sheet('peek.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
     expect(phone).toContain('.peek .ph{flex-wrap:wrap;align-items:flex-start;height:auto;min-height:48px;');
     expect(phone).toContain('.pk-keys,.pk-pos,.pk-link{display:none}');
     expect(phone).toContain('.pk-brk{display:block;flex-basis:100%;height:0}');
-    // Two text actions were 20px stubs showing only an ellipsis: on a phone they have a line of their own.
+    // A text action stays on the title's line, with the icons: an opened alert had Edit alone on a line of its own
+    // under the title. It is whole there, never a stub, and the title beside it is what is cut.
+    expect(phone).toMatch(/\.peek \.ph > \.btn\{flex:none;height:36px;min-height:36px;margin:2px 0 0 4px;padding:0 12px\}/);
+    expect(phone).not.toMatch(/\.peek \.ph > \.btn\{[^}]*order:/);
+    // Only a picker (a chart's range, as wide as its value) takes the line after.
     expect(phone).toContain('.pk-ab{display:block;flex-basis:100%;height:0;order:2}');
-    expect(phone).toMatch(/\.peek \.ph > \.btn\{order:3;flex:0 1 auto;height:36px;min-height:36px;/);
     expect(phone).toContain('.peek .ph .ibtn{width:40px;height:40px}');
     // Every fact is shown there, on as many lines as they take, and a long one is cut inside its line.
     expect(phone).toContain('.pk-meta{order:1;margin:2px 0 8px;line-height:22px;height:auto;min-height:22px}');
@@ -374,6 +404,30 @@ describe('Peek on a phone', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Copy link' }));
     expect(onCopyLink).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('folds its menu into More, before Copy link: no action has a line of its own under the title', async () => {
+    onPhone();
+    const user = userEvent.setup();
+    const edit = vi.fn();
+    render(<Peek title="support-errors" onClose={nothing} link menu={[{ key: 'edit', label: 'Edit', run: edit }]}>x</Peek>);
+    const bar = screen.getByRole('complementary', { name: 'support-errors' }).querySelector<HTMLElement>('.ph')!;
+    // The bar holds icons only: the title has the rest of its line.
+    expect(bar.querySelector('.btn')).toBeNull();
+    expect([...bar.querySelectorAll('.ibtn')].map((b) => b.getAttribute('aria-label'))).toEqual(['More', 'Close']);
+    await user.click(within(bar).getByRole('button', { name: 'More' }));
+    expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Edit', 'Copy link']);
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('has a More menu for its menu alone, with no link to copy', async () => {
+    onPhone();
+    const user = userEvent.setup();
+    render(<Peek title="support-errors" onClose={nothing} menu={[{ key: 'edit', label: 'Edit', run: nothing }]}>x</Peek>);
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Edit']);
   });
 
   it('says "Copied the link." itself once the screen\'s copy settles, and that it could not when the copy is refused', async () => {

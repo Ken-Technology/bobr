@@ -12,8 +12,8 @@
 import { Children, createContext, Fragment, type HTMLAttributes, isValidElement, type ReactElement, type ReactNode, useContext, useId, useLayoutEffect, useState } from 'react';
 import { usePhone } from '../lib/usePhone';
 import { copyByField, copyText } from './copyByField';
-import { Icon, IconButton, IdChip, Kbd, Panel } from './kit';
-import { MoreMenu } from './MoreMenu';
+import { Button, Icon, IconButton, IdChip, Kbd, Panel } from './kit';
+import { type MoreItem, MoreMenu } from './MoreMenu';
 import { toast } from './Toast';
 import '../styles/peek.css';
 
@@ -66,12 +66,18 @@ const InLayout = createContext(false);
 // is) and meta (a start time, a user); then, at the right, the caller's actions, Copy link (with link or
 // onCopyLink), the link to the full page (with expandHref) and Close. meta is one fact or several: each
 // element in it, and each run of text, is a part of the bar of its own, the one that matters most first.
-// When the bar is too narrow the keys go first; then the facts, one at a time, the last first; then the id
-// chip, cut to its first letters and then gone; and only then the position, so a 452px peek beside its
-// list still says "2 of 46". After that the labels of the actions are cut, and last the title, with an
-// ellipsis. Close never leaves the bar. On a phone the id chip and the facts sit under the title, full
-// size, text actions and a picker among the actions (a RangeChip) on the line after, and Copy link is a row
-// of a More menu at the end of the bar, where its icon has no room. A peek in a layout starts at the top of
+// Every peek's bar is this one, at every width: K and J stand beside previous and next wherever the bar has
+// room for them, a 452px peek beside its list included. When the bar is too narrow the facts go first, one at
+// a time, the last first; then the keys, before the title is cut at all; then the id chip, cut to its first
+// letters and then gone; and only then the position, so a narrow peek still says "2 of 46". After that the
+// labels of the actions are cut, and last the title, with an ellipsis. Close never leaves the bar.
+// menu is the peek's own actions as data (Edit, Revert, Undo): each is a small button in the bar, before Copy
+// link, and on a phone a row of the More menu at the end of the bar, before Copy link's row, so no action
+// stands alone on a line under the title. actions is for what is no plain action, a picker or a menu of the
+// screen's own; a text button passed there stays on the title's line on a phone, whole.
+// On a phone the id chip and the facts sit under the title, full size, a picker among the actions (a
+// RangeChip, as wide as its value) on the line after, and Copy link is a row of the More menu, where its icon
+// has no room. A peek in a layout starts at the top of
 // a phone's screen: the page's header is not drawn while it covers the list (styles/peek.css).
 // link has the peek copy the link itself and say so: true is the address of the page, which holds the open
 // object, and a string is that address. It copies as the id chip beside it does: by the browser's clipboard, and
@@ -93,7 +99,7 @@ const InLayout = createContext(false);
 // data-active, which is the row shown last, not the one first opened; with no such row, to what had the
 // focus on open. Where the peek covers its list (below 1150px) the row takes the focus as soon as the list
 // is drawn again.
-export function Peek({ title, onClose, onPrev, onNext, position, expandHref, actions, status, idChip, meta, link, onCopyLink, size = 'md', children, className, ...rest }: {
+export function Peek({ title, onClose, onPrev, onNext, position, expandHref, actions, menu, status, idChip, meta, link, onCopyLink, size = 'md', children, className, ...rest }: {
   title: ReactNode;
   onClose(): void;
   onPrev?(): void;
@@ -101,6 +107,7 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
   position?: string;
   expandHref?: string;
   actions?: ReactNode;
+  menu?: MoreItem[];
   status?: ReactNode;
   idChip?: ReactNode;
   meta?: ReactNode;
@@ -173,6 +180,9 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
       byField();
     }
   };
+  // On a phone the peek's own actions and Copy link are the rows of one More menu.
+  const own = menu ?? [];
+  const folded: MoreItem[] = phone ? [...own, ...(copies ? [{ key: 'copy-link', label: 'Copy link', icon: 'link' as const, run: copyLink }] : [])] : [];
   const moves = Boolean(onPrev || onNext || position);
   const has = (v: ReactNode) => v !== undefined && v !== null && v !== false && v !== '';
   const facts = factsOf(meta);
@@ -207,13 +217,16 @@ export function Peek({ title, onClose, onPrev, onNext, position, expandHref, act
         <>
           <span className="pk-ab" />
           {actions}
+          {!phone && own.map((m) => (
+            <Button key={m.key} size="sm" variant={m.danger ? 'danger' : 'outline'} disabled={m.disabled} title={m.disabled ? m.reason : undefined} onClick={m.run}>{m.label}</Button>
+          ))}
           {copies && !phone && <IconButton icon="link" label="Copy link" className="pk-link" onClick={copyLink} />}
           {expandHref && (
             <a className="ibtn pk-full" href={expandHref} aria-label="Open full page" title="Open full page">
               <Icon name="expand" />
             </a>
           )}
-          {copies && phone && <MoreMenu items={[{ key: 'copy-link', label: 'Copy link', icon: 'link', run: copyLink }]} />}
+          {folded.length > 0 && <MoreMenu items={folded} />}
         </>
       }
     >
