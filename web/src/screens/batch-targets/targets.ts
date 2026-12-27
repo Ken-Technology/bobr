@@ -25,6 +25,10 @@ export function sourceOf(t: Target): 'measured' | 'prior' {
   return t.stats.source === 'measured' ? 'measured' : 'prior';
 }
 
+// targetKey tells one target from every other of the answer: its model, vendor, lane, the vendor's model and its
+// tier. It is the row's key and, in the address, the target open beside the list.
+export const targetKey = (t: Target) => `${t.model} ${t.target.vendor} ${t.target.lane} ${t.target.vendor_model} ${t.tier}`;
+
 // targetText is what the plain words search: the name, the model and the vendor's own name for the model.
 export const targetText = (t: Target) => [targetName(t), t.model, t.target.vendor_model];
 
