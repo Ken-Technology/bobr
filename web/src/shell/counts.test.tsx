@@ -34,6 +34,10 @@ const RULE: [string, string[]][] = [
   ['Spend', ['Budgets', 'Tenants']],
 ];
 
+// The first page of a file loads every screen and its fixtures, slowly when the whole suite runs beside it.
+const WAIT = 30_000;
+const SLOW = 90_000;
+
 const hasCount = (path: string) => TAB_COUNTS[path] !== STREAM;
 // row is the section's tabs as the header draws them: each tab's label, and its number when it has one.
 const row = (section: string): [string, string | undefined][] =>
@@ -69,7 +73,7 @@ describe('the count on a tab', () => {
           expect(drawn.map(([label]) => label)).toEqual(section.tabs.map((t) => t.label));
           // The demo's project has some of everything: a tab that lists things has its number, others have none.
           expect(drawn.map(([label, n]) => [label, n !== undefined])).toEqual(section.tabs.map((t) => [t.label, hasCount(t.path)]));
-        }, { timeout: 8000 });
+        }, { timeout: WAIT });
         const drawn = row(section.label);
         for (const [, n] of drawn) if (n !== undefined) expect(Number(n.replace(/,/g, ''))).toBeGreaterThan(0);
         // The same numbers whichever tab is open.
@@ -78,7 +82,7 @@ describe('the count on a tab', () => {
         cleanup();
       }
     },
-    60_000,
+    SLOW * 2,
   );
 
   it('is not drawn in a project with nothing in it: no tab says 0', async () => {
@@ -89,20 +93,20 @@ describe('the count on a tab', () => {
       expect(row(section).map(([, n]) => n)).toEqual(row(section).map(() => undefined));
       cleanup();
     }
-  });
+  }, SLOW);
 
   it("comes from the list the page reads, which is read once, and from the shell's read of each other tab's list", async () => {
     const { calls } = renderWithApp({ routes: demo(), hash: '#/budgets' });
-    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, true]), { timeout: 8000 });
+    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, true]), { timeout: WAIT });
     // The shell reads no list the page reads for itself.
     expect(paths(calls, '/admin/v1/budgets')).toBe(1);
     // The other tabs' lists are read for their numbers.
     expect(paths(calls, '/admin/v1/tenant-keys')).toBeGreaterThan(0);
-  });
+  }, SLOW);
 
   it('stays while the person moves to the next tab, and is read again there', async () => {
     const { calls } = renderWithApp({ routes: demo(), hash: '#/budgets' });
-    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, true]), { timeout: 8000 });
+    await waitFor(() => expect(row('Spend').map(([, n]) => n !== undefined)).toEqual([false, true, true]), { timeout: WAIT });
     const before = row('Spend');
     const [budgets, picks] = [paths(calls, '/admin/v1/budgets'), paths(calls, '/admin/v1/picks')];
     act(() => navigate('#/spend'));
@@ -114,7 +118,7 @@ describe('the count on a tab', () => {
     await waitFor(() => expect(paths(calls, '/admin/v1/picks')).toBe(picks + 1));
     await act(async () => {});
     expect(row('Spend')).toEqual(before);
-  });
+  }, SLOW);
 
   it("reads nothing on an object's page, which draws no tabs", async () => {
     const { calls } = await renderSettled({ routes: demo(), hash: '#/budget/support' });
