@@ -66,6 +66,7 @@ const SERIES = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => `--series-${i}`);
 const RESERVED = ['--series-fail', '--series-ok', '--red', '--red-dot', '--amber', '--amber-dot', '--green', '--green-dot', '--violet', '--violet-2'];
 
 const NEW = [
+  '--red-chip', '--red-chip-bg',
   '--series-1', '--series-2', '--series-3', '--series-4', '--series-5', '--series-6', '--series-7', '--series-8',
   '--series-other', '--series-ok', '--series-fail', '--scrim', '--sheet',
 ];
@@ -93,7 +94,7 @@ describe('tokens.css', () => {
     expect(css).toContain('--canvas:#141210;--surface:#1e1916;--raised:#2a241f;--well:#191512;');
   });
 
-  it('sets tabular numerals where numbers line up, and not on the body, where they widen every hyphen', async () => {
+  it('sets tabular numerals on every table cell and time, and not on the body, where they widen every hyphen', async () => {
     const css = await sheet('tokens.css');
     const body = /\nbody\{([^}]*)\}/.exec(css)![1];
     expect(body).not.toContain('tabular-nums');
@@ -101,8 +102,12 @@ describe('tokens.css', () => {
     // Inter's alternate one stays everywhere.
     expect(body).toContain('font-feature-settings:"cv11" 1');
     const numeric = /\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/.exec(css)![1].split(',');
-    // A number cell, a table's right-aligned column, a count, a number field and a time.
-    for (const sel of ['.num', '[class*="-num"]', 'td.r', 'th.r', '.dtbl .r', '.bulk-n', '.numf', 'time']) expect(numeric, sel).toContain(sel);
+    // Every cell of a table, old or new, the value of a DataTable's cell where it is no table (a phone), a
+    // number cell, a count, a number field and a time.
+    for (const sel of ['table td', 'table th', '.dtbl-v', '.dtbl .r', '.num', '[class*="-num"]', '.bulk-n', '.numf', 'time']) expect(numeric, sel).toContain(sel);
+    // Not a chip, and not the value of a key: a URL or a name there keeps its own hyphen.
+    for (const sel of ['.kv dd', '.chip', 'body']) expect(numeric, sel).not.toContain(sel);
+    expect(await sheet('chip.css')).toMatch(/\.chip\{[^}]*font-variant-numeric:normal\}/);
     // A newer part says so in its own sheet: a stat tile, a chart card's total, a chart's axes and values. A name
     // in a tooltip or a legend keeps its own hyphen.
     const cards = await sheet('cards.css');
@@ -111,15 +116,38 @@ describe('tokens.css', () => {
     expect(await sheet('charts.css')).toContain('.ch-plot text,.ch-tip b,.ch-pin b,.ch-tip-a,.ch-more,.ch-lv,.hb-v{font-variant-numeric:tabular-nums}');
   });
 
-  it('draws the dark theme\'s failing chip in the brighter red, on a box that stands off the surface', async () => {
+  it('keeps the numbers of the older screens in line, where a table is drawn as a grid of boxes', async () => {
+    // With the numerals off the body, the Calls list, the Spend breakdown and its figures, the Cache list and a
+    // tenant's tables lost theirs: none of them is a table in the page. One rule names their number cells, and an axis of any plot.
+    const css = await sheet('tokens.css');
+    const rules = [...css.matchAll(/\n([^{}\n]*)\{font-variant-numeric:tabular-nums\}/g)].map((m) => m[1].split(','));
+    expect(rules).toHaveLength(2);
+    expect(rules[1]).toEqual(['.ctr > .r', '.ctr > .c-time', '.pstats', '.spend-bd .tr > :nth-child(n+2)', '.stat', '.cr-tr > :nth-child(n+2)', '.cr-fig .val', '.tn-tr > .tn-r', 'svg text']);
+    // A name's own cell, the first of a row, keeps its hyphen.
+    for (const sel of rules[1]) expect(sel).not.toMatch(/^\.(ctr|tr|cr-tr|tn-tr)$/);
+  });
+
+  it('keeps the dark red of the design, and raises only the failing chip and the red pill', async () => {
     const { light, dark } = await themes();
-    expect([dark['--red'], dark['--red-bg']]).toEqual(['#ff8f85', '#42231f']);
-    // The dot, and so a failing series, keeps its red; the light theme keeps all three.
-    expect(dark['--red-dot']).toBe('#f07171');
+    // The design's reds: text and marks, the dot and so a failing series, and the box behind red text.
+    expect([dark['--red'], dark['--red-dot'], dark['--red-bg']]).toEqual(['#f07171', '#f07171', '#2c1812']);
     expect([light['--red'], light['--red-dot'], light['--red-bg']]).toEqual(['#c42b1c', '#dc2626', '#fde8e4']);
-    const box = rgb(dark['--red-bg'], dark);
-    expect(contrast(rgb(dark['--red'], dark), box)).toBeGreaterThan(6);
+    // The chip's own pair: the theme's red in the light theme, brighter on a box that stands off the surface in
+    // the dark one.
+    expect([light['--red-chip'], light['--red-chip-bg']]).toEqual(['var(--red)', 'var(--red-bg)']);
+    expect([dark['--red-chip'], dark['--red-chip-bg']]).toEqual(['#ff8f85', 'color-mix(in srgb,#ff5a50 16%,transparent)']);
+    const box = rgb('color-mix(in srgb,#ff5a50 16%,var(--surface))', dark);
+    expect(box.map(Math.round)).toEqual([66, 35, 31]);
+    expect(contrast(rgb(dark['--red-chip'], dark), box)).toBeGreaterThan(6);
     expect(contrast(box, rgb(dark['--surface'], dark))).toBeGreaterThan(1.2);
+    const chip = await sheet('chip.css');
+    expect(chip).toContain('.chip.fail{background:var(--red-chip-bg);color:var(--red-chip)}');
+    expect(chip).not.toContain('.dark .chip.fail');
+    // The red pill: the design's .pill.rd, and a screen's own red pill (al-red, ib-red, exp-red) in the dark theme.
+    expect(chip).toContain('.pill.rd{background:var(--red-chip-bg);color:var(--red-chip)}');
+    expect(await sheet('tokens.css')).toContain('.dark .pill{--red:var(--red-chip);--red-bg:var(--red-chip-bg)}');
+    // The failing status mark keeps the theme's red.
+    expect(chip).toContain('.si[data-tone="fail"]{background:var(--red)}');
   });
 
   it('is where the dark panel takes its surface from', async () => {
@@ -221,7 +249,11 @@ describe('charts.css', () => {
 
   it('draws the threshold red and dashed, and a bar in the first series color, red when it is failing', async () => {
     const css = await sheet('charts.css');
-    expect(css).toContain('.ch-thr line{stroke:var(--red);stroke-width:1.5;stroke-dasharray:5 4}');
+    // One red in a plot: the threshold and a failing series take the same token.
+    expect(css).toContain('.ch-thr line{stroke:var(--series-fail);stroke-width:1.5;stroke-dasharray:5 4}');
+    expect(css).toContain('.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500}');
+    expect(css).toContain('.ch-fail{--c:var(--series-fail)}');
+    expect(css).not.toMatch(/\.ch[\w-]*[^{}]*\{[^}]*var\(--red\)/);
     expect(css).toMatch(/\.hb-t\{[^}]*background:var\(--series-1\)/);
     expect(css).toContain('.hb-t.fail{background:var(--series-fail)}');
   });
@@ -280,6 +312,9 @@ describe('charts.css', () => {
     expect(pin).toContain('display:flex;flex-direction:column;margin-top:10px;');
     expect(pin).toContain('background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);');
     expect(css).toMatch(/\.ch-pin \.r\{[^}]*min-height:28px/);
+    // A row that is a link is under a finger: 36px.
+    expect(css).toContain('.ch-pin a.r{min-height:36px}');
+    expect(css.indexOf('.ch-pin a.r{min-height:36px}')).toBeGreaterThan(css.indexOf('.ch-pin .r{'));
     expect(css).toMatch(/\.ch-pin \.ch-tip-a\{order:1;[^}]*height:44px;[^}]*border-top:1px solid var\(--line\)/);
   });
 

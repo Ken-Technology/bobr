@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { KeyValues, ValueRows } from './ValueRows';
 
@@ -123,6 +123,18 @@ describe('KeyValues', () => {
     expect(dl.getAttribute('aria-label')).toBe('Attributes');
     expect([...dl.children].map((el) => `${el.tagName}:${el.textContent}`)).toEqual(['DT:gen_ai.request.model', 'DD:large-1', 'DT:http.url', 'DD:the call']);
     expect(screen.getByRole('link', { name: 'the call' })).toBeTruthy();
+  });
+
+  it('draws two rows with the same key, each with its own value, and warns of no clash', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { container, rerender } = render(<KeyValues rows={[['tag', 'billing'], ['tag', 'refund'], ['model', 'large-1']]} />);
+    const pairs = () => [...container.querySelectorAll('dl.kv > dt')].map((dt) => `${dt.textContent}=${dt.nextElementSibling!.textContent}`);
+    expect(pairs()).toEqual(['tag=billing', 'tag=refund', 'model=large-1']);
+    // One of the two goes: the row left keeps its own value.
+    rerender(<KeyValues rows={[['tag', 'refund'], ['model', 'large-1']]} />);
+    expect(pairs()).toEqual(['tag=refund', 'model=large-1']);
+    expect(said).not.toHaveBeenCalled();
+    said.mockRestore();
   });
 
   it('sets the keys in the text font when they are labels, and keeps the caller\'s class', () => {

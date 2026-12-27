@@ -53,22 +53,33 @@ describe('kit.css on a phone', () => {
   });
 });
 
-// dark reads the dark theme's plain colors from tokens.css: the name of each token with a six-digit value.
+// dark reads the dark theme's colors from tokens.css: the name of each token with its value.
 async function dark(): Promise<Record<string, string>> {
   const css = await sheet('tokens.css');
   const block = css.slice(css.indexOf('.dark{'));
-  return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--[a-z0-9-]+):(#[0-9a-f]{6})\b/g)].map((m) => [m[1], m[2]]));
+  return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--[a-z0-9-]+):([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 }
 
-// color resolves var(--token) and color-mix(in srgb,var(--a) N%,var(--b)) over the tokens, to red, green and blue.
+// light reads the light theme's colors, the first block of tokens.css.
+async function light(): Promise<Record<string, string>> {
+  const css = await sheet('tokens.css');
+  const block = css.slice(css.indexOf(':root{'));
+  return Object.fromEntries([...block.slice(0, block.indexOf('}')).matchAll(/(--[a-z0-9-]+):([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+
+// color resolves a hex, var(--token) and color-mix(in srgb,a N%,b) over the tokens, to red, green and blue. A
+// color mixed with transparent is drawn over the surface, which is what a person sees of it.
 function color(value: string, tokens: Record<string, string>): number[] {
-  const mix = /^color-mix\(in srgb,(var\(--[a-z0-9-]+\)) (\d+)%,(var\(--[a-z0-9-]+\))\)$/.exec(value);
+  const v = value.trim();
+  if (v === 'transparent') return color('var(--surface)', tokens);
+  const hex = /^#([0-9a-f]{6})$/i.exec(v);
+  if (hex) return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16));
+  const mix = /^color-mix\(in srgb,(.+?) (\d+)%,(.+)\)$/.exec(v);
   if (mix) {
     const [a, b, share] = [color(mix[1], tokens), color(mix[3], tokens), Number(mix[2]) / 100];
     return a.map((x, i) => x * share + b[i] * (1 - share));
   }
-  const hex = tokens[/^var\((--[a-z0-9-]+)\)$/.exec(value)![1]];
-  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return color(tokens[/^var\((--[a-z0-9-]+)\)$/.exec(v)![1]], tokens);
 }
 
 // contrast is the WCAG contrast ratio of two colors.
@@ -78,6 +89,24 @@ function contrast(a: number[], b: number[]): number {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
+
+describe('a field at rest', () => {
+  it('has an edge of 3:1 or more against every surface a form is drawn on, in both themes', async () => {
+    // WCAG 1.4.11: the boundary of a control. The hairline measured 1.26:1 in light and about 1.2:1 in dark.
+    for (const tokens of [await light(), await dark()]) {
+      for (const surface of ['--surface', '--sheet', '--raised']) {
+        // The strong line of the dark theme is a share of a light color over what is under it.
+        const under = color(`var(${surface})`, tokens);
+        const edge = color(tokens['--line-strong'], { ...tokens, '--surface': tokens[surface] });
+        expect(contrast(edge, under), `--line-strong on ${surface}`).toBeGreaterThanOrEqual(3);
+        const hair = color(tokens['--line'], { ...tokens, '--surface': tokens[surface] });
+        expect(contrast(hair, under), `--line on ${surface}`).toBeLessThan(3);
+      }
+    }
+    // The rule that draws it is form.css's, pinned in ui/form.test.tsx.
+    expect(await sheet('form.css')).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
+  });
+});
 
 describe('the refreshed rows, by their stylesheets', () => {
   it('cuts a long id in its chip with an ellipsis and never its copy icon', async () => {
@@ -124,7 +153,9 @@ describe('the refreshed rows, by their stylesheets', () => {
   it('shows the box of a failing, a warning and a passing chip in dark, with text that reads on it', async () => {
     const [css, tokens] = [await sheet('chip.css'), await dark()];
     const surface = color('var(--surface)', tokens);
-    for (const [tone, text] of [['fail', '--red'], ['warn', '--amber'], ['ok', '--green']]) {
+    // The failing chip has its own pair of reds (tokens.css), raised in the dark theme; the others take the theme's.
+    expect(css).toContain('.chip.fail{background:var(--red-chip-bg);color:var(--red-chip)}');
+    for (const [tone, text] of [['fail', '--red-chip'], ['warn', '--amber'], ['ok', '--green']]) {
       const own = new RegExp(`\\.dark \\.chip\\.${tone}\\{background:([^;}]*)\\}`).exec(css);
       const box = color((own ?? new RegExp(`\\.chip\\.${tone}\\{background:([^;}]*);`).exec(css)!)[1], tokens);
       // The neutral chip's box stands 1.16:1 off the surface; the failing one stood 1.03:1, bare red text.
@@ -157,6 +188,17 @@ describe('kit.css: one look on every screen', () => {
     expect(await sheet('entity.css')).not.toMatch(/\.ent\b/);
   });
 
+  it('marks a panel\'s title that has the focus with a line under its text, not a ring around the whole title line', async () => {
+    const css = await sheet('kit.css');
+    // The title is as wide as the bar: a ring around it read as a field.
+    expect(css).toContain('.ph-t:focus-visible{outline:none;text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
+    expect(css).toContain('.ph-t:focus:not(:focus-visible){outline:none}');
+    // A sheet's title line also holds the muted line beside the title: only the title's own text is marked.
+    const sht = await sheet('sheet.css');
+    expect(sht).toContain('.sht .ph-t:focus-visible{text-decoration:none}');
+    expect(sht).toContain('.sht .ph-t:focus-visible .sht-t{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}');
+  });
+
   it('keeps the header bar on a phone as it wrapped before, under a crumb line that stays', async () => {
     const rules = await phoneRules();
     // shell/sections.css hangs the section tabs 9px below the bar: the bar keeps that padding.
@@ -164,8 +206,10 @@ describe('kit.css: one look on every screen', () => {
     expect(rules).toContain('.hdr-crumbs{height:34px;padding:8px 8px 0 16px}');
     expect(rules).not.toContain('.crumb.back');
     const css = await sheet('kit.css');
-    expect(css).toContain('.crumb-here::after{content:attr(data-label)}');
-    // The name is in the title below, so a line too long for its box cuts the name before it cuts a crumb.
+    // The page's name is real text in the line, not printed by CSS.
+    expect(css).not.toContain('.crumb-here::after');
+    expect(css).not.toContain('attr(data-label)');
+    // The name is in the title below too, so a line too long for its box cuts the name before it cuts a crumb.
     expect(css).toContain('.crumb-here{flex-shrink:999;min-width:2.5em;font-weight:500;color:var(--text-2)}');
     expect(css).toContain('.hdr-crumbs a,.crumb-here{min-width:0;overflow:hidden;text-overflow:ellipsis}');
   });
@@ -197,7 +241,7 @@ describe('the ring of a field', () => {
     // form.css draws the ring of every field at rest, with the focus and with a problem, from :root, so it
     // outranks a field's own sheet. The older rules under it never showed and are gone.
     const form = await sheet('form.css');
-    expect(form).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
+    expect(form).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
     expect(form).toContain(':root :is(.input:focus,.combo-box:focus-within,.combo-multi:focus-within){');
     expect(form).toContain(':root :is(.input[aria-invalid="true"],.combo-box.bad,.combo-multi.bad){');
     const kit = await sheet('kit.css');

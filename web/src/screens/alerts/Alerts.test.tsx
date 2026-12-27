@@ -304,6 +304,11 @@ describe('alert panel', () => {
     await p.findByLabelText('Threshold 50%');
     const chart = screen.getByRole('complementary', { name: 'support-errors' }).querySelector('.al-chart')!;
     expect(chart.querySelector('.ch-tip.on')).toBeNull();
+    // The chart's values are a table too, for a screen reader: a row per hour, a column per vendor.
+    const values = within(chart as HTMLElement).getByRole('table');
+    expect(values.parentElement!.className).toBe('ch-sr');
+    expect(within(values).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Time', 'fake-a', 'fake-b']);
+    expect(within(values).getAllByRole('rowheader')).toHaveLength(25);
 
     const hit = chart.querySelector('rect.ch-hit')!;
     hit.getBoundingClientRect = () => ({ left: 0, width: 240, top: 0, height: 168, right: 240, bottom: 168, x: 0, y: 0, toJSON: () => ({}) });

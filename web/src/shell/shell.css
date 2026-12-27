@@ -18,5 +18,6 @@
 .me .menu-theme{display:flex;align-items:center;justify-content:space-between;gap:10px;height:34px;padding:0 6px 0 10px;font-size:13px;color:var(--text-2)}
 .me .menu-theme .seg button{width:24px;height:22px;padding:0}
 
-/* A phone has Search at the end of every header's breadcrumb line. */
-.hdr-crumbs .hdr-search{width:26px;height:26px;margin-left:auto;border-radius:6px}
+/* A phone has Search at the end of every header's breadcrumb line: 32px, as a phone's small button is. The line
+   has 26px for it, so the button's own margins take the rest back and the line keeps its height. */
+.hdr-crumbs .hdr-search{width:32px;height:32px;margin:-3px 0 -3px auto;border-radius:7px}

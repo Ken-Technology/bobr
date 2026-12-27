@@ -43,11 +43,12 @@ export function ValueRows({ value, maxDepth = MAX_DEPTH }: { value: unknown; max
 // KeyValues is a flat table of keys and values a screen already has as pairs (a span's attributes, a step's
 // facts): each key in the code font at the left, at most 220px wide, its value beside it, a hairline between
 // rows. A long key and a long value both wrap. A value is a node, so a link or a chip may stand in it; an object
-// goes to ValueRows. plain sets the keys in the text font, for labels a person wrote ("Started", "Model").
+// goes to ValueRows. plain sets the keys in the text font, for labels a person wrote ("Started", "Model"). Two
+// rows may have the same key (a tag sent twice): each is drawn, as a row is told by its place and its key.
 export function KeyValues({ rows, plain, className, ...rest }: { rows: [key: string, value: ReactNode][]; plain?: boolean } & HTMLAttributes<HTMLDListElement>): ReactElement {
   return (
     <dl {...rest} className={['kv', plain && 'plain', className].filter(Boolean).join(' ')}>
-      {rows.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+      {rows.map(([k, v], i) => <Fragment key={`${i} ${k}`}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
     </dl>
   );
 }

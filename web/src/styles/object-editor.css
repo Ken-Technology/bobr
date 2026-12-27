@@ -37,10 +37,12 @@
 /* The editor itself is drawn on a sheet (ui/Sheet.tsx), marked oe-sheet: a class of this sheet's own, as a first
    sheet names no class of a newer one. The sheet scrolls its own body and holds its bar and footer in place, so
    the editor adds no scroll box, and its footer row sits in the sheet's footer slot, which has the padding and the
-   top line. The sheet's body has the padding, and a section its own space above; a form with no section at all
-   starts where a section's fields would. */
+   top line. The sheet's body has the padding, and a section its own space above. A form that does not start with
+   a section (a summary in a well, a lede, or no section at all) has that space above it too, so its first line is
+   never against the bar or against the line under the Name row. The form's own box, or two, may be around its
+   first element. */
 .oe-sheet .oe-scroll{flex:none;min-height:auto;padding:0;overflow:visible}
-.oe-sheet .oe-fields:not(:has(.fsec)){padding-top:22px}
+.oe-sheet .oe-fields:not(:has(> .fsec:first-child,> :first-child > .fsec:first-child,> :first-child > :first-child > .fsec:first-child)){padding-top:22px}
 .oe-sheet .oe-foot{flex:1;min-width:0;padding:0;border-top:0}
 /* The footer is in the page from the start, for the line it will carry, and hidden while it has nothing to say:
    the sheet then draws no footer bar (sheet.css). */
@@ -75,8 +77,13 @@
   .oe-foot{flex-wrap:wrap;justify-content:flex-end}
   .oe-foot .oe-status{flex-basis:100%;order:-1}
   .oe-foot .oe-status:empty{display:none}
-  /* The title wraps as text, the kind on its first line when the name needs the second. */
+  /* The title wraps as text, the kind on its first line when the name needs the second: the name is one box, so
+     it moves to the next line whole, and breaks inside only when it is wider than the line, where the editor
+     allows (after a dot, a dash or a slash). */
   .oe-sheet .ph-t .oe-title{display:inline}
+  .oe-sheet .ph-t .oe-title > .mono{display:inline-block;max-width:100%;overflow:visible;vertical-align:top}
+  /* A box of its own does not take the line the sheet draws under a title that has the focus: it draws the same. */
+  .oe-sheet .ph-t:focus-visible .oe-title > .mono{text-decoration:underline;text-decoration-color:var(--focus);text-decoration-thickness:2px;text-underline-offset:3px}
   .oe-sheet .ph-t .oe-kind{font-size:inherit;font-weight:inherit}
   /* Stacked, the summary has the one column, and Name's row needs no title above the field's own label. */
   .oe-sum,.oe-sheet.split .oe-sum{grid-template-columns:minmax(0,1fr);padding-bottom:18px}

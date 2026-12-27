@@ -45,8 +45,8 @@
 .ch-bar{transition:opacity 150ms var(--ease)}
 .ch-bar.ch-open{opacity:.6}
 .ch-bar.ch-dim{opacity:.35}
-.ch-thr line{stroke:var(--red);stroke-width:1.5;stroke-dasharray:5 4}
-.ch-plot .ch-thr text{fill:var(--red);font-weight:500}
+.ch-thr line{stroke:var(--series-fail);stroke-width:1.5;stroke-dasharray:5 4}
+.ch-plot .ch-thr text{fill:var(--series-fail);font-weight:500}
 .ch-hit{cursor:crosshair}
 .ch-hit.ch-click{cursor:pointer}
 
@@ -74,6 +74,8 @@
 .ch-pin{display:flex;flex-direction:column;margin-top:10px;padding:8px 10px;border-radius:10px;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;color:var(--text-2)}
 .ch-pin .d{margin:0 0 4px;font-size:12px;font-weight:500;color:var(--muted)}
 .ch-pin .r{display:flex;align-items:center;gap:12px;justify-content:space-between;min-height:28px;min-width:0;color:inherit}
+/* a row that leads somewhere is a link under a finger */
+.ch-pin a.r{min-height:36px}
 .ch-pin .ch-tip-a{order:1;justify-content:space-between;height:44px;margin:6px -10px -8px;padding:0 10px;border-top:1px solid var(--line);font-size:12.5px;font-weight:500;color:var(--text)}
 
 /* swatches: a round dot; a line for a chart told by its stroke (one series, or one beside its comparison, dashed);

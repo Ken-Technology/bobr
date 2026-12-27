@@ -861,13 +861,14 @@ describe('form.css', () => {
   }
   const HALO = '0 0 0 3px color-mix(in srgb,var(--violet) 22%,transparent)';
 
-  it('draws a field at rest with the hairline of the toolbar\'s controls, not the strong line', async () => {
+  it('draws a field at rest with the strong line, so its edge is seen against the surface in both themes', async () => {
     const css = await formCss();
     // An input, a select, a text area and a date field are .input; the combobox and the number field are boxes around theirs.
-    expect(css).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line)}');
-    expect(css).toContain(':root .numf::after{box-shadow:inset 0 0 0 1px var(--line)}');
-    // No field box of this sheet is left on the strong line; the switch's track is no field box.
-    expect([...css.matchAll(/([^{}]*)\{[^}]*var\(--line-strong\)[^}]*\}/g)].map((m) => m[1].trim())).toEqual(['.swt']);
+    expect(css).toContain(':root :is(.input,.combo-box,.combo-multi){box-shadow:inset 0 0 0 1px var(--line-strong)}');
+    expect(css).toContain(':root .numf::after{box-shadow:inset 0 0 0 1px var(--line-strong)}');
+    // No field box of this sheet is left on the hairline, which is for cards and dividers (styles/kit.test.ts
+    // measures the strong line against the surfaces).
+    expect(css).not.toMatch(/(\.input|\.combo-box|\.combo-multi|\.numf(::after)?)\{[^}]*box-shadow:inset 0 0 0 1px var\(--line\)/);
   });
 
   it('rings the field that has the focus in violet, never in near-black', async () => {

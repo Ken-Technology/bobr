@@ -414,6 +414,63 @@ describe('a toast and the keyboard', () => {
     expect(document.activeElement).toBe(name);
   });
 
+  it('gives the focus back to where it was when Escape dismisses the toast it is in', async () => {
+    const user = userEvent.setup();
+    page();
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    name.focus();
+    act(() => {
+      toast({ message: 'The export did not start.', tone: 'fail' });
+    });
+    await user.keyboard('{F6}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dismiss' }));
+    await user.keyboard('{Escape}');
+    expect(shown()).toEqual([]);
+    expect(document.activeElement).toBe(name);
+  });
+
+  it('never leaves the focus on the body after Escape: with nowhere to give it back to, it goes to the page', async () => {
+    const user = userEvent.setup();
+    history.replaceState(null, '', '/#/operations');
+    function Page({ rows }: { rows: boolean }) {
+      return (
+        <>
+          <main>
+            <h1>Operations</h1>
+            <table><tbody>{rows && <tr tabIndex={0}><td>support.reply</td></tr>}</tbody></table>
+          </main>
+          <ToastHost />
+        </>
+      );
+    }
+    const { rerender } = render(<Page rows />);
+    // The focus is on nothing when the key takes it to the toast, as after a bulk apply.
+    expect(document.activeElement).toBe(document.body);
+    act(() => {
+      toast({ message: 'Moved 5 operations to small-1.', action: undo() });
+    });
+    await user.keyboard('{F6}');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo' }));
+    await user.keyboard('{Escape}');
+    expect(shown()).toEqual([]);
+    expect(document.activeElement).toBe(screen.getByRole('row'));
+    // What had the focus is gone by the time the toast is dismissed: the page's heading takes it.
+    rerender(<Page rows={false} />);
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    act(() => {
+      toast({ message: 'Moved 5 operations to small-1.', action: undo() });
+    });
+    await user.keyboard('{F6}{Escape}');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operations' }));
+    // F6 back from a toast with nowhere to go back to lands on the page too.
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    act(() => {
+      toast({ message: 'Moved 5 operations to small-1.', action: undo() });
+    });
+    await user.keyboard('{F6}{F6}');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operations' }));
+  });
+
   it('leaves the focus where the action put it', async () => {
     const user = userEvent.setup();
     page();

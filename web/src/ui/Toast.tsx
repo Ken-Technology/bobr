@@ -175,23 +175,34 @@ function Opened({ draw, close }: { draw(close: () => void): ReactNode; close(): 
   return draw(close);
 }
 
-// giveBack returns the focus to what had it before it came into a toast, or lets go of it when that is gone.
+// landFocus puts a focus that fell to the body back where a person can go on from. With a sheet or a drawer
+// open (a modal panel: the page behind it is inert and takes no focus) that is the title of the one on top.
+// Else it is the first row of the page's table that takes the focus, else the page's main heading. It moves
+// nothing when something has the focus. The toasts call it, and BulkDrawer after it closes: what a person
+// pressed is often gone by then (a toast, a bulk bar's button).
+export function landFocus(): void {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const live = (el: Element) => !el.closest('[inert], [hidden]');
+  const panels = [...document.querySelectorAll<HTMLElement>('.panel.modal[role="dialog"]')].filter(live);
+  const page: ParentNode = document.querySelector('main') ?? document;
+  const to = panels.length
+    ? panels[panels.length - 1].querySelector<HTMLElement>('.ph-t')
+    : [...page.querySelectorAll<HTMLElement>('tbody tr[tabindex="0"]')].find(live) ?? page.querySelector<HTMLElement>('h1');
+  if (!to) return;
+  if (!to.hasAttribute('tabindex')) to.tabIndex = -1;
+  to.focus({ preventScroll: true });
+}
+
+// giveBack returns the focus to what had it before it came into a toast. When that is gone, takes no focus
+// now (the page under a sheet opened since) or was nothing (the key took the focus from the body), the
+// focus goes to the page or the open sheet (landFocus), never to the body.
 function giveBack(before: { current: HTMLElement | null }): void {
   const to = before.current;
   before.current = null;
   if (to?.isConnected) to.focus();
-  else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-}
-
-// land puts a focus that fell to the body back on the page: on the first row of its table that takes the
-// focus, else on its main heading. It moves nothing when something has the focus.
-function land(): void {
-  if (document.activeElement && document.activeElement !== document.body) return;
-  const page: ParentNode = document.querySelector('main') ?? document;
-  const to = page.querySelector<HTMLElement>('tbody tr[tabindex="0"]') ?? page.querySelector<HTMLElement>('h1');
-  if (!to) return;
-  if (!to.hasAttribute('tabindex')) to.tabIndex = -1;
-  to.focus({ preventScroll: true });
+  if (to && document.activeElement === to) return;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  landFocus();
 }
 
 // The gap between the toasts and what they sit over in a sheet.
@@ -248,10 +259,12 @@ function useSheetLift(showing: boolean): number | undefined {
 // open drawer can be read and pressed.
 // The host is last in the page, far from the Tab key, so F6 (and Shift+F6) takes the focus to the first
 // control of the newest toast from anywhere, and back to where it was. The focus also goes back there when
-// a toast it is in is dismissed or its action has run.
+// a toast it is in is dismissed (its button, or Escape) or its action has run.
 // The host also draws what a toast's action opens (Action.opens), beside the toasts. When that closes and
-// the focus has nowhere to go back to (the toast that opened it is gone), it goes to the page's first row
-// or its main heading, never to the body. While a sheet is open the toasts sit over its footer.
+// the focus has nowhere to go back to (the toast that opened it is gone), it goes into the sheet that is
+// open, else to the page's first row or its main heading, never to the body (landFocus). The same holds
+// when a toast is left with nowhere to give the focus back to. While a sheet is open the toasts sit over
+// its footer.
 export function ToastHost(): ReactElement {
   const list = useSyncExternalStore(subscribe, () => items);
   const route = useRoute();
@@ -274,7 +287,7 @@ export function ToastHost(): ReactElement {
   useEffect(() => {
     if (opened || !closed.current) return;
     closed.current = false;
-    land();
+    landFocus();
   }, [opened]);
   // The toasts go with the host.
   useEffect(() => () => {

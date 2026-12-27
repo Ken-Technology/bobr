@@ -1,7 +1,7 @@
 // Copyright 2026 The bobr Authors
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -229,16 +229,111 @@ describe('Sheet', () => {
     expect(css).toContain('.panel.sht.split .sht-scroll{padding:4px 24px 40px}');
   });
 
-  it('on a phone keeps the title readable on two lines and both buttons on screen', async () => {
+  it('on a phone keeps the title beside the buttons while it fits there on two lines, and no button gives way to it', async () => {
     const css = await sheet('sheet.css');
     const phone = css.slice(css.indexOf('@media (max-width:767px)'));
-    // The title's column is at least its longest word, up to 120px; the title wraps there, to two lines.
-    expect(phone).toContain('.panel.sht{grid-template-columns:auto minmax(auto,1fr) minmax(0,auto)}');
-    expect(phone).toContain('.sht-t{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;min-width:100%;max-width:120px;font-size:15px;line-height:1.25;white-space:normal;overflow-wrap:break-word}');
+    // The buttons keep their column whole; the title has what they leave, and two lines of it.
+    expect(phone).toContain('.panel.sht{grid-template-columns:auto minmax(0,1fr) auto}');
+    expect(phone).toContain('.sht-t{max-height:2.5em;font-size:15px;line-height:1.25;white-space:normal}');
+    expect(phone).not.toContain('max-width:120px');
+    expect(phone).not.toContain('line-clamp');
     expect(phone).toContain('.sht-sub{display:none}');
-    // Cancel and the more menu keep their size; only the filled button's label gives way, when a long one must.
     expect(phone).toContain('.sht > .ph-acts > *{flex:none}');
-    expect(phone).toContain('.sht > .ph-acts > .btn.pri{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}');
+    // No rule cuts the filled button's words: 'Review changes' never reads 'Review chang…'.
+    expect(phone).not.toContain('.btn.pri');
+    expect(phone).not.toContain('text-overflow:ellipsis');
+  });
+
+  it('on a phone draws a title that does not fit beside the buttons on its own line under them', async () => {
+    const css = await sheet('sheet.css');
+    const phone = css.slice(css.indexOf('@media (max-width:767px)'));
+    expect(phone).toContain('.panel.sht[data-title="under"]{grid-template-rows:50px auto minmax(0,1fr)}');
+    expect(phone).toContain('.sht[data-title="under"] > .ph{grid-column:1 / -1;grid-row:2;margin:0;padding:0 16px 12px}');
+    expect(phone).toContain('.sht[data-title="under"] > .ph-acts{grid-column:2 / -1;justify-self:end}');
+    expect(phone).toContain('.sht[data-title="under"] > .pbody{grid-row:3}');
+    // There the whole title is drawn, on as many lines as it needs; a word wider than the screen breaks last.
+    expect(phone).toContain('.sht[data-title="under"] .sht-t{max-height:none;overflow:visible;overflow-wrap:break-word}');
+  });
+
+  describe('on a phone', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    });
+    const onPhone = () => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 767px)', media: q, addEventListener: nothing, removeEventListener: nothing }));
+    // jsdom lays nothing out: sizes says how wide and tall the title's text is beside the buttons, and its box there.
+    const sizes = (text: { w: number; h: number }, box: { w: number; h: number }) => {
+      const beside = (el: Element) => el.closest('.panel')?.getAttribute('data-title') !== 'under';
+      const of = (k: 'w' | 'h', which: 'text' | 'box') => function (this: Element): number {
+        if (!this.classList.contains('sht-t')) return 0;
+        return which === 'box' || !beside(this) ? box[k] : text[k];
+      };
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(of('w', 'text'));
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(of('h', 'text'));
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(of('w', 'box'));
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(of('h', 'box'));
+    };
+    const draw = (title = 'budget quota.caller.ana-example-com.f13e92a8') => {
+      render(<Sheet title={title} onClose={nothing} primary={<Button variant="primary">Review changes</Button>}><input aria-label="Limit" /></Sheet>);
+      return screen.getByRole('dialog', { name: title });
+    };
+
+    it('puts a title under the buttons when a word of it is wider than the room beside them', () => {
+      onPhone();
+      sizes({ w: 326, h: 38 }, { w: 96, h: 38 });
+      expect(draw().getAttribute('data-title')).toBe('under');
+    });
+
+    it('puts a title under the buttons when it needs more than two lines beside them', () => {
+      onPhone();
+      sizes({ w: 96, h: 57 }, { w: 96, h: 38 });
+      expect(draw().getAttribute('data-title')).toBe('under');
+    });
+
+    it('leaves a title that fits beside the buttons where it is', () => {
+      onPhone();
+      sizes({ w: 96, h: 38 }, { w: 96, h: 38 });
+      expect(draw('alert support-errors').hasAttribute('data-title')).toBe(false);
+    });
+
+    it('measures the title again when the title changes: the review\'s short title goes back beside the buttons', () => {
+      onPhone();
+      let text = { w: 326, h: 38 };
+      const box = { w: 96, h: 38 };
+      const beside = (el: Element) => el.closest('.panel')?.getAttribute('data-title') !== 'under';
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return this.classList.contains('sht-t') && beside(this) ? text.w : box.w; });
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => box.w);
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(() => box.h);
+      vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(() => box.h);
+      const page = (title: string) => <Sheet title={title} onClose={nothing} primary={<Button variant="primary">Review changes</Button>}>x</Sheet>;
+      const { rerender } = render(page('budget quota.caller.ana-example-com.f13e92a8'));
+      expect(screen.getByRole('dialog').getAttribute('data-title')).toBe('under');
+      text = { w: 96, h: 38 };
+      rerender(page('Review changes'));
+      expect(screen.getByRole('dialog').hasAttribute('data-title')).toBe(false);
+    });
+
+    it('does not measure again on a draw that changes neither the title nor the width, as a key typed in a field', () => {
+      onPhone();
+      sizes({ w: 326, h: 38 }, { w: 96, h: 38 });
+      const read = vi.mocked(Object.getOwnPropertyDescriptor(Element.prototype, 'scrollWidth')!.get!);
+      const page = (value: string) => (
+        <Sheet title="budget quota.caller.ana-example-com.f13e92a8" onClose={nothing} primary={<Button variant="primary">Review changes</Button>}>
+          <input aria-label="Limit" value={value} onChange={nothing} />
+        </Sheet>
+      );
+      const { rerender } = render(page('1'));
+      expect(screen.getByRole('dialog').getAttribute('data-title')).toBe('under');
+      const before = read.mock.calls.length;
+      rerender(page('12'));
+      expect(read.mock.calls.length).toBe(before);
+      expect(screen.getByRole('dialog').getAttribute('data-title')).toBe('under');
+    });
+
+    it('measures nothing on a wide screen: the title is cut with an ellipsis there', () => {
+      sizes({ w: 326, h: 38 }, { w: 96, h: 38 });
+      expect(draw().hasAttribute('data-title')).toBe(false);
+    });
   });
 
   it('wraps a section\'s aside under its title in the label column, so the two never collide', async () => {

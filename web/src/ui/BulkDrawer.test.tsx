@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ApiError, setTransport } from '../api/client';
 import type { Change } from '../api/types';
@@ -192,6 +193,76 @@ describe('BulkDrawer', () => {
     const { user } = open(undefined, { danger: true });
     await user.click(screen.getByRole('button', { name: 'Review changes' }));
     expect((await screen.findByRole('button', { name: 'Apply 2 changes' })).className).toContain('danger');
+  });
+});
+
+describe('BulkDrawer and the focus after Apply', () => {
+  // A list page with a bulk bar: the bar and its button leave the page when the apply clears the selection.
+  function Page({ rows = true }: { rows?: boolean }) {
+    const [picked, setPicked] = useState(true);
+    const [open, setOpen] = useState(false);
+    return (
+      <main>
+        <h1>Operations</h1>
+        <table><tbody>{rows && <><tr tabIndex={0}><td>support.reply</td></tr><tr tabIndex={0}><td>agents.plan</td></tr></>}</tbody></table>
+        {picked && <button type="button" onClick={() => setOpen(true)}>Move to group</button>}
+        {open && (
+          <BulkDrawer title="Move to group" noun="2 operations" send={async (o) => (o.dryRun ? DRY : APPLIED)} onClose={() => setOpen(false)}
+            onApplied={() => {
+              setOpen(false);
+              setPicked(false);
+            }}>
+            <label>Group <input /></label>
+          </BulkDrawer>
+        )}
+      </main>
+    );
+  }
+  const apply = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Review changes' }));
+    await user.click(await screen.findByRole('button', { name: 'Apply 2 changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+
+  it('puts the focus on the first row of the table, never on the body, when what opened the drawer is gone', async () => {
+    const user = userEvent.setup();
+    render(<Page />);
+    await apply(user);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('row')[0]));
+  });
+
+  it('puts it on the page heading where no row takes the focus', async () => {
+    const user = userEvent.setup();
+    render(<Page rows={false} />);
+    await apply(user);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operations' })));
+  });
+
+  it('leaves the focus on what opened the drawer when that is still there, and after Cancel', async () => {
+    const user = userEvent.setup();
+    function Stays() {
+      const [open, setOpen] = useState(false);
+      return (
+        <main>
+          <h1>Operations</h1>
+          <button type="button" onClick={() => setOpen(true)}>Move to group</button>
+          {open && (
+            <BulkDrawer title="Move to group" noun="2 operations" send={async (o) => (o.dryRun ? DRY : APPLIED)} onClose={() => setOpen(false)} onApplied={() => setOpen(false)}>
+              <label>Group <input /></label>
+            </BulkDrawer>
+          )}
+        </main>
+      );
+    }
+    render(<Stays />);
+    await apply(user);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Move to group' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move to group' }));
   });
 });
 

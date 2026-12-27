@@ -71,11 +71,13 @@
 
 /* A phone: the bar has room for a thumb, and two lines. The first holds back, previous and next, the status and
    the title, then the icon actions; the id chip and the meta sit on a second line under the title, and text actions
-   on a line of their own, 36px tall and never cut to a stub. No keys, no position and no Copy link; in a layout the
-   back chevron is the close. */
+   on a line of their own, 36px tall and never cut to a stub. No keys and no position; Copy link is a row of the
+   More menu at the end of the first line (Peek draws the menu on a phone, and no icon); in a layout the back chevron
+   is the close. */
 @media (max-width:767px){
   .peek .ph{flex-wrap:wrap;align-items:flex-start;height:auto;min-height:48px;padding:4px 4px 4px 6px}
   .peek .ph .ibtn{width:40px;height:40px}
+  .peek .ph > .more .more-list{min-width:200px}
   .peek .ph-t{flex-wrap:wrap;height:auto;min-width:0;font-size:14px;font-weight:600;line-height:40px}
   .pk-keys,.pk-pos,.pk-link{display:none}
   .pk-t{flex:1 1 0}

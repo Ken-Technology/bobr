@@ -652,6 +652,16 @@ describe('shell', () => {
     expect(fs.readFileSync(`${dir}/../styles/kit.css`, 'utf8')).toContain('.nav{display:flex;flex-direction:column;gap:2px;flex:1;min-height:0;overflow:auto');
   });
 
+  it('draws the phone header\'s Search button 32px, the size of a phone\'s small button, in a crumb line that keeps its height', async () => {
+    const fsName: string = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+    const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+    const css = fs.readFileSync(`${dir}/shell.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // It was 26px. The crumb line has 26px for it, so the button's own margins take the 6px back.
+    expect(css).toContain('.hdr-crumbs .hdr-search{width:32px;height:32px;margin:-3px 0 -3px auto;border-radius:7px}');
+    expect(css).not.toContain('26px');
+  });
+
   it('writes initials', () => {
     expect([initials('Ana Moss'), initials('ana@example.com'), initials('API key'), initials('admin')]).toEqual(['AM', 'AN', 'AK', 'AD']);
   });

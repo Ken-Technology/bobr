@@ -17,7 +17,7 @@
 // is something to say and is then always in view. A new object's Name is the first row of the sheet's
 // label-left grid. It never shows a spec as JSON. Styled by styles/object-editor.css.
 import {
-  Component, type KeyboardEvent, type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useId,
+  Component, Fragment, type KeyboardEvent, type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useId,
   useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import { type ApiCheck, ApiError } from '../api/client';
@@ -128,6 +128,12 @@ function attempt<T>(run: () => T, fallback: T): T {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+// breakable is a name for the sheet's title, with a place to break a line after each dot, dash and slash: a long
+// name wraps between its parts on a phone, never inside one. The text is the name, unchanged.
+const breakable = (name: string): ReactNode => name.split(/(?<=[./-])(?=.)/).map((part, i) => (
+  // Keyed by place: the parts of a name are never reordered.
+  <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>
+));
 
 // isChangeKey says the signed-in principal is a change key (role change, not a signed-in person): every
 // write it makes, a dry run too, must say on whose behalf. A person who leaves it out acts for themselves.
@@ -723,7 +729,7 @@ export function ObjectEditor<S extends object>(p: ObjectEditorProps<S>): ReactEl
     <span id={titleId} className="oe-title">
       {p.title !== undefined ? p.title : base ? (
         <>
-          <span className="oe-kind">{noun}</span> <span className="mono">{base.name}</span>
+          <span className="oe-kind">{noun}</span> <span className="mono">{breakable(base.name)}</span>
         </>
       ) : (
         <>

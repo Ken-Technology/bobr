@@ -395,7 +395,7 @@ describe('kit', () => {
     });
   });
 
-  it('draws the crumbs on a line above the bar, each a link, and the page itself last without a second text', () => {
+  it('draws the crumbs on a line above the bar, each a link, and the page itself last as text', () => {
     const { container } = render(<PageHeader icon="ops" title="support.reply"
       crumbs={[{ label: 'Registry', href: '#/registry' }, { label: 'Operations', href: '#/operations' }]} />);
     const line = container.querySelector('.hdr > nav.hdr-crumbs')!;
@@ -406,11 +406,14 @@ describe('kit', () => {
     ]);
     // On a phone too: no crumb hides, and none turns into a back link.
     expect(line.querySelector('.hide-phone, .only-phone, .back')).toBeNull();
-    // The page's own name ends the line as a picture of the title: CSS prints data-label, so the name is one text.
+    // The page's own name ends the line as real text, marked as the page a person is on: a screen reader hears
+    // "Registry, Operations, support.reply", and the name can be found on the page and copied.
     const here = line.lastElementChild!;
-    expect([here.className, here.getAttribute('data-label'), here.getAttribute('aria-hidden'), here.textContent]).toEqual(['crumb-here', 'support.reply', 'true', '']);
-    expect(screen.getAllByText('support.reply')).toHaveLength(1);
+    expect([here.className, here.getAttribute('data-label'), here.getAttribute('aria-current'), here.textContent]).toEqual(['crumb-here', 'support.reply', 'page', 'support.reply']);
+    expect(here.hasAttribute('aria-hidden')).toBe(false);
+    expect(line.textContent).toBe('Registry/Operations/support.reply');
     expect(container.querySelector('.hdr > .hdr-bar > h1.title')!.textContent).toBe('support.reply');
+    expect(screen.getByRole('heading', { name: 'support.reply' })).toBeTruthy();
   });
 
   it('draws the bar alone for a page with no crumbs under no root: icon, title, tabs, spacer, actions', () => {

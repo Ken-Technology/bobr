@@ -31,9 +31,9 @@
 .chip svg{color:var(--muted);margin-left:-1px}
 .chip.ok{background:var(--green-bg);color:var(--green)}
 .chip.warn{background:var(--amber-bg);color:var(--amber)}
-.chip.fail{background:var(--red-bg);color:var(--red)}
-/* dark: --red-bg is as dark as the surface, so the failing chip's box is red mixed into the surface */
-.dark .chip.fail{background:color-mix(in srgb,var(--red) 12%,var(--surface))}
+/* the failing chip has its own pair of reds: the theme's in the light theme, a brighter red on a box that stands off
+   the surface in the dark one (tokens.css) */
+.chip.fail{background:var(--red-chip-bg);color:var(--red-chip)}
 .chip.ok svg,.chip.warn svg,.chip.fail svg{color:inherit}
 .chip.ol{background:transparent;box-shadow:inset 0 0 0 1px var(--line)}
 .chip.sm{height:20px;padding:0 6px;border-radius:5px;font-size:12px}
@@ -43,6 +43,9 @@
 .chips{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px}
 /* a line of chips that never wraps: a tree row's */
 .chips.one{flex-wrap:nowrap;min-width:0}
+/* The red pill takes the chip's pair. A screen's own red pill (al-red, ib-red, exp-red) is raised in the dark theme
+   too: tokens.css gives every pill there the chip's pair as its reds. */
+.pill.rd{background:var(--red-chip-bg);color:var(--red-chip)}
 /* a record's tag (an operation, a model, a vendor, an agent beside a row or a step) is one link: the whole chip */
 a.chip{color:var(--text-2);text-decoration:none;transition:background-color 150ms var(--ease),box-shadow 150ms var(--ease)}
 a.chip:hover,a.chip:focus-visible,a.chip[aria-describedby]{background:var(--hover);color:var(--text)}

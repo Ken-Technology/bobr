@@ -18,6 +18,9 @@
   --green:#007f35;--green-dot:#22c55e;--green-bg:#dcfce7;
   --amber:#8f5600;--amber-dot:#e09a12;--amber-bg:#fdf1d8;
   --red:#c42b1c;--red-dot:#dc2626;--red-bg:#fde8e4;
+  /* the failing chip and the red pill: the theme's red here, raised in the dark theme, where --red-bg is as dark as
+     the surface */
+  --red-chip:var(--red);--red-chip-bg:var(--red-bg);
   --sh-main:0 0 0 1px var(--line),0 1px 3px rgba(0,0,0,.04);
   --sh-card:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.03);
   --sh-nav:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.04);
@@ -55,7 +58,8 @@
   --fill:#f2ebe4;--fill-hover:#dfd8cf;--on-fill:#1e1916;
   --green:#4dd88a;--green-dot:#4dd88a;--green-bg:#14281c;
   --amber:#e8bf55;--amber-dot:#e8bf55;--amber-bg:#2c2412;
-  --red:#ff8f85;--red-dot:#f07171;--red-bg:#42231f;
+  --red:#f07171;--red-dot:#f07171;--red-bg:#2c1812;
+  --red-chip:#ff8f85;--red-chip-bg:color-mix(in srgb,#ff5a50 16%,transparent);
   --sh-main:0 0 0 1px var(--line),0 1px 3px rgba(0,0,0,.35);
   --sh-card:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.25);
   --sh-nav:0 0 0 1px var(--line),0 1px 2px rgba(0,0,0,.35);
@@ -72,15 +76,25 @@
   --series-other:var(--faint);--series-ok:var(--green-dot);--series-fail:var(--red-dot);
   --scrim:rgba(0,0,0,.45);--sheet:#221d19;
 }
+/* The dark theme's --red-bg is as dark as the surface, so red text on it is dim. A red pill is raised as the
+   failing chip is: inside a pill the reds are the chip's pair, whichever class of a screen makes the pill red. */
+.dark .pill{--red:var(--red-chip);--red-bg:var(--red-chip-bg)}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{font-family:var(--sans);font-size:14px;line-height:1.5;background:var(--canvas);color:var(--text);
   -webkit-font-smoothing:antialiased;font-feature-settings:"cv11" 1;overflow:hidden}
 /* Numerals are proportional by default: tabular figures also make Inter's hyphen a fixed, wide cell (support-bot,
-   sign-on). Tabular only where numbers line up in a column or tick over: a number cell, a table's right-aligned
-   column, a count, a number field, a time. A newer part says so in its own sheet (a stat tile and a chart card's
-   total in cards.css, a chart's axes and values in charts.css). */
-.num,[class*="-num"],td.r,th.r,.dtbl .r,.dtbl-aside,.nv .count,.bulk-n,.numf,.kv dd,time{font-variant-numeric:tabular-nums}
+   sign-on). Tabular where numbers line up in a column or tick over: every cell of a table, a screen's own or a
+   DataTable's (and the value of its cell where it is drawn as a card, on a phone), a number cell, a count, a number
+   field, a time. Not a chip, and not the value beside a key (.kv dd), which is often a URL or a name. A newer part
+   says so in its own sheet (a stat tile and a chart card's total in cards.css, a chart's axes and values in
+   charts.css). */
+.num,[class*="-num"],table td,table th,.dtbl .r,.dtbl-v,.dtbl-aside,.nv .count,.bulk-n,.numf,time{font-variant-numeric:tabular-nums}
+/* A few older screens draw a table as a grid of boxes, and their figures as boxes of their own, so no rule above
+   reaches them: the number cells of the Calls list, the Spend breakdown, the Cache list and a tenant's tables,
+   their figures, and the axis of a plot that is not a kit chart. A row's first cell, its name, keeps its own
+   hyphen. Each selector goes when its screen moves to the DataTable and the stat tile. */
+.ctr > .r,.ctr > .c-time,.pstats,.spend-bd .tr > :nth-child(n+2),.stat,.cr-tr > :nth-child(n+2),.cr-fig .val,.tn-tr > .tn-r,svg text{font-variant-numeric:tabular-nums}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 a{color:inherit;text-decoration:none}

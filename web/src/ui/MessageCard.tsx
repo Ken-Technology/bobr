@@ -106,7 +106,8 @@ const DEEP = 8;
 // format code draws the text in a code block exactly as sent. format json is the JSON side: raw, when
 // given, printed exactly as it is (no envelope, no display label for a role), else messageJson.
 // fold starts the card as one line, the role and the start of its text, with a button that opens it: a
-// long system prompt above a conversation.
+// long system prompt above a conversation. Opened or folded with the focus on the button pressed, the
+// button drawn in its place has the focus.
 // The copy button copies what is shown (the text, or the JSON on the JSON side), says "Copied" to a screen
 // reader too, and is left out where the browser gives the page no clipboard.
 export function MessageCard({ role, name, text, format = 'text', meta, raw, extra, fold, className, ...rest }: {
@@ -123,6 +124,20 @@ export function MessageCard({ role, name, text, format = 'text', meta, raw, extr
   const [open, setOpen] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  const box = useRef<HTMLElement>(null);
+  // Opening and folding replace the pressed button with the other one. When the pressed one had the focus
+  // (a key press, or a mouse press in a browser that focuses a button) the other takes it, so it never
+  // falls to the page.
+  const held = useRef(false);
+  const setShown = (to: boolean, pressed: HTMLElement) => {
+    held.current = pressed === document.activeElement;
+    setOpen(to);
+  };
+  useLayoutEffect(() => {
+    if (!held.current) return;
+    held.current = false;
+    box.current?.querySelector<HTMLElement>('.msg-open, .msg-less')?.focus();
+  }, [open]);
   const label = roleLabel(role);
   const said = text ?? '';
   const json = raw !== undefined ? rawJson(raw) : messageJson(role, name, said);
@@ -145,8 +160,8 @@ export function MessageCard({ role, name, text, format = 'text', meta, raw, extr
   const named = rest['aria-label'] ?? `${label} message`;
   if (fold && !open && format !== 'json') {
     return (
-      <article {...rest} className={cx('msg', 'one', className)} aria-label={named}>
-        <button type="button" className="msg-open" aria-expanded="false" aria-label={`Show the whole ${label} message`} onClick={() => setOpen(true)}>
+      <article {...rest} ref={box} className={cx('msg', 'one', className)} aria-label={named}>
+        <button type="button" className="msg-open" aria-expanded="false" aria-label={`Show the whole ${label} message`} onClick={(e) => setShown(true, e.currentTarget)}>
           {kind}
           <b>{label}</b>
           <span className="msg-line">{said.trim() ? said : 'No text'}</span>
@@ -162,14 +177,14 @@ export function MessageCard({ role, name, text, format = 'text', meta, raw, extr
   else if (rows) body = <div className="msg-b msg-rows"><ValueRows value={readable(rows)} maxDepth={DEEP} /></div>;
   else body = <div className="msg-b">{said.trim() ? said : <span className="muted">No text</span>}</div>;
   return (
-    <article {...rest} className={cx('msg', className)} aria-label={named}>
+    <article {...rest} ref={box} className={cx('msg', className)} aria-label={named}>
       <header className="msg-h">
         {kind}
         <Cut part="r" text={label}><b>{label}</b></Cut>
         {name && <Cut part="n" text={name}><small className="mono">{name}</small></Cut>}
         {meta && meta !== true ? <Cut part="m" text={typeof meta === 'string' || typeof meta === 'number' ? String(meta) : undefined}><span className="msg-meta">{meta}</span></Cut> : null}
         <span className="msg-sp" />
-        {fold && open && <IconButton icon="chev" label={`Show less of the ${label} message`} className="msg-copy msg-less" aria-expanded="true" onClick={() => setOpen(false)} />}
+        {fold && open && <IconButton icon="chev" label={`Show less of the ${label} message`} className="msg-copy msg-less" aria-expanded="true" onClick={(e) => setShown(false, e.currentTarget)} />}
         {copyButton}
       </header>
       {body}
