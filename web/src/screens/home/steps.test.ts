@@ -59,12 +59,21 @@ describe('the get-started steps', () => {
     expect([run.done, run.fact]).toEqual([true, 'Last run 2 h ago']);
   });
 
-  it('count an agent once a live agent key has called, and say how many live agents there are', () => {
+  it('count an agent once a live key made for a client has called, and say how many such keys are live', () => {
     const quiet = [key('ci-deploy', { role: 'change', client: 'codex' }), key('checkout-web', { last_used_at: '2026-03-10T11:00:00Z' }),
       key('triage-agent', { client: 'cursor', last_used_at: '2026-03-01T00:00:00Z', revoked_at: '2026-03-02T00:00:00Z' })];
     expect(step(reads({ keys: quiet }), 'agent').done).toBe(false);
     const called = step(reads({ keys: [...quiet, key('support-bot', { client: 'claude-code', last_used_at: '2026-03-10T11:00:00Z' })] }), 'agent');
     expect([called.done, called.fact, called.href]).toEqual([true, '2 agents', '#/agents']);
+  });
+
+  it("do not count the project's own admin key, which signing in to the app uses, as a connected agent", () => {
+    const own = key('admin', { role: 'admin', last_used_at: '2026-03-10T11:59:00Z' });
+    const signedIn = step(reads({ keys: [own] }), 'agent');
+    expect([signedIn.done, signedIn.fact, signedIn.href]).toEqual([false, '0 agents', '#/agents?connect=']);
+    // Nor any other key with a role and no client: a person's or a script's key is not an agent someone connected.
+    const more = step(reads({ keys: [own, key('ops-script', { role: 'change', last_used_at: '2026-03-10T11:00:00Z' }), key('support-bot', { client: 'claude-code' })] }), 'agent');
+    expect([more.done, more.fact]).toEqual([false, '1 agent']);
   });
 
   it("count any budget row, an agent's quota included", () => {
