@@ -156,10 +156,48 @@ describe('budgets screen', () => {
     await screen.findByRole('link', { name: 'new-one' });
     const edit = within(rowOf('new-one')).getByRole('button', { name: 'Edit new-one' });
     expect(edit.classList.contains('bud-edit')).toBe(true);
-    expect(edit.closest('td')!.classList.contains('dtbl-aside')).toBe(true);
   });
 
-  it('draws red only for a budget that blocks, and says what each state shown means in one details', async () => {
+  it('on a phone draws a budget in two lines, as the other lists do: the name with its state and type, then the window and the bar', async () => {
+    renderWithApp({ hash: '#/budgets', routes: budgetFixtures() });
+    await screen.findByRole('link', { name: 'fake-a-monthly' });
+    const row = rowOf('fake-a-monthly');
+    const cellOf = (text: string) => within(row).getByText(text).closest('td') as HTMLElement;
+    // The first line: the mark, the name with its state after it, and the type at the end.
+    expect(row.querySelector('th')!.textContent).toBe('fake-a-monthlyAlert');
+    expect(cellOf('Soft').classList.contains('dtbl-aside')).toBe(true);
+    // The second: the window and the bar with what was spent, with no header before either.
+    for (const cell of [cellOf('Each month'), cellOf('$4.10 of $5.00')]) {
+      expect(cell.className).not.toMatch(/hide-phone|dtbl-aside|dtbl-named/);
+      // A screen reader still gets the header.
+      expect(cell.querySelector('.dtbl-lbl')).not.toBeNull();
+    }
+    expect(within(cellOf('$4.10 of $5.00')).getByRole('meter', { name: 'fake-a-monthly used' })).toBeTruthy();
+    // What it counts is on the budget's page there.
+    expect(within(row).getByText('fake-a').closest('td')!.classList.contains('hide-phone')).toBe(true);
+    // Under the bar, when it runs out and whose calls it blocks are a wide screen's lines.
+    const phone = (await cssOf('budgets.css')).split('@media (max-width:767px)')[1];
+    expect(phone).toMatch(/\.bud \.bud-out,\.bud \.bud-blocks\{display:none\}/);
+  });
+
+  it('colors a bar by the state of its row, so a budget exactly at its alert mark is amber beside its amber mark', async () => {
+    const routes = budgetFixtures();
+    const base = routes.find((r) => r.method === 'GET' && r.path === '/admin/v1/budgets')!;
+    // 2.4 of 3 is a hair under 0.8 in floating point; the server says alert.
+    const atMark: FixtureRoute = {
+      method: 'GET', path: base.path,
+      reply: (req, m) => {
+        const { budgets } = (base.reply(req, m) as { body: BudgetList }).body;
+        return { body: { budgets: budgets.map((b) => (b.name === 'fake-a-monthly' ? { ...b, spec: { ...b.spec, limit: 3 }, limit: 3, spent: 2.4, used: 2.4 / 3, state: 'alert' as const } : b)) } };
+      },
+    };
+    renderWithApp({ hash: '#/budgets', routes: [atMark, ...routes] });
+    await screen.findByRole('link', { name: 'fake-a-monthly' });
+    expect(mark('fake-a-monthly').getAttribute('data-tone')).toBe('warn');
+    expect(rowOf('fake-a-monthly').querySelector('.bud-fill')!.className).toBe('bud-fill warn');
+  });
+
+  it('draws red only for a budget that blocks, and says what each state shown means in one fold', async () => {
     renderWithApp({ hash: '#/budgets', routes: [blockingRoute(), ...budgetFixtures()] });
     await screen.findByRole('link', { name: 'fake-a-monthly' });
     const read = (name: string) => [mark(name).getAttribute('aria-label'), mark(name).getAttribute('data-tone')];
@@ -170,10 +208,12 @@ describe('budgets screen', () => {
     expect(document.querySelectorAll('.bud [data-tone="fail"]')).toHaveLength(1);
     expect(rowOf('fake-a-monthly').querySelector('.bud-fill')!.className).toBe('bud-fill fail');
     expect(rowOf('watch').querySelector('.bud-fill')!.className).toBe('bud-fill warn');
-    // The state sentences sit in one closed details, then the tick line.
-    const states = document.querySelector('details.bud-states') as HTMLDetailsElement;
-    expect(states.open).toBe(false);
-    expect(states.querySelector('summary')!.textContent).toBe('What the states mean');
+    // The state sentences sit in one closed fold, the kit's, then the tick line.
+    expect(document.querySelector('.bud details')).toBeNull();
+    const states = document.querySelector('section.bud-states') as HTMLElement;
+    expect(states.className).toBe('fsec fold closed bud-states');
+    const toggle = within(states).getByRole('button', { name: 'What the states mean' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect([...states.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
       'Blocking: spent, and a call it counts is refused when no vendor it leaves open and no cheaper model can take it.',
       'Over, not blocking: spent, but its calls still go through, on another vendor, on a cheaper model or past the limit.',
@@ -281,6 +321,60 @@ describe('budgets screen', () => {
     await user.click(screen.getByRole('button', { name: 'Edit fake-a-monthly' }));
     const edited = await screen.findByRole('dialog', { name: 'budget fake-a-monthly' });
     expect(((await within(edited).findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement).value).toBe('5');
+  });
+
+  it("keeps a new budget's sheet in the address: its template step, then its form, so a reload keeps the sheet", async () => {
+    const { user } = renderWithApp({ hash: '#/budgets?state=over&type=soft', routes: budgetFixtures() });
+    await screen.findByRole('link', { name: 'metered-op' });
+    await user.click(screen.getByRole('button', { name: 'New budget' }));
+    // The template step is the list's address with new, the state and the filter kept.
+    expect(window.location.hash).toBe('#/budgets?state=over&type=soft&new');
+    const step = await screen.findByRole('dialog', { name: 'New budget' });
+    await user.click(within(step).getByRole('button', { name: /Monthly limit per tenant, block/ }));
+    expect(window.location.hash).toBe('#/budgets?state=over&type=soft&new=tenant');
+    const form = await screen.findByRole('dialog', { name: 'New budget' });
+    expect(((await within(form).findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement).value).toBe('100');
+    // Closing leaves new: back to the list as its state and filter have it.
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
+    expect(window.location.hash).toBe('#/budgets?state=over&type=soft');
+    expect(screen.getByRole('link', { name: 'metered-op' })).toBeTruthy();
+
+    // The address alone opens each step: a reload, a link someone sent.
+    cleanup();
+    renderWithApp({ hash: '#/budgets?new', routes: budgetFixtures() });
+    expect(within(await screen.findByRole('dialog', { name: 'New budget' })).getByRole('button', { name: 'Empty budget' })).toBeTruthy();
+    cleanup();
+    renderWithApp({ hash: '#/budgets?new=tokens', routes: budgetFixtures() });
+    const tokens = await screen.findByRole('dialog', { name: 'New budget' });
+    expect(((await within(tokens).findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement).value).toBe('5000000');
+    expect(within(tokens).getByText('From the template Daily tokens per model, block')).toBeTruthy();
+    cleanup();
+    const empty = renderWithApp({ hash: '#/budgets?new', routes: budgetFixtures() });
+    await empty.user.click(within(await screen.findByRole('dialog', { name: 'New budget' })).getByRole('button', { name: 'Empty budget' }));
+    expect(window.location.hash).toBe('#/budgets?new=empty');
+    expect(((await screen.findByRole('spinbutton', { name: 'Limit' })) as HTMLInputElement).value).toBe('');
+    // A key no template has is the template step.
+    cleanup();
+    renderWithApp({ hash: '#/budgets?new=nope', routes: budgetFixtures() });
+    expect(within(await screen.findByRole('dialog', { name: 'New budget' })).getByRole('button', { name: 'Empty budget' })).toBeTruthy();
+    // Someone who may not create a budget gets the list, whatever the address says.
+    cleanup();
+    renderWithApp({ hash: '#/budgets?new', routes: [signedInAs('read'), ...budgetFixtures()] });
+    await screen.findByRole('link', { name: 'fake-a-monthly' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('leaves new in the address after a save, with the new budget in the list', async () => {
+    const { user } = renderWithApp({ hash: '#/budgets?new=empty', routes: budgetFixtures() });
+    const form = await screen.findByRole('dialog', { name: 'New budget' });
+    await user.type(await within(form).findByRole('spinbutton', { name: 'Limit' }), '50');
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'from-the-address');
+    await user.click(within(form).getByRole('button', { name: 'Review and create' }));
+    await user.click(await within(form).findByRole('button', { name: 'Create budget' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New budget' })).toBeNull());
+    expect(window.location.hash).toBe('#/budgets');
+    expect(await screen.findByRole('link', { name: 'from-the-address' })).toBeTruthy();
   });
 
   it('shows a list that did not load, with a retry', async () => {

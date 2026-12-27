@@ -8,11 +8,13 @@
 // state as a status mark first. The state lives in the address, #/budgets?state=over, and so do the search and
 // the filters (useListTools), so a link keeps them. An admin ticks rows to edit, rename or delete them together,
 // from the bar docked under the list; a new state or filter starts the selection from nothing.
+// A new budget's sheet is in the address too, for an admin: ?new is its template step and ?new=<key> the form from
+// that template (BudgetForm's EMPTY_START for the empty form), so a reload keeps the sheet and Back closes it.
 import { Fragment, useMemo, useState } from 'react';
 import { count, dateShort, percent } from '../../lib/format';
 import { useSelection } from '../../lib/selection';
 import { useApi } from '../../lib/useApi';
-import { href, navigate } from '../../shell/route';
+import { href, navigate, parseHash } from '../../shell/route';
 import { SectionHeader } from '../../shell/SectionHeader';
 import { can, useSession } from '../../session/session';
 import { useBulk } from '../../ui/BulkBar';
@@ -22,6 +24,7 @@ import { ColumnsMenu, LayoutMenu } from '../../ui/ColumnsMenu';
 import { type Column, DataTable } from '../../ui/DataTable';
 import { EntityLink, type EntityKind } from '../../ui/EntityLink';
 import { FilterBuilder } from '../../ui/FilterBuilder';
+import { Section } from '../../ui/form';
 import { Button, Segmented, Status } from '../../ui/kit';
 import { ListBody } from '../../ui/ListBody';
 import { type ListField, useListTools } from '../../ui/listTools';
@@ -40,8 +43,8 @@ import { budgetActions } from './BudgetsBulk';
 type Filter = 'all' | ShownState;
 const FILTERS: Filter[] = ['all', ...SHOWN];
 
-// Editing is the editor that is open: a budget's name, or none for a new one.
-interface Editing { name?: string }
+// Editing is the editor a row's Edit opened: the budget's name. A new budget's is in the address (?new).
+interface Editing { name: string }
 
 // TYPE_WORD is what a budget does when spent, as the Type column, its filter and the budget's page write it.
 export const TYPE_WORD: Record<Badge, string> = { hard: 'Hard', soft: 'Soft', observe: 'Observe' };
@@ -93,6 +96,15 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   const shown = inState(filter);
   // none: the answer came and holds no budget. The empty state then has the page's one filled button.
   const none = !!list.data && all.length === 0;
+  // fresh is the new budget the address asks for, for an admin: '' is its template step, a key its form.
+  const fresh = admin ? query.get('new') : null;
+  // listHref is this list as its state, search and filters have it, without a new budget or at one's step.
+  const listHref = (step?: string) => {
+    const q = new URLSearchParams(query);
+    q.delete('new');
+    const parts = [q.toString(), step === undefined ? '' : step === '' ? 'new' : `new=${encodeURIComponent(step)}`].filter(Boolean);
+    return '#/budgets' + (parts.length ? `?${parts.join('&')}` : '');
+  };
 
   // The state, the search and the filters are the selection's scope: a change of one starts from nothing.
   const sel = useSelection(`${filter} ${tools.scope}`, shown.map((b) => b.name));
@@ -107,11 +119,14 @@ export function Budgets({ query }: { query: URLSearchParams }) {
     { key: 'name', header: 'Name', hideable: false, phone: 'title',
       cell: (b) => <a className="ent bud-link" href={href('budget', b.name)} title={b.name}>{b.name}</a>,
       after: stateChip },
-    { key: 'scope', header: 'Scope', phone: 'line', phoneLabel: true, cell: (b) => <Scope spec={b.spec} /> },
+    // On a phone a budget is two lines, as a row of the other lists is: the mark, the name with its state and the
+    // type at the end; then the window and the bar with what was spent, each saying what it is without its
+    // header. What it counts is on the budget's page there.
+    { key: 'scope', header: 'Scope', phone: 'hide', cell: (b) => <Scope spec={b.spec} /> },
     // Wide enough for "Each month" on one line when a full row squeezes the columns.
-    { key: 'window', header: 'Window', width: '120px', phone: 'line', phoneLabel: true, cell: (b) => windowLine(b.spec) },
-    { key: 'used', header: 'Used', phone: 'line', phoneLabel: true, cell: (b) => <Used b={b} /> },
-    { key: 'type', header: 'Type', phone: 'line', phoneLabel: true, cell: (b) => <Chip size="sm" outline>{TYPE_WORD[badge(b.spec)]}</Chip> },
+    { key: 'window', header: 'Window', width: '120px', phone: 'line', phoneLabel: false, cell: (b) => windowLine(b.spec) },
+    { key: 'used', header: 'Used', phone: 'line', phoneLabel: false, cell: (b) => <Used b={b} /> },
+    { key: 'type', header: 'Type', phone: 'end', cell: (b) => <Chip size="sm" outline>{TYPE_WORD[badge(b.spec)]}</Chip> },
     ...(admin ? [{
       key: 'edit', header: '', label: 'Edit', hideable: false, align: 'right' as const, phone: 'end' as const,
       cell: (b: BudgetStatus) => <Button size="xs" className="bud-edit" aria-label={`Edit ${b.name}`} onClick={() => setEditing({ name: b.name })}>Edit</Button>,
@@ -119,7 +134,7 @@ export function Budgets({ query }: { query: URLSearchParams }) {
   ];
   const cols = useColumns('budgets', columns);
 
-  const create = () => setEditing({});
+  const create = () => navigate(listHref(''));
   return (
     <div className="bud">
       <SectionHeader tab="budgets" actions={admin && !none ? <Button variant="primary" icon="plus" onClick={create}>New budget</Button> : undefined} />
@@ -152,20 +167,34 @@ export function Budgets({ query }: { query: URLSearchParams }) {
         <DataTable rows={shown} columns={cols.columns} rowKey={(b) => b.name} label="Budgets" stickyHeader density={density}
           {...(admin ? { selected: sel.selected, onSelect: sel.onSelect } : {})} />
         <div className="bud-notes">
-          <details className="bud-states">
-            <summary>What the states mean</summary>
+          {/* The kit's fold, closed until asked for: one sentence for each state the list shows. */}
+          <Section fold defaultOpen={false} className="bud-states" title="What the states mean">
             <ul>
               {SHOWN.filter((s) => shown.some((b) => shownState(b.spec, b.state) === s)).map((s) => <li key={s}>{STATE_SENTENCE[s]}</li>)}
             </ul>
-          </details>
+          </Section>
           <p className="bud-foot">A tick on a bar marks where the budget alerts.</p>
         </div>
       </ListBody>
       {/* The bar of the ticked rows is docked under the list (the kit's dock "foot"). */}
       {admin && bulk.bar}
-      {editing && (
+      {/* A new budget, from the address. The template step and the form are one sheet at two addresses: a pick goes
+          to the form's. Cancel, Close and Escape leave ?new, back to the list as its filter has it; so does a save,
+          after the list is read again. */}
+      {fresh !== null && (
         <BudgetEditor
-          key={editing.name ?? '\u0000new'}
+          key={`new ${fresh}`}
+          start={fresh}
+          onStart={(key) => navigate(listHref(key))}
+          onClose={() => {
+            if (parseHash(window.location.hash).query.has('new')) navigate(listHref());
+          }}
+          onSaved={() => list.reload()}
+        />
+      )}
+      {editing && fresh === null && (
+        <BudgetEditor
+          key={editing.name}
           name={editing.name}
           onClose={() => setEditing(null)}
           onSaved={() => list.reload()}
@@ -228,7 +257,8 @@ function Used({ b }: { b: BudgetStatus }) {
   );
 }
 
-// Meter is the used share as a bar, with a tick at each alert_at, whose title says what it is.
+// Meter is the used share as a bar, with a tick at each alert_at, whose title says what it is. Its color is the
+// state's, the one the row's mark shows.
 export function Meter({ b }: { b: BudgetStatus }) {
   const at = ticks(b.spec);
   const pct = Math.round(b.used * 100);
@@ -242,7 +272,7 @@ export function Meter({ b }: { b: BudgetStatus }) {
       aria-valuemax={100}
       aria-valuetext={`${percent(b.used)} used`}
     >
-      <i className={`bud-fill ${fillTone(b.used, at, blocks(b.spec))}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
+      <i className={`bud-fill ${fillTone(b.used, at, blocks(b.spec), b.state)}`.trim()} style={{ width: `${Math.min(b.used, 1) * 100}%` }} />
       {at.map((f) => <b key={f} className="bud-tick" title={`Alerts at ${percent(f)} of the limit`} style={{ left: `${f * 100}%` }} />)}
     </span>
   );

@@ -349,7 +349,7 @@ function Exemptions({ draft, set, stored, errorFor }: {
               <DateField aria-label={`Until ${i + 1}`} value={day} min={held ? undefined : first} data-field={`exempt.${i}.until`}
                 aria-invalid={bad(i, 'until') || undefined} aria-describedby={bad(i, 'until') ? `${id}-n` : undefined}
                 onChange={(d) => setRow(keep({ ...e, until: d ? untilOf(e, d) : '' }))} />
-              <span className="bud-ex-s">{state && <Chip size="sm" tone={state === 'Active' ? 'ok' : 'neutral'}>{state}</Chip>}</span>
+              <span className="bud-ex-s">{state && <Chip size="sm" tone={state === 'Active' ? 'run' : 'neutral'}>{state}</Chip>}</span>
             </div>
           );
         }} />
