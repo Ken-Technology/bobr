@@ -2,10 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { FilterBuilder, type FilterField } from './FilterBuilder';
+import { Panel } from './kit';
+
+// jsdom lays nothing out, so the look is read from the sheet as text, without its comments.
+async function look(): Promise<string> {
+  const fsName: string = 'node:fs';
+  const fs = (await import(/* @vite-ignore */ fsName)) as { readFileSync(path: string, encoding: 'utf8'): string };
+  const dir = (import.meta as ImportMeta & { dirname: string }).dirname;
+  return fs.readFileSync(`${dir}/../styles/filterbuilder.css`, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+}
 
 const fields: FilterField[] = [
   { key: 'status', label: 'status', values: ['ok', 'error'], words: { ok: 'OK', error: 'Failed' }, negatable: true },
@@ -31,7 +40,7 @@ type User = ReturnType<typeof userEvent.setup>;
 const text = () => screen.getByTestId('text').textContent;
 const chips = () => [...document.querySelectorAll('.fchip')].map((c) => c.textContent);
 const pick = (dialog: HTMLElement, name: string) => within(dialog).getByRole('combobox', { name }) as HTMLSelectElement;
-const code = (dialog: HTMLElement) => dialog.querySelector('.fb-code')?.textContent;
+const code = (dialog: HTMLElement) => dialog.querySelector('.fbld-code')?.textContent;
 
 async function open(user: User, name = 'Add filter'): Promise<HTMLElement> {
   await user.click(screen.getByRole('button', { name }));
@@ -59,7 +68,7 @@ describe('FilterBuilder', () => {
     expect(document.activeElement).toBe(button);
     expect(chips()).toEqual(['status is Failed']);
     expect(document.querySelector('.tb-chips')?.className).toBe('tb-chips pk-hide');
-    expect(button.parentElement?.className).toBe('fb-wrap pk-hide');
+    expect(button.parentElement?.className).toBe('fbld-wrap pk-hide');
   });
 
   it('writes is not, a comparison, a prefix and a value with a space', async () => {
@@ -157,24 +166,37 @@ describe('FilterBuilder', () => {
 
   it('keeps the panel inside the window: from the right edge of the button, or of a phone', async () => {
     // jsdom measures nothing, so the test says where the button is and how wide the panel and the window are.
-    const at = { button: 0, window: 1280 };
+    const at = { button: 0, window: 1280, panel: 360 };
     const box = (left: number, width: number) => ({ left, width, right: left + width }) as DOMRect;
     const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      return this.className.startsWith('fb-pop') ? box(at.button, 440) : this.className.startsWith('fb-wrap') ? box(at.button, 110) : box(0, 0);
+      return this.className.startsWith('fbld-pop') ? box(at.button, at.panel) : this.className.startsWith('fbld-wrap') ? box(at.button, 110) : box(0, 0);
     });
     const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockImplementation(() => at.window);
     const user = userEvent.setup();
     render(<Bound />);
-    const opened = async (button: number, window: number) => {
-      Object.assign(at, { button, window });
+    const opened = async (button: number, window: number, panel = 360) => {
+      Object.assign(at, { button, window, panel });
       const dialog = await open(user);
       const where = [dialog.className, dialog.style.left];
       await user.keyboard('{Escape}');
       return where;
     };
-    expect(await opened(300, 1280)).toEqual(['fb-pop', '']); // room at the right
-    expect(await opened(1100, 1280)).toEqual(['fb-pop end', '']); // 1100 + 440 passes 1280, and 1210 - 440 is inside
-    expect(await opened(250, 390)).toEqual(['fb-pop', '-238px']); // neither edge fits: 12px inside the window
+    expect(await opened(300, 1280)).toEqual(['fbld-pop', '']); // room at the right
+    expect(await opened(1100, 1280)).toEqual(['fbld-pop end', '']); // 1100 + 360 passes 1280, and 1210 - 360 is inside
+    expect(await opened(250, 390)).toEqual(['fbld-pop', '-242px']); // neither edge fits: 8px inside the window
+    expect(await opened(16, 320, 304)).toEqual(['fbld-pop', '-8px']); // a narrow phone: the panel is the window less 16px
+
+    // A window that changes size moves the open panel: a phone turned on its side and back.
+    Object.assign(at, { button: 1100, window: 1280, panel: 360 });
+    const dialog = await open(user);
+    expect([dialog.className, dialog.style.left]).toEqual(['fbld-pop end', '']);
+    Object.assign(at, { button: 250, window: 390 });
+    fireEvent(window, new Event('resize'));
+    expect([dialog.className, dialog.style.left]).toEqual(['fbld-pop', '-242px']);
+    Object.assign(at, { button: 300, window: 1280 });
+    fireEvent(window, new Event('resize'));
+    expect([dialog.className, dialog.style.left]).toEqual(['fbld-pop', '']);
+    await user.keyboard('{Escape}');
     rects.mockRestore();
     width.mockRestore();
   });
@@ -196,5 +218,147 @@ describe('FilterBuilder', () => {
     await open(user, 'Filter');
     await user.click(screen.getByTestId('text'));
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes on Escape wherever the focus is, and a panel around it stays open', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<Panel title="Calls" onClose={onClose}><Bound start="status:ok" /></Panel>);
+    const button = screen.getByRole('button', { name: 'Add filter' });
+    const dialog = await open(user);
+    // A press on the panel's own text takes the focus off its fields and leaves it open.
+    await user.click(dialog.querySelector('.fbld-code')!);
+    expect(dialog.contains(document.activeElement)).toBe(false);
+    expect(screen.getByRole('dialog', { name: 'Add filter' })).toBe(dialog);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Add filter' })).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(onClose).not.toHaveBeenCalled();
+    // With the builder closed the key is the panel's again.
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an Escape that something else used', async () => {
+    const user = userEvent.setup();
+    render(<Bound />);
+    await open(user);
+    const used = (e: KeyboardEvent) => e.preventDefault();
+    window.addEventListener('keydown', used, true);
+    await user.keyboard('{Escape}');
+    window.removeEventListener('keydown', used, true);
+    expect(screen.getByRole('dialog', { name: 'Add filter' })).toBeTruthy();
+  });
+
+  it('closes when the focus leaves the panel and its button', async () => {
+    const user = userEvent.setup();
+    render(<Bound start="status:ok cost:>1" />);
+    const button = screen.getByRole('button', { name: 'Add filter' });
+    const dialog = await open(user);
+    await user.tab({ shift: true }); // back to the button: still open
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByRole('dialog', { name: 'Add filter' })).toBe(dialog);
+    await user.tab(); // Field
+    await user.tab(); // Operator
+    await user.tab(); // Value
+    await user.tab(); // Add
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await user.tab(); // the first chip's remove button
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove filter: status is OK' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('moves the focus to the next chip after a remove, and to Add filter after the last one and after Clear all', async () => {
+    const user = userEvent.setup();
+    render(<Bound start="status:ok cost:>1 model:large-1" />);
+    const button = screen.getByRole('button', { name: 'Add filter' });
+    const remove = (name: string) => screen.getByRole('button', { name: `Remove filter: ${name}` });
+    remove('status is OK').focus();
+    await user.keyboard('{Enter}');
+    expect(text()).toBe('cost:>1 model:large-1');
+    expect(document.activeElement).toBe(remove('cost > 1'));
+    remove('model is large-1').focus();
+    await user.keyboard('{Enter}');
+    expect(text()).toBe('cost:>1');
+    expect(document.activeElement).toBe(button); // no chip after the last one
+    remove('cost > 1').focus();
+    await user.keyboard('{Enter}');
+    expect(text()).toBe('');
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('moves the focus to Add filter after Clear all', async () => {
+    const user = userEvent.setup();
+    render(<Bound start="status:ok cost:>1" />);
+    screen.getByRole('button', { name: 'Clear all' }).focus();
+    await user.keyboard('{Enter}');
+    expect(text()).toBe('');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add filter' }));
+  });
+
+  it('leaves the focus where a person put it when the filter changes later', async () => {
+    const user = userEvent.setup();
+    // A screen that refuses the change: the text stays, and so does the focus.
+    function Fixed() {
+      const [text, setText] = useState('status:ok cost:>1');
+      return (
+        <>
+          <FilterBuilder fields={fields} value={text} onChange={() => {}} />
+          <input aria-label="Search" onChange={() => setText('status:ok')} />
+        </>
+      );
+    }
+    render(<Fixed />);
+    await user.click(screen.getByRole('button', { name: 'Remove filter: status is OK' }));
+    const search = screen.getByRole('textbox', { name: 'Search' });
+    await user.type(search, 'x');
+    expect(chips()).toEqual(['status is OK']);
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('draws Add as an outline button, so a page keeps one filled button', async () => {
+    const user = userEvent.setup();
+    render(<Bound />);
+    const dialog = await open(user);
+    expect(within(dialog).getByRole('button', { name: 'Add' }).className).toBe('btn out');
+  });
+
+  it("shows a chip's whole value in its title", () => {
+    render(<Bound start={'model:"a very long model name that a phone cuts" op:support.reply'} />);
+    const [named, typed] = [...document.querySelectorAll('.fchip')];
+    expect(named.querySelector('b')?.title).toBe('a very long model name that a phone cuts');
+    expect(typed.querySelector('code')?.title).toBe('Shown as typed: op:support.reply');
+  });
+
+  it('names the chips after its label, so two builders on a page differ', () => {
+    render(
+      <>
+        <FilterBuilder fields={fields} value="status:ok" onChange={() => {}} />
+        <FilterBuilder fields={fields} value="cost:>1" onChange={() => {}} label="Add span filter" />
+      </>,
+    );
+    expect(within(screen.getByRole('group', { name: 'Filters' })).getByText('status')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Filters: Add span filter' })).getByText('cost')).toBeTruthy();
+  });
+
+  it('keeps the panel one width, with a long value inside its field', async () => {
+    const sheet = await look();
+    // One width whatever is typed: a typed value scrolls in its field, and the line that shows the filter as
+    // text wraps inside the panel.
+    expect(sheet).toMatch(/\.fbld-pop\{[^}]*;width:min\(360px,calc\(100vw - 16px\)\)/);
+    expect(sheet).not.toContain('max-content');
+    expect(sheet).toMatch(/\.fbld-code\{[^}]*overflow-wrap:anywhere/);
+    expect(sheet).toContain('.fbld .input{width:auto;min-width:0}');
+  });
+
+  it('rings a refused value red, focused or not', async () => {
+    const sheet = await look();
+    expect(sheet).toContain('.fbld .input[aria-invalid="true"]{box-shadow:inset 0 0 0 1.5px var(--red)}');
+  });
+
+  it('has classes of its own: the route bar owns fb', async () => {
+    const sheet = await look();
+    expect(sheet).not.toMatch(/\.fb\b/);
+    expect(sheet).not.toContain('.fb-');
   });
 });

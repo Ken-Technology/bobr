@@ -27,4 +27,15 @@ describe('Toolbar', () => {
     expect(tb.className).toBe('tb wide');
     expect(tb.querySelector('.tb-r')).toBeNull();
   });
+
+  it('draws no end box for an end that holds nothing', () => {
+    // What a screen passes when its end controls are off: `show && <Menu />`, `count && <Menu />`, an empty list.
+    for (const end of ['', 0, false, null, <></>, [], <>{false}{null}</>, [<></>, '']]) {
+      const { unmount } = render(<Toolbar label="Calls" end={end}><span>x</span></Toolbar>);
+      expect(screen.getByRole('toolbar', { name: 'Calls' }).querySelector('.tb-r'), JSON.stringify(end)).toBeNull();
+      unmount();
+    }
+    render(<Toolbar label="Calls" end={<><button type="button">Columns</button></>}><span>x</span></Toolbar>);
+    expect(screen.getByRole('button', { name: 'Columns' }).parentElement?.className).toBe('tb-r pk-hide');
+  });
 });
