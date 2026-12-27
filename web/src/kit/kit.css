@@ -1,0 +1,28 @@
+/* Copyright 2026 The bobr Authors */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* The kit page of the fixtures demo. kit-row, kit-it and kit-frame are for every ui/<slug>.kit.tsx. */
+.kit{width:100%;max-width:1080px;margin:0 auto;padding:24px 28px 56px}
+.kit-nav{display:flex;flex-wrap:wrap;gap:6px 14px;margin-bottom:22px}
+.kit-nav a[aria-current="page"]{color:var(--text)}
+.kit-sec{padding:26px 0;border-top:1px solid var(--line)}
+.kit-sec:first-of-type{border-top:0;padding-top:0}
+.kit-sec > h2{margin:0 0 14px;font-size:15px;font-weight:600}
+.kit-sec > p{margin:-10px 0 16px;font-size:13px;color:var(--muted);max-width:76ch}
+.kit-row{display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px 24px}
+.kit-row + .kit-row{margin-top:18px}
+.kit-it{display:flex;flex-direction:column;gap:7px;min-width:0}
+.kit-it > small{font-size:11.5px;color:var(--faint)}
+.kit-it.grow{flex:1 1 320px}
+.kit-frame{border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);overflow:hidden;min-width:0;background:var(--surface)}
+.kit-frame.well{background:var(--well)}
+.kit-frame.pad{padding:16px}
+.kit-frame > .hdr{border-bottom:0}
+/* The app scrolls inside its page; while the kit page is shown the document grows instead. */
+html.kit-tall,html.kit-tall body{height:auto}
+html.kit-tall .app{height:auto;min-height:100dvh}
+html.kit-tall .main{overflow:visible}
+html.kit-tall .scroll{flex:none;overflow:visible}
+@media (max-width:767px){
+  .kit{padding:18px 16px 40px}
+}
