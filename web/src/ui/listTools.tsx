@@ -37,6 +37,8 @@
 // ("group:s" would empty the list before "group:support" is written): on a commit it joins the filter, where the
 // builder shows it as a chip, and leaves the field; a term its field refuses is said under the field and nothing
 // changes. A chip added, changed or removed in the builder, and Clear filters, are each a step of the history.
+// A value in the address that its field does not list (a link to rows since deleted) still filters: the list is
+// empty and filtered, with the value's chip to remove.
 import { useMemo, useRef, useState } from 'react';
 import { count as n } from '../lib/format';
 import { replaceHash } from '../shell/route';
@@ -92,8 +94,10 @@ function oneOf(items: string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
 }
 
-// termFor reads a token of field's key: the term, or the sentence that says why the field refuses it.
-function termFor(token: string, field: FilterField): Filter | string {
+// termFor reads a token of field's key: the term, or the sentence that says why the field refuses it. A value
+// the field does not list is refused only when listed is true: text a person typed. In an address it is a term
+// like any other, which no row passes.
+function termFor(token: string, field: FilterField, listed: boolean): Filter | string {
   const f = parseTerm(token);
   if (!f) {
     const value = token.slice(token.indexOf(':') + 1);
@@ -105,7 +109,7 @@ function termFor(token: string, field: FilterField): Filter | string {
   if (compares && !field.number) return `${field.label} is not a number, so it takes no < or >.`;
   if (field.number && (f.op === 'prefix' || f.values.some((v) => v !== '' && !isFilterNumber(v)))) return `${field.label} takes a number.`;
   const values = f.values.map((v) => valueOf(field, v));
-  if (f.op === 'eq' && field.values?.length && values.some((v) => v !== '' && !field.values!.includes(v))) {
+  if (listed && f.op === 'eq' && field.values?.length && values.some((v) => v !== '' && !field.values!.includes(v))) {
     return `${field.label} takes ${oneOf(field.values.map((v) => field.words?.[v] ?? v))}.`;
   }
   for (const v of values) {
@@ -116,8 +120,11 @@ function termFor(token: string, field: FilterField): Filter | string {
 }
 
 // readListText reads a filter text over the fields of a list. A term a field refuses filters nothing: it stays
-// in search, where the person can mend it, with its reason in errors.
-export function readListText(text: string, fields: FilterField[]): ListText {
+// in search, where the person can mend it, with its reason in errors. from 'address' is for the text of an
+// address (fromAddress): there a value its field does not list is no mistake to mend. The rows with it are gone
+// (a list whose values come from its own rows, after a bulk delete) or the link is an old one, so the term
+// filters, and the list is the empty filtered one, not every row. Typed text is read without it.
+export function readListText(text: string, fields: FilterField[], from?: 'address'): ListText {
   const terms: Filter[] = [];
   const words: string[] = [];
   const search: string[] = [];
@@ -131,7 +138,7 @@ export function readListText(text: string, fields: FilterField[]): ListText {
       search.push(token);
       continue;
     }
-    const term = termFor(token, field);
+    const term = termFor(token, field, from !== 'address');
     if (typeof term === 'string') {
       errors.push(term);
       search.push(token);
@@ -271,7 +278,7 @@ const NONE: readonly never[] = [];
 export function useListTools<T>({ path, rows: given, fields, text, noun, keep }: ListToolsOptions<T>): ListTools<T> {
   const address = useListFilter(path, fields, keep ? { keep } : undefined);
   const whole = fromAddress(address.filters, address.q, fields);
-  const read = useMemo(() => readListText(whole, fields), [whole, fields]);
+  const read = useMemo(() => readListText(whole, fields, 'address'), [whole, fields]);
   const terms = read.terms.map(termOf).join(' ');
 
   // The text in the search field. It follows the address when that changes under it (Back, a link, a cleared
