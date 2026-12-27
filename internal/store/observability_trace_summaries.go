@@ -49,7 +49,7 @@ const (
 const traceColumns = `project, trace_id, name, root_span_id, started_at, ended_at, duration_ms, status, errors, spans,
   calls, cost_usd, input_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, output_tokens, unpriced_calls,
   user_id, session_id, tenant, environment, release, tags, metadata, operations, models, names, tools, agents,
-  failed_steps, truncated, sensitive, updated_at`
+  failed_steps, root_status, first_failed_step, truncated, sensitive, updated_at`
 
 // scanTrace reads one row of traceColumns. Lists and the map are never nil, and times are UTC.
 func scanTrace(row pgx.Row) (core.TraceSummary, error) {
@@ -59,7 +59,7 @@ func scanTrace(row pgx.Row) (core.TraceSummary, error) {
 		&s.Errors, &s.Spans, &s.Calls, &s.CostUSD, &s.InputTokens, &s.CacheReadTokens, &s.CacheWriteTokens,
 		&s.ReasoningTokens, &s.OutputTokens, &s.UnpricedCalls, &s.UserID, &s.SessionID, &s.Tenant, &s.Environment,
 		&s.Release, &s.Tags, &meta, &s.Operations, &s.Models, &s.Names, &s.Tools, &s.Agents, &s.FailedSteps,
-		&s.Truncated, &s.Sensitive, &s.UpdatedAt)
+		&s.RootStatus, &s.FirstFailedStep, &s.Truncated, &s.Sensitive, &s.UpdatedAt)
 	if err != nil {
 		return core.TraceSummary{}, err
 	}
@@ -238,7 +238,8 @@ func (s *PG) refreshTrace(ctx context.Context, m traceMark, ts core.TraceSetting
 			sum.DurationMS, sum.Status, sum.Errors, sum.Spans, sum.Calls, nanoText(traces.CostNanos(calls)), sum.InputTokens,
 			sum.CacheReadTokens, sum.CacheWriteTokens, sum.ReasoningTokens, sum.OutputTokens, sum.UnpricedCalls, sum.UserID,
 			sum.SessionID, sum.Tenant, sum.Environment, sum.Release, sum.Tags, string(meta), sum.Operations, sum.Models,
-			sum.Names, sum.Tools, sum.Agents, sum.FailedSteps, sum.Truncated, sum.Sensitive, sum.UpdatedAt); err != nil {
+			sum.Names, sum.Tools, sum.Agents, sum.FailedSteps, sum.RootStatus, sum.FirstFailedStep, sum.Truncated, sum.Sensitive,
+			sum.UpdatedAt); err != nil {
 			return err
 		}
 		// The media check: media follows its span's text rules. An upload can come before its span; once the span

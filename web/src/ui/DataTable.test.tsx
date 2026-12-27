@@ -213,6 +213,45 @@ describe('DataTable', () => {
     expect(onSelect).toHaveBeenLastCalledWith(new Set(['docs.summarize']));
   });
 
+  it('a span across tables that share a range skips the rows another table refuses or does not draw', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const many: Op[] = Array.from({ length: 250 }, (_, i) => ({ name: `demo.op-${i}`, calls: i, group: 'demo' }));
+    const tables = [OPS.slice(0, 2), many, OPS.slice(2)]; // support.reply, docs.summarize | 250, 200 drawn | search.rerank, agents.plan, support.triage
+    function Three() {
+      const [selected, setSelected] = useState(new Set<string>());
+      const anchor = useRef<string | undefined>(undefined);
+      const range = { keys: tables.flat().map(key), anchor };
+      const pick = (keys: Set<string>) => { setSelected(keys); onSelect(keys); };
+      return (
+        <>
+          {tables.map((rows, i) => (
+            <DataTable key={i} rows={rows} columns={COLUMNS} rowKey={key} label={`Table ${i}`} selected={selected} onSelect={pick} range={range}
+              canSelect={(r) => r.group !== 'docs' && r.name !== 'demo.op-3'} />
+          ))}
+        </>
+      );
+    }
+    render(<Three />);
+    // From the first table to the last, over the one between: the span is in the range's order.
+    await user.click(screen.getByRole('checkbox', { name: 'Select support.reply' }));
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: 'Select agents.plan' }));
+    await user.keyboard('{/Shift}');
+    const got = onSelect.mock.lastCall![0] as Set<string>;
+    // the first table refuses docs.summarize and the middle one demo.op-3: their boxes are off, and stay unticked
+    expect(got.has('docs.summarize')).toBe(false);
+    expect(got.has('demo.op-3')).toBe(false);
+    // the middle table draws 200 of its 250: a row nobody sees is not ticked
+    expect(got.has('demo.op-199')).toBe(true);
+    expect(got.has('demo.op-200')).toBe(false);
+    expect(got.has('demo.op-249')).toBe(false);
+    expect(got.size).toBe(1 + 199 + 2);
+    expect([...got].filter((k) => !k.startsWith('demo.'))).toEqual(['support.reply', 'search.rerank', 'agents.plan']);
+    // every ticked row has a ticked box on the page
+    expect(screen.getAllByRole('checkbox', { checked: true, name: /^Select (?!all shown rows)/ })).toHaveLength(got.size);
+  });
+
   it('keeps a span inside its own table when tables share no range', async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();

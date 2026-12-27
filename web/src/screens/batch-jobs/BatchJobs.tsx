@@ -116,9 +116,11 @@ interface Pages { key: string; jobs: Job[]; next: string; error?: unknown; more?
 
 export function BatchJobs({ query }: { query: URLSearchParams }) {
   // What the route is asked: the address's exact state and operation, under the keys useListTools writes. A
-  // state the route does not know is left out, as before: the list shows every job.
+  // state the route does not know (an old link, one written by hand) is not asked for: no job is in it, and the
+  // list says that nothing matches (none).
   const asked = filtersFrom(query, JOB_FIELDS);
-  if (asked.state && !STATES.includes(asked.state)) delete asked.state;
+  const none = !!asked.state && !STATES.includes(asked.state);
+  if (none) delete asked.state;
   // What a page of jobs belongs to.
   const key = filterHref('batch', asked);
   const [pages, setPages] = useState<Pages | null>(null);
@@ -162,8 +164,8 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
   const cols = useColumns('batch-jobs', columnsAt(new Date()));
   const next = !!current?.next;
   // The words hide every loaded job while older ones wait on the server. That is not "nothing matches": the
-  // table says so itself and offers the next page.
-  const waiting = next && tools.filtered && tools.count === 0;
+  // table says so itself and offers the next page. A state no job can be in is: an older job would not match.
+  const waiting = next && tools.filtered && tools.count === 0 && !none;
 
   return (
     <div className="bj">
@@ -176,7 +178,7 @@ export function BatchJobs({ query }: { query: URLSearchParams }) {
       <ListBody label="Batch jobs" density={density} loading={!current}
         error={current?.error ?? current?.more} onRetry={current?.error !== undefined ? again : () => void more()}
         {...tools.body} noun={next ? LOADED : tools.body.noun}
-        filtered={tools.filtered && !next} empty={tools.filtered ? undefined : EMPTY}
+        filtered={tools.filtered && (!next || none)} empty={tools.filtered ? undefined : EMPTY}
         onMore={next ? () => void more() : undefined} busy={busy}>
         <DataTable label="Batch jobs" rows={tools.rows} columns={cols.columns} rowKey={(j) => j.id} rowHref={(j) => href('batch', j.id)}
           stickyHeader density={density}
